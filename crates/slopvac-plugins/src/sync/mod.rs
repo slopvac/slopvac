@@ -194,24 +194,25 @@ pub fn verified_signer<'p>(
         // A pair with a user pin that does not hold the signer's key id had its key replaced.
         // The namespace is the entry's own: the statement's is not verified. A statement whose
         // key id the pair holds names another namespace, so it is a statement for another
-        // artifact. A pair with no user pin, such as the first-party namespace, was not
-        // replaced, so its refusal is the same mismatch.
+        // artifact. A pair with no user pin, the first-party namespace, was not replaced: its
+        // key selection refused the claimed key id.
         Err(SyncError::Sign {
             source: SignError::KeyNotPinned { key_id, .. },
             ..
         }) => {
             return Err(sign(
-                if policy.holds_pin_for(&reference.registry, namespace)
-                    && policy
-                        .signing_key(&reference.registry, namespace, &key_id)
-                        .is_none()
+                if policy
+                    .signing_key(&reference.registry, namespace, &key_id)
+                    .is_some()
                 {
+                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
+                } else if policy.is_first_party(namespace) {
+                    SignError::FirstPartyKeyRefused
+                } else {
                     SignError::KeyReplaced {
                         key_id,
                         namespace: namespace.to_owned(),
                     }
-                } else {
-                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
                 },
             ));
         }
