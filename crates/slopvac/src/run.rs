@@ -439,6 +439,8 @@ fn plugins(
     env: &dyn Env,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    // Refusals that need no store come first, so a damaged store cannot hide them.
+    slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
