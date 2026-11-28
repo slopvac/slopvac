@@ -281,6 +281,31 @@ fn tm22_tm24_a_key_that_is_not_pinned_is_refused() {
     assert!(matches!(err, SignError::KeyNotPinned { .. }), "{err:?}");
 }
 
+/// On a registry other than the default host, the pin command in the hint names the registry,
+/// so the key it pins is the one that this artifact's pair needs. The default host keeps the
+/// short form, which `tm22_tm24_a_key_that_is_not_pinned_is_refused` asserts.
+#[test]
+fn a_key_not_pinned_on_another_registry_is_refused_with_the_registry_in_the_hint() {
+    let signer = Key::new();
+    let other = Key::new();
+    let s = good(&signer);
+    let on_example = Expectation {
+        registry: "registry.example",
+        ..expect()
+    };
+
+    let err = run(&s, &policy_on("registry.example", &[&other]), &on_example).unwrap_err();
+
+    assert!(matches!(err, SignError::KeyNotPinned { .. }), "{err:?}");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "key {} is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`",
+            signer.public().key_id()
+        )
+    );
+}
+
 #[test]
 fn an_attacker_cannot_claim_a_pinned_key_id_with_their_own_signature() {
     let pinned = Key::new();
