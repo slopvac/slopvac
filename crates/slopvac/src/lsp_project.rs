@@ -565,7 +565,7 @@ impl Project {
             .with_kind(kind)
             .with_bom(BomMode::Buffer)
             .with_relative_path(&relative);
-        let declared = declared_genre(&read_block_under(text, path, Some(config)));
+        let declared = declared_genre(&read_block_under(text, path, kind, Some(config)));
         if let Some(genre) = &declared {
             input = input.with_declared_genre(genre);
         }
@@ -634,7 +634,8 @@ impl Project {
         // The layers carry the path into their diagnostics and into the location of a
         // refused value, so they get it relative to the root (policies.md, section 1.7).
         let shown_path = slopvac_fs::display_under_root(file, &self.root);
-        let layers = DocumentLayers::read(text, &shown_path, config.as_deref())
+        let kind = slopvac_lsp::buffer_kind(path);
+        let layers = DocumentLayers::read(text, &shown_path, kind, config.as_deref())
             .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
         let (settings, terms, key, cached, sets) = {
             let loaded = self.loaded();
@@ -689,7 +690,7 @@ impl Project {
         Ok(Resolved {
             engine,
             relative: config.as_ref().map(|_| rel_text(&rel)),
-            genre: declared_genre(&read_block_under(text, path, config.as_deref())),
+            genre: declared_genre(&read_block_under(text, path, kind, config.as_deref())),
         })
     }
 }
@@ -881,6 +882,59 @@ mod tests {
         assert_eq!(
             detected.map(|g| g.id.as_str().to_owned()).as_deref(),
             Some("change-comms")
+        );
+    }
+
+    /// A `# Changelog` line is a heading only when the buffer is read as Markdown, where it
+    /// scores the `change-comms` heading signal (3, the minimum). An HTML read makes every
+    /// line a paragraph and scores no heading, so the buffer gets the default genre.
+    const HTML_CHANGELOG: &str = "# Changelog\n\n<p>The retry loop landed.</p>\n";
+
+    #[test]
+    fn an_html_buffer_gets_the_genre_of_html() {
+        let (_dir, root, server) = nested_project();
+        let project = Arc::clone(&server.linter.project);
+        let epoch = project.epoch().expect("a loaded project");
+        let config = LoadedConfig::without_files(root.clone());
+        let detected = project.detected_genre(
+            epoch,
+            "doc.html",
+            HTML_CHANGELOG,
+            &config,
+            Path::new("doc.html"),
+            std::slice::from_ref(&root),
+        );
+        assert_eq!(
+            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            Some("consumer")
+        );
+    }
+
+    /// Read as front matter, the block would give the buffer the genre `change-comms`, which
+    /// turns the history rule off. An HTML buffer has no front matter, so the rule reports.
+    const HTML_FRONT_MATTER: &str = "---\nslopvac:\n  v: 3\n  genre: change-comms\n---\n\
+        <p>The retry loop landed in commit 3f9a2c1 after the outage.</p>\n";
+
+    #[test]
+    fn an_html_buffer_ignores_a_front_matter_genre() {
+        let (_dir, root, server) = nested_project();
+        let linted = server
+            .linter
+            .lint(
+                &root.join("doc.html").display().to_string(),
+                HTML_FRONT_MATTER,
+            )
+            .expect("linted");
+        let rules: Vec<String> = linted
+            .findings
+            .iter()
+            .map(|f| f.rule_id.to_string())
+            .collect();
+        assert!(
+            rules
+                .iter()
+                .any(|r| r == "core:docs-discipline.history-internal-reference"),
+            "{rules:?}"
         );
     }
 

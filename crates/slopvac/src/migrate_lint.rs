@@ -61,7 +61,8 @@ impl Configure for MigrateConfigure {
             .map_err(|e| Error::Lint(e.to_string()))?;
         Ok(Box::new(move |rel, text| {
             let shown = rel.display().to_string();
-            let blocks = DocumentBlocks::read(text, &shown, Some(&loaded));
+            let kind = slopvac_lsp::buffer_kind(&shown);
+            let blocks = DocumentBlocks::read(text, &shown, kind, Some(&loaded));
             // A block or directive that a lint run reports as an error stops the comparison,
             // as a document that was not checked in full does.
             if let Some(failure) = block_errors(&shown, text, &blocks).into_iter().next() {
@@ -69,7 +70,7 @@ impl Configure for MigrateConfigure {
             }
             let relative = rel_text(rel);
             let mut input = Input::new(&shown, text)
-                .with_kind(slopvac_lsp::buffer_kind(&shown))
+                .with_kind(kind)
                 .with_relative_path(&relative);
             let declared = blocks.declared_genre();
             if let Some(genre) = &declared {

@@ -236,15 +236,15 @@ pub(crate) fn budget_data_of(
 /// `.tsx`.
 fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> {
     match kind {
-        FileKind::Markdown => Ok(Kind::Markdown),
+        // Plain text is read as Markdown, as 2.x reads it.
+        FileKind::Markdown | FileKind::Text => Ok(Kind::Markdown),
         FileKind::Mdx => Ok(Kind::Mdx),
         FileKind::Rst => Ok(Kind::Rst),
+        FileKind::Html => Ok(Kind::Html),
         FileKind::Toml => Ok(Kind::Comments(Language::Toml)),
         FileKind::Source(name) => Language::from_name(name)
             .map(|language| Kind::Comments(language.refine(file_name)))
             .ok_or("this language has no engine parser yet"),
-        // STUB(slopvac-8l4.3.84): HTML and plain text have no engine parser yet.
-        FileKind::Html | FileKind::Text => Err("this file type has no engine parser yet"),
     }
 }
 
@@ -267,9 +267,11 @@ fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {
             .ok_or("this language has no engine parser yet");
     }
     match plan.language.as_str() {
-        "markdown" => Ok(Kind::Markdown),
+        // Plain text is read as Markdown, as 2.x reads it.
+        "markdown" | "text" => Ok(Kind::Markdown),
         "mdx" => Ok(Kind::Mdx),
         "rst" => Ok(Kind::Rst),
+        "html" => Ok(Kind::Html),
         _ => Err("this language has no engine parser yet"),
     }
 }
@@ -464,11 +466,7 @@ impl Linter for EngineLinter {
             };
             // The same document inputs as the lint of the file takes, and the same errors in
             // them: a block that a lint run refuses makes the explanation incomplete.
-            let blocks = DocumentBlocks::read(
-                &item.text,
-                &item.shown,
-                item.config.as_ref().map(|(c, _)| &**c),
-            );
+            let blocks = read_block(item);
             for e in block_errors(&item.shown, &item.text, &blocks) {
                 run.incomplete.push(CliError::new(e.code, e.escaped));
             }
@@ -988,17 +986,18 @@ pub(crate) fn block_errors(shown: &str, text: &str, blocks: &DocumentBlocks) -> 
 /// matter policy. A top-level `genre` key is ordinary data and never counts.
 fn read_block(item: &Item) -> DocumentBlocks {
     let config = item.config.as_ref().map(|(config, _)| &**config);
-    read_block_under(&item.text, &item.shown, config)
+    read_block_under(&item.text, &item.shown, item.kind, config)
 }
 
-/// Read the `slopvac:` block and the inline directives of `text` under the policy of
-/// `config`, or the core defaults when no config applies.
+/// Read the `slopvac:` block and the inline directives of `text`, a document of the engine
+/// kind `kind`, under the policy of `config`, or the core defaults when `config` is `None`.
 pub(crate) fn read_block_under(
     text: &str,
     shown: &str,
+    kind: Kind,
     config: Option<&LoadedConfig>,
 ) -> DocumentBlocks {
-    DocumentBlocks::read(text, shown, config)
+    DocumentBlocks::read(text, shown, kind, config)
 }
 
 /// The genre that a document sets, when the policy allows it and the block is valid.
@@ -1352,7 +1351,11 @@ fn fix_group(
             Ok(FileFix::Done(result)) => {
                 // The fix read the file again, so its text is the one to report even when
                 // nothing was written.
+                let result = *result;
                 item.text = result.report.text;
+                // Notices of the fix run, such as a fix that a standalone HTML file does not
+                // get: shown, never a failure.
+                run.notices.extend(result.notices);
                 keep.push(true);
             }
             Ok(FileFix::Refused(refusal)) => {
@@ -1815,10 +1818,10 @@ mod kind_tests {
     }
 
     #[rstest]
-    #[case::html(FileKind::Html)]
-    #[case::text(FileKind::Text)]
-    fn html_and_text_stay_unsupported(#[case] kind: FileKind) {
-        assert!(kind_of_file(&kind, "a").is_err());
+    #[case::html(FileKind::Html, Kind::Html)]
+    #[case::text(FileKind::Text, Kind::Markdown)]
+    fn html_reads_as_html_and_text_as_markdown(#[case] kind: FileKind, #[case] want: Kind) {
+        assert_eq!(kind_of_file(&kind, "a"), Ok(want));
     }
 
     #[rstest]
@@ -1830,6 +1833,8 @@ mod kind_tests {
     )]
     #[case::unknown("code-comments", "no-such-language", None)]
     #[case::markdown("prose", "markdown", Some(Kind::Markdown))]
+    #[case::html("prose", "html", Some(Kind::Html))]
+    #[case::text("prose", "text", Some(Kind::Markdown))]
     #[case::prose_python("prose", "python", None)]
     fn stdin_kind_follows_mode_and_language(
         #[case] mode: &'static str,

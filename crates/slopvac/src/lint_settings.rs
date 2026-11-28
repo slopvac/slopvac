@@ -24,7 +24,7 @@ use slopvac_config::{
 };
 use slopvac_config::{Inputs, PackFile, PresetFailure, Presets, UnknownRule, unknown_rules};
 use slopvac_context::GenreAssignment;
-use slopvac_engine::{CategoryDials, Level, Settings};
+use slopvac_engine::{CategoryDials, Kind, Level, Settings};
 use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreId, GenreResult, GenreSource, KebabName,
     NonEmptyString, Notice, NoticeLevel, RESERVED_ID, RuleId, Severity,
@@ -482,13 +482,22 @@ pub struct DocumentBlocks {
 }
 
 impl DocumentBlocks {
-    /// Read the document `text`, shown as `shown`, under the policy of `config` (the core
-    /// policy when no config applies).
+    /// Read the document `text` of the engine kind `kind`, shown as `shown`, under the policy
+    /// of `config` (the core policy when `config` is `None`).
+    ///
+    /// A standalone HTML file has no front matter, as the engine reads it, so a block at its
+    /// top is prose and only its inline directives count. Every reader of a document's own
+    /// settings goes through here, so lint, `--explain-config` and the language server agree.
     #[must_use]
-    pub fn read(text: &str, shown: &str, config: Option<&LoadedConfig>) -> Self {
+    pub fn read(text: &str, shown: &str, kind: Kind, config: Option<&LoadedConfig>) -> Self {
         let policy = config.map_or_else(Policy::core, Policy::from_config);
+        let front_matter = if kind == Kind::Html {
+            FrontMatterRead::default()
+        } else {
+            slopvac_config::frontmatter::read(text, shown, &policy)
+        };
         Self {
-            front_matter: slopvac_config::frontmatter::read(text, shown, &policy),
+            front_matter,
             directives: slopvac_config::directives::read(text, shown, &policy),
         }
     }
@@ -521,11 +530,12 @@ pub struct DocumentLayers {
 }
 
 impl DocumentLayers {
-    /// Read the layers of the document `text`, shown as `shown`, under the policy of `config`
-    /// (the core policy when no config applies).
+    /// Read the layers of the document `text` of the engine kind `kind`, shown as `shown`,
+    /// under the policy of `config` (the core policy when `config` is `None`). See
+    /// [`DocumentBlocks::read`].
     #[must_use]
-    pub fn read(text: &str, shown: &str, config: Option<&LoadedConfig>) -> Self {
-        Self::from_blocks(&DocumentBlocks::read(text, shown, config))
+    pub fn read(text: &str, shown: &str, kind: Kind, config: Option<&LoadedConfig>) -> Self {
+        Self::from_blocks(&DocumentBlocks::read(text, shown, kind, config))
     }
 
     /// The layers of blocks that were read already.
@@ -1751,7 +1761,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let config = LoadedConfig::without_files(dir.path().to_path_buf());
         let text = "---\nslopvac:\n  v: 3\n  terms:\n    allow: [zorblax]\n---\n\n<!-- slopvac: locale=en-GB -->\n";
-        let layers = DocumentLayers::read(text, "doc.md", Some(&config));
+        let layers = DocumentLayers::read(text, "doc.md", Kind::Markdown, Some(&config));
         let resolved = resolve(&config, Path::new("doc.md"), &layers);
         let at = |path: &[&str]| {
             let s = resolved.source(path).expect("the key has a source");

@@ -154,7 +154,8 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         match discovery.nearest(dir) {
             Ok(config) => {
                 let shown = shown(path);
-                let read = engine::read_block_under(text, &shown, config.as_deref());
+                let kind = slopvac_lsp::buffer_kind(&shown);
+                let read = engine::read_block_under(text, &shown, kind, config.as_deref());
                 block_failures
                     .borrow_mut()
                     .extend(engine::block_errors(&shown, text, &read));
