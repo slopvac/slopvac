@@ -26,6 +26,11 @@ const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
 const MANIFEST: &str = "schema_version = 3\nid = \"rulepack\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
     kind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n";
 const CATEGORY: &str = r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"r0","name":"N","message":"m","match":{"kind":"pattern","pattern":"zorblax"},"citation":{"source":"s"}}]}"#;
+/// The files of `rulepack`.
+const FILES: [(&str, &[u8]); 2] = [
+    ("slopvac-plugin.toml", MANIFEST.as_bytes()),
+    ("categories/c.json", CATEGORY.as_bytes()),
+];
 
 /// A store that holds `rulepack` the way a sync of the artifact `key` signed leaves it: the
 /// manifest, the layer, the statement and the signature in the blobs, and the tree.
@@ -36,17 +41,18 @@ struct World {
 
 impl World {
     fn signed_by(key: &signed_fixture::Key) -> Self {
+        Self::holding(signed_fixture::publish(
+            key, "acme", "rulepack", "1.0.0", NOT_BEFORE, &FILES,
+        ))
+    }
+
+    /// A store that holds `published` the way a sync leaves it, with the tree of [`FILES`].
+    fn holding(published: signed_fixture::Published) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let files: [(&str, &[u8]); 2] = [
-            ("slopvac-plugin.toml", MANIFEST.as_bytes()),
-            ("categories/c.json", CATEGORY.as_bytes()),
-        ];
-        let published =
-            signed_fixture::publish(key, "acme", "rulepack", "1.0.0", NOT_BEFORE, &files);
         let store = dir.path().join("store");
         published.cache_into(&store);
         let done = extract_targz(
-            &signed_fixture::targz(&files)[..],
+            &signed_fixture::targz(&FILES)[..],
             &dir.path().join("scratch"),
             &HashSet::<String>::new(),
             Limits::default(),
@@ -188,6 +194,42 @@ fn an_entry_whose_lock_names_the_new_key_while_the_old_key_signed_it_is_refused(
              which pins another key; run `slopvac plugins update` for a release that key signs",
             old.public().key_id()
         )
+    );
+    assert_eq!(w.store_bytes(), before, "the load changed the store");
+}
+
+/// A statement and signature that the pinned key made for another artifact of `rulepack`, at
+/// the same version in the same namespace, verify for that key but do not sign this artifact:
+/// the statement lists the layers of the other one.
+#[test]
+fn an_entry_whose_valid_signature_was_made_for_another_artifact_is_refused() {
+    let key = signed_fixture::Key::primary();
+    let other_category = CATEGORY.replace("zorblax", "quuxly");
+    let other = signed_fixture::publish(
+        &key,
+        "acme",
+        "rulepack",
+        "1.0.0",
+        NOT_BEFORE,
+        &[
+            ("slopvac-plugin.toml", MANIFEST.as_bytes()),
+            ("categories/c.json", other_category.as_bytes()),
+        ],
+    );
+    let own = signed_fixture::publish(&key, "acme", "rulepack", "1.0.0", NOT_BEFORE, &FILES);
+    let w = World::holding(own.signed_as(&other));
+    let lock = w.lock(&signature_table(&key.public().key_id()));
+    let before = w.store_bytes();
+
+    let result = load(&w, &lock, &pinned(&[key.public()]));
+
+    assert_eq!(result.as_ref().ok(), None, "nothing from the entry loads");
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("signature-invalid"));
+    assert_eq!(
+        err.to_string(),
+        "plugin `rulepack`: signature check failed: the signed statement does not match the \
+         manifest: the layers differ from the signed list"
     );
     assert_eq!(w.store_bytes(), before, "the load changed the store");
 }
