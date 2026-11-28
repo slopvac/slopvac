@@ -15,6 +15,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use rstest::rstest;
 use slopvac_cli::cli;
@@ -61,6 +62,8 @@ struct FakeGh {
     created: RefCell<Vec<String>>,
     found: Result<Vec<Found>, GhError>,
     create: Result<String, GhError>,
+    /// Runs while a search is in progress, as another process would.
+    on_search: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 impl FakeGh {
@@ -71,6 +74,7 @@ impl FakeGh {
             created: RefCell::default(),
             found: Ok(Vec::new()),
             create: Ok(ISSUE_URL.to_owned()),
+            on_search: RefCell::new(None),
         }
     }
 
@@ -93,6 +97,9 @@ impl Gh for FakeGh {
 
     fn search(&self, title: &str) -> Result<Vec<Found>, GhError> {
         self.searches.borrow_mut().push(title.to_owned());
+        if let Some(hook) = self.on_search.borrow().as_ref() {
+            hook();
+        }
         self.found.clone()
     }
 }
@@ -119,6 +126,8 @@ struct World {
     gh: FakeGh,
     channel: Channel,
     offline: bool,
+    /// The clock of the run, in Unix seconds.
+    clock: Rc<Cell<u64>>,
 }
 
 impl World {
@@ -131,6 +140,7 @@ impl World {
             gh: FakeGh::new(),
             channel: Channel::Candidate,
             offline: false,
+            clock: Rc::new(Cell::new(NOW)),
         };
         w.seed("on", &[]);
         w
@@ -184,6 +194,11 @@ impl World {
     }
 
     fn run(&self, args: &[String]) -> Result<u8, CliError> {
+        self.run_capture(args).0
+    }
+
+    /// The result of a run and what it wrote to standard output.
+    fn run_capture(&self, args: &[String]) -> (Result<u8, CliError>, String) {
         let state = self.state.path().display().to_string();
         let mut vars: Vec<(&str, &str)> = vec![("XDG_STATE_HOME", &state)];
         vars.extend(self.vars.iter().copied());
@@ -196,7 +211,8 @@ impl World {
             )
             .unwrap_or_else(|e| panic!("usage: {e}"));
         let (_, m) = matches.subcommand().unwrap();
-        run(
+        let mut out = Vec::new();
+        let result = run(
             m,
             &Deps {
                 env: &env,
@@ -205,11 +221,12 @@ impl World {
                 opener: &NoBrowser,
                 gh: &self.gh,
                 channel: self.channel,
-                clock: &|| Some(NOW),
+                clock: &|| Some(self.clock.get()),
             },
+            &mut out,
             &mut Vec::new(),
-            &mut Vec::new(),
-        )
+        );
+        (result, String::from_utf8(out).unwrap())
     }
 
     /// File `title` unattended.
@@ -247,7 +264,6 @@ mod conformance {
         assert_eq!(std::fs::read_dir(state.path()).unwrap().count(), 0);
     }
 
-    /// Conformance: N14
     #[rstest]
     #[case::off("off")]
     #[case::unset("unset")]
@@ -265,7 +281,6 @@ mod conformance {
         assert_eq!(w.record(), before);
     }
 
-    /// Conformance: N14
     #[test]
     fn a_stable_build_refuses_and_nothing_runs() {
         let mut w = World::candidate();
@@ -340,6 +355,64 @@ fn a_candidate_with_consent_files_once_and_records_the_time() {
     assert_eq!(w.file("crash on empty input").unwrap(), 0);
     assert_eq!(*w.gh.created.borrow(), ["[bug]: crash on empty input"]);
     assert_eq!(w.entries(), [NOW]);
+}
+
+#[test]
+fn an_unattended_filing_prints_no_preview_and_no_command() {
+    let w = World::candidate();
+    let (result, out) = w.run_capture(&w.args("crash on empty input", &["--unattended"]));
+    assert_eq!(result.unwrap(), 0);
+    assert!(out.contains(ISSUE_URL), "{out}");
+    assert!(!out.contains("crash on empty input"), "{out}");
+    assert!(!out.contains("issue create"), "{out}");
+}
+
+#[test]
+fn a_filing_that_loses_the_last_slot_at_the_recheck_leaves_an_existing_body_file_alone() {
+    let w = World::candidate();
+    w.seed("on", &[NOW - 2 * HOUR, NOW - HOUR]);
+    let body = w.work.path().join("body.md");
+    std::fs::write(&body, "mine").unwrap();
+    // Another run takes the last slot while this one searches.
+    let record = w.record_path();
+    let taken = format!(
+        "{{\"schema\":1,\"consent\":\"on\",\"recorded\":5,\"unattended\":[{},{},{}]}}",
+        NOW - 2 * HOUR,
+        NOW - HOUR,
+        NOW - 60
+    );
+    *w.gh.on_search.borrow_mut() = Some(Box::new(move || {
+        std::fs::write(&record, &taken).unwrap();
+    }));
+    let err = w.refusal();
+    assert_eq!(err.code, "report-rate-limited", "{err}");
+    assert_eq!(std::fs::read(&body).unwrap(), b"mine");
+    assert!(w.gh.created.borrow().is_empty());
+}
+
+#[test]
+fn the_slot_records_the_time_of_the_claim_not_the_time_of_the_checks() {
+    let w = World::candidate();
+    let clock = Rc::clone(&w.clock);
+    *w.gh.on_search.borrow_mut() = Some(Box::new(move || clock.set(NOW + 90)));
+    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+    assert_eq!(w.entries(), [NOW + 90]);
+}
+
+/// The expected values come from Unicode `CaseFolding.txt`: `Σ` (03A3) and `ς` (03C2) fold to `σ`
+/// (03C3), and `ß` (00DF) folds to `ss`.
+#[rstest]
+#[case::capital_sigma_at_the_end("\u{391}\u{3a3}", "\u{3b1}\u{3c3}")]
+#[case::final_sigma_for_a_capital("\u{3b1}\u{3c2}", "\u{391}\u{3a3}")]
+#[case::sharp_s("STRASSE", "stra\u{df}e")]
+fn a_title_that_folds_to_the_same_text_is_a_duplicate(#[case] title: &str, #[case] other: &str) {
+    let mut w = World::candidate();
+    w.gh.found = Ok(vec![Found {
+        title: format!("[bug]: {other}"),
+        url: "https://github.com/slopvac/slopvac/issues/9".to_owned(),
+    }]);
+    let err = refused(w.file(title));
+    assert_eq!(err.code, "report-duplicate", "{err}");
 }
 
 #[test]
