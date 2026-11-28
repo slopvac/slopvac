@@ -671,3 +671,23 @@ def test_the_help_text_names_the_commands_only_flag(capsys):
         gate.main(["--help"])
     assert raised.value.code == 0
     assert "--commands-only" in capsys.readouterr().out
+
+
+def test_commands_only_exits_one_when_an_item_fails_and_another_is_incomplete(
+    commands_only_cli, monkeypatch
+):
+    monkeypatch.setattr(
+        gate.shutil,
+        "which",
+        lambda name: None if name == "cargo-nextest" else name,
+    )
+
+    def pytest_fails(argv):
+        code = 3 if argv[:3] == ["python3", "-m", "pytest"] else 0
+        return subprocess.CompletedProcess(argv, code, "", "boom")
+
+    code, rows, _ = commands_only_cli(runner=pytest_fails)
+    statuses = {r["id"]: r["status"] for r in rows}
+    assert statuses["golden"] == "incomplete"
+    assert statuses["conformance-contract"] == "fail"
+    assert code == 1

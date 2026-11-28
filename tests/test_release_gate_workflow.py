@@ -79,7 +79,7 @@ def ancestors(jobs: dict[str, dict], name: str) -> set[str]:
         current = todo.pop()
         if current not in seen:
             seen.add(current)
-            todo += needs_of(jobs[current])
+            todo += needs_of(jobs.get(current, {}))
     return seen
 
 
@@ -219,15 +219,67 @@ def test_dropping_the_result_check_from_a_status_function_job_is_caught(
 
 
 @pytest.mark.parametrize(
-    "mutate",
+    ("mutate", "expected"),
     [
-        lambda doc: doc["jobs"][GATE].update(environment="release"),
-        lambda doc: doc["jobs"][GATE].update(permissions={"contents": "write"}),
-        lambda doc: doc["jobs"][GATE].update(secrets="inherit"),
+        (lambda job: job.update(environment="release"), "sets `environment`"),
+        (
+            lambda job: job.update(permissions={"contents": "write"}),
+            "permissions are {'contents': 'write'}",
+        ),
+        (lambda job: job.update(secrets="inherit"), "sets `secrets`"),
     ],
     ids=["environment", "write-permission", "secrets"],
 )
-def test_a_gate_job_with_an_environment_a_write_or_secrets_is_caught(docs, mutate):
+def test_a_gate_job_with_an_environment_a_write_or_secrets_is_caught(
+    docs, mutate, expected
+):
     broken = deepcopy(docs)
-    mutate(broken["release.yml"])
-    assert problems(broken)
+    jobs = broken["release.yml"]["jobs"]
+    assert GATE in jobs, "release.yml has no release-gate job"
+    mutate(jobs[GATE])
+    assert any(expected in p for p in problems(broken))
+
+
+def gate_clause(condition: str) -> str:
+    """The part of an `if:` that names the gate, with the rest of the line removed."""
+    match = re.search(
+        r"\(needs\.release-gate\.result == 'success' \|\| "
+        r"\((?P<pull>[^()]*)\)\)",
+        condition,
+    )
+    assert match, f"no gate clause in: {condition}"
+    assert "release-gate" not in condition.replace(match.group(0), ""), condition
+    return match["pull"]
+
+
+@pytest.mark.parametrize("job", ["plan", "custom-release-provenance"])
+def test_a_tag_run_needs_a_successful_gate_and_a_pull_request_may_skip_it(docs, job):
+    jobs = docs["release.yml"]["jobs"]
+    assert GATE in jobs, "release.yml has no release-gate job"
+    assert GATE in needs_of(jobs[job])
+    condition = jobs[job]["if"]
+    assert "always()" in condition
+    # A push has no pull request, so the skipped branch is false there and only a
+    # successful gate lets the job run.
+    assert gate_clause(condition) == (
+        "github.event.pull_request != null && needs.release-gate.result == 'skipped'"
+    )
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        "plan",
+        "custom-release-provenance",
+        "build-local-artifacts",
+        "build-global-artifacts",
+        "sign",
+        "host",
+        "publish-homebrew-formula",
+        "announce",
+    ],
+)
+def test_every_release_job_reaches_the_gate_through_needs(docs, job):
+    jobs = docs["release.yml"]["jobs"]
+    assert job in publishing_jobs("release.yml", docs)
+    assert GATE in ancestors(jobs, job)
