@@ -114,7 +114,7 @@ fn qualified_repository() -> String {
 /// titles it gets back, so the search only has to find the candidates.
 #[must_use]
 pub fn search_args(title: &str) -> Vec<OsString> {
-    let phrase = title.replace('\', "\\").replace('"', "\"");
+    let phrase = title.replace('\\', r"\\").replace('"', "\\\"");
     let query = format!("\"{phrase}\" in:title");
     [
         "issue",
