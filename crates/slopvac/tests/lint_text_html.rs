@@ -178,12 +178,11 @@ const NOTICE: &str = "fix-html-unavailable";
 
 /// The root notices of a JSON report with the code `fix-html-unavailable`, as
 /// `(level, path)`.
-#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
-fn fix_notices(json: &str) -> Vec<(String, String)> {
-    let report: Value = serde_json::from_str(json).expect("a JSON report");
-    report["notices"]
+fn fix_notices(json: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    let report: Value = serde_json::from_str(json)?;
+    Ok(report["notices"]
         .as_array()
-        .expect("notices")
+        .ok_or("the report has no notices list")?
         .iter()
         .filter(|n| n["code"] == NOTICE)
         .map(|n| {
@@ -192,7 +191,7 @@ fn fix_notices(json: &str) -> Vec<(String, String)> {
                 n["path"].as_str().unwrap_or_default().to_owned(),
             )
         })
-        .collect()
+        .collect())
 }
 
 #[test]
@@ -215,18 +214,19 @@ fn a_fix_run_reports_one_notice_only_when_a_fix_was_dropped(
     #[case] fix: &[&str],
     #[case] html: &str,
     #[case] notices: usize,
-) {
-    let dir = tempfile::tempdir().expect("temp dir");
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let page = dir.path().join("page.html");
-    std::fs::write(&page, html).expect("write");
+    std::fs::write(&page, html)?;
     let cmd = slopvac(dir.path())
         .args(["lint", "--format", "json"])
         .args(fix)
         .arg("page.html");
     let (out, _) = run(cmd, 1);
     let want = vec![("info".to_owned(), "page.html".to_owned()); notices];
-    assert_eq!(fix_notices(&out), want, "{out}");
-    assert_eq!(std::fs::read(&page).expect("read"), html.as_bytes());
+    assert_eq!(fix_notices(&out)?, want, "{out}");
+    assert_eq!(std::fs::read(&page)?, html.as_bytes());
+    Ok(())
 }
 
 /// A hard link does not stop a fix run from reading an HTML file, because the run writes
@@ -252,7 +252,7 @@ fn a_fix_run_reports_a_hard_linked_html_file_and_leaves_it_unchanged()
         "{out}"
     );
     let want = vec![("info".to_owned(), "page.html".to_owned())];
-    assert_eq!(fix_notices(&out), want, "{out}");
+    assert_eq!(fix_notices(&out)?, want, "{out}");
     assert!(!err.contains("fix-hardlinked"), "{err}");
     assert_eq!(std::fs::read(&page)?, FIXABLE.as_bytes());
     Ok(())
@@ -270,9 +270,10 @@ fn fix_report(format: &str) -> std::io::Result<String> {
 }
 
 #[test]
-fn json_carries_the_notice_with_its_code_level_and_path() -> std::io::Result<()> {
+fn json_carries_the_notice_with_its_code_level_and_path() -> Result<(), Box<dyn std::error::Error>>
+{
     let want = vec![("info".to_owned(), "page.html".to_owned())];
-    assert_eq!(fix_notices(&fix_report("json")?), want);
+    assert_eq!(fix_notices(&fix_report("json")?)?, want);
     Ok(())
 }
 
