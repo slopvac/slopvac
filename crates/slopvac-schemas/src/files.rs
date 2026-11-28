@@ -221,7 +221,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let err = write_after(dir.path(), failing).unwrap_err();
         assert!(
-            matches!(err, Error::Build { file: "genre.schema.json", .. }),
+            matches!(
+                err,
+                Error::Build {
+                    file: "genre.schema.json",
+                    ..
+                }
+            ),
             "{err:?}"
         );
         assert!(err.source().is_some(), "the build error lost its source");
