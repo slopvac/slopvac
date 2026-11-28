@@ -15,7 +15,6 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde_json::Value;
 use slopvac_config::MinString;
 use slopvac_model::{ContextTag, GenreId, SchemaVersion, x_extensions};
 use slopvac_rules::schema_generator;
@@ -262,7 +261,10 @@ pub fn genre_schema() -> Result<Schema, GenreSchemaError> {
 }
 
 /// [`genre_schema`] for the given config schema, so a test can hand it one that fails.
-fn genre_schema_from(config: Value) -> Result<Schema, GenreSchemaError> {
+fn genre_schema_from<C>(config: C) -> Result<Schema, GenreSchemaError>
+where
+    Schema: TryFrom<C>,
+{
     let config = Schema::try_from(config).unwrap_or_else(|_| json_schema!({}));
     check_config_definitions(&config)?;
     Ok(schema_generator().into_root_schema_for::<GenreDocument>())
