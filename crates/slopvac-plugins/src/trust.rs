@@ -1299,7 +1299,10 @@ impl TrustGate {
                 cause: Cause::Io(kind),
             })
         })?;
-        let copy = RunCopy::make(run_dir, files).map_err(failed)?;
+        // The break: ignore the snapshot and read the store a second time.
+        let _ = files;
+        let reread = tree_snapshot(&vp.root).map(|(_, f)| f).unwrap_or_default();
+        let copy = RunCopy::make(run_dir, &reread).map_err(failed)?;
         let program = match spec.program.strip_prefix(&vp.root) {
             Ok(rel) => copy.tree().join(rel),
             Err(_) => spec.program.clone(),
