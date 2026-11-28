@@ -154,7 +154,7 @@ pub fn write(root: &Path) -> Result<Vec<Generated>> {
     write_after(root, slopvac_context::genre_schema)
 }
 
-/// [`write`], with the genre schema builder handed in so a test can make it fail.
+/// [`write()`], with the genre schema builder handed in so a test can make it fail.
 fn write_after<S>(
     root: &Path,
     genre: impl FnOnce() -> std::result::Result<S, slopvac_context::GenreSchemaError>,
