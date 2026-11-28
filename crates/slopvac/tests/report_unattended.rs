@@ -1,0 +1,613 @@
+//! `slopvac report --gh --unattended`: filing on a release candidate for a user who turned issue
+//! reporting on.
+//!
+//! The built binary is a development build, so it is always a stable channel. The tests of the
+//! release-candidate path call the library with `Channel::Candidate`, the same seam the release
+//! workflow's `evals` job uses with an rc version. Every test points `XDG_STATE_HOME` at its own
+//! temporary directory, and none sets `CI` or `GITHUB_ACTIONS` unless it tests them.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![cfg(unix)]
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+
+use rstest::rstest;
+use slopvac_cli::cli;
+use slopvac_cli::env::MapEnv;
+use slopvac_cli::errors::CliError;
+use slopvac_cli::report::gh::{Found, Gh, GhError};
+use slopvac_cli::report::github::Opener;
+use slopvac_cli::report::unattended::Channel;
+use slopvac_cli::report::{run, Deps};
+
+/// The fixed time of every library test, in Unix seconds.
+const NOW: u64 = 1_800_000_000;
+const HOUR: u64 = 3_600;
+
+const BUG_FIELDS: [&str; 20] = [
+    "--field",
+    "agent=Claude Code",
+    "--field",
+    "model=test-model",
+    "--field",
+    "harness=test-harness 1.0",
+    "--field",
+    "latest=Yes",
+    "--field",
+    "duplicates=true",
+    "--field",
+    "environment={\"ok\":true}",
+    "--field",
+    "command=slopvac lint --stdin",
+    "--field",
+    "what-happened=it crashed",
+    "--field",
+    "expected=no crash",
+    "--field",
+    "reporter=true",
+];
+
+const ISSUE_URL: &str = "https://github.com/slopvac/slopvac/issues/77";
+
+/// A stand-in for the GitHub CLI that counts what it was asked to do.
+struct FakeGh {
+    checks: Cell<usize>,
+    searches: RefCell<Vec<String>>,
+    created: RefCell<Vec<String>>,
+    found: Result<Vec<Found>, GhError>,
+    create: Result<String, GhError>,
+}
+
+impl FakeGh {
+    fn new() -> Self {
+        Self {
+            checks: Cell::new(0),
+            searches: RefCell::default(),
+            created: RefCell::default(),
+            found: Ok(Vec::new()),
+            create: Ok(ISSUE_URL.to_owned()),
+        }
+    }
+
+    /// Every call, `check` included.
+    fn calls(&self) -> usize {
+        self.checks.get() + self.searches.borrow().len() + self.created.borrow().len()
+    }
+}
+
+impl Gh for FakeGh {
+    fn check(&self) -> Result<(), GhError> {
+        self.checks.set(self.checks.get() + 1);
+        Ok(())
+    }
+
+    fn create(&self, title: &str, _body_file: &Path) -> Result<String, GhError> {
+        self.created.borrow_mut().push(title.to_owned());
+        self.create.clone()
+    }
+
+    fn search(&self, title: &str) -> Result<Vec<Found>, GhError> {
+        self.searches.borrow_mut().push(title.to_owned());
+        self.found.clone()
+    }
+}
+
+struct NoBrowser;
+
+impl Opener for NoBrowser {
+    fn open(&self, _url: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// One run of `slopvac report` in a state directory of its own.
+struct World {
+    state: tempfile::TempDir,
+    work: tempfile::TempDir,
+    vars: Vec<(&'static str, &'static str)>,
+    gh: FakeGh,
+    channel: Channel,
+    offline: bool,
+    project_off: bool,
+}
+
+impl World {
+    /// A release candidate with consent `on` recorded now.
+    fn candidate() -> Self {
+        let w = Self {
+            state: tempfile::tempdir().unwrap(),
+            work: tempfile::tempdir().unwrap(),
+            vars: Vec::new(),
+            gh: FakeGh::new(),
+            channel: Channel::Candidate,
+            offline: false,
+            project_off: false,
+        };
+        w.seed("on", &[]);
+        w
+    }
+
+    fn record_path(&self) -> PathBuf {
+        self.state.path().join("slopvac").join("reporting.json")
+    }
+
+    fn seed_bytes(&self, bytes: &[u8]) {
+        std::fs::create_dir_all(self.record_path().parent().unwrap()).unwrap();
+        std::fs::write(self.record_path(), bytes).unwrap();
+    }
+
+    fn seed(&self, consent: &str, entries: &[u64]) {
+        let list: Vec<String> = entries.iter().map(u64::to_string).collect();
+        self.seed_bytes(
+            format!(
+                "{{\"schema\":1,\"consent\":\"{consent}\",\"recorded\":5,\"unattended\":[{}]}}",
+                list.join(",")
+            )
+            .as_bytes(),
+        );
+    }
+
+    /// The bytes of the record, or `None` when no file exists.
+    fn record(&self) -> Option<Vec<u8>> {
+        std::fs::read(self.record_path()).ok()
+    }
+
+    /// The `unattended` entries of the record.
+    fn entries(&self) -> Vec<u64> {
+        let record: serde_json::Value = serde_json::from_slice(&self.record().unwrap()).unwrap();
+        record["unattended"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect()
+    }
+
+    /// `report bug --title <title> ... --gh <flags>` with a body file in the work directory.
+    fn args(&self, title: &str, flags: &[&str]) -> Vec<String> {
+        let mut args = vec!["bug".to_owned(), "--title".to_owned(), title.to_owned()];
+        args.extend(BUG_FIELDS.iter().map(|s| (*s).to_owned()));
+        args.push("--body-file".to_owned());
+        args.push(self.work.path().join("body.md").display().to_string());
+        args.push("--gh".to_owned());
+        args.extend(flags.iter().map(|s| (*s).to_owned()));
+        args
+    }
+
+    fn run(&self, args: &[String]) -> Result<u8, CliError> {
+        let state = self.state.path().display().to_string();
+        let mut vars: Vec<(&str, &str)> = vec![("XDG_STATE_HOME", &state)];
+        vars.extend(self.vars.iter().copied());
+        let env = MapEnv::new(&vars, false);
+        let matches = cli::command()
+            .try_get_matches_from(
+                ["slopvac", "report"]
+                    .into_iter()
+                    .chain(args.iter().map(String::as_str)),
+            )
+            .unwrap_or_else(|e| panic!("usage: {e}"));
+        let (_, m) = matches.subcommand().unwrap();
+        run(
+            m,
+            &Deps {
+                env: &env,
+                offline: self.offline,
+                cwd: PathBuf::from("/nonexistent-cwd-for-report-tests"),
+                opener: &NoBrowser,
+                gh: &self.gh,
+                channel: self.channel,
+                clock: &|| Some(NOW),
+                project_off: self.project_off,
+            },
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+    }
+
+    /// File `title` unattended.
+    fn file(&self, title: &str) -> Result<u8, CliError> {
+        self.run(&self.args(title, &["--unattended"]))
+    }
+
+    /// The code of the refusal of an unattended filing of the default title.
+    fn refusal(&self) -> CliError {
+        self.file("crash on empty input").unwrap_err()
+    }
+}
+
+mod conformance {
+    use super::*;
+
+    /// Conformance: N14
+    #[rstest]
+    #[case::off("off")]
+    #[case::unset("unset")]
+    fn without_consent_nothing_runs_and_the_record_stays(#[case] consent: &str) {
+        let w = World::candidate();
+        if consent == "unset" {
+            std::fs::remove_file(w.record_path()).unwrap();
+        } else {
+            w.seed(consent, &[]);
+        }
+        let before = w.record();
+        let err = w.refusal();
+        assert_eq!(err.code, "report-consent-missing", "{err}");
+        assert_eq!(w.gh.calls(), 0);
+        assert_eq!(w.record(), before);
+    }
+
+    /// Conformance: N14
+    #[test]
+    fn a_stable_build_refuses_and_nothing_runs() {
+        let mut w = World::candidate();
+        w.channel = Channel::Stable;
+        let before = w.record();
+        let err = w.refusal();
+        assert_eq!(err.code, "report-unattended-stable", "{err}");
+        assert_eq!(w.gh.calls(), 0);
+        assert_eq!(w.record(), before);
+    }
+
+    /// Conformance: N15
+    #[test]
+    fn a_fourth_filing_in_24_hours_starts_no_gh_issue_create() {
+        let w = World::candidate();
+        for title in ["one", "two", "three"] {
+            assert_eq!(w.file(title).unwrap(), 0);
+        }
+        assert_eq!(w.gh.created.borrow().len(), 3);
+        let before = w.record();
+        let calls = w.gh.calls();
+        let err = w.file("four").unwrap_err();
+        assert_eq!(err.code, "report-rate-limited", "{err}");
+        assert_eq!(w.gh.calls(), calls, "the refusal ran gh");
+        assert_eq!(w.record(), before);
+    }
+
+    /// Conformance: N18
+    #[rstest]
+    #[case::one("1")]
+    #[case::true_word("true")]
+    #[case::zero("0")]
+    #[case::any_text("anything")]
+    fn a_non_empty_do_not_track_refuses_and_starts_nothing(#[case] value: &'static str) {
+        let mut w = World::candidate();
+        w.vars.push(("DO_NOT_TRACK", value));
+        let before = w.record();
+        let err = w.refusal();
+        assert_eq!(err.code, "report-do-not-track", "{err}");
+        assert_eq!(w.gh.calls(), 0);
+        assert_eq!(w.record(), before);
+    }
+}
+
+#[test]
+fn an_empty_do_not_track_does_not_refuse() {
+    let mut w = World::candidate();
+    w.vars.push(("DO_NOT_TRACK", ""));
+    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+}
+
+#[test]
+fn a_candidate_with_consent_files_once_and_records_the_time() {
+    let w = World::candidate();
+    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+    assert_eq!(*w.gh.created.borrow(), ["[bug]: crash on empty input"]);
+    assert_eq!(w.entries(), [NOW]);
+}
+
+#[test]
+fn a_filing_keeps_the_consent_and_its_time() {
+    let w = World::candidate();
+    w.file("crash on empty input").unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&w.record().unwrap()).unwrap();
+    assert_eq!(record["consent"], "on");
+    assert_eq!(record["recorded"], 5);
+}
+
+#[rstest]
+#[case::ci("CI")]
+#[case::github_actions("GITHUB_ACTIONS")]
+fn ci_refuses_and_starts_nothing(#[case] var: &'static str) {
+    let mut w = World::candidate();
+    w.vars.push((var, "true"));
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "report-ci-refused", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
+    let mut w = World::candidate();
+    w.offline = true;
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "offline-network-needed", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn a_project_that_turns_reporting_off_refuses() {
+    let mut w = World::candidate();
+    w.project_off = true;
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "report-project-off", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn text_that_looks_private_refuses_and_names_the_field_and_never_the_text() {
+    let w = World::candidate();
+    let token = format!("{}{}", "ghp_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
+    let mut args = w.args("crash on empty input", &["--unattended"]);
+    args.extend(["--field".to_owned(), format!("output={token}")]);
+    let before = w.record();
+    let err = w.run(&args).unwrap_err();
+    assert_eq!(err.code, "report-private-data", "{err}");
+    assert!(err.message.contains("output"), "{err}");
+    assert!(!err.message.contains(&token), "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn a_search_result_with_the_same_title_stops_the_filing() {
+    let mut w = World::candidate();
+    w.gh.found = Ok(vec![Found {
+        title: "  [BUG]: Crash on EMPTY input ".to_owned(),
+        url: "https://github.com/slopvac/slopvac/issues/9".to_owned(),
+    }]);
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "report-duplicate", "{err}");
+    assert!(
+        err.message
+            .contains("https://github.com/slopvac/slopvac/issues/9"),
+        "{err}"
+    );
+    assert!(w.gh.created.borrow().is_empty());
+    assert_eq!(w.record(), before, "a duplicate uses no slot");
+}
+
+#[test]
+fn an_issue_with_another_title_is_not_a_duplicate() {
+    let mut w = World::candidate();
+    w.gh.found = Ok(vec![Found {
+        title: "[bug]: crash on empty input and more".to_owned(),
+        url: "https://github.com/slopvac/slopvac/issues/9".to_owned(),
+    }]);
+    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+    assert_eq!(w.gh.created.borrow().len(), 1);
+}
+
+#[test]
+fn the_search_asks_for_the_title_of_the_report() {
+    let w = World::candidate();
+    w.file("crash on empty input").unwrap();
+    assert_eq!(*w.gh.searches.borrow(), ["[bug]: crash on empty input"]);
+}
+
+#[rstest]
+#[case::exit(GhError::Failed(Some(1)))]
+#[case::timeout(GhError::Failed(None))]
+#[case::unreadable(GhError::Unreadable)]
+fn a_failed_search_refuses_and_files_nothing(#[case] failure: GhError) {
+    let mut w = World::candidate();
+    w.gh.found = Err(failure);
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "report-search-failed", "{err}");
+    assert!(w.gh.created.borrow().is_empty());
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn three_fresh_entries_refuse_a_fourth_and_leave_the_record() {
+    let w = World::candidate();
+    w.seed("on", &[NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR]);
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "report-rate-limited", "{err}");
+    assert_eq!(w.gh.calls(), 0, "the limit comes before the search");
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn an_entry_older_than_24_hours_does_not_count_and_is_pruned_on_the_write() {
+    let w = World::candidate();
+    let stale = NOW - 25 * HOUR;
+    let fresh = [NOW - 3 * HOUR, NOW - HOUR];
+    w.seed("on", &[stale, fresh[0], fresh[1]]);
+    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+    assert_eq!(w.entries(), [fresh[0], fresh[1], NOW]);
+}
+
+#[test]
+fn an_entry_inside_24_hours_still_counts() {
+    let w = World::candidate();
+    w.seed("on", &[NOW - 23 * HOUR, NOW - 2 * HOUR, NOW - HOUR]);
+    assert_eq!(w.refusal().code, "report-rate-limited");
+}
+
+#[test]
+fn a_failed_create_still_uses_its_slot() {
+    let mut w = World::candidate();
+    w.gh.create = Err(GhError::Failed(Some(1)));
+    let err = w.refusal();
+    assert_eq!(err.code, "report-gh-failed", "{err}");
+    assert_eq!(w.entries(), [NOW]);
+}
+
+#[rstest]
+#[case::empty(b"".as_slice())]
+#[case::not_json(b"consent: on".as_slice())]
+#[case::unknown_field(br#"{"schema":1,"consent":"on","recorded":5,"unattended":[],"x":1}"#.as_slice())]
+#[case::other_schema(br#"{"schema":2,"consent":"on","recorded":5,"unattended":[]}"#.as_slice())]
+fn a_damaged_record_refuses_with_a_state_failure_and_stays_as_it_was(#[case] bytes: &[u8]) {
+    let w = World::candidate();
+    w.seed_bytes(bytes);
+    let err = w.refusal();
+    assert_eq!(err.code, "report-state-failed", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record().unwrap(), bytes);
+}
+
+#[rstest]
+#[case::candidate(Channel::Candidate)]
+#[case::stable(Channel::Stable)]
+fn an_attended_filing_ignores_the_cap_and_leaves_the_record(#[case] channel: Channel) {
+    let mut w = World::candidate();
+    w.channel = channel;
+    w.seed("on", &[NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR]);
+    let before = w.record();
+    let args = w.args("crash on empty input", &["--yes"]);
+    assert_eq!(w.run(&args).unwrap(), 0);
+    assert_eq!(w.gh.created.borrow().len(), 1);
+    assert!(w.gh.searches.borrow().is_empty());
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn an_attended_filing_needs_no_record() {
+    let w = World::candidate();
+    std::fs::remove_file(w.record_path()).unwrap();
+    let args = w.args("crash on empty input", &["--yes"]);
+    assert_eq!(w.run(&args).unwrap(), 0);
+    assert!(w.record().is_none());
+}
+
+/// The built binary. It is a development build, so it is a stable channel.
+mod binary {
+    use super::*;
+    use assert_cmd::Command;
+    use assert_cmd::cargo::CommandCargoExt;
+    use predicates::prelude::*;
+
+    /// A `gh` on `PATH` that records every call and answers as a logged-in `gh` does.
+    fn counting_gh(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let log = dir.join("calls.log");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = auth ]; then exit 0; fi\necho {ISSUE_URL}\n",
+            log.display()
+        );
+        let bin = dir.join("gh");
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        log
+    }
+
+    fn slopvac(bin_dir: &Path, state: &Path) -> Command {
+        let mut std_cmd = std::process::Command::cargo_bin("slopvac").expect("binary builds");
+        for var in [
+            "CI",
+            "GITHUB_ACTIONS",
+            "DO_NOT_TRACK",
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "FORCE_COLOR",
+            "CLICOLOR_FORCE",
+        ] {
+            std_cmd.env_remove(var);
+        }
+        std_cmd
+            .env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("PATH", bin_dir)
+            .env("XDG_STATE_HOME", state);
+        Command::from_std(std_cmd)
+    }
+
+    fn report_args(body: &Path, flags: &[&str]) -> Vec<String> {
+        let mut args = vec!["report", "bug", "--title", "crash on empty input"]
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>();
+        args.extend(BUG_FIELDS.iter().map(|s| (*s).to_owned()));
+        args.extend(["--body-file".to_owned(), body.display().to_string()]);
+        args.push("--gh".to_owned());
+        args.extend(flags.iter().map(|s| (*s).to_owned()));
+        args
+    }
+
+    /// Conformance: N14
+    #[test]
+    fn a_stable_build_refuses_unattended_and_runs_no_gh() {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let log = counting_gh(bin_dir.path());
+        let state = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let body = work.path().join("b.md");
+        slopvac(bin_dir.path(), state.path())
+            .args(report_args(&body, &["--unattended"]))
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("error[report-unattended-stable]"));
+        assert!(!log.exists(), "gh ran");
+        assert!(!body.exists(), "the body was written");
+        assert_eq!(std::fs::read_dir(state.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_attended_filing_ignores_the_cap_and_leaves_the_record_as_it_was() {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let log = counting_gh(bin_dir.path());
+        let state = tempfile::tempdir().unwrap();
+        let dir = state.path().join("slopvac");
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let record = format!(
+            "{{\"schema\":1,\"consent\":\"on\",\"recorded\":5,\"unattended\":[{},{},{}]}}",
+            now - 30,
+            now - 20,
+            now - 10
+        );
+        std::fs::write(dir.join("reporting.json"), &record).unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let body = work.path().join("b.md");
+        slopvac(bin_dir.path(), state.path())
+            .args(report_args(&body, &["--yes"]))
+            .assert()
+            .code(0);
+        let calls = std::fs::read_to_string(log).unwrap();
+        assert!(calls.contains("issue create"), "{calls}");
+        assert!(!calls.contains("issue list"), "{calls}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("reporting.json")).unwrap(),
+            record
+        );
+    }
+
+    #[test]
+    fn unattended_cannot_be_combined_with_a_document_sample() {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let body = work.path().join("b.md");
+        let sample = work.path().join("s.txt");
+        std::fs::write(&sample, "text").unwrap();
+        slopvac(bin_dir.path(), state.path())
+            .args(report_args(
+                &body,
+                &["--unattended", "--include-text", sample.to_str().unwrap()],
+            ))
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("error[usage]"));
+    }
+}
