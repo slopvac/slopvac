@@ -419,7 +419,10 @@ fn check_above(dir: &Dir) -> Result<(), CopyFailure> {
         .map_err(|e| run_dir_failed(Cause::Io(e.kind())))?;
     let owner_ok = meta.uid() == 0 || meta.uid() == rustix::process::getuid().as_raw();
     let sticky_root = meta.uid() == 0 && meta.mode() & 0o1000 != 0;
-    if owner_ok && (sticky_root || meta.mode() & 0o022 == 0) {
+    // The break: a directory that the user's own group can write is allowed.
+    let my_group = meta.gid() == rustix::process::getgid().as_raw();
+    let closed = meta.mode() & 0o002 == 0 && (my_group || meta.mode() & 0o020 == 0);
+    if owner_ok && (sticky_root || closed) {
         Ok(())
     } else {
         Err(run_dir_failed(Cause::Refused(TrustPhrase::RunDirAncestor)))
