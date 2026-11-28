@@ -1,8 +1,10 @@
 //! The trust store: which plugin contents the user has approved.
 //!
 //! Trust is a content hash recorded by `slopvac plugins trust` (mise-style, no
-//! prompts). Nothing else writes it: [`TrustGate::check`] only reads, and the
-//! fetch, sync and update code has no handle to [`TrustStore::record`]. CI can
+//! prompts). Nothing else writes it: [`TrustGate::check`] only reads the store,
+//! and the fetch, sync and update code has no handle to [`TrustStore::record`].
+//! A check that allows a spawn writes the private copy of the tree that the
+//! plugin runs from, in the run directory ([`TrustGate::with_run_dir`]). CI can
 //! name hashes in `SLOPVAC_TRUST`. The store lives in the user's state
 //! directory. A file with the same name in a project is never read.
 //!
@@ -46,13 +48,14 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::error::PluginError;
-use crate::extract::{ExtractError, TreeHash, tree_hash, verify_tree};
+use crate::extract::{ExtractError, TreeHash, tree_snapshot, verify_tree};
 use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::PluginDeclaration;
 use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime};
 use crate::revoke::{RevocationError, RevocationList, Revocations};
+use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy};
 use crate::sign::{
     PublicKey, RotationProof, SignError, canonical_json, is_reserved_namespace, verify_rotation,
 };
@@ -1188,11 +1191,12 @@ impl SpawnGate for TrustGate {
         if spec.cwd != vp.root {
             return Err(PluginError::HashMismatch(messages::mismatch_cwd(name)));
         }
-        // Spawning recomputes the tree hash: a cached tree is untrusted input (E8, P10).
-        // Same comparison as `verify_tree`, kept inline so the error can name the new hash.
-        match tree_hash(&vp.root) {
-            Ok(actual) if actual == vp.tree => {}
-            Ok(actual) => {
+        // Spawning recomputes the tree hash: a cached tree is untrusted input (E8, P10). The same
+        // pass keeps every file's bytes, and the private copy the plugin runs from is written
+        // from them, so nothing read after the comparison reaches the spawn.
+        let files = match tree_snapshot(&vp.root) {
+            Ok((actual, files)) if actual == vp.tree => files,
+            Ok((actual, _)) => {
                 return Err(PluginError::HashMismatch(messages::mismatch_tree_changed(
                     name,
                     &actual.to_string(),
@@ -1205,7 +1209,7 @@ impl SpawnGate for TrustGate {
                     &e.unescaped(),
                 )));
             }
-        }
+        };
         // The Y5 trade-off: metadata only here, content hashes in `plugins status` and `doctor`.
         if let Some(env) = self.python.get(name)
             && let Err(e) = env.check_quick()
@@ -1248,10 +1252,50 @@ impl SpawnGate for TrustGate {
             Err(_) => return Err(PluginError::Untrusted(name.clone())),
         };
         match state {
-            TrustState::Trusted | TrustState::TrustedByEnv => Ok(Launch::as_named(spec)),
+            TrustState::Trusted | TrustState::TrustedByEnv => self.launch(vp, spec, &files),
             TrustState::Revoked | TrustState::Untrusted { .. } => Err(PluginError::Untrusted(
                 messages::name_with(name, &hash.to_string()),
             )),
         }
+    }
+}
+
+impl TrustGate {
+    /// Write the private copy of the tree from the bytes the hash pass read, and launch from it:
+    /// a program in the tree runs from the copy, and the copy is the working directory. A
+    /// program outside the tree keeps its path.
+    fn launch(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: &PluginSpec,
+        files: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<Launch, PluginError> {
+        let failed = |f: CopyFailure| {
+            let cause = match f.cause {
+                Cause::Refused(why) => why.as_static().to_owned(),
+                Cause::Io(kind) => kind.to_string(),
+            };
+            PluginError::SpawnFailed(messages::name_with(
+                &spec.name,
+                &messages::trust_io(f.what.as_static(), &cause),
+            ))
+        };
+        let run_dir = match &self.run_dir {
+            Some(dir) => dir.clone(),
+            None => slopvac_fs::cache_dir()
+                .map_err(|_| {
+                    failed(CopyFailure {
+                        what: TrustPhrase::RunDir,
+                        cause: Cause::Io(io::ErrorKind::NotFound),
+                    })
+                })?
+                .join(RUN_DIR),
+        };
+        let copy = RunCopy::make(&run_dir, files).map_err(failed)?;
+        let program = match spec.program.strip_prefix(&vp.root) {
+            Ok(rel) => copy.tree().join(rel),
+            Err(_) => spec.program.clone(),
+        };
+        Ok(Launch::from_copy(program, copy))
     }
 }

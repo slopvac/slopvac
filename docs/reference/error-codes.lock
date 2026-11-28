@@ -1568,6 +1568,7 @@ plugins-trust-not-a-hash text
 plugins-trust-not-containment text
 plugins-trust-not-pinned text
 plugins-trust-opening text
+plugins-trust-phrase-copy-tree text
 plugins-trust-phrase-draw-key text
 plugins-trust-phrase-install-key text
 plugins-trust-phrase-key-mismatch text
@@ -1583,6 +1584,10 @@ plugins-trust-phrase-path-empty text
 plugins-trust-phrase-python-flags text
 plugins-trust-phrase-replace-store text
 plugins-trust-phrase-resolve-tree text
+plugins-trust-phrase-run-dir text
+plugins-trust-phrase-run-dir-link text
+plugins-trust-phrase-run-dir-mode text
+plugins-trust-phrase-run-dir-owner text
 plugins-trust-phrase-secure-dir text
 plugins-trust-phrase-secure-file text
 plugins-trust-phrase-store-over-cap text

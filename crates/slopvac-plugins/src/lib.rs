@@ -40,6 +40,7 @@ pub mod process;
 pub mod protocol;
 pub mod pyenv;
 pub mod revoke;
+mod run_copy;
 pub mod sign;
 pub mod strict;
 pub mod sync;

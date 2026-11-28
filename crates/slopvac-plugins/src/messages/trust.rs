@@ -382,6 +382,26 @@ pub(crate) enum TrustPhrase {
     #[code("plugins-trust-phrase-resolve-tree")]
     #[text("resolving the plugin tree")]
     ResolveTree,
+    /// The operation of preparing the directory that holds the private copies of plugin trees.
+    #[code("plugins-trust-phrase-run-dir")]
+    #[text("preparing the plugin run directory")]
+    RunDir,
+    /// The run directory is a link or not a directory.
+    #[code("plugins-trust-phrase-run-dir-link")]
+    #[text("it is a symbolic link or not a directory")]
+    RunDirLink,
+    /// The run directory belongs to another user.
+    #[code("plugins-trust-phrase-run-dir-owner")]
+    #[text("it is owned by another user")]
+    RunDirOwner,
+    /// The run directory grants access to group or others.
+    #[code("plugins-trust-phrase-run-dir-mode")]
+    #[text("it is open to group or others")]
+    RunDirMode,
+    /// The operation of copying the verified tree that a spawn runs from.
+    #[code("plugins-trust-phrase-copy-tree")]
+    #[text("copying the plugin tree")]
+    CopyTree,
     /// The operation of securing the store file.
     #[code("plugins-trust-phrase-secure-file")]
     #[text("securing the trust file")]
@@ -1646,6 +1666,14 @@ mod tests {
             (TrustPhrase::ReplaceStore, "replacing the trust store"),
             (TrustPhrase::SecureDir, "securing the trust directory"),
             (TrustPhrase::ResolveTree, "resolving the plugin tree"),
+            (TrustPhrase::RunDir, "preparing the plugin run directory"),
+            (
+                TrustPhrase::RunDirLink,
+                "it is a symbolic link or not a directory",
+            ),
+            (TrustPhrase::RunDirOwner, "it is owned by another user"),
+            (TrustPhrase::RunDirMode, "it is open to group or others"),
+            (TrustPhrase::CopyTree, "copying the plugin tree"),
             (TrustPhrase::SecureFile, "securing the trust file"),
             (TrustPhrase::TempKey, "creating a temporary trust key file"),
             (TrustPhrase::WriteKey, "writing the trust key"),

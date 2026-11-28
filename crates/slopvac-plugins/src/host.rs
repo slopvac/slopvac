@@ -45,6 +45,7 @@ use crate::protocol::{
     NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId, encode,
     method,
 };
+use crate::run_copy::RunCopy;
 use crate::strict;
 
 /// Body limit that applies until `initialize` completes.
@@ -300,12 +301,15 @@ pub struct PluginSpec {
 /// Where a checked plugin starts: the program and the working directory that its
 /// [`SpawnGate`] chose.
 ///
-/// The host spawns from these, never from the spec's own paths.
+/// The host spawns from these, never from the spec's own paths. A launch from a private copy
+/// of the tree owns that copy, and the connection keeps it until the plugin has been reaped.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Launch {
     program: PathBuf,
     cwd: PathBuf,
+    /// Held, never read: dropping it removes the copy.
+    _copy: Option<RunCopy>,
 }
 
 impl Launch {
@@ -315,6 +319,16 @@ impl Launch {
         Self {
             program: spec.program.clone(),
             cwd: spec.cwd.clone(),
+            _copy: None,
+        }
+    }
+
+    /// Start `program` in the private copy `copy`, which becomes the working directory.
+    pub(crate) fn from_copy(program: PathBuf, copy: RunCopy) -> Self {
+        Self {
+            program,
+            cwd: copy.tree().to_owned(),
+            _copy: Some(copy),
         }
     }
 
