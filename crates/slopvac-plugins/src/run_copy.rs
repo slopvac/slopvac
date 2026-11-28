@@ -2,8 +2,8 @@
 //!
 //! The trust gate hashes the store tree in one pass that keeps every file's bytes, and compares
 //! the hash with the verified one. The copy holds only those bytes, so a change to the store tree
-//! after that pass never reaches the plugin. A change during the pass changes the hash, and the
-//! gate refuses the spawn. A process of the same user can still change the copy before the exec, which
+//! after that pass never reaches the plugin. A change during the pass changes the hash, so the
+//! spawn fails with `plugin-hash-mismatch`. A process of the same user can still change the copy before the exec, which
 //! residual risk R6 accepts.
 //!
 //! Layout, under a run directory that the caller names (by default `plugin-runs` in the per-user
