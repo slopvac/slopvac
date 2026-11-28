@@ -2273,12 +2273,15 @@ mod unix_only {
         );
     }
 
-    /// Every path below `dir` with its mode and, for a file, its bytes. Links are not followed.
+    /// Every path below `dir` with its mode and, for a file, its bytes. Links are not followed,
+    /// and a path that is gone is left out.
     fn listing(dir: &Path) -> Vec<(PathBuf, u32, Option<Vec<u8>>)> {
         let mut out = Vec::new();
         let mut stack = vec![dir.to_path_buf()];
         while let Some(d) = stack.pop() {
-            let meta = fs::symlink_metadata(&d).unwrap();
+            let Ok(meta) = fs::symlink_metadata(&d) else {
+                continue;
+            };
             let bytes = meta.is_file().then(|| fs::read(&d).unwrap());
             out.push((d.clone(), meta.permissions().mode() & 0o7777, bytes));
             if meta.is_dir() {
