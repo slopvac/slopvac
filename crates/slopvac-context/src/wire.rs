@@ -15,7 +15,7 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use slopvac_config::MIN_STRING;
+use slopvac_config::MinString;
 use slopvac_model::{ContextTag, GenreId, SchemaVersion, x_extensions};
 use slopvac_rules::schema_generator;
 
@@ -143,13 +143,6 @@ fn signal_object(schema: &mut Schema) {
         schema.insert("allOf".into(), all_of.clone());
     }
 }
-
-// A string of at least `MIN_STRING` characters, the floor the reader checks. `NonEmptyString`
-// in `slopvac-model` states a literal 1, so the genre fields use this type instead. It is
-// inline and has no doc comment, so the generated schema names no definition for it.
-#[derive(JsonSchema)]
-#[schemars(with = "String", inline, extend("minLength" = MIN_STRING))]
-struct MinString;
 
 /// One detection signal. kind selects which other field applies: path takes a glob over the
 /// file path, front-matter takes a key and an optional value, heading takes a PCRE2 pattern

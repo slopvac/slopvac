@@ -11,13 +11,13 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
 use serde::de::{self, Visitor};
 use slopvac_config::{
-    BUDGET_MINIMUM, BUDGET_NONE, FilesError, FilesMatcher, has_min_length, is_name, is_ref,
-    is_rule_key,
+    BUDGET_MINIMUM, BUDGET_NONE, FilesError, FilesMatcher, RULE_LEVELS, has_min_length, is_name,
+    is_ref, is_rule_key,
 };
 
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
-    MIN_SIGNALS, check_schema_version, present,
+    MIN_SIGNALS, check_schema_version, present, unit_variant,
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, normalize_path};
 
@@ -70,34 +70,50 @@ pub enum NoBudget {
 
 impl<'de> Deserialize<'de> for NoBudget {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl Visitor<'_> for V {
-            type Value = NoBudget;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "the string `{BUDGET_NONE}`")
-            }
-
-            fn visit_str<E: de::Error>(self, v: &str) -> Result<NoBudget, E> {
-                if v == BUDGET_NONE {
-                    Ok(NoBudget::None)
-                } else {
-                    Err(E::unknown_variant(v, &[BUDGET_NONE]))
-                }
-            }
-        }
-        d.deserialize_str(V)
+        unit_variant(d, "NoBudget", &[BUDGET_NONE], |name| {
+            (name == BUDGET_NONE).then_some(NoBudget::None)
+        })
     }
+}
+
+/// Read a level. `Level` takes the plain name only, because `ConfigLevel::from_value` relies on
+/// that. A genre file has always taken the one-entry map form too, so this reads the name through
+/// `unit_variant` and `Level`'s own spellings.
+fn level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RuleLevel, D::Error> {
+    unit_variant(d, "RuleLevel", RULE_LEVELS, |name| {
+        RuleLevel::ALL.into_iter().find(|l| l.as_str() == name)
+    })
+}
+
+/// `deserialize_with` for an optional level: absent is `None`, and a present `null` is an error.
+fn present_level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<RuleLevel>, D::Error> {
+    level(d).map(Some)
+}
+
+/// `deserialize_with` for a map of levels.
+fn level_map<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, RuleLevel>, D::Error> {
+    struct Named(RuleLevel);
+
+    impl<'de> Deserialize<'de> for Named {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            level(d).map(Named)
+        }
+    }
+
+    let named = BTreeMap::<String, Named>::deserialize(d)?;
+    Ok(named.into_iter().map(|(k, Named(l))| (k, l)).collect())
 }
 
 /// The table form of `CategorySettings`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CategoryTable {
     /// Level of the category.
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "present_level")]
     pub severity: Option<RuleLevel>,
     /// Lowest level that inherited rules may report at.
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "present_level")]
     pub minimum_severity: Option<RuleLevel>,
     /// Density budget.
     #[serde(default, deserialize_with = "present")]
@@ -129,8 +145,7 @@ impl<'de> Deserialize<'de> for CategorySettings {
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<CategorySettings, E> {
-                RuleLevel::deserialize(de::value::StrDeserializer::new(v))
-                    .map(CategorySettings::Level)
+                level(de::value::StrDeserializer::new(v)).map(CategorySettings::Level)
             }
 
             fn visit_map<A: de::MapAccess<'de>>(
@@ -189,29 +204,16 @@ pub(crate) const SIGNAL_KIND_NAMES: [&str; 4] = [
     SignalKind::Text.as_str(),
 ];
 
+impl SignalKind {
+    /// Every kind, in the order of [`SIGNAL_KIND_NAMES`].
+    const ALL: [Self; 4] = [Self::Path, Self::FrontMatter, Self::Heading, Self::Text];
+}
+
 impl<'de> Deserialize<'de> for SignalKind {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl Visitor<'_> for V {
-            type Value = SignalKind;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a signal kind")
-            }
-
-            fn visit_str<E: de::Error>(self, v: &str) -> Result<SignalKind, E> {
-                [
-                    SignalKind::Path,
-                    SignalKind::FrontMatter,
-                    SignalKind::Heading,
-                    SignalKind::Text,
-                ]
-                .into_iter()
-                .find(|kind| kind.as_str() == v)
-                .ok_or_else(|| E::unknown_variant(v, &SIGNAL_KIND_NAMES))
-            }
-        }
-        d.deserialize_str(V)
+        unit_variant(d, "SignalKind", &SIGNAL_KIND_NAMES, |name| {
+            Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+        })
     }
 }
 
@@ -354,7 +356,7 @@ pub struct GenreSpec {
     #[serde(default)]
     pub categories: BTreeMap<String, CategorySettings>,
     /// Level per rule name.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "level_map")]
     pub rules: BTreeMap<String, RuleLevel>,
     #[serde(flatten)]
     _extensions: Extensions,

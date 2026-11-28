@@ -10,15 +10,6 @@ use crate::{
     builtin_genres,
 };
 
-fn level(l: RuleLevel) -> &'static str {
-    match l {
-        RuleLevel::Error => "error",
-        RuleLevel::Warning => "warning",
-        RuleLevel::Suggestion => "suggestion",
-        RuleLevel::Off => "off",
-    }
-}
-
 fn scalar(s: &Scalar) -> String {
     match s {
         Scalar::Bool(b) => b.to_string(),
@@ -52,10 +43,10 @@ fn signal(s: &Signal) -> String {
 fn category(name: &str, t: &CategoryTable) -> String {
     let mut dials = Vec::new();
     if let Some(l) = t.severity {
-        dials.push(format!("severity `{}`", level(l)));
+        dials.push(format!("severity `{}`", l.as_str()));
     }
     if let Some(l) = t.minimum_severity {
-        dials.push(format!("minimum severity `{}`", level(l)));
+        dials.push(format!("minimum severity `{}`", l.as_str()));
     }
     match t.max_per_100_words {
         Some(Budget::Limit(n)) => dials.push(format!("budget {n} findings per 100 words")),
@@ -158,7 +149,7 @@ fn page(reg: &GenreRegistry, spec: &GenreSpec) -> String {
         .rules(id)
         .expect(valid)
         .iter()
-        .map(|(rule, l)| format!("- `{rule}`: `{}`", level(*l)))
+        .map(|(rule, l)| format!("- `{rule}`: `{}`", l.as_str()))
         .collect();
     list_or(&mut out, &rules, "This genre sets no rule levels.");
     out.push_str("\n## Context tags\n\n");

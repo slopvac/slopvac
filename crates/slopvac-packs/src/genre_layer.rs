@@ -11,15 +11,6 @@ pub(crate) fn display_path(pack: &PackId, file: &str) -> String {
     format!("plugin:{pack}/{file}")
 }
 
-const fn level(l: RuleLevel) -> &'static str {
-    match l {
-        RuleLevel::Error => "error",
-        RuleLevel::Warning => "warning",
-        RuleLevel::Suggestion => "suggestion",
-        RuleLevel::Off => "off",
-    }
-}
-
 fn key(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).to_owned()).collect()
 }
@@ -87,16 +78,16 @@ pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Sett
         let written = |dial: &'static str| ["categories", category.as_str(), dial];
         match dials {
             CategorySettings::Level(l) => {
-                push(at("severity"), json!(level(*l)), &written("severity"));
+                push(at("severity"), json!(l.as_str()), &written("severity"));
             }
             CategorySettings::Table(t) => {
                 if let Some(l) = t.severity {
-                    push(at("severity"), json!(level(l)), &written("severity"));
+                    push(at("severity"), json!(l.as_str()), &written("severity"));
                 }
                 if let Some(l) = t.minimum_severity {
                     push(
                         at("minimum_severity"),
-                        json!(level(l)),
+                        json!(l.as_str()),
                         &written("minimum_severity"),
                     );
                 }
@@ -127,7 +118,7 @@ pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Sett
         };
         push(
             key(&["rules", &name]),
-            json!(level(*l)),
+            json!(l.as_str()),
             &["rules", rule.as_str()],
         );
     }

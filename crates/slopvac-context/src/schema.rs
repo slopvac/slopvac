@@ -83,3 +83,37 @@ pub(crate) const MIN_SIGNALS: usize = 1;
 
 #[cfg(test)]
 mod patterns;
+
+/// Read the name of a unit variant the way a derived enum does: a plain string, or a map with
+/// one entry whose key is the name and whose value is null. `find` maps a name to its variant, so
+/// the spellings stay with the type that owns them.
+pub(crate) fn unit_variant<'de, D, T>(
+    d: D,
+    what: &'static str,
+    names: &'static [&'static str],
+    find: fn(&str) -> Option<T>,
+) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct V<T> {
+        names: &'static [&'static str],
+        find: fn(&str) -> Option<T>,
+    }
+
+    impl<'de, T> Visitor<'de> for V<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "one of {:?}", self.names)
+        }
+
+        fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<T, A::Error> {
+            let (name, variant) = data.variant::<String>()?;
+            de::VariantAccess::unit_variant(variant)?;
+            (self.find)(&name).ok_or_else(|| de::Error::unknown_variant(&name, self.names))
+        }
+    }
+
+    d.deserialize_enum(what, names, V { names, find })
+}

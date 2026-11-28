@@ -613,12 +613,12 @@ pub fn frontmatter_schema() -> Value {
 #[schemars(with = "String", extend("minLength" = MIN_STRING, "pattern" = REL_PATH_PATTERN))]
 pub(crate) struct RelPath;
 
-// A string of at least `MIN_STRING` characters, the floor the readers check. `NonEmptyString`
-// in `slopvac-model` states a literal 1, so the style fields use this type instead. It is
-// inline and has no doc comment, so the generated schema names no definition for it.
+/// A string of at least `MIN_STRING` characters, the floor the readers check. `NonEmptyString`
+/// in `slopvac-model` states a literal 1, so the config, style and genre fields use this type
+/// instead. It is inline, so the generated schema names no definition for it.
 #[derive(JsonSchema)]
 #[schemars(with = "String", inline, extend("minLength" = MIN_STRING))]
-pub(crate) struct MinString;
+pub struct MinString;
 
 /// Terms the style brings.
 #[derive(JsonSchema)]
