@@ -544,7 +544,7 @@ mod tests {
     #[rstest]
     #[case::unpinned(
         Pins::None,
-        "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
+        "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
     )]
     #[case::rotated(
         Pins::OtherKeyForTheNamespace,
@@ -552,7 +552,7 @@ mod tests {
     )]
     #[case::pinned_for_another_namespace(
         Pins::SignerForAnotherNamespace,
-        "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
+        "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
     )]
     fn a_signed_code_plugin_whose_key_is_not_pinned_is_refused(
         #[case] pins: Pins,
