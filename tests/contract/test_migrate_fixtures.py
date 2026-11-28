@@ -1,9 +1,10 @@
 """Fail when slopvac-migrate's 2.x mapping data drifts from the contract.
 
 `crates/slopvac-migrate` bundles the rename table, the `core:legacy-<profile>` styles,
-the 2.x rule catalogue and the `--preserve-behavior` vectors. Each is generated from
-`docs/contract/compat/profiles/`, the 2.x ruleset, the rule converter and
-`tests/contract/preserve_expansion.py`. This test fails until the files are regenerated
+the 2.x rule catalogue, the `--preserve-behavior` vectors and the 2.x levels of the
+migration end-to-end fixture repositories. Each is generated from
+`docs/contract/compat/profiles/`, the 2.x ruleset, the rule converter,
+`tests/contract/preserve_expansion.py` and `crates/slopvac/tests/fixtures/migration_e2e/`. This test fails until the files are regenerated
 with `crates/slopvac-migrate/tests/fixtures/generate.py`.
 
 The other tests run the generator on a copy of the generated files (`--out`), so they
@@ -28,6 +29,7 @@ OUTPUTS = (
     "data/legacy/legacy-strict.toml",
     "data/legacy/legacy-normal.toml",
     "data/legacy/legacy-relaxed.toml",
+    "tests/fixtures/preserve/migration-e2e.json",
     "tests/fixtures/preserve/refused-blocklist.json",
     "tests/fixtures/preserve/vectors.json",
 )

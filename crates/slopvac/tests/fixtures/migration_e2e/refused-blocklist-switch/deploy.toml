@@ -1,5 +1,5 @@
 # Words this project refuses.
 [[entries]]
 word = "deploy"
-pos = "n"
+pos = "Noun"
 reason = "Say release."

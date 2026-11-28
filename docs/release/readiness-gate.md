@@ -45,7 +45,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Fails until they exist. The matrix marks preserve rows `pending`. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
-| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Fails until they exist. |
+| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Fails until the release binary and the budgets file exist. |
 
