@@ -63,7 +63,14 @@ def listing(
 
 
 DEMO = listing(
-    [category("demo", title="Demo <category>", description="A demo.")],
+    [
+        category(
+            "demo",
+            title="Demo <category>",
+            description="A demo.",
+            recommended_for=["consumer", "internal"],
+        )
+    ],
     [
         rule(
             "demo",
@@ -87,8 +94,9 @@ DEMO = listing(
             citation={
                 "source": "Hand written \u2014 draft",
                 "url": "https://example.test/foo",
-                "note": "Checked by hand.",
+                "note": "Checked <by> hand.",
                 "ste_ref": "9:1.2",
+                "orwell_ref": "Rule 3",
             },
         )
     ],

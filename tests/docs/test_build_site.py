@@ -212,6 +212,33 @@ def test_empty_rewrite_and_note_are_rendered(sources: dict[str, Path]) -> None:
     assert "Note: The ending is dropped." in page
 
 
+def test_exceptions_show_their_description_beside_the_name(
+    sources: dict[str, Path],
+) -> None:
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "- quotation\n" in page
+    assert "- figure-caption: A caption names its figure." in page
+
+
+def test_the_citation_note_and_references_reach_the_page(
+    sources: dict[str, Path],
+) -> None:
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "Checked &lt;by&gt; hand." in page
+    assert "<by>" not in page
+    assert "STE reference: `9:1.2`" in page
+    assert "Orwell reference: `Rule 3`" in page
+
+
+def test_the_category_page_lists_the_genres_it_suits(sources: dict[str, Path]) -> None:
+    _run(sources)
+    assert "Recommended for: `consumer`, `internal`." in _read(
+        sources, "rules/demo/index.md"
+    )
+
+
 def test_category_and_root_indexes_link_each_page(sources: dict[str, Path]) -> None:
     _run(sources)
     assert "[Avoid foo](no-foo.md): `demo.no-foo`" in _read(
@@ -1098,3 +1125,68 @@ def test_removed_rules_fails_when_the_contract_file_is_missing(
     monkeypatch.setattr(build_site, "REMOVED_RULES_FILE", tmp_path / "missing.toml")
     with pytest.raises(FileNotFoundError):
         build_site.removed_rules()
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        pytest.param([], id="no-rules"),
+        pytest.param(
+            [rules_listing.rule("demo", "x", plugin="acme")], id="rules-of-one-plugin"
+        ),
+    ],
+)
+def test_a_listing_without_core_rules_stops_the_build(rules: list) -> None:
+    empty = rules_listing.listing([rules_listing.category("demo")], rules)
+    with pytest.raises(SystemExit, match="no `core:` rule"):
+        build_site.generate_rules(empty)
+
+
+def _stop_message(action) -> str:
+    """The message of the build stop that ``action`` raises; any other outcome fails."""
+    try:
+        action()
+    except SystemExit as stop:
+        return str(stop)
+    except Exception as err:  # noqa: BLE001 - the test reports the wrong kind
+        pytest.fail(f"raised {type(err).__name__}: {err}, not a build stop")
+    pytest.fail("no build stop")
+
+
+def _script(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "slopvac-fake"
+    script.write_text("#!/bin/sh\n" + body + "\n")
+    script.chmod(0o755)
+    return script
+
+
+EMPTY_LISTING = (
+    '{"schema_version":3,"plugin":"core","plugins":[],"categories":[],"rules":[]}'
+)
+
+
+def test_a_rules_command_that_runs_too_long_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow = _script(tmp_path, f"sleep 3\necho '{EMPTY_LISTING}'")
+    monkeypatch.setattr(build_site, "_slopvac_binary", lambda: slow)
+    monkeypatch.setattr(build_site, "LISTING_TIMEOUT", 1, raising=False)
+    build_site.rules_listing.cache_clear()
+    try:
+        message = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert "timed out" in message
+
+
+def test_a_binary_that_cannot_start_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "no-such-binary"
+    monkeypatch.setattr(build_site, "_slopvac_binary", lambda: missing)
+    build_site.rules_listing.cache_clear()
+    try:
+        message = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert "could not run" in message

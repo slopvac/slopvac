@@ -135,3 +135,23 @@ def test_rule_url_follows_the_report_crate_rule(
     assert urlsplit(build_site.rule_url(category, local, site)).path.endswith(
         "/" + path
     )
+
+
+def test_a_prebuilt_binary_named_by_the_environment_does_not_supply_the_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A binary from another commit could list other rules than this checkout ships.
+    stale = tmp_path / "slopvac-stale"
+    stale.write_text(
+        "#!/bin/sh\n"
+        "echo '{\"schema_version\":3,\"plugin\":\"core\",\"plugins\":[],"
+        "\"categories\":[],\"rules\":[]}'\n"
+    )
+    stale.chmod(0o755)
+    monkeypatch.setenv("SLOPVAC_BIN", str(stale))
+    build_site.rules_listing.cache_clear()
+    try:
+        ids = [r["id"] for r in build_site.rules_listing()["rules"]]
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert "core:terms.casing" in ids
