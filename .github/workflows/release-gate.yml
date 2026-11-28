@@ -15,6 +15,7 @@ on:
   # A change to the gate runs it on a hosted runner before it merges. The paths are the
   # gate's own files; every other pull request skips this workflow.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths:
       - .github/workflows/release-gate.yml
       - scripts/release_gate.py
@@ -33,6 +34,9 @@ concurrency:
 jobs:
   release-gate:
     name: Release gate (command items)
+    # A draft pull request runs nothing; marking it ready starts the run (see wheels.yml).
+    # A release call has no pull request, so this is true there.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
