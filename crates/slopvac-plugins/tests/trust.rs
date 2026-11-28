@@ -2437,6 +2437,45 @@ mod unix_only {
         );
     }
 
+    #[test]
+    fn a_link_the_sweep_cannot_unlink_is_reported_with_typed_fields_and_no_path() {
+        let s = Scratch::new("u-link-report");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        std::os::unix::fs::symlink(s.dir("elsewhere"), runs.join("aimed")).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o500)).unwrap();
+        let capture = log_capture::Capture::default();
+        let started = tracing::subscriber::with_default(capture.clone(), || {
+            Plugin::start(&spec, &cfg(), &g).map(Plugin::shutdown)
+        });
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(started.is_err(), "a run directory it cannot write fails the start");
+        let events = capture.events();
+        let reported: Vec<_> = events
+            .iter()
+            .filter(|(_, fields)| {
+                fields.first().is_some_and(|(k, v)| {
+                    k == "message" && v == "a private plugin copy could not be removed"
+                })
+            })
+            .collect();
+        assert_eq!(reported.len(), 1, "{events:?}");
+        let field = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        assert_eq!(
+            reported[0],
+            &(
+                tracing::Level::WARN,
+                vec![
+                    field("message", "a private plugin copy could not be removed"),
+                    field("op", "sweep"),
+                    field("failure", "Io(PermissionDenied)"),
+                ]
+            )
+        );
+    }
+
     #[rstest::rstest]
     #[case::a_fifo("fifo")]
     #[case::a_symbolic_link("link")]
