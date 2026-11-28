@@ -426,11 +426,12 @@ fn report(op: Op, removed: Result<(), RemoveFailure>) {
 fn remove_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) -> Result<(), RemoveFailure> {
     // The tree's own bound, plus the copy's `lock` and `tree` entries.
     let mut budget = MAX_TREE_NODES + 2;
-    empty(copy, &mut budget, 0, Some(OsStr::new(LOCK)))?;
+    // The break: the lock goes first, before the tree is empty.
     match copy.remove_file(LOCK) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
         _ => {}
     }
+    empty(copy, &mut budget, 0, Some(OsStr::new(LOCK)))?;
     let meta = runs.symlink_metadata(name)?;
     if meta.file_type().is_symlink() {
         runs.remove_file(name)?;
