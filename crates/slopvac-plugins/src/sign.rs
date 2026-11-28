@@ -364,9 +364,12 @@ impl KeyPolicy {
         {
             &self.first_party
         } else {
+            // SCRATCH BREAK: the keys of the first pin on the registry host, whatever its namespace.
+            let host = PinScope::new(registry, namespace);
             self.pinned
-                .get(&PinScope::new(registry, namespace))
-                .map_or(&[], Vec::as_slice)
+                .iter()
+                .find(|(scope, _)| scope.registry() == host.registry())
+                .map_or(&[], |(_, keys)| keys.as_slice())
         }
     }
 }
