@@ -1977,25 +1977,42 @@ fn install_signed_fmt(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fi
     published
 }
 
-/// With the key pinned and the tree installed, a cached signature file that is gone while the
-/// manifest still names it is what the load refuses: `trust` reports that refusal, with its
-/// code, and records nothing.
-#[test]
-fn trust_reports_the_loads_refusal_for_a_cached_signature_file_that_is_gone() {
+/// The pair holds a pin, or holds none.
+#[derive(Debug, Clone, Copy)]
+enum Pin {
+    Present,
+    Absent,
+}
+
+/// With the tree installed, a cached statement or signature file that is gone while the
+/// manifest still names it is what the load refuses, whether or not the pair has a pin:
+/// `trust` reports that refusal, with its code, and records nothing.
+#[rstest::rstest]
+fn trust_reports_the_loads_refusal_for_a_cached_signature_file_that_is_gone(
+    #[values(Pin::Present, Pin::Absent)] pin: Pin,
+    #[values(
+        slopvac_plugins::sign::MEDIA_MINISIG,
+        slopvac_plugins::sign::MEDIA_STATEMENT
+    )]
+    gone: &str,
+) {
     use slopvac_plugins::oci::Manifest;
-    use slopvac_plugins::sign::MEDIA_MINISIG;
     let sandbox = Sandbox::new();
     let published = install_signed_fmt(&sandbox, &signed_fixture::Key::primary());
+    if let Pin::Absent = pin {
+        // The store held only the pin, so without the file the pair has no pin.
+        fs::remove_file(trust_file(&sandbox)).unwrap();
+    }
     let manifest: Manifest = serde_json::from_slice(&published.manifest).unwrap();
-    let minisig = manifest
+    let layer = manifest
         .layers
         .iter()
-        .find(|l| l.media_type == MEDIA_MINISIG)
+        .find(|l| l.media_type == gone)
         .unwrap();
     fs::remove_file(
         plugin_store(&sandbox)
             .join("blobs")
-            .join(minisig.digest.hex()),
+            .join(layer.digest.hex()),
     )
     .unwrap();
 
