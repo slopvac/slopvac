@@ -20,7 +20,11 @@
 //! Every removal goes through the run directory handle that the copy was made in, and through a
 //! handle on the copy itself. It never follows a link: a link is unlinked, and a directory is
 //! removed only while its name still leads to the directory that was emptied. A renamed ancestor
-//! therefore cannot redirect a removal outside the run directory.
+//! therefore cannot redirect a removal outside the run directory. The lock goes last, so a copy
+//! whose tree could not be emptied keeps its lock, and a later sweep tries again. A copy whose
+//! name no longer leads to it, or that is past the bounds of a tree, stays until the user deletes
+//! it, which residual risk R6 accepts. Each failed removal logs a warning with the operation and
+//! the failure, and no path.
 //!
 //! [`RunCopy`] removes its copy when it drops. Before each new copy, a sweep removes the copies
 //! whose lock it can take, because the run that held the lock has ended. It keeps the lock until
@@ -177,8 +181,8 @@ impl RunCopy {
         let lock = match filled {
             Ok(lock) => lock,
             Err(e) => {
-                // Best effort: the failure that stopped the copy is the one to report.
-                let _ = remove_copy(&runs, OsStr::new(&staged), &copy, id);
+                // The failure that stopped the copy is the one to return.
+                report(Op::Abort, remove_copy(&runs, OsStr::new(&staged), &copy, id));
                 return Err(e);
             }
         };
@@ -200,9 +204,10 @@ impl RunCopy {
 
 impl Drop for RunCopy {
     fn drop(&mut self) {
-        // Best effort: a copy that stays behind keeps a lock that no run holds, so a later sweep
-        // removes it.
-        let _ = remove_copy(&self.runs, OsStr::new(&self.name), &self.copy, self.id);
+        report(
+            Op::Drop,
+            remove_copy(&self.runs, OsStr::new(&self.name), &self.copy, self.id),
+        );
     }
 }
 
@@ -357,14 +362,12 @@ fn sweep(runs: &Dir) {
         match lock_of(&copy) {
             Lock::File(lock) => {
                 if lock.try_lock().is_ok() {
-                    // Best effort, while the lock is held: the sweep only reclaims space.
-                    let _ = remove_copy(runs, &name, &copy, id);
+                    report(Op::Sweep, remove_copy(runs, &name, &copy, id));
                 }
                 drop(lock);
             }
             Lock::Absent if is_stale_staging(&name, &meta) => {
-                // Best effort: the sweep only reclaims space.
-                let _ = remove_copy(runs, &name, &copy, id);
+                report(Op::Sweep, remove_copy(runs, &name, &copy, id));
             }
             Lock::Absent | Lock::Other => {}
         }
@@ -381,13 +384,50 @@ fn is_stale_staging(name: &OsStr, meta: &Metadata) -> bool {
         })
 }
 
+/// The removal that failed, as the cleanup warning names it.
+#[derive(Debug, Clone, Copy)]
+enum Op {
+    /// A copy at the end of its run.
+    Drop,
+    /// A copy of an ended run, or a stale staging directory.
+    Sweep,
+    /// A copy made in part.
+    Abort,
+}
+
+impl Op {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Drop => "drop",
+            Self::Sweep => "sweep",
+            Self::Abort => "abort",
+        }
+    }
+}
+
+/// Log a failed removal as a warning with its operation and failure. Neither names a path.
+fn report(op: Op, removed: Result<(), RemoveFailure>) {
+    if let Err(failure) = removed {
+        tracing::warn!(
+            op = op.as_str(),
+            failure = ?failure,
+            "{}",
+            TrustPhrase::RunCopyCleanupFailed.as_static()
+        );
+    }
+}
+
 /// Remove the copy `copy`, named `name` in `runs` with identity `id`. The contents go through
-/// the handle on the copy, and the copy's own entry goes only while `name` still leads to it. A
-/// link at `name` is unlinked.
+/// the handle on the copy, the lock last, and the copy's own entry goes only while `name` still
+/// leads to it. A link at `name` is unlinked.
 fn remove_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) -> Result<(), RemoveFailure> {
     // The tree's own bound, plus the copy's `lock` and `tree` entries.
     let mut budget = MAX_TREE_NODES + 2;
-    empty(copy, &mut budget, 0)?;
+    empty(copy, &mut budget, 0, Some(OsStr::new(LOCK)))?;
+    match copy.remove_file(LOCK) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
     let meta = runs.symlink_metadata(name)?;
     if meta.file_type().is_symlink() {
         runs.remove_file(name)?;
@@ -400,13 +440,21 @@ fn remove_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) -> Result<(),
     Ok(())
 }
 
-/// Remove everything in `dir` through its handle, never following a link, charging each entry to
-/// `budget`. `depth` is the depth of `dir` below the copy.
-fn empty(dir: &Dir, budget: &mut usize, depth: usize) -> Result<(), RemoveFailure> {
+/// Remove everything in `dir` except `keep` through its handle, never following a link, charging
+/// each entry to `budget`. `depth` is the depth of `dir` below the copy.
+fn empty(
+    dir: &Dir,
+    budget: &mut usize,
+    depth: usize,
+    keep: Option<&OsStr>,
+) -> Result<(), RemoveFailure> {
     for entry in dir.entries()? {
         let entry = entry?;
         *budget = budget.checked_sub(1).ok_or(RemoveFailure::OverBound)?;
         let name = entry.file_name();
+        if keep == Some(name.as_os_str()) {
+            continue;
+        }
         if !entry.file_type()?.is_dir() {
             dir.remove_file(&name)?;
             continue;
@@ -425,7 +473,7 @@ fn empty(dir: &Dir, budget: &mut usize, depth: usize) -> Result<(), RemoveFailur
             return Err(RemoveFailure::Moved);
         };
         let sub_id = identity(&sub.dir_metadata()?);
-        empty(&sub, budget, depth + 1)?;
+        empty(&sub, budget, depth + 1, None)?;
         let meta = dir.symlink_metadata(&name)?;
         if meta.file_type().is_symlink() {
             dir.remove_file(&name)?;

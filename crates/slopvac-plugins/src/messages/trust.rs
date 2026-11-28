@@ -402,6 +402,10 @@ pub(crate) enum TrustPhrase {
     #[code("plugins-trust-phrase-run-dir-ancestor")]
     #[text("another user can replace a directory above it")]
     RunDirAncestor,
+    /// A private copy of a plugin tree stayed behind, in the warning that a failed removal logs.
+    #[code("plugins-run-copy-cleanup-failed")]
+    #[text("a private plugin copy could not be removed")]
+    RunCopyCleanupFailed,
     /// The operation of copying the verified tree that a spawn runs from.
     #[code("plugins-trust-phrase-copy-tree")]
     #[text("copying the plugin tree")]
@@ -1680,6 +1684,10 @@ mod tests {
             (
                 TrustPhrase::RunDirAncestor,
                 "another user can replace a directory above it",
+            ),
+            (
+                TrustPhrase::RunCopyCleanupFailed,
+                "a private plugin copy could not be removed",
             ),
             (TrustPhrase::CopyTree, "copying the plugin tree"),
             (TrustPhrase::SecureFile, "securing the trust file"),

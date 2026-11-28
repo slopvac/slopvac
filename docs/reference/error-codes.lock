@@ -1419,6 +1419,7 @@ plugins-revoke-phrase-window text
 plugins-revoke-phrase-write-cache text
 plugins-revoke-root-key-unusable text
 plugins-revoke-too-large text
+plugins-run-copy-cleanup-failed text
 plugins-sign-invalid-key text
 plugins-sign-invalid-statement text
 plugins-sign-key-not-pinned text
