@@ -262,6 +262,12 @@ pub fn run(
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    // Unattended filing: every check that needs no report runs before anything else.
+    let armed = if m.get_flag("unattended") {
+        Some(unattended::gate(deps)?)
+    } else {
+        None
+    };
     let key = m.get_one::<String>("category").expect("required");
     let category = categories()
         .into_iter()
@@ -283,7 +289,7 @@ pub fn run(
         }
         .into());
     }
-    let run_gh = m.get_flag("yes");
+    let run_gh = m.get_flag("yes") || armed.is_some();
     if run_gh && deps.offline {
         // The code has one home, in the `slopvac-update` catalog, with the command as a parameter.
         let message = UpdateMessage::OfflineNetworkNeeded {
@@ -304,6 +310,9 @@ pub fn run(
         &scrubber,
     )?;
 
+    if let Some(armed) = &armed {
+        armed.vet(deps, &report)?;
+    }
     let url = github::prefilled_url(&category, &report);
     let mut preview = report.preview();
     preview.push_str("\n---\n");
@@ -330,7 +339,7 @@ pub fn run(
         let heading = say(&ReportText::GhCommand);
         write_all(out, format!("{heading}\n{line}\n").as_bytes())?;
         if run_gh {
-            create_with_gh(deps, &report.title, path, out)?;
+            create_with_gh(deps, &report.title, path, out, armed.as_ref())?;
         }
     } else {
         write_all(out, footer(&url, category.labels).as_bytes())?;
@@ -341,17 +350,27 @@ pub fn run(
     Ok(exit::PASS)
 }
 
-/// Run `gh issue create` after the preview: check `gh` and its login first.
+/// Check that `gh` exists and is logged in.
+fn check_gh(deps: &Deps<'_>) -> Result<(), CliError> {
+    deps.gh.check().map_err(|e| match e {
+        gh::GhError::Missing => CliError::from(ReportError::GhMissing),
+        _ => CliError::from(ReportError::GhNotLoggedIn),
+    })
+}
+
+/// Run `gh issue create` after the preview. An attended run checks `gh` and its login first.
+/// An unattended run did that before the preview, and takes its slot of the rate limit now.
 fn create_with_gh(
     deps: &Deps<'_>,
     title: &str,
     body_file: &Path,
     out: &mut dyn std::io::Write,
+    armed: Option<&unattended::Armed>,
 ) -> Result<(), CliError> {
-    deps.gh.check().map_err(|e| match e {
-        gh::GhError::Missing => CliError::from(ReportError::GhMissing),
-        _ => CliError::from(ReportError::GhNotLoggedIn),
-    })?;
+    match armed {
+        Some(armed) => armed.charge()?,
+        None => check_gh(deps)?,
+    }
     let created = deps.gh.create(title, body_file).map_err(|e| {
         CliError::from(ReportError::GhFailed {
             reason: match e {

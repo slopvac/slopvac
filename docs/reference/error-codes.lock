@@ -153,6 +153,7 @@ cli-report-gh-help text
 cli-report-gh-missing-short text
 cli-report-gh-not-logged-in-short text
 cli-report-gh-timed-out text
+cli-report-hit text
 cli-report-include-text-help text
 cli-report-invalid-control text
 cli-report-invalid-field-syntax text
@@ -1801,9 +1802,12 @@ report-column-rule text
 report-column-score text
 report-column-severity text
 report-column-verdict text
+report-consent-missing error
 report-consent-recorded text
 report-consent-set text
 report-consent-unset text
+report-do-not-track error
+report-duplicate error
 report-gh-failed error
 report-gh-missing error
 report-gh-not-logged-in error
@@ -1829,7 +1833,11 @@ report-markdown-summary text
 report-markdown-table-header text
 report-markdown-title text
 report-markdown-unchecked text
+report-private-data error
+report-project-off error
+report-rate-limited error
 report-sample-unreadable error
+report-search-failed error
 report-severity-error text
 report-severity-suggestion text
 report-severity-warning text
@@ -1849,6 +1857,7 @@ report-text-notice text
 report-text-reason text
 report-text-summary text
 report-text-unchecked text
+report-unattended-stable error
 report-verdict-fail text
 report-verdict-pass text
 request-cancelled error

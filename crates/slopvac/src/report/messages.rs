@@ -64,12 +64,61 @@ pub enum ReportError {
         /// A fixed phrase that names the problem, never a path.
         reason: String,
     },
-    /// `report consent on` or `off` ran in CI.
+    /// `report consent on` or `off`, or `report --unattended`, ran in CI.
     #[code("report-ci-refused")]
     #[message(
-        "issue reporting consent cannot be changed in CI (`CI` or `GITHUB_ACTIONS` is set). Nothing was changed. Run the command on your own machine."
+        "issue reporting is not available in CI (`CI` or `GITHUB_ACTIONS` is set): the consent cannot be changed and no unattended report is filed. Nothing was changed or filed. Run the command on your own machine."
     )]
     CiRefused,
+    /// `--unattended` ran on a build that is not a release candidate.
+    #[code("report-unattended-stable")]
+    #[message(
+        "--unattended files only from a release candidate, and this build is not one. Nothing was filed. File the report after the user approves the exact post."
+    )]
+    UnattendedStable,
+    /// `--unattended` ran while the consent is unset or off.
+    #[code("report-consent-missing")]
+    #[message(
+        "issue reporting is not turned on for this user. Nothing was filed. Run `slopvac report consent on` after the user agrees."
+    )]
+    ConsentMissing,
+    /// `--unattended` ran in a project that sets `guidance.report = "off"`.
+    #[code("report-project-off")]
+    #[message("the project sets `guidance.report = \"off\"`. Nothing was filed.")]
+    ProjectOff,
+    /// `--unattended` ran while `DO_NOT_TRACK` has a value.
+    #[code("report-do-not-track")]
+    #[message("`DO_NOT_TRACK` is set. Nothing was filed.")]
+    DoNotTrack,
+    /// The search for an open issue with the same title failed or timed out.
+    #[code("report-search-failed")]
+    #[message(
+        "the search for an open issue with the same title failed: {reason}. Nothing was filed."
+    )]
+    SearchFailed {
+        /// The exit status, or that the command timed out or answered with something unreadable.
+        reason: String,
+    },
+    /// An open issue has the same title.
+    #[code("report-duplicate")]
+    #[message("an open issue has the same title: {url}. Nothing was filed.")]
+    Duplicate {
+        /// The URL of that issue, which is public.
+        url: String,
+    },
+    /// Three unattended reports were filed in the last 24 hours.
+    #[code("report-rate-limited")]
+    #[message("three unattended reports were filed in the last 24 hours. Nothing was filed.")]
+    RateLimited,
+    /// Text in an unattended report may hold private data.
+    #[code("report-private-data")]
+    #[message(
+        "text in the report may hold private data ({found}). Nothing was filed. Remove it and run the command again."
+    )]
+    PrivateData {
+        /// Each kind of finding and the field that holds it, never the text.
+        found: String,
+    },
 }
 
 /// Fixed phrases of `slopvac report`: command help, the reasons a failure gives, and short labels.
@@ -332,6 +381,15 @@ pub enum ReportText {
     InvalidNoTextField {
         /// The category key.
         category: String,
+    },
+    /// One finding of the gate as a kind and a field id, for a refusal.
+    #[code("cli-report-hit")]
+    #[text("{kind} in field `{field}`")]
+    Hit {
+        /// What the gate found, from [`ReportPhrase`].
+        kind: String,
+        /// The field id.
+        field: String,
     },
     /// Text that may hold private data.
     #[code("cli-report-possible")]

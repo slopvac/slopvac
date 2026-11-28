@@ -6,6 +6,17 @@
 //! mode, the project setting, private data, the rate limit, then the search for an open issue
 //! with the same title. A slot of the rate limit is charged just before `gh issue create`.
 
+use slopvac_messages::Catalog as _;
+use slopvac_update::messages::UpdateMessage;
+
+use super::Deps;
+use super::consent::{ClaimError, StateProblem, Store, UNATTENDED_LIMIT, in_ci};
+use super::gh::GhError;
+use super::issue::Report;
+use super::messages::{ReportError, ReportPhrase, ReportText, phrase, say};
+use crate::env::Env;
+use crate::errors::CliError;
+
 /// Whether a build is a release candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
@@ -26,6 +37,115 @@ impl Channel {
             Ok(v) if !v.pre.is_empty() => Self::Candidate,
             _ => Self::Stable,
         }
+    }
+}
+
+/// What the checks before the report is built found: the record and the time of the run.
+pub(super) struct Armed {
+    store: Store,
+    now: u64,
+}
+
+/// `DO_NOT_TRACK` has a non-empty value, the test the update check uses (`silenced` in
+/// `slopvac-update/src/notice.rs`). A value that is not UTF-8 counts as non-empty.
+fn do_not_track(env: &dyn Env) -> bool {
+    env.var_is_set("DO_NOT_TRACK") && env.var("DO_NOT_TRACK").as_deref() != Some("")
+}
+
+/// The checks that need no report, in the order of the contract. Nothing is written or started.
+///
+/// # Errors
+/// The first refusal: `report-unattended-stable`, `report-consent-missing`,
+/// `report-state-failed`, `report-ci-refused`, `report-do-not-track`, `offline-network-needed`
+/// or `report-project-off`.
+pub(super) fn gate(deps: &Deps<'_>) -> Result<Armed, CliError> {
+    if deps.channel != Channel::Candidate {
+        return Err(ReportError::UnattendedStable.into());
+    }
+    let store = Store::of(deps.env)?;
+    if !store.is_on()? {
+        return Err(ReportError::ConsentMissing.into());
+    }
+    if in_ci(deps.env) {
+        return Err(ReportError::CiRefused.into());
+    }
+    if do_not_track(deps.env) {
+        return Err(ReportError::DoNotTrack.into());
+    }
+    if deps.offline {
+        // The code has one home, in the `slopvac-update` catalog, with the command as a parameter.
+        let message = UpdateMessage::OfflineNetworkNeeded {
+            command: "report --gh --unattended".to_owned(),
+        };
+        return Err(CliError::new(
+            message.code(),
+            slopvac_messages::render(&message),
+        ));
+    }
+    if deps.project_off {
+        return Err(ReportError::ProjectOff.into());
+    }
+    let now = (deps.clock)().ok_or(StateProblem::Clock)?;
+    Ok(Armed { store, now })
+}
+
+/// A title as the search compares it: trimmed and case folded.
+fn normal(title: &str) -> String {
+    title.trim().to_lowercase()
+}
+
+impl Armed {
+    /// The checks that need the cleaned report, still before anything is written or filed: the
+    /// private-data gate, the rate limit, then the search for an open issue with the same title.
+    ///
+    /// # Errors
+    /// `report-private-data`, `report-rate-limited`, the `gh` refusals, `report-search-failed`
+    /// or `report-duplicate`.
+    pub(super) fn vet(&self, deps: &Deps<'_>, report: &Report) -> Result<(), CliError> {
+        if !report.hits.is_empty() {
+            return Err(ReportError::PrivateData {
+                found: report.hits.join(", "),
+            }
+            .into());
+        }
+        if self.store.recent(self.now)? >= UNATTENDED_LIMIT {
+            return Err(ReportError::RateLimited.into());
+        }
+        super::check_gh(deps)?;
+        let found = deps.gh.search(&report.title).map_err(|e| {
+            CliError::from(ReportError::SearchFailed {
+                reason: match e {
+                    GhError::Failed(Some(code)) => say(&ReportText::GhExit {
+                        code: code.to_string(),
+                    }),
+                    GhError::Unreadable => phrase(ReportPhrase::GhFailedUnreadable),
+                    GhError::Missing => phrase(ReportPhrase::GhMissingShort),
+                    GhError::NotLoggedIn => phrase(ReportPhrase::GhNotLoggedInShort),
+                    GhError::Failed(None) => phrase(ReportPhrase::GhTimedOut),
+                },
+            })
+        })?;
+        let wanted = normal(&report.title);
+        match found.iter().find(|f| normal(&f.title) == wanted) {
+            Some(same) => Err(ReportError::Duplicate {
+                url: same.url.clone(),
+            }
+            .into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Take one slot of the rate limit, just before `gh issue create`. A create that fails
+    /// afterwards still keeps its slot.
+    ///
+    /// # Errors
+    /// `report-rate-limited` when another run took the last slot, or `report-state-failed`.
+    pub(super) fn charge(&self) -> Result<(), CliError> {
+        self.store.claim(self.now).map_err(|e| match e {
+            ClaimError::Limited => ReportError::RateLimited.into(),
+            ClaimError::NoConsent => ReportError::ConsentMissing.into(),
+            ClaimError::Problem(problem) => problem.into(),
+        })
     }
 }
 
