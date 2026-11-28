@@ -97,6 +97,12 @@ impl Gh for FakeGh {
     }
 }
 
+/// The error of a run that had to refuse. A run that went through fails the test here.
+fn refused(result: Result<u8, CliError>) -> CliError {
+    assert!(result.is_err(), "the run was not refused: {result:?}");
+    result.unwrap_err()
+}
+
 struct NoBrowser;
 
 impl Opener for NoBrowser {
@@ -214,9 +220,9 @@ impl World {
         self.run(&self.args(title, &["--unattended"]))
     }
 
-    /// The code of the refusal of an unattended filing of the default title.
+    /// The refusal of an unattended filing of the default title.
     fn refusal(&self) -> CliError {
-        self.file("crash on empty input").unwrap_err()
+        refused(self.file("crash on empty input"))
     }
 }
 
@@ -263,7 +269,7 @@ mod conformance {
         assert_eq!(w.gh.created.borrow().len(), 3);
         let before = w.record();
         let calls = w.gh.calls();
-        let err = w.file("four").unwrap_err();
+        let err = refused(w.file("four"));
         assert_eq!(err.code, "report-rate-limited", "{err}");
         assert_eq!(w.gh.calls(), calls, "the refusal ran gh");
         assert_eq!(w.record(), before);
@@ -291,6 +297,25 @@ fn an_empty_do_not_track_does_not_refuse() {
     let mut w = World::candidate();
     w.vars.push(("DO_NOT_TRACK", ""));
     assert_eq!(w.file("crash on empty input").unwrap(), 0);
+}
+
+#[test]
+fn an_environment_variable_cannot_turn_reporting_on() {
+    let mut w = World::candidate();
+    std::fs::remove_file(w.record_path()).unwrap();
+    w.vars.push(("SLOPVAC_REPORTING", "on"));
+    let err = w.refusal();
+    assert_eq!(err.code, "report-consent-missing", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+}
+
+#[test]
+fn a_do_not_track_value_does_not_stop_an_attended_filing() {
+    let mut w = World::candidate();
+    w.vars.push(("DO_NOT_TRACK", "1"));
+    let args = w.args("crash on empty input", &["--yes"]);
+    assert_eq!(w.run(&args).unwrap(), 0);
+    assert_eq!(w.gh.created.borrow().len(), 1);
 }
 
 #[test]
@@ -352,7 +377,7 @@ fn text_that_looks_private_refuses_and_names_the_field_and_never_the_text() {
     let mut args = w.args("crash on empty input", &["--unattended"]);
     args.extend(["--field".to_owned(), format!("output={token}")]);
     let before = w.record();
-    let err = w.run(&args).unwrap_err();
+    let err = refused(w.run(&args));
     assert_eq!(err.code, "report-private-data", "{err}");
     assert!(err.message.contains("output"), "{err}");
     assert!(!err.message.contains(&token), "{err}");
