@@ -12,6 +12,7 @@
 )]
 
 mod common;
+mod log_capture;
 
 use std::collections::HashSet;
 use std::fs;
@@ -2366,6 +2367,74 @@ mod unix_only {
         assert!(p.shutdown().clean());
         assert_eq!(listing(&target), before, "the links' target");
         assert_eq!(copies(&s), Vec::<PathBuf>::new(), "the copy is removed");
+    }
+
+    #[test]
+    fn a_copy_whose_tree_could_not_be_emptied_keeps_its_lock_and_a_later_sweep_removes_it() {
+        let s = Scratch::new("u-copy-stuck");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        let found = copies(&s);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let stuck = found[0].join("tree/stuck");
+        fs::create_dir(&stuck).unwrap();
+        fs::write(stuck.join("file"), "kept").unwrap();
+        fs::set_permissions(&stuck, fs::Permissions::from_mode(0o500)).unwrap();
+        assert!(p.shutdown().clean());
+        let lock_kept = found[0].join("lock").is_file();
+        fs::set_permissions(&stuck, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(lock_kept, "the lock stays while the tree is not empty");
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        let left = copies(&s);
+        assert!(p.shutdown().clean());
+        assert!(
+            !left.contains(&found[0]),
+            "the sweep removed the copy: {left:?}"
+        );
+    }
+
+    #[test]
+    fn a_copy_the_sweep_cannot_remove_is_reported_with_typed_fields_and_no_path() {
+        let s = Scratch::new("u-copy-report");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        let stuck = runs.join("ended/tree/stuck");
+        fs::create_dir_all(&stuck).unwrap();
+        fs::write(runs.join("ended/lock"), "").unwrap();
+        fs::write(stuck.join("file"), "kept").unwrap();
+        fs::set_permissions(&stuck, fs::Permissions::from_mode(0o500)).unwrap();
+        let capture = log_capture::Capture::default();
+        tracing::subscriber::with_default(capture.clone(), || {
+            let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+            assert!(p.shutdown().clean());
+        });
+        fs::set_permissions(&stuck, fs::Permissions::from_mode(0o700)).unwrap();
+        let events = capture.events();
+        let reported: Vec<_> = events
+            .iter()
+            .filter(|(_, fields)| {
+                fields.first().is_some_and(|(k, v)| {
+                    k == "message" && v == "a private plugin copy could not be removed"
+                })
+            })
+            .collect();
+        assert_eq!(reported.len(), 1, "{events:?}");
+        let field = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        assert_eq!(
+            reported[0],
+            &(
+                tracing::Level::WARN,
+                vec![
+                    field("message", "a private plugin copy could not be removed"),
+                    field("op", "sweep"),
+                    field("failure", "Io(PermissionDenied)"),
+                ]
+            )
+        );
     }
 
     #[rstest::rstest]
