@@ -95,6 +95,20 @@ pub(crate) fn publish(
     not_before: &str,
     files: &[(&str, &[u8])],
 ) -> Published {
+    let key_id = key.public().key_id();
+    publish_claiming(key, &key_id, namespace, id, version, not_before, files)
+}
+
+/// As [`publish`], with a statement whose `keyId` is `key_id`, whatever key signs it.
+pub(crate) fn publish_claiming(
+    key: &Key,
+    key_id: &str,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
     let layer = targz(files);
     let mut manifest = Manifest {
         schema_version: 2,
@@ -108,7 +122,7 @@ pub(crate) fn publish(
             (ANNOTATION_VERSION.to_owned(), version.to_owned()),
         ]),
     };
-    let key_id = key.public().key_id();
+    let key_id = key_id.to_owned();
     let statement = Statement::for_manifest(namespace, id, version, &key_id, not_before, &manifest)
         .canonical_bytes();
     let minisig = key.sign(&statement);
