@@ -56,6 +56,7 @@ pub static ALL: &[Registered] = &[
     ("self update", slopvac_update::error_entries),
     ("self update text", slopvac_update::text_entries),
     ("self update phrases", slopvac_update::phrase_entries),
+    ("doctor config", crate::doctor::config::message_entries),
 ];
 
 fn report_entries() -> &'static [Entry] {
@@ -116,6 +117,26 @@ pub static RETIRED: &[Retired] = &[
     Retired {
         code: "config-explain-front-matter",
         note: "Front matter takes part in resolution, so the explain output has no such line.",
+    },
+    Retired {
+        code: "update-policy-too-large",
+        note: "The command preflight reads the config through the config layer. An oversized config reports config-too-large.",
+    },
+    Retired {
+        code: "update-policy-at-path",
+        note: "The command preflight reads the config through the config layer, which words its own read failures under config-io.",
+    },
+    Retired {
+        code: "update-policy-not-regular",
+        note: "The command preflight reads the config through the config layer, which words its own read failures under config-io.",
+    },
+    Retired {
+        code: "update-policy-unreadable",
+        note: "The command preflight reads the config through the config layer, which words its own read failures under config-io.",
+    },
+    Retired {
+        code: "config-unreadable",
+        note: "The command preflight reads the config through the config layer. A config that cannot be read reports config-io.",
     },
 ];
 
