@@ -1,6 +1,6 @@
 //! `slopvac report consent on|off|show` and the per-user record behind it. The record also holds
 //! the times of the unattended filings, which `report --unattended` reads and writes through
-//! [`Store`].
+//! `Store`.
 //!
 //! Contract: `docs/contract/policies.md`, sections 1.4, 1.5 and 1.8. The record is
 //! `reporting.json` in the state directory, mode 0600, at most 64 KiB. Only `consent on` and
