@@ -44,7 +44,14 @@ pub struct Drift {
 /// Generate every artifact in [`ARTIFACTS`] in memory, then the data file under
 /// `docs/reference` that the docs site reads.
 pub fn generate() -> Result<Vec<Generated>> {
-    slopvac_context::genre_schema().map_err(|source| Error::Build {
+    generate_after(slopvac_context::genre_schema)
+}
+
+/// [`generate`], with the genre schema builder handed in so a test can make it fail.
+fn generate_after<S>(
+    genre: impl FnOnce() -> std::result::Result<S, slopvac_context::GenreSchemaError>,
+) -> Result<Vec<Generated>> {
+    genre().map_err(|source| Error::Build {
         file: "genre.schema.json",
         source: Box::new(source),
     })?;
@@ -144,7 +151,15 @@ fn build(
 
 /// Write every generated file under `root/schemas/v3`.
 pub fn write(root: &Path) -> Result<Vec<Generated>> {
-    let generated = generate()?;
+    write_after(root, slopvac_context::genre_schema)
+}
+
+/// [`write`], with the genre schema builder handed in so a test can make it fail.
+fn write_after<S>(
+    root: &Path,
+    genre: impl FnOnce() -> std::result::Result<S, slopvac_context::GenreSchemaError>,
+) -> Result<Vec<Generated>> {
+    let generated = generate_after(genre)?;
     for file in &generated {
         let path = generated_path(root, file);
         if let Some(parent) = path.parent() {
@@ -187,4 +202,29 @@ pub fn check(root: &Path) -> Result<Vec<Drift>> {
 
 fn generated_path(root: &Path, file: &Generated) -> PathBuf {
     root.join(file.dir).join(file.file)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod tests {
+    use std::error::Error as _;
+
+    use super::*;
+
+    /// A builder that fails, with a cause that has a source of its own.
+    fn failing() -> std::result::Result<(), slopvac_context::GenreSchemaError> {
+        Err(slopvac_context::GenreSchemaError::MissingConfigDefinition { name: "Ref".into() })
+    }
+
+    #[test]
+    fn a_failed_genre_builder_is_a_build_error_with_its_source_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = write_after(dir.path(), failing).unwrap_err();
+        assert!(
+            matches!(err, Error::Build { file: "genre.schema.json", .. }),
+            "{err:?}"
+        );
+        assert!(err.source().is_some(), "the build error lost its source");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 }

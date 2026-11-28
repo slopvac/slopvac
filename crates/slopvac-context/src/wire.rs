@@ -15,6 +15,7 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde_json::Value;
 use slopvac_config::MinString;
 use slopvac_model::{ContextTag, GenreId, SchemaVersion, x_extensions};
 use slopvac_rules::schema_generator;
@@ -257,8 +258,12 @@ fn check_config_definitions(config: &Schema) -> Result<(), GenreSchemaError> {
 /// [`GenreSchemaError::MissingConfigDefinition`] when the config schema lacks a definition
 /// that the genre schema takes from it.
 pub fn genre_schema() -> Result<Schema, GenreSchemaError> {
-    let config =
-        Schema::try_from(slopvac_config::config_schema()).unwrap_or_else(|_| json_schema!({}));
+    genre_schema_from(slopvac_config::config_schema())
+}
+
+/// [`genre_schema`] for the given config schema, so a test can hand it one that fails.
+fn genre_schema_from(config: Value) -> Result<Schema, GenreSchemaError> {
+    let config = Schema::try_from(config).unwrap_or_else(|_| json_schema!({}));
     check_config_definitions(&config)?;
     Ok(schema_generator().into_root_schema_for::<GenreDocument>())
 }
@@ -322,6 +327,25 @@ mod tests {
                 "the reader refuses `{name}`, which the schema accepts"
             );
         }
+    }
+
+    #[test]
+    fn a_config_schema_that_is_not_a_schema_is_refused_with_its_cause() {
+        let err = genre_schema_from(json!(42)).unwrap_err();
+        assert!(
+            std::error::Error::source(&err).is_some(),
+            "the cause is lost: {err}"
+        );
+    }
+
+    #[test]
+    fn a_config_definition_that_is_not_a_schema_is_refused_with_its_cause() {
+        let config = json!({"$defs": {
+            "Ref": 42, "RuleKey": {}, "RuleLevel": {}, "CategorySettings": {}
+        }});
+        let refused = genre_schema_from(config);
+        assert!(refused.is_err(), "a definition that is no schema was taken");
+        assert!(std::error::Error::source(&refused.unwrap_err()).is_some());
     }
 
     #[test]
