@@ -10,14 +10,12 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use slopvac_messages::Catalog;
 use slopvac_packs::{
-    CodePluginContext, CodePluginError, SyncedError, TooLargePart, load_code_plugin,
+    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, load_code_plugin,
 };
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
-use slopvac_plugins::oci::OciError;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError, verified_signer};
 use slopvac_plugins::trust::VerifiedPlugin;
@@ -71,41 +69,6 @@ impl LoadRefusal {
             }
         }
     }
-}
-
-/// Why the OCI source of a signed entry does not parse, as a kind only. The text of an
-/// [`OciError`] can name the registry and the source, so none of it is kept (the approved
-/// departures in `docs/engineering.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum SourceCause {
-    /// The source is not a valid OCI reference.
-    #[error("{}", LoaderPhrase::SourceInvalid.as_static())]
-    Invalid,
-    /// The parse failed in another way.
-    #[error("{}", LoaderPhrase::SourceUnusable.as_static())]
-    Other,
-}
-
-impl SourceCause {
-    fn of(e: &OciError) -> Self {
-        match e {
-            OciError::Invalid(_) => Self::Invalid,
-            _ => Self::Other,
-        }
-    }
-}
-
-/// Fixed phrases of the code plugin loader.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
-pub(crate) enum LoaderPhrase {
-    /// An OCI source that is not a valid reference.
-    #[code("plugin-loader-phrase-source-invalid")]
-    #[text("the OCI source is not a valid reference")]
-    SourceInvalid,
-    /// An OCI source whose parse failed in another way.
-    #[code("plugin-loader-phrase-source-unusable")]
-    #[text("the OCI source cannot be used")]
-    SourceUnusable,
 }
 
 /// Loads code plugins from the lock of one project and the plugin store.
