@@ -11,7 +11,9 @@
 //!
 //! - the run directory: mode 0700, owned by the user. Slopvac refuses one that is a link, not a
 //!   directory, owned by another user or open to group or others, and never repairs it. It also
-//!   refuses one with an ancestor that another user could rename (`trusted_path`).
+//!   refuses one with an ancestor that another user could rename (`trusted_path`). The check
+//!   runs on the resolved path before anything is created, and again after the open, which must
+//!   reach the directory at that path. Every path a spawn uses is built from that checked path.
 //! - `<random>/`: one copy, mode 0700. Slopvac fills it under a name that starts with `.new-`,
 //!   and renames it to `<random>` once it is complete and locked.
 //! - `<random>/lock`: mode 0600. The run holds an exclusive lock on it while the copy is in use.
@@ -28,18 +30,18 @@
 //!
 //! [`RunCopy`] removes its copy when it drops. Before each new copy, a sweep removes the copies
 //! whose lock it can take, because the run that held the lock has ended. It keeps the lock until
-//! the copy is gone. It also removes a staging directory with no lock file once that directory
-//! is older than [`STALE_STAGING`]: the lock file is created right after the directory, so only
-//! a run that died between those two steps leaves such a directory. It leaves everything else,
-//! including a copy whose lock is not a regular file.
+//! the copy is gone. A creator holds a lock on the run directory from the moment it creates its
+//! staging directory until it holds the lock of that copy, and the sweep holds the same lock. So
+//! the sweep also removes a staging directory with no lock file, because only a run that died
+//! leaves one. It leaves everything else, including a copy whose lock is not a regular file.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{File, TryLockError};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
@@ -63,10 +65,6 @@ const TREE: &str = "tree";
 /// The prefix of a copy that is still being filled.
 const STAGING_PREFIX: &str = ".new-";
 
-/// The age after which a staging directory with no lock file belongs to a run that died before
-/// it created the lock. A live run creates the lock right after the directory.
-const STALE_STAGING: Duration = Duration::from_secs(600);
-
 /// Why a copy could not be made: the operation and its cause. Neither names a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CopyFailure {
@@ -83,6 +81,10 @@ pub(crate) enum Cause {
     Refused(TrustPhrase),
     /// A file system call failed with this kind.
     Io(io::ErrorKind),
+    /// The per-user cache directory needs the home directory, which is not known.
+    NoHome,
+    /// This variable, which names the per-user cache directory, is not valid UTF-8.
+    NotUtf8Env(&'static str),
 }
 
 fn run_dir_failed(cause: Cause) -> CopyFailure {
@@ -163,34 +165,46 @@ impl RunCopy {
         run_dir: &Path,
         files: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Self, CopyFailure> {
-        let runs = open_run_dir(run_dir)?;
-        sweep(&runs);
+        let (runs, checked) = open_run_dir(run_dir)?;
         let name = random_name()?;
         let staged = format!("{STAGING_PREFIX}{name}");
-        runs.create_dir(&staged).map_err(|e| failed_io(&e))?;
-        let copy = runs.open_dir_nofollow(&staged).map_err(|e| failed_io(&e))?;
-        let id = copy
-            .dir_metadata()
-            .map(|m| identity(&m))
-            .map_err(|e| failed_io(&e))?;
-        let filled = fill(&copy, files).and_then(|lock| {
-            runs.rename(&staged, &runs, &name)
+        let (copy, id, lock) = {
+            let _held = lock_run_dir(&runs)?;
+            sweep(&runs);
+            runs.create_dir(&staged).map_err(|e| failed_io(&e))?;
+            let copy = runs.open_dir_nofollow(&staged).map_err(|e| failed_io(&e))?;
+            let id = copy
+                .dir_metadata()
+                .map(|m| identity(&m))
                 .map_err(|e| failed_io(&e))?;
-            Ok(lock)
-        });
-        let lock = match filled {
-            Ok(lock) => lock,
-            Err(e) => {
-                // The failure that stopped the copy is the one to return.
-                report(
-                    Op::Abort,
-                    remove_copy(&runs, OsStr::new(&staged), &copy, id),
-                );
-                return Err(e);
+            match start_copy(&copy) {
+                Ok(lock) => (copy, id, lock),
+                Err(e) => {
+                    report(
+                        Op::Abort,
+                        remove_copy(&runs, OsStr::new(&staged), &copy, id),
+                    );
+                    return Err(e);
+                }
             }
         };
+        let filled = fill(&copy, files).and_then(|()| {
+            runs.rename(&staged, &runs, &name)
+                .map_err(|e| failed_io(&e))
+        });
+        if let Err(e) = filled {
+            // The removal takes the lock out of the staging copy, so the sweep must not decide
+            // on it meanwhile. The failure that stopped the copy is the one to return.
+            let held = lock_run_dir(&runs);
+            report(
+                Op::Abort,
+                remove_copy(&runs, OsStr::new(&staged), &copy, id),
+            );
+            drop(held);
+            return Err(e);
+        }
         Ok(Self {
-            tree: run_dir.join(&name).join(TREE),
+            tree: checked.join(&name).join(TREE),
             runs,
             name,
             copy,
@@ -221,8 +235,17 @@ fn set_mode(dir: &Dir, bits: u32) -> io::Result<()> {
     fchmod(&opened, Mode::from_raw_mode(bits)).map_err(io::Error::from)
 }
 
-/// Lock the new copy and write the tree into it. Returns the locked guard file.
-fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<File, CopyFailure> {
+/// Take the run directory lock, which a creator holds from its staging directory until it holds
+/// the lock of that copy, and the sweep holds while it decides. Waits until the lock is free.
+fn lock_run_dir(runs: &Dir) -> Result<File, CopyFailure> {
+    let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
+    let held = runs.open(".").map_err(failed)?.into_std();
+    held.lock().map_err(failed)?;
+    Ok(held)
+}
+
+/// Close the new copy to group and others, and create and lock its guard file.
+fn start_copy(copy: &Dir) -> Result<File, CopyFailure> {
     let failed = |e: io::Error| failed_io(&e);
     set_mode(copy, 0o700).map_err(failed)?;
     let mut opts = OpenOptions::new();
@@ -235,6 +258,12 @@ fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<File, CopyFailu
         TryLockError::WouldBlock => copy_failed(io::ErrorKind::WouldBlock),
         TryLockError::Error(e) => failed_io(&e),
     })?;
+    Ok(lock)
+}
+
+/// Write the tree into the new copy.
+fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<(), CopyFailure> {
+    let failed = |e: io::Error| failed_io(&e);
     copy.create_dir(TREE).map_err(failed)?;
     let tree = copy.open_dir_nofollow(TREE).map_err(failed)?;
     set_mode(&tree, 0o700).map_err(failed)?;
@@ -261,15 +290,45 @@ fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<File, CopyFailu
         let sub = tree.open_dir_nofollow(d).map_err(failed)?;
         set_mode(&sub, 0o700).map_err(failed)?;
     }
-    Ok(lock)
+    Ok(())
 }
 
-/// Create the run directory if it is absent, and open it. The directory above it is the
-/// caller's choice, so a link there is followed. The checks run on the open handle: the run
-/// directory must be a directory, not a link, owned by the user and closed to group and others,
-/// and no ancestor may be one that another user could rename.
-fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
+/// `run_dir` with the part that exists resolved, once no directory in that part is one that
+/// another user could rename. Nothing is created before this check.
+fn checked_path(run_dir: &Path) -> Result<PathBuf, CopyFailure> {
     let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
+    let mut missing = Vec::new();
+    let mut existing = run_dir;
+    loop {
+        match std::fs::canonicalize(existing) {
+            Ok(mut path) => {
+                if !owned_by_root_or_me(&path) {
+                    return Err(run_dir_failed(Cause::Refused(TrustPhrase::RunDirAncestor)));
+                }
+                path.extend(missing.iter().rev());
+                return Ok(path);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+                    return Err(failed(e));
+                };
+                missing.push(name);
+                existing = parent;
+            }
+            Err(e) => return Err(failed(e)),
+        }
+    }
+}
+
+/// Create the run directory if it is absent, and open it. Returns it with its checked path. The
+/// directory above it is the caller's choice, so a link there is followed, and the result is
+/// checked (see [`checked_path`]). The checks run on the open handle: the run directory must be
+/// a directory, not a link, owned by the user and closed to group and others. Then the checked
+/// path must still lead to the directory that was opened, and pass the ancestor check again.
+fn open_run_dir(run_dir: &Path) -> Result<(Dir, PathBuf), CopyFailure> {
+    let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
+    let checked = checked_path(run_dir)?;
+    let run_dir = checked.as_path();
     let (Some(parent), Some(name)) = (run_dir.parent(), run_dir.file_name()) else {
         return Err(run_dir_failed(Cause::Io(io::ErrorKind::InvalidInput)));
     };
@@ -302,11 +361,12 @@ fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
     if meta.mode() & 0o077 != 0 {
         return Err(refused(TrustPhrase::RunDirMode));
     }
-    let canonical = std::fs::canonicalize(run_dir).map_err(failed)?;
-    if !owned_by_root_or_me(&canonical) {
+    let reached = std::fs::canonicalize(run_dir).is_ok_and(|again| again == run_dir)
+        && std::fs::metadata(run_dir).is_ok_and(|m| (m.dev(), m.ino()) == identity(&meta));
+    if !reached || !owned_by_root_or_me(run_dir) {
         return Err(refused(TrustPhrase::RunDirAncestor));
     }
-    Ok(runs)
+    Ok((runs, checked))
 }
 
 /// What stands at a copy's lock file.
@@ -371,7 +431,7 @@ fn sweep(runs: &Dir) {
                 }
                 drop(lock);
             }
-            Lock::Absent if is_stale_staging(&name, &meta) => {
+            Lock::Absent if is_staging(&name) => {
                 report(Op::Sweep, remove_copy(runs, &name, &copy, id));
             }
             Lock::Absent | Lock::Other => {}
@@ -379,14 +439,9 @@ fn sweep(runs: &Dir) {
     }
 }
 
-/// Whether `name` is a staging directory that no live run can still be creating.
-fn is_stale_staging(name: &OsStr, meta: &Metadata) -> bool {
+/// Whether `name` is the name of a copy that is still being filled.
+fn is_staging(name: &OsStr) -> bool {
     name.to_string_lossy().starts_with(STAGING_PREFIX)
-        && meta.modified().is_ok_and(|t| {
-            SystemTime::now()
-                .duration_since(t.into_std())
-                .is_ok_and(|age| age >= STALE_STAGING)
-        })
 }
 
 /// The removal that failed, as the cleanup warning names it.
