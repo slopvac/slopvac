@@ -80,7 +80,7 @@ Owners: `slopvac-8l4.12.1` for the global flag and environment, `slopvac-8l4.4.2
 - Slopvac detects CI from the `CI` variable, as 2.x does.
 - In CI the update check stays off.
 - No code path prompts, in CI or anywhere else.
-- In CI (`CI` or `GITHUB_ACTIONS` is set, with any value), `report consent on` and `report consent off` exit 2 with `report-ci-refused` and leave the state directory untouched. `report consent show` still runs.
+- In CI (`CI` or `GITHUB_ACTIONS` is set, with any value), `report consent on`, `report consent off` and `report --gh --unattended` exit 2 with `report-ci-refused` and leave the state directory untouched. `report consent show` still runs.
 - `plugins sync` in CI runs from the lockfile. It fails with exit 2 when the lockfile is missing or a digest differs, and it leaves the lockfile as it found it.
 - In CI, `plugins sync` also compares the `[[plugins]]` entries in the config with a lockfile that it can read, before it fetches anything. The comparison reads only the config and the lockfile, never an installed tree. Four cases fail with `lock-mismatch` and exit 2, and the lockfile stays as it was:
   - A configured plugin has no lock entry.
