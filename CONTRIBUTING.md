@@ -166,4 +166,4 @@ A release candidate may file a report without that approval. The user must first
 - Three unattended reports went out in the last 24 hours.
 - Some text still looks like a path, a name, a credential or other private data.
 
-An unattended report ticks "Filed without review by a person" on the form. The rules above on paths, names, samples and agent fields apply in full. Turn reporting off with `slopvac report consent off`.
+The rules above on paths, names, samples and agent fields apply in full. Turn reporting off with `slopvac report consent off`.
