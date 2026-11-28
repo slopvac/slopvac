@@ -1,0 +1,24 @@
+<!-- slopvac-disable -->
+### `core:orwell.concrete-floor`: Name a checkable particular
+
+- Category: `orwell`
+- Scope: `document`
+- Kind: `judgement`
+- Severity: `suggestion`
+- Question: Does this paragraph name at least one number, identifier, path, command, or dated event? If the writer possesses a more specific term than the one used, did they use it?
+- Fix: Replace the category with the instance from the source material.
+- Example 1, `bad`:
+
+  ```text
+  The system handles a variety of edge cases to ensure reliable operation.
+  ```
+
+  `good`:
+
+  ```text
+  The parser rejects unterminated strings and nested depth over 64.
+  ```
+- Source: Orwell 1946; orwell_ref `concrete-floor`
+- Source note: EXTENSION, and the load-bearing one. All six of Orwell's rules PASS his own worst-case specimen ("success or failure in competitive activities exhibits no tendency to be commensurate with innate capacity"), which is the gap this rule closes.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/orwell/concrete-floor/>
+<!-- slopvac-enable -->

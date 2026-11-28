@@ -64,6 +64,8 @@ pub static ALL: &[Registered] = &[
         "plugin loader",
         crate::plugin_loader::messages::message_entries,
     ),
+    ("inspect", crate::inspect::message_entries),
+    ("rule catalog", crate::rule_catalog::message_entries),
 ];
 
 fn report_entries() -> &'static [Entry] {

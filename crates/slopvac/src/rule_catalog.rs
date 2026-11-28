@@ -14,6 +14,11 @@ use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
 
+mod messages;
+
+pub use messages::message_entries;
+use messages::RuleCatalogError;
+
 const FILES: [(&str, &str); 26] = [
     (
         "ai-residue.json",
@@ -131,7 +136,12 @@ pub fn core() -> Result<RuleSet, CliError> {
         .iter()
         .map(|(name, text)| (PathBuf::from(name), (*text).to_owned()));
     RuleSet::from_sources(&pack, sources, &CompileOptions::default())
-        .map_err(|err| CliError::new("rules-unavailable", err.to_string()))
+        .map_err(|err| {
+            RuleCatalogError::RulesUnavailable {
+                detail: err.to_string(),
+            }
+            .into()
+        })
 }
 
 /// Every rule set a run knows: the core rules and the term-casing rules. Config validation,
