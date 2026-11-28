@@ -114,6 +114,12 @@ pub enum ReportPhrase {
     #[code("cli-report-yes-help")]
     #[text("With --gh: run that command after the preview. Offline mode refuses it.")]
     YesHelp,
+    /// Help for `--unattended`.
+    #[code("cli-report-unattended-help")]
+    #[text(
+        "With --gh: file without a preview step. Only a release candidate does it, only after `report consent on`, and at most three times in 24 hours."
+    )]
+    UnattendedHelp,
     /// Help for `--open`.
     #[code("cli-report-open-help")]
     #[text("Open the prefilled issue form in a browser.")]
@@ -176,6 +182,10 @@ pub enum ReportPhrase {
     #[code("cli-report-gh-failed-timeout")]
     #[text("`gh issue create` failed or timed out")]
     GhFailedTimeout,
+    /// `gh issue list` answered with text that is not a list of issues, as a short phrase.
+    #[code("cli-report-gh-failed-unreadable")]
+    #[text("`gh issue list` gave an answer that is not a list of issues")]
+    GhFailedUnreadable,
     /// The sample file cannot be opened.
     #[code("cli-report-sample-open")]
     #[text("cannot open the file")]

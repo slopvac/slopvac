@@ -27,8 +27,10 @@ pub enum GhError {
     Missing,
     /// `gh auth status` failed: no login.
     NotLoggedIn,
-    /// `gh issue create` failed or timed out.
+    /// `gh issue create` or `gh issue list` failed or timed out.
     Failed(Option<i32>),
+    /// `gh issue list` answered with text that is not the expected list.
+    Unreadable,
 }
 
 impl std::fmt::Display for GhError {
@@ -40,6 +42,7 @@ impl std::fmt::Display for GhError {
                 code: code.to_string(),
             })),
             Self::Failed(None) => f.write_str(&phrase(ReportPhrase::GhFailedTimeout)),
+            Self::Unreadable => f.write_str(&phrase(ReportPhrase::GhFailedUnreadable)),
         }
     }
 }
@@ -50,7 +53,28 @@ pub trait Gh {
     fn check(&self) -> Result<(), GhError>;
     /// Create the issue and return what `gh` printed (the issue URL).
     fn create(&self, title: &str, body_file: &Path) -> Result<String, GhError>;
+    /// The open issues whose title may match `title`, at most [`SEARCH_LIMIT`] of them.
+    fn search(&self, title: &str) -> Result<Vec<Found>, GhError>;
 }
+
+/// An open issue that a search found.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Found {
+    /// The issue title.
+    pub title: String,
+    /// The issue URL.
+    pub url: String,
+}
+
+/// The most issues one search returns.
+pub const SEARCH_LIMIT: usize = 30;
+
+/// The most bytes of the answer to a search that are read. A larger answer cannot be a list of
+/// [`SEARCH_LIMIT`] issues, so it is refused as unreadable.
+const SEARCH_ANSWER_CAP: u64 = 64 * 1024;
+
+/// The most bytes of the answer to `create` or `auth status` that are read.
+const SHORT_ANSWER_CAP: u64 = 1024;
 
 /// The real `gh`.
 #[derive(Debug, Clone)]
@@ -82,6 +106,33 @@ impl SystemGh {
 /// `owner/repo` with the host in front, so `gh` cannot read it as another host's repository.
 fn qualified_repository() -> String {
     format!("{HOST}/{REPOSITORY}")
+}
+
+/// The argument list of `gh issue list`, after the program name: the open issues of the
+/// repository whose title holds `title` as a phrase. The phrase is quoted, with each quote and
+/// backslash escaped, so words of the title cannot act as search qualifiers. Code compares the
+/// titles it gets back, so the search only has to find the candidates.
+#[must_use]
+pub fn search_args(title: &str) -> Vec<OsString> {
+    let phrase = title.replace('\', "\\").replace('"', "\"");
+    let query = format!("\"{phrase}\" in:title");
+    [
+        "issue",
+        "list",
+        "-R",
+        &qualified_repository(),
+        "--state",
+        "open",
+        "--search",
+        &query,
+        "--json",
+        "number,title,url",
+        "--limit",
+        &SEARCH_LIMIT.to_string(),
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect()
 }
 
 /// The argument list of `gh issue create`, after the program name. The body path stays an
@@ -142,11 +193,12 @@ pub fn command_line(title: &str, body_file: &Path) -> Option<String> {
 }
 
 /// Run `program` with `args`, no input, and kill it at the deadline. Returns the exit status
-/// (`None` when it was killed) and the first kilobyte of standard output.
+/// (`None` when it was killed) and the first `cap` bytes of standard output.
 fn run(
     program: &OsStr,
     args: &[OsString],
     timeout: Duration,
+    cap: u64,
 ) -> Result<(Option<i32>, String), GhError> {
     let mut child = Command::new(program)
         .args(args)
@@ -174,7 +226,7 @@ fn run(
     };
     let mut out = String::new();
     if let Some(stdout) = child.stdout.take() {
-        let _ = stdout.take(1024).read_to_string(&mut out);
+        let _ = stdout.take(cap).read_to_string(&mut out);
     }
     Ok((status.code(), out))
 }
@@ -185,15 +237,32 @@ impl Gh for SystemGh {
             .iter()
             .map(OsString::from)
             .collect();
-        match run(&self.program, &args, self.timeout)? {
+        match run(&self.program, &args, self.timeout, SHORT_ANSWER_CAP)? {
             (Some(0), _) => Ok(()),
             _ => Err(GhError::NotLoggedIn),
         }
     }
 
     fn create(&self, title: &str, body_file: &Path) -> Result<String, GhError> {
-        match run(&self.program, &create_args(title, body_file), self.timeout)? {
+        match run(
+            &self.program,
+            &create_args(title, body_file),
+            self.timeout,
+            SHORT_ANSWER_CAP,
+        )? {
             (Some(0), out) => Ok(out.trim().to_owned()),
+            (code, _) => Err(GhError::Failed(code)),
+        }
+    }
+
+    fn search(&self, title: &str) -> Result<Vec<Found>, GhError> {
+        match run(
+            &self.program,
+            &search_args(title),
+            self.timeout,
+            SEARCH_ANSWER_CAP,
+        )? {
+            (Some(0), out) => serde_json::from_str(&out).map_err(|_| GhError::Unreadable),
             (code, _) => Err(GhError::Failed(code)),
         }
     }
@@ -297,5 +366,66 @@ mod tests {
     fn a_missing_program_is_reported_as_missing() {
         let gh = SystemGh::at("/nonexistent/slopvac-no-gh", GH_TIMEOUT);
         assert_eq!(gh.check(), Err(GhError::Missing));
+    }
+
+    #[test]
+    fn the_search_pins_the_repository_and_quotes_the_title_as_one_phrase() {
+        let args: Vec<String> = search_args(r#"a "b" \ label:x"#)
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "issue",
+                "list",
+                "-R",
+                "github.com/slopvac/slopvac",
+                "--state",
+                "open",
+                "--search",
+                r#""a \"b\" \\ label:x" in:title"#,
+                "--json",
+                "number,title,url",
+                "--limit",
+                "30",
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_reads_the_title_and_url_of_each_issue() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(
+            script(
+                dir.path(),
+                r#"echo '[{"number":4,"title":"[bug]: x","url":"https://github.com/slopvac/slopvac/issues/4"}]'"#,
+            ),
+            GH_TIMEOUT,
+        );
+        assert_eq!(
+            gh.search("x"),
+            Ok(vec![Found {
+                title: "[bug]: x".into(),
+                url: "https://github.com/slopvac/slopvac/issues/4".into(),
+            }])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_answer_that_is_not_a_list_is_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(script(dir.path(), "echo not-json"), GH_TIMEOUT);
+        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_search_reports_the_exit_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(script(dir.path(), "exit 4"), GH_TIMEOUT);
+        assert_eq!(gh.search("x"), Err(GhError::Failed(Some(4))));
     }
 }
