@@ -320,7 +320,13 @@ def test_only_the_dist_entry_jobs_and_the_legacy_job_read_the_route(workflow):
         jobs["release-gate"]["if"]
         == "${{ needs.route.outputs.gated == 'true' && !github.event.pull_request }}"
     )
-    assert "needs.route.outputs.gated == 'true'" in jobs["plan"]["if"]
+    assert jobs["plan"]["if"] == (
+        "${{ always() && needs.route.result == 'success'"
+        " && needs.route.outputs.gated == 'true'"
+        " && (needs.release-gate.result == 'success'"
+        " || (github.event.pull_request != null"
+        " && needs.release-gate.result == 'skipped')) }}"
+    )
     assert jobs["custom-release-provenance"]["if"] == jobs["plan"]["if"]
     legacy = jobs["publish-legacy-release"]
     assert legacy["if"] == "${{ needs.route.outputs.gated == 'false' }}"
