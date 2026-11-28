@@ -74,7 +74,7 @@ pub enum TrustError {
     /// The store file is unreadable or invalid. The run exits 2; it is never treated as empty.
     /// The text names the file as `<external>/<file name>`, because the store is in the state
     /// directory, outside every project (policies section 1.7).
-    #[error("{}", messages::store_damaged(&external_name(.path), .why))]
+    #[error("{}", messages::store_damaged(&slopvac_fs::display_external(.path), .why))]
     Corrupt {
         /// The file.
         path: PathBuf,
@@ -503,12 +503,6 @@ fn strip_extension_keys(v: &mut serde_json::Value) {
         serde_json::Value::Array(items) => items.iter_mut().for_each(strip_extension_keys),
         _ => {}
     }
-}
-
-/// `path` as `<external>/<file name>`.
-fn external_name(path: &Path) -> PathBuf {
-    let name = path.file_name().map_or(Path::new(FILE_NAME), Path::new);
-    Path::new(slopvac_fs::EXTERNAL).join(name)
 }
 
 fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {

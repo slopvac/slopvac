@@ -885,9 +885,9 @@ pub(crate) fn namespace_reserved(namespace: &str) -> String {
     .to_string()
 }
 
-pub(crate) fn store_damaged(path: &Path, why: &str) -> String {
+pub(crate) fn store_damaged(path: &str, why: &str) -> String {
     TrustText::StoreDamaged {
-        path: esc(&path.to_string_lossy()),
+        path: esc(path),
         why: esc(why),
     }
     .to_string()
