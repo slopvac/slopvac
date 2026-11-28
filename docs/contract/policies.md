@@ -122,6 +122,20 @@ Two features need consent beyond installing slopvac: issue submission and model-
   - Only `consent on`, `consent off` and an unattended filing write the file. They write under the exclusive lock on the guard file `reporting.json.lock`, with an atomic write.
   - A record that cannot be read is never rewritten: `report consent on|off` and `--unattended` exit 2 with `report-state-failed`, and the user removes the file to start again. A record cannot be read when it is missing a field, does not parse, has an unknown field or schema, is over 64 KiB, or is not a regular file. `report consent show` reports the same failure with the same code.
   - In CI, `report consent on` and `off` exit 2 with `report-ci-refused` (section 1.4).
+- `report <category> ... --gh --unattended` files the report without the user's approval of the exact post. It needs `--gh` and conflicts with `--include-text` (a usage error), so no document sample goes out unread. An attended `--gh --yes` is not affected by anything in this list: it neither reads nor writes the `unattended` array, and `DO_NOT_TRACK` does not stop it.
+  - **Channel.** Only a release candidate files unattended: a build whose version parses as semver with a non-empty pre-release part (`3.0.0-rc.1`). A stable build, a development build (`0.0.0`), a version with build metadata only (`3.0.0+abc`) and a version that does not parse all count as stable, and `--unattended` exits 2 with `report-unattended-stable`. No flag or variable changes the channel.
+  - **Order of the checks.** Before anything is written or started, `--unattended` checks these, in this order:
+    1. the channel;
+    2. the consent, which must be `on` (`report-consent-missing`, or `report-state-failed` for a record that cannot be read);
+    3. CI (`report-ci-refused`);
+    4. `DO_NOT_TRACK` with any non-empty value, `0` included, the same test as the update check (`report-do-not-track`);
+    5. offline mode (`offline-network-needed`), before the search and before the record is charged;
+    6. the project setting `guidance.report = "off"` (`report-project-off`).
+
+    A project can turn unattended filing off and never on.
+  - **Private data.** A hit of the gate (section 1.5, the scrub check) exits 2 with `report-private-data` instead of a warning. The message names the kind and the field and never the text, and nothing is filed.
+  - **Rate limit.** At most three unattended filings in any rolling 24 hours for one state directory. The number is fixed, and no key or variable changes it. The record keeps the Unix time of each filing in `unattended`. A write drops the entries older than 24 hours. The fourth filing exits 2 with `report-rate-limited`, writes nothing and files nothing. A slot is taken just before `gh issue create`, under the guard lock, so a create that fails keeps its slot. A refusal before that point, and an open issue with the same title, take none.
+  - **Duplicate search.** Before it files, and after the rate limit check, the command runs `gh issue list -R github.com/slopvac/slopvac --state open --search '"<title>" in:title' --json number,title,url --limit 30` through the same argument-list runner and 60-second timeout as `gh issue create`. The title is quoted as one phrase, with `"` and `\` escaped, so no word of it is a search qualifier. Slopvac reads at most 64 KiB of the answer, which holds 30 issues with room to spare. An open issue whose title equals the report title after case folding and trimming exits 2 with `report-duplicate`, and its URL, which is public, is in the message. A search that fails, times out, answers with more than 64 KiB or answers with anything but the list exits 2 with `report-search-failed`, and nothing is filed. A similar issue with another title gets through: the agent judges the meaning.
 - 2.x already requires the agent to get the user's approval of the exact post (`guidance.py`, the `prime report` workflow). 3.0 keeps that rule in the prime text and adds the command-level guard above.
 
 **Model-provider hooks.**
