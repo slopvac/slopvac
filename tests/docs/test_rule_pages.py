@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -135,4 +136,22 @@ def test_a_prebuilt_binary_named_by_the_environment_does_not_supply_the_pages(
         ids = [r["id"] for r in build_site.rules_listing()["rules"]]
     finally:
         build_site.rules_listing.cache_clear()
+    assert "core:terms.casing" in ids
+
+
+def test_a_bad_project_config_above_the_temp_directory_does_not_reach_the_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The command looks for the nearest slopvac.toml above its directory.
+    project = tmp_path / "project"
+    scratch = project / "tmp"
+    scratch.mkdir(parents=True)
+    (project / "slopvac.toml").write_text("this is [[[ not toml\n")
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    result = build_site.isolated_run(
+        build_site.slopvac_binary(), "rules", "--format", "json"
+    )
+    assert result.returncode == 0, result.stderr
+    ids = [r["id"] for r in json.loads(result.stdout)["rules"]]
     assert "core:terms.casing" in ids

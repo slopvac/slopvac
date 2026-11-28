@@ -1190,3 +1190,25 @@ def test_a_binary_that_cannot_start_stops_the_build(
     finally:
         build_site.rules_listing.cache_clear()
     assert "could not run" in message
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        pytest.param("not json", "did not print JSON", id="not-json"),
+        pytest.param("[]", "JSON object", id="not-an-object"),
+        pytest.param('{"schema_version":3}', "lacks `categories`", id="missing-key"),
+    ],
+)
+def test_a_rules_output_of_the_wrong_shape_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, message: str
+) -> None:
+    monkeypatch.setattr(
+        build_site, "slopvac_binary", lambda: _script(tmp_path, f"echo '{output}'")
+    )
+    build_site.rules_listing.cache_clear()
+    try:
+        stop = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert message in stop
