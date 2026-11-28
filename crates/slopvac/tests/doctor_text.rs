@@ -122,16 +122,17 @@ fn an_install_receipt_names_the_channel_in_the_first_line() {
         .arg("doctor")
         .assert()
         .code(0);
-    let stdout = String::from_utf8(assert.get_output().stdout.clone()).expect("utf8");
-    let first = stdout.lines().next().expect("a first line");
+    let stdout = &assert.get_output().stdout;
+    let expected = format!(
+        "slopvac {} (installer) on {}/{}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    // The raw bytes, so a `\r\n` terminator would fail the comparison.
     assert_eq!(
-        first,
-        format!(
-            "slopvac {} (installer) on {}/{}",
-            env!("CARGO_PKG_VERSION"),
-            std::env::consts::OS,
-            std::env::consts::ARCH
-        )
+        &stdout[..expected.len().min(stdout.len())],
+        expected.as_bytes()
     );
 }
 
