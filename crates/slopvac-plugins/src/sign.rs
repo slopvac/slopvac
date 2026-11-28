@@ -371,9 +371,11 @@ impl KeyPolicy {
         {
             &self.first_party
         } else {
+            let _ = registry;
             self.pinned
-                .get(&PinScope::new(registry, namespace))
-                .map_or(&[], Vec::as_slice)
+                .iter()
+                .find(|(scope, _)| scope.namespace() == namespace)
+                .map_or(&[], |(_, keys)| keys.as_slice())
         }
     }
 }
