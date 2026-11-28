@@ -164,7 +164,7 @@ pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
             why,
             not_json: false,
         } if is_fixed_store_reason(why) => {
-            store_damaged(Path::new(&under(path, root)), why)
+            store_damaged(&under(path, root), why)
         }
         TrustError::NotAHash(_)
         | TrustError::NamespaceBound { .. }

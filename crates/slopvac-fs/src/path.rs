@@ -68,7 +68,17 @@ pub fn display_under_root(path: &Path, root: &Path) -> String {
     {
         return join_slash(&rel);
     }
-    match path.file_name() {
+    display_external(&path)
+}
+
+/// Show `path` as outside every project: `<external>/<file name>`, or `<external>` when it has
+/// no file name. The path is normalised lexically first.
+///
+/// This is the form [`display_under_root`] gives a path outside the root, for a caller that
+/// knows the path is outside every project, such as a file in a per-user directory.
+#[must_use]
+pub fn display_external(path: &Path) -> String {
+    match lexical_normalize(path).file_name() {
         Some(name) => format!("{EXTERNAL}/{}", name.to_string_lossy()),
         None => EXTERNAL.to_owned(),
     }
@@ -91,10 +101,7 @@ pub fn display_under_root(path: &Path, root: &Path) -> String {
 pub fn display_physical(path: &Path, root: &Path) -> String {
     match (resolve_physical(path), resolve_physical(root)) {
         (Some(path), Some(root)) => display_under_root(&path, &root),
-        _ => match lexical_normalize(path).file_name() {
-            Some(name) => format!("{EXTERNAL}/{}", name.to_string_lossy()),
-            None => EXTERNAL.to_owned(),
-        },
+        _ => display_external(path),
     }
 }
 
