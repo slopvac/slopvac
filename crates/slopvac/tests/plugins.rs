@@ -2043,6 +2043,73 @@ fn trust_after_a_rotation_reports_the_loads_refusal_with_the_update_hint() {
     assert_eq!(trust_records(&sandbox), 0);
 }
 
+/// The pair pins `pinned`, and the lock names it, but the cached statement claims the key id
+/// `claimed`, which no key the policy holds has. The tree is installed and every blob matches
+/// its name. Sync would refuse the entry, so the cache is filled the way a planted one is.
+fn cache_fmt_claiming(sandbox: &Sandbox, pinned: &signed_fixture::Key, claimed: &str) {
+    let files: [(&str, &[u8]); 2] = [
+        ("bin/fmt", b""),
+        ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+    ];
+    pin_through_the_binary(sandbox, pinned);
+    let p = signed_fixture::publish_claiming(
+        pinned,
+        claimed,
+        "acme",
+        "fmt",
+        "1.0.0",
+        SIGNED_NOT_BEFORE,
+        &files,
+    );
+    let store = plugin_store(sandbox);
+    p.cache_into(&store);
+    let done = extract_plugin(&signed_fixture::targz(&files), &store.join("trees"));
+    fs::create_dir_all(store.join("refs")).unwrap();
+    fs::write(
+        store.join("refs").join(p.digest.split_once(':').unwrap().1),
+        done.hash.hex(),
+    )
+    .unwrap();
+    sandbox.write_lock(&format!(
+        "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+         [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+        p.digest,
+        pinned.public().key_id()
+    ));
+}
+
+/// A key id that the cached statement claims, and that is not 16 uppercase hex digits, is not
+/// shown: `trust` reports the refusal with the withheld sentence, and stderr holds no control
+/// byte.
+#[rstest::rstest]
+#[case::terminal_control("\u{1b}[31m0123456789AB")]
+#[case::malformed_printable("not-a-key-id")]
+fn trust_withholds_a_claimed_key_id_that_is_not_a_key_id(#[case] claimed: &str) {
+    let sandbox = Sandbox::new();
+    cache_fmt_claiming(&sandbox, &signed_fixture::Key::secondary(), claimed);
+
+    let out = sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "fmt"])
+        .assert()
+        .code(2);
+
+    let stderr = out.get_output().stderr.clone();
+    assert_eq!(
+        String::from_utf8(stderr.clone()).unwrap(),
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+         paths outside the project\n"
+    );
+    assert!(
+        stderr
+            .iter()
+            .all(|&b| (b >= 0x20 || b == b'\n') && b != 0x7f),
+        "stderr holds a control byte: {stderr:?}"
+    );
+    assert_eq!(trust_records(&sandbox), 0);
+}
+
 /// K22: `pin` and `rotate` run online with stdin closed and every request routed to a tally
 /// that answers nothing. Each finishes within the deadline with its own result, prompts for
 /// nothing, and opens no connection.
