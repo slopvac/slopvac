@@ -197,11 +197,11 @@ pub fn verified_signer<'p>(
         // artifact. A pair with no user pin, such as the first-party namespace, was not
         // replaced, so its refusal is the same mismatch.
         Err(SyncError::Sign {
-            source: SignError::KeyNotPinned { key_id, .. },
+            source: SignError::KeyNotPinned { key_id, namespace: claimed_ns, .. },
             ..
         }) => {
             return Err(sign(
-                if policy.holds_pin_for(&reference.registry, namespace)
+                if (policy.holds_pin_for(&reference.registry, namespace) || claimed_ns == namespace)
                     && policy
                         .signing_key(&reference.registry, namespace, &key_id)
                         .is_none()
