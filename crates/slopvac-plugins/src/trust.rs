@@ -1217,6 +1217,9 @@ impl SpawnGate for TrustGate {
                 )));
             }
             Err(e) => {
+                if let Ok(dir) = &self.run_dir {
+                    drop(RunCopy::make(dir, &BTreeMap::new()));
+                }
                 return Err(PluginError::HashMismatch(messages::mismatch_tree_refused(
                     name,
                     &e.unescaped(),
