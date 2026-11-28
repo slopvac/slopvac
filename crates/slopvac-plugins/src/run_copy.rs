@@ -1,19 +1,19 @@
 //! The private copy of a verified plugin tree that each spawn runs from (threat model P10, P11).
 //!
 //! The trust gate hashes the store tree in one pass that keeps every file's bytes, and compares
-//! the hash with the verified one. This module writes only those bytes, so a change to the store
-//! tree after that pass never reaches the plugin, and a change during it changes the hash and
-//! refuses the spawn. A process of the same user can still change the copy before the exec, which
+//! the hash with the verified one. The copy holds only those bytes, so a change to the store tree
+//! after that pass never reaches the plugin. A change during the pass changes the hash, and the
+//! gate refuses the spawn. A process of the same user can still change the copy before the exec, which
 //! residual risk R6 accepts.
 //!
 //! Layout, under a run directory that the caller names (by default `plugin-runs` in the per-user
 //! cache directory):
 //!
-//! - the run directory: mode 0700, owned by the user. One that is a link, not a directory, owned
-//!   by another user or open to group or others is refused, never repaired;
-//! - `<random>/`: one copy, mode 0700, made under a name that starts with a dot and renamed into
-//!   place once it is complete and locked;
-//! - `<random>/lock`: mode 0600, held with an exclusive lock for as long as the copy is in use;
+//! - the run directory: mode 0700, owned by the user. Slopvac refuses one that is a link, not a
+//!   directory, owned by another user or open to group or others, and never repairs it.
+//! - `<random>/`: one copy, mode 0700. Slopvac fills it under a name that starts with a dot, and
+//!   renames it to `<random>` once it is complete and locked.
+//! - `<random>/lock`: mode 0600. The run holds an exclusive lock on it while the copy is in use.
 //! - `<random>/tree/`: the copy, with directories 0700, files 0400 and executables 0500.
 //!
 //! [`RunCopy`] removes its copy when it drops. A copy that a killed run left keeps a lock that no
@@ -143,7 +143,7 @@ impl Drop for RunCopy {
     }
 }
 
-/// A copy under its staging name, removed on drop unless it was renamed into place.
+/// A copy under its staging name. Dropping it removes the copy, unless `done` is set.
 struct Staged<'a> {
     runs: &'a Dir,
     name: String,
@@ -228,7 +228,9 @@ fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
         Ok(d) => d,
         Err(e) => {
             return Err(match above.symlink_metadata(name) {
-                Ok(m) if m.file_type().is_symlink() || !m.is_dir() => refused(TrustPhrase::RunDirLink),
+                Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                    refused(TrustPhrase::RunDirLink)
+                }
                 _ => failed(e),
             });
         }

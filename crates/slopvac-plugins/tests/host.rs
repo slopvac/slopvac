@@ -22,8 +22,8 @@ use slopvac_plugins::hooks::{
     RecipeAction, RecipeFile, Rendered, Segment, Span,
 };
 use slopvac_plugins::{
-    BudgetCaps, DrainHook, HookKind, HostConfig, Launch, Plugin, PluginError, PluginSpec,
-    ReadHook, RunBudget, SpawnGate,
+    BudgetCaps, DrainHook, HookKind, HostConfig, Launch, Plugin, PluginError, PluginSpec, ReadHook,
+    RunBudget, SpawnGate,
 };
 
 #[test]
