@@ -1,6 +1,5 @@
 //! A synced data plugin in a namespace with a pinned key loads only when its cached signature
-//! verifies against that key. The loader reads the signer from the verified bytes, not from
-//! the lock.
+//! verifies against that key. The loader reads the signer from the verified bytes.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
