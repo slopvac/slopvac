@@ -1307,3 +1307,52 @@ impl TrustGate {
         Ok(Launch::from_copy(program, copy))
     }
 }
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    use crate::protocol::FeatureSet;
+
+    /// The copy a spawn runs from holds the bytes that the hash pass kept, never what the store
+    /// holds when the copy is written (threat model P10).
+    #[test]
+    fn the_copy_holds_the_snapshot_bytes_not_the_store_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("store");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("plugin.py"), b"store bytes").unwrap();
+        let vp = VerifiedPlugin {
+            name: "fake".into(),
+            version: None,
+            source: "test".into(),
+            tree: crate::extract::tree_hash(&root).unwrap(),
+            root: root.clone(),
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            manifest: Vec::new(),
+        };
+        let spec = PluginSpec {
+            name: "fake".into(),
+            program: root.join("plugin.py"),
+            args: Vec::new(),
+            cwd: root,
+            declaration: PluginDeclaration {
+                network: false,
+                hooks: Vec::new(),
+                features: FeatureSet::default(),
+            },
+            path_env: "/usr/bin:/bin".into(),
+            env: Vec::new(),
+        };
+        let store = TrustStore::open(tmp.path().join("state"));
+        let gate =
+            TrustGate::new(store, vec![], vec![vp.clone()]).with_run_dir(tmp.path().join("runs"));
+        let snapshot = BTreeMap::from([("plugin.py".to_owned(), b"snapshot bytes".to_vec())]);
+        let launch = gate.launch(&vp, &spec, &snapshot).unwrap();
+        assert_eq!(
+            fs::read(launch.cwd().join("plugin.py")).unwrap(),
+            b"snapshot bytes"
+        );
+    }
+}
