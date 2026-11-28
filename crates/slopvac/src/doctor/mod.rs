@@ -677,7 +677,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
 const PLUGIN_ITEM_INDENT: &str = "  ";
 
 /// Append `message` and a line break to `out`.
-fn push_line(out: &mut String, message: Doctor) {
+fn push_line(out: &mut String, message: &Doctor) {
     out.push_str(&message.to_string());
     out.push('\n');
 }
@@ -695,16 +695,38 @@ impl Report {
     #[must_use]
     pub fn to_text(&self) -> String {
         let mut out = String::new();
-        push_line(&mut out, Doctor::LineBinary {
+        let binary = Doctor::LineBinary {
             version: self.slopvac.version.clone(),
             method: self.slopvac.install_method.to_owned(),
             os: self.platform.os.to_owned(),
             arch: self.platform.arch.to_owned(),
-        });
-        match (&self.update.latest, self.update.state) {
+        };
+        push_line(&mut out, &binary);
+        self.text_update(&mut out);
+        self.text_config(&mut out);
+        self.text_plugins(&mut out);
+        let trust = Doctor::LineTrust {
+            status: self.trust.status.to_owned(),
+            approvals: self.trust.trusted_plugins,
+            pins: self.trust.pinned_keys.len(),
+        };
+        push_line(&mut out, &trust);
+        self.text_directories(&mut out);
+        let verdict = if self.ok {
+            Doctor::LineOk
+        } else {
+            Doctor::LineProblems
+        };
+        push_line(&mut out, &verdict);
+        out
+    }
+
+    /// The update, update check and offline lines.
+    fn text_update(&self, out: &mut String) {
+        let update = match (&self.update.latest, self.update.state) {
             (Some(latest), "available") => {
                 let latest = latest.clone();
-                push_line(&mut out, match self.slopvac.upgrade_command.as_deref() {
+                match self.slopvac.upgrade_command.as_deref() {
                     Some(command) => Doctor::LineUpdateAvailableUpgrade {
                         latest,
                         command: command.to_owned(),
@@ -713,25 +735,32 @@ impl Report {
                         latest,
                         url: slopvac_update::install::RELEASES_URL.to_owned(),
                     },
-                });
+                }
             }
-            (Some(latest), _) => push_line(&mut out, Doctor::LineUpdateCurrent {
+            (Some(latest), _) => Doctor::LineUpdateCurrent {
                 latest: latest.clone(),
-            }),
-            (None, _) => push_line(&mut out, Doctor::LineUpdateNone),
-        }
+            },
+            (None, _) => Doctor::LineUpdateNone,
+        };
+        push_line(out, &update);
         if let Some(why) = self.update.disabled_by {
-            push_line(&mut out, Doctor::LineUpdateOff {
+            let off = Doctor::LineUpdateOff {
                 reason: why.to_owned(),
-            });
+            };
+            push_line(out, &off);
         }
         if self.offline.effective {
-            push_line(&mut out, Doctor::LineOffline {
+            let offline = Doctor::LineOffline {
                 sources: self.offline.sources.join(", "),
-            });
+            };
+            push_line(out, &offline);
         }
+    }
+
+    /// One line for each config source, or the line that says there is none.
+    fn text_config(&self, out: &mut String) {
         if self.config.sources.is_empty() {
-            push_line(&mut out, Doctor::LineConfigNone);
+            push_line(out, &Doctor::LineConfigNone);
         }
         for s in &self.config.sources {
             let status = serde_json::to_value(s.status)
@@ -739,7 +768,7 @@ impl Report {
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
             let (layer, path) = (s.layer.to_owned(), s.file.clone());
-            push_line(&mut out, match &s.error {
+            let source = match &s.error {
                 Some(error) => Doctor::LineConfigSourceError {
                     layer,
                     path,
@@ -751,53 +780,54 @@ impl Report {
                     path,
                     status,
                 },
-            });
+            };
+            push_line(out, &source);
         }
+    }
+
+    /// The lockfile line and one indented line for each locked plugin.
+    fn text_plugins(&self, out: &mut String) {
         let lock = &self.plugins.lockfile;
         let (path, status) = (lock.file.clone(), lock.status.to_owned());
-        push_line(&mut out, match &lock.error {
+        let line = match &lock.error {
             Some(error) => Doctor::LinePluginsError {
                 path,
                 status,
                 error: error.clone(),
             },
             None => Doctor::LinePlugins { path, status },
-        });
+        };
+        push_line(out, &line);
         for p in &self.plugins.items {
-            out.push_str(PLUGIN_ITEM_INDENT);
-            push_line(&mut out, Doctor::LinePluginItem {
+            let item = Doctor::LinePluginItem {
                 id: p.id.clone(),
                 version: p.version.clone(),
                 kind: p.kind.to_owned(),
                 state: p.state.to_owned(),
-            });
+            };
+            out.push_str(PLUGIN_ITEM_INDENT);
+            push_line(out, &item);
         }
-        push_line(&mut out, Doctor::LineTrust {
-            status: self.trust.status.to_owned(),
-            approvals: self.trust.trusted_plugins,
-            pins: self.trust.pinned_keys.len(),
-        });
+    }
+
+    /// One line for each per-user directory.
+    fn text_directories(&self, out: &mut String) {
         for (name, d) in [
             ("cache", &self.directories.cache),
             ("data", &self.directories.data),
             ("state", &self.directories.state),
         ] {
             let (name, path) = (name.to_owned(), d.path.clone());
-            push_line(&mut out, match (d.exists, d.bytes) {
+            let line = match (d.exists, d.bytes) {
                 (false, _) => Doctor::DirAbsent { name, path },
                 (true, None) => Doctor::DirPresent { name, path },
                 (true, Some(bytes)) if d.truncated => {
                     Doctor::DirSizedTruncated { name, path, bytes }
                 }
                 (true, Some(bytes)) => Doctor::DirSized { name, path, bytes },
-            });
+            };
+            push_line(out, &line);
         }
-        push_line(&mut out, if self.ok {
-            Doctor::LineOk
-        } else {
-            Doctor::LineProblems
-        });
-        out
     }
 }
 
