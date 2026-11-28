@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 
 use clap::ArgMatches;
 use serde::Serialize;
+use slopvac_engine::{allow_directive, disable_directive, enable_directive};
 use slopvac_messages::Catalog as _;
 use slopvac_model::GenreId;
 use slopvac_report::RenderOptions;
@@ -26,11 +27,6 @@ mod messages;
 
 /// The entries of the inspection messages, for the registry.
 pub use messages::message_entries;
-
-/// Generated catalogue prose is not written to the lint profile, so Markdown output
-/// wraps it in these directives, as 2.x did.
-const DISABLE: &str = "<!-- slopvac-disable -->";
-const ENABLE: &str = "<!-- slopvac-enable -->";
 
 /// The `--kind` values and the match kinds they select.
 pub const KINDS: [(&str, MatchKind); 8] = [
@@ -330,7 +326,13 @@ fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> Stri
     }
     if !body.is_empty() {
         body.pop();
-        let _ = write!(out, "\n{DISABLE}\n{}\n{ENABLE}\n", body.join("\n"));
+        let _ = write!(
+            out,
+            "\n{}\n{}\n{}\n",
+            disable_directive(),
+            body.join("\n"),
+            enable_directive()
+        );
     }
     out
 }
@@ -472,10 +474,9 @@ fn rule_block(rule: &LoadedRule, sev: &Severities) -> Vec<String> {
 
 fn suppression(rule: &LoadedRule) -> Option<String> {
     let first = rule.rule().exceptions.as_ref()?.iter().next()?;
-    Some(format!(
-        "<!-- slopvac-allow: rule={} reason={} -->",
-        rule.id(),
-        first.name
+    Some(allow_directive(
+        &rule.id().to_string(),
+        &first.name.to_string(),
     ))
 }
 
@@ -514,8 +515,10 @@ fn explain_in(
             ExplainOutput::new(entry, suppression(rule)).render()
         }
         "md" => format!(
-            "{DISABLE}\n{}\n{ENABLE}\n",
-            rule_block(rule, sev).join("\n")
+            "{}\n{}\n{}\n",
+            disable_directive(),
+            rule_block(rule, sev).join("\n"),
+            enable_directive()
         ),
         _ => explain_text(rule, sev),
     };
