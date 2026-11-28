@@ -2451,7 +2451,10 @@ mod unix_only {
             Plugin::start(&spec, &cfg(), &g).map(Plugin::shutdown)
         });
         fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(started.is_err(), "a run directory it cannot write fails the start");
+        assert!(
+            started.is_err(),
+            "a run directory it cannot write fails the start"
+        );
         let events = capture.events();
         let reported: Vec<_> = events
             .iter()
