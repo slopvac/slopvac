@@ -1,5 +1,5 @@
-//! A fix whose replacement holds a character that `slopvac-sanitize` treats as unsafe, other
-//! than a newline or a tab, is dropped where the engine builds the finding (policies section
+//! The engine drops a fix whose replacement holds a character that `slopvac-sanitize` treats
+//! as unsafe, other than a newline or a tab, where it builds the finding (policies section
 //! 1.8). The finding still reports, so every surface that reads the fix offers none.
 //!
 //! The rules here belong to a plugin, `acme`, and load through `RuleSet::from_sources`, the
@@ -34,7 +34,7 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 /// An engine whose one rule, `acme:style.swap`, has the `substitutions` table. Its message
 /// names the match only, so no output carries the replacement through the message.
-fn plugin_engine(substitutions: Value) -> TestResult<Engine> {
+fn plugin_engine(substitutions: &Value) -> TestResult<Engine> {
     let category = json!({
         "schema_version": 3, "id": "style", "title": "t", "description": "d",
         "rules": [rule(
@@ -53,7 +53,7 @@ fn plugin_engine(substitutions: Value) -> TestResult<Engine> {
 
 /// [`plugin_engine`] with one substitution, `delta` to `to`.
 fn swap(to: &str) -> TestResult<Engine> {
-    plugin_engine(json!({"delta": to}))
+    plugin_engine(&json!({"delta": to}))
 }
 
 /// The text of each edit of each finding of the plugin rule, `None` for a finding with no fix.
@@ -95,7 +95,7 @@ fn a_finding_whose_replacement_is_safe_keeps_its_fix(#[case] to: &str) -> TestRe
 /// an isolate in the matched text does not drop a safe fix, which removes the isolate.
 #[test]
 fn an_unsafe_character_in_the_matched_text_keeps_a_safe_fix() -> TestResult {
-    let engine = plugin_engine(json!({"del\\x{2066}ta": "d"}))?;
+    let engine = plugin_engine(&json!({"del\\x{2066}ta": "d"}))?;
     let input = Input::markdown("doc.md", "We use del\u{2066}ta now.\n");
     let doc = engine.lint(&input)?;
     assert_eq!(fixes(&doc), [Some(vec!["d".to_owned()])]);
@@ -172,7 +172,7 @@ fn a_report_carries_no_fix_for_an_unsafe_replacement(
     Ok(())
 }
 
-/// The result of a fix run of `file` under `root`, which must not be refused.
+/// The result of a fix run of `file` under `root`, which must finish.
 fn fix_run(engine: &Engine, root: &Path, file: &Path, kind: Kind) -> TestResult<FileResult> {
     match fix_file(engine, root, file, kind, false, None)? {
         FileFix::Done(result) => Ok(*result),
@@ -193,8 +193,8 @@ fn a_fix_run_leaves_the_file_byte_identical(#[values(RLO, ESC)] to: &str) -> Tes
     Ok(())
 }
 
-/// An HTML file whose only fix is dropped as unsafe would carry no fix in Markdown either, so
-/// the fix run reports no `fix-html-unavailable` notice for it.
+/// The engine drops the only fix of this HTML file as unsafe, and Markdown carries no such fix
+/// either, so the fix run reports no `fix-html-unavailable` notice for it.
 #[test]
 fn an_unsafe_fix_in_an_html_file_does_not_count_as_a_withheld_html_fix() -> TestResult {
     let dir = tempfile::tempdir()?;
@@ -209,7 +209,8 @@ fn an_unsafe_fix_in_an_html_file_does_not_count_as_a_withheld_html_fix() -> Test
     Ok(())
 }
 
-/// A fix that a caller built itself is refused when its text is unsafe, and the text stays.
+/// `fix_document` refuses a fix that a caller built itself when its text is unsafe, and the
+/// text stays.
 #[rstest]
 fn fix_document_refuses_a_caller_built_unsafe_fix(
     #[values(RLO, ESC, "d\rx")] to: &str,

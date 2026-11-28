@@ -558,10 +558,10 @@ pub(crate) struct Linted {
 /// Two rules drop a fix, and they live only here, so the fix run, every report format and
 /// the language server's quick fixes all see no edit for such a finding:
 ///
-/// - A fix whose final text holds a character that `slopvac-sanitize` treats as unsafe,
-///   other than a newline or a tab, is dropped for every kind (policies section 1.8).
+/// - In every kind, the engine drops a fix whose final text holds a character that
+///   `slopvac-sanitize` treats as unsafe, other than a newline or a tab (policies section 1.8).
 /// - A standalone HTML file keeps no fix. Only the fixes that pass the first rule count, so
-///   the `fix-html-unavailable` count names fixes that another file kind would have kept.
+///   the `fix-html-unavailable` count names fixes that another file kind keeps.
 ///
 /// It runs on the findings the report keeps, after suppressions and genre settings, so the
 /// count covers only findings the user sees.
@@ -1036,9 +1036,9 @@ impl Engine {
 
     /// Lint one input and also return its run-level notices.
     ///
-    /// A finding in a standalone HTML file carries no fix, and neither does a finding whose
-    /// replacement holds a character that `slopvac-sanitize` treats as unsafe, other than a
-    /// newline or a tab.
+    /// A finding in a standalone HTML file carries no fix. A finding whose replacement holds a
+    /// character that `slopvac-sanitize` treats as unsafe, other than a newline or a tab,
+    /// carries none either.
     ///
     /// The notices are about the run, not about a check that failed to run. An extractor
     /// emits one at level `info` for unsupported content inside a supported input: the

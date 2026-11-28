@@ -1,6 +1,6 @@
 //! Safe fixes: apply the single-replacement substitutions a lint run found.
 //!
-//! [`fix_document`] turns the [`Fix`](slopvac_model::Fix) edits on a document's findings
+//! [`fix_document`] turns the [`Fix`] edits on a document's findings
 //! into one atomic edit set ([`slopvac_model::apply_edits`]) and returns the fixed text. It
 //! never writes. [`unified_diff`] renders a dry run. The file-level entry point,
 //! [`fix_file`](crate::fix_file), lives in `file.rs`.
