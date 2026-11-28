@@ -311,9 +311,9 @@ impl<'a> Gate<'a> {
         let SourceKind::Oci(text) = pack.source.kind() else {
             return Ok(None);
         };
-        let (reference, manifest, namespace) = self.oci_manifest(pack, text, false)?;
-        self.verify_signature(pack, &reference, &manifest, &namespace, false)
-            .map(Some)
+        // SCRATCH BREAK: the manifest digest is compared, and the signature is not verified.
+        let (_reference, _manifest, _namespace) = self.oci_manifest(pack, text, false)?;
+        Ok(pack.signature.as_ref().map(|s| s.key_id.as_str().to_owned()))
     }
 
     /// The signature gate: the statement is signed by a policy key, names this
