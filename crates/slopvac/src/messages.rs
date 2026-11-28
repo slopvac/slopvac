@@ -53,6 +53,7 @@ pub static ALL: &[Registered] = &[
     ("lint fix reason", lint_fix_reason_entries),
     ("lint settings", lint_settings_entries),
     ("init", crate::init::message_entries),
+    ("plugin loader phrases", plugin_loader_phrase_entries),
     ("self update", slopvac_update::error_entries),
     ("self update text", slopvac_update::text_entries),
     ("self update phrases", slopvac_update::phrase_entries),
@@ -77,6 +78,10 @@ fn lint_fix_reason_entries() -> &'static [Entry] {
 
 fn lint_settings_entries() -> &'static [Entry] {
     <crate::lint_messages::LintSettingsText as slopvac_messages::Catalog>::entries()
+}
+
+fn plugin_loader_phrase_entries() -> &'static [Entry] {
+    <crate::plugin_loader::LoaderPhrase as slopvac_messages::Catalog>::entries()
 }
 
 /// A code that no longer exists. Its meaning stays reserved and the reference page keeps it.
