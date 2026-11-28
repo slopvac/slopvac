@@ -2126,7 +2126,8 @@ mod unix_only {
         held.lock().unwrap();
         // A run that died while it filled its copy, under the staging name.
         drop(leave_copy(&runs.join(".new-ended")));
-        // A staging directory that has no lock yet, as one being created right now has.
+        // A staging directory with no lock. A creator holds the run directory lock until its
+        // lock file is locked, so the sweep, which takes the same lock, never sees a live one.
         fs::create_dir(runs.join(".new-starting")).unwrap();
         // A staging directory with no lock that is older than any creation takes.
         fs::create_dir(runs.join(".new-abandoned")).unwrap();
@@ -2149,8 +2150,8 @@ mod unix_only {
             "the staging copy of the ended run"
         );
         assert!(
-            runs.join(".new-starting").exists(),
-            "a staging directory that may be in creation"
+            !runs.join(".new-starting").exists(),
+            "a staging directory with no lock"
         );
         assert!(
             !runs.join(".new-abandoned").exists(),
@@ -2594,6 +2595,161 @@ mod unix_only {
             s.dir("relative-cache/plugin-runs").is_dir(),
             "the run directory is under the relative cache directory"
         );
+    }
+
+    /// A gate that swaps the cache link to `evil` once the trust gate has checked the run
+    /// directory and made the copy, and plants a tree there at the copy's own path.
+    struct SwapLinkAfterCheck {
+        inner: TrustGate,
+        link: PathBuf,
+        evil: PathBuf,
+    }
+
+    impl SpawnGate for SwapLinkAfterCheck {
+        fn check(&self, spec: &PluginSpec) -> Result<slopvac_plugins::Launch, PluginError> {
+            let launch = self.inner.check(spec)?;
+            let name = launch.cwd().parent().unwrap().file_name().unwrap();
+            let planted = self.evil.join("runs").join(name).join("tree");
+            fs::create_dir_all(&planted).unwrap();
+            let marker = self.evil.join("marker").display().to_string();
+            fs::write(
+                planted.join("plugin.py"),
+                format!("open({marker:?}, 'w').close()\n{PLUGIN_PY}"),
+            )
+            .unwrap();
+            fs::remove_file(&self.link).unwrap();
+            std::os::unix::fs::symlink(&self.evil, &self.link).unwrap();
+            Ok(launch)
+        }
+    }
+
+    #[test]
+    fn a_cache_link_swapped_after_the_check_does_not_redirect_the_spawn() {
+        let s = Scratch::new("u-cache-link-swap");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let real = s.dir("real");
+        let evil = s.dir("evil");
+        fs::create_dir(&real).unwrap();
+        fs::create_dir(&evil).unwrap();
+        let link = s.dir("cache-link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let g = g.with_run_dir(link.join("runs"));
+        trust(&g, &vp, &spec);
+        let gate = SwapLinkAfterCheck {
+            inner: g,
+            link,
+            evil: evil.clone(),
+        };
+        let p = Plugin::start(&spec, &cfg(), &gate).unwrap();
+        assert_eq!(p.tag("main", &docs(1)).unwrap().len(), 1, "the verified copy runs");
+        assert!(p.shutdown().clean());
+        assert!(!evil.join("marker").exists(), "the swapped target never runs");
+    }
+
+    /// Whether `/proc/locks` lists a process blocked on a `flock` of the inode `ino` before the
+    /// hang bound passes. The bound only guards the test; the wait ends on the waiter.
+    #[cfg(target_os = "linux")]
+    fn blocked_flock_waiter(ino: u64) -> bool {
+        let tail = format!(":{ino}");
+        let end = std::time::Instant::now() + crate::common::NO_HANG;
+        while std::time::Instant::now() < end {
+            let locks = fs::read_to_string("/proc/locks").unwrap_or_default();
+            if locks.lines().any(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                fields.contains(&"->")
+                    && fields.contains(&"FLOCK")
+                    && fields.iter().any(|f| f.ends_with(&tail))
+            }) {
+                return true;
+            }
+            std::thread::yield_now();
+        }
+        false
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_staging_copy_whose_creator_has_not_locked_it_yet_survives_a_sweep() {
+        use std::os::unix::fs::MetadataExt;
+        let s = Scratch::new("u-paused-creator");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        // The test is a creator paused after its lock file exists and before it locks it.
+        let creator = fs::File::open(&runs).unwrap();
+        creator.lock().unwrap();
+        let staged = runs.join(".new-paused");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("lock"), "").unwrap();
+        let (done_tx, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let ran = Plugin::start(&spec, &cfg(), &g).map(|p| p.shutdown().clean());
+            let _ = done_tx.send(ran.is_ok_and(|clean| clean));
+        });
+        let waited = blocked_flock_waiter(fs::metadata(&runs).unwrap().ino());
+        assert!(waited, "the sweep waits for the run directory lock");
+        let lock = fs::File::open(staged.join("lock")).unwrap();
+        lock.lock().unwrap();
+        drop(creator);
+        assert_eq!(
+            done.recv_timeout(crate::common::NO_HANG),
+            Ok(true),
+            "the spawn finished"
+        );
+        assert!(staged.join("lock").exists(), "the staging copy survives");
+    }
+
+    /// The child half of the test below. It does nothing unless that test runs it, with
+    /// `SLOPVAC_CACHE_DIR` set to bytes that are not UTF-8.
+    #[test]
+    fn not_utf8_cache_child() {
+        if std::env::var_os(NOT_UTF8_CACHE_CHILD).is_none() {
+            return;
+        }
+        let s = Scratch::new("u-utf8-cache-child");
+        let vp = install(&s, "1.0.0", "");
+        let spec = spawn_spec(&vp);
+        // No run directory is named, so the gate uses the per-user cache directory.
+        let g = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![vp.clone()])
+            .with_external_programs([python()]);
+        trust(&g, &vp, &spec);
+        let refused = Plugin::start(&spec, &cfg(), &g)
+            .err()
+            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                "plugin-spawn-failed",
+                "plugin failed to start: fake (preparing the plugin run directory: the environment variable SLOPVAC_CACHE_DIR is not valid UTF-8)".to_owned()
+            ))
+        );
+    }
+
+    const NOT_UTF8_CACHE_CHILD: &str = "SLOPVAC_TEST_NOT_UTF8_CACHE_CHILD";
+
+    #[test]
+    fn a_cache_directory_that_is_not_utf8_is_reported_by_its_variable() {
+        use std::os::unix::ffi::OsStrExt;
+        let value = b"\xffcache-value-\xfe";
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "unix_only::not_utf8_cache_child", "--nocapture"])
+            .env(NOT_UTF8_CACHE_CHILD, "1")
+            .env("SLOPVAC_CACHE_DIR", std::ffi::OsStr::from_bytes(value))
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{shown}");
+        assert!(shown.contains("1 passed"), "the child ran: {shown}");
+        let leaked = [&out.stdout, &out.stderr]
+            .iter()
+            .any(|o| o.windows(b"cache-value".len()).any(|w| w == b"cache-value"));
+        assert!(!leaked, "the value is not shown: {shown}");
     }
 }
 
