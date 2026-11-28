@@ -211,23 +211,20 @@ mod tests {
 
     use super::*;
 
-    /// The cause that the builder's error must carry, as itself.
-    #[derive(Debug)]
-    struct Cause;
-
-    impl std::fmt::Display for Cause {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("the known cause")
-        }
+    /// The cause that the builder's error must carry: a JSON error with a known message.
+    fn cause() -> serde_json::Error {
+        serde_json::from_str::<Value>("{").unwrap_err()
     }
 
-    impl std::error::Error for Cause {}
+    fn cause_text() -> String {
+        cause().to_string()
+    }
 
-    /// A builder whose conversion failed with [`Cause`].
+    /// A builder whose conversion failed with [`cause`].
     fn failing() -> std::result::Result<(), slopvac_context::GenreSchemaError> {
         Err(slopvac_context::GenreSchemaError::InvalidConfigDefinition {
             name: "Ref".into(),
-            source: Box::new(Cause),
+            source: cause(),
         })
     }
 
@@ -259,7 +256,7 @@ mod tests {
         let cause = schema_error
             .source()
             .expect("the schema error keeps the conversion cause");
-        assert!(cause.downcast_ref::<Cause>().is_some(), "{cause}");
+        assert_eq!(cause.to_string(), cause_text());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

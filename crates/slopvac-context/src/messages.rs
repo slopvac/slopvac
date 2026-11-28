@@ -111,28 +111,28 @@ pub(crate) enum ContextMessage {
 pub enum GenreSchemaError {
     /// The config schema has no definition of this name, so the genre schema cannot take it.
     #[code("context-genre-schema-definition-missing")]
-    #[text("config.schema.json defines no `{name}`, which the genre schema takes from it")]
+    #[message("config.schema.json defines no `{name}`, which the genre schema takes from it")]
     MissingConfigDefinition {
         /// The definition name.
         name: String,
     },
     /// The config schema is not a valid schema.
     #[code("context-genre-schema-invalid")]
-    #[text("config.schema.json is not a valid schema")]
+    #[message("config.schema.json is not a valid schema")]
     InvalidConfigSchema {
         /// Why the conversion failed.
         #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
+        source: serde_json::Error,
     },
     /// A definition that the genre schema takes from the config schema is not a valid schema.
     #[code("context-genre-schema-definition-invalid")]
-    #[text("the `{name}` definition of config.schema.json is not a valid schema")]
+    #[message("the `{name}` definition of config.schema.json is not a valid schema")]
     InvalidConfigDefinition {
         /// The definition name.
         name: String,
         /// Why the conversion failed.
         #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
+        source: serde_json::Error,
     },
 }
 

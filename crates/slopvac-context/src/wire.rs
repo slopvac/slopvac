@@ -230,7 +230,7 @@ fn config_definitions(config: &Schema) -> Result<Vec<(&'static str, Schema)>, Ge
         let schema = Schema::try_from(definition.clone()).map_err(|source| {
             GenreSchemaError::InvalidConfigDefinition {
                 name: name.to_owned(),
-                source: Box::new(source),
+                source,
             }
         })?;
         taken.push((name, schema));
@@ -260,7 +260,7 @@ where
 {
     let config =
         Schema::try_from(config).map_err(|source| GenreSchemaError::InvalidConfigSchema {
-            source: Box::new(source),
+            source,
         })?;
     let definitions = config_definitions(&config)?;
     let mut schema = schema_generator().into_root_schema_for::<GenreDocument>();
