@@ -139,7 +139,7 @@ fn a_valid_config_file_is_listed_with_its_layer_and_status() {
         format!(
             "update: no cached check\n\
 update checks: off (env)\n\
-config project: <external>/slopvac.toml ok\n\
+config project: slopvac.toml ok\n\
 {QUIET_TAIL}ok\n"
         )
     );
@@ -156,7 +156,7 @@ fn a_failing_config_file_is_listed_with_its_fixed_message() {
         format!(
             "update: no cached check\n\
 update checks: off (env)\n\
-config project: <external>/slopvac.toml invalid: not valid TOML (line 2)\n\
+config project: slopvac.toml invalid: not valid TOML (line 2)\n\
 {QUIET_TAIL}problems found\n"
         )
     );
