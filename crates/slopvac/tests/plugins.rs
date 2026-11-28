@@ -1708,7 +1708,12 @@ fn locked_tree(published: &signed_fixture::Published) -> slopvac_plugins::extrac
 
 /// Pin `key` for `acme` on [`SIGNED_REGISTRY`] through the binary.
 fn pin_through_the_binary(sandbox: &Sandbox, key: &signed_fixture::Key) {
-    let file = sandbox.dir.path().join("acme.pub");
+    pin_for_namespace(sandbox, key, "acme");
+}
+
+/// Pin `key` for `namespace` on the signed registry, through the binary.
+fn pin_for_namespace(sandbox: &Sandbox, key: &signed_fixture::Key, namespace: &str) {
+    let file = sandbox.dir.path().join(format!("{namespace}.pub"));
     fs::write(
         &file,
         format!(
@@ -1719,7 +1724,7 @@ fn pin_through_the_binary(sandbox: &Sandbox, key: &signed_fixture::Key) {
     .unwrap();
     sandbox
         .slopvac()
-        .args(["--offline", "plugins", "pin", "acme"])
+        .args(["--offline", "plugins", "pin", namespace])
         .arg(key.public().fingerprint())
         .arg("--key")
         .arg(&file)
@@ -2140,15 +2145,27 @@ fn trust_withholds_a_claimed_key_id_that_is_not_a_key_id(#[case] claimed: &str) 
 /// key id, never gets that namespace into the message. A key id that the entry's own pair pins
 /// is not a key replacement, so the refusal is withheld. Any other key id is a key other than
 /// the one the entry's namespace pins, so the message gives that reason for the entry's own
-/// namespace.
+/// namespace, also when another namespace pins that key.
 #[rstest::rstest]
 #[case::the_key_the_pair_pins(
     signed_fixture::Key::secondary().public().key_id(),
+    None,
     "error[signature-invalid]: signature-invalid: details are withheld because they can name \
      paths outside the project\n".to_owned()
 )]
 #[case::another_key(
     signed_fixture::Key::primary().public().key_id(),
+    None,
+    format!(
+        "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
+         for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
+         release that key signs\n",
+        signed_fixture::Key::primary().public().key_id()
+    )
+)]
+#[case::another_key_pinned_for_a_third_namespace(
+    signed_fixture::Key::primary().public().key_id(),
+    Some("third"),
     format!(
         "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
          for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
@@ -2158,6 +2175,7 @@ fn trust_withholds_a_claimed_key_id_that_is_not_a_key_id(#[case] claimed: &str) 
 )]
 fn trust_never_names_a_namespace_that_only_the_statement_claims(
     #[case] claimed: String,
+    #[case] pinned_for: Option<&str>,
     #[case] expected: String,
 ) {
     let sandbox = Sandbox::new();
@@ -2167,6 +2185,9 @@ fn trust_never_names_a_namespace_that_only_the_statement_claims(
         &claimed,
         "elsewhere",
     );
+    if let Some(namespace) = pinned_for {
+        pin_for_namespace(&sandbox, &signed_fixture::Key::primary(), namespace);
+    }
 
     let out = sandbox
         .slopvac()
