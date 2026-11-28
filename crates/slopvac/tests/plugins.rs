@@ -1595,6 +1595,90 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
+    /// How [`cache_fmt_signed_wrongly`] breaks the signature of `fmt`.
+    #[derive(Debug, Clone, Copy)]
+    enum BadSignature {
+        /// The manifest has no statement and no signature layer.
+        Missing,
+        /// The signature layer holds a signature by the same key over other bytes.
+        Wrong,
+    }
+
+    /// `fmt` from `registry.example/acme`, cached with its tree installed and every blob matching
+    /// its digest, and with a signature that is broken as `how` says. The lock records `key` as
+    /// the signer.
+    fn cache_fmt_signed_wrongly(sandbox: &Sandbox, key: &signed_fixture::Key, how: BadSignature) {
+        use slopvac_plugins::oci::{Descriptor, Digest, Manifest};
+        use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
+        let files: [(&str, &[u8]); 2] = [
+            ("bin/fmt", b""),
+            ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+        ];
+        let p = signed_fixture::publish(key, "acme", "fmt", "1.0.0", SIGNED_NOT_BEFORE, &files);
+        let mut manifest: Manifest = serde_json::from_slice(&p.manifest).unwrap();
+        let store = plugin_store(sandbox);
+        let blobs = store.join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        for (digest, bytes) in &p.blobs {
+            fs::write(blobs.join(digest.split_once(':').unwrap().1), bytes).unwrap();
+        }
+        match how {
+            BadSignature::Missing => manifest
+                .layers
+                .retain(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG),
+            BadSignature::Wrong => {
+                let other = key.sign(b"other bytes");
+                for layer in &mut manifest.layers {
+                    if layer.media_type == MEDIA_MINISIG {
+                        *layer = Descriptor::for_bytes(MEDIA_MINISIG, other.as_bytes());
+                    }
+                }
+                fs::write(blobs.join(Digest::of(other.as_bytes()).hex()), &other).unwrap();
+            }
+        }
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let digest = Digest::of(&manifest_bytes);
+        fs::write(blobs.join(digest.hex()), &manifest_bytes).unwrap();
+        let archive = signed_fixture::targz(&files);
+        let done = extract_plugin(&archive, &store.join("trees"));
+        fs::create_dir_all(store.join("refs")).unwrap();
+        fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            key.public().key_id()
+        ));
+    }
+
+    /// With the signing key pinned, every blob matching its name and the tree installed, only the
+    /// signature check stands between the cache and a trust record. A signature that is missing or
+    /// does not verify is refused, and nothing is recorded.
+    #[rstest::rstest]
+    #[case::missing(BadSignature::Missing)]
+    #[case::wrong(BadSignature::Wrong)]
+    fn trust_with_the_key_pinned_refuses_a_cached_signature_that_does_not_verify(
+        #[case] how: BadSignature,
+    ) {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        pin_through_the_binary(&sandbox, &key);
+        cache_fmt_signed_wrongly(&sandbox, &key, how);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
     /// Every file in `dir`, by name, with its bytes.
     fn cached_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
         fs::read_dir(dir)
