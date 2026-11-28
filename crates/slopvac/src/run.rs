@@ -344,11 +344,6 @@ fn dispatch(
                 {
                     return Err(failure);
                 }
-                // Only an unattended run reads the project setting, and a setting it cannot read
-                // counts as off.
-                let project_off = m.get_flag("unattended")
-                    && !slopvac_agents::guidance::Guidance::load(&cwd, None)
-                        .is_ok_and(|g| g.topic_enabled("report"));
                 let opener = report::github::SystemOpener;
                 let gh = report::gh::SystemGh::default();
                 let clock = || {
@@ -367,7 +362,6 @@ fn dispatch(
                         gh: &gh,
                         channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
                         clock: &clock,
-                        project_off,
                     },
                     out,
                     err_out,
