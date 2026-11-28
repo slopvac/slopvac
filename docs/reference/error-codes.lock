@@ -1509,6 +1509,7 @@ plugins-sign-phrase-missing text
 plugins-sign-phrase-no-key-line text
 plugins-sign-phrase-not-a-name text
 plugins-sign-phrase-not-before-form text
+plugins-sign-phrase-not-first-party-key text
 plugins-sign-phrase-not-rotation text
 plugins-sign-phrase-pin-time text
 plugins-sign-phrase-reencoding text
