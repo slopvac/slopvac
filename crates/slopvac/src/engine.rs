@@ -443,11 +443,7 @@ impl Linter for EngineLinter {
             };
             // The same document inputs as the lint of the file takes, and the same errors in
             // them: a block that a lint run refuses makes the explanation incomplete.
-            let blocks = DocumentBlocks::read(
-                &item.text,
-                &item.shown,
-                item.config.as_ref().map(|(c, _)| &**c),
-            );
+            let blocks = read_block(item);
             for e in block_errors(&item.shown, &item.text, &blocks) {
                 run.incomplete.push(CliError::new(e.code, e.escaped));
             }
@@ -968,25 +964,21 @@ pub(crate) fn block_errors(shown: &str, text: &str, blocks: &DocumentBlocks) -> 
 }
 
 /// The `slopvac:` block and the inline directives of the item, read under the project's front
-/// matter policy. A top-level `genre` key is ordinary data and never counts. A standalone HTML
-/// file has no front matter, as the engine reads it, so only its directives count.
+/// matter policy. A top-level `genre` key is ordinary data and never counts.
 fn read_block(item: &Item) -> DocumentBlocks {
     let config = item.config.as_ref().map(|(config, _)| &**config);
-    let mut blocks = read_block_under(&item.text, &item.shown, config);
-    if item.kind == Kind::Html {
-        blocks.front_matter = slopvac_config::frontmatter::Read::default();
-    }
-    blocks
+    read_block_under(&item.text, &item.shown, item.kind, config)
 }
 
-/// Read the `slopvac:` block and the inline directives of `text` under the policy of
-/// `config`, or the core defaults when no config applies.
+/// Read the `slopvac:` block and the inline directives of `text`, a document of the engine
+/// kind `kind`, under the policy of `config`, or the core defaults when no config applies.
 pub(crate) fn read_block_under(
     text: &str,
     shown: &str,
+    kind: Kind,
     config: Option<&LoadedConfig>,
 ) -> DocumentBlocks {
-    DocumentBlocks::read(text, shown, config)
+    DocumentBlocks::read(text, shown, kind, config)
 }
 
 /// The genre that a document sets, when the policy allows it and the block is valid.

@@ -535,7 +535,7 @@ impl Project {
             .with_kind(kind)
             .with_bom(BomMode::Buffer)
             .with_relative_path(&relative);
-        let declared = declared_genre(&read_block_under(text, path, Some(config)));
+        let declared = declared_genre(&read_block_under(text, path, kind, Some(config)));
         if let Some(genre) = &declared {
             input = input.with_declared_genre(genre);
         }
@@ -604,7 +604,8 @@ impl Project {
         // The layers carry the path into their diagnostics and into the location of a
         // refused value, so they get it relative to the root (policies.md, section 1.7).
         let shown_path = slopvac_fs::display_under_root(file, &self.root);
-        let layers = DocumentLayers::read(text, &shown_path, config.as_deref())
+        let kind = slopvac_lsp::buffer_kind(path);
+        let layers = DocumentLayers::read(text, &shown_path, kind, config.as_deref())
             .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
         let (settings, terms, key, cached, sets) = {
             let loaded = self.loaded();
@@ -659,7 +660,7 @@ impl Project {
         Ok(Resolved {
             engine,
             relative: config.as_ref().map(|_| rel_text(&rel)),
-            genre: declared_genre(&read_block_under(text, path, config.as_deref())),
+            genre: declared_genre(&read_block_under(text, path, kind, config.as_deref())),
         })
     }
 }
