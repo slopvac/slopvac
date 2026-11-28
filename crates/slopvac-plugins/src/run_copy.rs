@@ -115,10 +115,6 @@ fn identity(meta: &Metadata) -> Identity {
 
 /// Why a removal stopped. Nothing here names a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    dead_code,
-    reason = "the cleanup report that reads the cause waits for its wording"
-)]
 pub(crate) enum RemoveFailure {
     /// A file system call failed with this kind.
     Io(io::ErrorKind),
@@ -210,9 +206,11 @@ impl Drop for RunCopy {
     }
 }
 
-/// Set `bits` on the directory or file that `fd` holds open.
-fn set_mode(fd: impl rustix::fd::AsFd, bits: u32) -> io::Result<()> {
-    fchmod(fd, Mode::from_raw_mode(bits)).map_err(io::Error::from)
+/// Set `bits` on the directory `dir`, through a handle on it. A `Dir` may hold a path-only
+/// descriptor, which cannot change modes, so the directory is opened again for reading.
+fn set_mode(dir: &Dir, bits: u32) -> io::Result<()> {
+    let opened = dir.open(".")?;
+    fchmod(&opened, Mode::from_raw_mode(bits)).map_err(io::Error::from)
 }
 
 /// Lock the new copy and write the tree into it. Returns the locked guard file.
