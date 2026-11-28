@@ -84,11 +84,18 @@ def ancestors(jobs: dict[str, dict], name: str) -> set[str]:
 
 
 def publishing_jobs(workflow: str, docs: dict[str, dict]) -> list[str]:
+    """Jobs that must wait for the gate: publishing steps, or a status-function `if:`.
+
+    dist's `announce` job has no publishing step of its own, but it announces: it runs
+    after the others through `always()`, so a status function stands for it.
+    """
     jobs = docs[workflow]["jobs"]
     return [
         name
         for name, job in jobs.items()
-        if name != GATE and (workflow, name) not in UNGATED_2X and publishes(job, docs)
+        if name != GATE
+        and (workflow, name) not in UNGATED_2X
+        and (publishes(job, docs) or STATUS_FUNCTION.search(str(job.get("if", ""))))
     ]
 
 
