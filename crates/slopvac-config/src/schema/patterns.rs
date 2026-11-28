@@ -64,7 +64,7 @@ fn valid(validator: &Validator, s: &str) -> bool {
 proptest! {
     #[test]
     fn the_slug_check_and_pattern_agree(s in text()) {
-        prop_assert_eq!(is_pack_id(&s), valid(&PACK, &s));
+        prop_assert_eq!(is_slug(&s), valid(&PACK, &s));
     }
 
     #[test]

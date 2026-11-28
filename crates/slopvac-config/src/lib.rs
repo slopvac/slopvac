@@ -75,15 +75,6 @@ pub fn has_min_length(s: &str) -> bool {
     schema::has_min_length(s)
 }
 
-/// Whether `s` is a plugin, category, genre or context-tag name: a lower-case letter, then
-/// lower-case letters, digits and hyphens. This is the one check for the config reader and
-/// every other reader of such a name, and the property test in `schema/patterns.rs` holds it
-/// to the `^[a-z][a-z0-9-]*` pattern that the schemas publish.
-#[must_use]
-pub fn is_name(s: &str) -> bool {
-    schema::is_pack_id(s)
-}
-
 /// Whether `s` is a `Ref` of `config.schema.json`: a style or genre name, bare or qualified as
 /// `<plugin>:<name>`. This is the one check for every reader of such a name.
 #[must_use]

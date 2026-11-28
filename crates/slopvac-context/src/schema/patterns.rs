@@ -16,7 +16,8 @@ use proptest::prelude::*;
 use rstest::rstest;
 use serde_json::json;
 
-use slopvac_config::{is_name, is_ref, is_rule_key};
+use slopvac_config::{is_ref, is_rule_key};
+use slopvac_model::is_slug;
 
 fn by_pattern(pattern: &str) -> Validator {
     jsonschema::validator_for(&json!({"type": "string", "pattern": pattern}))
@@ -51,7 +52,7 @@ fn valid(validator: &Validator, s: &str) -> bool {
 proptest! {
     #[test]
     fn the_name_check_and_pattern_agree(s in text()) {
-        prop_assert_eq!(is_name(&s), valid(&NAME, &s));
+        prop_assert_eq!(is_slug(&s), valid(&NAME, &s));
     }
 
     #[test]
@@ -82,7 +83,7 @@ proptest! {
 #[case::next_line_before_the_colon("a\u{85}:b")]
 fn a_control_or_separator_makes_every_name_form_invalid(#[case] s: &str) {
     for (what, by_check, by_pattern) in [
-        ("name", is_name(s), valid(&NAME, s)),
+        ("name", is_slug(s), valid(&NAME, s)),
         ("ref", is_ref(s), valid(&REF, s)),
         ("rule key", is_rule_key(s), valid(&RULE_KEY, s)),
     ] {
@@ -103,7 +104,7 @@ fn each_form_accepts_what_it_names(
     #[case] reference: bool,
     #[case] rule_key: bool,
 ) {
-    assert_eq!((is_name(s), valid(&NAME, s)), (name, name), "name {s:?}");
+    assert_eq!((is_slug(s), valid(&NAME, s)), (name, name), "name {s:?}");
     assert_eq!(
         (is_ref(s), valid(&REF, s)),
         (reference, reference),

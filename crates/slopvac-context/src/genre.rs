@@ -11,9 +11,10 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
 use serde::de::{self, Visitor};
 use slopvac_config::{
-    BUDGET_MINIMUM, BUDGET_NONE, FilesError, FilesMatcher, RULE_LEVELS, has_min_length, is_name,
-    is_ref, is_rule_key,
+    BUDGET_MINIMUM, BUDGET_NONE, FilesError, FilesMatcher, RULE_LEVELS, has_min_length, is_ref,
+    is_rule_key,
 };
+use slopvac_model::is_slug;
 
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
@@ -377,7 +378,7 @@ impl GenreSpec {
             self.schema_version,
             GENRE_SCHEMA_VERSION,
         )?;
-        if !is_name(id) {
+        if !is_slug(id) {
             return Err(fail("id must be lowercase kebab-case".into()));
         }
         for (what, text) in [
@@ -403,7 +404,7 @@ impl GenreSpec {
         }
         let mut tags = BTreeSet::new();
         for c in &self.contexts {
-            if !is_name(c) {
+            if !is_slug(c) {
                 return Err(fail(format!(
                     "`contexts` entry `{c}` is not a context tag (lowercase kebab-case)"
                 )));
@@ -650,7 +651,7 @@ impl GenreRegistry {
     /// references to it resolve. A registry built by [`GenreRegistry::new`] has no pack name until
     /// then, and no qualified reference resolves in it.
     pub fn in_pack(mut self, pack: &str) -> Result<Self, Error> {
-        if !is_name(pack) {
+        if !is_slug(pack) {
             return Err(Error::Parse(format!("`{pack}` is not a pack id")));
         }
         self.label = Some(pack.to_string());
@@ -704,7 +705,7 @@ impl GenreRegistry {
         let mut genres = Vec::with_capacity(specs.len());
         for (pack, spec) in specs {
             spec.validate()?;
-            if !is_name(&pack) {
+            if !is_slug(&pack) {
                 return Err(Error::Parse(format!("`{pack}` is not a pack id")));
             }
             if !seen.insert((pack.clone(), spec.id.clone())) {
@@ -760,7 +761,7 @@ impl GenreRegistry {
             .ok_or_else(|| Error::UnknownGenre(genre.to_string()))?
             .key
             .clone();
-        if let Some(t) = tags.iter().find(|t| !is_name(t)) {
+        if let Some(t) = tags.iter().find(|t| !is_slug(t)) {
             return Err(Error::Parse(format!(
                 "genre `{genre}`: `{t}` is not a context tag (lowercase kebab-case)"
             )));

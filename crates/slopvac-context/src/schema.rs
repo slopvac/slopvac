@@ -1,6 +1,6 @@
 //! Pieces shared by the pack file structs (`schemas/v3/genre.schema.json` and
 //! `tagger.schema.json`): the `x-` extension rule and the bounds. The name checks are
-//! `slopvac_config::{is_name, is_ref, is_rule_key}`.
+//! `slopvac_model::is_slug` and `slopvac_config::{is_ref, is_rule_key}`.
 
 use std::fmt;
 

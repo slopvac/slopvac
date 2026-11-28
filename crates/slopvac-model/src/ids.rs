@@ -14,7 +14,11 @@ pub struct IdError {
     value: String,
 }
 
-pub(crate) fn is_pack(s: &str) -> bool {
+/// Whether `s` is a slug, the name form of a plugin, category, genre or context tag. This is the
+/// one check for every reader of such a name, and the property tests in `slopvac-config` and
+/// `slopvac-context` hold it to the pattern [`SLUG`](crate::SLUG).
+#[must_use]
+pub fn is_slug(s: &str) -> bool {
     let mut chars = s.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -60,7 +64,7 @@ impl PackId {
     /// Validate and wrap a pack id.
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
-        if is_pack(&value) {
+        if is_slug(&value) {
             Ok(Self(value))
         } else {
             Err(IdError {
@@ -114,9 +118,9 @@ impl CategoryName {
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
         let valid = match value.split_once(':') {
-            None => is_pack(&value),
+            None => is_slug(&value),
             Some((plugin, category)) => {
-                plugin != crate::reserved::RESERVED_ID && is_pack(plugin) && is_pack(category)
+                plugin != crate::reserved::RESERVED_ID && is_slug(plugin) && is_slug(category)
             }
         };
         if valid {
@@ -194,7 +198,7 @@ impl RuleId {
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
         match value.split_once(':') {
-            Some((pack, local)) if is_pack(pack) && is_local(local) => Ok(Self(value)),
+            Some((pack, local)) if is_slug(pack) && is_local(local) => Ok(Self(value)),
             _ => Err(IdError {
                 kind: crate::messages::ModelPhrase::RuleId.as_static(),
                 value,
@@ -274,7 +278,7 @@ impl ContextTag {
     /// Validate and wrap a context tag.
     pub fn new(value: impl Into<String>) -> Result<Self, IdError> {
         let value = value.into();
-        if is_pack(&value) {
+        if is_slug(&value) {
             Ok(Self(value))
         } else {
             Err(IdError {
