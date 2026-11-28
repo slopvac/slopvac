@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use slopvac_config::tree::{LineIndex, Node};
 use slopvac_config::{ConfigLayer, Setting, located_source};
-use slopvac_context::{Budget, CategorySettings, GenreSpec, RuleLevel};
+use slopvac_context::{Budget, CategorySettings, GenreSpec};
 use slopvac_model::PackId;
 
 /// The file name shown in provenance for a pack file: `plugin:<id>/<path>`.

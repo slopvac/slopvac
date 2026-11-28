@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use crate::{
-    Budget, CategoryTable, GenreRegistry, GenreSpec, RuleLevel, Scalar, Signal, SignalKind,
+    Budget, CategoryTable, GenreRegistry, GenreSpec, Scalar, Signal, SignalKind,
     builtin_genres,
 };
 

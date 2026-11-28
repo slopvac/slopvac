@@ -613,11 +613,16 @@ pub fn frontmatter_schema() -> Value {
 #[schemars(with = "String", extend("minLength" = MIN_STRING, "pattern" = REL_PATH_PATTERN))]
 pub(crate) struct RelPath;
 
-/// A string of at least `MIN_STRING` characters, the floor the readers check. `NonEmptyString`
-/// in `slopvac-model` states a literal 1, so the config, style and genre fields use this type
-/// instead. It is inline, so the generated schema names no definition for it.
+// A string of at least `MIN_STRING` characters, the floor the readers check. `NonEmptyString`
+// in `slopvac-model` states a literal 1, so the config, style and genre fields use this type
+// instead. It is inline, so the generated schema names no definition for it. The comment is no
+// doc comment because schemars would copy a doc comment into every field's description.
 #[derive(JsonSchema)]
 #[schemars(with = "String", inline, extend("minLength" = MIN_STRING))]
+#[expect(
+    missing_docs,
+    reason = "a doc comment would become the description of every field of this type"
+)]
 pub struct MinString;
 
 /// Terms the style brings.
