@@ -709,6 +709,10 @@ pub(crate) enum SignPhrase {
     #[code("plugins-sign-phrase-not-before-form")]
     #[text("notBefore is not YYYY-MM-DDTHH:MM:SSZ")]
     NotBeforeForm,
+    /// A first-party entry is signed with a key other than the first-party key.
+    #[code("plugins-sign-phrase-not-first-party-key")]
+    #[text("the signature is not from the first-party key")]
+    NotFirstPartyKey,
     /// The statement version has build metadata.
     #[code("plugins-sign-phrase-build-metadata")]
     #[text("version carries build metadata")]
@@ -2107,6 +2111,10 @@ mod tests {
             (
                 SignPhrase::NotBeforeForm,
                 "notBefore is not YYYY-MM-DDTHH:MM:SSZ",
+            ),
+            (
+                SignPhrase::NotFirstPartyKey,
+                "the signature is not from the first-party key",
             ),
             (SignPhrase::BuildMetadata, "version carries build metadata"),
             (
