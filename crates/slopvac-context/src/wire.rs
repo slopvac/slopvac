@@ -15,7 +15,8 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use slopvac_model::{ContextTag, GenreId, NonEmptyString, SchemaVersion, x_extensions};
+use slopvac_config::MIN_STRING;
+use slopvac_model::{ContextTag, GenreId, SchemaVersion, x_extensions};
 use slopvac_rules::schema_generator;
 
 use crate::genre::{Profile, SIGNAL_FIELDS, SIGNAL_RULES, SignalKind};
@@ -143,6 +144,13 @@ fn signal_object(schema: &mut Schema) {
     }
 }
 
+// A string of at least `MIN_STRING` characters, the floor the reader checks. `NonEmptyString`
+// in `slopvac-model` states a literal 1, so the genre fields use this type instead. It is
+// inline and has no doc comment, so the generated schema names no definition for it.
+#[derive(JsonSchema)]
+#[schemars(with = "String", inline, extend("minLength" = MIN_STRING))]
+struct MinString;
+
 /// One detection signal. kind selects which other field applies: path takes a glob over the
 /// file path, front-matter takes a key and an optional value, heading takes a PCRE2 pattern
 /// over heading text, and text takes a PCRE2 pattern over the body.
@@ -156,10 +164,10 @@ struct Signal {
     kind: SignalKind,
     #[schemars(extend("exclusiveMinimum" = EXCLUSIVE_MINIMUM, "default" = DEFAULT_WEIGHT))]
     weight: Option<f64>,
-    glob: Option<NonEmptyString>,
-    key: Option<NonEmptyString>,
+    glob: Option<MinString>,
+    key: Option<MinString>,
     equals: Option<ScalarValue>,
-    pattern: Option<NonEmptyString>,
+    pattern: Option<MinString>,
 }
 
 /// Signals that suggest the genre. A document scores the sum of the weights of the signals
@@ -192,10 +200,10 @@ struct Detect {
 struct GenreDocument {
     schema_version: SchemaVersion,
     id: GenreId,
-    title: Option<NonEmptyString>,
-    description: Option<NonEmptyString>,
+    title: Option<MinString>,
+    description: Option<MinString>,
     /// Typical documents, for people.
-    surfaces: Option<NonEmptyString>,
+    surfaces: Option<MinString>,
     /// Genres this one builds on, lowest first. Their settings apply below this genre's.
     #[schemars(extend("uniqueItems" = true))]
     extends: Option<Vec<Ref>>,

@@ -11,7 +11,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
 use serde::de::{self, Visitor};
 use slopvac_config::{
-    BUDGET_MINIMUM, BUDGET_NONE, FilesError, FilesMatcher, is_name, is_ref, is_rule_key,
+    BUDGET_MINIMUM, BUDGET_NONE, FilesError, FilesMatcher, has_min_length, is_name, is_ref,
+    is_rule_key,
 };
 
 use crate::schema::{
@@ -20,19 +21,10 @@ use crate::schema::{
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, normalize_path};
 
-/// The level a rule or category reports at (`RuleLevel` in `config.schema.json`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RuleLevel {
-    /// Report as an error.
-    Error,
-    /// Report as a warning.
-    Warning,
-    /// Report as a suggestion.
-    Suggestion,
-    /// Disable.
-    Off,
-}
+/// The level a rule or category reports at (`RuleLevel` in `config.schema.json`). It is the
+/// level that `slopvac-config` declares, so the genre reader and the config and style readers
+/// share one list of names.
+pub use slopvac_config::Level as RuleLevel;
 
 /// Strictness profile that the genre selects when no other layer sets one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -391,7 +383,7 @@ impl GenreSpec {
             ("description", &self.description),
             ("surfaces", &self.surfaces),
         ] {
-            if text.as_deref().is_some_and(str::is_empty) {
+            if text.as_deref().is_some_and(|t| !has_min_length(t)) {
                 return Err(fail(format!("{what} needs at least one character")));
             }
         }
@@ -466,7 +458,7 @@ impl Detect {
             if [&s.glob, &s.key, &s.pattern]
                 .into_iter()
                 .flatten()
-                .any(String::is_empty)
+                .any(|s| !has_min_length(s))
             {
                 return Err(fail("signal fields need at least one character"));
             }

@@ -595,10 +595,16 @@ pub fn config_shape() -> Shape {
 pub(crate) const REL_PATH_PATTERN: &str =
     r"^(?![/\\])(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S])))";
 
+/// Whether `s` has at least [`MIN_STRING`] characters. Only that many are counted, so a long
+/// string costs nothing extra. This is the one length check for a string that may not be empty.
+pub(crate) fn has_min_length(s: &str) -> bool {
+    s.chars().take(MIN_STRING).count() >= MIN_STRING
+}
+
 fn is_rel_path(s: &str) -> bool {
     let drive = s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && s.as_bytes().get(1) == Some(&b':');
-    s.chars().take(MIN_STRING).count() >= MIN_STRING
+    has_min_length(s)
         && !s.starts_with(['/', '\\'])
         && !drive
         && !s.contains('\\')
@@ -767,7 +773,7 @@ fn child(path: &[String], seg: &str) -> Vec<String> {
 fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
     match shape {
         Shape::NonEmptyStr => match &node.value {
-            Value::Str(s) if s.chars().take(MIN_STRING).count() < MIN_STRING => {
+            Value::Str(s) if !has_min_length(s) => {
                 ctx.value_error(
                     node,
                     path,

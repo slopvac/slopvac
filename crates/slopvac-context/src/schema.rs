@@ -15,8 +15,9 @@ use crate::Error;
 /// in `SchemaVersion::VALUE`, which the schema states too.
 pub const GENRE_SCHEMA_VERSION: u32 = SchemaVersion::VALUE as u32;
 
-/// The only `schema_version` of a declarative tagger file this crate reads.
-pub const TAGGER_SCHEMA_VERSION: u32 = 3;
+/// The only `schema_version` of a declarative tagger file this crate reads: the same
+/// `SchemaVersion::VALUE`.
+pub const TAGGER_SCHEMA_VERSION: u32 = SchemaVersion::VALUE as u32;
 
 /// Keys that no field claims. Keys with the prefix `x-` are ignored; any other key is an
 /// error, as in the schemas (`patternProperties` `^x-` with `additionalProperties: false`).

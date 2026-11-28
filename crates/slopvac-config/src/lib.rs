@@ -67,6 +67,17 @@ pub const BUDGET_NONE: &str = schema::BUDGET_NONE;
 /// readers and for the `minimum` keyword of the schemas.
 pub const BUDGET_MINIMUM: u32 = schema::MINIMUM;
 
+/// The fewest characters in a string that may not be empty. This is the one source for the
+/// readers of config, style and genre files and for the `minLength` keyword of their schemas.
+pub const MIN_STRING: usize = schema::MIN_STRING;
+
+/// Whether `s` has at least [`MIN_STRING`] characters. This is the one length check for a string
+/// that may not be empty, for the config reader and every other reader of such a string.
+#[must_use]
+pub fn has_min_length(s: &str) -> bool {
+    schema::has_min_length(s)
+}
+
 /// Whether `s` is a plugin, category, genre or context-tag name: a lower-case letter, then
 /// lower-case letters, digits and hyphens. This is the one check for the config reader and
 /// every other reader of such a name, and the property test in `schema/patterns.rs` holds it
