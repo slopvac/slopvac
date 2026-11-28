@@ -429,6 +429,8 @@ fn sweep(runs: &Dir) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         if name == GUARD {
+            // The break: the sweep removes the guard.
+            let _ = runs.remove_file(&name);
             continue;
         }
         let Ok(ty) = entry.file_type() else {
