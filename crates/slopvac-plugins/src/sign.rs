@@ -362,13 +362,26 @@ impl KeyPolicy {
         )
     }
 
+    /// Whether the user pinned a key for `(registry, namespace)`. A first-party namespace takes
+    /// no user pin, so it has none.
+    pub(crate) fn holds_pin_for(&self, registry: &str, namespace: &str) -> bool {
+        !self.is_first_party(namespace)
+            && self
+                .pinned
+                .get(&PinScope::new(registry, namespace))
+                .is_some_and(|keys| !keys.is_empty())
+    }
+
+    fn is_first_party(&self, namespace: &str) -> bool {
+        namespace == FIRST_PARTY_NAMESPACE
+            || self.first_party_namespaces.iter().any(|n| n == namespace)
+    }
+
     fn candidates(&self, registry: &str, namespace: &str) -> &[PublicKey] {
         if namespace == RESERVED_ID {
             // Fails closed: the built-in pack is never fetched.
             &[]
-        } else if namespace == FIRST_PARTY_NAMESPACE
-            || self.first_party_namespaces.iter().any(|n| n == namespace)
-        {
+        } else if self.is_first_party(namespace) {
             &self.first_party
         } else {
             self.pinned
