@@ -30,7 +30,7 @@ pub(crate) enum InspectMessage {
         /// The value as the user wrote it, debug-quoted.
         genre: String,
     },
-    /// Writing the output failed.
+    /// The output could not be written.
     #[code("cli-inspect-output-failed")]
     #[text("cannot write output: {kind}")]
     OutputFailed {
@@ -154,7 +154,7 @@ pub(crate) enum InspectMessage {
     #[code("cli-inspect-md-source")]
     #[text("- Source:")]
     MdSource,
-    /// The label before a rule's source note.
+    /// The label before the note on a rule's citation.
     #[code("cli-inspect-md-source-note")]
     #[text("- Source note:")]
     MdSourceNote,
