@@ -2123,11 +2123,41 @@ mod unix_only {
         drop(leave_copy(&runs.join("ended")));
         let held = leave_copy(&runs.join("live"));
         held.lock().unwrap();
+        // A run that died while it filled its copy, under the staging name.
+        drop(leave_copy(&runs.join(".new-ended")));
+        // A staging directory that has no lock yet, as one being created right now has.
+        fs::create_dir(runs.join(".new-starting")).unwrap();
+        // A staging directory with no lock that is older than any creation takes.
+        fs::create_dir(runs.join(".new-abandoned")).unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::File::open(runs.join(".new-abandoned"))
+            .unwrap()
+            .set_modified(hour_ago)
+            .unwrap();
+        // A directory with no lock under a copy's name, which no run made.
+        fs::create_dir(runs.join("unlocked")).unwrap();
+        fs::write(runs.join("unlocked/file"), "kept").unwrap();
         let p = Plugin::start(&spec, &cfg(), &g).unwrap();
         assert!(!runs.join("ended").exists(), "the copy of the ended run");
         assert!(
             runs.join("live/tree/plugin.py").exists(),
             "the copy of the live run"
+        );
+        assert!(
+            !runs.join(".new-ended").exists(),
+            "the staging copy of the ended run"
+        );
+        assert!(
+            runs.join(".new-starting").exists(),
+            "a staging directory that may be in creation"
+        );
+        assert!(
+            !runs.join(".new-abandoned").exists(),
+            "an old staging directory with no lock"
+        );
+        assert!(
+            runs.join("unlocked/file").exists(),
+            "a directory with no lock under a copy's name"
         );
         assert!(p.shutdown().clean());
         drop(held);
@@ -2171,6 +2201,7 @@ mod unix_only {
             !s.dir("pid.log").exists(),
             "no plugin was spawned to read a message"
         );
+        assert!(!s.dir("pid.leader").exists(), "no plugin started");
         assert_eq!(
             fs::read_dir(&elsewhere).unwrap().count(),
             0,
@@ -2178,6 +2209,11 @@ mod unix_only {
         );
         if kind == "mode" {
             assert_eq!(mode_of(&runs), Some(0o755), "refused, not repaired");
+            assert_eq!(
+                fs::read_dir(&runs).unwrap().count(),
+                0,
+                "no copy was made in the refused directory"
+            );
         }
     }
 
@@ -2197,6 +2233,247 @@ mod unix_only {
             .map(|e| e.error.slopvac_code());
         assert_eq!(refused, Some("plugin-hash-mismatch"));
         assert_eq!(copies(&s), Vec::<PathBuf>::new(), "no copy remains");
+        assert!(
+            !s.dir("runs").exists(),
+            "the refusal came before any copy was made"
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::writable_by_group(0o770)]
+    #[case::writable_by_others(0o707)]
+    fn tm86_a_run_directory_below_a_directory_another_user_can_write_is_refused(#[case] mode: u32) {
+        let s = Scratch::new(&format!("u-runs-ancestor-{mode:o}"));
+        let (vp, mut spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let pidfile = s.dir("pid");
+        spec.args.push(pidfile.display().to_string());
+        let shared = s.dir("shared");
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(mode)).unwrap();
+        let runs = shared.join("runs");
+        let g = g.with_run_dir(&runs);
+        trust(&g, &vp, &spec);
+        let started = Plugin::start(&spec, &cfg(), &g);
+        let refused = started
+            .as_ref()
+            .err()
+            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                "plugin-spawn-failed",
+                "plugin failed to start: fake (preparing the plugin run directory: another user can replace a directory above it)".to_owned()
+            ))
+        );
+        assert!(!s.dir("pid.leader").exists(), "no plugin started");
+        assert_eq!(
+            fs::read_dir(&runs).map(Iterator::count).unwrap_or(0),
+            0,
+            "no copy was made"
+        );
+    }
+
+    /// Every path below `dir` with its mode and, for a file, its bytes. Links are not followed.
+    fn listing(dir: &Path) -> Vec<(PathBuf, u32, Option<Vec<u8>>)> {
+        let mut out = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            let meta = fs::symlink_metadata(&d).unwrap();
+            let bytes = meta.is_file().then(|| fs::read(&d).unwrap());
+            out.push((d.clone(), meta.permissions().mode() & 0o7777, bytes));
+            if meta.is_dir() {
+                for e in fs::read_dir(&d).unwrap() {
+                    stack.push(e.unwrap().path());
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// A directory outside the run directory, with a read-only file and a read-only directory,
+    /// for a link to aim at.
+    fn outside(s: &Scratch, name: &str) -> PathBuf {
+        let d = s.dir("outside").join(name);
+        fs::create_dir_all(d.join("sub")).unwrap();
+        fs::write(d.join("secret"), "outside bytes").unwrap();
+        fs::write(d.join("sub/inner"), "inner bytes").unwrap();
+        fs::set_permissions(d.join("secret"), fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(d.join("sub/inner"), fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(d.join("sub"), fs::Permissions::from_mode(0o555)).unwrap();
+        d
+    }
+
+    #[test]
+    fn tm87_a_link_in_place_of_a_copy_is_unlinked_by_the_sweep_and_its_target_kept() {
+        let s = Scratch::new("u-sweep-link");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let target = outside(&s, "target");
+        let before = listing(&target);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(&target, runs.join("aimed")).unwrap();
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert_eq!(listing(&target), before, "the link's target");
+        assert!(
+            fs::symlink_metadata(runs.join("aimed")).is_err(),
+            "the link is unlinked"
+        );
+        assert!(p.shutdown().clean());
+    }
+
+    #[test]
+    fn tm87_a_run_directory_renamed_after_it_is_opened_for_a_link_keeps_the_links_target_at_shutdown() {
+        let s = Scratch::new("u-drop-link");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        let found = copies(&s);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let name = found[0].file_name().unwrap().to_owned();
+        // The same name under the link's target, so a removal by path would reach it.
+        let target = outside(&s, &name.to_string_lossy());
+        let before = listing(&target);
+        fs::rename(s.dir("runs"), s.dir("runs-real")).unwrap();
+        std::os::unix::fs::symlink(s.dir("outside"), s.dir("runs")).unwrap();
+        assert!(p.shutdown().clean());
+        assert_eq!(listing(&target), before, "the link's target");
+        assert_eq!(
+            fs::read_dir(s.dir("runs-real")).unwrap().count(),
+            0,
+            "the copy itself is removed"
+        );
+    }
+
+    #[test]
+    fn tm87_a_link_inside_a_copy_is_unlinked_and_its_target_kept_at_shutdown() {
+        let s = Scratch::new("u-copy-inner-link");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let target = outside(&s, "target");
+        let before = listing(&target);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        let found = copies(&s);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let tree = found[0].join("tree");
+        std::os::unix::fs::symlink(&target, tree.join("to-dir")).unwrap();
+        std::os::unix::fs::symlink(target.join("secret"), tree.join("to-file")).unwrap();
+        assert!(p.shutdown().clean());
+        assert_eq!(listing(&target), before, "the links' target");
+        assert_eq!(copies(&s), Vec::<PathBuf>::new(), "the copy is removed");
+    }
+
+    #[rstest::rstest]
+    #[case::a_fifo("fifo")]
+    #[case::a_symbolic_link("link")]
+    #[case::a_directory("dir")]
+    fn a_lock_that_is_not_a_regular_file_neither_blocks_a_spawn_nor_is_taken(#[case] kind: &str) {
+        let s = Scratch::new(&format!("u-odd-lock-{kind}"));
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        let odd = runs.join("odd");
+        fs::create_dir_all(odd.join("tree")).unwrap();
+        fs::write(odd.join("tree/file"), "kept").unwrap();
+        match kind {
+            "fifo" => assert!(
+                std::process::Command::new("mkfifo")
+                    .arg(odd.join("lock"))
+                    .status()
+                    .unwrap()
+                    .success()
+            ),
+            "link" => std::os::unix::fs::symlink(odd.join("tree/file"), odd.join("lock")).unwrap(),
+            _ => fs::create_dir(odd.join("lock")).unwrap(),
+        }
+        let (done_tx, done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let ran = Plugin::start(&spec, &cfg(), &g).map(|p| p.shutdown().clean());
+            let _ = done_tx.send(ran.is_ok_and(|clean| clean));
+        });
+        let finished = done.recv_timeout(crate::common::NO_HANG);
+        assert_eq!(finished, Ok(true), "the spawn finished");
+        assert!(odd.join("tree/file").exists(), "the copy with that lock is left");
+    }
+
+    /// A tree with as many nodes as an installed tree may hold (threat model section 5.5,
+    /// "Nodes in one extracted tree").
+    const MAX_TREE_NODES: usize = 20_000;
+
+    #[test]
+    fn a_stale_copy_of_a_tree_at_the_node_limit_is_removed_not_quarantined() {
+        let s = Scratch::new("u-copy-limit");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        drop(leave_copy(&runs.join("big")));
+        // `leave_copy` put one file in the tree; fill it to the limit.
+        for i in 1..MAX_TREE_NODES {
+            fs::write(runs.join(format!("big/tree/f{i}")), "").unwrap();
+        }
+        assert_eq!(fs::read_dir(runs.join("big/tree")).unwrap().count(), MAX_TREE_NODES);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        let left: Vec<String> = fs::read_dir(&runs)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n == "big" || n.starts_with(".quarantine"))
+            .collect();
+        assert_eq!(left, Vec::<String>::new(), "the stale copy is removed");
+        assert!(p.shutdown().clean());
+    }
+
+    /// The child half of the test below. It does nothing unless that test runs it, with
+    /// `SLOPVAC_CACHE_DIR` set to a relative path and its working directory set.
+    #[test]
+    fn relative_cache_child() {
+        if std::env::var_os(RELATIVE_CACHE_CHILD).is_none() {
+            return;
+        }
+        let s = Scratch::new("u-rel-cache-child");
+        let vp = install_program(&s);
+        let spec = PluginSpec {
+            program: vp.root.join("plugin.py"),
+            args: vec!["ok".into(), "{}".into()],
+            path_env: "/usr/bin:/bin".into(),
+            ..spec_for(&vp, decl())
+        };
+        // No run directory is named, so the gate uses the per-user cache directory.
+        let g = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![vp.clone()]);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert_eq!(p.tag("main", &docs(1)).unwrap().len(), 1);
+        assert!(p.shutdown().clean());
+    }
+
+    const RELATIVE_CACHE_CHILD: &str = "SLOPVAC_TEST_RELATIVE_CACHE_CHILD";
+
+    #[test]
+    fn a_plugin_in_its_tree_starts_when_the_cache_directory_is_relative() {
+        let s = Scratch::new("u-rel-cache");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "unix_only::relative_cache_child", "--nocapture"])
+            .env(RELATIVE_CACHE_CHILD, "1")
+            .env("SLOPVAC_CACHE_DIR", "relative-cache")
+            .current_dir(&s.0)
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{shown}");
+        assert!(shown.contains("1 passed"), "the child ran: {shown}");
+        assert!(
+            s.dir("relative-cache/plugin-runs").is_dir(),
+            "the run directory is under the relative cache directory"
+        );
     }
 }
 
