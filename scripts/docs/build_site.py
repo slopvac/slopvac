@@ -227,8 +227,16 @@ def slopvac_binary() -> Path:
 
 def isolated_run(binary: Path, *args: str) -> subprocess.CompletedProcess[str]:
     """Run ``binary`` in an empty directory with an empty home, so no project or user
-    settings reach it. A launch failure or a timeout stops the build with a clear error."""
+    settings reach it. A launch failure or a timeout stops the build with a clear error.
+
+    The command gets ``--config`` with a minimal file written in that directory. Without
+    it the CLI looks for the nearest ``slopvac.toml`` above its directory, and a project
+    file above the temporary directory would reach the run. The command must take
+    ``--config``, as ``rules`` does.
+    """
     with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / "isolated.toml"
+        config.write_text("schema_version = 3\n", encoding="utf-8")
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": tmp,
@@ -241,7 +249,7 @@ def isolated_run(binary: Path, *args: str) -> subprocess.CompletedProcess[str]:
         }
         try:
             return subprocess.run(
-                [str(binary), *args],
+                [str(binary), *args, "--config", str(config)],
                 cwd=tmp,
                 env=env,
                 capture_output=True,
@@ -272,8 +280,13 @@ def rules_listing() -> dict:
         listing = json.loads(result.stdout)
     except json.JSONDecodeError as err:
         raise RulesListingError(f"`slopvac rules` did not print JSON: {err}") from err
+    if not isinstance(listing, dict):
+        raise RulesListingError("`slopvac rules` did not print a JSON object")
     if listing.get("schema_version") != 3:
         raise RulesListingError("`slopvac rules` did not print a version 3 document")
+    for key in ("categories", "rules"):
+        if not isinstance(listing.get(key), list):
+            raise RulesListingError(f"`slopvac rules` output lacks `{key}`")
     return listing
 
 
