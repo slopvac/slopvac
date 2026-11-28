@@ -57,6 +57,7 @@ pub static ALL: &[Registered] = &[
     ("self update text", slopvac_update::text_entries),
     ("self update phrases", slopvac_update::phrase_entries),
     ("doctor config", crate::doctor::config::message_entries),
+    ("doctor text", crate::doctor::message_entries),
 ];
 
 fn report_entries() -> &'static [Entry] {

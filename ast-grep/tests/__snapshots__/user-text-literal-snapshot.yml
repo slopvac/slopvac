@@ -988,6 +988,20 @@ snapshots:
       style: secondary
       start: 21
       end: 40
+  "fn f() { write!(out, \" two words \")?; }":
+    labels:
+    - source: write!(out, " two words ")
+      style: primary
+      start: 9
+      end: 35
+    - source: write
+      style: secondary
+      start: 9
+      end: 14
+    - source: "\" two words \""
+      style: secondary
+      start: 21
+      end: 34
   "impl CliError {\n    fn f() -> Self { Self::new(\"usage\", \"pass paths\") }\n}\n":
     labels:
     - source: Self::new("usage", "pass paths")

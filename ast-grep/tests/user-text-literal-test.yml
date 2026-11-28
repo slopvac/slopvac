@@ -5,6 +5,12 @@ valid:
   - 'fn f() { tracing::info!("loaded the config"); }'
   - 'fn f() { panic!("never reached here"); }'
   - 'fn f() { cmd.arg("--flag"); }'
+  # Layout: a literal of white space only is not text, as `"\n"` is not.
+  - 'fn f() { write!(out, "  ")?; }'
+  - 'fn f() { write!(out, " ")?; }'
+  - 'fn f() { writeln!(out, "  ")?; }'
+  - 'fn f() { write!(out, "\n")?; }'
+  - 'fn f() { let s = format!("  "); }'
   - 'fn f() { cmd.help(HELP.as_static()); }'
   # CliError: a catalog render, a variable or a call is not a literal message.
   - 'fn f() { CliError::new("usage", text(&Msg::A)); }'
@@ -59,6 +65,8 @@ invalid:
   - 'fn f() { println!("cannot read the file"); }'
   - 'fn f() { eprintln!("warning: {} is stale", name); }'
   - 'fn f() { write!(out, "found {} problems", n)?; }'
+  # Layout stays narrow: white space around words is still text.
+  - 'fn f() { write!(out, " two words ")?; }'
   - 'fn f() { let s = format!("cannot read {}", name); }'
   - 'fn f() { Command::new("x").help("Print the report"); }'
   - 'fn f() { Command::new("x").about("Lint prose"); }'
