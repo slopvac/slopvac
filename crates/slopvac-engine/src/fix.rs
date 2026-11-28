@@ -13,6 +13,9 @@
 //! - No fix accepted earlier in the document overlaps it. Findings run in report order, so
 //!   the first one wins and the others stay for the next run.
 //! - With a changed-line filter, every line the edit touches is in a changed range.
+//! - The text of every edit is safe to write: it holds no character that `slopvac-sanitize`
+//!   treats as unsafe, other than a newline or a tab. The lint run already drops the fix of a
+//!   finding whose replacement is not, so this refuses only a fix that a caller built itself.
 //!
 //! The text of an edit is the reported replacement, already in the case of the text it
 //! replaces (the engine does that when it generates the edit), so a client that applies the
@@ -52,7 +55,7 @@ use std::ops::RangeInclusive;
 use frontmatter_spans::detect;
 use similar::TextDiff;
 use slopvac_model::{
-    Document, Edit, EditError, Finding, LineCol, RuleId, SourceIndex, Span, apply_edits,
+    Document, Edit, EditError, Finding, Fix, LineCol, RuleId, SourceIndex, Span, apply_edits,
 };
 use slopvac_parse::{
     BlockKind, Document as Parsed, ParseError, mdx_syntax_spans, parse_markdown, parse_mdx,
@@ -183,6 +186,14 @@ pub fn fix_document(
             });
             continue;
         }
+        if !writes_safe_text(fix) {
+            skipped.push(Skipped {
+                rule_id: finding.rule_id.clone(),
+                start: finding.start,
+                reason: SkipReason::UnsafeReplacement,
+            });
+            continue;
+        }
         let mut reason = refusal(
             finding,
             fix.edits(),
@@ -217,6 +228,18 @@ pub fn fix_document(
         text,
         applied,
         skipped,
+    })
+}
+
+/// Whether `fix` writes only text that is safe in a user's file: no edit holds a character
+/// that [`slopvac_sanitize::is_unsafe`] flags, other than a newline or a tab. A replacement
+/// may span lines, so those two stay, and a carriage return does not.
+pub(crate) fn writes_safe_text(fix: &Fix) -> bool {
+    fix.edits().iter().all(|edit| {
+        !edit
+            .text
+            .chars()
+            .any(|c| slopvac_sanitize::is_unsafe(c) && c != '\n' && c != '\t')
     })
 }
 
