@@ -923,8 +923,8 @@ fn an_html_finding_is_shown_and_offers_no_fix_action() {
     client.finish().unwrap();
 }
 
-/// A plugin rule, loaded as the plugin loader loads one, whose replacement for `utilize` holds
-/// a character that `slopvac-sanitize` treats as unsafe. The finding shows, and no action
+/// A plugin rule, loaded as the plugin loader loads one, whose replacement holds a character
+/// that `slopvac-sanitize` treats as unsafe. The finding shows, and no action
 /// writes that text into the document.
 #[rstest::rstest]
 #[case::a_bidi_override("u\u{202e}se")]
