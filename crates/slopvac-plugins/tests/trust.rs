@@ -2353,7 +2353,10 @@ mod unix_only {
         assert!(p.shutdown().clean());
         assert_eq!(listing(&target), before, "the link's target");
         assert_eq!(
-            fs::read_dir(s.dir("runs-real")).unwrap().count(),
+            fs::read_dir(s.dir("runs-real"))
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name() != GUARD)
+                .count(),
             0,
             "the copy itself is removed"
         );
@@ -2453,6 +2456,9 @@ mod unix_only {
         let runs = s.dir("runs");
         fs::create_dir(&runs).unwrap();
         std::os::unix::fs::symlink(s.dir("elsewhere"), runs.join("aimed")).unwrap();
+        // The guard exists, so the sweep can take its lock in a run directory it cannot write.
+        fs::write(runs.join(GUARD), "").unwrap();
+        fs::set_permissions(runs.join(GUARD), fs::Permissions::from_mode(0o600)).unwrap();
         fs::set_permissions(&runs, fs::Permissions::from_mode(0o500)).unwrap();
         let capture = log_capture::Capture::default();
         let started = tracing::subscriber::with_default(capture.clone(), || {
