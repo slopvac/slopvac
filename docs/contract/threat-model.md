@@ -95,6 +95,7 @@ This includes a process that writes to a destination directory, its parent or a 
 | F9 | Plugin to the network | Anything. 3.0 has no enforcement. |
 | F10 | Host to a provider plugin | Document text for a review. |
 | F11 | Project files to slopvac | Documents, `slopvac.toml`, `.slopvac/plugins.lock`, recipe targets. |
+| F12 | Slopvac to `gh` to GitHub issues | The issue title and the scrubbed body, under the user's GitHub login. For `--unattended`, also the title in the duplicate search. |
 
 Boundaries. B1 is hostile. B2 is a program chosen by a file in the user's home directory. B3 is trusted. B4 is trusted only as far as its author (section 9, R1). B5 is hostile: a project is data from whoever can open a pull request.
 
