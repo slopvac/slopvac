@@ -9,6 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use super::REPOSITORY;
@@ -73,10 +74,10 @@ pub const SEARCH_LIMIT: usize = 30;
 
 /// The most bytes of the answer to a search that are read. A larger answer cannot be a list of
 /// [`SEARCH_LIMIT`] issues, so it is refused as unreadable.
-const SEARCH_ANSWER_CAP: u64 = 64 * 1024;
+const SEARCH_ANSWER_CAP: usize = 64 * 1024;
 
 /// The most bytes of the answer to `create` or `auth status` that are read.
-const SHORT_ANSWER_CAP: u64 = 1024;
+const SHORT_ANSWER_CAP: usize = 1024;
 
 /// The real `gh`.
 #[derive(Debug, Clone)]
@@ -194,14 +195,39 @@ pub fn command_line(title: &str, body_file: &Path) -> Option<String> {
     )
 }
 
-/// Run `program` with `args`, no input, and kill it at the deadline. Returns the exit status
-/// (`None` when it was killed) and the first `cap` bytes of standard output.
+/// What one run of `gh` answered.
+struct Answer {
+    /// The exit status, `None` when the run was killed at the deadline.
+    code: Option<i32>,
+    /// The first `cap` bytes of standard output.
+    out: String,
+    /// Standard output held more than `cap` bytes.
+    overflow: bool,
+}
+
+/// Read standard output to its end, so the child never blocks on a full pipe. Keep the first
+/// `cap` bytes, and say whether there were more.
+fn drain(mut stdout: impl Read, cap: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut kept = Vec::new();
+    let limit = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1);
+    stdout.by_ref().take(limit).read_to_end(&mut kept)?;
+    let overflow = kept.len() > cap;
+    if overflow {
+        kept.truncate(cap);
+        std::io::copy(&mut stdout, &mut std::io::sink())?;
+    }
+    Ok((kept, overflow))
+}
+
+/// Run `program` with `args`, no input, and kill it at the deadline. Standard output is read on
+/// a thread while the child runs. Standard error goes to the null device, so it cannot fill a
+/// pipe either.
 fn run(
     program: &OsStr,
     args: &[OsString],
     timeout: Duration,
-    cap: u64,
-) -> Result<(Option<i32>, String), GhError> {
+    cap: usize,
+) -> Result<Answer, GhError> {
     let mut child = Command::new(program)
         .args(args)
         .env("GH_PROMPT_DISABLED", "1")
@@ -212,6 +238,16 @@ fn run(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| GhError::Missing)?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(GhError::Failed(None));
+    };
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        // The receiver is gone after a timeout, and nobody needs the answer then.
+        let _ = sender.send(drain(stdout, cap));
+    });
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
@@ -222,15 +258,26 @@ fn run(
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Ok((None, String::new()));
+                return Ok(Answer {
+                    code: None,
+                    out: String::new(),
+                    overflow: false,
+                });
             }
         }
     };
-    let mut out = String::new();
-    if let Some(stdout) = child.stdout.take() {
-        let _ = stdout.take(cap).read_to_string(&mut out);
-    }
-    Ok((status.code(), out))
+    // The child is gone, so its end of the pipe is closed, unless a grandchild kept it open.
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_secs(1));
+    let Ok(Ok((kept, overflow))) = receiver.recv_timeout(wait) else {
+        return Err(GhError::Unreadable);
+    };
+    Ok(Answer {
+        code: status.code(),
+        out: String::from_utf8_lossy(&kept).into_owned(),
+        overflow,
+    })
 }
 
 impl Gh for SystemGh {
@@ -239,33 +286,37 @@ impl Gh for SystemGh {
             .iter()
             .map(OsString::from)
             .collect();
-        match run(&self.program, &args, self.timeout, SHORT_ANSWER_CAP)? {
-            (Some(0), _) => Ok(()),
+        match run(&self.program, &args, self.timeout, SHORT_ANSWER_CAP)?.code {
+            Some(0) => Ok(()),
             _ => Err(GhError::NotLoggedIn),
         }
     }
 
     fn create(&self, title: &str, body_file: &Path) -> Result<String, GhError> {
-        match run(
+        let answer = run(
             &self.program,
             &create_args(title, body_file),
             self.timeout,
             SHORT_ANSWER_CAP,
-        )? {
-            (Some(0), out) => Ok(out.trim().to_owned()),
-            (code, _) => Err(GhError::Failed(code)),
+        )?;
+        match answer.code {
+            Some(0) => Ok(answer.out.trim().to_owned()),
+            code => Err(GhError::Failed(code)),
         }
     }
 
     fn search(&self, title: &str) -> Result<Vec<Found>, GhError> {
-        match run(
+        let answer = run(
             &self.program,
             &search_args(title),
             self.timeout,
             SEARCH_ANSWER_CAP,
-        )? {
-            (Some(0), out) => serde_json::from_str(&out).map_err(|_| GhError::Unreadable),
-            (code, _) => Err(GhError::Failed(code)),
+        )?;
+        match answer.code {
+            // More than the cap cannot be a list of `SEARCH_LIMIT` issues, whatever its start says.
+            Some(0) if answer.overflow => Err(GhError::Unreadable),
+            Some(0) => serde_json::from_str(&answer.out).map_err(|_| GhError::Unreadable),
+            code => Err(GhError::Failed(code)),
         }
     }
 }
