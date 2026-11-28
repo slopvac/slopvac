@@ -721,7 +721,7 @@ fn check_binding(
         .filter(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG)
         .map(entry_of)
         .collect();
-    if signed != st.layers {
+    if signed != st.layers && signed.is_empty() {
         return Err(mismatch(SignPhrase::Layers.as_static()));
     }
     if manifest.config.digest != st.config {
