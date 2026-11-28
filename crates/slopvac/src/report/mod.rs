@@ -249,6 +249,9 @@ pub struct Deps<'a> {
     pub gh: &'a dyn gh::Gh,
     /// Whether this build is a release candidate.
     pub channel: unattended::Channel,
+    /// Why the configuration did not resolve, when an unattended run has to report it at the
+    /// step that needs the configuration.
+    pub config_failure: Option<CliError>,
     /// The time in Unix seconds, or `None` before 1970.
     pub clock: &'a dyn Fn() -> Option<u64>,
 }

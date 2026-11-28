@@ -128,6 +128,8 @@ struct World {
     offline: bool,
     /// The clock of the run, in Unix seconds.
     clock: Rc<Cell<u64>>,
+    /// The configuration did not resolve.
+    config_failure: Option<CliError>,
 }
 
 impl World {
@@ -141,6 +143,7 @@ impl World {
             channel: Channel::Candidate,
             offline: false,
             clock: Rc::new(Cell::new(NOW)),
+            config_failure: None,
         };
         w.seed("on", &[]);
         w
@@ -221,6 +224,7 @@ impl World {
                 opener: &NoBrowser,
                 gh: &self.gh,
                 channel: self.channel,
+                config_failure: self.config_failure.clone(),
                 clock: &|| Some(self.clock.get()),
             },
             &mut out,
@@ -447,6 +451,17 @@ fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
     let before = w.record();
     let err = w.refusal();
     assert_eq!(err.code, "offline-network-needed", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn a_config_that_does_not_resolve_stops_an_unattended_run_with_its_own_error() {
+    let mut w = World::candidate();
+    w.config_failure = Some(CliError::new("config-invalid", "slopvac.toml does not parse"));
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "config-invalid", "{err}");
     assert_eq!(w.gh.calls(), 0);
     assert_eq!(w.record(), before);
 }
@@ -702,6 +717,34 @@ mod binary {
         let calls = std::fs::read_to_string(log).unwrap();
         assert!(calls.contains("issue create"), "{calls}");
         assert!(!calls.contains("issue list"), "{calls}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("reporting.json")).unwrap(),
+            record
+        );
+    }
+
+    #[test]
+    fn a_broken_config_does_not_change_the_refusal_on_a_stable_build() {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let log = counting_gh(bin_dir.path());
+        let state = tempfile::tempdir().unwrap();
+        let dir = state.path().join("slopvac");
+        std::fs::create_dir_all(&dir).unwrap();
+        let record = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(dir.join("reporting.json"), record).unwrap();
+        let work = tempfile::tempdir().unwrap();
+        std::fs::write(work.path().join("slopvac.toml"), "[guidance\n").unwrap();
+        let body = work.path().join("b.md");
+        let (code, stderr) = finish(
+            slopvac(bin_dir.path(), state.path(), work.path())
+                .args(report_args(&body, &["--unattended"])),
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(
+            stderr.contains("error[report-unattended-stable]"),
+            "{stderr}"
+        );
+        assert!(!log.exists(), "gh ran");
         assert_eq!(
             std::fs::read_to_string(dir.join("reporting.json")).unwrap(),
             record
