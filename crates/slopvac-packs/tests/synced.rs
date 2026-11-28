@@ -758,14 +758,14 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
         &ids(&["acme"]),
         &w.lock(),
         &w.store(),
-        NO_TRUST,
+        NO_TRUST, &KeyPolicy::default(),
         &mut budget,
     );
     let loaded = load_synced_within(
         &ids(&["next"]),
         &w.lock(),
         &w.store(),
-        NO_TRUST,
+        NO_TRUST, &KeyPolicy::default(),
         &mut budget,
     );
 
@@ -824,7 +824,7 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
         &ids(&["acme"]),
         &w.lock(),
         &w.store(),
-        &untrusted_record(trust, &root),
+        &untrusted_record(trust, &root), &KeyPolicy::default(),
         &[],
     )
     .unwrap_err();
@@ -865,8 +865,8 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
     // The run budget holds `next` alone, so any charge for `acme` leaves too little for it.
     let mut budget = Budget::new(small(|l| fit(&next, l)));
 
-    let refused = load_synced_within(&ids(&["acme"]), &w.lock(), &w.store(), &record, &mut budget);
-    let loaded = load_synced_within(&ids(&["next"]), &w.lock(), &w.store(), &record, &mut budget);
+    let refused = load_synced_within(&ids(&["acme"]), &w.lock(), &w.store(), &record, &KeyPolicy::default(), &mut budget);
+    let loaded = load_synced_within(&ids(&["next"]), &w.lock(), &w.store(), &record, &KeyPolicy::default(), &mut budget);
 
     let err = refused.unwrap_err();
     assert!(refused_for_trust(&err, trust), "{err:?}");
@@ -879,7 +879,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
     let tree = w.install(&code_plugin(&["a", "b"]));
     let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
 
-    let sets = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), &record, &[])
+    let sets = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), &record, &KeyPolicy::default(), &[])
         .unwrap()
         .into_rule_sets();
 
@@ -936,7 +936,7 @@ fn the_trust_query_sees_the_manifest_bytes_the_hash_covered_not_the_ones_on_disk
         &ids(&["acme"]),
         &w.lock(),
         &w.store(),
-        &seen,
+        &seen, &KeyPolicy::default(),
         &mut Budget::default(),
         &mut swap,
     )
@@ -965,7 +965,7 @@ fn a_trust_store_that_cannot_answer_stops_the_load_before_any_file_compiles() {
         &ids(&["acme"]),
         &w.lock(),
         &w.store(),
-        &Recorded::failing(),
+        &Recorded::failing(), &KeyPolicy::default(),
         &[],
     )
     .unwrap_err();
@@ -992,14 +992,14 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
         &ids(&["acme"]),
         &w.lock(),
         &w.store(),
-        &failing,
+        &failing, &KeyPolicy::default(),
         &mut budget,
     );
     let loaded = load_synced_within(
         &ids(&["next"]),
         &w.lock(),
         &w.store(),
-        &failing,
+        &failing, &KeyPolicy::default(),
         &mut budget,
     );
 
@@ -1055,7 +1055,7 @@ fn a_data_plugin_loads_with_no_trust_recorded() {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["a"]));
 
-    let sets = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[])
+    let sets = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &KeyPolicy::default(), &[])
         .unwrap()
         .into_rule_sets();
 
@@ -1692,7 +1692,7 @@ fn a_synced_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
         &format!("schema_version: 3\nid: acme-t\ntag: {tag}\nmatch:\n  - pattern: 'a'\n"),
     ));
 
-    let synced = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &reserved);
+    let synced = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &KeyPolicy::default(), &reserved);
 
     match (refused, synced) {
         (false, Ok(_)) => {}
@@ -2516,7 +2516,7 @@ fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failur
     // No tag and no digest: the lock reader keeps the text, and a reference needs a target.
     let (w, lock) = signed_world_from("oci://registry.example/acme/rulepack");
 
-    let err = load_synced(&ids(&["rulepack"]), &lock, &w.store(), &pinned(&[KEY_A])).unwrap_err();
+    let err = load_synced(&ids(&["rulepack"]), &lock, &w.store(), NO_TRUST, &pinned(&[KEY_A])).unwrap_err();
 
     assert_eq!(err.code(), Some("plugin-not-installed"));
     assert_eq!(
@@ -2545,7 +2545,7 @@ fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failur
 fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pinned() {
     let (w, lock) = signed_world();
 
-    let result = load_synced(&ids(&["rulepack"]), &lock, &w.store(), &pinned(&[KEY_A]));
+    let result = load_synced(&ids(&["rulepack"]), &lock, &w.store(), NO_TRUST, &pinned(&[KEY_A]));
 
     let loaded: Vec<String> = result
         .as_ref()
@@ -2620,7 +2620,7 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
     let (w, lock) = signed_world();
     let before = tree_bytes(&w.tmp.path().join("store"));
 
-    let result = load_synced(&ids(&["rulepack"]), &lock, &w.store(), &pinned_in(pins));
+    let result = load_synced(&ids(&["rulepack"]), &lock, &w.store(), NO_TRUST, &pinned_in(pins));
 
     let loaded: Vec<String> = result
         .as_ref()

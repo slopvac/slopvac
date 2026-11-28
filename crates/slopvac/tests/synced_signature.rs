@@ -15,7 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use slopvac_model::PackId;
-use slopvac_packs::{SyncedError, load_synced};
+use slopvac_packs::{SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, load_synced};
 use slopvac_plugins::extract::{Limits, extract_targz};
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, PublicKey};
@@ -103,6 +103,16 @@ fn signature_table(key_id: &str) -> String {
     format!("[plugins.signature]\nkey_id = \"{key_id}\"\nnot_before = \"{NOT_BEFORE}\"\n")
 }
 
+/// A trust store that trusts nothing. The loader asks it only for a code plugin, and these
+/// tests load a data plugin.
+struct NoTrust;
+
+impl TrustQuery for NoTrust {
+    fn trust(&self, _subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        Ok(Trust::Untrusted)
+    }
+}
+
 /// A policy that pins `keys` for the plugin's registry host and the namespace `acme`.
 fn pinned(keys: &[PublicKey]) -> KeyPolicy {
     KeyPolicy {
@@ -116,6 +126,7 @@ fn load(w: &World, lock: &Lockfile, policy: &KeyPolicy) -> Result<Vec<String>, S
         &[PackId::new("rulepack").unwrap()],
         lock,
         &w.store(),
+        &NoTrust,
         policy,
     )
     .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
