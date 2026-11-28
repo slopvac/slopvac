@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use clap::ArgMatches;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_styles::{BuiltinSource, StylePresets};
 
 use crate::errors::CliError;
 
@@ -74,7 +73,11 @@ impl Network {
     /// The settings that `config` resolves to. Offline is sticky: once any layer turns it on,
     /// no later layer turns it off.
     pub(crate) fn of(config: &LoadedConfig) -> Self {
-        let resolved = crate::lint_settings::resolve(config, Path::new("."));
+        let resolved = crate::lint_settings::resolve(
+            config,
+            Path::new("."),
+            &crate::lint_settings::DocumentLayers::default(),
+        );
         Self {
             offline: resolved.is_offline(),
             update_check: resolved
@@ -104,8 +107,7 @@ impl Preflight {
                 network: Network::default(),
             };
         }
-        let presets = StylePresets(BuiltinSource);
-        let discovery = Discovery::new(&presets);
+        let discovery = Discovery::new(crate::lint_settings::presets());
         let outcome = match &explicit {
             Some(given) => discovery.explicit_in(cwd, given).map(Some),
             None => discovery.nearest(cwd),
