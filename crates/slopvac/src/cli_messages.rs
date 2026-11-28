@@ -204,10 +204,7 @@ impl IoMessage {
 
     /// A `render-failed` error whose detail is `sentence`.
     pub(crate) fn render_refused(sentence: &Self) -> CliError {
-        Self::RenderFailed {
-            detail: sentence.text(),
-        }
-        .into_error()
+        Self::render_failed(sentence.text())
     }
 
     /// An `input-unreadable` error whose detail is `sentence`.
