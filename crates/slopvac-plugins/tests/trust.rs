@@ -2976,6 +2976,85 @@ mod unix_only {
 
     const UMASK_CACHE_CHILD: &str = "SLOPVAC_TEST_UMASK_CACHE_CHILD";
 
+    /// The child half of the test below. It does nothing unless that test runs it. Its tree has
+    /// a file larger than the file size limit it sets for itself after the tree is trusted, so
+    /// the copy fails while it fills the tree.
+    #[test]
+    fn fill_failure_child() {
+        if std::env::var_os(FILL_FAILURE_CHILD).is_none() {
+            return;
+        }
+        let s = Scratch::new("u-fill-failure-child");
+        let big: String = (0..32_768_u32).map(|i| format!("{i:08x}")).collect();
+        let vp = install(&s, "1.0.0", &big);
+        let mut spec = spawn_spec(&vp);
+        spec.args.push(s.dir("pid").display().to_string());
+        let g = spawn_gate(&s, &vp);
+        trust(&g, &vp, &spec);
+        let limit = rustix::process::Rlimit {
+            current: Some(32 << 10),
+            maximum: Some(32 << 10),
+        };
+        rustix::process::setrlimit(rustix::process::Resource::Fsize, limit).unwrap();
+        let refused = Plugin::start(&spec, &cfg(), &g)
+            .err()
+            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                "plugin-spawn-failed",
+                "plugin failed to start: fake (copying the plugin tree: file too large)".to_owned()
+            )),
+            "the failure that stopped the copy"
+        );
+        let staged: Vec<PathBuf> = copies(&s)
+            .into_iter()
+            .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(".new-")))
+            .collect();
+        assert_eq!(staged, Vec::<PathBuf>::new(), "no staging directory is left");
+        assert_eq!(copies(&s), Vec::<PathBuf>::new(), "no copy is left");
+        assert!(!s.dir("pid.leader").exists(), "no plugin started");
+    }
+
+    const FILL_FAILURE_CHILD: &str = "SLOPVAC_TEST_FILL_FAILURE_CHILD";
+
+    #[test]
+    fn a_copy_that_fails_while_filling_is_removed_and_returns_its_failure() {
+        use std::os::unix::process::ExitStatusExt;
+        let s = Scratch::new("u-fill-failure");
+        // A write past `RLIMIT_FSIZE` raises SIGXFSZ, which kills the process by default, and the
+        // workspace forbids the `unsafe` that a signal call needs. So the shell ignores the
+        // signal, and the ignored state survives `exec`; the child's write then fails with EFBIG.
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", "trap '' XFSZ; exec \"$0\" \"$@\""])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "unix_only::fill_failure_child", "--nocapture"])
+            .env(FILL_FAILURE_CHILD, "1")
+            .current_dir(&s.0)
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if let Some(signal) = out.status.signal() {
+            // SIGXFSZ is 25 on Linux and on macOS.
+            const SIGXFSZ: i32 = 25;
+            let name = if signal == SIGXFSZ {
+                " (SIGXFSZ)"
+            } else {
+                ""
+            };
+            panic!("the child was killed by signal {signal}{name}: {shown}");
+        }
+        assert_eq!(out.status.code(), Some(0), "{shown}");
+        assert!(
+            shown.contains("test result: ok. 1 passed;"),
+            "the child ran: {shown}"
+        );
+    }
+
     #[test]
     fn a_fresh_cache_directory_under_umask_0002_has_private_ancestors() {
         let s = Scratch::new("u-umask-cache");
