@@ -949,6 +949,9 @@ fn a_finding_whose_replacement_is_unsafe_offers_no_fix_action(#[case] to: &str) 
     let published = client.open(FLAGGED);
     assert_eq!(only_diagnostic(&published)["code"], "acme:style.swap");
     let found = actions_at(&mut client, URI);
+    // Each string the reply holds, decoded: serialized JSON writes an escape as `\u001b`.
+    let texts = strings(&found);
+    assert!(!texts.iter().any(|t| t.contains(to)), "{texts:?}");
     let titles: Vec<&str> = found
         .as_array()
         .unwrap()
@@ -959,8 +962,20 @@ fn a_finding_whose_replacement_is_unsafe_offers_no_fix_action(#[case] to: &str) 
         !titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
         "{titles:?}"
     );
-    assert!(!found.to_string().contains(to), "{found}");
     client.finish().unwrap();
+}
+
+/// Every string in `value`, keys and nested values included.
+fn strings(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(items) => items.iter().flat_map(strings).collect(),
+        Value::Object(map) => map
+            .iter()
+            .flat_map(|(k, v)| std::iter::once(k.as_str()).chain(strings(v)))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 #[test]
