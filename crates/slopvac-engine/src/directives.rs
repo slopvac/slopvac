@@ -71,8 +71,10 @@ macro_rules! reason_key {
 ///
 /// The function trusts its arguments and checks neither of them. `rule` is a qualified
 /// rule id, such as `core:orwell.stale-figure`, and `reason` is one exception from the
-/// closed list of that rule. The engine cannot read the directive back if an argument
-/// holds white space or `-->`.
+/// closed list of that rule. The engine reads the directive back only when both arguments
+/// are non-empty. `rule` may hold only letters, digits, `_`, `.`, `:` and `-`, and
+/// `reason` only letters, digits, `_` and `-`. Any other character in an argument, white
+/// space and `-->` included, makes the directive unreadable.
 #[must_use]
 pub fn allow_directive(rule: &str, reason: &str) -> String {
     [
@@ -525,9 +527,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::disable(disable_directive(), disable_keyword!())]
-    #[case::enable(enable_directive(), enable_keyword!())]
-    #[case::disable_next_line(disable_next_line_directive(), disable_next_line_keyword!())]
+    #[case::disable(disable_directive(), "slopvac-disable")]
+    #[case::enable(enable_directive(), "slopvac-enable")]
+    #[case::disable_next_line(disable_next_line_directive(), "slopvac-disable-next-line")]
     fn a_fixed_directive_is_found_at_the_start_of_its_line(
         #[case] line: &str,
         #[case] keyword: &str,
