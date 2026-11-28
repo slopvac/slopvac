@@ -551,6 +551,16 @@ pub(crate) enum SignText {
         "key {key_id} is not pinned for namespace `{namespace}`; pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
     )]
     KeyNotPinned { key_id: String, namespace: String },
+    /// As [`Self::KeyNotPinned`], for an artifact on a registry other than the default host.
+    #[code("plugins-sign-key-not-pinned-registry")]
+    #[text(
+        "key {key_id} is not pinned for namespace `{namespace}`; pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+    )]
+    KeyNotPinnedOn {
+        key_id: String,
+        namespace: String,
+        registry: String,
+    },
     /// The policy pins another key for the pair of a lock entry, and not the entry's key id.
     #[code("plugins-sign-key-replaced")]
     #[text(
@@ -1237,10 +1247,16 @@ pub(crate) fn sign_invalid_statement(why: &str) -> String {
     sign_invalid_statement_raw(&esc(why))
 }
 
-pub(crate) fn key_not_pinned(key_id: &str, namespace: &str) -> String {
-    SignText::KeyNotPinned {
-        key_id: esc(key_id),
-        namespace: esc(namespace),
+pub(crate) fn key_not_pinned(key_id: &str, namespace: &str, registry: &str) -> String {
+    let (key_id, namespace) = (esc(key_id), esc(namespace));
+    if registry == crate::sign::DEFAULT_REGISTRY {
+        SignText::KeyNotPinned { key_id, namespace }
+    } else {
+        SignText::KeyNotPinnedOn {
+            key_id,
+            namespace,
+            registry: esc(registry),
+        }
     }
     .to_string()
 }
@@ -1934,6 +1950,14 @@ mod tests {
                     namespace: s("acme"),
                 },
                 "key AB is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`",
+            ),
+            (
+                SignText::KeyNotPinnedOn {
+                    key_id: s("AB"),
+                    namespace: s("acme"),
+                    registry: s("registry.example"),
+                },
+                "key AB is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`",
             ),
             (
                 SignText::KeyReplaced {

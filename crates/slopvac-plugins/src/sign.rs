@@ -62,12 +62,15 @@ pub enum SignError {
     #[error("{}", messages::sign_invalid_statement(.0))]
     InvalidStatement(String),
     /// No pinned key has the statement's key id.
-    #[error("{}", messages::key_not_pinned(.key_id, .namespace))]
+    #[error("{}", messages::key_not_pinned(.key_id, .namespace, .registry))]
     KeyNotPinned {
         /// Key id named by the statement.
         key_id: String,
         /// Namespace of the artifact id.
         namespace: String,
+        /// Registry host of the artifact. The pin command in the text names it when it is not
+        /// [`DEFAULT_REGISTRY`].
+        registry: String,
     },
     /// The policy pins another key for the registry host and namespace of a lock entry, as
     /// after a rotation, and not the entry's key id.
@@ -348,7 +351,11 @@ impl KeyPolicy {
         let (key_id, namespace) = (key_id.to_owned(), namespace.to_owned());
         Err(
             if self.candidates(registry, namespace.as_str()).is_empty() {
-                SignError::KeyNotPinned { key_id, namespace }
+                SignError::KeyNotPinned {
+                    key_id,
+                    namespace,
+                    registry: registry.to_owned(),
+                }
             } else {
                 SignError::KeyReplaced { key_id, namespace }
             },
@@ -687,6 +694,7 @@ pub fn verify(
         .ok_or_else(|| SignError::KeyNotPinned {
             key_id: statement.key_id.clone(),
             namespace: namespace.clone(),
+            registry: expect.registry.to_owned(),
         })?;
     verify_bytes(key, statement_bytes, minisig)?;
 
@@ -891,6 +899,7 @@ fn parse_rotation(statement: &[u8]) -> Result<RotationStatement, RotationCause> 
 /// parse errors of [`verify`].
 pub fn verify_rotation(
     proof: &RotationProof<'_>,
+    registry: &str,
     namespace: &str,
     pinned: &PublicKey,
     floor: Option<&str>,
@@ -913,6 +922,7 @@ pub fn verify_rotation(
         return Err(SignError::KeyNotPinned {
             key_id: st.old_key_id,
             namespace: namespace.to_owned(),
+            registry: registry.to_owned(),
         });
     }
     if st.new_key_id != proof.new_key.key_id() || st.new_key_id == st.old_key_id {
