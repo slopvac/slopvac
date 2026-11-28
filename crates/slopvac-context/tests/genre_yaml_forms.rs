@@ -5,6 +5,7 @@
 #![allow(clippy::panic, reason = "test code: a panic is a failed test")]
 #![allow(missing_docs, reason = "an integration test crate has no public API")]
 
+use rstest::rstest;
 use slopvac_context::{Budget, CategorySettings, GenreSpec, NoBudget, RuleLevel, SignalKind};
 
 fn parse(body: &str) -> GenreSpec {
@@ -52,27 +53,14 @@ fn the_budget_sentinel_is_read_as_a_map_with_a_null_value() {
 // A derived enum also took a variant's numeric index as the key of the one-entry map. That form
 // is in no document and in no schema, so the reader refuses it, as the schema does.
 
-#[test]
-fn a_signal_kind_is_refused_as_a_numeric_index_map() {
-    let text =
-        "schema_version: 3\nid: t\ndetect:\n  signals:\n    - kind: {2: ~}\n      pattern: x\n";
-    assert!(GenreSpec::from_yaml(text).is_err());
-}
-
-#[test]
-fn a_rule_level_is_refused_as_a_numeric_index_map() {
-    let text = "schema_version: 3\nid: t\nrules:\n  r.a: {0: ~}\n";
-    assert!(GenreSpec::from_yaml(text).is_err());
-}
-
-#[test]
-fn a_category_level_is_refused_as_a_numeric_index_map() {
-    let text = "schema_version: 3\nid: t\ncategories:\n  c:\n    severity: {1: ~}\n";
-    assert!(GenreSpec::from_yaml(text).is_err());
-}
-
-#[test]
-fn the_budget_sentinel_is_refused_as_a_numeric_index_map() {
-    let text = "schema_version: 3\nid: t\ncategories:\n  c:\n    max_per_100_words: {0: ~}\n";
-    assert!(GenreSpec::from_yaml(text).is_err());
+#[rstest]
+#[case::signal_kind(
+    "detect:\n  signals:\n    - kind: {2: ~}\n      pattern: x\n"
+)]
+#[case::rule_level("rules:\n  r.a: {0: ~}\n")]
+#[case::category_level("categories:\n  c:\n    severity: {1: ~}\n")]
+#[case::budget_sentinel("categories:\n  c:\n    max_per_100_words: {0: ~}\n")]
+fn a_numeric_index_map_is_refused(#[case] body: &str) {
+    let text = format!("schema_version: 3\nid: t\n{body}");
+    assert!(GenreSpec::from_yaml(&text).is_err());
 }
