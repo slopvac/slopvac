@@ -617,14 +617,10 @@ pub(crate) struct RelPath;
 /// in `slopvac-model` states a literal 1, so the config, style and genre fields use this type
 /// instead. It is inline, so the generated schema names no definition for it.
 #[derive(JsonSchema)]
-#[schemars(with = "String", inline, extend("minLength" = MIN_STRING), transform = without_description)]
+// The empty description overrides the doc comment above, which is for rustdoc. Without it
+// schemars would copy that comment into the description of every field of this type.
+#[schemars(with = "String", inline, description = "", extend("minLength" = MIN_STRING))]
 pub struct MinString;
-
-// The doc comment above is for rustdoc. schemars would copy it into the description of every
-// field of this type, so this transform drops it.
-fn without_description(schema: &mut Schema) {
-    schema.remove("description");
-}
 
 /// Terms the style brings.
 #[derive(JsonSchema)]

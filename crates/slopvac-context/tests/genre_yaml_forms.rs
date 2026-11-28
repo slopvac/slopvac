@@ -48,3 +48,30 @@ fn the_budget_sentinel_is_read_as_a_map_with_a_null_value() {
         Some(Budget::None(NoBudget::None))
     );
 }
+
+// A derived enum also took a variant's numeric index as the key of the one-entry map. That form
+// is in no document and in no schema, so the reader refuses it, as the schema does.
+
+#[test]
+fn a_signal_kind_is_refused_as_a_numeric_index_map() {
+    let text = "schema_version: 3\nid: t\ndetect:\n  signals:\n    - kind: {2: ~}\n      pattern: x\n";
+    assert!(GenreSpec::from_yaml(text).is_err());
+}
+
+#[test]
+fn a_rule_level_is_refused_as_a_numeric_index_map() {
+    let text = "schema_version: 3\nid: t\nrules:\n  r.a: {0: ~}\n";
+    assert!(GenreSpec::from_yaml(text).is_err());
+}
+
+#[test]
+fn a_category_level_is_refused_as_a_numeric_index_map() {
+    let text = "schema_version: 3\nid: t\ncategories:\n  c:\n    severity: {1: ~}\n";
+    assert!(GenreSpec::from_yaml(text).is_err());
+}
+
+#[test]
+fn the_budget_sentinel_is_refused_as_a_numeric_index_map() {
+    let text = "schema_version: 3\nid: t\ncategories:\n  c:\n    max_per_100_words: {0: ~}\n";
+    assert!(GenreSpec::from_yaml(text).is_err());
+}

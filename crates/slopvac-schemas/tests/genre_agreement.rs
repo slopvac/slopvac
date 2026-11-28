@@ -183,6 +183,10 @@ fn signal(fields: &Value) -> Value {
 #[case::heading_takes_no_key(signal(&json!({"kind": "heading", "pattern": "x", "key": "a"})), false)]
 #[case::front_matter_takes_no_pattern(signal(&json!({"kind": "front-matter", "key": "a", "pattern": "x"})), false)]
 #[case::context_not_a_tag(json!({"contexts": ["Security"]}), false)]
+#[case::signal_kind_as_a_numeric_index_map(signal(&json!({"kind": {"2": null}, "pattern": "x"})), false)]
+#[case::rule_level_as_a_numeric_index_map(json!({"rules": {"r": {"0": null}}}), false)]
+#[case::category_level_as_a_numeric_index_map(json!({"categories": {"c": {"severity": {"1": null}}}}), false)]
+#[case::budget_sentinel_as_a_numeric_index_map(json!({"categories": {"c": {"max_per_100_words": {"0": null}}}}), false)]
 #[case::profile_each_name(json!({"profile": "relaxed"}), true)]
 fn the_schema_gives_the_readers_verdict_on_a_document(#[case] extra: Value, #[case] valid: bool) {
     let document = genre(&extra);
