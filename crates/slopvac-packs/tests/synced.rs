@@ -2131,7 +2131,7 @@ fn pinned_in(pins: &[(&str, &str)]) -> KeyPolicy {
 #[rstest]
 #[case::unpinned(
     &[],
-    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
+    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
 )]
 #[case::rotated(
     &[("acme", KEY_B)],
@@ -2139,7 +2139,7 @@ fn pinned_in(pins: &[(&str, &str)]) -> KeyPolicy {
 )]
 #[case::pinned_for_another_namespace(
     &[("other", KEY_A)],
-    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
+    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
 )]
 fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
     #[case] pins: &[(&str, &str)],
