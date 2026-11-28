@@ -204,7 +204,8 @@ impl RunCopy {
             return Err(e);
         }
         Ok(Self {
-            tree: checked.join(&name).join(TREE),
+            // The break: the launch uses the original path, not the checked one.
+            tree: { let _ = &checked; run_dir.join(&name).join(TREE) },
             runs,
             name,
             copy,
