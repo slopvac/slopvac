@@ -78,6 +78,10 @@ pub enum SkipReason {
     Overlap,
     /// The edit touches a line outside the changed lines.
     OutsideChangedLines,
+    /// The text of an edit holds a character that `slopvac-sanitize` treats as unsafe,
+    /// other than a newline or a tab. A lint run drops such a fix, so this refuses only a
+    /// fix that a caller built itself.
+    UnsafeReplacement,
 }
 
 /// A finding with a fix that was not applied.
