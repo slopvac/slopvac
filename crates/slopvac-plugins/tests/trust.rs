@@ -2653,20 +2653,16 @@ mod unix_only {
         );
     }
 
-    /// Whether `/proc/locks` lists a process blocked on a `flock` of the inode `ino` before the
-    /// hang bound passes. The bound only guards the test; the wait ends on the waiter.
+    /// Whether `/proc/locks` lists a thread of this process blocked on a `flock` of the file that
+    /// `locked` describes, before the hang bound passes. The bound only guards the test; the wait
+    /// ends on the waiter.
     #[cfg(target_os = "linux")]
-    fn blocked_flock_waiter(ino: u64) -> bool {
-        let tail = format!(":{ino}");
+    fn blocked_flock_waiter(locked: &fs::Metadata) -> bool {
+        use std::os::unix::fs::MetadataExt;
         let end = std::time::Instant::now() + crate::common::NO_HANG;
         while std::time::Instant::now() < end {
             let locks = fs::read_to_string("/proc/locks").unwrap_or_default();
-            if locks.lines().any(|line| {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                fields.contains(&"->")
-                    && fields.contains(&"FLOCK")
-                    && fields.iter().any(|f| f.ends_with(&tail))
-            }) {
+            if flock_waiter_in(&locks, locked.dev(), locked.ino(), std::process::id()) {
                 return true;
             }
             std::thread::yield_now();
@@ -2674,10 +2670,50 @@ mod unix_only {
         false
     }
 
+    /// Whether `locks`, in the format of `/proc/locks`, has a line for process `pid` blocked on a
+    /// `flock` of the inode `ino` on the device `dev`.
+    #[cfg(target_os = "linux")]
+    fn flock_waiter_in(locks: &str, dev: u64, ino: u64, pid: u32) -> bool {
+        let _ = (dev, pid);
+        let tail = format!(":{ino}");
+        locks.lines().any(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            fields.contains(&"->")
+                && fields.contains(&"FLOCK")
+                && fields.iter().any(|f| f.ends_with(&tail))
+        })
+    }
+
+    /// A blocked `flock` line, as the kernel prints one: `%02x:%02x:%lu` for the device numbers
+    /// and the inode.
+    #[cfg(target_os = "linux")]
+    fn waiter_line(pid: u32, major: u32, minor: u32, ino: u64) -> String {
+        format!("1: -> FLOCK  ADVISORY  WRITE {pid} {major:02x}:{minor:02x}:{ino} 0 EOF")
+    }
+
+    #[cfg(target_os = "linux")]
+    #[rstest::rstest]
+    #[case::the_waiter(waiter_line(4242, 0xfd, 0x01, 1234), true)]
+    #[case::the_same_inode_on_another_device(waiter_line(4242, 0x08, 0x02, 1234), false)]
+    #[case::another_process(waiter_line(4243, 0xfd, 0x01, 1234), false)]
+    #[case::an_inode_that_ends_in_the_same_digits(waiter_line(4242, 0xfd, 0x01, 91234), false)]
+    #[case::the_holder_not_a_waiter(
+        "1: FLOCK  ADVISORY  WRITE 4242 fd:01:1234 0 EOF".to_owned(),
+        false
+    )]
+    fn a_flock_waiter_matches_only_its_device_inode_and_process(
+        #[case] line: String,
+        #[case] matches: bool,
+    ) {
+        let dev = rustix::fs::makedev(0xfd, 0x01);
+        // The lock holder is listed too; it holds the lock and waits for nothing.
+        let locks = format!("1: FLOCK  ADVISORY  WRITE 4242 fd:01:1234 0 EOF\n{line}\n");
+        assert_eq!(flock_waiter_in(&locks, dev, 1234, 4242), matches, "{line}");
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_staging_copy_whose_creator_has_not_locked_it_yet_survives_a_sweep() {
-        use std::os::unix::fs::MetadataExt;
         let s = Scratch::new("u-paused-creator");
         let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
         trust(&g, &vp, &spec);
@@ -2695,7 +2731,7 @@ mod unix_only {
             let ran = Plugin::start(&spec, &cfg(), &g).map(|p| p.shutdown().clean());
             let _ = done_tx.send(ran.is_ok_and(|clean| clean));
         });
-        let waited = blocked_flock_waiter(fs::metadata(&runs).unwrap().ino());
+        let waited = blocked_flock_waiter(&fs::metadata(&runs).unwrap());
         assert!(waited, "the sweep waits for the run directory lock");
         let lock = fs::File::open(staged.join("lock")).unwrap();
         lock.lock().unwrap();
