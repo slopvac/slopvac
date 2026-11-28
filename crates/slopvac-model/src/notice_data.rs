@@ -264,20 +264,25 @@ pub struct ModelMismatchNoticeData {
 
 /// `items` is required when the reviewer is the reported model, and absent otherwise.
 fn model_same_conditions(schema: &mut Schema) {
-    let conditions = vec![
-        if_then(
-            &json!({"properties": {"reviewer_source": {"const": "reported"}}, "required": ["reviewer_source"]}),
-            &json!({"required": ["items"]}),
-        ),
-        if_then(
-            &json!({
+    let conditions = schemars::json_schema!({"allOf": [
+        {
+            "if": {
+                "properties": {"reviewer_source": {"const": "reported"}},
+                "required": ["reviewer_source"],
+            },
+            "then": {"required": ["items"]},
+        },
+        {
+            "if": {
                 "properties": {"reviewer_source": {"enum": ["flag", "config", "provider"]}},
                 "required": ["reviewer_source"],
-            }),
-            &json!({"not": {"required": ["items"]}}),
-        ),
-    ];
-    schema.insert("allOf".into(), Value::Array(conditions));
+            },
+            "then": {"not": {"required": ["items"]}},
+        },
+    ]});
+    if let Some(all_of) = conditions.get("allOf") {
+        schema.insert("allOf".into(), all_of.clone());
+    }
 }
 
 impl ModelSameNoticeData {
