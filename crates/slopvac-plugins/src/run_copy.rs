@@ -14,6 +14,8 @@
 //!   refuses one with an ancestor that another user could rename (`trusted_path`). The check
 //!   runs on the resolved path before anything is created, and again after the open, which must
 //!   reach the directory at that path. Every path a spawn uses is built from that checked path.
+//! - `.run-lock`: the run directory's guard, a regular file of mode 0600. A run directory whose
+//!   guard is a link or not a regular file is refused.
 //! - `<random>/`: one copy, mode 0700. Slopvac fills it under a name that starts with `.new-`,
 //!   and renames it to `<random>` once it is complete and locked.
 //! - `<random>/lock`: mode 0600. The run holds an exclusive lock on it while the copy is in use.
@@ -30,10 +32,12 @@
 //!
 //! [`RunCopy`] removes its copy when it drops. Before each new copy, a sweep removes the copies
 //! whose lock it can take, because the run that held the lock has ended. It keeps the lock until
-//! the copy is gone. A creator holds a lock on the run directory from the moment it creates its
-//! staging directory until it holds the lock of that copy, and the sweep holds the same lock. So
-//! the sweep also removes a staging directory with no lock file, because only a run that died
-//! leaves one. It leaves everything else, including a copy whose lock is not a regular file.
+//! the copy is gone. A creator holds the guard's lock from the moment it creates its staging
+//! directory until the copy has its final name, or until a copy made in part is removed, and the
+//! sweep runs under the same lock. So the sweep also removes a staging directory with no lock
+//! file, because only a run that died leaves one. Creators in one run directory therefore wait
+//! for each other while a tree is copied. The sweep leaves the guard and everything else,
+//! including a copy whose lock is not a regular file.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -58,6 +62,9 @@ pub(crate) const RUN_DIR: &str = "plugin-runs";
 
 /// The guard file of one copy.
 const LOCK: &str = "lock";
+
+/// The guard file of the run directory, whose lock creators and the sweep take.
+const GUARD: &str = ".run-lock";
 
 /// The directory of one copy that holds the tree.
 const TREE: &str = "tree";
@@ -168,41 +175,34 @@ impl RunCopy {
         let (runs, checked) = open_run_dir(run_dir)?;
         let name = random_name()?;
         let staged = format!("{STAGING_PREFIX}{name}");
-        let (copy, id, lock) = {
-            let _held = lock_run_dir(&runs)?;
-            sweep(&runs);
-            runs.create_dir(&staged).map_err(|e| failed_io(&e))?;
-            let copy = runs.open_dir_nofollow(&staged).map_err(|e| failed_io(&e))?;
-            let id = copy
-                .dir_metadata()
-                .map(|m| identity(&m))
+        // Held through the rename, or through the removal of a copy made in part, so the sweep
+        // never decides on a staging copy that this run still changes.
+        let held = lock_run_dir(&runs)?;
+        sweep(&runs);
+        runs.create_dir(&staged).map_err(|e| failed_io(&e))?;
+        let copy = runs.open_dir_nofollow(&staged).map_err(|e| failed_io(&e))?;
+        let id = copy
+            .dir_metadata()
+            .map(|m| identity(&m))
+            .map_err(|e| failed_io(&e))?;
+        let made = start_copy(&copy).and_then(|lock| {
+            fill(&copy, files)?;
+            runs.rename(&staged, &runs, &name)
                 .map_err(|e| failed_io(&e))?;
-            match start_copy(&copy) {
-                Ok(lock) => (copy, id, lock),
-                Err(e) => {
-                    report(
-                        Op::Abort,
-                        remove_copy(&runs, OsStr::new(&staged), &copy, id),
-                    );
-                    return Err(e);
-                }
+            Ok(lock)
+        });
+        let lock = match made {
+            Ok(lock) => lock,
+            Err(e) => {
+                // The failure that stopped the copy is the one to return.
+                report(
+                    Op::Abort,
+                    remove_copy(&runs, OsStr::new(&staged), &copy, id),
+                );
+                return Err(e);
             }
         };
-        let filled = fill(&copy, files).and_then(|()| {
-            runs.rename(&staged, &runs, &name)
-                .map_err(|e| failed_io(&e))
-        });
-        if let Err(e) = filled {
-            // The removal takes the lock out of the staging copy, so the sweep must not decide
-            // on it meanwhile. The failure that stopped the copy is the one to return.
-            let held = lock_run_dir(&runs);
-            report(
-                Op::Abort,
-                remove_copy(&runs, OsStr::new(&staged), &copy, id),
-            );
-            drop(held);
-            return Err(e);
-        }
+        drop(held);
         Ok(Self {
             tree: checked.join(&name).join(TREE),
             runs,
@@ -235,13 +235,33 @@ fn set_mode(dir: &Dir, bits: u32) -> io::Result<()> {
     fchmod(&opened, Mode::from_raw_mode(bits)).map_err(io::Error::from)
 }
 
-/// Take the run directory lock, which a creator holds from its staging directory until it holds
-/// the lock of that copy, and the sweep holds while it decides. Waits until the lock is free.
+/// Take the lock of the run directory's guard, creating the guard if it is absent. The guard is
+/// opened for writing, which an exclusive lock on a network file system needs, and without
+/// following a link or blocking on a pipe. Waits until the lock is free.
 fn lock_run_dir(runs: &Dir) -> Result<File, CopyFailure> {
     let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
-    let held = runs.open(".").map_err(failed)?.into_std();
-    held.lock().map_err(failed)?;
-    Ok(held)
+    let not_regular = || run_dir_failed(Cause::Refused(TrustPhrase::RunDirLink));
+    let mut opts = OpenOptions::new();
+    opts.read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .follow(FollowSymlinks::No);
+    opts.custom_flags(i32::try_from(OFlags::NONBLOCK.bits()).unwrap_or_default());
+    let guard = match runs.open_with(GUARD, &opts) {
+        Ok(guard) => guard.into_std(),
+        Err(e) => {
+            return Err(match runs.symlink_metadata(GUARD) {
+                Ok(m) if !m.is_file() => not_regular(),
+                _ => failed(e),
+            });
+        }
+    };
+    if !guard.metadata().map_err(failed)?.is_file() {
+        return Err(not_regular());
+    }
+    guard.lock().map_err(failed)?;
+    Ok(guard)
 }
 
 /// Close the new copy to group and others, and create and lock its guard file.
@@ -408,6 +428,9 @@ fn sweep(runs: &Dir) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
+        if name == GUARD {
+            continue;
+        }
         let Ok(ty) = entry.file_type() else {
             continue;
         };
