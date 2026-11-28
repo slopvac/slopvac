@@ -580,23 +580,30 @@ mod tests {
         );
     }
 
+    /// The files of `fmt`.
+    const FMT_FILES: [(&str, &[u8]); 2] = [
+        ("bin/fmt", b""),
+        ("slopvac-plugin.toml", PLUGIN_TOML.as_bytes()),
+    ];
+
     /// `fmt` cached the way a sync of the artifact `key` signed leaves it, on
     /// `registry.example/acme`, with `signature` as the signature table of its lock entry.
     fn cache_published_fmt(world: &World, key: &super::signed_fixture::Key, signature: &str) {
-        let files: [(&str, &[u8]); 2] = [
-            ("bin/fmt", b""),
-            ("slopvac-plugin.toml", PLUGIN_TOML.as_bytes()),
-        ];
         let published = super::signed_fixture::publish(
             key,
             "acme",
             "fmt",
             "1.0.0",
             "2026-11-01T00:00:00Z",
-            &files,
+            &FMT_FILES,
         );
+        cache_fmt_as(world, &published, signature);
+    }
+
+    /// `published` cached and its lock entry written, with the tree of [`FMT_FILES`] installed.
+    fn cache_fmt_as(world: &World, published: &super::signed_fixture::Published, signature: &str) {
         published.cache_into(&world.store());
-        let archive = super::signed_fixture::targz(&files);
+        let archive = super::signed_fixture::targz(&FMT_FILES);
         let tree = extract(&archive, &world.dir.path().join("hash")).hash;
         world.install_as(&archive, &tree);
         fs::write(
@@ -692,6 +699,69 @@ mod tests {
                  which pins another key; run `slopvac plugins update` for a release that key signs",
                 old.public().key_id()
             )
+        );
+    }
+
+    /// A statement and signature that the pinned key made for another artifact of `fmt`, at the
+    /// same version in the same namespace, verify for that key but do not sign this artifact:
+    /// the statement lists the layers of the other one.
+    #[test]
+    fn a_code_plugin_whose_valid_signature_was_made_for_another_artifact_is_refused() {
+        let mut world = World::new();
+        let key = super::signed_fixture::Key::primary();
+        pin(&mut world, &key);
+        let other = super::signed_fixture::publish(
+            &key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            "2026-11-01T00:00:00Z",
+            &[
+                ("bin/fmt", b"other"),
+                ("slopvac-plugin.toml", PLUGIN_TOML.as_bytes()),
+            ],
+        );
+        let own = super::signed_fixture::publish(
+            &key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            "2026-11-01T00:00:00Z",
+            &FMT_FILES,
+        );
+        cache_fmt_as(
+            &world,
+            &own.signed_as(&other),
+            &signature_table(&key.public().key_id()),
+        );
+        let (lock_before, store_before) = (
+            fs::read(world.lock_path()).unwrap(),
+            tree_bytes(&world.store()),
+        );
+
+        let result = world.loader().try_load(&world.fmt());
+
+        assert_eq!(
+            result.as_ref().map(|(p, _)| p.name.clone()).ok(),
+            None,
+            "nothing from the entry loads"
+        );
+        let Err(refusal) = result else { return };
+        assert_eq!(refusal.code(), "signature-invalid");
+        assert_eq!(
+            refusal.to_string(),
+            "plugin `fmt`: signature check failed: the signed statement does not match the \
+             manifest: the layers differ from the signed list"
+        );
+        assert_eq!(
+            fs::read(world.lock_path()).unwrap(),
+            lock_before,
+            "the load changed the lock"
+        );
+        assert_eq!(
+            tree_bytes(&world.store()),
+            store_before,
+            "the load changed the store"
         );
     }
 
