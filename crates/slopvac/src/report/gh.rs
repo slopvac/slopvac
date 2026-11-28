@@ -47,6 +47,8 @@ impl std::fmt::Display for GhError {
     }
 }
 
+impl std::error::Error for GhError {}
+
 /// The GitHub CLI.
 pub trait Gh {
     /// Check that `gh` exists and is logged in.
@@ -437,6 +439,49 @@ printf ']'"#;
             "the answer must be drained, not wait for the deadline: {:?}",
             started.elapsed()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_answer_between_the_pipe_buffer_and_the_cap_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // An empty list padded to 60 000 bytes: more than a macOS pipe holds, less than the cap.
+        let body = r#"printf '['
+head -c 60000 /dev/zero | tr '\0' ' '
+printf ']'"#;
+        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
+        let started = Instant::now();
+        assert_eq!(gh.search("x"), Ok(Vec::new()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_answer_over_the_cap_is_refused_even_when_its_first_64_kib_are_a_list() {
+        let dir = tempfile::tempdir().unwrap();
+        // `[]` is a whole list, and 70 000 bytes of blanks follow it.
+        let body = r#"printf '[]'
+head -c 70000 /dev/zero | tr '\0' ' '"#;
+        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
+        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_undecodable_answer_keeps_its_position_but_none_of_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(
+            script(dir.path(), r#"echo '["SECRETVALUE"]'"#),
+            GH_TIMEOUT,
+        );
+        let err = gh.search("x").unwrap_err();
+        let cause = std::error::Error::source(&err)
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        assert!(cause.contains("data"), "{cause:?}");
+        assert!(cause.contains("line 1"), "{cause:?}");
+        assert!(!cause.contains("SECRETVALUE"), "{cause:?}");
+        assert!(!err.to_string().contains("SECRETVALUE"));
     }
 
     #[cfg(unix)]
