@@ -25,8 +25,11 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -236,20 +239,20 @@ def unlisted(found: list[Marked], listing: str, root: Path) -> list[str]:
     return missing
 
 
-def _nextest_listing() -> str:
+def _nextest_listing(env: Mapping[str, str] = os.environ, run: Callable[..., Any] = subprocess.run) -> str:
     """The nextest listing of the gate filter, or a skip off CI, or a failure on CI.
 
     `SLOPVAC_CONFORMANCE_LIST` names a saved listing. Without it, the check runs nextest itself
     when `SLOPVAC_REQUIRE_NEXTEST` is set, which CI sets. In CI a missing nextest or a failed list
     is a failure, never a skip.
     """
-    saved = os.environ.get("SLOPVAC_CONFORMANCE_LIST")
+    saved = env.get("SLOPVAC_CONFORMANCE_LIST")
     if saved:
         return Path(saved).read_text(encoding="utf-8")
-    if not os.environ.get("SLOPVAC_REQUIRE_NEXTEST"):
+    if not env.get("SLOPVAC_REQUIRE_NEXTEST"):
         pytest.skip("set SLOPVAC_REQUIRE_NEXTEST, or SLOPVAC_CONFORMANCE_LIST to a saved listing")
     try:
-        done = subprocess.run(
+        done = run(
             ["cargo", "nextest", "list", "--workspace", "-E", "test(/^conformance::/)",
              "--message-format", "oneline"],
             cwd=REPO, capture_output=True, text=True, check=True, timeout=1500,
@@ -262,6 +265,37 @@ def _nextest_listing() -> str:
 def test_every_counted_test_is_in_the_nextest_list_of_the_gate() -> None:
     """The pytest reads the source; nextest knows what the gate runs. They must agree."""
     assert unlisted(markers(REPO), _nextest_listing(), REPO) == []
+
+
+def _no_nextest(argv: list[str], **_: Any) -> Any:
+    raise FileNotFoundError(argv[0])
+
+
+def test_required_mode_fails_without_nextest_even_when_a_saved_listing_exists(tmp_path: Path) -> None:
+    saved = tmp_path / "list.txt"
+    saved.write_text("demo::demo conformance::first\n", encoding="utf-8")
+    env = {"SLOPVAC_REQUIRE_NEXTEST": "1", "SLOPVAC_CONFORMANCE_LIST": str(saved)}
+    with pytest.raises(pytest.fail.Exception):
+        _nextest_listing(env, _no_nextest)
+
+
+def test_a_saved_listing_is_read_when_nextest_is_not_required(tmp_path: Path) -> None:
+    saved = tmp_path / "list.txt"
+    saved.write_text("demo::demo conformance::first\n", encoding="utf-8")
+    assert _nextest_listing({"SLOPVAC_CONFORMANCE_LIST": str(saved)}, _no_nextest) == (
+        "demo::demo conformance::first\n"
+    )
+
+
+def test_the_listing_builds_with_the_lock_file() -> None:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: Any) -> Any:
+        calls.append(argv)
+        return SimpleNamespace(stdout="")
+
+    _nextest_listing({"SLOPVAC_REQUIRE_NEXTEST": "1"}, run)
+    assert "--locked" in calls[0]
 
 
 # --- the checker, on trees built here ---------------------------------------------------------
