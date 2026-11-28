@@ -1046,8 +1046,14 @@ impl TrustStore {
                 why: TrustPhrase::StorePinKey.as_static().into(),
                 not_json: false,
             })?;
-            let st = verify_rotation(proof, namespace, &pinned, slot.not_before.as_deref())
-                .map_err(TrustError::Rotation)?;
+            let st = verify_rotation(
+                proof,
+                scope.registry(),
+                namespace,
+                &pinned,
+                slot.not_before.as_deref(),
+            )
+            .map_err(TrustError::Rotation)?;
             for id in [&st.old_key_id, &st.new_key_id] {
                 if revoked.revokes_key(id) {
                     return Err(TrustError::Revoked(id.clone()));

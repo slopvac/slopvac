@@ -822,6 +822,7 @@ fn a_rotation_signed_by_the_old_and_the_new_key_verifies() {
     let new = key(NEW_PUB);
     let st = verify_rotation(
         &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
+        "ghcr.io",
         "acme",
         &key(OLD_PUB),
         None,
@@ -842,7 +843,14 @@ fn a_rotation_missing_either_signature_is_refused() {
         ("new signature only", ROTATION_NEW_SIG, ROTATION_NEW_SIG),
         ("signatures swapped", ROTATION_NEW_SIG, ROTATION_OLD_SIG),
     ] {
-        let err = verify_rotation(&proof(old_sig, new_sig, &new), "acme", &old, None).unwrap_err();
+        let err = verify_rotation(
+            &proof(old_sig, new_sig, &new),
+            "ghcr.io",
+            "acme",
+            &old,
+            None,
+        )
+        .unwrap_err();
         assert_eq!(err, SignError::BadSignature, "{what}");
     }
 }
@@ -853,12 +861,12 @@ fn a_rotation_for_another_namespace_or_key_is_refused() {
     let old = key(OLD_PUB);
     let p = proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new);
     assert!(matches!(
-        verify_rotation(&p, "other", &old, None),
+        verify_rotation(&p, "ghcr.io", "other", &old, None),
         Err(SignError::Mismatch(_))
     ));
     // The pin holds a key the statement does not name as old.
     assert!(matches!(
-        verify_rotation(&p, "acme", &key(ROOT_PUB), None),
+        verify_rotation(&p, "ghcr.io", "acme", &key(ROOT_PUB), None),
         Err(SignError::KeyNotPinned { .. })
     ));
     // The offered new key is not the one the statement names.
@@ -866,6 +874,7 @@ fn a_rotation_for_another_namespace_or_key_is_refused() {
     assert!(matches!(
         verify_rotation(
             &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &wrong_new),
+            "ghcr.io",
             "acme",
             &old,
             None
@@ -897,6 +906,7 @@ fn k5_a_different_key_that_claims_the_new_key_id_cannot_complete_a_rotation() {
 
     let err = verify_rotation(
         &proof(ROTATION_OLD_SIG, &forged_sig, &forged_key),
+        "ghcr.io",
         "acme",
         &key(OLD_PUB),
         None,
@@ -915,7 +925,7 @@ fn a_rotation_must_be_newer_than_the_pins_not_before() {
         ("2026-11-10T00:00:00Z", false),
         ("2026-12-01T00:00:00Z", false),
     ] {
-        let got = verify_rotation(&p, "acme", &old, Some(floor));
+        let got = verify_rotation(&p, "ghcr.io", "acme", &old, Some(floor));
         if ok {
             got.unwrap();
         } else {

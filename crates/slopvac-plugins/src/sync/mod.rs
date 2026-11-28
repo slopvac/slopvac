@@ -192,7 +192,9 @@ pub fn verified_signer<'p>(
         Ok(key_id) => key_id,
         // The pair has a key, so a signer that it does not hold was replaced.
         Err(SyncError::Sign {
-            source: SignError::KeyNotPinned { key_id, namespace },
+            source: SignError::KeyNotPinned {
+                key_id, namespace, ..
+            },
             ..
         }) => return Err(sign(SignError::KeyReplaced { key_id, namespace })),
         // A cached statement or signature file that is absent is a missing signature. A
