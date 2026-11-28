@@ -86,7 +86,7 @@ mod accuracy {
 
     type Found = Vec<(String, usize)>;
 
-    /// Bank rule names carry no pack; findings and labels do.
+    /// Bank and label rule names may carry no pack; findings do.
     fn qualified(rule: &str) -> String {
         if rule.contains(':') {
             rule.to_owned()
@@ -202,8 +202,9 @@ mod accuracy {
         label_files.sort();
         for file in label_files {
             for line in read(&file).lines().filter(|l| !l.is_empty()) {
-                let row: LabelRow = serde_json::from_str(line)
+                let mut row: LabelRow = serde_json::from_str(line)
                     .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+                row.rule = qualified(&row.rule);
                 let tp = match row.verdict.as_str() {
                     "tp" => true,
                     "fp" => false,
