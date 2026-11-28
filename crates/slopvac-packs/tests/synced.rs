@@ -2472,6 +2472,11 @@ fn pinned(keys: &[&str]) -> KeyPolicy {
 /// `KEY_A`: the manifest and its layer in the blobs, the tree under its hash, and a lock entry
 /// with the signature table.
 fn signed_world() -> (World, Lockfile) {
+    signed_world_from("oci://registry.example/acme/rulepack:1.0.0")
+}
+
+/// [`signed_world`] with the lock entry's source set to `source`.
+fn signed_world_from(source: &str) -> (World, Lockfile) {
     let w = World::new();
     let spec = Spec::new("rulepack").rules(&["zorblax"]);
     let tree = w.write_tree(&spec);
@@ -2494,13 +2499,44 @@ fn signed_world() -> (World, Lockfile) {
     fs::rename(&tree, trees.join(format!("tree-{}", hash.hex()))).unwrap();
     let lock = Lockfile::parse(&format!(
         "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
-         slopvac_api = 1\nsource = \"oci://registry.example/acme/rulepack:1.0.0\"\n\
+         slopvac_api = 1\nsource = \"{source}\"\n\
          digest = \"{manifest_digest}\"\n[plugins.signature]\nkey_id = \"{}\"\n\
          not_before = \"2026-11-01T00:00:00Z\"\n",
         key(KEY_A).key_id()
     ))
     .unwrap();
     (w, lock)
+}
+
+/// A signed entry whose OCI source does not parse is refused as not installed, because sync
+/// parses the source before it fetches anything. The refusal keeps the kind of the parse failure
+/// as its source, and no text in its chain names the source or the registry.
+#[test]
+fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failure() {
+    // No tag and no digest: the lock reader keeps the text, and a reference needs a target.
+    let (w, lock) = signed_world_from("oci://registry.example/acme/rulepack");
+
+    let err = load_synced(&ids(&["rulepack"]), &lock, &w.store(), &pinned(&[KEY_A])).unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-not-installed"));
+    assert_eq!(
+        err.to_string(),
+        "plugin `rulepack` is locked but not installed; run `slopvac plugins sync`"
+    );
+    let source = std::error::Error::source(&err).expect("the refusal keeps its cause");
+    assert_eq!(
+        source.downcast_ref::<slopvac_packs::SourceCause>(),
+        Some(&slopvac_packs::SourceCause::Invalid),
+        "{source:?}"
+    );
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        let shown = format!("{e} {e:?}");
+        for named in ["oci://", "registry.example", "acme/rulepack"] {
+            assert!(!shown.contains(named), "{shown}");
+        }
+        next = e.source();
+    }
 }
 
 /// The store of [`signed_world`] holds no cached statement or signature, so with the signing key
