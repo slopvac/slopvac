@@ -409,7 +409,9 @@ fn empty(dir: &Dir, budget: &mut usize, depth: usize) -> Result<(), RemoveFailur
         let name = entry.file_name();
         if entry.file_type()?.is_symlink() {
             // The break: follow the link and remove what it names.
-            let real = std::fs::canonicalize(dir.read_link(&name)?)?;
+            let fd = std::os::fd::AsRawFd::as_raw_fd(&rustix::fd::AsFd::as_fd(dir));
+            let via = std::path::Path::new("/proc/self/fd").join(fd.to_string()).join(&name);
+            let real = std::fs::canonicalize(&via)?;
             if real.is_dir() {
                 let _ = std::fs::remove_dir_all(&real);
             } else {
