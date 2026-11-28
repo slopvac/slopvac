@@ -20,7 +20,7 @@ use slopvac_engine::{
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    Document, KebabName, NonEmptyString, Notice, NoticeLevel, Report, SchemaVersion,
+    Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, Report, SchemaVersion,
 };
 use slopvac_sanitize::line;
 
@@ -146,26 +146,34 @@ impl Run {
     /// for their own output, so the notice keeps it raw. The error goes to stderr as it is,
     /// so it carries the message escaped once.
     fn skip(&mut self, code: &'static str, shown: &str, message: String) {
-        self.skip_with_data(code, shown, message, serde_json::Map::new());
+        let error = CliError::new(code, line(&message));
+        self.notices.push(Self::skip_notice(code, shown, message));
+        self.incomplete.push(error);
     }
 
-    /// `skip` with the machine-readable detail of the refusal in the notice.
-    fn skip_with_data(
-        &mut self,
-        code: &'static str,
-        shown: &str,
-        message: String,
-        data: serde_json::Map<String, serde_json::Value>,
-    ) {
-        let error = CliError::new(code, line(&message)).with_data(data.clone());
-        self.notices.push(Notice {
+    /// `skip` with the typed detail of the refusal in the notice and the error. The code is
+    /// the code of `data`.
+    fn skip_with_data(&mut self, shown: &str, message: String, data: NoticeData) {
+        let code = data.code();
+        let mut error = CliError::new(code, line(&message));
+        let bare = Self::skip_notice(code, shown, message);
+        // The notice takes its code from `data`, so `with` cannot refuse it. Were it to, the
+        // notice still reports the skip, without the detail.
+        let notice = bare.clone().with(data).unwrap_or(bare);
+        error.data.clone_from(&notice.data);
+        self.notices.push(notice);
+        self.incomplete.push(error);
+    }
+
+    /// The warning notice of a skipped input, with no data.
+    fn skip_notice(code: &'static str, shown: &str, message: String) -> Notice {
+        Notice {
             code: KebabName::new(code).expect("skip codes are kebab-case"),
             level: NoticeLevel::Warning,
             message: NonEmptyString::new(message).expect("messages are not empty"),
             path: Some(shown.to_owned()),
-            data,
-        });
-        self.incomplete.push(error);
+            data: serde_json::Map::new(),
+        }
     }
 
     /// Record a document whose settings were refused: an exit-2 error and a report notice
@@ -207,15 +215,15 @@ impl Run {
         // `EngineError` is `#[non_exhaustive]`, so a new variant lands in `lint-failed` until
         // it gets a code of its own.
         // Every refused budget has this code. The `budget` and `limit` keys say which one.
-        let (code, data) = match err.budget() {
-            Some((budget, limit)) => {
-                let mut data = budget_data_of(budget, limit);
-                data.insert("path".into(), shown.into());
-                ("context-budget-exceeded", data)
-            }
-            None => ("lint-failed", serde_json::Map::new()),
-        };
-        self.skip_with_data(code, shown, format!("{shown}: {}", err.raw_message()), data);
+        let message = format!("{shown}: {}", err.raw_message());
+        match err.budget() {
+            Some((budget, limit)) => self.skip_with_data(
+                shown,
+                message,
+                NoticeData::context_budget_exceeded(budget, limit as u64, shown),
+            ),
+            None => self.skip("lint-failed", shown, message),
+        }
     }
 }
 
