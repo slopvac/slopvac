@@ -1,6 +1,10 @@
 //! `slopvac lint --fix` leaves a file as it is when a fix would write a character that
 //! `slopvac-sanitize` treats as unsafe (policies.md 1.8). The term-casing rule takes its
 //! replacement from the project's terms file, so a project config reaches that path.
+#![allow(
+    clippy::expect_used,
+    reason = "test code: the shared support module panics on a broken fixture"
+)]
 
 use std::error::Error;
 use std::fs;
