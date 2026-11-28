@@ -2294,6 +2294,9 @@ mod conformance {
     #[rstest::rstest]
     #[case::terminal_control("\u{1b}[31m0123456789AB")]
     #[case::malformed_printable("not-a-key-id")]
+    #[case::sixteen_bytes_with_a_control("\u{1b}123456789ABCDEF")]
+    #[case::sixteen_bytes_with_a_non_hex_digit("0123456789ABCDEG")]
+    #[case::sixteen_bytes_of_lowercase_hex("0123456789abcdef")]
     fn trust_withholds_a_claimed_key_id_that_is_not_a_key_id(#[case] claimed: &str) {
         let sandbox = Sandbox::new();
         cache_fmt_claiming(&sandbox, &signed_fixture::Key::secondary(), claimed);
