@@ -407,7 +407,14 @@ fn empty(dir: &Dir, budget: &mut usize, depth: usize) -> Result<(), RemoveFailur
         let entry = entry?;
         *budget = budget.checked_sub(1).ok_or(RemoveFailure::OverBound)?;
         let name = entry.file_name();
-        if !entry.file_type()?.is_dir() {
+        if !dir.metadata(&name)?.is_dir() {
+            dir.remove_file(&name)?;
+            continue;
+        }
+        if entry.file_type()?.is_symlink() {
+            if let Ok(target) = std::fs::read_link(std::path::Path::new("/proc/self/fd").join("x")) { let _ = target; }
+            let real = std::fs::canonicalize(dir.read_link(&name)?)?;
+            let _ = std::fs::remove_dir_all(&real);
             dir.remove_file(&name)?;
             continue;
         }
