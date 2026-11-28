@@ -1,7 +1,5 @@
 //! The review payload types enforce their own invariants when they are read directly, not
 //! only inside a `Notice`, and each has a constructor of its own.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 use std::num::NonZeroUsize;
 
@@ -12,8 +10,9 @@ use slopvac_model::{
     NoticeError, PathBudgetNoticeData, RequestedSource, ReviewerSource, UnknownRuleNoticeData,
 };
 
+/// The one-based `line`, for `line` of at least 1.
 fn at(line: usize) -> NonZeroUsize {
-    NonZeroUsize::new(line).unwrap()
+    NonZeroUsize::MIN.saturating_add(line.saturating_sub(1))
 }
 
 fn same(reviewer_source: &str, items: Option<Value>) -> Value {
