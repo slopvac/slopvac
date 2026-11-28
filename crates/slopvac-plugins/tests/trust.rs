@@ -2903,12 +2903,33 @@ mod unix_only {
             })
     }
 
-    /// A directory the test made outside its scratch directory, removed when the test ends.
-    struct Made(PathBuf);
+    /// A private directory the test reserved in a shared sticky directory: made there with mode
+    /// 0700 under a random name, and refused if the name exists. Only what is inside it is
+    /// removed, and a failed removal fails the test.
+    struct Reserved(PathBuf);
 
-    impl Drop for Made {
+    impl Reserved {
+        fn new(sticky: &Path) -> Self {
+            use std::hash::{BuildHasher, Hasher};
+            use std::os::unix::fs::DirBuilderExt;
+            let random = std::collections::hash_map::RandomState::new()
+                .build_hasher()
+                .finish();
+            let path = sticky.join(format!("slopvac-trust-{random:016x}"));
+            fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for Reserved {
         fn drop(&mut self) {
-            let _ = evict(&self.0);
+            if let Err(e) = evict(&self.0) {
+                assert!(
+                    std::thread::panicking(),
+                    "the reserved directory is removed: {e}"
+                );
+                eprintln!("the reserved directory was not removed: {e}");
+            }
         }
     }
 
@@ -2917,13 +2938,60 @@ mod unix_only {
         let s = Scratch::new("u-sticky-cache");
         let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
         let sticky = sticky_root_dir().expect("a root-owned sticky directory");
-        let fresh = Made(sticky.join(format!("slopvac-trust-sticky-{}", std::process::id())));
+        let fresh = Reserved::new(&sticky);
         let g = g.with_run_dir(fresh.0.join("cache").join("plugin-runs"));
         trust(&g, &vp, &spec);
         let started = Plugin::start(&spec, &cfg(), &g);
         let refused = started.as_ref().err().map(|e| e.error.to_string());
         assert_eq!(refused, None, "the fresh cache directory is accepted");
         assert!(started.unwrap().shutdown().clean());
+    }
+
+    /// The child half of the test below. It does nothing unless that test runs it. It sets the
+    /// umask to 0002 for its own process only.
+    #[test]
+    fn umask_cache_child() {
+        if std::env::var_os(UMASK_CACHE_CHILD).is_none() {
+            return;
+        }
+        rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o002));
+        let s = Scratch::new("u-umask-cache-child");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let sticky = sticky_root_dir().expect("a root-owned sticky directory");
+        let fresh = Reserved::new(&sticky);
+        let cache = fresh.0.join("cache");
+        let g = g.with_run_dir(cache.join("plugin-runs"));
+        trust(&g, &vp, &spec);
+        let started = Plugin::start(&spec, &cfg(), &g);
+        let refused = started.as_ref().err().map(|e| e.error.to_string());
+        assert_eq!(refused, None, "the fresh cache directory is accepted");
+        assert!(started.unwrap().shutdown().clean());
+        assert_eq!(mode_of(&cache), Some(0o700), "the created ancestor");
+        assert_eq!(
+            mode_of(&cache.join("plugin-runs")),
+            Some(0o700),
+            "the run directory"
+        );
+    }
+
+    const UMASK_CACHE_CHILD: &str = "SLOPVAC_TEST_UMASK_CACHE_CHILD";
+
+    #[test]
+    fn a_fresh_cache_directory_under_umask_0002_has_private_ancestors() {
+        let s = Scratch::new("u-umask-cache");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "unix_only::umask_cache_child", "--nocapture"])
+            .env(UMASK_CACHE_CHILD, "1")
+            .current_dir(&s.0)
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{shown}");
+        assert!(shown.contains("1 passed"), "the child ran: {shown}");
     }
 
     #[rstest::rstest]
