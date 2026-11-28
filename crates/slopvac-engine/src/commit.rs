@@ -276,11 +276,6 @@ impl Root {
         Ok(())
     }
 
-    /// The path the root was opened under, to name a file under it. Do not open it again.
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// The spellings of the root that an absolute target may start with: the path the root
     /// was opened under and its canonical form. Do not open either again.
     pub(crate) fn spellings(&self) -> impl Iterator<Item = &Path> {

@@ -55,6 +55,8 @@ pub enum FileFix {
 }
 
 /// The outcome for a file that was not refused.
+///
+/// Only the engine constructs it. A caller reads it from [`FileFix::Done`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct FileResult {
@@ -168,18 +170,17 @@ pub fn fix_file_in(
     hook: &mut dyn FnMut(Step) -> std::io::Result<()>,
 ) -> Result<FileFix, FixError> {
     let kind = context.kind;
-    // With no label from the caller, the file is named under the root, so no absolute path
-    // reaches a notice or an error (policies.md, section 1.7).
-    let shown = context.shown.map_or_else(
-        || slopvac_fs::display_under_root(path, root.path()),
-        str::to_owned,
-    );
+    let Some(relative) = relative_to(root, path) else {
+        return Ok(FileFix::Refused(Refusal::OutsideRoot));
+    };
+    // With no label from the caller, the file is named by the path under the root that the
+    // open uses, so no absolute path reaches a notice or an error (policies.md, section 1.7).
+    let shown = context
+        .shown
+        .map_or_else(|| relative.to_string_lossy().into_owned(), str::to_owned);
     let io = |source| FixError::Io {
         path: shown.clone(),
         source,
-    };
-    let Some(relative) = relative_to(root, path) else {
-        return Ok(FileFix::Refused(Refusal::OutsideRoot));
     };
     // A standalone HTML file is never written (see `fix_document`), so it is only read, and
     // the write checks, such as the one that refuses a hard link, do not drop its findings.
