@@ -366,7 +366,9 @@ fn sweep(runs: &Dir) {
                 // Best effort: the sweep only reclaims space.
                 let _ = remove_copy(runs, &name, &copy, id);
             }
-            Lock::Absent | Lock::Other => {}
+            Lock::Absent | Lock::Other => {
+                let _ = remove_copy(runs, &name, &copy, id);
+            }
         }
     }
 }
