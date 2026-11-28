@@ -348,8 +348,10 @@ fn sweep(runs: &Dir) {
             continue;
         };
         if ty.is_symlink() {
-            // Best effort: the sweep only reclaims space.
-            let _ = runs.remove_file(&name);
+            report(
+                Op::Sweep,
+                runs.remove_file(&name).map_err(RemoveFailure::from),
+            );
             continue;
         }
         if !ty.is_dir() {
