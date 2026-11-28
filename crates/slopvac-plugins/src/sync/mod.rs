@@ -195,7 +195,7 @@ pub fn verified_signer<'p>(
         // the entry's own: the statement's is not verified. A statement whose key id the pair
         // holds names another namespace, so it is a statement for another artifact.
         Err(SyncError::Sign {
-            source: SignError::KeyNotPinned { key_id, .. },
+            source: SignError::KeyNotPinned { key_id, namespace: claimed_ns, .. },
             ..
         }) => {
             return Err(sign(
@@ -203,7 +203,7 @@ pub fn verified_signer<'p>(
                     .signing_key(&reference.registry, namespace, &key_id)
                     .is_some()
                 {
-                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
+                    SignError::Mismatch(format!("{} ({claimed_ns})", SignPhrase::Identity.as_static()))
                 } else {
                     SignError::KeyReplaced {
                         key_id,
