@@ -27,6 +27,7 @@ use slopvac_plugins::{PluginError, RunError};
 
 use crate::messages::PackMessage;
 use crate::source::MemorySource;
+use crate::source_cause::SourceCause;
 use crate::{Budget, Limits, LoadedPack, Manifest, PackError, PackKind, Packs, Source, to_lock_id};
 
 /// What a test hangs on the hash pass of a load: called for each file right after it is read.
@@ -54,6 +55,17 @@ pub enum SyncedError {
     NotInstalled {
         /// The plugin id.
         id: String,
+    },
+    /// The OCI source of a signed entry does not parse. Sync parses the source before it
+    /// fetches anything, so it installed nothing: the text and the code are those of
+    /// [`Self::NotInstalled`], and the source keeps the kind of the parse failure only.
+    #[error("{}", PackMessage::NotInstalled { id: String::from(.id) })]
+    SourceUnparsed {
+        /// The plugin id.
+        id: String,
+        /// The kind of the parse failure.
+        #[source]
+        cause: SourceCause,
     },
     /// The stored tree differs from the lock digest. The run exits 2.
     #[error("{}", PackMessage::Tampered { id: String::from(.id) })]
@@ -238,7 +250,9 @@ impl SyncedError {
             Self::Pack(e) => return e.code(),
             Self::Signature(e) => return Some(e.code()),
             Self::NotLocked { .. } => code_of!(NotLocked { id }),
-            Self::NotInstalled { .. } => code_of!(NotInstalled { id }),
+            Self::NotInstalled { .. } | Self::SourceUnparsed { .. } => {
+                code_of!(NotInstalled { id })
+            }
             Self::Tampered { .. } => code_of!(Tampered { id }),
             Self::TooLarge { .. } => code_of!(TooLarge { id, part, cap }),
             Self::StoreUnreadable { .. } => code_of!(StoreUnreadable { id }),
@@ -486,9 +500,15 @@ fn load_inner(
         // load reads a file.
         match slopvac_plugins::sync::verified_signer(&locked, store, policy) {
             Ok(_) => {}
-            // Sync parses the source before it fetches anything, so it installed nothing. A
-            // cached manifest that is absent is the same: sync installed nothing.
-            Err(SyncError::Fetch { .. } | SyncError::OfflinePackMissing { .. }) => {
+            // Sync parses the source before it fetches anything, so it installed nothing.
+            Err(SyncError::Fetch { source, .. }) => {
+                return Err(SyncedError::SourceUnparsed {
+                    id,
+                    cause: SourceCause::of(&source),
+                });
+            }
+            // A cached manifest that is absent: sync installed nothing.
+            Err(SyncError::OfflinePackMissing { .. }) => {
                 return Err(SyncedError::NotInstalled { id });
             }
             Err(
