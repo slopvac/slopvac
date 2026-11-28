@@ -913,8 +913,22 @@ fn hash_for(
 /// `dir` as an absolute path, resolved once against the current directory. The spawn changes
 /// the working directory before it runs the program, so a relative run directory would no longer
 /// lead to the copy.
-fn absolute_run_dir(dir: Result<PathBuf, io::ErrorKind>) -> Result<PathBuf, io::ErrorKind> {
-    std::path::absolute(dir?).map_err(|e| e.kind())
+fn absolute_run_dir(dir: Result<PathBuf, Cause>) -> Result<PathBuf, Cause> {
+    std::path::absolute(dir?).map_err(|e| Cause::Io(e.kind()))
+}
+
+/// Why the per-user cache directory could not be resolved. A variable is named, never its value,
+/// and no path is kept.
+fn cache_dir_cause(e: &slopvac_fs::Error) -> Cause {
+    match e {
+        slopvac_fs::Error::NoHomeDir => Cause::NoHome,
+        slopvac_fs::Error::NotUtf8Env { var } => Cause::NotUtf8Env(*var),
+        other => Cause::Io(
+            std::error::Error::source(other)
+                .and_then(|s| s.downcast_ref::<io::Error>())
+                .map_or(io::ErrorKind::Other, io::Error::kind),
+        ),
+    }
 }
 
 /// Where a plugin stands.
@@ -963,7 +977,7 @@ pub struct TrustGate {
     launches: HashMap<String, PythonRuntime>,
     plugins: HashMap<String, VerifiedPlugin>,
     /// The absolute run directory, or the reason it could not be resolved.
-    run_dir: Result<PathBuf, io::ErrorKind>,
+    run_dir: Result<PathBuf, Cause>,
 }
 
 impl TrustGate {
@@ -985,7 +999,7 @@ impl TrustGate {
             run_dir: absolute_run_dir(
                 slopvac_fs::cache_dir()
                     .map(|cache| cache.join(RUN_DIR))
-                    .map_err(|_| io::ErrorKind::NotFound),
+                    .map_err(|e| cache_dir_cause(&e)),
             ),
         }
     }
@@ -1287,16 +1301,18 @@ impl TrustGate {
             let cause = match f.cause {
                 Cause::Refused(why) => why.as_static().to_owned(),
                 Cause::Io(kind) => kind.to_string(),
+                Cause::NoHome => TrustPhrase::RunDirNoHome.as_static().to_owned(),
+                Cause::NotUtf8Env(var) => messages::run_dir_env_not_utf8(var),
             };
             PluginError::SpawnFailed(messages::name_with(
                 &spec.name,
                 &messages::trust_io(f.what.as_static(), &cause),
             ))
         };
-        let run_dir = self.run_dir.as_ref().map_err(|&kind| {
+        let run_dir = self.run_dir.as_ref().map_err(|&cause| {
             failed(CopyFailure {
                 what: TrustPhrase::RunDir,
-                cause: Cause::Io(kind),
+                cause,
             })
         })?;
         let copy = RunCopy::make(run_dir, files).map_err(failed)?;
