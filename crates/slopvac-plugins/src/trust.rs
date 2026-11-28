@@ -1371,4 +1371,46 @@ mod launch_tests {
             b"snapshot bytes"
         );
     }
+
+    /// A missing home directory, which the per-user cache directory needs, is reported as its own
+    /// cause and names no path.
+    #[test]
+    fn a_missing_home_directory_is_reported_as_its_own_cause() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("store");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("plugin.py"), b"pass").unwrap();
+        let vp = VerifiedPlugin {
+            name: "fake".into(),
+            version: None,
+            source: "test".into(),
+            tree: crate::extract::tree_hash(&root).unwrap(),
+            root: root.clone(),
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            manifest: Vec::new(),
+        };
+        let spec = PluginSpec {
+            name: "fake".into(),
+            program: root.join("plugin.py"),
+            args: Vec::new(),
+            cwd: root,
+            declaration: PluginDeclaration {
+                network: false,
+                hooks: Vec::new(),
+                features: FeatureSet::default(),
+            },
+            path_env: "/usr/bin:/bin".into(),
+            env: Vec::new(),
+        };
+        let store = TrustStore::open(tmp.path().join("state"));
+        let mut gate = TrustGate::new(store, vec![], vec![vp.clone()]);
+        gate.run_dir = absolute_run_dir(Err(cache_dir_cause(&slopvac_fs::Error::NoHomeDir)));
+        let refused = gate.launch(&vp, &spec, &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "plugin failed to start: fake (preparing the plugin run directory: the home directory is not known)"
+        );
+    }
 }
