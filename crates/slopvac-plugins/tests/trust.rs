@@ -2837,6 +2837,89 @@ mod unix_only {
         assert!(in_place, "the guard is left in place");
     }
 
+    #[test]
+    fn tm86_an_ancestor_swapped_for_a_link_after_the_gate_is_built_refuses_the_spawn() {
+        let s = Scratch::new("u-ancestor-swap");
+        let (vp, mut spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let pidfile = s.dir("pid");
+        spec.args.push(pidfile.display().to_string());
+        let above = s.dir("above");
+        fs::create_dir(&above).unwrap();
+        let g = g.with_run_dir(above.join("runs"));
+        trust(&g, &vp, &spec);
+        // The gate has resolved the path; now the ancestor becomes a link to a directory that
+        // root owns.
+        fs::rename(&above, s.dir("above-moved")).unwrap();
+        std::os::unix::fs::symlink("/", &above).unwrap();
+        let refused = Plugin::start(&spec, &cfg(), &g)
+            .err()
+            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                "plugin-spawn-failed",
+                "plugin failed to start: fake (preparing the plugin run directory: it is a symbolic link or not a directory)".to_owned()
+            ))
+        );
+        assert!(!s.dir("pid.leader").exists(), "no plugin started");
+    }
+
+    #[test]
+    fn a_run_directory_reached_through_an_existing_link_starts_a_plugin() {
+        let s = Scratch::new("u-runs-through-link");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let real = s.dir("real");
+        fs::create_dir(&real).unwrap();
+        let link = s.dir("cache-link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let g = g.with_run_dir(link.join("runs"));
+        trust(&g, &vp, &spec);
+        let started = Plugin::start(&spec, &cfg(), &g);
+        let refused = started.as_ref().err().map(|e| e.error.to_string());
+        assert_eq!(refused, None, "the run directory is accepted");
+        let p = started.unwrap();
+        assert_eq!(p.tag("main", &docs(1)).unwrap().len(), 1);
+        assert!(p.shutdown().clean());
+        assert!(
+            real.join("runs").is_dir(),
+            "the run directory is under the link's target"
+        );
+    }
+
+    /// The first of a few directories that root owns and that have the sticky bit, if any.
+    fn sticky_root_dir() -> Option<PathBuf> {
+        use std::os::unix::fs::MetadataExt;
+        ["/dev/shm", "/var/tmp", "/tmp"]
+            .iter()
+            .map(PathBuf::from)
+            .find(|d| {
+                fs::metadata(d).is_ok_and(|m| m.is_dir() && m.uid() == 0 && m.mode() & 0o1000 != 0)
+            })
+    }
+
+    /// A directory the test made outside its scratch directory, removed when the test ends.
+    struct Made(PathBuf);
+
+    impl Drop for Made {
+        fn drop(&mut self) {
+            let _ = evict(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_fresh_cache_directory_under_a_sticky_directory_root_owns_starts_a_plugin() {
+        let s = Scratch::new("u-sticky-cache");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let sticky = sticky_root_dir().expect("a root-owned sticky directory");
+        let fresh = Made(sticky.join(format!("slopvac-trust-sticky-{}", std::process::id())));
+        let g = g.with_run_dir(fresh.0.join("cache").join("plugin-runs"));
+        trust(&g, &vp, &spec);
+        let started = Plugin::start(&spec, &cfg(), &g);
+        let refused = started.as_ref().err().map(|e| e.error.to_string());
+        assert_eq!(refused, None, "the fresh cache directory is accepted");
+        assert!(started.unwrap().shutdown().clean());
+    }
+
     /// The child half of the test below. It does nothing unless that test runs it, with
     /// `SLOPVAC_CACHE_DIR` set to bytes that are not UTF-8.
     #[test]
