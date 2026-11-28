@@ -193,12 +193,13 @@ impl RunCopy {
         let lock = match made {
             Ok(lock) => lock,
             Err(e) => {
-                // The failure that stopped the copy is the one to return.
+                // The break: the abort returns its own failure in place of the original.
+                let _ = e;
                 report(
                     Op::Abort,
                     remove_copy(&runs, OsStr::new(&staged), &copy, id),
                 );
-                return Err(e);
+                return Err(copy_failed(io::ErrorKind::Other));
             }
         };
         drop(held);
