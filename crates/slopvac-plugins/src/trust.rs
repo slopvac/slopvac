@@ -214,6 +214,13 @@ pub enum TrustError {
 }
 
 impl TrustError {
+    /// Whether this is a damaged store whose damage is a pin holding a key that is not a
+    /// minisign public key.
+    #[must_use]
+    pub fn is_invalid_pin_key(&self) -> bool {
+        matches!(self, Self::Corrupt { why, .. } if why == TrustPhrase::StorePinKey.as_static())
+    }
+
     /// The stable error code (policies.md section 3.5) where one exists.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
@@ -575,6 +582,18 @@ fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     let mut scopes = std::collections::BTreeSet::new();
     if !file.pins.iter().all(|p| scopes.insert(p.scope())) {
         return Err(corrupt(TrustPhrase::StorePinDuplicate.as_static().into()));
+    }
+    // Every pin and every record is checked on each read, so no snapshot and no change goes
+    // ahead on a store that is damaged outside the entry it touches.
+    if file
+        .pins
+        .iter()
+        .any(|p| PublicKey::from_base64(&p.key).is_err())
+    {
+        return Err(corrupt(TrustPhrase::StorePinKey.as_static().into()));
+    }
+    if file.records.iter().any(|r| Digest::parse(&r.hash).is_err()) {
+        return Err(corrupt(TrustPhrase::StoreRecordHash.as_static().into()));
     }
     Ok(file)
 }
