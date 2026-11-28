@@ -55,7 +55,7 @@ use crate::oci::Digest;
 use crate::protocol::PluginDeclaration;
 use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime};
 use crate::revoke::{RevocationError, RevocationList, Revocations};
-use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy};
+use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
 use crate::sign::{
     PublicKey, RotationProof, SignError, canonical_json, is_reserved_namespace, verify_rotation,
 };
@@ -914,7 +914,8 @@ fn hash_for(
 /// the working directory before it runs the program, so a relative run directory would no longer
 /// lead to the copy.
 fn absolute_run_dir(dir: Result<PathBuf, Cause>) -> Result<PathBuf, Cause> {
-    std::path::absolute(dir?).map_err(|e| Cause::Io(e.kind()))
+    let absolute = std::path::absolute(dir?).map_err(|e| Cause::Io(e.kind()))?;
+    resolve_run_dir(&absolute)
 }
 
 /// Why the per-user cache directory could not be resolved. A variable is named, never its value,

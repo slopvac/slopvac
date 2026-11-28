@@ -11,9 +11,11 @@
 //!
 //! - the run directory: mode 0700, owned by the user. Slopvac refuses one that is a link, not a
 //!   directory, owned by another user or open to group or others, and never repairs it. It also
-//!   refuses one with an ancestor that another user could rename (`trusted_path`). The check
-//!   runs on the resolved path before anything is created, and again after the open, which must
-//!   reach the directory at that path. Every path a spawn uses is built from that checked path.
+//!   refuses one with an ancestor that another user could rename. The trust gate resolves the
+//!   path once, when it is built, so a link that exists then keeps working. Each spawn walks
+//!   that path from the root through directory handles, without following a link, and checks
+//!   each directory's owner and mode. A link the walk meets appeared later, so the run directory
+//!   is refused. Every path a spawn uses is built from the walked path.
 //! - `.run-lock`: the run directory's guard, a regular file of mode 0600. A run directory whose
 //!   guard is a link or not a regular file is refused.
 //! - `<random>/`: one copy, mode 0700. Slopvac fills it under a name that starts with `.new-`,
@@ -43,9 +45,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{File, TryLockError};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::fs::MetadataExt as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
@@ -55,7 +55,6 @@ use slopvac_fs::{WriteOptions, write_atomic};
 
 use crate::extract::{self, MAX_TREE_DEPTH, MAX_TREE_NODES};
 use crate::messages::trust::TrustPhrase;
-use crate::trusted_path::owned_by_root_or_me;
 
 /// The name of the run directory in the per-user cache directory.
 pub(crate) const RUN_DIR: &str = "plugin-runs";
@@ -162,7 +161,7 @@ pub(crate) struct RunCopy {
 
 impl RunCopy {
     /// Write `files`, the bytes that a verifying hash pass read by relative path, as a new copy
-    /// in `run_dir`, which must be absolute. The files that the tree's executable list names get
+    /// in `run_dir`, a path from [`resolve_run_dir`]. The files that the tree's executable list names get
     /// mode 0500.
     ///
     /// # Errors
@@ -172,7 +171,7 @@ impl RunCopy {
         run_dir: &Path,
         files: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Self, CopyFailure> {
-        let (runs, checked) = open_run_dir(run_dir)?;
+        let runs = open_run_dir(run_dir)?;
         let name = random_name()?;
         let staged = format!("{STAGING_PREFIX}{name}");
         // Held through the rename, or through the removal of a copy made in part, so the sweep
@@ -204,7 +203,7 @@ impl RunCopy {
         };
         drop(held);
         Ok(Self {
-            tree: checked.join(&name).join(TREE),
+            tree: run_dir.join(&name).join(TREE),
             runs,
             name,
             copy,
@@ -313,84 +312,118 @@ fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<(), CopyFailure
     Ok(())
 }
 
-/// `run_dir` with the part above it that exists resolved, once no directory in that part is one
-/// that another user could rename. The run directory's own name is kept, so a link there is
-/// refused at the open. Nothing is created before this check.
-fn checked_path(run_dir: &Path) -> Result<PathBuf, CopyFailure> {
-    let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
+/// `run_dir` with the part above it that exists resolved, so a link that exists now keeps
+/// working. The run directory's own name is kept, so a link there is refused at the open. The
+/// trust gate resolves its run directory once, when it is built.
+///
+/// # Errors
+/// The kind of a failure other than a missing directory, or `InvalidInput` for a path with no
+/// parent or no name.
+pub(crate) fn resolve_run_dir(run_dir: &Path) -> Result<PathBuf, Cause> {
     let (Some(above), Some(own)) = (run_dir.parent(), run_dir.file_name()) else {
-        return Err(run_dir_failed(Cause::Io(io::ErrorKind::InvalidInput)));
+        return Err(Cause::Io(io::ErrorKind::InvalidInput));
     };
     let mut missing = vec![own];
     let mut existing = above;
     loop {
         match std::fs::canonicalize(existing) {
             Ok(mut path) => {
-                if !owned_by_root_or_me(&path) {
-                    return Err(run_dir_failed(Cause::Refused(TrustPhrase::RunDirAncestor)));
-                }
                 path.extend(missing.iter().rev());
                 return Ok(path);
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
-                    return Err(failed(e));
+                    return Err(Cause::Io(e.kind()));
                 };
                 missing.push(name);
                 existing = parent;
             }
-            Err(e) => return Err(failed(e)),
+            Err(e) => return Err(Cause::Io(e.kind())),
         }
     }
 }
 
-/// Create the run directory if it is absent, and open it. Returns it with its checked path. The
-/// directory above it is the caller's choice, so a link there is followed, and the result is
-/// checked (see [`checked_path`]). The checks run on the open handle: the run directory must be
-/// a directory, not a link, owned by the user and closed to group and others. Then the checked
-/// path must still lead to the directory that was opened, and pass the ancestor check again.
-fn open_run_dir(run_dir: &Path) -> Result<(Dir, PathBuf), CopyFailure> {
+/// Open `run_dir`, a path from [`resolve_run_dir`], one directory at a time from the root,
+/// without following a link. A link the walk meets appeared after the path was resolved, so the
+/// run directory is refused. Each directory above the run directory must be owned by root or the
+/// user and closed to writes by group and others, except a sticky directory that root owns. A
+/// missing directory is created through the one above it and checked the same way. The run
+/// directory itself is created with mode 0700 if it is absent, and must be a directory owned by
+/// the user and closed to group and others.
+fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
     let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
-    let checked = checked_path(run_dir)?;
-    let run_dir = checked.as_path();
-    let (Some(parent), Some(name)) = (run_dir.parent(), run_dir.file_name()) else {
-        return Err(run_dir_failed(Cause::Io(io::ErrorKind::InvalidInput)));
-    };
-    std::fs::create_dir_all(parent).map_err(failed)?;
-    match std::fs::DirBuilder::new().mode(0o700).create(run_dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(failed(e)),
-    }
-    let above = Dir::open_ambient_dir(parent, ambient_authority()).map_err(failed)?;
     let refused = |why| run_dir_failed(Cause::Refused(why));
-    let runs = match above.open_dir_nofollow(name) {
-        Ok(d) => d,
-        Err(e) => {
-            return Err(match above.symlink_metadata(name) {
-                Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
-                    refused(TrustPhrase::RunDirLink)
-                }
-                _ => failed(e),
-            });
-        }
-    };
-    let meta = runs.dir_metadata().map_err(failed)?;
-    if !meta.is_dir() {
-        return Err(refused(TrustPhrase::RunDirLink));
+    let invalid = || run_dir_failed(Cause::Io(io::ErrorKind::InvalidInput));
+    if !run_dir.is_absolute() {
+        return Err(invalid());
     }
+    let mut names = Vec::new();
+    for part in run_dir.components() {
+        match part {
+            Component::RootDir => {}
+            Component::Normal(name) => names.push(name),
+            _ => return Err(invalid()),
+        }
+    }
+    let Some((own, above)) = names.split_last() else {
+        return Err(invalid());
+    };
+    let mut dir = Dir::open_ambient_dir("/", ambient_authority()).map_err(failed)?;
+    check_above(&dir)?;
+    for name in above {
+        dir = open_child(&dir, name, 0o777)?;
+        check_above(&dir)?;
+    }
+    let runs = open_child(&dir, own, 0o700)?;
+    let meta = runs.dir_metadata().map_err(failed)?;
     if meta.uid() != rustix::process::getuid().as_raw() {
         return Err(refused(TrustPhrase::RunDirOwner));
     }
     if meta.mode() & 0o077 != 0 {
         return Err(refused(TrustPhrase::RunDirMode));
     }
-    let reached = std::fs::canonicalize(run_dir).is_ok_and(|again| again == run_dir)
-        && std::fs::metadata(run_dir).is_ok_and(|m| (m.dev(), m.ino()) == identity(&meta));
-    if !reached || !owned_by_root_or_me(run_dir) {
-        return Err(refused(TrustPhrase::RunDirAncestor));
+    Ok(runs)
+}
+
+/// Open the directory `name` in `dir` without following a link, after creating it with `mode`
+/// (less the umask) if it is absent. A link or anything other than a directory is refused.
+fn open_child(dir: &Dir, name: &OsStr, mode: u32) -> Result<Dir, CopyFailure> {
+    let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
+    let open = || match dir.open_dir_nofollow(name) {
+        Ok(child) => Ok(child),
+        Err(e) => Err(match dir.symlink_metadata(name) {
+            Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+                run_dir_failed(Cause::Refused(TrustPhrase::RunDirLink))
+            }
+            _ => failed(e),
+        }),
+    };
+    if dir
+        .symlink_metadata(name)
+        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    {
+        match rustix::fs::mkdirat(dir, name, Mode::from_raw_mode(mode)) {
+            Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+            Err(e) => return Err(failed(e.into())),
+        }
     }
-    Ok((runs, checked))
+    open()
+}
+
+/// Refuse a directory above the run directory that another user could rename an entry in: one
+/// owned by a user other than root or the current one, or open to writes by group or others
+/// unless it is sticky and root owns it.
+fn check_above(dir: &Dir) -> Result<(), CopyFailure> {
+    let meta = dir
+        .dir_metadata()
+        .map_err(|e| run_dir_failed(Cause::Io(e.kind())))?;
+    let owner_ok = meta.uid() == 0 || meta.uid() == rustix::process::getuid().as_raw();
+    let sticky_root = meta.uid() == 0 && meta.mode() & 0o1000 != 0;
+    if owner_ok && (sticky_root || meta.mode() & 0o022 == 0) {
+        Ok(())
+    } else {
+        Err(run_dir_failed(Cause::Refused(TrustPhrase::RunDirAncestor)))
+    }
 }
 
 /// What stands at a copy's lock file.
