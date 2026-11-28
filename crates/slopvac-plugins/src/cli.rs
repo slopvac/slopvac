@@ -989,6 +989,10 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
     // with a pin, because the cache is not trusted.
     let load = match loader.load(pack) {
         Err(LoadError::KeyRefused { refusal }) => {
+            // SCRATCH BREAK (R7-1 red): an unpinned pair keeps the old cache refusal.
+            if crate::sync::pinned_signer(pack, runner.policy).is_err() {
+                verify_cached()?;
+            }
             if let Err(e @ RunError::TrustInputs { .. }) = verify_cached() {
                 return Err(e);
             }
