@@ -78,10 +78,9 @@ pub fn display_under_root(path: &Path, root: &Path) -> String {
 /// knows the path is outside every project, such as a file in a per-user directory.
 #[must_use]
 pub fn display_external(path: &Path) -> String {
-    match lexical_normalize(path).file_name() {
-        Some(name) => format!("{EXTERNAL}/{}", name.to_string_lossy()),
-        None => EXTERNAL.to_owned(),
-    }
+    // SCRATCH BREAK: the file name is dropped.
+    let _ = path;
+    EXTERNAL.to_owned()
 }
 
 /// Show an absolute `path` like [`display_under_root`], but classify it by where it really is.
