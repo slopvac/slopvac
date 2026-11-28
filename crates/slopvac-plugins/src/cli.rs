@@ -124,6 +124,11 @@ pub enum LoadError {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
         id: PackId,
     },
+    /// The signing key of the entry has no pin for its registry host and namespace, or its
+    /// cached signature does not verify against the pinned key. The text is withheld, as for
+    /// [`Self::Refused`]: `plugins trust` reports the signature check itself.
+    #[error("{}", withheld(TRUST_INPUTS))]
+    KeyRefused,
     /// Any other refusal. Its detail can name a path, so it is not kept.
     #[error("{}", withheld(TRUST_INPUTS))]
     Refused,
@@ -141,7 +146,7 @@ impl LoadError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::StoreUnreadable { .. } => Some("plugin-store-unreadable"),
-            Self::Refused => None,
+            Self::KeyRefused | Self::Refused => None,
         }
     }
 }
@@ -961,17 +966,15 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
         })
     };
     let load = loader.load(pack);
-    // A load fails for a signing key with no pin for the entry's pair, and the command
-    // withholds the text of a load failure. The cached signature check then reports the
-    // failure as it did before the load checked the pin. A key refusal reports as sync
-    // reports it.
-    if load.is_err()
-        && let Err(e @ SyncError::Sign { .. }) = pinned_signer(pack, runner.policy)
-    {
+    // The loader refused the signing key. The cached signature check reports why, as it reports
+    // it for a key that has a pin; a key with no pin then reports as sync reports it.
+    if matches!(load, Err(LoadError::KeyRefused)) {
         verify_cached()?;
-        return Err(RunError::Failed {
-            source: cause::sync(&runner.dirs.project_root, &e),
-        });
+        if let Err(e @ SyncError::Sign { .. }) = pinned_signer(pack, runner.policy) {
+            return Err(RunError::Failed {
+                source: cause::sync(&runner.dirs.project_root, &e),
+            });
+        }
     }
     let (vp, spec) = load.map_err(|e| match e {
         // The sentence names the plugin from the locked entry that was loaded, never an id that

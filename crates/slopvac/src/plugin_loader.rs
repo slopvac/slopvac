@@ -193,9 +193,10 @@ impl<'a> InstalledPlugins<'a> {
         locked: &LockedPack,
     ) -> Result<(VerifiedPlugin, PluginSpec), LoadRefusal> {
         let name = locked.id.to_string();
-        // The pin check runs before the load reads a file of the tree.
-        let fingerprint = self.fingerprint(locked)?;
+        // A tree that sync did not install is reported first. The pin check then runs before
+        // the load reads a file of the tree.
         let (root, expected) = self.synced_tree(locked)?;
+        let fingerprint = self.fingerprint(locked)?;
         // One pass hashes the tree and keeps the manifest bytes it read. The hash is checked
         // before anything is parsed, and the parse reads only the kept bytes.
         let (hash, manifest) = match tree_hash_capturing(&root, "slopvac-plugin.toml") {
@@ -249,6 +250,7 @@ impl PluginLoader for InstalledPlugins<'_> {
                 LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
                     LoadError::store_unreadable(&locked.id)
                 }
+                LoadRefusal::Synced(SyncedError::Signature(_)) => LoadError::KeyRefused,
                 _ => LoadError::from(refusal.to_string()),
             }
         })
