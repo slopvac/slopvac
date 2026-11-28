@@ -12,8 +12,7 @@ use crate::template::{Segment, segments};
 ///
 /// Each message id is the entry code and each placeholder becomes `{ $name }`. A literal
 /// brace becomes a quoted string placeholder, and a continuation line that would start a
-/// Fluent attribute or variant is quoted the same way. Fluent trims the blanks at both ends of
-/// a value, so each leading or trailing space is written as a quoted placeholder too.
+/// Fluent attribute or variant is quoted the same way.
 #[must_use]
 pub fn to_ftl(entries: &[Entry]) -> String {
     let mut out = String::new();
@@ -39,16 +38,10 @@ fn pattern(template: &str) -> String {
     let mut out = String::new();
     // True from a line break until the first non-space character of the next line.
     let mut line_start = false;
-    // Fluent trims the blanks at both ends of a value, so each one there is written as a
-    // quoted placeholder. `trailing` counts the blanks that end the template.
-    let mut leading = true;
-    let trailing = template.len() - template.trim_end_matches(' ').len();
-    let template = &template[..template.len() - trailing];
     for segment in segments(template) {
         let text = match segment {
             Segment::Placeholder(name) => {
                 begin_content(&mut out, &mut line_start);
-                leading = false;
                 let _ = write!(out, "{{ ${name} }}");
                 continue;
             }
@@ -56,19 +49,15 @@ fn pattern(template: &str) -> String {
         };
         for c in text.chars() {
             match c {
-                ' ' if leading => out.push_str(QUOTED_BLANK),
                 '\n' => {
-                    leading = false;
                     out.push('\n');
                     line_start = true;
                 }
                 '{' | '}' => {
-                    leading = false;
                     begin_content(&mut out, &mut line_start);
                     let _ = write!(out, "{{ \"{c}\" }}");
                 }
                 '[' | '*' | '.' if line_start => {
-                    leading = false;
                     begin_content(&mut out, &mut line_start);
                     let _ = write!(out, "{{ \"{c}\" }}");
                 }
@@ -77,22 +66,14 @@ fn pattern(template: &str) -> String {
                     out.push(' ');
                 }
                 _ => {
-                    leading = false;
                     begin_content(&mut out, &mut line_start);
                     out.push(c);
                 }
             }
         }
     }
-    for _ in 0..trailing {
-        begin_content(&mut out, &mut line_start);
-        out.push_str(QUOTED_BLANK);
-    }
     out
 }
-
-/// One blank that Fluent keeps, as a string placeholder.
-const QUOTED_BLANK: &str = "{ \" \" }";
 
 /// Indent a continuation line before its first content, once.
 fn begin_content(out: &mut String, line_start: &mut bool) {

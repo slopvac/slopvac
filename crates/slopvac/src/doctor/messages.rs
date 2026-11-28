@@ -153,9 +153,9 @@ pub(super) enum Doctor {
         /// The fixed message of the failure, which holds no file content.
         error: String,
     },
-    /// One locked plugin, indented under the lockfile line.
+    /// One locked plugin. The report indents it by two spaces under the lockfile line.
     #[code("cli-doctor-line-plugin-item")]
-    #[text("  {id} {version} ({kind}) {state}")]
+    #[text("{id} {version} ({kind}) {state}")]
     LinePluginItem {
         /// The plugin id.
         id: String,
