@@ -8,13 +8,14 @@ use std::fmt::Write as _;
 
 use clap::ArgMatches;
 use serde::Serialize;
-use serde_json::{Value, json};
-use slopvac_model::{GenreId, SchemaVersion};
+use slopvac_model::GenreId;
 use slopvac_report::RenderOptions;
 use slopvac_rules::{Example, LoadedCategory, LoadedRule, Match, MatchKind};
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::exit;
+use crate::inspect_output::{ExplainOutput, RuleOutput, RulesOutput};
 use crate::lint_settings::category_of;
 use crate::rule_catalog::Catalog;
 use crate::severity::{Effective, Severities};
@@ -49,12 +50,12 @@ fn kind_name(kind: MatchKind) -> &'static str {
         .map_or("unknown", |(name, _)| *name)
 }
 
-/// The serde name of a plain enum value such as a severity.
+/// The serde name of a plain enum value such as a severity: a lowercase or kebab-case word,
+/// so the JSON string needs no escapes.
 fn word<T: Serialize>(value: &T) -> String {
-    match serde_json::to_value(value) {
-        Ok(Value::String(s)) => s,
-        _ => String::new(),
-    }
+    serde_json::to_string(value)
+        .map(|quoted| quoted.trim_matches('"').to_owned())
+        .unwrap_or_default()
 }
 
 /// The part of a message a reader sees: slots read as `<name>`, not `{name}`.
@@ -183,7 +184,7 @@ fn rules_in(
     let filter = Filter::from_matches(m)?.resolved(set)?;
     let picked = selected(set, &filter);
     let text = match format_of(m) {
-        "json" => rules_json(set, &picked, sev),
+        "json" => rules_json(set, &picked, sev)?,
         "md" => rules_md(&picked, sev),
         _ => rules_text(&picked, sev),
     };
@@ -197,13 +198,12 @@ fn format_of(m: &ArgMatches) -> &str {
 fn emit(out: &mut dyn std::io::Write, text: &str) -> Result<u8, CliError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
-        .map_err(|err| {
-            CliError::new(
-                "output-failed",
-                format!("cannot write output: {}", err.kind()),
-            )
-        })?;
+        .map_err(|err| output_failed(err.kind()))?;
     Ok(exit::PASS)
+}
+
+fn output_failed(kind: std::io::ErrorKind) -> CliError {
+    CliError::new("output-failed", format!("cannot write output: {kind}"))
 }
 
 fn rules_text(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> String {
@@ -255,72 +255,27 @@ fn rules_text(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> St
     out
 }
 
-fn rule_json(category: &LoadedCategory, rule: &LoadedRule, sev: &Severities) -> Value {
-    let mut value = serde_json::to_value(rule.rule()).unwrap_or(Value::Null);
-    if let Value::Object(map) = &mut value {
-        map.insert("id".into(), json!(rule.id().as_str()));
-        map.insert("category".into(), json!(category.id().as_str()));
-        map.insert("plugin".into(), json!(rule.id().pack()));
-        map.insert("kind".into(), json!(kind_name(rule.kind())));
-        let eff = effective(sev, rule);
-        map.insert("effective_severity".into(), json!(eff.level));
-        if let Some(from) = eff.from {
-            map.insert("severity_from".into(), json!(from));
-        }
-        if let Some(url) = url_of(rule) {
-            map.insert("url".into(), json!(url));
-        }
-    }
-    value
-}
-
-/// The listing entry of every category, each naming the plugin that ships it.
-fn category_entries(set: &Catalog) -> Vec<Value> {
-    set.sets()
-        .iter()
-        .flat_map(|plugin| plugin.categories().iter().map(move |c| (plugin.pack(), c)))
-        .map(|(plugin, c)| {
-            json!({
-                "id": c.id().as_str(),
-                "plugin": plugin.as_str(),
-                "title": c.title().as_str(),
-                "description": c.description().as_str(),
-                "weight": c.weight(),
-                "recommended_for": c.recommended_for().iter().map(GenreId::as_str).collect::<Vec<_>>(),
-            })
+/// The JSON entry of `rule` at `eff`. A level that is none of the levels cannot be written as
+/// a valid document, so it stops the output as `render-failed`, naming the rule and not the
+/// configured value.
+fn rule_output<'a>(rule: &'a LoadedRule, eff: &Effective) -> Result<RuleOutput<'a>, CliError> {
+    RuleOutput::new(rule, eff, url_of(rule)).ok_or_else(|| {
+        IoMessage::render_refused(&IoMessage::RuleLevelInvalid {
+            rule: rule.id().to_string(),
         })
-        .collect()
+    })
 }
 
 fn rules_json(
     set: &Catalog,
     picked: &[(&LoadedCategory, &LoadedRule)],
     sev: &Severities,
-) -> String {
-    let categories = category_entries(set);
-    let rules: Vec<Value> = picked.iter().map(|(c, r)| rule_json(c, r, sev)).collect();
-    // The plugins that own the listed rules, in catalogue order. `plugin` names the first of
-    // them; `plugins` and the `plugin` of each entry are the complete answer.
-    let mut plugins: Vec<&str> = Vec::new();
-    for (_, rule) in picked {
-        if !plugins.contains(&rule.id().pack()) {
-            plugins.push(rule.id().pack());
-        }
-    }
-    let payload = json!({
-        "schema_version": SchemaVersion::VALUE,
-        "plugin": plugins.first().copied().unwrap_or("core"),
-        "plugins": plugins,
-        "categories": categories,
-        "rules": rules,
-    });
-    pretty(&payload)
-}
-
-fn pretty(value: &Value) -> String {
-    let mut text = serde_json::to_string_pretty(value).unwrap_or_default();
-    text.push('\n');
-    text
+) -> Result<String, CliError> {
+    let rules = picked
+        .iter()
+        .map(|(_, r)| rule_output(r, &effective(sev, r)))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(RulesOutput::new(set, rules).render())
 }
 
 fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> String {
@@ -515,20 +470,10 @@ fn explain_in(
             format!("unknown rule: {id}.{hint}"),
         ));
     };
-    let category = set
-        .categories()
-        .find(|c| c.rules().iter().any(|r| r.id() == rule.id()))
-        .expect("a rule has a category");
     let text = match format_of(m) {
         "json" => {
-            let mut value = rule_json(category, rule, sev);
-            if let Value::Object(map) = &mut value {
-                map.insert("schema_version".into(), json!(SchemaVersion::VALUE));
-                if let Some(s) = suppression(rule) {
-                    map.insert("suppression".into(), json!(s));
-                }
-            }
-            pretty(&value)
+            let entry = rule_output(rule, &effective(sev, rule))?;
+            ExplainOutput::new(entry, suppression(rule)).render()
         }
         "md" => format!(
             "{DISABLE}\n{}\n{ENABLE}\n",
@@ -608,6 +553,7 @@ fn explain_text(rule: &LoadedRule, sev: &Severities) -> String {
 mod tests {
     use super::*;
     use crate::rule_catalog::catalog_of;
+    use serde_json::{Value, json};
     use slopvac_model::PackId;
     use slopvac_rules::{CompileOptions, RuleSet};
     use std::path::PathBuf;
@@ -670,7 +616,7 @@ mod tests {
     fn a_category_with_no_rules_names_the_plugin_that_ships_it() {
         let catalog =
             Catalog::from_sets(vec![empty_category_of("alpha"), empty_category_of("beta")]);
-        let emitted = rules_json(&catalog, &[], &Severities::unconfigured());
+        let emitted = rules_json(&catalog, &[], &Severities::unconfigured()).unwrap();
         let json: Value = serde_json::from_str(&emitted).unwrap();
         let listed: Vec<(&str, &str)> = json["categories"]
             .as_array()
@@ -713,14 +659,15 @@ mod tests {
         assert!(text.contains(id), "{text}");
     }
 
-    /// The catalog of a full run plus a plugin `acme` that ships the category `terms` and the
-    /// rule `acme:terms.casing`, which has the same category id as a core category.
+    /// A catalogue of two plugins, built here so no shipped rule changes what the tests see.
+    /// Both ship a category `terms`, which the contract allows, and the rule ids differ, which
+    /// it requires. `core` also ships a category `other`, and `acme` has none of that id.
     fn core_and_acme() -> Catalog {
-        let mut sets = Catalog::load().expect("the rules load").into_sets();
-        sets.extend(
-            crate::rule_catalog::catalog_with_rules(&[("acme", "terms", "casing")]).into_sets(),
-        );
-        Catalog::from_sets(sets)
+        crate::rule_catalog::catalog_with_rules(&[
+            ("core", "terms", "casing"),
+            ("core", "other", "hit"),
+            ("acme", "terms", "spelling"),
+        ])
     }
 
     fn run(command: &str, args: &[&str]) -> String {
@@ -745,7 +692,7 @@ mod tests {
         serde_json::from_str(&run(command, &words)).unwrap()
     }
 
-    const ACME_RULE: &str = "acme:terms.casing";
+    const ACME_RULE: &str = "acme:terms.spelling";
     const CORE_RULE: &str = "core:terms.casing";
 
     #[test]
@@ -797,12 +744,15 @@ mod tests {
         };
         assert_eq!(ids("core:terms"), [CORE_RULE]);
         assert_eq!(ids("acme:terms"), [ACME_RULE]);
-        assert_eq!(ids("acme:ai-residue"), Vec::<String>::new());
+        // `other` exists in `core` only, so the filter has something to leave out.
+        assert_eq!(ids("core:other"), ["core:other.hit"]);
+        assert_eq!(ids("acme:other"), Vec::<String>::new());
     }
 
     #[test]
     fn a_rule_of_another_plugin_has_no_url_in_json_and_a_core_rule_keeps_its_page() {
         let listed = run_json("rules", &["--category", "acme:terms"]);
+        assert_eq!(listed["rules"][0]["id"], ACME_RULE, "{listed}");
         assert!(listed["rules"][0].get("url").is_none(), "{listed}");
         let explained = run_json("explain", &[ACME_RULE]);
         assert_eq!(explained["id"], ACME_RULE, "{explained}");
@@ -823,5 +773,34 @@ mod tests {
         let out = run(command, args);
         assert!(out.contains(ACME_RULE), "the rule is listed: {out}");
         assert!(!out.contains("Page:"), "{out}");
+    }
+
+    /// The output entry of `core:terms.casing` at a severity whose level is `loud`.
+    fn output_at_a_level_that_is_no_level() -> CliError {
+        let catalog = core_and_acme();
+        let id = slopvac_model::RuleId::new(CORE_RULE.to_owned()).unwrap();
+        let rule = catalog.get(&id).unwrap();
+        let eff = Effective {
+            level: "loud".to_owned(),
+            shipped: "warning".to_owned(),
+            from: None,
+        };
+        rule_output(rule, &eff).err().unwrap()
+    }
+
+    #[test]
+    fn a_rule_whose_effective_level_is_no_level_stops_the_output_as_render_failed() {
+        assert_eq!(output_at_a_level_that_is_no_level().code, "render-failed");
+    }
+
+    #[test]
+    fn the_render_failed_message_names_the_rule_and_not_the_configured_value() {
+        let message = output_at_a_level_that_is_no_level().message;
+        assert!(message.contains(CORE_RULE), "{message}");
+        assert!(
+            message.contains("effective level is not a level"),
+            "{message}"
+        );
+        assert!(!message.contains("loud"), "{message}");
     }
 }
