@@ -619,6 +619,12 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-80 | A rotation statement that a revoked old key signs to a new key, one to a revoked new key, and a valid rotation on a machine that never fetched a revocation list. | The first two give `rotation-key-revoked`, the third gives `rotation-revocations-missing`, each exits 2, and the pin is unchanged. |
 | TM-81 | `plugins pin` with a key file whose key differs from the fingerprint, and `plugins rotate` whose statement's `newKey` differs from the fingerprint. | `key-fingerprint-mismatch` and exit 2, with both fingerprints shown. The store holds no new pin, and no network connection opens. |
 | TM-82 | Trust a plugin, then present the same tree at another path in the plugin store. Make the tree path fail to resolve during `plugins trust`. | The moved tree does not spawn, and the code is `plugin-untrusted`, not `plugin-hash-mismatch`. The resolve failure records nothing, and no message holds an absolute path outside the project root. |
+| TM-88 | `report --gh --unattended` on a stable build, with the consent off or unset, with `DO_NOT_TRACK` set to `1`, `0` or any other non-empty value, with a title that an open issue already has, and as a fourth filing in 24 hours. `--include-text` with `--unattended`. | Each refuses with its own code, runs no `gh issue create` and leaves the record as it was. `--include-text` is a usage error. |
+| TM-89 | An unattended report whose field holds a GitHub token. | `report-private-data` names the field and the kind and never the token. No `gh` call, record unchanged. |
+| TM-90 | A fourth filing after three, and a filing with no record in a fresh state directory. | The fourth refuses with `report-rate-limited`. The second refuses with `report-consent-missing`. |
+| TM-91 | `SLOPVAC_REPORTING=on` with no record, and a project that sets `guidance.report = "off"` with the consent on. | The first refuses with `report-consent-missing`. The second refuses with `report-project-off`. |
+| TM-92 | `report consent on`, then `report consent show`. | `show` prints the value and the time it was recorded. |
+| TM-93 | `report consent on`, `report consent off` and `report --gh --unattended` under `CI` and under `GITHUB_ACTIONS`. | Each refuses with `report-ci-refused`, starts nothing and leaves the state directory as it was. |
 
 ### 7.4 Implemented tests
 
