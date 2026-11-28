@@ -293,12 +293,16 @@ fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<(), CopyFailure
     Ok(())
 }
 
-/// `run_dir` with the part that exists resolved, once no directory in that part is one that
-/// another user could rename. Nothing is created before this check.
+/// `run_dir` with the part above it that exists resolved, once no directory in that part is one
+/// that another user could rename. The run directory's own name is kept, so a link there is
+/// refused at the open. Nothing is created before this check.
 fn checked_path(run_dir: &Path) -> Result<PathBuf, CopyFailure> {
     let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
-    let mut missing = Vec::new();
-    let mut existing = run_dir;
+    let (Some(above), Some(own)) = (run_dir.parent(), run_dir.file_name()) else {
+        return Err(run_dir_failed(Cause::Io(io::ErrorKind::InvalidInput)));
+    };
+    let mut missing = vec![own];
+    let mut existing = above;
     loop {
         match std::fs::canonicalize(existing) {
             Ok(mut path) => {

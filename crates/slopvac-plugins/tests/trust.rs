@@ -2641,9 +2641,16 @@ mod unix_only {
             evil: evil.clone(),
         };
         let p = Plugin::start(&spec, &cfg(), &gate).unwrap();
-        assert_eq!(p.tag("main", &docs(1)).unwrap().len(), 1, "the verified copy runs");
+        assert_eq!(
+            p.tag("main", &docs(1)).unwrap().len(),
+            1,
+            "the verified copy runs"
+        );
         assert!(p.shutdown().clean());
-        assert!(!evil.join("marker").exists(), "the swapped target never runs");
+        assert!(
+            !evil.join("marker").exists(),
+            "the swapped target never runs"
+        );
     }
 
     /// Whether `/proc/locks` lists a process blocked on a `flock` of the inode `ino` before the
