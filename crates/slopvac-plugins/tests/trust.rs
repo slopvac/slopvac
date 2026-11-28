@@ -2267,7 +2267,7 @@ mod unix_only {
         );
         assert!(!s.dir("pid.leader").exists(), "no plugin started");
         assert_eq!(
-            fs::read_dir(&runs).map(Iterator::count).unwrap_or(0),
+            fs::read_dir(&runs).map_or(0, Iterator::count),
             0,
             "no copy was made"
         );
@@ -2328,7 +2328,7 @@ mod unix_only {
     }
 
     #[test]
-    fn tm87_a_run_directory_renamed_after_it_is_opened_for_a_link_keeps_the_links_target_at_shutdown() {
+    fn tm87_a_run_directory_swapped_for_a_link_keeps_the_links_target_at_shutdown() {
         let s = Scratch::new("u-drop-link");
         let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
         trust(&g, &vp, &spec);
@@ -2400,7 +2400,10 @@ mod unix_only {
         });
         let finished = done.recv_timeout(crate::common::NO_HANG);
         assert_eq!(finished, Ok(true), "the spawn finished");
-        assert!(odd.join("tree/file").exists(), "the copy with that lock is left");
+        assert!(
+            odd.join("tree/file").exists(),
+            "the copy with that lock is left"
+        );
     }
 
     /// A tree with as many nodes as an installed tree may hold (threat model section 5.5,
@@ -2420,7 +2423,10 @@ mod unix_only {
         for i in 1..MAX_TREE_NODES {
             fs::write(runs.join(format!("big/tree/f{i}")), "").unwrap();
         }
-        assert_eq!(fs::read_dir(runs.join("big/tree")).unwrap().count(), MAX_TREE_NODES);
+        assert_eq!(
+            fs::read_dir(runs.join("big/tree")).unwrap().count(),
+            MAX_TREE_NODES
+        );
         let p = Plugin::start(&spec, &cfg(), &g).unwrap();
         let left: Vec<String> = fs::read_dir(&runs)
             .unwrap()
