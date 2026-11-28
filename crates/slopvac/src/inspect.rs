@@ -445,12 +445,11 @@ fn rule_block(rule: &LoadedRule, sev: &Severities) -> Vec<String> {
         .text(),
         severity_line(&effective(sev, rule)),
     ];
-    match question_of(rule) {
-        Some(q) => lines.push(InspectMessage::MdQuestion.then(&clean(q))),
-        None => {
-            lines.push(InspectMessage::MdMessage.then(&clean(&message_text(r.message.as_str()))))
-        }
-    }
+    let described = match question_of(rule) {
+        Some(q) => InspectMessage::MdQuestion.then(&clean(q)),
+        None => InspectMessage::MdMessage.then(&clean(&message_text(r.message.as_str()))),
+    };
+    lines.push(described);
     if let Some(fix) = &r.fix {
         lines.push(InspectMessage::MdFix.then(&clean(fix)));
     }
