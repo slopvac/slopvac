@@ -860,6 +860,59 @@ mod tests {
         );
     }
 
+    /// A `# Changelog` line is a heading only when the buffer is read as Markdown, where it
+    /// scores the `change-comms` heading signal (3, the minimum). An HTML read makes every
+    /// line a paragraph and scores no heading, so the buffer gets the default genre.
+    const HTML_CHANGELOG: &str = "# Changelog\n\n<p>The retry loop landed.</p>\n";
+
+    #[test]
+    fn an_html_buffer_gets_the_genre_of_html() {
+        let (_dir, root, server) = nested_project();
+        let project = Arc::clone(&server.linter.project);
+        let epoch = project.epoch().expect("a loaded project");
+        let config = LoadedConfig::without_files(root.clone());
+        let detected = project.detected_genre(
+            epoch,
+            "doc.html",
+            HTML_CHANGELOG,
+            &config,
+            Path::new("doc.html"),
+            std::slice::from_ref(&root),
+        );
+        assert_eq!(
+            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            Some("consumer")
+        );
+    }
+
+    /// Read as front matter, the block would give the buffer the genre `change-comms`, which
+    /// turns the history rule off. An HTML buffer has no front matter, so the rule reports.
+    const HTML_FRONT_MATTER: &str = "---\nslopvac:\n  v: 3\n  genre: change-comms\n---\n\
+        <p>The retry loop landed in commit 3f9a2c1 after the outage.</p>\n";
+
+    #[test]
+    fn an_html_buffer_ignores_a_front_matter_genre() {
+        let (_dir, root, server) = nested_project();
+        let linted = server
+            .linter
+            .lint(
+                &root.join("doc.html").display().to_string(),
+                HTML_FRONT_MATTER,
+            )
+            .expect("linted");
+        let rules: Vec<String> = linted
+            .findings
+            .iter()
+            .map(|f| f.rule_id.to_string())
+            .collect();
+        assert!(
+            rules
+                .iter()
+                .any(|r| r == "core:docs-discipline.history-internal-reference"),
+            "{rules:?}"
+        );
+    }
+
     #[test]
     fn an_upper_case_mdx_buffer_lints_as_mdx() {
         let (_dir, root, server) = nested_project();
