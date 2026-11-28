@@ -182,7 +182,10 @@ impl RunCopy {
             Ok(lock) => lock,
             Err(e) => {
                 // The failure that stopped the copy is the one to return.
-                report(Op::Abort, remove_copy(&runs, OsStr::new(&staged), &copy, id));
+                report(
+                    Op::Abort,
+                    remove_copy(&runs, OsStr::new(&staged), &copy, id),
+                );
                 return Err(e);
             }
         };
