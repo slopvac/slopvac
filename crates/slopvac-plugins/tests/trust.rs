@@ -2922,6 +2922,10 @@ mod unix_only {
     }
 
     impl Drop for Reserved {
+        #[expect(
+            clippy::print_stderr,
+            reason = "a failed removal during a panic is printed, because a second panic in a drop aborts"
+        )]
         fn drop(&mut self) {
             if let Err(e) = evict(&self.0) {
                 assert!(
@@ -3009,9 +3013,16 @@ mod unix_only {
         );
         let staged: Vec<PathBuf> = copies(&s)
             .into_iter()
-            .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(".new-")))
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(".new-"))
+            })
             .collect();
-        assert_eq!(staged, Vec::<PathBuf>::new(), "no staging directory is left");
+        assert_eq!(
+            staged,
+            Vec::<PathBuf>::new(),
+            "no staging directory is left"
+        );
         assert_eq!(copies(&s), Vec::<PathBuf>::new(), "no copy is left");
         assert!(!s.dir("pid.leader").exists(), "no plugin started");
     }
@@ -3041,11 +3052,7 @@ mod unix_only {
         if let Some(signal) = out.status.signal() {
             // SIGXFSZ is 25 on Linux and on macOS.
             const SIGXFSZ: i32 = 25;
-            let name = if signal == SIGXFSZ {
-                " (SIGXFSZ)"
-            } else {
-                ""
-            };
+            let name = if signal == SIGXFSZ { " (SIGXFSZ)" } else { "" };
             panic!("the child was killed by signal {signal}{name}: {shown}");
         }
         assert_eq!(out.status.code(), Some(0), "{shown}");
