@@ -921,7 +921,7 @@ fn absolute_run_dir(dir: Result<PathBuf, Cause>) -> Result<PathBuf, Cause> {
 /// and no path is kept.
 fn cache_dir_cause(e: &slopvac_fs::Error) -> Cause {
     match e {
-        slopvac_fs::Error::NoHomeDir => Cause::NoHome,
+        // The break: a missing home falls through to the I/O kind.
         slopvac_fs::Error::NotUtf8Env { var } => Cause::NotUtf8Env(*var),
         other => Cause::Io(
             std::error::Error::source(other)
