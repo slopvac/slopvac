@@ -1,8 +1,8 @@
 //! `slopvac lint --fix` leaves a file as it is when a fix would write a character that
 //! `slopvac-sanitize` treats as unsafe (policies.md 1.8). The term-casing rule takes its
 //! replacement from the project's terms file, so a project config reaches that path today.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+use std::error::Error;
 use std::fs;
 
 use rstest::rstest;
@@ -30,11 +30,11 @@ fn slopvac(dir: &std::path::Path) -> Command {
 const DOC: &str = "# Title\n\nWe ship Zorb daily.\n";
 
 /// The term-casing findings of a JSON report, as `(matched text, has a fix)`.
-fn casing(json: &str) -> Vec<(String, bool)> {
-    let report: Value = serde_json::from_str(json).expect("json report");
-    report["documents"][0]["findings"]
+fn casing(json: &str) -> Result<Vec<(String, bool)>, Box<dyn Error>> {
+    let report: Value = serde_json::from_str(json)?;
+    Ok(report["documents"][0]["findings"]
         .as_array()
-        .expect("findings")
+        .ok_or("the report has no findings list")?
         .iter()
         .filter(|f| f["rule_id"] == "core:terms.casing")
         .map(|f| {
@@ -43,33 +43,34 @@ fn casing(json: &str) -> Vec<(String, bool)> {
                 f.get("fix").is_some(),
             )
         })
-        .collect()
+        .collect())
 }
 
 /// The term is written as a TOML escape, so the terms file itself stays plain ASCII.
 #[rstest]
 #[case::a_bidi_override(r"Zor\u202Eb")]
 #[case::an_escape(r"Zor\u001Bb")]
-fn a_fix_run_leaves_the_file_byte_identical_when_the_term_is_unsafe(#[case] term: &str) {
-    let dir = tempfile::tempdir_in(support::neutral_dir()).expect("temp dir");
+fn a_fix_run_leaves_the_file_byte_identical_when_the_term_is_unsafe(
+    #[case] term: &str,
+) -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
     fs::write(
         dir.path().join("slopvac.toml"),
         "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n",
-    )
-    .expect("config");
+    )?;
     fs::write(
         dir.path().join("terms.toml"),
         format!("schema_version = 3\n\n[[terms]]\nterm = \"{term}\"\nvariants = [\"zorb\"]\n"),
-    )
-    .expect("terms");
+    )?;
     let doc = dir.path().join("a.md");
-    fs::write(&doc, DOC).expect("doc");
+    fs::write(&doc, DOC)?;
     let assert = slopvac(dir.path())
         .args(["lint", "--fix", "--format", "json", "a.md"])
         .assert();
     let output = assert.get_output();
     assert_ne!(output.status.code(), Some(2), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(casing(&stdout), [("Zorb".to_owned(), false)], "{stdout}");
-    assert_eq!(fs::read(&doc).expect("read"), DOC.as_bytes());
+    assert_eq!(casing(&stdout)?, [("Zorb".to_owned(), false)], "{stdout}");
+    assert_eq!(fs::read(&doc)?, DOC.as_bytes());
+    Ok(())
 }
