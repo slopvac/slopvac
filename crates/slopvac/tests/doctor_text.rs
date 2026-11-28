@@ -130,10 +130,7 @@ fn an_install_receipt_names_the_channel_in_the_first_line() {
         std::env::consts::ARCH
     );
     // The raw bytes, so a `\r\n` terminator would fail the comparison.
-    assert_eq!(
-        &stdout[..expected.len().min(stdout.len())],
-        expected.as_bytes()
-    );
+    assert_eq!(&stdout[..expected.len().min(stdout.len())], expected.as_bytes());
 }
 
 #[test]
