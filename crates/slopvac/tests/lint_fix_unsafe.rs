@@ -1,6 +1,6 @@
 //! `slopvac lint --fix` leaves a file as it is when a fix would write a character that
 //! `slopvac-sanitize` treats as unsafe (policies.md 1.8). The term-casing rule takes its
-//! replacement from the project's terms file, so a project config reaches that path today.
+//! replacement from the project's terms file, so a project config reaches that path.
 
 use std::error::Error;
 use std::fs;
@@ -46,7 +46,7 @@ fn casing(json: &str) -> Result<Vec<(String, bool)>, Box<dyn Error>> {
         .collect())
 }
 
-/// The term is written as a TOML escape, so the terms file itself stays plain ASCII.
+/// The test writes the term as a TOML escape, so the terms file itself stays plain ASCII.
 #[rstest]
 #[case::a_bidi_override(r"Zor\u202Eb")]
 #[case::an_escape(r"Zor\u001Bb")]
