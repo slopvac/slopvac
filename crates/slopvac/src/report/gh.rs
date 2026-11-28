@@ -425,20 +425,17 @@ mod tests {
     #[test]
     fn a_search_answer_over_64_kib_is_a_failed_search() {
         let dir = tempfile::tempdir().unwrap();
+        // A valid list prefix, then 1 MiB: far past the pipe buffer and the cap.
         let body = r#"printf '[{"number":1,"title":"x","url":"u"}'
-i=0
-while [ $i -lt 3000 ]; do
-  printf ',{"number":1,"title":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","url":"u"}'
-  i=$((i+1))
-done
+head -c 1048576 /dev/zero | tr '\0' ' '
 printf ']'"#;
-        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(2));
+        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
+        let started = Instant::now();
+        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
         assert!(
-            matches!(
-                gh.search("x"),
-                Err(GhError::Failed(None) | GhError::Unreadable)
-            ),
-            "an answer over the cap must not read as a list"
+            started.elapsed() < Duration::from_secs(5),
+            "the answer must be drained, not wait for the deadline: {:?}",
+            started.elapsed()
         );
     }
 
