@@ -1,6 +1,10 @@
 //! The reader and the published schema judge the `data` of the review, path-budget and
 //! unknown-rule notice codes the same way. Each case runs against both.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 #![allow(missing_docs, reason = "an integration test crate has no public API")]
 
 mod common;

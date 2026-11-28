@@ -104,7 +104,13 @@ fn payload_is_only_what_the_review_type_needs() {
 
     let update = payload(ReviewType::Update, &report, ORIGINAL, REVISED);
     assert_eq!(update.kind, "passages");
-    let roles = |role: &str| update.items.iter().filter(|i| i.role.as_str() == role).count();
+    let roles = |role: &str| {
+        update
+            .items
+            .iter()
+            .filter(|i| i.role.as_str() == role)
+            .count()
+    };
     assert_eq!(
         (roles("changed"), roles("added"), roles("dropped")),
         (2, 1, 3)
