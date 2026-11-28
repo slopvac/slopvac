@@ -423,7 +423,14 @@ pub fn load_synced(
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_synced_within(requested, lock, store, trust, policy, &mut Budget::default())
+    load_synced_within(
+        requested,
+        lock,
+        store,
+        trust,
+        policy,
+        &mut Budget::default(),
+    )
 }
 
 /// Like [`load_synced`], and charges `budget` as each pack loads: file bytes as they are read,
@@ -475,7 +482,15 @@ pub fn load_synced_observed(
     budget: &mut Budget,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_inner(requested, lock, store, trust, policy, budget, Some(after_hash))
+    load_inner(
+        requested,
+        lock,
+        store,
+        trust,
+        policy,
+        budget,
+        Some(after_hash),
+    )
 }
 
 fn load_inner(
@@ -620,7 +635,15 @@ impl Packs {
         policy: &KeyPolicy,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
-        Self::with_synced_within(requested, lock, store, trust, policy, Limits::default(), reserved)
+        Self::with_synced_within(
+            requested,
+            lock,
+            store,
+            trust,
+            policy,
+            Limits::default(),
+            reserved,
+        )
     }
 
     /// Like [`Packs::with_synced`], under `limits` for the run. The core pack counts toward the
