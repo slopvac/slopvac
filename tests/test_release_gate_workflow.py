@@ -12,6 +12,7 @@ no environment.
 from __future__ import annotations
 
 import re
+import shlex
 from copy import deepcopy
 from pathlib import Path
 
@@ -456,3 +457,65 @@ def test_a_success_check_inside_an_or_branch_is_caught(docs, gate):
         "steps": [{"run": "true"}],
     }
     assert "rogue" in running_publishers(broken, "release.yml", RELEASE_OUTPUTS, gate)
+
+
+# --- the reusable job really produces the failure the simulations inject -------
+
+GATE_COMMAND = [
+    "uv",
+    "run",
+    "--locked",
+    "--extra",
+    "dev",
+    "python",
+    "scripts/release_gate.py",
+    "--commands-only",
+]
+
+
+def gate_run_step(docs: dict[str, dict]) -> dict:
+    steps = [
+        s for s in gate_job(docs)["steps"] if "release_gate.py" in s.get("run", "")
+    ]
+    assert len(steps) == 1, [s.get("name") for s in steps]
+    return steps[0]
+
+
+def test_the_gate_step_runs_the_command_only_argv_exactly(docs):
+    assert shlex.split(gate_run_step(docs)["run"]) == GATE_COMMAND
+
+
+@pytest.mark.parametrize("where", ["step", "job", "workflow"])
+def test_no_gate_failure_is_tolerated_through_continue_on_error(docs, where):
+    scope = {
+        "step": gate_run_step(docs),
+        "job": gate_job(docs),
+        "workflow": docs[GATE_WORKFLOW],
+    }[where]
+    assert "continue-on-error" not in scope
+
+
+@pytest.mark.parametrize(
+    "swallow",
+    [
+        r"\|\|",
+        r";\s*exit\s+0\b",
+        r"\bset\s+\+e\b",
+        r"\|",
+        r"&&\s*true\b",
+        r"\btrue\s*$",
+    ],
+    ids=["or-fallback", "exit-zero", "set-plus-e", "pipe", "and-true", "ends-in-true"],
+)
+def test_the_gate_step_does_not_swallow_the_scripts_exit(docs, swallow):
+    assert not re.search(swallow, gate_run_step(docs)["run"])
+
+
+def test_the_gate_step_runs_in_a_shell_that_stops_on_error(docs):
+    # GitHub's default for `run` is `bash -e {0}`; an explicit shell must keep -e.
+    shells = {
+        gate_run_step(docs).get("shell"),
+        (gate_job(docs).get("defaults") or {}).get("run", {}).get("shell"),
+        ((docs[GATE_WORKFLOW].get("defaults") or {}).get("run") or {}).get("shell"),
+    }
+    assert shells <= {None, "bash", "bash -eo pipefail {0}"}
