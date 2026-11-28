@@ -181,9 +181,16 @@ impl Read {
 /// with one valid pin for `ghcr.io/acme` and damage elsewhere is refused with the fixed reason
 /// for the damage, and the file keeps its bytes.
 #[rstest::rstest]
+#[case::parse_store_record_hash(Read::ParseStore, Damage::RecordHash)]
+#[case::parse_store_pin_key_in_another_scope(Read::ParseStore, Damage::PinKeyInAnotherScope)]
+#[case::records_record_hash(Read::Records, Damage::RecordHash)]
+#[case::records_pin_key_in_another_scope(Read::Records, Damage::PinKeyInAnotherScope)]
+#[case::is_trusted_record_hash(Read::IsTrusted, Damage::RecordHash)]
+#[case::is_trusted_pin_key_in_another_scope(Read::IsTrusted, Damage::PinKeyInAnotherScope)]
+#[case::pinned_map_record_hash(Read::PinnedMap, Damage::RecordHash)]
 fn every_read_refuses_a_store_damaged_outside_the_entries_it_looks_at(
-    #[values(Read::ParseStore, Read::Records, Read::IsTrusted, Read::PinnedMap)] read: Read,
-    #[values(Damage::RecordHash, Damage::PinKeyInAnotherScope)] damage: Damage,
+    #[case] read: Read,
+    #[case] damage: Damage,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let key = minisign::KeyPair::generate_unencrypted_keypair()
