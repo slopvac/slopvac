@@ -46,4 +46,4 @@ GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on push
 
 The repository publishes with the GitHub Actions source. Changing the source in the repository settings stops deployment.
 
-The styles, genres, and plugin pages are placeholders until the style, genre, and plugin code exists. The rules page generator reads the Python rule data until the Rust rule loader replaces it.
+The styles, genres, and plugin pages are placeholders until the style, genre, and plugin code exists. The rule pages come from the typed output of `slopvac rules --format json`, which the generator runs on the binary that cargo builds from the checkout.

@@ -1,16 +1,14 @@
 """The rule pages match what the binary ships and what its reports link to.
 
-The oracle is the ``rules`` command of the binary built from this checkout. It is not
-the generator's own loader and not the 2.x rule files.
+The oracle is the ``rules`` output of the binary built from this checkout. The expected
+paths come from the ``url`` each rule prints, not from the generator's listing or from
+the 2.x rule files.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,25 +21,10 @@ import build_site
 
 
 def _built_catalogue() -> dict:
-    """``slopvac rules --format json``, run by cargo in an empty directory."""
-    prebuilt = os.environ.get("SLOPVAC_BIN")
-    command = (
-        [prebuilt]
-        if prebuilt
-        else [
-            "cargo", "run", "--quiet", "--locked",
-            "--manifest-path", str(ROOT / "Cargo.toml"),
-            "-p", "slopvac", "--",
-        ]
-    )  # fmt: skip
-    with tempfile.TemporaryDirectory() as tmp:
-        result = subprocess.run(
-            [*command, "rules", "--format", "json"],
-            cwd=tmp,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+    """``slopvac rules --format json`` of the binary built from this checkout."""
+    result = build_site.isolated_run(
+        build_site.slopvac_binary(), "rules", "--format", "json"
+    )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -56,12 +39,24 @@ def pages() -> dict[str, str]:
     return build_site.build(build_site.load_site())
 
 
-def _core_ids(catalogue: dict) -> list[str]:
-    return sorted(r["id"] for r in catalogue["rules"] if r["id"].startswith("core:"))
+def _core_rules(catalogue: dict) -> list[dict]:
+    return [r for r in catalogue["rules"] if r["id"].startswith("core:")]
+
+
+def _expected_pages(catalogue: dict) -> dict[str, str]:
+    """Rule id -> page path, read from the ``url`` the binary prints for the rule.
+
+    The URL is where a report sends a reader, so the page must sit under it:
+    ``<site>/v3/rules/<category>/<name>/`` is the page ``rules/<category>/<name>.md``.
+    """
+    return {
+        r["id"]: urlsplit(r["url"]).path.split("/v3/", 1)[1].rstrip("/") + ".md"
+        for r in _core_rules(catalogue)
+    }
 
 
 def test_the_catalogue_lists_the_rules_this_test_covers(catalogue: dict) -> None:
-    ids = _core_ids(catalogue)
+    ids = _expected_pages(catalogue)
     assert "core:terms.casing" in ids
     assert "core:orwell.not-un" in ids
 
@@ -69,33 +64,19 @@ def test_the_catalogue_lists_the_rules_this_test_covers(catalogue: dict) -> None
 def test_every_core_rule_of_the_built_catalogue_has_a_generated_page(
     catalogue: dict, pages: dict[str, str]
 ) -> None:
-    missing = []
-    for rule in catalogue["rules"]:
-        if not rule["id"].startswith("core:"):
-            continue
-        local = rule["id"].removeprefix("core:")
-        category = rule["category"]
-        # The link a report carries: the category once, then the local id without it.
-        name = local.removeprefix(f"{category}.")
-        if f"rules/{category}/{name}.md" not in pages:
-            missing.append(rule["id"])
+    missing = [i for i, path in _expected_pages(catalogue).items() if path not in pages]
     assert missing == []
 
 
 def test_every_rule_page_belongs_to_a_core_rule_of_the_catalogue(
     catalogue: dict, pages: dict[str, str]
 ) -> None:
-    expected = {
-        f"rules/{r['category']}/{r['id'].removeprefix('core:').removeprefix(r['category'] + '.')}.md"
-        for r in catalogue["rules"]
-        if r["id"].startswith("core:")
-    }
     generated = {
         path
         for path in pages
         if path.startswith("rules/") and not path.endswith("index.md")
     }
-    assert generated == expected
+    assert generated == set(_expected_pages(catalogue).values())
 
 
 def test_the_page_of_a_rule_sits_at_the_url_the_binary_prints(

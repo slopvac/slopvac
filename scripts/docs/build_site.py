@@ -16,7 +16,7 @@ edit to the committed schemas.
 Rules, schemas, the plugin protocol and plugin manifest references, the plugin
 pages, styles, terms and genres come from real data. The rule pages come from the
 typed output of ``slopvac rules --format json``, run on the binary that cargo builds
-from this checkout (``SLOPVAC_BIN`` names a prebuilt one). The styles, terms and
+from this checkout. The styles, terms and
 genres pages come from each crate's ``reference`` example, which the builder
 runs through cargo.
 """
@@ -58,6 +58,7 @@ PACKS_DIR = ROOT / "packages" / "slopvac-plugin" / "examples"
 REFERENCE_DIR = ROOT / "docs" / "reference"
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
+LISTING_TIMEOUT = 60  # seconds the `rules` command may run
 
 Pages = dict[str, str]  # path relative to the site root -> file text
 
@@ -179,7 +180,7 @@ def _rule_page(category: dict, rule: dict) -> str:
         lines += ["", _text(citation["note"])]
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
         if citation.get(key):
-            lines += ["", f"{label}: {_text(citation[key])}"]
+            lines += ["", f"{label}: {code(citation[key])}"]
     return "\n".join(lines) + "\n"
 
 
@@ -194,15 +195,14 @@ class RulesListingError(SystemExit):
     """The ``rules`` command did not give a usable listing. Stops the build."""
 
 
-def _slopvac_binary() -> Path:
-    """The ``slopvac`` binary of this checkout.
+def slopvac_binary() -> Path:
+    """The ``slopvac`` binary that cargo builds from this checkout, as an absolute path.
 
-    ``SLOPVAC_BIN`` names a prebuilt one, which is what CI uses after its build step.
-    Otherwise cargo builds it and reports where it put the file.
+    No override exists: a binary from another commit could list other rules than the
+    checkout ships, and the pages would follow it. The build runs in the checkout, so it
+    uses the checkout's cargo settings and toolchain pin. It is a no-op when the binary is
+    current.
     """
-    prebuilt = os.environ.get("SLOPVAC_BIN")
-    if prebuilt:
-        return Path(prebuilt)
     result = subprocess.run(
         [CARGO, "build", "--quiet", "--locked", "-p", "slopvac", "--message-format=json"],
         cwd=ROOT,
@@ -221,19 +221,13 @@ def _slopvac_binary() -> Path:
             and "bin" in target.get("kind", [])
             and message.get("executable")
         ):
-            return Path(message["executable"])
+            return Path(message["executable"]).resolve()
     raise RulesListingError("cargo did not report a slopvac binary")
 
 
-@cache
-def rules_listing() -> dict:
-    """The typed ``slopvac rules --format json`` document of the checkout's binary.
-
-    It runs in an empty directory with an empty home, so no project or user settings
-    reach the listing. The pages use only what a rule ships with, never the level a
-    configuration sets.
-    """
-    binary = _slopvac_binary()
+def isolated_run(binary: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``binary`` in an empty directory with an empty home, so no project or user
+    settings reach it. A launch failure or a timeout stops the build with a clear error."""
     with tempfile.TemporaryDirectory() as tmp:
         env = {
             "PATH": os.environ.get("PATH", ""),
@@ -245,19 +239,39 @@ def rules_listing() -> dict:
             "SLOPVAC_OFFLINE": "1",
             "SLOPVAC_NO_UPDATE_CHECK": "1",
         }
-        result = subprocess.run(
-            [str(binary), "rules", "--format", "json"],
-            cwd=tmp,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            return subprocess.run(
+                [str(binary), *args],
+                cwd=tmp,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=LISTING_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            raise RulesListingError(
+                f"`slopvac {' '.join(args)}` timed out after {LISTING_TIMEOUT} seconds"
+            ) from None
+        except OSError as err:
+            raise RulesListingError(f"could not run {binary}: {err}") from err
+
+
+@cache
+def rules_listing() -> dict:
+    """The typed ``slopvac rules --format json`` document of the checkout's binary.
+
+    The pages use only what a rule ships with, never the level a configuration sets.
+    """
+    result = isolated_run(slopvac_binary(), "rules", "--format", "json")
     if result.returncode != 0:
         raise RulesListingError(
             f"`slopvac rules` exited {result.returncode}:\n{result.stderr}"
         )
-    listing = json.loads(result.stdout)
+    try:
+        listing = json.loads(result.stdout)
+    except json.JSONDecodeError as err:
+        raise RulesListingError(f"`slopvac rules` did not print JSON: {err}") from err
     if listing.get("schema_version") != 3:
         raise RulesListingError("`slopvac rules` did not print a version 3 document")
     return listing
@@ -276,6 +290,8 @@ def core_rules(listing: dict) -> list[dict]:
 
 def generate_rules(listing: dict) -> Pages:
     """One page per ``core`` rule of ``listing``, plus a category and a root index."""
+    if not core_rules(listing):
+        raise RulesListingError("the rules listing has no `core:` rule, so no page can be built")
     pages: Pages = {}
     index = ["# Rules", "", "One page per rule, grouped by category.", ""]
     removed = removed_rules()
@@ -295,7 +311,7 @@ def generate_rules(listing: dict) -> Pages:
             "",
         ]
         if category["recommended_for"]:
-            genres = ", ".join(f"`{g}`" for g in category["recommended_for"])
+            genres = ", ".join(code(g) for g in category["recommended_for"])
             cat_lines += [f"Recommended for: {genres}.", ""]
         for rule in rules:
             local = rule["id"].split(":", 1)[1]

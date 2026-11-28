@@ -1169,8 +1169,8 @@ def test_a_rules_command_that_runs_too_long_stops_the_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     slow = _script(tmp_path, f"sleep 3\necho '{EMPTY_LISTING}'")
-    monkeypatch.setattr(build_site, "_slopvac_binary", lambda: slow)
-    monkeypatch.setattr(build_site, "LISTING_TIMEOUT", 1, raising=False)
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: slow)
+    monkeypatch.setattr(build_site, "LISTING_TIMEOUT", 1)
     build_site.rules_listing.cache_clear()
     try:
         message = _stop_message(build_site.rules_listing)
@@ -1183,7 +1183,7 @@ def test_a_binary_that_cannot_start_stops_the_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     missing = tmp_path / "no-such-binary"
-    monkeypatch.setattr(build_site, "_slopvac_binary", lambda: missing)
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: missing)
     build_site.rules_listing.cache_clear()
     try:
         message = _stop_message(build_site.rules_listing)
