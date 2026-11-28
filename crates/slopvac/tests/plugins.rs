@@ -2075,13 +2075,34 @@ fn cache_fmt_claiming(
     claimed: &str,
     namespace: &str,
 ) {
+    pin_through_the_binary(sandbox, pinned);
+    cache_fmt_planted(
+        sandbox,
+        pinned,
+        claimed,
+        namespace,
+        "acme",
+        &pinned.public().key_id(),
+    );
+}
+
+/// The cache holds `fmt` the way [`cache_fmt_claiming`] leaves it, signed by `signer`, with a
+/// statement that claims `claimed` in `namespace`, and a lock entry in `lock_namespace` that
+/// names the key id `lock_key_id`. The caller pins what the case needs.
+fn cache_fmt_planted(
+    sandbox: &Sandbox,
+    signer: &signed_fixture::Key,
+    claimed: &str,
+    namespace: &str,
+    lock_namespace: &str,
+    lock_key_id: &str,
+) {
     let files: [(&str, &[u8]); 2] = [
         ("bin/fmt", b""),
         ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
     ];
-    pin_through_the_binary(sandbox, pinned);
     let p = signed_fixture::publish_claiming(
-        pinned,
+        signer,
         claimed,
         namespace,
         "fmt",
@@ -2100,10 +2121,9 @@ fn cache_fmt_claiming(
     .unwrap();
     sandbox.write_lock(&format!(
         "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
-         [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+         source = \"oci://{SIGNED_REGISTRY}/{lock_namespace}/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+         [plugins.signature]\nkey_id = \"{lock_key_id}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
         p.digest,
-        pinned.public().key_id()
     ));
 }
 
@@ -2198,6 +2218,44 @@ fn trust_never_names_a_namespace_that_only_the_statement_claims(
     let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
     assert_eq!(stderr, expected);
     assert!(!stderr.contains("elsewhere"), "{stderr}");
+    assert_eq!(trust_records(&sandbox), 0);
+}
+
+/// The first-party namespace takes no user pin: its pair holds only the compiled key. A cached
+/// statement that names another namespace and claims another well-formed key id is therefore not
+/// a key replacement, and `trust` withholds the refusal. The text neither names the statement's
+/// namespace nor says that `slopvac` pins another key.
+#[test]
+fn trust_does_not_say_the_first_party_namespace_pins_another_key() {
+    let sandbox = Sandbox::new();
+    let compiled = slopvac_plugins::sign::KeyPolicy::compiled()
+        .unwrap()
+        .first_party[0]
+        .key_id();
+    let signer = signed_fixture::Key::secondary();
+    cache_fmt_planted(
+        &sandbox,
+        &signer,
+        &signer.public().key_id(),
+        "elsewhere",
+        "slopvac",
+        &compiled,
+    );
+
+    let out = sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "fmt"])
+        .assert()
+        .code(2);
+
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert_eq!(
+        stderr,
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+         paths outside the project\n"
+    );
+    assert!(!stderr.contains("elsewhere"), "{stderr}");
+    assert!(!stderr.contains("pins another key"), "{stderr}");
     assert_eq!(trust_records(&sandbox), 0);
 }
 
