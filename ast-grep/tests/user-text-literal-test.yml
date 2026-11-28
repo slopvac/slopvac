@@ -8,9 +8,9 @@ valid:
   # Layout: a literal of white space only is not text, as `"\n"` is not.
   - 'fn f() { write!(out, "  ")?; }'
   - 'fn f() { write!(out, " ")?; }'
-  - 'fn f() { print!("  "); }'
-  - 'fn f() { out.push_str("  "); }'
-  - 'fn f() { out.push_str("\n"); }'
+  - 'fn f() { writeln!(out, "  ")?; }'
+  - 'fn f() { write!(out, "\n")?; }'
+  - 'fn f() { let s = format!("  "); }'
   - 'fn f() { cmd.help(HELP.as_static()); }'
   # CliError: a catalog render, a variable or a call is not a literal message.
   - 'fn f() { CliError::new("usage", text(&Msg::A)); }'

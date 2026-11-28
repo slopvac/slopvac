@@ -96,6 +96,46 @@ data dir: <external>/slopvac (absent)\n\
 state dir: <external>/slopvac (absent)\n";
 
 #[test]
+fn an_install_receipt_names_the_channel_in_the_first_line() {
+    let w = World::new();
+    // A receipt whose prefix is the directory of the running binary makes it an installer
+    // install, whatever the host has.
+    let exe = fs::canonicalize(cargo_bin!("slopvac")).expect("binary path");
+    let receipts = w.root.path().join("receipts");
+    fs::create_dir(&receipts).expect("directory");
+    fs::write(
+        receipts.join("slopvac-receipt.json"),
+        serde_json::json!({
+            "binaries": ["slopvac"],
+            "install_layout": "flat",
+            "install_prefix": exe.parent().expect("binary directory"),
+            "provider": {"source": "cargo-dist", "version": "0.34.0"},
+            "source": {"app_name": "slopvac", "name": "slopvac", "owner": "slopvac", "release_type": "github"},
+            "version": "3.0.0",
+        })
+        .to_string(),
+    )
+    .expect("receipt");
+    let assert = w
+        .command(&[])
+        .env("AXOUPDATER_CONFIG_PATH", &receipts)
+        .arg("doctor")
+        .assert()
+        .code(0);
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).expect("utf8");
+    let first = stdout.lines().next().expect("a first line");
+    assert_eq!(
+        first,
+        format!(
+            "slopvac {} (installer) on {}/{}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+    );
+}
+
+#[test]
 fn an_empty_project_reports_the_defaults() {
     let w = World::new();
     let (code, rest) = w.report(&[]);
