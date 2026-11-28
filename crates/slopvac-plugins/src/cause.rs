@@ -119,15 +119,32 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
 pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
     let text = match e {
         SyncError::Revocation(inner) => return revocation(inner),
+        SyncError::Unsigned { .. }
+        | SyncError::Sign { .. }
+        | SyncError::SignatureDiffersFromLock { .. } => return signature(e),
         SyncError::CacheTampered { id, path } => cache_tampered(id, Path::new(&under(path, root))),
         SyncError::CacheUnreadable { id, path, cause } => {
             cache_unreadable(id, Path::new(&under(path, root)), cause)
         }
         SyncError::OfflinePackMissing { .. }
-        | SyncError::Unsigned { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
         | SyncError::LockMismatch(_) => e.to_string(),
+        _ => withheld(e.code()),
+    };
+    Reported::new(e.code(), text)
+}
+
+/// A refusal of the signature check. It names no path, so it needs no root. The text shows for
+/// an entry the lock does not sign and for a key that its pair no longer pins, because each
+/// names the next step. Any other signature text can quote the statement, so it is withheld.
+pub(crate) fn signature(e: &SyncError) -> Reported {
+    let text = match e {
+        SyncError::Unsigned { .. }
+        | SyncError::Sign {
+            source: SignError::KeyReplaced { .. },
+            ..
+        } => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
