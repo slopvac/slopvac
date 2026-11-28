@@ -2455,6 +2455,33 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
+    /// A lock entry in the first-party namespace that names a well-formed key id other than the
+    /// compiled key is refused before any cached file is read. The pair has no user pin, so `trust`
+    /// withholds the refusal and does not say that `slopvac` pins another key.
+    #[test]
+    fn trust_withholds_a_first_party_lock_entry_that_names_another_key() {
+        let sandbox = Sandbox::new();
+        let signer = signed_fixture::Key::secondary();
+        let named = signer.public().key_id();
+        cache_fmt_planted(&sandbox, &signer, &named, "slopvac", "slopvac", &named);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert!(!stderr.contains("pins another key"), "{stderr}");
+        assert!(!stderr.contains("plugins update"), "{stderr}");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
     /// K22: `pin` and `rotate` run online with stdin closed and every request routed to a tally
     /// that answers nothing. Each finishes within the deadline with its own result, prompts for
     /// nothing, and opens no connection.
