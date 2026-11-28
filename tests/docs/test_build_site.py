@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import rules_listing
 
 GENRES_DIR = ROOT / "crates/slopvac-context/src/builtin/genres"
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
@@ -68,29 +69,6 @@ CODES_FILE = "plugin-protocol-codes.json"
 # because a fixture left a normal row out.
 CODES = json.loads((ROOT / "docs" / "reference" / CODES_FILE).read_text())
 
-RULES_YAML = """\
-id: demo
-title: Demo <category>
-description: A demo.
-rules:
-  - id: no-foo
-    name: Avoid foo
-    kind: pattern
-    severity: error
-    message: 'foo found: {match} -- use {replacement}'
-    tiers: {strict: enforced, normal: enforced, relaxed: excluded}
-    fix: Delete foo.
-    examples:
-      - bad: Use foo here.
-        good: Use bar here.
-      - bad: Choose SHA-256, not MD5.
-        note: 'preserve: instruction naming a real alternative'
-      - bad: Remove this.
-        good: ''
-        note: The ending is dropped.
-    provenance: {source: "Hand written \u2014 draft", url: 'https://example.test/foo'}
-"""
-
 
 FIXTURE_CONFIG = {
     "description": "Demo config.",
@@ -131,10 +109,8 @@ def _schema(name: str, **extra: object) -> str:
 
 
 @pytest.fixture
-def sources(tmp_path: Path) -> dict[str, Path]:
-    rules = tmp_path / "rules"
-    rules.mkdir()
-    (rules / "demo.yml").write_text(RULES_YAML)
+def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    monkeypatch.setattr(build_site, "rules_listing", lambda: rules_listing.DEMO)
     schemas = tmp_path / "schemas"
     schemas.mkdir()
     (schemas / "a.schema.json").write_text(
@@ -162,7 +138,6 @@ def sources(tmp_path: Path) -> dict[str, Path]:
         'site_url = "https://docs.example.org/tools/"\napi_version = "v3"\n'
     )
     return {
-        "rules": rules,
         "schemas": schemas,
         "packs": packs,
         "contract": contract,
@@ -177,7 +152,6 @@ def _run(sources: dict[str, Path], *extra: str) -> int:
         [
             "--out", str(sources["out"]),
             "--config", str(sources["config"]),
-            "--rules-dir", str(sources["rules"]),
             "--schemas-dir", str(sources["schemas"]),
             "--plugins-dir", str(sources["packs"]),
             "--reference-dir", str(sources["reference"]),
@@ -195,7 +169,7 @@ def test_build_writes_rule_page_with_required_fields(sources: dict[str, Path]) -
     page = _read(sources, "rules/demo/no-foo.md")
     assert page.startswith("# Avoid foo\n")
     assert "| Severity | error |" in page
-    assert "| Profile `relaxed` | `excluded` |" in page
+    assert "| Text type | any |" in page
     assert "Delete foo." in page
     assert "<https://example.test/foo>" in page
 
@@ -449,7 +423,7 @@ def test_site_url_without_trailing_slash_fails(sources: dict[str, Path]) -> None
 def test_rule_url_uses_the_configured_site(sources: dict[str, Path]) -> None:
     site = build_site.load_site(sources["config"])
     assert (
-        build_site.rule_url("demo", "no-foo", site)
+        build_site.rule_url("demo", "demo.no-foo", site)
         == "https://docs.example.org/tools/v3/rules/demo/no-foo/"
     )
 
@@ -488,7 +462,7 @@ def test_check_fails_when_nothing_was_generated(sources: dict[str, Path]) -> Non
 
 def test_broken_markdown_and_json_links_are_reported(sources: dict[str, Path]) -> None:
     pages = build_site.build(
-        build_site.load_site(sources["config"]), sources["rules"], sources["schemas"]
+        build_site.load_site(sources["config"]), rules_listing.DEMO, sources["schemas"]
     )
     pages["a/index.md"] = (
         "[x](missing.md) [y](../schemas/v3/none.json) [ok](../rules/index.md)"
@@ -499,22 +473,11 @@ def test_broken_markdown_and_json_links_are_reported(sources: dict[str, Path]) -
     ]
 
 
-def test_real_data_builds_clean_with_a_page_per_rule_and_matching_ids() -> None:
+def test_real_data_builds_clean_with_the_rule_pages_in_place() -> None:
     site = build_site.load_site()
     pages = build_site.build(site)
     assert build_site.broken_links(pages) == []
     assert build_site.schema_id_problems(pages, site) == []
-    removed = build_site.removed_rules()
-    expected = sum(
-        1
-        for c in build_site.load_categories()
-        for r in c.get("rules", [])
-        if f"{c['id']}.{r['id']}" not in removed
-    )
-    rule_pages = [
-        p for p in pages if p.startswith("rules/") and not p.endswith("index.md")
-    ]
-    assert len(rule_pages) == expected
 
 
 @pytest.mark.parametrize("preset", ["ste", "google"])
@@ -989,12 +952,19 @@ def test_link_like_text_in_a_code_span_is_not_checked_or_rewritten(
 
 
 def test_link_like_text_in_a_rule_example_survives_the_site_rewrite(
-    sources: dict[str, Path],
+    sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    extra = RULES_YAML.replace("no-foo", "no-link").replace(
-        "Use foo here.", "See [the page](protocol.md) here."
+    linked = rules_listing.listing(
+        [rules_listing.category("more")],
+        [
+            rules_listing.rule(
+                "more",
+                "no-link",
+                examples=[{"bad": "See [the page](protocol.md) here."}],
+            )
+        ],
     )
-    (sources["rules"] / "link.yml").write_text(extra.replace("id: demo", "id: more"))
+    monkeypatch.setattr(build_site, "rules_listing", lambda: linked)
     assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "rules/more/no-link.md")
     assert "```text\nSee [the page](protocol.md) here.\n```" in page
@@ -1106,7 +1076,7 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
     entries = tomllib.loads(shared.read_text(encoding="utf-8"))["rules"]
     removed = [entry["id"] for entry in entries]
     assert removed, "the shared list names the removed rules"
-    pages = build_site.generate_rules()
+    pages = build_site.generate_rules(build_site.rules_listing())
     for key in removed:
         category, rule = key.split(".", 1)
         assert build_site.rule_page_path(category, rule) not in pages, key

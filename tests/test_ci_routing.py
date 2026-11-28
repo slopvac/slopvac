@@ -132,7 +132,6 @@ def test_code_class_runs_the_cla_text_test(path):
         "scripts/docs/build_site.py",
         "tests/docs/test_build.py",
         "schemas/v3/common.schema.json",
-        "packages/slopvac-lint/src/slopvac/rules/ai-residue.yml",
         "crates/slopvac-engine/src/lib.rs",
         "Cargo.lock",
         "rust-toolchain.toml",
