@@ -54,7 +54,8 @@ fn the_budget_sentinel_is_read_as_a_map_with_a_null_value() {
 
 #[test]
 fn a_signal_kind_is_refused_as_a_numeric_index_map() {
-    let text = "schema_version: 3\nid: t\ndetect:\n  signals:\n    - kind: {2: ~}\n      pattern: x\n";
+    let text =
+        "schema_version: 3\nid: t\ndetect:\n  signals:\n    - kind: {2: ~}\n      pattern: x\n";
     assert!(GenreSpec::from_yaml(text).is_err());
 }
 
