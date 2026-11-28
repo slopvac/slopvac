@@ -1,6 +1,8 @@
 //! A standalone HTML file gets no fix: its findings carry none, and a fix run edits nothing.
 mod common;
 
+use std::path::PathBuf;
+
 use common::{engine, rule};
 use rstest::rstest;
 use serde_json::json;
@@ -50,16 +52,28 @@ fn a_fix_run_on_an_html_file_edits_nothing_and_reports_each_fix_as_protected() {
     assert_eq!(reasons, [SkipReason::Protected]);
 }
 
-/// With no label from the caller, the notice of a fix run names the file under the root, never
-/// by the absolute path the caller gave.
-#[test]
-fn a_fix_run_names_the_file_under_the_root_in_its_notice() -> Result<(), Box<dyn std::error::Error>>
-{
-    let root = tempfile::tempdir()?;
-    let page = root.path().join("page.html");
-    std::fs::write(&page, "<p>We use delta now.</p>\n")?;
-    let FileFix::Done(result) = fix_file(&swap(), root.path(), &page, Kind::Html, false, None)?
-    else {
+/// With no label from the caller, the notice of a fix run names the file by its path under the
+/// root, directories included, never by the absolute path the caller gave. A relative root is
+/// a directory in the current one, named by its file name.
+#[rstest]
+#[case::a_relative_root_and_a_target_under_it(true)]
+#[case::an_absolute_root_and_an_absolute_target(false)]
+fn a_fix_run_names_the_file_by_its_path_under_the_root_in_its_notice(
+    #[case] relative: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir_in(std::env::current_dir()?)?;
+    std::fs::create_dir(dir.path().join("docs"))?;
+    std::fs::write(
+        dir.path().join("docs/page.html"),
+        "<p>We use delta now.</p>\n",
+    )?;
+    let (root, target) = if relative {
+        let name = dir.path().file_name().ok_or("the directory has no name")?;
+        (PathBuf::from(name), PathBuf::from("docs/page.html"))
+    } else {
+        (dir.path().to_path_buf(), dir.path().join("docs/page.html"))
+    };
+    let FileFix::Done(result) = fix_file(&swap(), &root, &target, Kind::Html, false, None)? else {
         return Err("the fix run was refused".into());
     };
     let shown: Vec<(Option<&str>, &str)> = result
@@ -70,8 +84,8 @@ fn a_fix_run_names_the_file_under_the_root_in_its_notice() -> Result<(), Box<dyn
     assert_eq!(
         shown,
         [(
-            Some("page.html"),
-            "page.html: fixes are not applied in HTML files"
+            Some("docs/page.html"),
+            "docs/page.html: fixes are not applied in HTML files"
         )]
     );
     Ok(())
