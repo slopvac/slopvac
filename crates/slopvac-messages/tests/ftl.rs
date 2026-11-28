@@ -180,3 +180,40 @@ fn the_check_rejects_text_outside_the_grammar() {
         assert!(check_ftl(bad).is_err(), "accepted {bad:?}");
     }
 }
+
+/// An entry with the given template and no parameters, for the export of white space.
+const fn plain(code: &'static str, template: &'static str) -> slopvac_messages::Entry {
+    slopvac_messages::Entry::new(
+        code,
+        slopvac_messages::Kind::Text,
+        "Test::Variant",
+        template,
+        &[],
+        "Summary.",
+    )
+}
+
+/// Fluent trims the blanks at both ends of a value, so the export writes each as a quoted
+/// placeholder.
+#[rstest::rstest]
+#[case::leading("  two", "ws = { \" \" }{ \" \" }two\n")]
+#[case::trailing("help: ", "ws = help:{ \" \" }\n")]
+#[case::both(" mid  ", "ws = { \" \" }mid{ \" \" }{ \" \" }\n")]
+#[case::only_blanks("  ", "ws = { \" \" }{ \" \" }\n")]
+#[case::inner_blanks_stay("a  b", "ws = a  b\n")]
+fn a_blank_at_either_end_of_a_value_is_a_quoted_placeholder(
+    #[case] template: &'static str,
+    #[case] expected: &str,
+) {
+    let ftl = to_ftl(&[plain("ws", template)]);
+    assert!(ftl.ends_with(&format!("{expected}\n")), "{ftl}");
+}
+
+#[test]
+fn a_blank_before_a_placeholder_is_quoted_and_the_blank_between_two_is_not() {
+    let ftl = to_ftl(&[plain("ws", " {a} {b} ")]);
+    assert!(
+        ftl.ends_with("ws = { \" \" }{ $a } { $b }{ \" \" }\n\n"),
+        "{ftl}"
+    );
+}
