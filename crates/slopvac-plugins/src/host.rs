@@ -302,14 +302,15 @@ pub struct PluginSpec {
 /// [`SpawnGate`] chose.
 ///
 /// The host spawns from these, never from the spec's own paths. A launch from a private copy
-/// of the tree owns that copy, and the connection keeps it until the plugin has been reaped.
+/// of the tree owns that copy. The host hands it to the waiter, which drops it once it has
+/// reaped the plugin.
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct Launch {
     program: PathBuf,
     cwd: PathBuf,
-    /// Held, never read: dropping it removes the copy.
-    _copy: Option<RunCopy>,
+    /// Dropping it removes the copy.
+    copy: Option<RunCopy>,
 }
 
 impl Launch {
@@ -319,7 +320,7 @@ impl Launch {
         Self {
             program: spec.program.clone(),
             cwd: spec.cwd.clone(),
-            _copy: None,
+            copy: None,
         }
     }
 
@@ -328,8 +329,13 @@ impl Launch {
         Self {
             program,
             cwd: copy.tree().to_owned(),
-            _copy: Some(copy),
+            copy: Some(copy),
         }
+    }
+
+    /// Take the private copy out, so its owner decides when it goes.
+    fn take_copy(&mut self) -> Option<RunCopy> {
+        self.copy.take()
     }
 
     /// The program to run.
@@ -825,9 +831,6 @@ struct Conn {
     limits_ready: Option<Sender<()>>,
     /// Dropping this stops the lifetime watchdog.
     _watchdog_stop: Sender<()>,
-    /// Where the plugin started. A field drops after [`Drop::drop`] has killed and reaped the
-    /// group, so whatever the launch holds outlives the plugin.
-    _launch: Launch,
 }
 
 /// What ended a caller's wait for a reply.
@@ -1661,7 +1664,7 @@ fn plugin_command(
     clippy::too_many_lines,
     reason = "the catalog calls take more lines than the former literals; the body is unchanged"
 )]
-fn spawn(spec: &PluginSpec, launch: Launch, cfg: &HostConfig) -> Result<Conn, StartError> {
+fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn, StartError> {
     let spawn_failed = |e: io::Error| StartError {
         error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
         teardown: Teardown::default(),
@@ -1683,7 +1686,7 @@ fn spawn(spec: &PluginSpec, launch: Launch, cfg: &HostConfig) -> Result<Conn, St
     let group = Group::register(child.id(), cfg.process_table.clone());
     let mut leader = Leader::new(child);
     let (Some(stdin), Some(stdout), Some(stderr)) = leader.take_pipes() else {
-        group.finish(leader);
+        group.finish(leader, || {});
         return Err(StartError {
             error: PluginError::SpawnFailed(messages::named(
                 &spec.name,
@@ -1721,10 +1724,12 @@ fn spawn(spec: &PluginSpec, launch: Launch, cfg: &HostConfig) -> Result<Conn, St
     });
     {
         let shared = Arc::clone(&shared);
+        // The waiter owns the copy, so it goes only after the reap, however long that takes.
+        let copy = launch.take_copy();
         thread::spawn(move || {
             // Kill the group while the exited leader still holds its ids, then reap.
             leader.wait_exit();
-            shared.group.finish(leader);
+            shared.group.finish(leader, move || drop(copy));
             shared.on_process_exit();
         });
     }
@@ -1769,7 +1774,6 @@ fn spawn(spec: &PluginSpec, launch: Launch, cfg: &HostConfig) -> Result<Conn, St
         cancel_grace: cfg.timeouts.cancel_grace,
         limits_ready: Some(limits_ready),
         _watchdog_stop: watchdog_stop,
-        _launch: launch,
     })
 }
 
