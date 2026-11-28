@@ -15,7 +15,7 @@ use crate::messages::cli::{Reported, RunError};
 use crate::messages::sync::{cache_tampered, cache_unreadable, config_drift, update_busy};
 use crate::messages::trust::store_damaged;
 use crate::revoke::RevocationError;
-use crate::sign::{SignError, is_key_id};
+use crate::sign::SignError;
 use crate::sync::SyncError;
 use crate::trust::{TrustError, is_fixed_store_reason};
 use crate::update::UpdateError;
@@ -145,7 +145,7 @@ pub(crate) fn signature(e: &SyncError) -> Reported {
         SyncError::Sign {
             source: SignError::KeyReplaced { key_id, .. },
             ..
-        } if is_key_id(key_id) => e.to_string(),
+        } if key_id.len() == 16 && key_id.bytes().all(|b| b.is_ascii_graphic()) => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
