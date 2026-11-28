@@ -574,8 +574,16 @@ fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     if !file.pins.iter().all(|p| scopes.insert(p.scope())) {
         return Err(corrupt(TrustPhrase::StorePinDuplicate.as_static().into()));
     }
-    // Every pin and every record is checked on each read, so no snapshot and no change goes
-    // ahead on a store that is damaged outside the entry it touches.
+    Ok(file)
+}
+
+/// Scratch break: the pin key and record hash checks, run only before a write.
+fn validate_entries(file: &StoreFile, path: &Path) -> Result<(), TrustError> {
+    let corrupt = |why: String| TrustError::Corrupt {
+        path: path.to_owned(),
+        why,
+        not_json: false,
+    };
     if file
         .pins
         .iter()
@@ -586,7 +594,7 @@ fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     if file.records.iter().any(|r| Digest::parse(&r.hash).is_err()) {
         return Err(corrupt(TrustPhrase::StoreRecordHash.as_static().into()));
     }
-    Ok(file)
+    Ok(())
 }
 
 /// Whether `why`, the reason of a [`TrustError::Corrupt`], is one of the store reader's fixed
@@ -783,6 +791,7 @@ impl TrustStore {
         f: impl FnOnce(&mut StoreFile) -> Result<T, TrustError>,
     ) -> Result<T, TrustError> {
         let mut file = self.read()?;
+        validate_entries(&file, &self.path())?;
         let encode = |_| TrustError::Corrupt {
             path: self.path(),
             why: TrustPhrase::StoreInvalid.as_static().into(),
