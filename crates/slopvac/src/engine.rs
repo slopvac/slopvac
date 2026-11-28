@@ -971,7 +971,7 @@ fn read_block(item: &Item) -> DocumentBlocks {
 }
 
 /// Read the `slopvac:` block and the inline directives of `text`, a document of the engine
-/// kind `kind`, under the policy of `config`, or the core defaults when no config applies.
+/// kind `kind`, under the policy of `config`, or the core defaults when `config` is `None`.
 pub(crate) fn read_block_under(
     text: &str,
     shown: &str,

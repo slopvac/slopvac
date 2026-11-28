@@ -483,7 +483,7 @@ pub struct DocumentBlocks {
 
 impl DocumentBlocks {
     /// Read the document `text` of the engine kind `kind`, shown as `shown`, under the policy
-    /// of `config` (the core policy when no config applies).
+    /// of `config` (the core policy when `config` is `None`).
     ///
     /// A standalone HTML file has no front matter, as the engine reads it, so a block at its
     /// top is prose and only its inline directives count. Every reader of a document's own
@@ -531,7 +531,7 @@ pub struct DocumentLayers {
 
 impl DocumentLayers {
     /// Read the layers of the document `text` of the engine kind `kind`, shown as `shown`,
-    /// under the policy of `config` (the core policy when no config applies). See
+    /// under the policy of `config` (the core policy when `config` is `None`). See
     /// [`DocumentBlocks::read`].
     #[must_use]
     pub fn read(text: &str, shown: &str, kind: Kind, config: Option<&LoadedConfig>) -> Self {
