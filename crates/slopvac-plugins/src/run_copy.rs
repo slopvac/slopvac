@@ -185,6 +185,8 @@ impl RunCopy {
             .map(|m| identity(&m))
             .map_err(|e| failed_io(&e))?;
         let made = start_copy(&copy).and_then(|lock| {
+            // The break: the guard is released right after the per-copy lock.
+            drop(held);
             fill(&copy, files)?;
             runs.rename(&staged, &runs, &name)
                 .map_err(|e| failed_io(&e))?;
@@ -201,7 +203,6 @@ impl RunCopy {
                 return Err(e);
             }
         };
-        drop(held);
         Ok(Self {
             tree: run_dir.join(&name).join(TREE),
             runs,
