@@ -241,9 +241,8 @@ impl World {
 }
 
 mod conformance {
-    use super::binary::{counting_gh, report_args, slopvac};
+    use super::binary::{counting_gh, finish, report_args, slopvac};
     use super::*;
-    use predicates::prelude::*;
 
     // The built binary is a development build, so it is the stable channel.
     /// Conformance: N14
@@ -254,11 +253,15 @@ mod conformance {
         let state = tempfile::tempdir().unwrap();
         let work = tempfile::tempdir().unwrap();
         let body = work.path().join("b.md");
-        slopvac(bin_dir.path(), state.path())
-            .args(report_args(&body, &["--unattended"]))
-            .assert()
-            .code(2)
-            .stderr(predicate::str::contains("error[report-unattended-stable]"));
+        let (code, stderr) = finish(
+            slopvac(bin_dir.path(), state.path(), work.path())
+                .args(report_args(&body, &["--unattended"])),
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(
+            stderr.contains("error[report-unattended-stable]"),
+            "{stderr}"
+        );
         assert!(!log.exists(), "gh ran");
         assert!(!body.exists(), "the body was written");
         assert_eq!(std::fs::read_dir(state.path()).unwrap().count(), 0);
@@ -605,10 +608,10 @@ fn an_attended_filing_needs_no_record() {
 
 /// The built binary. It is a development build, so it is a stable channel.
 mod binary {
+    use std::time::Duration;
+
     use super::*;
-    use assert_cmd::Command;
-    use assert_cmd::cargo::CommandCargoExt;
-    use predicates::prelude::*;
+    use snapbox::cmd::{Command, cargo_bin};
 
     /// A `gh` on `PATH` that records every call and answers as a logged-in `gh` does.
     pub(super) fn counting_gh(dir: &Path) -> PathBuf {
@@ -624,8 +627,10 @@ mod binary {
         log
     }
 
-    pub(super) fn slopvac(bin_dir: &Path, state: &Path) -> Command {
-        let mut std_cmd = std::process::Command::cargo_bin("slopvac").expect("binary builds");
+    /// The binary in `cwd`, with `bin_dir` as the only place to find `gh` and the reporting
+    /// record under `state`.
+    pub(super) fn slopvac(bin_dir: &Path, state: &Path, cwd: &Path) -> Command {
+        let mut cmd = Command::new(cargo_bin!("slopvac"));
         for var in [
             "CI",
             "GITHUB_ACTIONS",
@@ -637,14 +642,24 @@ mod binary {
             "FORCE_COLOR",
             "CLICOLOR_FORCE",
         ] {
-            std_cmd.env_remove(var);
+            cmd = cmd.env_remove(var);
         }
-        std_cmd
-            .env("NO_COLOR", "1")
+        cmd.env("NO_COLOR", "1")
             .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("PATH", bin_dir)
-            .env("XDG_STATE_HOME", state);
-        Command::from_std(std_cmd)
+            .env("XDG_STATE_HOME", state)
+            .current_dir(cwd)
+            .timeout(Duration::from_secs(30))
+    }
+
+    /// The exit code and the standard error of a run.
+    pub(super) fn finish(cmd: Command) -> (Option<i32>, String) {
+        let assert = cmd.assert();
+        let output = assert.get_output();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
     }
 
     pub(super) fn report_args(body: &Path, flags: &[&str]) -> Vec<String> {
@@ -679,10 +694,11 @@ mod binary {
         std::fs::write(dir.join("reporting.json"), &record).unwrap();
         let work = tempfile::tempdir().unwrap();
         let body = work.path().join("b.md");
-        slopvac(bin_dir.path(), state.path())
-            .args(report_args(&body, &["--yes"]))
-            .assert()
-            .code(0);
+        let (code, stderr) = finish(
+            slopvac(bin_dir.path(), state.path(), work.path())
+                .args(report_args(&body, &["--yes"])),
+        );
+        assert_eq!(code, Some(0), "{stderr}");
         let calls = std::fs::read_to_string(log).unwrap();
         assert!(calls.contains("issue create"), "{calls}");
         assert!(!calls.contains("issue list"), "{calls}");
@@ -700,13 +716,13 @@ mod binary {
         let body = work.path().join("b.md");
         let sample = work.path().join("s.txt");
         std::fs::write(&sample, "text").unwrap();
-        slopvac(bin_dir.path(), state.path())
-            .args(report_args(
+        let (code, stderr) = finish(
+            slopvac(bin_dir.path(), state.path(), work.path()).args(report_args(
                 &body,
                 &["--unattended", "--include-text", sample.to_str().unwrap()],
-            ))
-            .assert()
-            .code(2)
-            .stderr(predicate::str::contains("error[usage]"));
+            )),
+        );
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.contains("error[usage]"), "{stderr}");
     }
 }
