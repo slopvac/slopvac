@@ -966,8 +966,9 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
         })
     };
     let load = loader.load(pack);
-    // The loader refused the signing key. The cached signature check reports why, as it reports
-    // it for a key that has a pin; a key with no pin then reports as sync reports it.
+    // A `KeyRefused` load means the signing key has no pin, or the cached signature does not
+    // verify. The cached signature check reports why, as it reports it for a key that has a pin;
+    // a key with no pin then reports as sync reports it.
     if matches!(load, Err(LoadError::KeyRefused)) {
         verify_cached()?;
         if let Err(e @ SyncError::Sign { .. }) = pinned_signer(pack, runner.policy) {

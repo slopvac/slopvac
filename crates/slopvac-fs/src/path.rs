@@ -74,8 +74,8 @@ pub fn display_under_root(path: &Path, root: &Path) -> String {
 /// Show `path` as outside every project: `<external>/<file name>`, or `<external>` when it has
 /// no file name. The path is normalised lexically first.
 ///
-/// This is the form [`display_under_root`] gives a path outside the root, for a caller that
-/// knows the path is outside every project, such as a file in a per-user directory.
+/// [`display_under_root`] gives a path outside the root the same form. Call this function when
+/// the path is known to be outside every project, such as a file in a per-user directory.
 #[must_use]
 pub fn display_external(path: &Path) -> String {
     match lexical_normalize(path).file_name() {
