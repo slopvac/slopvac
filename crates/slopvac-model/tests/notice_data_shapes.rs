@@ -115,6 +115,8 @@ fn a_shape_that_matches_its_code_is_read_and_valid(#[case] code: &str, #[case] d
 #[case::mismatch_reported_wrong_type("review-model-reported-mismatch", mismatch(&json!({"reported": []})))]
 #[case::mismatch_item_role_unknown("review-model-reported-mismatch", mismatch(&json!({"items": item("other", &json!(1))})))]
 #[case::mismatch_item_line_zero("review-model-reported-mismatch", mismatch(&json!({"items": item("changed", &json!(0))})))]
+#[case::same_item_array("review-model-same", same(&json!({"reviewer_source": "reported", "items": [["changed", 3]]})))]
+#[case::mismatch_item_array("review-model-reported-mismatch", mismatch(&json!({"items": [["changed", 3]]})))]
 fn a_shape_off_its_code_is_refused_by_the_reader_and_the_schema(
     #[case] code: &str,
     #[case] data: Value,

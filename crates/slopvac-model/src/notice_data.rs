@@ -262,6 +262,60 @@ pub struct ModelMismatchNoticeData {
     pub items: Vec<ItemLocation>,
 }
 
+impl PathBudgetNoticeData {
+    /// The data of a budget that stopped work at `path`.
+    #[must_use]
+    pub fn new(budget: impl Into<String>, limit: u64, path: impl Into<String>) -> Self {
+        Self {
+            budget: budget.into(),
+            limit,
+            path: path.into(),
+        }
+    }
+}
+
+impl UnknownRuleNoticeData {
+    /// The data of a rule id that no rule has, with the position of the key when known.
+    #[must_use]
+    pub fn new(
+        rule: impl Into<String>,
+        line: Option<NonZeroUsize>,
+        column: Option<NonZeroUsize>,
+    ) -> Self {
+        Self {
+            rule: rule.into(),
+            line,
+            column,
+        }
+    }
+}
+
+impl ModelMismatchNoticeData {
+    /// The data of a reported model that is not the requested one. `items` lists the payload
+    /// items the reported model covers, at least one.
+    ///
+    /// # Errors
+    /// [`NoticeError::DataShape`] when `items` is empty.
+    pub fn new(
+        requested: impl Into<String>,
+        requested_source: RequestedSource,
+        reported: impl Into<String>,
+        items: Vec<ItemLocation>,
+    ) -> Result<Self, NoticeError> {
+        if items.is_empty() {
+            return Err(NoticeError::DataShape(
+                REVIEW_MODEL_REPORTED_MISMATCH.to_owned(),
+            ));
+        }
+        Ok(Self {
+            requested: requested.into(),
+            requested_source,
+            reported: reported.into(),
+            items,
+        })
+    }
+}
+
 /// `items` is required when the reviewer is the reported model, and absent otherwise.
 fn model_same_conditions(schema: &mut Schema) {
     let conditions = schemars::json_schema!({"allOf": [
@@ -286,6 +340,33 @@ fn model_same_conditions(schema: &mut Schema) {
 }
 
 impl ModelSameNoticeData {
+    /// The data of a reviewer that is the author's model. `items` lists the payload items the
+    /// reported model covers: at least one when `reviewer_source` is
+    /// [`ReviewerSource::Reported`], and empty otherwise.
+    ///
+    /// # Errors
+    /// [`NoticeError::DataShape`] when `items` and `reviewer_source` do not agree.
+    pub fn new(
+        author: impl Into<String>,
+        author_source: AuthorSource,
+        reviewer: impl Into<String>,
+        reviewer_source: ReviewerSource,
+        items: Vec<ItemLocation>,
+    ) -> Result<Self, NoticeError> {
+        let data = Self {
+            author: author.into(),
+            author_source,
+            reviewer: reviewer.into(),
+            reviewer_source,
+            items: (!items.is_empty()).then_some(items),
+        };
+        if data.items_agree() {
+            Ok(data)
+        } else {
+            Err(NoticeError::DataShape(REVIEW_MODEL_SAME.to_owned()))
+        }
+    }
+
     /// Whether `items` agrees with `reviewer_source`: at least one item for a reported
     /// reviewer, none for any other.
     fn items_agree(&self) -> bool {
@@ -439,11 +520,7 @@ impl NoticeData {
     ) -> Self {
         Self {
             code,
-            shape: Shape::PathBudget(PathBudgetNoticeData {
-                budget: budget.into(),
-                limit,
-                path: path.into(),
-            }),
+            shape: Shape::PathBudget(PathBudgetNoticeData::new(budget, limit, path)),
         }
     }
 
@@ -456,11 +533,7 @@ impl NoticeData {
     ) -> Self {
         Self {
             code: CONFIG_UNKNOWN_RULE,
-            shape: Shape::UnknownRule(UnknownRuleNoticeData {
-                rule: rule.into(),
-                line,
-                column,
-            }),
+            shape: Shape::UnknownRule(UnknownRuleNoticeData::new(rule, line, column)),
         }
     }
 
@@ -477,16 +550,8 @@ impl NoticeData {
         reviewer_source: ReviewerSource,
         items: Vec<ItemLocation>,
     ) -> Result<Self, NoticeError> {
-        let data = ModelSameNoticeData {
-            author: author.into(),
-            author_source,
-            reviewer: reviewer.into(),
-            reviewer_source,
-            items: (!items.is_empty()).then_some(items),
-        };
-        if !data.items_agree() {
-            return Err(NoticeError::DataShape(REVIEW_MODEL_SAME.to_owned()));
-        }
+        let data =
+            ModelSameNoticeData::new(author, author_source, reviewer, reviewer_source, items)?;
         Ok(Self {
             code: REVIEW_MODEL_SAME,
             shape: Shape::ModelSame(data),
@@ -504,19 +569,10 @@ impl NoticeData {
         reported: impl Into<String>,
         items: Vec<ItemLocation>,
     ) -> Result<Self, NoticeError> {
-        if items.is_empty() {
-            return Err(NoticeError::DataShape(
-                REVIEW_MODEL_REPORTED_MISMATCH.to_owned(),
-            ));
-        }
+        let data = ModelMismatchNoticeData::new(requested, requested_source, reported, items)?;
         Ok(Self {
             code: REVIEW_MODEL_REPORTED_MISMATCH,
-            shape: Shape::ModelMismatch(ModelMismatchNoticeData {
-                requested: requested.into(),
-                requested_source,
-                reported: reported.into(),
-                items,
-            }),
+            shape: Shape::ModelMismatch(data),
         })
     }
 
