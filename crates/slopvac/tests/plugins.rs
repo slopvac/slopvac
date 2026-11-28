@@ -2224,9 +2224,12 @@ fn trust_never_names_a_namespace_that_only_the_statement_claims(
 /// The first-party namespace takes no user pin: its pair holds only the compiled key. A cached
 /// statement that names another namespace and claims another well-formed key id is therefore not
 /// a key replacement, and `trust` withholds the refusal. The text neither names the statement's
-/// namespace nor says that `slopvac` pins another key.
-#[test]
-fn trust_does_not_say_the_first_party_namespace_pins_another_key() {
+/// namespace nor says that `slopvac` pins another key. The same holds when the statement names
+/// `slopvac` itself.
+#[rstest::rstest]
+#[case::another_namespace("elsewhere")]
+#[case::the_same_namespace("slopvac")]
+fn trust_does_not_say_the_first_party_namespace_pins_another_key(#[case] statement_ns: &str) {
     let sandbox = Sandbox::new();
     let compiled = slopvac_plugins::sign::KeyPolicy::compiled()
         .unwrap()
@@ -2237,7 +2240,7 @@ fn trust_does_not_say_the_first_party_namespace_pins_another_key() {
         &sandbox,
         &signer,
         &signer.public().key_id(),
-        "elsewhere",
+        statement_ns,
         "slopvac",
         &compiled,
     );
@@ -2256,6 +2259,7 @@ fn trust_does_not_say_the_first_party_namespace_pins_another_key() {
     );
     assert!(!stderr.contains("elsewhere"), "{stderr}");
     assert!(!stderr.contains("pins another key"), "{stderr}");
+    assert!(!stderr.contains("plugins update"), "{stderr}");
     assert_eq!(trust_records(&sandbox), 0);
 }
 
