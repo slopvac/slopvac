@@ -2356,3 +2356,10 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "if-changed"
 reason = "Output schema: the notice now declares the documented data keys of review-model-reported-mismatch. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
 approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of `context-budget-exceeded`, `config-budget-exceeded`, `config-unknown-rule`, `review-model-same` and `review-model-reported-mismatch`. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
