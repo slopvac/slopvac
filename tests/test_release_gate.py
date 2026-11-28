@@ -580,3 +580,94 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
     assert len(out) == 2 + 22
+
+
+# --- command-only mode -------------------------------------------------------
+
+
+@pytest.fixture
+def commands_only_cli(monkeypatch, capsys, tmp_path):
+    """Run `main --commands-only`; return (exit code, rows, argv of every process run).
+
+    The evidence path never exists, so a read of it would show up as failing rows.
+    """
+
+    def run(runner=None, config=None):
+        calls: list[list[str]] = []
+        inner = runner or fake_runner({})
+
+        def recording(argv):
+            calls.append(list(argv))
+            return inner(argv)
+
+        monkeypatch.setattr(gate, "run_process", recording)
+        args = [
+            "--json",
+            "--commands-only",
+            "--evidence",
+            str(tmp_path / "absent.toml"),
+        ]
+        if config is not None:
+            path = tmp_path / "gate.toml"
+            path.write_text(config, encoding="utf-8")
+            args += ["--config", str(path)]
+        try:
+            code = gate.main(args)
+        except SystemExit as err:
+            raise AssertionError(
+                f"main exited {err.code}: {capsys.readouterr().err}"
+            ) from err
+        return code, json.loads(capsys.readouterr().out), calls
+
+    return run
+
+
+def test_commands_only_runs_the_eight_items_and_nothing_else(commands_only_cli):
+    code, rows, _ = commands_only_cli()
+    assert code == 0
+    assert [r["id"] for r in rows] == ["suites-configured", *COMMANDS]
+    assert {r["status"] for r in rows} == {"pass"}
+
+
+def test_commands_only_never_runs_the_tracker_or_reads_the_evidence(commands_only_cli):
+    _, rows, calls = commands_only_cli()
+    assert [c for c in calls if c[0] == "bd"] == []
+    assert calls == list(COMMANDS.values())
+    assert not [r for r in rows if r["id"].startswith("evidence")]
+
+
+def test_commands_only_exits_one_when_an_item_fails(commands_only_cli):
+    code, rows, _ = commands_only_cli(runner=fake_runner({}, command_exit=3))
+    assert code == 1
+    assert {r["status"] for r in rows if r["id"] in COMMANDS} == {"fail"}
+
+
+def test_commands_only_exits_two_when_a_tool_is_missing(commands_only_cli, monkeypatch):
+    monkeypatch.setattr(
+        gate.shutil, "which", lambda name: None if name == "cargo-nextest" else name
+    )
+    code, rows, _ = commands_only_cli()
+    statuses = {r["id"]: r["status"] for r in rows}
+    assert code == 2
+    assert statuses["golden"] == "incomplete"
+    assert statuses["conformance-contract"] == "pass"
+    assert "fail" not in statuses.values()
+
+
+def test_commands_only_still_rejects_a_tampered_command(commands_only_cli):
+    shipped = (gate.REPO_ROOT / "scripts" / "release-gate.toml").read_text("utf-8")
+    tampered = shipped.replace('"test(/^golden::/)"', '"test(/^nothing::/)"')
+    assert tampered != shipped
+    code, rows, calls = commands_only_cli(config=tampered)
+    statuses = {r["id"]: r["status"] for r in rows}
+    assert code == 1
+    assert statuses["suites-configured"] == "fail"
+    assert "golden" not in statuses
+    assert not any("test(/^nothing::/)" in c for c in calls)
+
+
+def test_the_help_text_names_the_commands_only_flag(capsys):
+    with pytest.raises(SystemExit) as raised:
+        gate.main(["--help"])
+    assert raised.value.code == 0
+    assert "--commands-only" in capsys.readouterr().out

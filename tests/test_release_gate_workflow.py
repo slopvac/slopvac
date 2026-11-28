@@ -1,0 +1,233 @@
+"""Every 3.x release job that publishes waits for the release gate.
+
+`publish-pypi.yml` and `release.yml` each run the job `release-gate` (the reusable
+`release-gate.yml`), and any job that signs, uploads, attests, publishes, hosts or
+announces depends on it, directly or through other jobs. A job that uses a status
+function in its `if:` (`always()`, `!cancelled()`) runs even when a needed job failed, so
+it must name the gate's result itself. The publishing jobs are found from what their
+steps do, not from a list of names. The gate job holds only read access, no secret and
+no environment.
+"""
+
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github" / "workflows"
+GATE = "release-gate"
+GATE_WORKFLOW = "release-gate.yml"
+RELEASE_WORKFLOWS = ("publish-pypi.yml", "release.yml")
+
+# The 2.x path inside release.yml. It publishes a draft that release-please made and
+# never builds a 3.x artifact; the route job sends only tags before major 3 there.
+UNGATED_2X = {("release.yml", "publish-legacy-release")}
+
+# Actions whose steps upload, attest, mint a write token or publish.
+PUBLISHING_ACTIONS = (
+    "actions/upload-artifact@",
+    "actions/attest@",
+    "actions/create-github-app-token@",
+    "pypa/gh-action-pypi-publish@",
+)
+PUBLISHING_COMMANDS = re.compile(
+    r"\bgh\s+(release|api)\b|\bgit\s+push\b|\btwine\b|\buv\s+publish\b|\bcargo\s+publish\b"
+)
+STATUS_FUNCTION = re.compile(r"\b(always|cancelled|failure)\(\)")
+GATE_RESULT = "needs.release-gate.result == 'success'"
+
+
+def load(name: str) -> dict:
+    # BaseLoader keeps every scalar a string, so the `on` key is not read as a boolean.
+    return yaml.load(
+        (WORKFLOWS / name).read_text(encoding="utf-8"), Loader=yaml.BaseLoader
+    )
+
+
+def needs_of(job: dict) -> list[str]:
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def publishes(job: dict, docs: dict[str, dict]) -> bool:
+    """Whether the job's steps sign, upload, attest, publish, host or announce."""
+    if "environment" in job:
+        return True
+    called = job.get("uses")
+    if called:
+        callee = Path(called).name
+        if callee == GATE_WORKFLOW:
+            return False
+        return any(publishes(inner, docs) for inner in docs[callee]["jobs"].values())
+    for step in job.get("steps", []):
+        if str(step.get("uses", "")).startswith(PUBLISHING_ACTIONS):
+            return True
+        if PUBLISHING_COMMANDS.search(step.get("run", "")):
+            return True
+    return False
+
+
+def ancestors(jobs: dict[str, dict], name: str) -> set[str]:
+    seen: set[str] = set()
+    todo = needs_of(jobs[name])
+    while todo:
+        current = todo.pop()
+        if current not in seen:
+            seen.add(current)
+            todo += needs_of(jobs[current])
+    return seen
+
+
+def publishing_jobs(workflow: str, docs: dict[str, dict]) -> list[str]:
+    jobs = docs[workflow]["jobs"]
+    return [
+        name
+        for name, job in jobs.items()
+        if name != GATE and (workflow, name) not in UNGATED_2X and publishes(job, docs)
+    ]
+
+
+def problems(docs: dict[str, dict]) -> list[str]:
+    found: list[str] = []
+    for workflow in RELEASE_WORKFLOWS:
+        jobs = docs[workflow]["jobs"]
+        if GATE not in jobs:
+            found.append(f"{workflow}: no {GATE} job")
+            continue
+        for name in publishing_jobs(workflow, docs):
+            if GATE not in ancestors(jobs, name):
+                found.append(f"{workflow}:{name} does not depend on {GATE}")
+            condition = str(jobs[name].get("if", ""))
+            if STATUS_FUNCTION.search(condition):
+                if GATE not in needs_of(jobs[name]):
+                    found.append(
+                        f"{workflow}:{name} runs on a status function but does not need {GATE} directly"
+                    )
+                if GATE_RESULT not in condition:
+                    found.append(
+                        f"{workflow}:{name} runs on a status function without `{GATE_RESULT}`"
+                    )
+        if any(n in publishing_jobs(workflow, docs) for n in ancestors(jobs, GATE)):
+            found.append(f"{workflow}: {GATE} waits for a publishing job")
+        found += gate_job_problems(workflow, jobs[GATE], docs)
+    if GATE_WORKFLOW in docs:
+        found += gate_workflow_problems(docs[GATE_WORKFLOW])
+    else:
+        found.append(f"{GATE_WORKFLOW} is missing")
+    return found
+
+
+def gate_job_problems(workflow: str, job: dict, docs: dict[str, dict]) -> list[str]:
+    found = []
+    if Path(job.get("uses", "")).name != GATE_WORKFLOW:
+        found.append(f"{workflow}:{GATE} must call {GATE_WORKFLOW}")
+    if job.get("permissions") != {"contents": "read"}:
+        found.append(f"{workflow}:{GATE} permissions are {job.get('permissions')!r}")
+    for key in ("environment", "secrets", "steps"):
+        if key in job:
+            found.append(f"{workflow}:{GATE} sets `{key}`")
+    return found
+
+
+def gate_workflow_problems(doc: dict) -> list[str]:
+    found = []
+    text = (WORKFLOWS / GATE_WORKFLOW).read_text(encoding="utf-8")
+    if "secrets." in text or "secrets:" in text:
+        found.append(f"{GATE_WORKFLOW} names a secret")
+    call = (doc["on"] or {}).get("workflow_call") or {}
+    if "secrets" in call:
+        found.append(f"{GATE_WORKFLOW} declares secrets")
+    if doc.get("permissions") not in ({}, "{}", None):
+        found.append(
+            f"{GATE_WORKFLOW} top-level permissions are {doc.get('permissions')!r}"
+        )
+    for name, job in doc["jobs"].items():
+        if "environment" in job:
+            found.append(f"{GATE_WORKFLOW}:{name} sets an environment")
+        if job.get("permissions") != {"contents": "read"}:
+            found.append(
+                f"{GATE_WORKFLOW}:{name} permissions are {job.get('permissions')!r}"
+            )
+    return found
+
+
+@pytest.fixture(scope="module")
+def docs() -> dict[str, dict]:
+    return {path.name: load(path.name) for path in WORKFLOWS.glob("*.yml")}
+
+
+def test_every_publishing_job_waits_for_the_release_gate(docs):
+    assert problems(docs) == []
+
+
+@pytest.mark.parametrize(
+    ("workflow", "expected"),
+    [
+        ("publish-pypi.yml", {"sign", "publish", "prerelease"}),
+        (
+            "release.yml",
+            {
+                "plan",
+                "build-local-artifacts",
+                "sign",
+                "host",
+                "publish-homebrew-formula",
+            },
+        ),
+    ],
+)
+def test_the_publishing_jobs_are_found_from_their_steps(docs, workflow, expected):
+    assert expected <= set(publishing_jobs(workflow, docs))
+
+
+def test_removing_a_needs_edge_is_caught(docs):
+    broken = deepcopy(docs)
+    jobs = broken["publish-pypi.yml"]["jobs"]
+    jobs["sign"]["needs"] = [n for n in needs_of(jobs["sign"]) if n != GATE]
+    # `archives` and `wheels` still reach the gate, so cut every path to it.
+    for name in ("wheels", "archives", "validate"):
+        jobs[name]["needs"] = [n for n in needs_of(jobs[name]) if n != GATE]
+    jobs["sign"]["needs"] = ["validate"]
+    assert "publish-pypi.yml:sign does not depend on release-gate" in problems(broken)
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job"),
+    [
+        ("release.yml", "sign"),
+        ("release.yml", "host"),
+        ("release.yml", "announce"),
+        ("publish-pypi.yml", "publish"),
+    ],
+)
+def test_dropping_the_result_check_from_a_status_function_job_is_caught(
+    docs, workflow, job
+):
+    broken = deepcopy(docs)
+    jobs = broken[workflow]["jobs"]
+    assert GATE_RESULT in jobs[job]["if"]
+    jobs[job]["if"] = jobs[job]["if"].replace(f"{GATE_RESULT} && ", "")
+    assert GATE_RESULT not in jobs[job]["if"]
+    assert any(
+        f"{workflow}:{job} runs on a status function" in p for p in problems(broken)
+    )
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda doc: doc["jobs"][GATE].update(environment="release"),
+        lambda doc: doc["jobs"][GATE].update(permissions={"contents": "write"}),
+        lambda doc: doc["jobs"][GATE].update(secrets="inherit"),
+    ],
+    ids=["environment", "write-permission", "secrets"],
+)
+def test_a_gate_job_with_an_environment_a_write_or_secrets_is_caught(docs, mutate):
+    broken = deepcopy(docs)
+    mutate(broken["release.yml"])
+    assert problems(broken)
