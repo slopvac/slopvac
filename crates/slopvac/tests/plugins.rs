@@ -2099,10 +2099,6 @@ mod conformance {
     /// verifies, and sync refuses it with `signature-invalid`.
     #[test]
     fn k16_after_a_rotation_sync_refuses_the_entry_the_old_key_signed() {
-        use slopvac_plugins::revoke::RevocationList;
-        use slopvac_plugins::sign::{PinScope, RotationProof};
-        use slopvac_plugins::trust::TrustStore;
-
         let sandbox = Sandbox::new();
         let (old, new) = (
             signed_fixture::Key::primary(),
@@ -2116,9 +2112,24 @@ mod conformance {
             .assert()
             .success();
 
-        // The rotation that `plugins rotate` accepts, recorded in the same trust store. The binary
-        // takes its revocation list from the compiled root only, so the test hands the store an
-        // empty list itself.
+        rotate_acme(&sandbox, &old, &new);
+
+        let after = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+        assert_eq!(stderr_code(&after), "signature-invalid");
+    }
+
+    /// Replace the pin of `old` for `acme` on [`SIGNED_REGISTRY`] with `new`, by the rotation that
+    /// `plugins rotate` accepts, recorded in the sandbox's trust store. The binary takes its
+    /// revocation list from the compiled root only, so this hands the store an empty list itself.
+    fn rotate_acme(sandbox: &Sandbox, old: &signed_fixture::Key, new: &signed_fixture::Key) {
+        use slopvac_plugins::revoke::RevocationList;
+        use slopvac_plugins::sign::{PinScope, RotationProof};
+        use slopvac_plugins::trust::TrustStore;
+
         let (old_pk, new_pk) = (old.public(), new.public());
         let statement = format!(
             "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
@@ -2143,13 +2154,85 @@ mod conformance {
                 "2026-11-14T00:00:00Z",
             )
             .unwrap();
+    }
 
-        let after = sandbox
+    /// `fmt` signed by `key`, with `key` pinned through the binary and the tree installed by an
+    /// offline sync: what a person holds before `plugins trust`.
+    fn install_signed_fmt(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fixture::Published {
+        pin_through_the_binary(sandbox, key);
+        let published = cache_signed_fmt(sandbox, key);
+        sandbox
             .slopvac()
             .args(["--offline", "plugins", "sync"])
             .assert()
+            .success();
+        published
+    }
+
+    /// With the key pinned and the tree installed, a cached signature file that is gone while the
+    /// manifest still names it is what the load refuses: `trust` reports that refusal, with its
+    /// code, and records nothing.
+    #[test]
+    fn trust_reports_the_loads_refusal_for_a_cached_signature_file_that_is_gone() {
+        use slopvac_plugins::oci::Manifest;
+        use slopvac_plugins::sign::MEDIA_MINISIG;
+        let sandbox = Sandbox::new();
+        let published = install_signed_fmt(&sandbox, &signed_fixture::Key::primary());
+        let manifest: Manifest = serde_json::from_slice(&published.manifest).unwrap();
+        let minisig = manifest
+            .layers
+            .iter()
+            .find(|l| l.media_type == MEDIA_MINISIG)
+            .unwrap();
+        fs::remove_file(
+            plugin_store(&sandbox)
+                .join("blobs")
+                .join(minisig.digest.hex()),
+        )
+        .unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
             .code(2);
-        assert_eq!(stderr_code(&after), "signature-invalid");
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// After a rotation the pair pins only the new key, and the installed tree is the one the old
+    /// key signed. `trust` reports the load's refusal with its code and its next step, to update.
+    #[test]
+    fn trust_after_a_rotation_reports_the_loads_refusal_with_the_update_hint() {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        install_signed_fmt(&sandbox, &old);
+        rotate_acme(&sandbox, &old, &new);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            format!(
+                "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not \
+                 pinned for namespace `acme`, which pins another key; run `slopvac plugins update` \
+                 for a release that key signs\n",
+                old.public().key_id()
+            )
+        );
+        assert_eq!(trust_records(&sandbox), 0);
     }
 
     /// K22: `pin` and `rotate` run online with stdin closed and every request routed to a tally
