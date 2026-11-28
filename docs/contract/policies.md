@@ -652,6 +652,7 @@ The 3.0 binary must pass these tests. Each runs the installed binary with an iso
 | N11 | A review run with a model provider and `--dry-run` leaves the provider uncalled and prints the payload. A `lint` run leaves every provider uncalled. | `slopvac-8l4.11.3` |
 | N12 | A model provider that is untrusted or absent from the config never starts. | `slopvac-8l4.9.6` |
 | N13 | Under `CI` or `GITHUB_ACTIONS`, `report consent on` and `report consent off` each exit 2 with `report-ci-refused`, and the state directory stays empty. | `slopvac-94j` |
+| N14 | On a build that is not a release candidate, `report --gh --unattended` exits 2 with `report-unattended-stable`, starts no `gh` process and leaves the state directory as it was. | `slopvac-94j` |
 | N17 | A review run that would call a trusted provider, with no `--reviewer-model` and no `[review] model`, exits 2 with `review-model-missing` and starts no process. The same run with `--dry-run` prints the plan and exits 0. | `slopvac-8l4.11.8` |
 | R1 | With `SLOPVAC_LOG=trace`, a run over a document with a unique sentinel string logs no copy of the sentinel from the text, matches, front matter, or terms. | `slopvac-8l4.12.1` |
 | R2 | The same run over stdin logs `<stdin>` and no temporary path, in logs, errors, and panics. | `slopvac-8l4.12.9` |
