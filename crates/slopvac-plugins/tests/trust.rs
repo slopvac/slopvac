@@ -2920,6 +2920,36 @@ mod unix_only {
         assert!(started.unwrap().shutdown().clean());
     }
 
+    #[rstest::rstest]
+    #[case::mode_0775(0o775)]
+    #[case::mode_0770(0o770)]
+    fn tm86_an_ancestor_that_a_group_of_the_user_can_write_refuses_the_spawn(#[case] mode: u32) {
+        let s = Scratch::new(&format!("u-group-ancestor-{mode:o}"));
+        let (vp, mut spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let pidfile = s.dir("pid");
+        spec.args.push(pidfile.display().to_string());
+        let shared = s.dir("shared");
+        fs::create_dir(&shared).unwrap();
+        let mine = rustix::process::getgid().as_raw();
+        std::os::unix::fs::chown(&shared, None, Some(mine)).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(mode)).unwrap();
+        let runs = shared.join("runs");
+        let g = g.with_run_dir(&runs);
+        trust(&g, &vp, &spec);
+        let refused = Plugin::start(&spec, &cfg(), &g)
+            .err()
+            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                "plugin-spawn-failed",
+                "plugin failed to start: fake (preparing the plugin run directory: another user can replace a directory above it)".to_owned()
+            ))
+        );
+        assert!(!s.dir("pid.leader").exists(), "no plugin started");
+        assert!(!runs.exists(), "no copy was made");
+    }
+
     /// The child half of the test below. It does nothing unless that test runs it, with
     /// `SLOPVAC_CACHE_DIR` set to bytes that are not UTF-8.
     #[test]
