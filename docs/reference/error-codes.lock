@@ -335,9 +335,9 @@ config-version-unsupported text
 context-data-invalid text
 context-file-too-large text
 context-file-unreadable text
-context-genre-schema-definition-invalid text
-context-genre-schema-definition-missing text
-context-genre-schema-invalid text
+context-genre-schema-definition-invalid error
+context-genre-schema-definition-missing error
+context-genre-schema-invalid error
 context-genre-unknown text
 context-glob-invalid text
 context-glob-set-invalid text
