@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod dirs;
+mod messages;
 pub mod read;
 mod schema;
 pub mod update;
@@ -22,6 +23,8 @@ use slopvac_plugins::trust::{MAX_STORE_FILE_BYTES, parse_store};
 
 use crate::env::Env;
 use crate::redact::path_for_log as redacted_path;
+use messages::Doctor;
+pub use messages::message_entries;
 use read::{ReadProblem, read_bounded};
 
 /// A path safe to print (policies.md, section 1.7), with `/` as the separator on every
@@ -451,11 +454,11 @@ fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> P
         Ok(None) => return empty(lock("absent", None)),
         Err(problem) => {
             let why = match problem {
-                ReadProblem::NotRegular => "not a regular file",
-                ReadProblem::TooLarge => "larger than the lockfile limit",
-                ReadProblem::Io => "cannot read the file",
+                ReadProblem::NotRegular => Doctor::LockNotRegular,
+                ReadProblem::TooLarge => Doctor::LockTooLarge,
+                ReadProblem::Io => Doctor::LockUnreadable,
             };
-            return empty(lock("unreadable", Some(why.to_owned())));
+            return empty(lock("unreadable", Some(why.to_string())));
         }
     };
     let parsed = match Lockfile::parse(&text) {
@@ -463,10 +466,7 @@ fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> P
         Err(e) => return empty(lock("invalid", Some(lock_diagnostic(&e)))),
     };
     let Some(root) = store_root else {
-        return empty(lock(
-            "unreadable",
-            Some("plugin store: no data directory could be derived".to_owned()),
-        ));
+        return empty(lock("unreadable", Some(Doctor::LockNoDataDir.to_string())));
     };
     match status(&Store::new(root), project_root, &parsed) {
         Ok(statuses) => Packs {
@@ -488,7 +488,7 @@ fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> P
         },
         Err(_) => empty(lock(
             "unreadable",
-            Some("plugin store: cannot read the installed plugins".to_owned()),
+            Some(Doctor::LockStoreUnreadable.to_string()),
         )),
     }
 }
@@ -502,9 +502,9 @@ fn is_namespace(s: &str) -> bool {
 }
 
 fn trust_report(state_dir: Option<&Path>) -> Trust {
-    let none = |status, error: Option<&str>| Trust {
+    let none = |status, error: Option<Doctor>| Trust {
         status,
-        error: error.map(str::to_owned),
+        error: error.map(|e| e.to_string()),
         trusted_plugins: 0,
         pinned_keys: Vec::new(),
     };
@@ -519,22 +519,17 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
         Ok(Some(t)) => t,
         Err(problem) => {
             let why = match problem {
-                ReadProblem::NotRegular => "the trust store is not a regular file",
-                ReadProblem::TooLarge => "the trust store is larger than the reader accepts",
-                ReadProblem::Io => "the trust store cannot be read",
+                ReadProblem::NotRegular => Doctor::TrustNotRegular,
+                ReadProblem::TooLarge => Doctor::TrustTooLarge,
+                ReadProblem::Io => Doctor::TrustUnreadable,
             };
             return none("unreadable", Some(why));
         }
     };
     let Ok(snapshot) = parse_store(text.as_bytes(), &path) else {
-        return none("unreadable", Some("the trust store is damaged"));
+        return none("unreadable", Some(Doctor::TrustDamaged));
     };
-    let invalid_pin = || {
-        none(
-            "unreadable",
-            Some("the trust store holds an invalid pinned key"),
-        )
-    };
+    let invalid_pin = || none("unreadable", Some(Doctor::TrustInvalidPin));
     // Nothing stored is printed as it stands. The key must parse, the fingerprint is derived from
     // it (a stored one must agree), and the namespace must look like a pack id, so a hand-edited
     // file cannot put arbitrary text into the report (CWE-209).
@@ -689,77 +684,112 @@ impl Report {
     /// A short human summary, one fact per line.
     #[must_use]
     pub fn to_text(&self) -> String {
-        use std::fmt::Write as _;
         let mut out = String::new();
-        let _ = writeln!(
-            out,
-            "slopvac {} ({}) on {}/{}",
-            self.slopvac.version, self.slopvac.install_method, self.platform.os, self.platform.arch
-        );
-        let _ = match (&self.update.latest, self.update.state) {
-            (Some(latest), "available") => {
-                let hint = self.slopvac.upgrade_command.as_deref().map_or_else(
-                    || format!(" See {}.", slopvac_update::install::RELEASES_URL),
-                    |c| format!(" Upgrade with `{c}`."),
-                );
-                writeln!(out, "update: {latest} is available.{hint}")
-            }
-            (Some(latest), _) => writeln!(out, "update: up to date (latest known {latest})"),
-            (None, _) => writeln!(out, "update: no cached check"),
+        let mut line = |message: Doctor| {
+            out.push_str(&message.to_string());
+            out.push('\n');
         };
+        line(Doctor::LineBinary {
+            version: self.slopvac.version.clone(),
+            method: self.slopvac.install_method.to_owned(),
+            os: self.platform.os.to_owned(),
+            arch: self.platform.arch.to_owned(),
+        });
+        match (&self.update.latest, self.update.state) {
+            (Some(latest), "available") => {
+                let latest = latest.clone();
+                line(match self.slopvac.upgrade_command.as_deref() {
+                    Some(command) => Doctor::LineUpdateAvailableUpgrade {
+                        latest,
+                        command: command.to_owned(),
+                    },
+                    None => Doctor::LineUpdateAvailableReleases {
+                        latest,
+                        url: slopvac_update::install::RELEASES_URL.to_owned(),
+                    },
+                });
+            }
+            (Some(latest), _) => line(Doctor::LineUpdateCurrent {
+                latest: latest.clone(),
+            }),
+            (None, _) => line(Doctor::LineUpdateNone),
+        }
         if let Some(why) = self.update.disabled_by {
-            let _ = writeln!(out, "update checks: off ({why})");
+            line(Doctor::LineUpdateOff {
+                reason: why.to_owned(),
+            });
         }
         if self.offline.effective {
-            let _ = writeln!(out, "offline: on ({})", self.offline.sources.join(", "));
+            line(Doctor::LineOffline {
+                sources: self.offline.sources.join(", "),
+            });
         }
         if self.config.sources.is_empty() {
-            let _ = writeln!(out, "config: none found, defaults apply");
+            line(Doctor::LineConfigNone);
         }
         for s in &self.config.sources {
-            let detail = s
-                .error
-                .as_deref()
-                .map_or(String::new(), |e| format!(": {e}"));
             let status = serde_json::to_value(s.status)
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
-            let _ = writeln!(out, "config {}: {} {status}{detail}", s.layer, s.file);
+            let (layer, path) = (s.layer.to_owned(), s.file.clone());
+            line(match &s.error {
+                Some(error) => Doctor::LineConfigSourceError {
+                    layer,
+                    path,
+                    status,
+                    error: error.clone(),
+                },
+                None => Doctor::LineConfigSource {
+                    layer,
+                    path,
+                    status,
+                },
+            });
         }
         let lock = &self.plugins.lockfile;
-        let detail = lock
-            .error
-            .as_deref()
-            .map_or(String::new(), |e| format!(": {e}"));
-        let _ = writeln!(out, "plugins: {} {}{detail}", lock.file, lock.status);
+        let (path, status) = (lock.file.clone(), lock.status.to_owned());
+        line(match &lock.error {
+            Some(error) => Doctor::LinePluginsError {
+                path,
+                status,
+                error: error.clone(),
+            },
+            None => Doctor::LinePlugins { path, status },
+        });
         for p in &self.plugins.items {
-            let _ = writeln!(out, "  {} {} ({}) {}", p.id, p.version, p.kind, p.state);
+            line(Doctor::LinePluginItem {
+                id: p.id.clone(),
+                version: p.version.clone(),
+                kind: p.kind.to_owned(),
+                state: p.state.to_owned(),
+            });
         }
-        let _ = writeln!(
-            out,
-            "trust: {} ({} plugin approvals, {} pinned keys)",
-            self.trust.status,
-            self.trust.trusted_plugins,
-            self.trust.pinned_keys.len()
-        );
+        line(Doctor::LineTrust {
+            status: self.trust.status.to_owned(),
+            approvals: self.trust.trusted_plugins,
+            pins: self.trust.pinned_keys.len(),
+        });
         for (name, d) in [
             ("cache", &self.directories.cache),
             ("data", &self.directories.data),
             ("state", &self.directories.state),
         ] {
-            let size = d.bytes.map_or(String::new(), |b| {
-                format!(", {b} bytes{}", if d.truncated { "+" } else { "" })
+            let (name, path) = (name.to_owned(), d.path.clone());
+            line(match (d.exists, d.bytes) {
+                (false, _) => Doctor::DirAbsent { name, path },
+                (true, None) => Doctor::DirPresent { name, path },
+                (true, Some(bytes)) if d.truncated => {
+                    Doctor::DirSizedTruncated { name, path, bytes }
+                }
+                (true, Some(bytes)) => Doctor::DirSized { name, path, bytes },
             });
-            let _ = writeln!(
-                out,
-                "{name} dir: {} ({}{})",
-                d.path,
-                if d.exists { "exists" } else { "absent" },
-                size
-            );
         }
-        let _ = writeln!(out, "{}", if self.ok { "ok" } else { "problems found" });
+        line(if self.ok {
+            Doctor::LineOk
+        } else {
+            Doctor::LineProblems
+        });
         out
     }
 }
@@ -812,8 +842,8 @@ mod tests {
         assert_eq!(report("3.0.0", None).update.state, "unknown");
     }
 
-    /// The cache entry of a report built over `dir` with the given walk limit.
-    fn cache_entry(dir: &Path, walk_limit: usize) -> serde_json::Value {
+    /// A report built over `dir` as the cache directory, with the given walk limit.
+    fn cache_report(dir: &Path, walk_limit: usize) -> Report {
         struct Dirs(PathBuf);
         impl super::Dirs for Dirs {
             fn cache(&self, _: &dyn Env) -> Located {
@@ -827,7 +857,7 @@ mod tests {
             }
         }
         let env = MapEnv::default();
-        let report = build(&Inputs {
+        build(&Inputs {
             env: &env,
             cwd: Path::new("/nonexistent-cwd"),
             offline_flag: false,
@@ -836,10 +866,38 @@ mod tests {
             config: &ConfigScan::default(),
             dirs: &Dirs(dir.to_owned()),
             walk_limit,
-        });
-        serde_json::from_str::<serde_json::Value>(&report.to_json()).unwrap()["directories"]
-            ["cache"]
-            .clone()
+        })
+    }
+
+    /// The cache entry of a report built over `dir` with the given walk limit.
+    fn cache_entry(dir: &Path, walk_limit: usize) -> serde_json::Value {
+        let json = cache_report(dir, walk_limit).to_json();
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()["directories"]["cache"].clone()
+    }
+
+    #[test]
+    fn the_text_summary_marks_a_size_that_stopped_at_the_walk_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "b", "c", "d", "e"] {
+            std::fs::write(dir.path().join(name), b"xy").unwrap();
+        }
+        let end = |limit| {
+            let text = cache_report(dir.path(), limit).to_text();
+            let line = text.lines().find(|l| l.starts_with("cache dir: ")).unwrap();
+            line.rsplit_once(" (").unwrap().1.to_owned()
+        };
+        // The path is a temporary one, so only the parenthesised end of the line is pinned.
+        assert_eq!(end(5), "exists, 10 bytes)");
+        assert_eq!(end(3), "exists, 6 bytes+)");
+    }
+
+    #[test]
+    fn the_text_summary_says_when_the_cached_release_is_not_newer() {
+        let text = report("3.1.0", Some("3.0.0")).to_text();
+        assert!(
+            text.contains("update: up to date (latest known 3.0.0)\n"),
+            "{text}"
+        );
     }
 
     #[test]

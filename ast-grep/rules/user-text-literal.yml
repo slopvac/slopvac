@@ -36,6 +36,7 @@ files:
   - crates/slopvac/src/summary.rs
   - crates/slopvac/src/update_notice.rs
   - crates/slopvac/src/redact.rs
+  - crates/slopvac/src/doctor/**
 ignores:
   # The form field labels go to GitHub issue forms, and open PR #798 edits the file.
   - crates/slopvac/src/report/fields.rs
