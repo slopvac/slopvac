@@ -6,8 +6,7 @@
 use std::fmt::Write as _;
 
 use crate::{
-    Budget, CategoryTable, GenreRegistry, GenreSpec, Scalar, Signal, SignalKind,
-    builtin_genres,
+    Budget, CategoryTable, GenreRegistry, GenreSpec, Scalar, Signal, SignalKind, builtin_genres,
 };
 
 fn scalar(s: &Scalar) -> String {
