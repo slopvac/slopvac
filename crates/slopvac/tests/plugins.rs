@@ -2253,9 +2253,15 @@ mod conformance {
     }
 
     /// The pair pins `pinned`, and the lock names it, but the cached statement claims the key id
-    /// `claimed`, which no key the policy holds has. The tree is installed and every blob matches
-    /// its name. Sync would refuse the entry, so the cache is filled the way a planted one is.
-    fn cache_fmt_claiming(sandbox: &Sandbox, pinned: &signed_fixture::Key, claimed: &str) {
+    /// `claimed` in the namespace `namespace`, and no key the policy holds for that namespace has
+    /// that id. The tree is installed and every blob matches its name. Sync would refuse the
+    /// entry, so the cache is filled the way a planted one is.
+    fn cache_fmt_claiming(
+        sandbox: &Sandbox,
+        pinned: &signed_fixture::Key,
+        claimed: &str,
+        namespace: &str,
+    ) {
         let files: [(&str, &[u8]); 2] = [
             ("bin/fmt", b""),
             ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
@@ -2264,7 +2270,7 @@ mod conformance {
         let p = signed_fixture::publish_claiming(
             pinned,
             claimed,
-            "acme",
+            namespace,
             "fmt",
             "1.0.0",
             SIGNED_NOT_BEFORE,
@@ -2299,7 +2305,7 @@ mod conformance {
     #[case::sixteen_bytes_of_lowercase_hex("0123456789abcdef")]
     fn trust_withholds_a_claimed_key_id_that_is_not_a_key_id(#[case] claimed: &str) {
         let sandbox = Sandbox::new();
-        cache_fmt_claiming(&sandbox, &signed_fixture::Key::secondary(), claimed);
+        cache_fmt_claiming(&sandbox, &signed_fixture::Key::secondary(), claimed, "acme");
 
         let out = sandbox
             .slopvac()
@@ -2319,6 +2325,50 @@ mod conformance {
                 .all(|&b| (b >= 0x20 || b == b'\n') && b != 0x7f),
             "stderr holds a control byte: {stderr:?}"
         );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A cached statement that claims another namespace than the lock entry's, with a well-formed
+    /// key id, never gets that namespace into the message. A key id that the entry's own pair pins
+    /// is not a key replacement, so the refusal is withheld. Any other key id is a key other than
+    /// the one the entry's namespace pins, so the message gives that reason for the entry's own
+    /// namespace.
+    #[rstest::rstest]
+    #[case::the_key_the_pair_pins(
+        signed_fixture::Key::secondary().public().key_id(),
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+         paths outside the project\n".to_owned()
+    )]
+    #[case::another_key(
+        signed_fixture::Key::primary().public().key_id(),
+        format!(
+            "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
+             for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
+             release that key signs\n",
+            signed_fixture::Key::primary().public().key_id()
+        )
+    )]
+    fn trust_never_names_a_namespace_that_only_the_statement_claims(
+        #[case] claimed: String,
+        #[case] expected: String,
+    ) {
+        let sandbox = Sandbox::new();
+        cache_fmt_claiming(
+            &sandbox,
+            &signed_fixture::Key::secondary(),
+            &claimed,
+            "elsewhere",
+        );
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(stderr, expected);
+        assert!(!stderr.contains("elsewhere"), "{stderr}");
         assert_eq!(trust_records(&sandbox), 0);
     }
 
