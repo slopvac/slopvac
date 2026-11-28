@@ -602,6 +602,16 @@ mod tests {
 
     /// `published` cached and its lock entry written, with the tree of [`FMT_FILES`] installed.
     fn cache_fmt_as(world: &World, published: &super::signed_fixture::Published, signature: &str) {
+        cache_fmt_in(world, published, "acme", signature);
+    }
+
+    /// As [`cache_fmt_as`], with a lock source in `namespace`.
+    fn cache_fmt_in(
+        world: &World,
+        published: &super::signed_fixture::Published,
+        namespace: &str,
+        signature: &str,
+    ) {
         published.cache_into(&world.store());
         let archive = super::signed_fixture::targz(&FMT_FILES);
         let tree = extract(&archive, &world.dir.path().join("hash")).hash;
@@ -610,7 +620,7 @@ mod tests {
             world.lock_path(),
             format!(
                 "schema_version = 3\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
-                 slopvac_api = 1\nsource = \"oci://registry.example/acme/fmt:1.0.0\"\n\
+                 slopvac_api = 1\nsource = \"oci://registry.example/{namespace}/fmt:1.0.0\"\n\
                  digest = \"{}\"\n{signature}",
                 published.digest
             ),
@@ -753,6 +763,74 @@ mod tests {
             "plugin `fmt`: signature check failed: the signed statement does not match the \
              manifest: the layers differ from the signed list"
         );
+        assert_eq!(
+            fs::read(world.lock_path()).unwrap(),
+            lock_before,
+            "the load changed the lock"
+        );
+        assert_eq!(
+            tree_bytes(&world.store()),
+            store_before,
+            "the load changed the store"
+        );
+    }
+
+    /// A first-party entry that the first-party key does not sign is refused by key selection,
+    /// with a phrase that names neither the namespace nor a key id. Nothing loads.
+    #[rstest]
+    #[case::the_statement_claims_another_key(false)]
+    #[case::the_lock_names_another_key(true)]
+    fn a_first_party_code_plugin_signed_with_another_key_is_refused_by_key_selection(
+        #[case] lock_names_the_other_key: bool,
+    ) {
+        let mut world = World::new();
+        let other = super::signed_fixture::Key::primary();
+        world.policy = KeyPolicy {
+            first_party: vec![super::signed_fixture::Key::secondary().public()],
+            ..KeyPolicy::default()
+        };
+        let compiled_id = super::signed_fixture::Key::secondary().public().key_id();
+        let other_id = other.public().key_id();
+        let published = super::signed_fixture::publish(
+            &other,
+            "slopvac",
+            "fmt",
+            "1.0.0",
+            "2026-11-01T00:00:00Z",
+            &FMT_FILES,
+        );
+        let named = if lock_names_the_other_key {
+            &other_id
+        } else {
+            &compiled_id
+        };
+        cache_fmt_in(&world, &published, "slopvac", &signature_table(named));
+        let (lock_before, store_before) = (
+            fs::read(world.lock_path()).unwrap(),
+            tree_bytes(&world.store()),
+        );
+
+        let result = world.loader().try_load(&world.fmt());
+
+        assert_eq!(
+            result.as_ref().map(|(p, _)| p.name.clone()).ok(),
+            None,
+            "nothing from the entry loads"
+        );
+        let Err(refusal) = result else { return };
+        assert_eq!(refusal.code(), "signature-invalid");
+        assert_eq!(
+            refusal.to_string(),
+            "plugin `fmt`: signature check failed: the signature is not from the first-party key"
+        );
+        let mut next: Option<&dyn std::error::Error> = Some(&refusal);
+        while let Some(e) = next {
+            let text = e.to_string();
+            for needle in [compiled_id.as_str(), other_id.as_str(), "slopvac"] {
+                assert!(!text.contains(needle), "{needle}: {text}");
+            }
+            next = e.source();
+        }
         assert_eq!(
             fs::read(world.lock_path()).unwrap(),
             lock_before,
