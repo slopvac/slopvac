@@ -2885,15 +2885,12 @@ fn tree_bytes(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
     out
 }
 
-/// A policy that pins each `(namespace, key)` of `pins` on `registry.example`.
-fn pinned_in(pins: &[(&str, &str)]) -> KeyPolicy {
+/// A policy that pins each `(registry, namespace, key)` of `pins`.
+fn pinned_in(pins: &[(&str, &str, &str)]) -> KeyPolicy {
     let mut pinned: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();
-    for (namespace, k) in pins {
+    for (registry, namespace, k) in pins {
         pinned
-            .entry(slopvac_plugins::sign::PinScope::new(
-                "registry.example",
-                namespace,
-            ))
+            .entry(slopvac_plugins::sign::PinScope::new(registry, namespace))
             .or_default()
             .push(key(k));
     }
@@ -2905,23 +2902,27 @@ fn pinned_in(pins: &[(&str, &str)]) -> KeyPolicy {
 
 /// A signed entry loads only while the policy pins its key for its pair. With no key for the
 /// pair, the next step is to pin one, also when the signing key is pinned for another namespace
-/// on the same registry. With another key for the pair, as after a rotation, the next step is to
-/// update.
+/// on the same registry, or for the same namespace on another registry. With another key for
+/// the pair, as after a rotation, the next step is to update.
 #[rstest]
 #[case::unpinned(
     &[],
     "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
 )]
 #[case::rotated(
-    &[("acme", KEY_B)],
+    &[("registry.example", "acme", KEY_B)],
     "is not pinned for namespace `acme`, which pins another key; run `slopvac plugins update` for a release that key signs"
 )]
 #[case::pinned_for_another_namespace(
-    &[("other", KEY_A)],
+    &[("registry.example", "other", KEY_A)],
+    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
+)]
+#[case::pinned_on_another_registry(
+    &[("ghcr.io", "acme", KEY_A)],
     "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
 )]
 fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
-    #[case] pins: &[(&str, &str)],
+    #[case] pins: &[(&str, &str, &str)],
     #[case] next_step: &str,
 ) {
     let (w, lock) = signed_world();
