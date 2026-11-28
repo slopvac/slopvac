@@ -169,9 +169,8 @@ impl ItemRole {
 }
 
 /// Where a payload item sits, as a review notice names it under `items`.
-///
-/// It is read from an object with `role` and `line`. A positional array is refused, as the
-/// schema refuses it.
+// It is read from an object with `role` and `line`, and a positional array is refused, as
+// the schema refuses it. The note is a comment so it stays out of the published schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[non_exhaustive]
 pub struct ItemLocation {
