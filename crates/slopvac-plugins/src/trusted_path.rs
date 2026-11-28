@@ -104,6 +104,31 @@ fn trusted_path(path: &Path, host: &dyn Host) -> bool {
     })
 }
 
+/// Whether nobody but root or the current user can rename or replace `path` or a directory
+/// above it. The rule is [`trusted_path`]'s without the `admin` group exception. `path` is
+/// canonical.
+pub(crate) fn owned_by_root_or_me(path: &Path) -> bool {
+    trusted_path(path, &WithoutAdmin(&SystemHost))
+}
+
+/// A host on which no group counts as `admin`.
+struct WithoutAdmin<'a>(&'a dyn Host);
+
+impl Host for WithoutAdmin<'_> {
+    fn stat(&self, path: &Path) -> Option<Stat> {
+        self.0.stat(path)
+    }
+    fn uid(&self) -> u32 {
+        self.0.uid()
+    }
+    fn in_group(&self, gid: u32) -> bool {
+        self.0.in_group(gid)
+    }
+    fn admin_gid(&self) -> Option<u32> {
+        None
+    }
+}
+
 /// Whether a group-writable entry grants a write to nobody but administrators
 /// that the current user belongs to.
 fn group_is_closed(meta: &Stat, host: &dyn Host) -> bool {

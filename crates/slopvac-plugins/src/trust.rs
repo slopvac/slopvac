@@ -910,6 +910,13 @@ fn hash_for(
     ))
 }
 
+/// `dir` as an absolute path, resolved once against the current directory. The spawn changes
+/// the working directory before it runs the program, so a relative run directory would no longer
+/// lead to the copy.
+fn absolute_run_dir(dir: Result<PathBuf, io::ErrorKind>) -> Result<PathBuf, io::ErrorKind> {
+    std::path::absolute(dir?).map_err(|e| e.kind())
+}
+
 /// Where a plugin stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrustState {
@@ -955,7 +962,8 @@ pub struct TrustGate {
     python: HashMap<String, ManagedEnv>,
     launches: HashMap<String, PythonRuntime>,
     plugins: HashMap<String, VerifiedPlugin>,
-    run_dir: Option<PathBuf>,
+    /// The absolute run directory, or the reason it could not be resolved.
+    run_dir: Result<PathBuf, io::ErrorKind>,
 }
 
 impl TrustGate {
@@ -974,15 +982,20 @@ impl TrustGate {
             python: HashMap::new(),
             launches: HashMap::new(),
             plugins: plugins.into_iter().map(|p| (p.name.clone(), p)).collect(),
-            run_dir: None,
+            run_dir: absolute_run_dir(
+                slopvac_fs::cache_dir()
+                    .map(|cache| cache.join(RUN_DIR))
+                    .map_err(|_| io::ErrorKind::NotFound),
+            ),
         }
     }
 
     /// Make the private copy of each tree that a spawn runs from in `dir`, in place of
     /// `plugin-runs` in the per-user cache directory.
     #[must_use]
+    /// A relative `dir` is resolved against the current directory now.
     pub fn with_run_dir(mut self, dir: impl Into<PathBuf>) -> Self {
-        self.run_dir = Some(dir.into());
+        self.run_dir = absolute_run_dir(Ok(dir.into()));
         self
     }
 
@@ -1280,18 +1293,13 @@ impl TrustGate {
                 &messages::trust_io(f.what.as_static(), &cause),
             ))
         };
-        let run_dir = match &self.run_dir {
-            Some(dir) => dir.clone(),
-            None => slopvac_fs::cache_dir()
-                .map_err(|_| {
-                    failed(CopyFailure {
-                        what: TrustPhrase::RunDir,
-                        cause: Cause::Io(io::ErrorKind::NotFound),
-                    })
-                })?
-                .join(RUN_DIR),
-        };
-        let copy = RunCopy::make(&run_dir, files).map_err(failed)?;
+        let run_dir = self.run_dir.as_ref().map_err(|&kind| {
+            failed(CopyFailure {
+                what: TrustPhrase::RunDir,
+                cause: Cause::Io(kind),
+            })
+        })?;
+        let copy = RunCopy::make(run_dir, files).map_err(failed)?;
         let program = match spec.program.strip_prefix(&vp.root) {
             Ok(rel) => copy.tree().join(rel),
             Err(_) => spec.program.clone(),

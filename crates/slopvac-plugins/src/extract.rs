@@ -63,9 +63,9 @@ const MAX_META_BYTES: u64 = 64 * 1024;
 /// Ceiling on nodes (files, directories and the sidecar) in a stored tree.
 /// Extraction and verification charge the same [`NodeBudget`], and extraction
 /// clamps its limit to this ceiling, so a tree that extracts also verifies.
-const MAX_TREE_NODES: usize = 20_000;
+pub(crate) const MAX_TREE_NODES: usize = 20_000;
 /// Deepest directory nesting verification accepts (path segments).
-const MAX_TREE_DEPTH: usize = 32;
+pub(crate) const MAX_TREE_DEPTH: usize = 32;
 /// Most bytes tree verification hashes.
 const MAX_TREE_BYTES: u64 = 256 << 20;
 /// Longest sidecar line: a path of at most 1024 bytes plus its newline.

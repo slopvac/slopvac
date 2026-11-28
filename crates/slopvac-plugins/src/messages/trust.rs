@@ -398,6 +398,10 @@ pub(crate) enum TrustPhrase {
     #[code("plugins-trust-phrase-run-dir-mode")]
     #[text("it is open to group or others")]
     RunDirMode,
+    /// Another user could rename a directory above the run directory.
+    #[code("plugins-trust-phrase-run-dir-ancestor")]
+    #[text("another user can replace a directory above it")]
+    RunDirAncestor,
     /// The operation of copying the verified tree that a spawn runs from.
     #[code("plugins-trust-phrase-copy-tree")]
     #[text("copying the plugin tree")]
@@ -1673,6 +1677,10 @@ mod tests {
             ),
             (TrustPhrase::RunDirOwner, "it is owned by another user"),
             (TrustPhrase::RunDirMode, "it is open to group or others"),
+            (
+                TrustPhrase::RunDirAncestor,
+                "another user can replace a directory above it",
+            ),
             (TrustPhrase::CopyTree, "copying the plugin tree"),
             (TrustPhrase::SecureFile, "securing the trust file"),
             (TrustPhrase::TempKey, "creating a temporary trust key file"),

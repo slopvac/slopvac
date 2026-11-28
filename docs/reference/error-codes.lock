@@ -1585,6 +1585,7 @@ plugins-trust-phrase-python-flags text
 plugins-trust-phrase-replace-store text
 plugins-trust-phrase-resolve-tree text
 plugins-trust-phrase-run-dir text
+plugins-trust-phrase-run-dir-ancestor text
 plugins-trust-phrase-run-dir-link text
 plugins-trust-phrase-run-dir-mode text
 plugins-trust-phrase-run-dir-owner text
