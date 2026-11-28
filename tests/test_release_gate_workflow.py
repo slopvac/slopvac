@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import run_jobs
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 GATE = "release-gate"
@@ -290,3 +292,157 @@ def test_every_release_job_reaches_the_gate_through_needs(docs, job):
     jobs = docs["release.yml"]["jobs"]
     assert job in publishing_jobs("release.yml", docs)
     assert GATE in ancestors(jobs, job)
+
+
+# --- the gate workflow itself ------------------------------------------------
+
+GATE_PATHS = [
+    ".github/workflows/release-gate.yml",
+    "scripts/release_gate.py",
+    "scripts/release-gate.toml",
+    "tests/test_release_gate.py",
+    "tests/test_release_gate_workflow.py",
+]
+GATE_CHECKOUT_REF = "${{ github.event.pull_request.head.sha || github.sha }}"
+CANDIDATE_OUTPUTS = {
+    "validate": {
+        "cargo-version": "3.0.0-rc.2",
+        "pypi-version": "3.0.0rc2",
+        "stable": "false",
+        "active": "true",
+        "publish": "true",
+    }
+}
+STABLE_OUTPUTS = {"validate": {**CANDIDATE_OUTPUTS["validate"], "stable": "true"}}
+RELEASE_OUTPUTS = {"route": {"gated": "true"}, "plan": {"publishing": "true"}}
+TAG_PUSHES = [
+    pytest.param(
+        "publish-pypi.yml",
+        CANDIDATE_OUTPUTS,
+        {"sign", "publish", "prerelease"},
+        id="pypi-candidate",
+    ),
+    pytest.param(
+        "publish-pypi.yml",
+        STABLE_OUTPUTS,
+        {"provenance", "publish"},
+        id="pypi-stable",
+    ),
+    pytest.param(
+        "release.yml",
+        RELEASE_OUTPUTS,
+        {"plan", "sign", "host", "announce"},
+        id="release-stable",
+    ),
+]
+
+
+def gate_job(docs: dict[str, dict]) -> dict:
+    return docs[GATE_WORKFLOW]["jobs"][GATE]
+
+
+def test_the_gate_workflow_runs_on_pull_requests_only_for_its_own_files(docs):
+    on = docs[GATE_WORKFLOW]["on"]
+    assert set(on) == {"workflow_call", "pull_request"}
+    assert on["pull_request"] == {"paths": GATE_PATHS}
+
+
+def test_the_gate_workflow_is_read_only_and_a_new_push_cancels_the_old_pull_request_run(
+    docs,
+):
+    doc = docs[GATE_WORKFLOW]
+    assert doc["permissions"] == {}
+    assert gate_job(docs)["permissions"] == {"contents": "read"}
+    assert "environment" not in gate_job(docs)
+    assert doc["concurrency"] == {
+        "group": "release-gate-${{ github.event.pull_request.number || github.run_id }}",
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    }
+
+
+def test_the_gate_checks_out_the_pull_request_head_or_the_callers_commit(docs):
+    checkout = gate_job(docs)["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"] == {
+        "persist-credentials": "false",
+        "ref": GATE_CHECKOUT_REF,
+    }
+
+
+def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
+    job = gate_job(docs)
+    steps = job["steps"]
+    runs = [s.get("run", "") for s in steps]
+
+    def index(needle: str) -> int:
+        return next(i for i, run in enumerate(runs) if needle in run)
+
+    assert job["env"]["SLOPVAC_REQUIRE_NEXTEST"] == "1"
+    assert index("scripts/install_vale.py") < index("release_gate.py")
+    assert index('echo "$HOME/.local/bin" >> "$GITHUB_PATH"') < index("release_gate.py")
+    assert index("SLOPVAC_RST_LIVE=1") < index("release_gate.py")
+    uv = next(
+        s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")
+    )
+    assert uv["with"]["enable-cache"] == "false"
+
+
+# --- the guard's own holes ---------------------------------------------------
+
+
+def test_a_job_that_only_runs_the_signing_command_is_caught(docs):
+    broken = deepcopy(docs)
+    broken["release.yml"]["jobs"]["resign"] = {
+        "runs-on": "ubuntu-24.04",
+        "needs": ["route"],
+        "steps": [{"run": "python3 scripts/release_signing.py sign artifacts"}],
+    }
+    assert "release.yml:resign does not depend on release-gate" in problems(broken)
+
+
+def running_publishers(
+    docs: dict[str, dict], workflow: str, outputs: dict, gate: str
+) -> set[str]:
+    """The publishing jobs that still run on a tag push when the gate ends as `gate`.
+
+    The jobs run through tests/workflow_expr.py. A job whose `if:` calls fromJson, which the
+    evaluator does not read, is treated as always eligible: it is not what is being tested.
+    """
+    jobs = deepcopy(docs[workflow]["jobs"])
+    for job in jobs.values():
+        if "fromJson" in str(job.get("if", "")):
+            job["if"] = "${{ true }}"
+    if gate == "skipped":
+        jobs[GATE]["if"] = "${{ false }}"
+    failing = frozenset({GATE}) if gate == "failure" else frozenset()
+    ran = run_jobs(jobs, {}, outputs, fail=failing)
+    return ran & set(publishing_jobs(workflow, docs))
+
+
+@pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
+def test_with_a_passing_gate_the_publishing_jobs_run(docs, workflow, outputs, expected):
+    assert running_publishers(docs, workflow, outputs, "success") >= expected
+
+
+@pytest.mark.parametrize(("workflow", "outputs", "expected"), TAG_PUSHES)
+@pytest.mark.parametrize("gate", ["failure", "skipped"])
+def test_a_failed_or_skipped_gate_stops_every_publishing_job_on_a_tag_push(
+    docs, workflow, outputs, expected, gate
+):
+    assert running_publishers(docs, workflow, outputs, gate) == set()
+
+
+@pytest.mark.parametrize("gate", ["failure", "skipped"])
+def test_a_success_check_inside_an_or_branch_is_caught(docs, gate):
+    broken = deepcopy(docs)
+    broken["release.yml"]["jobs"]["rogue"] = {
+        "needs": ["route", GATE],
+        "environment": "release",
+        "if": (
+            "${{ always() && (needs.release-gate.result == 'success'"
+            " || needs.route.result == 'success') }}"
+        ),
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "true"}],
+    }
+    assert "rogue" in running_publishers(broken, "release.yml", RELEASE_OUTPUTS, gate)
