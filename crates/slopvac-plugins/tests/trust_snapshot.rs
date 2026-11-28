@@ -1,5 +1,7 @@
 //! `parse_store`: the trust store rules applied to bytes the caller read itself.
 
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
 use std::path::Path;
 
 use slopvac_plugins::sign::{PinScope, PublicKey};
@@ -88,4 +90,132 @@ fn a_valid_store_one_byte_over_the_limit_is_refused_for_its_size() {
         Err(TrustError::Corrupt { why, .. }) => assert!(why.contains("larger than"), "{why}"),
         other => panic!("expected a size refusal, got {other:?}"),
     }
+}
+
+const NOW: &str = "2026-11-15T00:00:00Z";
+
+/// Damage outside the entry a read looks at.
+#[derive(Debug, Clone, Copy)]
+enum Damage {
+    /// A trust record whose hash is not a content hash.
+    RecordHash,
+    /// A pin for `registry.example/other` whose key is not a minisign public key.
+    PinKeyInAnotherScope,
+}
+
+impl Damage {
+    /// The fixed phrase that names the damage.
+    fn phrase(self) -> &'static str {
+        match self {
+            Self::RecordHash => "a trust record holds a hash that is not a content hash",
+            Self::PinKeyInAnotherScope => "a key pin holds a key that is not a minisign public key",
+        }
+    }
+
+    fn apply(self, doc: &mut serde_json::Value) {
+        let map = doc.as_object_mut().unwrap();
+        let (list, entry) = match self {
+            Self::RecordHash => (
+                "records",
+                serde_json::json!({
+                    "hash": "sha256:not-a-content-hash",
+                    "name": "fmt",
+                    "version": null,
+                    "source": "test",
+                    "key_fingerprint": null,
+                    "declaration": {
+                        "network": false,
+                        "hooks": [],
+                        "required_features": [],
+                        "optional_features": []
+                    },
+                    "recorded_at": NOW
+                }),
+            ),
+            Self::PinKeyInAnotherScope => (
+                "pins",
+                serde_json::json!({
+                    "registry": "registry.example",
+                    "namespace": "other",
+                    "fingerprint": "0".repeat(64),
+                    "key": "not-a-minisign-key",
+                    "pinned_at": NOW
+                }),
+            ),
+        };
+        map.entry(list)
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+            .unwrap()
+            .push(entry);
+    }
+}
+
+/// A read of the trust store, through its public API.
+#[derive(Debug, Clone, Copy)]
+enum Read {
+    ParseStore,
+    Records,
+    IsTrusted,
+    PinnedMap,
+}
+
+impl Read {
+    fn run(self, dir: &Path) -> Result<(), TrustError> {
+        let store = TrustStore::open(dir);
+        match self {
+            Self::ParseStore => {
+                let raw = std::fs::read(dir.join("trust.json")).unwrap();
+                parse_store(&raw, Path::new(PATH)).map(drop)
+            }
+            Self::Records => store.records().map(drop),
+            Self::IsTrusted => store
+                .is_trusted(&slopvac_plugins::oci::Digest::of(b"fmt"))
+                .map(drop),
+            Self::PinnedMap => store.pinned_map().map(drop),
+        }
+    }
+}
+
+/// Every read checks every record and every pin, not only the entries it looks at: a store
+/// with one valid pin for `ghcr.io/acme` and damage elsewhere is refused with the fixed reason
+/// for the damage, and the file keeps its bytes.
+#[rstest::rstest]
+fn every_read_refuses_a_store_damaged_outside_the_entries_it_looks_at(
+    #[values(Read::ParseStore, Read::Records, Read::IsTrusted, Read::PinnedMap)] read: Read,
+    #[values(Damage::RecordHash, Damage::PinKeyInAnotherScope)] damage: Damage,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let key = minisign::KeyPair::generate_unencrypted_keypair()
+        .unwrap()
+        .pk
+        .to_base64();
+    TrustStore::open(dir.path())
+        .pin_key(
+            &PinScope::new("ghcr.io", "acme"),
+            &PublicKey::from_base64(&key).unwrap(),
+            NOW,
+        )
+        .unwrap();
+    let file = dir.path().join("trust.json");
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    damage.apply(&mut doc);
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    std::fs::write(&file, &bytes).unwrap();
+
+    let result = read.run(dir.path());
+
+    assert!(
+        matches!(
+            &result,
+            Err(TrustError::Corrupt { why, not_json: false, .. }) if why == damage.phrase()
+        ),
+        "{result:?}"
+    );
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        bytes,
+        "the read changed the file"
+    );
 }
