@@ -665,6 +665,119 @@ fn rotate_reports_a_statement_that_is_not_a_rotation_with_a_fixed_cause(
     assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), old)]);
 }
 
+/// Damage that a read of only the pin a change touches does not see.
+#[derive(Debug, Clone, Copy)]
+enum Hidden {
+    /// A trust record whose hash is not a content hash.
+    RecordHash,
+    /// A pin for `registry.example/other` whose key is not a minisign public key.
+    PinKeyInAnotherScope,
+}
+
+/// Add `damage` to the fixture's store, and return the bytes the store file then holds.
+fn damage_store(f: &Fixture, damage: Hidden) -> Vec<u8> {
+    let file = f.state().join("trust.json");
+    let mut doc: serde_json::Value = fs::read(&file).map_or_else(
+        |_| serde_json::json!({"schema_version": 2}),
+        |b| serde_json::from_slice(&b).unwrap(),
+    );
+    let (list, entry) = match damage {
+        Hidden::RecordHash => (
+            "records",
+            serde_json::json!({
+                "hash": "sha256:not-a-content-hash",
+                "name": "fmt",
+                "version": null,
+                "source": "test",
+                "key_fingerprint": null,
+                "declaration": {
+                    "network": false,
+                    "hooks": [],
+                    "required_features": [],
+                    "optional_features": []
+                },
+                "recorded_at": "2026-11-01T00:00:00Z"
+            }),
+        ),
+        Hidden::PinKeyInAnotherScope => (
+            "pins",
+            serde_json::json!({
+                "registry": "registry.example",
+                "namespace": "other",
+                "fingerprint": "0".repeat(64),
+                "key": "not-a-minisign-key",
+                "pinned_at": "2026-11-01T00:00:00Z"
+            }),
+        ),
+    };
+    doc.as_object_mut()
+        .unwrap()
+        .entry(list)
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()
+        .unwrap()
+        .push(entry);
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    fs::create_dir_all(f.state()).unwrap();
+    fs::write(&file, &bytes).unwrap();
+    bytes
+}
+
+/// `pin` and `rotate` read the whole store before they change it. Damage outside the pair they
+/// change refuses the change as a damaged store, with the fixed phrase of the damage, and the
+/// file keeps its bytes.
+#[rstest::rstest]
+#[case::pin_record_hash(
+    false,
+    Hidden::RecordHash,
+    "a trust record holds a hash that is not a content hash"
+)]
+#[case::pin_key_in_another_scope(
+    false,
+    Hidden::PinKeyInAnotherScope,
+    "a key pin holds a key that is not a minisign public key"
+)]
+#[case::rotate_record_hash(
+    true,
+    Hidden::RecordHash,
+    "a trust record holds a hash that is not a content hash"
+)]
+#[case::rotate_key_in_another_scope(
+    true,
+    Hidden::PinKeyInAnotherScope,
+    "a key pin holds a key that is not a minisign public key"
+)]
+fn pin_and_rotate_refuse_a_store_that_is_damaged_elsewhere(
+    #[case] rotate: bool,
+    #[case] damage: Hidden,
+    #[case] phrase: &str,
+) {
+    let f = Fixture::new();
+    let args: Vec<String> = if rotate {
+        f.rotation()
+    } else {
+        let key = f.key_file("old.pub", OLD_PUB);
+        vec![
+            "pin".into(),
+            "acme".into(),
+            pub_key(OLD_PUB).fingerprint(),
+            "--key".into(),
+            key,
+        ]
+    };
+    let before = damage_store(&f, damage);
+
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let err = f.run(&words, false, |s| s).result.unwrap_err();
+
+    assert_eq!((err.code(), err.exit_code()), ("plugins-store-failed", 2));
+    assert_eq!(
+        err.to_string(),
+        format!("the trust store <external>/trust.json is damaged: {phrase}")
+    );
+    assert_eq!(fs::read(f.state().join("trust.json")).unwrap(), before);
+}
+
 #[test]
 fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
     let f = Fixture::uncached();
