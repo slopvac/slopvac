@@ -21,7 +21,7 @@ use slopvac_plugins::extract::{
     ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
 };
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
-use slopvac_plugins::sign::RESERVED_ID;
+use slopvac_plugins::sign::{KeyPolicy, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
 use slopvac_plugins::{PluginError, RunError};
 
@@ -398,8 +398,9 @@ pub fn load_synced(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_synced_within(requested, lock, store, trust, &mut Budget::default())
+    load_synced_within(requested, lock, store, trust, policy, &mut Budget::default())
 }
 
 /// Like [`load_synced`], and charges `budget` as each pack loads: file bytes as they are read,
@@ -419,6 +420,7 @@ pub fn load_synced_within(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     load_inner(
@@ -426,6 +428,7 @@ pub fn load_synced_within(
         lock,
         store,
         trust,
+        policy,
         budget,
         #[cfg(feature = "test-support")]
         None,
@@ -445,10 +448,11 @@ pub fn load_synced_observed(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_inner(requested, lock, store, trust, budget, Some(after_hash))
+    load_inner(requested, lock, store, trust, policy, budget, Some(after_hash))
 }
 
 fn load_inner(
@@ -456,6 +460,7 @@ fn load_inner(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    _policy: &KeyPolicy,
     budget: &mut Budget,
     #[cfg(feature = "test-support")] mut after_hash: Option<HashObserver<'_>>,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
@@ -560,9 +565,10 @@ impl Packs {
         lock: &Lockfile,
         store: &Store,
         trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
-        Self::with_synced_within(requested, lock, store, trust, Limits::default(), reserved)
+        Self::with_synced_within(requested, lock, store, trust, policy, Limits::default(), reserved)
     }
 
     /// Like [`Packs::with_synced`], under `limits` for the run. The core pack counts toward the
@@ -575,6 +581,7 @@ impl Packs {
         lock: &Lockfile,
         store: &Store,
         trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
         limits: Limits,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
@@ -589,6 +596,7 @@ impl Packs {
             lock,
             store,
             trust,
+            policy,
             &mut budget,
         )?);
         Ok(Self::new_within(packs, limits, reserved)?)
