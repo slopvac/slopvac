@@ -1,0 +1,63 @@
+# The release gate's command items, run on Linux before a release workflow signs, uploads
+# or publishes anything. publish-pypi.yml and release.yml call it as the job
+# `release-gate`, and every job that publishes, signs, uploads, attests, hosts or
+# announces depends on that job.
+#
+# Read-only on purpose: `contents: read`, no secrets, no environment. The tracker and
+# approval items of scripts/release_gate.py need the bead database and the evidence
+# file and run before a tag is promoted, so this job passes `--commands-only`.
+# Exit 1 (an item failed) and exit 2 (an item could not run) both fail the job.
+name: Release gate
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  release-gate:
+    name: Release gate (command items)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-gate
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) needs an
+      # unprivileged user and network namespace. Ubuntu 24.04 restricts them through
+      # AppArmor, so lift the restriction for this job and prove a namespace can be
+      # created before the gate runs. The same step is in test.yml.
+      - name: Allow unprivileged user namespaces for the network-sandbox test
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare --user --map-root-user --net true
+
+      # The `perf-installed-binary` item measures this binary.
+      - name: Build the release binary
+        run: cargo build --release --locked -p slopvac
+
+      # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
+      # item finds the dev dependencies.
+      - name: Run the release gate (command items)
+        run: uv run --locked --extra dev python scripts/release_gate.py --commands-only

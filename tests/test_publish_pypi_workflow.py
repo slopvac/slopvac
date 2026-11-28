@@ -97,6 +97,7 @@ def test_each_job_asks_for_the_least_it_needs():
     granted = {job: body["permissions"] for job, body in JOBS.items()}
     assert granted == {
         "validate": {"contents": "read"},
+        "release-gate": {"contents": "read"},
         "evals": {"contents": "read"},
         "wheels": {"contents": "read"},
         "archives": {"contents": "read"},
@@ -116,6 +117,7 @@ def test_publishing_waits_for_the_pypi_environment_and_every_build():
     assert publish["environment"]["name"] == "pypi"
     assert set(publish["needs"]) == {
         "validate",
+        "release-gate",
         "evals",
         "wheels",
         "archives",
@@ -153,18 +155,25 @@ CANDIDATE = "rc/v3.0.0-rc.2"
 STABLE = "v3.0.0"
 LEGACY = "v2.19.0"
 CANDIDATE_ALL = {
-    "validate", "evals", "wheels", "archives", "sign", "publish", "prerelease",
+    "validate", "release-gate", "evals", "wheels", "archives", "sign", "publish",
+    "prerelease",
 }  # fmt: skip
-STABLE_ALL = {"validate", "evals", "wheels", "provenance", "publish"}
+STABLE_ALL = {
+    "validate", "release-gate", "evals", "wheels", "provenance", "publish",
+}  # fmt: skip
 
 
 @pytest.mark.parametrize(
     ("tag", "publish", "expected"),
     [
         (CANDIDATE, True, CANDIDATE_ALL),
-        (CANDIDATE, False, {"validate", "evals", "wheels", "archives"}),
+        (
+            CANDIDATE,
+            False,
+            {"validate", "release-gate", "evals", "wheels", "archives"},
+        ),
         (STABLE, True, STABLE_ALL),
-        (STABLE, False, {"validate", "evals", "wheels"}),
+        (STABLE, False, {"validate", "release-gate", "evals", "wheels"}),
         (LEGACY, True, {"validate"}),
         (LEGACY, False, {"validate"}),
     ],
@@ -184,10 +193,12 @@ def test_each_tag_kind_runs_exactly_its_jobs(tag, publish, expected):
 @pytest.mark.parametrize(
     ("tag", "failing"),
     [
+        (CANDIDATE, "release-gate"),
         (CANDIDATE, "evals"),
         (CANDIDATE, "wheels"),
         (CANDIDATE, "archives"),
         (CANDIDATE, "sign"),
+        (STABLE, "release-gate"),
         (STABLE, "evals"),
         (STABLE, "wheels"),
         (STABLE, "provenance"),
@@ -209,7 +220,7 @@ def test_a_tag_without_the_active_output_runs_nothing_but_validation():
 def test_the_stable_provenance_job_reuses_the_shared_gate():
     job = JOBS["provenance"]
     assert job["uses"] == "./.github/workflows/release-provenance.yml"
-    assert job["needs"] == "validate"
+    assert set(job["needs"]) == {"validate", "release-gate"}
 
 
 def test_a_stable_upload_first_rechecks_that_the_tag_still_points_at_the_commit():
