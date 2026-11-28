@@ -140,6 +140,33 @@ fn a_front_matter_block_in_an_html_file_is_prose(#[case] block: &str) {
     );
 }
 
+/// `--explain-config` reads an HTML file as lint does: no front matter block, so the first
+/// block sets no genre and the second does not make the explanation incomplete. A file with
+/// no genre signal gets the default genre.
+#[rstest]
+#[case::valid_block("---\nslopvac:\n  v: 3\n  genre: reference\n---\n")]
+#[case::invalid_block("---\nslopvac:\n  genre: reference\n---\n")]
+fn explain_config_reads_no_front_matter_block_in_an_html_file(
+    #[case] block: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join("page.html"),
+        format!("{block}<p>We leverage the data.</p>\n"),
+    )?;
+    let cmd =
+        slopvac(dir.path()).args(["lint", "--explain-config", "--format", "json", "page.html"]);
+    let (out, err) = run(cmd, 0);
+    let doc: Value = serde_json::from_str(&out)?;
+    assert_eq!(
+        doc["inputs"][0]["genre"],
+        serde_json::json!({"id": "consumer", "source": "default"}),
+        "{doc}"
+    );
+    assert_eq!(err, "");
+    Ok(())
+}
+
 /// A page whose `leverage` gets a fix in Markdown: `use`, from the core word list. `<p>We `
 /// is 6 bytes, so the word starts at column 7 of line 2.
 const FIXABLE: &str = "<html><body>\n<p>We leverage the data.</p>\n</body></html>\n";
@@ -200,6 +227,35 @@ fn a_fix_run_reports_one_notice_only_when_a_fix_was_dropped(
     let want = vec![("info".to_owned(), "page.html".to_owned()); notices];
     assert_eq!(fix_notices(&out), want, "{out}");
     assert_eq!(std::fs::read(&page).expect("read"), html.as_bytes());
+}
+
+/// A hard link does not stop a fix run from reading an HTML file, because the run writes
+/// none: the findings and the notice are reported and the file stays as it was.
+#[test]
+fn a_fix_run_reports_a_hard_linked_html_file_and_leaves_it_unchanged()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let page = dir.path().join("page.html");
+    std::fs::write(&page, FIXABLE)?;
+    std::fs::hard_link(&page, dir.path().join("alias.html"))?;
+    let cmd = slopvac(dir.path()).args(["lint", "--fix", "--format", "json", "page.html"]);
+    let (out, err) = run(cmd, 1);
+    let report: Value = serde_json::from_str(&out)?;
+    let rules: Vec<&Value> = report["documents"][0]["findings"]
+        .as_array()
+        .ok_or("the report has no findings list")?
+        .iter()
+        .map(|f| &f["rule_id"])
+        .collect();
+    assert!(
+        rules.contains(&&Value::from("core:prose-inflation.slop-lexicon")),
+        "{out}"
+    );
+    let want = vec![("info".to_owned(), "page.html".to_owned())];
+    assert_eq!(fix_notices(&out), want, "{out}");
+    assert!(!err.contains("fix-hardlinked"), "{err}");
+    assert_eq!(std::fs::read(&page)?, FIXABLE.as_bytes());
+    Ok(())
 }
 
 /// The message of the notice for `page.html`, with the path in it.
