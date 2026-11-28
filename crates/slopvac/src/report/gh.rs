@@ -423,6 +423,27 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_search_answer_over_64_kib_is_a_failed_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = r#"printf '[{"number":1,"title":"x","url":"u"}'
+i=0
+while [ $i -lt 3000 ]; do
+  printf ',{"number":1,"title":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","url":"u"}'
+  i=$((i+1))
+done
+printf ']'"#;
+        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(2));
+        assert!(
+            matches!(
+                gh.search("x"),
+                Err(GhError::Failed(None) | GhError::Unreadable)
+            ),
+            "an answer over the cap must not read as a list"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_failed_search_reports_the_exit_status() {
         let dir = tempfile::tempdir().unwrap();
         let gh = SystemGh::at(script(dir.path(), "exit 4"), GH_TIMEOUT);
