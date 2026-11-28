@@ -2674,13 +2674,19 @@ mod unix_only {
     /// `flock` of the inode `ino` on the device `dev`.
     #[cfg(target_os = "linux")]
     fn flock_waiter_in(locks: &str, dev: u64, ino: u64, pid: u32) -> bool {
-        let _ = (dev, pid);
-        let tail = format!(":{ino}");
+        let file = format!(
+            "{:02x}:{:02x}:{ino}",
+            rustix::fs::major(dev),
+            rustix::fs::minor(dev)
+        );
+        let pid = pid.to_string();
         locks.lines().any(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            fields.contains(&"->")
-                && fields.contains(&"FLOCK")
-                && fields.iter().any(|f| f.ends_with(&tail))
+            // `<id>: -> FLOCK <kind> <access> <pid> <major>:<minor>:<inode> <start> <end>`
+            matches!(
+                fields.as_slice(),
+                [_, "->", "FLOCK", _, _, p, f, ..] if *p == pid && *f == file
+            )
         })
     }
 
