@@ -182,6 +182,10 @@ impl RunCopy {
                 return Err(e);
             }
         };
+        if runs.dir_metadata().map_err(|e| failed_io(&e))?.mode() & 0o077 != 0 {
+            std::mem::forget(lock);
+            return Err(run_dir_failed(Cause::Refused(TrustPhrase::RunDirMode)));
+        }
         Ok(Self {
             tree: run_dir.join(&name).join(TREE),
             runs,
@@ -290,9 +294,6 @@ fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
     }
     if meta.uid() != rustix::process::getuid().as_raw() {
         return Err(refused(TrustPhrase::RunDirOwner));
-    }
-    if meta.mode() & 0o077 != 0 {
-        return Err(refused(TrustPhrase::RunDirMode));
     }
     let canonical = std::fs::canonicalize(run_dir).map_err(failed)?;
     if !owned_by_root_or_me(&canonical) {
