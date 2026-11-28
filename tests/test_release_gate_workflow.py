@@ -345,7 +345,16 @@ def gate_job(docs: dict[str, dict]) -> dict:
 def test_the_gate_workflow_runs_on_pull_requests_only_for_its_own_files(docs):
     on = docs[GATE_WORKFLOW]["on"]
     assert set(on) == {"workflow_call", "pull_request"}
-    assert on["pull_request"] == {"paths": GATE_PATHS}
+    assert on["pull_request"] == {
+        "types": [
+            "opened",
+            "synchronize",
+            "reopened",
+            "ready_for_review",
+            "converted_to_draft",
+        ],
+        "paths": GATE_PATHS,
+    }
 
 
 def test_the_gate_workflow_is_read_only_and_a_new_push_cancels_the_old_pull_request_run(
