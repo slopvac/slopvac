@@ -1,0 +1,305 @@
+//! The offline accuracy ratchet: per-rule recall, false positives, human-text findings and
+//! precision of the core rules, compared with a committed baseline.
+//!
+//! It ports the semantics of `evals/gate.py` (see `stats.rs`) and reads only committed files:
+//! the eval corpus, `evals/defect-bank.json` and the hand-judged labels. It blocks a rule
+//! getting worse. It is not an absolute accuracy bar.
+//!
+//! Record the baseline with `just accuracy-baseline`.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(
+    clippy::print_stderr,
+    reason = "test code: it prints diagnostics to the test log"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
+
+mod common;
+
+mod accuracy {
+    mod stats;
+
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+
+    use serde::{Deserialize, Serialize};
+    use serde_json::Value;
+    use sha2::{Digest, Sha256};
+    use slopvac_engine::{Engine, Input};
+    use slopvac_model::PackId;
+    use slopvac_rules::{CompileOptions, RuleSet};
+    use stats::{Counts, Scorecard, check_manifest, compare};
+
+    use crate::common::settings;
+
+    const BASELINE_SCHEMA: u64 = 1;
+    /// A finding counts for a label when it is this close to the labelled line.
+    const LINE_SLACK: usize = 1;
+
+    fn evals() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../evals")
+    }
+
+    fn core_engine() -> Engine {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../slopvac-rules/tests/fixtures/core-v3");
+        let set = RuleSet::load_dir(
+            &PackId::new("core").unwrap(),
+            &dir,
+            &CompileOptions::default(),
+        )
+        .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
+        Engine::new(vec![set], settings()).unwrap()
+    }
+
+    /// A committed baseline: the run it came from and the counts it recorded.
+    #[derive(Debug, Serialize, Deserialize)]
+    struct Baseline {
+        schema: u64,
+        /// The commit the checkout was at when the baseline was recorded.
+        commit: String,
+        /// SHA-256 of `evals/manifest.json` at that commit.
+        manifest_sha256: String,
+        #[serde(flatten)]
+        card: Scorecard,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct LabelRow {
+        rule: String,
+        document: String,
+        line: usize,
+        verdict: String,
+    }
+
+    /// What one run measured.
+    struct Run {
+        manifest_sha256: String,
+        card: Scorecard,
+        /// Adjudicated true positives for each rule.
+        positives: BTreeMap<String, u64>,
+    }
+
+    type Found = Vec<(String, usize)>;
+
+    /// Bank rule names carry no pack; findings and labels do.
+    fn qualified(rule: &str) -> String {
+        if rule.contains(':') {
+            rule.to_owned()
+        } else {
+            format!("core:{rule}")
+        }
+    }
+
+    fn bump(counts: &mut Option<Counts>, hit: bool) {
+        let c = counts.get_or_insert(Counts { hits: 0, n: 0 });
+        c.n += 1;
+        c.hits += u64::from(hit);
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// Lint each text as Markdown and return the `(rule, line)` pairs of its findings.
+    fn lint_all(engine: &Engine, texts: &[(String, String)]) -> Vec<Found> {
+        let inputs: Vec<Input<'_>> = texts.iter().map(|(p, t)| Input::new(p, t)).collect();
+        engine
+            .lint_all(&inputs)
+            .into_iter()
+            .zip(texts)
+            .map(|(doc, (path, _))| {
+                doc.unwrap_or_else(|e| panic!("{path}: {e}"))
+                    .findings
+                    .iter()
+                    .map(|f| (f.rule_id.to_string(), f.start.line()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn fires(found: &Found, rule: &str, lo: usize, hi: usize) -> bool {
+        found
+            .iter()
+            .any(|(r, line)| r == rule && (lo..=hi).contains(line))
+    }
+
+    fn measure() -> Run {
+        let engine = core_engine();
+        let dir = evals();
+        let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
+        let manifest_sha256 = format!("{:x}", Sha256::digest(&manifest_bytes));
+        let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
+
+        // Committed documents only: the derived and downloaded ones are not in the checkout.
+        let docs: Vec<&Value> = manifest["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["committed"] == true)
+            .collect();
+        let texts: Vec<(String, String)> = docs
+            .iter()
+            .map(|d| {
+                let id = d["id"].as_str().unwrap().to_owned();
+                (id, read(&dir.join(d["path"].as_str().unwrap())))
+            })
+            .collect();
+        let findings = lint_all(&engine, &texts);
+        let by_id: BTreeMap<&str, &Found> = texts
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .zip(&findings)
+            .collect();
+
+        let mut card = Scorecard::default();
+        for (doc, found) in docs.iter().zip(&findings) {
+            if doc["origin"] == "human" {
+                card.human_words += doc["words"].as_u64().unwrap();
+                for (rule, _) in found {
+                    card.rules.entry(rule.clone()).or_default().human_findings += 1;
+                }
+            }
+        }
+
+        // Seeded positives and clean controls: each bank entry is one case.
+        let bank: Value = serde_json::from_str(&read(&dir.join("defect-bank.json"))).unwrap();
+        let entries = bank["entries"].as_array().unwrap();
+        let sides: Vec<(String, String)> = entries
+            .iter()
+            .flat_map(|e| {
+                ["bad", "good"].map(|side| {
+                    (
+                        format!("bank:{}:{side}", e["rule"].as_str().unwrap()),
+                        e[side].as_str().unwrap().to_owned(),
+                    )
+                })
+            })
+            .collect();
+        let bank_found = lint_all(&engine, &sides);
+        for (entry, pair) in entries.iter().zip(bank_found.chunks(2)) {
+            let rule = qualified(entry["rule"].as_str().unwrap());
+            let rule_card = card.rules.entry(rule.clone()).or_default();
+            bump(&mut rule_card.recall, fires(&pair[0], &rule, 0, usize::MAX));
+            bump(
+                &mut rule_card.control_fpr,
+                fires(&pair[1], &rule, 0, usize::MAX),
+            );
+        }
+
+        // Hand-judged labels: precision of what the engine reports now, and recall of the
+        // true positives, which fold into the same recall as the seeded ones.
+        let mut positives: BTreeMap<String, u64> = BTreeMap::new();
+        let mut label_files: Vec<PathBuf> = std::fs::read_dir(dir.join("labels/rule-accuracy"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+            .collect();
+        label_files.sort();
+        for file in label_files {
+            for line in read(&file).lines().filter(|l| !l.is_empty()) {
+                let row: LabelRow = serde_json::from_str(line)
+                    .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+                let tp = match row.verdict.as_str() {
+                    "tp" => true,
+                    "fp" => false,
+                    _ => continue,
+                };
+                let found = by_id
+                    .get(row.document.as_str())
+                    .unwrap_or_else(|| panic!("label for an unknown document {}", row.document));
+                let rule_card = card.rules.entry(row.rule.clone()).or_default();
+                if tp {
+                    *positives.entry(row.rule.clone()).or_default() += 1;
+                    let hit = fires(
+                        found,
+                        &row.rule,
+                        row.line.saturating_sub(LINE_SLACK),
+                        row.line + LINE_SLACK,
+                    );
+                    bump(&mut rule_card.recall, hit);
+                }
+                // Precision counts the findings the engine reports on a judged line.
+                let reported = found
+                    .iter()
+                    .filter(|(r, l)| *r == row.rule && *l == row.line)
+                    .count() as u64;
+                let c = rule_card.precision.get_or_insert(Counts { hits: 0, n: 0 });
+                c.n += reported;
+                c.hits += u64::from(tp) * reported;
+            }
+        }
+        Run {
+            manifest_sha256,
+            card,
+            positives,
+        }
+    }
+
+    fn baseline_path() -> PathBuf {
+        evals().join("baselines/rust.json")
+    }
+
+    fn record(run: &Run) {
+        let commit = std::env::var("ACCURACY_COMMIT")
+            .expect("ACCURACY_COMMIT names the commit of the clean checkout");
+        let baseline = Baseline {
+            schema: BASELINE_SCHEMA,
+            commit,
+            manifest_sha256: run.manifest_sha256.clone(),
+            card: run.card.clone(),
+        };
+        let text = serde_json::to_string_pretty(&baseline).unwrap() + "\n";
+        std::fs::write(baseline_path(), text).unwrap();
+        eprintln!("recorded {}", baseline_path().display());
+    }
+
+    /// The ratchet: no rule is worse than the committed baseline beyond sampling noise.
+    ///
+    /// With `ACCURACY_RECORD=1` it writes the baseline instead (`just accuracy-baseline`).
+    #[test]
+    fn no_rule_regressed_against_the_baseline() {
+        let started = std::time::Instant::now();
+        let run = measure();
+        eprintln!("measured in {:.1?}", started.elapsed());
+        if std::env::var_os("ACCURACY_RECORD").is_some() {
+            record(&run);
+            return;
+        }
+        let path = baseline_path();
+        let baseline: Baseline = serde_json::from_str(&read(&path))
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(
+            baseline.schema, BASELINE_SCHEMA,
+            "unsupported baseline schema"
+        );
+        if let Err(m) = check_manifest(&baseline.manifest_sha256, &run.manifest_sha256) {
+            panic!(
+                "the baseline was recorded from another corpus manifest (baseline {}, current {}); \
+                 record it again with `just accuracy-baseline`",
+                m.baseline, m.current
+            );
+        }
+        let result = compare(&baseline.card, &run.card, &run.positives);
+        eprintln!(
+            "{} rate(s) rest on too few cases or adjudicated positives and were not gated",
+            result.uncertain.len()
+        );
+        assert!(
+            result.regressions.is_empty(),
+            "{} regression(s) against the baseline recorded at {}:\n{}",
+            result.regressions.len(),
+            baseline.commit,
+            result
+                .regressions
+                .iter()
+                .map(stats::Regression::describe)
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+}
