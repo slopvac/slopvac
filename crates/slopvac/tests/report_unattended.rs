@@ -250,7 +250,6 @@ mod conformance {
         assert_eq!(std::fs::read_dir(state.path()).unwrap().count(), 0);
     }
 
-
     /// Conformance: N14
     #[rstest]
     #[case::off("off")]
