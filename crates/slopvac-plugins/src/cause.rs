@@ -15,7 +15,7 @@ use crate::messages::cli::{Reported, RunError};
 use crate::messages::sync::{cache_tampered, cache_unreadable, config_drift, update_busy};
 use crate::messages::trust::store_damaged;
 use crate::revoke::RevocationError;
-use crate::sign::SignError;
+use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
 use crate::trust::{TrustError, is_fixed_store_reason};
 use crate::update::UpdateError;
@@ -136,15 +136,16 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
 }
 
 /// A refusal of the signature check. It names no path, so it needs no root. The text shows for
-/// an entry the lock does not sign and for a key that its pair no longer pins, because each
-/// names the next step. Any other signature text can quote the statement, so it is withheld.
+/// an entry the lock does not sign, and for a key that its pair no longer pins when the key id
+/// is a well-formed key id, because each names the next step. The key id of a statement is not
+/// verified, and any other signature text can quote the statement, so those are withheld.
 pub(crate) fn signature(e: &SyncError) -> Reported {
     let text = match e {
-        SyncError::Unsigned { .. }
-        | SyncError::Sign {
-            source: SignError::KeyReplaced { .. },
+        SyncError::Unsigned { .. } => e.to_string(),
+        SyncError::Sign {
+            source: SignError::KeyReplaced { key_id, .. },
             ..
-        } => e.to_string(),
+        } if is_key_id(key_id) => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
