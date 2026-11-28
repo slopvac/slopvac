@@ -573,6 +573,30 @@ fn the_engine_reports_a_misspelled_term_once_with_its_terms_code_at_the_term() {
     client.finish().unwrap();
 }
 
+/// An HTML buffer has no front matter, as the engine reads it, so a `slopvac:` block at its top
+/// is prose: the block check publishes nothing for it, though the block lacks `v`. The engine's
+/// findings still publish. `<p>We use ` is 10 characters, so `github` runs from 10 to 16.
+#[test]
+fn an_html_buffer_publishes_no_front_matter_diagnostic_and_keeps_its_findings() {
+    let mut client = client_with_real_checks();
+    client.open_at(
+        "file:///work/page.html",
+        "---\nslopvac:\n  genre: reference\n---\n<p>We use github daily.</p>\n",
+    );
+    let published = codes_and_ranges(&client.diagnostics());
+    let checks: Vec<&str> = published
+        .iter()
+        .map(|(code, _)| code.as_str())
+        .filter(|code| !code.starts_with("core:"))
+        .collect();
+    assert_eq!(checks, Vec::<&str>::new(), "{published:?}");
+    assert!(
+        published.contains(&("core:terms.casing".to_owned(), [4, 10, 4, 16])),
+        "{published:?}"
+    );
+    client.finish().unwrap();
+}
+
 #[test]
 fn a_clean_document_publishes_neither_check() {
     let mut client = client_with_real_checks();
