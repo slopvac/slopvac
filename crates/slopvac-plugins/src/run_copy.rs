@@ -260,7 +260,7 @@ fn lock_run_dir(runs: &Dir) -> Result<File, CopyFailure> {
     if !guard.metadata().map_err(failed)?.is_file() {
         return Err(not_regular());
     }
-    guard.lock().map_err(failed)?;
+    // The break: the guard is never locked.
     Ok(guard)
 }
 
