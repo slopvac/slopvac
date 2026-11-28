@@ -242,18 +242,20 @@ def unlisted(found: list[Marked], listing: str, root: Path) -> list[str]:
 def _nextest_listing(env: Mapping[str, str] = os.environ, run: Callable[..., Any] = subprocess.run) -> str:
     """The nextest listing of the gate filter, or a skip off CI, or a failure on CI.
 
-    `SLOPVAC_CONFORMANCE_LIST` names a saved listing. Without it, the check runs nextest itself
-    when `SLOPVAC_REQUIRE_NEXTEST` is set, which CI sets. In CI a missing nextest or a failed list
-    is a failure, never a skip.
+    `SLOPVAC_REQUIRE_NEXTEST`, which CI sets, makes the check run nextest itself, whatever else is
+    set. A missing nextest or a failed list is then a failure, never a skip, and a saved listing
+    never stands in. Without it, `SLOPVAC_CONFORMANCE_LIST` names a saved listing to read, and
+    with neither the check skips.
     """
     saved = env.get("SLOPVAC_CONFORMANCE_LIST")
-    if saved:
+    required = bool(env.get("SLOPVAC_REQUIRE_NEXTEST"))
+    if saved and not required:
         return Path(saved).read_text(encoding="utf-8")
-    if not env.get("SLOPVAC_REQUIRE_NEXTEST"):
+    if not required:
         pytest.skip("set SLOPVAC_REQUIRE_NEXTEST, or SLOPVAC_CONFORMANCE_LIST to a saved listing")
     try:
         done = run(
-            ["cargo", "nextest", "list", "--workspace", "-E", "test(/^conformance::/)",
+            ["cargo", "nextest", "list", "--locked", "--workspace", "-E", "test(/^conformance::/)",
              "--message-format", "oneline"],
             cwd=REPO, capture_output=True, text=True, check=True, timeout=1500,
         )
