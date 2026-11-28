@@ -40,7 +40,7 @@ use std::path::{Component, Path, PathBuf};
 
 use slopvac_model::{Document, Notice, NoticeLevel};
 
-use crate::commit::{Refusal, Root, Step, open};
+use crate::commit::{Refusal, Root, Step, open, read};
 use crate::fix::{FixError, FixReport, fix_document, unified_diff};
 use crate::lint::{Engine, Input, Kind};
 use crate::messages::EngineNotice;
@@ -56,6 +56,7 @@ pub enum FileFix {
 
 /// The outcome for a file that was not refused.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FileResult {
     /// The lint report: of the fixed text when the file was written, else of the file as
     /// it was.
@@ -167,9 +168,12 @@ pub fn fix_file_in(
     hook: &mut dyn FnMut(Step) -> std::io::Result<()>,
 ) -> Result<FileFix, FixError> {
     let kind = context.kind;
-    let shown = context
-        .shown
-        .map_or_else(|| path.to_string_lossy().into_owned(), str::to_owned);
+    // With no label from the caller, the file is named under the root, so no absolute path
+    // reaches a notice or an error (policies.md, section 1.7).
+    let shown = context.shown.map_or_else(
+        || slopvac_fs::display_under_root(path, root.path()),
+        str::to_owned,
+    );
     let io = |source| FixError::Io {
         path: shown.clone(),
         source,
@@ -177,7 +181,18 @@ pub fn fix_file_in(
     let Some(relative) = relative_to(root, path) else {
         return Ok(FileFix::Refused(Refusal::OutsideRoot));
     };
-    let (mut handle, bytes) = match open(root, &relative).map_err(io)? {
+    // A standalone HTML file is never written (see `fix_document`), so it is only read, and
+    // the write checks, such as the one that refuses a hard link, do not drop its findings.
+    let opened = if kind == Kind::Html {
+        read(root, &relative)
+            .map_err(io)?
+            .map(|bytes| (None, bytes))
+    } else {
+        open(root, &relative)
+            .map_err(io)?
+            .map(|(handle, bytes)| (Some(handle), bytes))
+    };
+    let (handle, bytes) = match opened {
         Ok(opened) => opened,
         Err(refusal) => return Ok(FileFix::Refused(refusal)),
     };
@@ -194,15 +209,18 @@ pub fn fix_file_in(
     let document = linted.document;
     let report = fix_document(engine, &input, &document, changed_lines)?;
     let diff = unified_diff(&shown, &source, &report.text);
-    if dry_run || report.text == source {
-        return Ok(FileFix::Done(Box::new(FileResult {
-            document,
-            report,
-            diff,
-            written: false,
-            notices,
-        })));
-    }
+    let mut handle = match handle {
+        Some(handle) if !dry_run && report.text != source => handle,
+        _ => {
+            return Ok(FileFix::Done(Box::new(FileResult {
+                document,
+                report,
+                diff,
+                written: false,
+                notices,
+            })));
+        }
+    };
     if let Some(refusal) = handle
         .commit(&report.text, source.as_bytes(), hook)
         .map_err(io)?

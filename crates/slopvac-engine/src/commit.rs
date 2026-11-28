@@ -276,6 +276,11 @@ impl Root {
         Ok(())
     }
 
+    /// The path the root was opened under, to name a file under it. Do not open it again.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// The spellings of the root that an absolute target may start with: the path the root
     /// was opened under and its canonical form. Do not open either again.
     pub(crate) fn spellings(&self) -> impl Iterator<Item = &Path> {
@@ -316,6 +321,25 @@ fn open_file(
     }
 }
 
+/// Open `relative` below `root` without following a link and read it, for a file that is
+/// never written. Only what a read needs is checked: a regular file within the size cap. The
+/// write checks (link count, owner) do not apply, so a hard link or another owner does not
+/// stop the read.
+pub(crate) fn read(root: &Root, relative: &Path) -> std::io::Result<Result<Vec<u8>, Refusal>> {
+    let (_, _, mut file) = match open_file(root, relative)? {
+        Ok(opened) => opened,
+        Err(refusal) => return Ok(Err(refusal)),
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Ok(Err(Refusal::NotRegular));
+    }
+    if checked_len(meta.len()) > max_bytes() {
+        return Ok(Err(Refusal::TooLarge));
+    }
+    Ok(read_all(&mut file)?.ok_or(Refusal::TooLarge))
+}
+
 #[cfg(unix)]
 pub(crate) use unix::open;
 
@@ -327,7 +351,7 @@ pub(crate) use other::open;
 mod other {
     use std::path::Path;
 
-    use super::{Refusal, Root, checked_len, max_bytes, open_file, read_all};
+    use super::{Refusal, Root, read};
 
     /// Nothing to commit with: this platform does not write in place.
     pub(crate) struct Handle;
@@ -348,21 +372,7 @@ mod other {
         root: &Root,
         relative: &Path,
     ) -> std::io::Result<Result<(Handle, Vec<u8>), Refusal>> {
-        let (_, _, mut file) = match open_file(root, relative)? {
-            Ok(opened) => opened,
-            Err(refusal) => return Ok(Err(refusal)),
-        };
-        let meta = file.metadata()?;
-        if !meta.is_file() {
-            return Ok(Err(Refusal::NotRegular));
-        }
-        if checked_len(meta.len()) > max_bytes() {
-            return Ok(Err(Refusal::TooLarge));
-        }
-        let Some(bytes) = read_all(&mut file)? else {
-            return Ok(Err(Refusal::TooLarge));
-        };
-        Ok(Ok((Handle, bytes)))
+        Ok(read(root, relative)?.map(|bytes| (Handle, bytes)))
     }
 }
 
