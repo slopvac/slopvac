@@ -480,6 +480,19 @@ Row G1 covers the `.slopvac/PRIME.md` notes that `slopvac prime` prints after th
 | Precedence | The built-in guidance always comes first and wins where the notes conflict with it. Notes cannot relax it. This rests on the label, so it lowers the risk of prompt injection but does not technically stop an agent from following hostile notes (residual R19). |
 | Residual | R6 (below). |
 
+### 6.10 Agent issue reporting
+
+Rows I1 to I6 cover `slopvac report --gh --unattended`. The residual risks R20 and R21 in section 9 cover what no control removes.
+
+| ID | Threat | STRIDE | CWE | L/I | Mitigation | Owner | Test |
+|---|---|---|---|---|---|---|---|
+| I1 | Prompt injection in a document or tool output makes an agent file spam or a hostile report. | T, D | CWE-1427, CWE-799 | M/M | Unattended filing needs a release candidate and recorded consent, and a non-empty `DO_NOT_TRACK` refuses it. Rate limit of 3 per 24 h. Identical-title search. No document sample. | `slopvac-94j` | TM-88 |
+| I2 | An unattended report leaks private data with no person reading it. | I | CWE-359, CWE-200 | M/H | Every field goes through the scrub. A gate hit refuses the post (`report-private-data`). `--include-text` conflicts with `--unattended`. Residual R20. | `slopvac-94j` | TM-89 |
+| I3 | The rate limit is bypassed by deleting the record, redirecting `XDG_STATE_HOME` or running in parallel. | T, D | CWE-799, CWE-362 | M/M | Consent and log share one file, so a fresh state directory has no consent and refuses. A guard lock serializes filings, and a slot is charged before the create. Residual R21. | `slopvac-94j` | TM-90 |
+| I4 | A project forces the opt-in through config, environment (`mise.toml`, direnv, workflows) or project notes. | E | CWE-15 | M/M | No key and no variable turns reporting on. Only `report consent on` writes, in the user's state directory. A project can only turn unattended filing off, with `guidance.report = "off"`. | `slopvac-94j` | TM-91 |
+| I5 | An agent records consent without asking. | E, R | CWE-358 | M/M | `consent show` prints the time it was recorded. Residual R21. | `slopvac-94j` | TM-92 |
+| I6 | CI or a shared runner files under a bot or service login. | E | CWE-284 | L/M | `CI` and `GITHUB_ACTIONS` refuse consent changes and unattended filing. | `slopvac-94j` | TM-93 |
+
 ## 7. Coverage
 
 ### 7.1 Acceptance list of `slopvac-8l4.9.11`
