@@ -1,4 +1,6 @@
-//! `slopvac report consent on|off|show` and the per-user record behind it.
+//! `slopvac report consent on|off|show` and the per-user record behind it. The record also holds
+//! the times of the unattended filings, which `report --unattended` reads and writes through
+//! [`Store`].
 //!
 //! Contract: `docs/contract/policies.md`, sections 1.4, 1.5 and 1.8. The record is
 //! `reporting.json` in the state directory, mode 0600, at most 64 KiB. Only `consent on` and
@@ -63,7 +65,7 @@ struct Record {
 /// Why the record cannot be used. Each variant is a fixed phrase for the `reason` of
 /// `report-state-failed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
-enum StateProblem {
+pub(super) enum StateProblem {
     /// The record does not parse, or it lacks the shape of schema 1.
     #[code("report-state-damaged")]
     #[text("it is damaged")]
@@ -164,7 +166,7 @@ pub fn command() -> Command {
 /// Whether the process runs in CI. `CI` counts with any value, the same test as the update
 /// check (`silenced` in `slopvac-update/src/notice.rs`), and a value that is not UTF-8 counts
 /// too. `GITHUB_ACTIONS` counts the same way: a workflow can override `CI`, but not `GITHUB_*`.
-fn in_ci(env: &dyn Env) -> bool {
+pub(super) fn in_ci(env: &dyn Env) -> bool {
     env.var_is_set("CI") || env.var_is_set("GITHUB_ACTIONS")
 }
 
@@ -200,7 +202,7 @@ pub fn run(
         // Before anything touches the state directory.
         return Err(ReportError::CiRefused.into());
     }
-    let store = Store::new(state_dir(env)?);
+    let store = Store::of(env)?;
     let text = if let Some(consent) = wanted {
         let now = clock().ok_or(StateProblem::Clock)?;
         store.set(consent, now)?;
@@ -286,14 +288,82 @@ fn unchanged(dir: &Dir, name: &OsStr, seen: Option<&[u8]>) -> bool {
     }
 }
 
+/// The most unattended filings in any rolling 24 hours. A constant: no key or variable changes it.
+pub(super) const UNATTENDED_LIMIT: usize = 3;
+/// The length of the rolling window of [`UNATTENDED_LIMIT`], in seconds.
+const WINDOW_SECONDS: u64 = 24 * 60 * 60;
+
+/// Whether a filing at `at` still counts at `now`. A time in the future counts too, so a clock
+/// that was set back never frees a slot.
+const fn counts(at: u64, now: u64) -> bool {
+    now.saturating_sub(at) < WINDOW_SECONDS
+}
+
+/// Why a slot of the rate limit could not be taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClaimError {
+    /// The record cannot be used.
+    Problem(StateProblem),
+    /// The record holds no consent `on` any more.
+    NoConsent,
+    /// The window already holds [`UNATTENDED_LIMIT`] filings.
+    Limited,
+}
+
+impl From<StateProblem> for ClaimError {
+    fn from(problem: StateProblem) -> Self {
+        Self::Problem(problem)
+    }
+}
+
 /// The record in one state directory.
-struct Store {
+pub(super) struct Store {
     dir: PathBuf,
+}
+
+/// The record as it was read under the guard lock, with the handle that replaces it.
+struct Locked {
+    dir: Dir,
+    seen: Option<Vec<u8>>,
+    _guard: File,
+}
+
+impl Locked {
+    /// The record, or `None` when no file exists. A damaged one is refused.
+    fn record(&self) -> Result<Option<Record>, StateProblem> {
+        self.seen.as_deref().map(parse).transpose()
+    }
+
+    /// Replace the record, only if it still holds the bytes that were read.
+    fn commit(&self, record: &Record) -> Result<(), StateProblem> {
+        let mut bytes =
+            serde_json::to_vec(record).map_err(unwritable("the record cannot be encoded"))?;
+        bytes.push(b'\n');
+        if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_RECORD_BYTES) {
+            return Err(StateProblem::WouldExceed);
+        }
+        slopvac_fs::write_atomic_if(
+            &self.dir,
+            Path::new(RECORD_FILE),
+            &bytes,
+            WriteOptions::new().forced_mode(0o600),
+            |d, file| Ok(unchanged(d, file, self.seen.as_deref())),
+        )
+        .map_err(|e| match e {
+            slopvac_fs::Error::Precondition { .. } => StateProblem::Changed,
+            other => unwritable("the record cannot be written")(other),
+        })
+    }
 }
 
 impl Store {
     const fn new(dir: PathBuf) -> Self {
         Self { dir }
+    }
+
+    /// The record in the state directory of `env`.
+    pub(super) fn of(env: &dyn Env) -> Result<Self, StateProblem> {
+        state_dir(env).map(Self::new)
     }
 
     /// The record, or `None` when no file exists. Creates nothing.
@@ -306,18 +376,67 @@ impl Store {
         }
     }
 
+    /// Whether the record says `on`. A missing record says no. Creates nothing.
+    pub(super) fn is_on(&self) -> Result<bool, StateProblem> {
+        Ok(self.read()?.is_some_and(|r| r.consent == Consent::On))
+    }
+
+    /// How many unattended filings still count at `now`. Creates nothing.
+    pub(super) fn recent(&self, now: u64) -> Result<usize, StateProblem> {
+        Ok(self
+            .read()?
+            .map_or(0, |r| r.unattended.iter().filter(|t| counts(**t, now)).count()))
+    }
+
+    /// Take one slot of the rate limit at `now`: under the guard lock, drop the entries that no
+    /// longer count, refuse at [`UNATTENDED_LIMIT`], and record `now`. Nothing is written on a
+    /// refusal.
+    pub(super) fn claim(&self, now: u64) -> Result<(), ClaimError> {
+        let locked = self.lock_and_read()?;
+        let record = locked.record()?.ok_or(ClaimError::NoConsent)?;
+        if record.consent != Consent::On {
+            return Err(ClaimError::NoConsent);
+        }
+        let mut unattended: Vec<u64> = record
+            .unattended
+            .iter()
+            .copied()
+            .filter(|t| counts(*t, now))
+            .collect();
+        if unattended.len() >= UNATTENDED_LIMIT {
+            return Err(ClaimError::Limited);
+        }
+        unattended.push(now);
+        locked.commit(&Record {
+            unattended,
+            ..record
+        })?;
+        Ok(())
+    }
+
     /// Record `consent` at `now`, keeping the `unattended` entries of the current record.
     ///
     /// Under the guard lock: read the record through one directory handle, refuse a damaged
-    /// one, then replace it only if it still holds the bytes that were
-    /// read.
+    /// one, then replace it only if it still holds the bytes that were read.
     fn set(&self, consent: Consent, now: u64) -> Result<(), StateProblem> {
+        let locked = self.lock_and_read()?;
+        let unattended = locked.record()?.map(|r| r.unattended).unwrap_or_default();
+        locked.commit(&Record {
+            schema: SCHEMA,
+            consent,
+            recorded: now,
+            unattended,
+        })
+    }
+
+    /// Create the state directory, take the guard lock and read the record bytes.
+    fn lock_and_read(&self) -> Result<Locked, StateProblem> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)
             .map_err(unwritable("the state directory cannot be created"))?;
-        let _guard = self
+        let guard = self
             .lock()
             .map_err(unwritable("the guard file cannot be locked"))?;
         let dir = Dir::open_ambient_dir(&self.dir, cap_std::ambient_authority())
@@ -330,34 +449,10 @@ impl Store {
                 Some(problem) => return Err(problem),
             },
         };
-        let unattended = seen
-            .as_deref()
-            .map(parse)
-            .transpose()?
-            .map(|r| r.unattended)
-            .unwrap_or_default();
-        let record = Record {
-            schema: SCHEMA,
-            consent,
-            recorded: now,
-            unattended,
-        };
-        let mut bytes =
-            serde_json::to_vec(&record).map_err(unwritable("the record cannot be encoded"))?;
-        bytes.push(b'\n');
-        if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_RECORD_BYTES) {
-            return Err(StateProblem::WouldExceed);
-        }
-        slopvac_fs::write_atomic_if(
-            &dir,
-            name,
-            &bytes,
-            WriteOptions::new().forced_mode(0o600),
-            |d, file| Ok(unchanged(d, file, seen.as_deref())),
-        )
-        .map_err(|e| match e {
-            slopvac_fs::Error::Precondition { .. } => StateProblem::Changed,
-            other => unwritable("the record cannot be written")(other),
+        Ok(Locked {
+            dir,
+            seen,
+            _guard: guard,
         })
     }
 

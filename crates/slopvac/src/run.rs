@@ -339,11 +339,16 @@ fn dispatch(
                 // config.md 2.2: no network action until the config resolves, so `--open`
                 // prints the URL as it does offline.
                 let offline = globals.offline || unresolved.is_some();
-                if m.get_flag("yes")
+                if (m.get_flag("yes") || m.get_flag("unattended"))
                     && let Some(failure) = unresolved
                 {
                     return Err(failure);
                 }
+                // Only an unattended run reads the project setting, and a setting it cannot read
+                // counts as off.
+                let project_off = m.get_flag("unattended")
+                    && !slopvac_agents::guidance::Guidance::load(&cwd, None)
+                        .is_ok_and(|g| g.topic_enabled("report"));
                 let opener = report::github::SystemOpener;
                 let gh = report::gh::SystemGh::default();
                 let clock = || {
@@ -362,7 +367,7 @@ fn dispatch(
                         gh: &gh,
                         channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
                         clock: &clock,
-                        project_off: false,
+                        project_off,
                     },
                     out,
                     err_out,
