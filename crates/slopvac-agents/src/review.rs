@@ -503,14 +503,16 @@ pub fn not_a_provider() -> AgentsError {
 /// The items a provider receives for `payload`: each payload item's text in an item of its
 /// own, and the sentence before a change in a context item right after it. Each item carries a
 /// fixed instruction, so no document text reaches the instructions.
-#[must_use]
-pub fn provider_items(payload: &Payload) -> Vec<SentItem> {
+///
+/// # Errors
+/// A payload item has a role this build does not know. That is a coding mistake.
+pub fn provider_items(payload: &Payload) -> Result<Vec<SentItem>, AgentsError> {
     let mut items = Vec::new();
     for (index, item) in payload.items.iter().enumerate() {
         let position = index + 1;
         items.push(SentItem {
             id: position.to_string(),
-            instruction: instruction(item.role, item.original.is_some()).as_static(),
+            instruction: instruction(item.role, item.original.is_some())?.as_static(),
             text: item.text.clone(),
             item: index,
             context: false,
@@ -525,7 +527,7 @@ pub fn provider_items(payload: &Payload) -> Vec<SentItem> {
             });
         }
     }
-    items
+    Ok(items)
 }
 
 /// The `provider/complete` request for `items`, or `None` when nothing would be sent: a type
@@ -552,17 +554,30 @@ pub fn provider_request(
     Some(CompleteRequest::new(task, model.map(str::to_owned), sent))
 }
 
-/// The instruction for a payload item of `role`. The roles are the closed set that
-/// [`payload`] builds.
-fn instruction(role: ItemRole, with_original: bool) -> AgentsPhrase {
-    match (role, with_original) {
+/// The instruction for a payload item of `role`.
+///
+/// # Errors
+/// The role is one this build does not know. `ItemRole` is `#[non_exhaustive]`, so the compiler
+/// cannot prove the match complete. No caller can build such a role, so this is a coding
+/// mistake and never a silent default.
+fn instruction(role: ItemRole, with_original: bool) -> Result<AgentsPhrase, AgentsError> {
+    Ok(match (role, with_original) {
         (ItemRole::Changed, true) => AgentsPhrase::InstructionChangedWithOriginal,
         (ItemRole::Changed, false) => AgentsPhrase::InstructionChanged,
         (ItemRole::Added, _) => AgentsPhrase::InstructionAdded,
         (ItemRole::Dropped, _) => AgentsPhrase::InstructionDropped,
         (ItemRole::OriginalDocument, _) => AgentsPhrase::InstructionOriginalDocument,
         (ItemRole::RevisedDocument, _) => AgentsPhrase::InstructionRevisedDocument,
-    }
+        (_, _) => return Err(payload_invalid(AgentsPhrase::PayloadItemRoleUnknown)),
+    })
+}
+
+/// The error for a payload that breaks an invariant of this crate.
+fn payload_invalid(reason: AgentsPhrase) -> AgentsError {
+    AgentsError::coded(&AgentsMessage::NoticeInvalid {
+        notice_code: "review-payload".to_owned(),
+        reason: reason.as_static().to_owned(),
+    })
 }
 
 /// Everything about the environment that review depends on.
@@ -785,7 +800,7 @@ pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stop
         _ => None,
     };
     let request = if uses_provider {
-        provider_request(review_type, &provider_items(&payload), call_model)
+        provider_request(review_type, &provider_items(&payload)?, call_model)
     } else {
         None
     };
@@ -867,16 +882,22 @@ struct Sources {
     reviewer: &'static str,
 }
 
-/// The `{role, line}` locations of payload items, for a notice's `items` key. A payload line is
-/// one-based, so an item at line 0 cannot occur and would be skipped.
+/// The `{role, line}` locations of payload items, for a notice's `items` key.
+///
+/// # Errors
+/// An index names no payload item, or an item sits at line 0. A payload line is one-based, so
+/// both are coding mistakes. No item is dropped.
 fn item_locations(payload: &Payload, indexes: &[usize]) -> Result<serde_json::Value, AgentsError> {
-    let locations: Vec<ItemLocation> = indexes
-        .iter()
-        .filter_map(|&i| payload.items.get(i))
-        .filter_map(|item| {
-            NonZeroUsize::new(item.line).map(|line| ItemLocation::new(item.role, line))
-        })
-        .collect();
+    let mut locations = Vec::with_capacity(indexes.len());
+    for &index in indexes {
+        let item = payload
+            .items
+            .get(index)
+            .ok_or_else(|| payload_invalid(AgentsPhrase::PayloadItemMissing))?;
+        let line = NonZeroUsize::new(item.line)
+            .ok_or_else(|| payload_invalid(AgentsPhrase::PayloadItemLineZero))?;
+        locations.push(ItemLocation::new(item.role, line));
+    }
     serde_json::to_value(locations).map_err(|e| {
         AgentsError::usage_from(
             AgentsText::ReviewJsonFailed {
@@ -1025,7 +1046,7 @@ fn call_provider(
         .as_deref()
         .ok_or_else(|| AgentsError::coded(&AgentsMessage::ModelMissing))?;
     let model_source = sources.reviewer;
-    let items = provider_items(&plan.payload);
+    let items = provider_items(&plan.payload)?;
     let reply = provider.review(&ProviderRequest {
         task: call.task.as_str(),
         model,

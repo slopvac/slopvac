@@ -84,7 +84,8 @@ pub(crate) fn dropped(schema: &mut Schema) {
 /// Only a changed item carries the sentence before the change.
 pub(crate) fn payload_item(schema: &mut Schema) {
     let others: Vec<&str> = ItemRole::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|role| *role != ItemRole::Changed)
         .map(ItemRole::as_str)
         .collect();

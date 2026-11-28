@@ -131,6 +131,7 @@ pub struct UnknownRuleNoticeData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(inline)]
+#[non_exhaustive]
 pub enum ItemRole {
     /// A sentence the revision changed.
     Changed,
@@ -146,7 +147,7 @@ pub enum ItemRole {
 
 impl ItemRole {
     /// Every role, in the order the schema lists them.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: &'static [Self] = &[
         Self::Changed,
         Self::Added,
         Self::Dropped,
@@ -168,7 +169,10 @@ impl ItemRole {
 }
 
 /// Where a payload item sits, as a review notice names it under `items`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+///
+/// It is read from an object with `role` and `line`. A positional array is refused, as the
+/// schema refuses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[non_exhaustive]
 pub struct ItemLocation {
     /// The payload item's role.
@@ -176,6 +180,30 @@ pub struct ItemLocation {
     /// The payload item's one-based line: in the revision, except for `dropped` and
     /// `original_document`, which sit in the original.
     pub line: NonZeroUsize,
+}
+
+/// The fields of an [`ItemLocation`]. `flatten` makes serde read a map and never a sequence.
+#[derive(Deserialize)]
+struct ItemLocationFields {
+    role: ItemRole,
+    line: NonZeroUsize,
+}
+
+/// Wraps [`ItemLocationFields`] so that serde reads it with `deserialize_map` only.
+#[derive(Deserialize)]
+struct ItemLocationMap {
+    #[serde(flatten)]
+    fields: ItemLocationFields,
+}
+
+impl<'de> Deserialize<'de> for ItemLocation {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let ItemLocationMap { fields } = ItemLocationMap::deserialize(deserializer)?;
+        Ok(Self {
+            role: fields.role,
+            line: fields.line,
+        })
+    }
 }
 
 impl ItemLocation {
@@ -224,7 +252,7 @@ pub enum RequestedSource {
 }
 
 /// A reviewer that is the author's model.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(transform = model_same_conditions)]
 #[non_exhaustive]
 pub struct ModelSameNoticeData {
@@ -238,17 +266,44 @@ pub struct ModelSameNoticeData {
     pub reviewer_source: ReviewerSource,
     /// The payload items the reported model covers. Present when `reviewer_source` is
     /// `reported`, and absent otherwise.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(transform = absent_not_null, length(min = 1))]
     pub items: Option<Vec<ItemLocation>>,
 }
 
+/// The wire shape of [`ModelSameNoticeData`], before its `items` rule is checked.
+#[derive(Deserialize)]
+struct ModelSameWire {
+    author: String,
+    author_source: AuthorSource,
+    reviewer: String,
+    reviewer_source: ReviewerSource,
+    #[serde(default, deserialize_with = "present")]
+    items: Option<Vec<ItemLocation>>,
+}
+
+impl<'de> Deserialize<'de> for ModelSameNoticeData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ModelSameWire::deserialize(deserializer)?;
+        let data = Self {
+            author: wire.author,
+            author_source: wire.author_source,
+            reviewer: wire.reviewer,
+            reviewer_source: wire.reviewer_source,
+            items: wire.items,
+        };
+        if data.items_agree() {
+            Ok(data)
+        } else {
+            Err(serde::de::Error::custom(NoticeError::DataShape(
+                REVIEW_MODEL_SAME.to_owned(),
+            )))
+        }
+    }
+}
+
 /// A reported model that is not the model the review asked for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[non_exhaustive]
 pub struct ModelMismatchNoticeData {
     /// The reviewer model the review asked for.
@@ -260,6 +315,28 @@ pub struct ModelMismatchNoticeData {
     /// The payload items the reported model covers.
     #[schemars(length(min = 1))]
     pub items: Vec<ItemLocation>,
+}
+
+/// The wire shape of [`ModelMismatchNoticeData`], before its `items` rule is checked.
+#[derive(Deserialize)]
+struct ModelMismatchWire {
+    requested: String,
+    requested_source: RequestedSource,
+    reported: String,
+    items: Vec<ItemLocation>,
+}
+
+impl<'de> Deserialize<'de> for ModelMismatchNoticeData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ModelMismatchWire::deserialize(deserializer)?;
+        Self::new(
+            wire.requested,
+            wire.requested_source,
+            wire.reported,
+            wire.items,
+        )
+        .map_err(serde::de::Error::custom)
+    }
 }
 
 impl PathBudgetNoticeData {
@@ -603,9 +680,9 @@ impl NoticeData {
         } else if UNKNOWN_RULE_CODES.contains(&code) {
             UnknownRuleNoticeData::deserialize(data).is_ok()
         } else if MODEL_SAME_CODES.contains(&code) {
-            ModelSameNoticeData::deserialize(data).is_ok_and(|d| d.items_agree())
+            ModelSameNoticeData::deserialize(data).is_ok()
         } else if MODEL_MISMATCH_CODES.contains(&code) {
-            ModelMismatchNoticeData::deserialize(data).is_ok_and(|d| !d.items.is_empty())
+            ModelMismatchNoticeData::deserialize(data).is_ok()
         } else {
             true
         }

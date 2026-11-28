@@ -652,6 +652,18 @@ pub(crate) enum AgentsPhrase {
         "The sentence before the change in the previous item. It is context: reply with empty text."
     )]
     InstructionOriginalContext,
+    /// A payload item has a role this build does not know.
+    #[code("review-payload-role-unknown")]
+    #[text("a payload item has a role that this build does not know")]
+    PayloadItemRoleUnknown,
+    /// A notice names a payload item that does not exist.
+    #[code("review-payload-item-missing")]
+    #[text("a notice names a payload item that does not exist")]
+    PayloadItemMissing,
+    /// A payload item sits at line 0, and lines are one-based.
+    #[code("review-payload-line-zero")]
+    #[text("a payload item sits at line 0, and lines start at 1")]
+    PayloadItemLineZero,
     /// What a provider is told about an added sentence.
     #[code("review-instruction-added")]
     #[text("A sentence the revision added.")]
