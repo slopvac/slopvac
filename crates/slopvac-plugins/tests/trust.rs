@@ -2003,10 +2003,17 @@ mod unix_only {
         (vp, spec, g)
     }
 
-    /// The entries of the run directory, or none when it does not exist.
+    /// The guard file of a run directory, whose lock creators and the sweep take.
+    const GUARD: &str = ".run-lock";
+
+    /// The entries of the run directory other than its guard, or none when it does not exist.
     fn copies(s: &Scratch) -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = fs::read_dir(s.dir("runs"))
-            .map(|rd| rd.map(|e| e.unwrap().path()).collect())
+            .map(|rd| {
+                rd.map(|e| e.unwrap().path())
+                    .filter(|p| p.file_name() != Some(std::ffi::OsStr::new(GUARD)))
+                    .collect()
+            })
             .unwrap_or_default();
         found.sort();
         found
@@ -2727,7 +2734,14 @@ mod unix_only {
         fs::create_dir(&runs).unwrap();
         fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
         // The test is a creator paused after its lock file exists and before it locks it.
-        let creator = fs::File::open(&runs).unwrap();
+        let guard = runs.join(GUARD);
+        let creator = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&guard)
+            .unwrap();
         creator.lock().unwrap();
         let staged = runs.join(".new-paused");
         fs::create_dir(&staged).unwrap();
@@ -2737,7 +2751,7 @@ mod unix_only {
             let ran = Plugin::start(&spec, &cfg(), &g).map(|p| p.shutdown().clean());
             let _ = done_tx.send(ran.is_ok_and(|clean| clean));
         });
-        let waited = blocked_flock_waiter(&fs::metadata(&runs).unwrap());
+        let waited = blocked_flock_waiter(&fs::metadata(&guard).unwrap());
         assert!(waited, "the sweep waits for the run directory lock");
         let lock = fs::File::open(staged.join("lock")).unwrap();
         lock.lock().unwrap();
@@ -2748,6 +2762,79 @@ mod unix_only {
             "the spawn finished"
         );
         assert!(staged.join("lock").exists(), "the staging copy survives");
+    }
+
+    #[test]
+    fn the_sweep_leaves_the_run_directory_guard_in_place() {
+        use std::os::unix::fs::MetadataExt;
+        let s = Scratch::new("u-guard-kept");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert!(p.shutdown().clean());
+        let guard = s.dir("runs").join(GUARD);
+        let first = fs::symlink_metadata(&guard);
+        assert!(
+            first
+                .as_ref()
+                .is_ok_and(|m| m.is_file() && m.mode() & 0o7777 == 0o600),
+            "the run made a 0600 guard file: {first:?}"
+        );
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert!(p.shutdown().clean());
+        assert_eq!(
+            fs::symlink_metadata(&guard).map(|m| m.ino()).ok(),
+            first.map(|m| m.ino()).ok(),
+            "the sweep left the guard in place"
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::a_symbolic_link("link")]
+    #[case::a_directory("dir")]
+    #[case::a_fifo("fifo")]
+    fn a_guard_that_is_not_a_regular_file_refuses_the_run_directory(#[case] kind: &str) {
+        use std::os::unix::fs::FileTypeExt;
+        let s = Scratch::new(&format!("u-guard-{kind}"));
+        let (vp, mut spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let pidfile = s.dir("pid");
+        spec.args.push(pidfile.display().to_string());
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        let guard = runs.join(GUARD);
+        let target = s.dir("guard-target");
+        fs::write(&target, "").unwrap();
+        match kind {
+            "link" => std::os::unix::fs::symlink(&target, &guard).unwrap(),
+            "dir" => fs::create_dir(&guard).unwrap(),
+            _ => assert!(
+                std::process::Command::new("mkfifo")
+                    .arg(&guard)
+                    .status()
+                    .unwrap()
+                    .success()
+            ),
+        }
+        let refused = Plugin::start(&spec, &cfg(), &g)
+            .err()
+            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                "plugin-spawn-failed",
+                "plugin failed to start: fake (preparing the plugin run directory: it is a symbolic link or not a directory)".to_owned()
+            ))
+        );
+        assert!(!s.dir("pid.leader").exists(), "no plugin started");
+        let kept = fs::symlink_metadata(&guard).unwrap().file_type();
+        let in_place = match kind {
+            "link" => kept.is_symlink() && fs::read_link(&guard).unwrap() == target,
+            "dir" => kept.is_dir(),
+            _ => kept.is_fifo(),
+        };
+        assert!(in_place, "the guard is left in place");
     }
 
     /// The child half of the test below. It does nothing unless that test runs it, with
