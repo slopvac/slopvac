@@ -980,6 +980,110 @@ fn rotation_replaces_the_pin_and_sets_its_not_before() {
     );
 }
 
+/// Damage that a read of only the pin a change touches does not see.
+#[derive(Debug, Clone, Copy)]
+enum Hidden {
+    /// A trust record whose hash is not a content hash.
+    RecordHash,
+    /// A pin for `registry.example/other` whose key is not a minisign public key.
+    PinKeyInAnotherScope,
+}
+
+impl Hidden {
+    /// The fixed phrase that names the damage.
+    fn phrase(self) -> &'static str {
+        match self {
+            Self::RecordHash => "a trust record holds a hash that is not a content hash",
+            Self::PinKeyInAnotherScope => "a key pin holds a key that is not a minisign public key",
+        }
+    }
+
+    /// Add the damage to the store file in `state` and return the bytes it now holds.
+    fn apply(self, state: &Path) -> Vec<u8> {
+        let file = state.join("trust.json");
+        let mut doc: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let map = doc.as_object_mut().unwrap();
+        match self {
+            Self::RecordHash => map
+                .entry("records")
+                .or_insert_with(|| serde_json::json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                    "hash": "sha256:not-a-content-hash",
+                    "name": "fmt",
+                    "version": null,
+                    "source": "test",
+                    "key_fingerprint": null,
+                    "declaration": {
+                        "network": false,
+                        "hooks": [],
+                        "required_features": [],
+                        "optional_features": []
+                    },
+                    "recorded_at": FETCHED
+                })),
+            Self::PinKeyInAnotherScope => map
+                .entry("pins")
+                .or_insert_with(|| serde_json::json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                    "registry": "registry.example",
+                    "namespace": "other",
+                    "fingerprint": "0".repeat(64),
+                    "key": "not-a-minisign-key",
+                    "pinned_at": FETCHED
+                })),
+        }
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        fs::write(&file, &bytes).unwrap();
+        bytes
+    }
+}
+
+/// `pin_key` and `rotate_key` read the whole store before they change it. Damage outside the
+/// pair they change refuses the change as a damaged store, and the file keeps its bytes.
+#[rstest::rstest]
+#[case::pin_record_hash(Hidden::RecordHash, false)]
+#[case::pin_key_in_another_scope(Hidden::PinKeyInAnotherScope, false)]
+#[case::rotate_record_hash(Hidden::RecordHash, true)]
+#[case::rotate_key_in_another_scope(Hidden::PinKeyInAnotherScope, true)]
+fn a_change_to_one_pin_is_refused_when_the_store_is_damaged_elsewhere(
+    #[case] damage: Hidden,
+    #[case] rotate: bool,
+) {
+    let state = support::scratch();
+    let store = TrustStore::open(state.path());
+    let acme = PinScope::new("ghcr.io", "acme");
+    store.pin_key(&acme, &key(OLD_PUB), FETCHED).unwrap();
+    let before = damage.apply(state.path());
+
+    let new = key(NEW_PUB);
+    let err = if rotate {
+        store
+            .rotate_key(
+                &acme,
+                &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
+                &RevocationList::default(),
+                "2026-11-14T00:00:00Z",
+            )
+            .map(|_| ())
+            .unwrap_err()
+    } else {
+        store
+            .pin_key(&PinScope::new("ghcr.io", "beta"), &new, FETCHED)
+            .map(|_| ())
+            .unwrap_err()
+    };
+
+    match &err {
+        TrustError::Corrupt { why, .. } => assert_eq!(why, damage.phrase()),
+        other => panic!("not a damaged store: {other:?}"),
+    }
+    assert_eq!(fs::read(state.path().join("trust.json")).unwrap(), before);
+}
+
 #[test]
 fn rotation_needs_an_existing_pin() {
     let state = support::scratch();
