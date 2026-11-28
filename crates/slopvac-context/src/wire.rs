@@ -265,7 +265,7 @@ fn genre_schema_from<C>(config: C) -> Result<Schema, GenreSchemaError>
 where
     Schema: TryFrom<C>,
 {
-    let config = Schema::try_from(config).unwrap_or_else(|_| json_schema!({}));
+    let config = Schema::try_from(config).unwrap_or_else(|_| Schema::from(true));
     check_config_definitions(&config)?;
     Ok(schema_generator().into_root_schema_for::<GenreDocument>())
 }
