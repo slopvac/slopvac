@@ -200,8 +200,9 @@ pub fn verified_signer<'p>(
         }) => {
             return Err(sign(
                 if policy
-                    .signing_key(&reference.registry, namespace, &key_id)
-                    .is_some()
+                    .pinned
+                    .values()
+                    .any(|keys| keys.iter().any(|k| k.key_id() == key_id))
                 {
                     SignError::Mismatch(SignPhrase::Identity.as_static().into())
                 } else {
