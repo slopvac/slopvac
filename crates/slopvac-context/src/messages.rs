@@ -4,6 +4,8 @@
 //! [`ContextMessage`] holds the wording of each [`crate::Error`] variant. `Error` fills the
 //! text parameters with escaped or raw values and renders the entry.
 
+use std::sync::OnceLock;
+
 use slopvac_messages::{Catalog, Entry};
 
 /// The wording of each [`crate::Error`] variant.
@@ -103,10 +105,42 @@ pub(crate) enum ContextMessage {
     PatternBudgetStopped,
 }
 
-/// The entries of the context catalog.
+/// Why the genre schema could not be generated.
+#[derive(Debug, Catalog)]
+#[non_exhaustive]
+pub enum GenreSchemaError {
+    /// The config schema has no definition of this name, so the genre schema cannot take it.
+    #[code("context-genre-schema-definition-missing")]
+    #[text("config.schema.json defines no `{name}`, which the genre schema takes from it")]
+    MissingConfigDefinition {
+        /// The definition name.
+        name: String,
+    },
+    /// The config schema is not a valid schema.
+    #[code("context-genre-schema-invalid")]
+    #[text("config.schema.json is not a valid schema")]
+    InvalidConfigSchema {
+        /// Why the conversion failed.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    /// A definition that the genre schema takes from the config schema is not a valid schema.
+    #[code("context-genre-schema-definition-invalid")]
+    #[text("the `{name}` definition of config.schema.json is not a valid schema")]
+    InvalidConfigDefinition {
+        /// The definition name.
+        name: String,
+        /// Why the conversion failed.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+
+/// The entries of the context catalogs.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
-    ContextMessage::entries()
+    static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
+    ENTRIES.get_or_init(|| [ContextMessage::entries(), GenreSchemaError::entries()].concat())
 }
 
 #[cfg(test)]

@@ -19,23 +19,16 @@ use slopvac_config::MinString;
 use slopvac_model::{ContextTag, GenreId, SchemaVersion, x_extensions};
 use slopvac_rules::schema_generator;
 
+use crate::GenreSchemaError;
 use crate::genre::{Profile, SIGNAL_FIELDS, SIGNAL_RULES, SignalKind};
 use crate::schema::{DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, MIN_SIGNALS};
 
-/// A definition of `config.schema.json`, as that file's generator wrote it. `genre_schema`
-/// checks that every definition it takes exists and converts to a schema before it generates
-/// anything, and reports a failure with its cause. The empty schema here is therefore never
-/// taken in a run that succeeds, and the generator refuses it if it ever is, because the
-/// definition would no longer match the config file's.
-fn config_definition(name: &str) -> Schema {
-    let definition = slopvac_config::config_schema()
-        .get("$defs")
-        .and_then(|defs| defs.get(name))
-        .cloned();
-    match definition.map(Schema::try_from) {
-        Some(Ok(schema)) => schema,
-        Some(Err(_)) | None => json_schema!({}),
-    }
+/// The stand-in for a definition of `config.schema.json` while the genre schema is generated.
+/// `genre_schema` converts the config schema once, checks each definition it takes, and puts
+/// the checked definition in place of this one when generation is done, so no conversion error
+/// is dropped on the way.
+fn config_definition_placeholder() -> Schema {
+    json_schema!({})
 }
 
 /// Declare a unit type whose schema is a definition of `config.schema.json`.
@@ -50,7 +43,7 @@ macro_rules! config_definitions {
             }
 
             fn json_schema(_: &mut SchemaGenerator) -> Schema {
-                config_definition(stringify!($name))
+                config_definition_placeholder()
             }
         }
     )+};
@@ -76,7 +69,7 @@ impl JsonSchema for CategorySettings {
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
         generator.subschema_for::<RuleLevel>();
-        config_definition("CategorySettings")
+        config_definition_placeholder()
     }
 }
 
@@ -219,55 +212,30 @@ struct GenreDocument {
     rules: Option<Keyed<RuleLevel>>,
 }
 
-/// Why the genre schema could not be generated.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum GenreSchemaError {
-    /// The config schema is not a valid schema.
-    #[error("config.schema.json is not a valid schema")]
-    InvalidConfigSchema {
-        /// Why the conversion failed.
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-    /// A definition that the genre schema takes from the config schema is not a valid schema.
-    #[error("the `{name}` definition of config.schema.json is not a valid schema")]
-    InvalidConfigDefinition {
-        /// The definition name.
-        name: String,
-        /// Why the conversion failed.
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-    /// The config schema has no definition of this name, so the genre schema cannot take it.
-    #[error("config.schema.json defines no `{name}`, which the genre schema takes from it")]
-    MissingConfigDefinition {
-        /// The definition name.
-        name: String,
-    },
-}
-
 /// The definitions of `config.schema.json` that the genre schema takes.
 const CONFIG_DEFINITIONS: [&str; 4] = ["Ref", "RuleKey", "RuleLevel", "CategorySettings"];
 
-/// Refuse a config schema that lacks a definition the genre schema takes, or whose definition
-/// is no schema. Without this check a missing definition would become an unrestricted local
-/// one, and the generator links only the definitions that another file owns.
-fn check_config_definitions(config: &Schema) -> Result<(), GenreSchemaError> {
+/// The definitions the genre schema takes, each converted to a schema. A config schema that
+/// lacks one, or whose one is no schema, is refused. Without this check a missing definition
+/// would become an unrestricted local one, and the generator links only the definitions that
+/// another file owns.
+fn config_definitions(config: &Schema) -> Result<Vec<(&'static str, Schema)>, GenreSchemaError> {
+    let mut taken = Vec::new();
     for name in CONFIG_DEFINITIONS {
         let Some(definition) = config.get("$defs").and_then(|defs| defs.get(name)) else {
             return Err(GenreSchemaError::MissingConfigDefinition {
                 name: name.to_owned(),
             });
         };
-        Schema::try_from(definition.clone()).map_err(|source| {
+        let schema = Schema::try_from(definition.clone()).map_err(|source| {
             GenreSchemaError::InvalidConfigDefinition {
                 name: name.to_owned(),
                 source: Box::new(source),
             }
         })?;
+        taken.push((name, schema));
     }
-    Ok(())
+    Ok(taken)
 }
 
 /// The schema of a genre file, with its `$defs`. The references to config definitions stay
@@ -294,8 +262,23 @@ where
         Schema::try_from(config).map_err(|source| GenreSchemaError::InvalidConfigSchema {
             source: Box::new(source),
         })?;
-    check_config_definitions(&config)?;
-    Ok(schema_generator().into_root_schema_for::<GenreDocument>())
+    let definitions = config_definitions(&config)?;
+    let mut schema = schema_generator().into_root_schema_for::<GenreDocument>();
+    let defs = schema
+        .get_mut("$defs")
+        .and_then(|defs| defs.as_object_mut())
+        .ok_or_else(|| GenreSchemaError::MissingConfigDefinition {
+            name: CONFIG_DEFINITIONS[0].to_owned(),
+        })?;
+    for (name, definition) in definitions {
+        if !defs.contains_key(name) {
+            return Err(GenreSchemaError::MissingConfigDefinition {
+                name: name.to_owned(),
+            });
+        }
+        defs.insert(name.to_owned(), definition.to_value());
+    }
+    Ok(schema)
 }
 
 #[cfg(test)]
@@ -383,7 +366,7 @@ mod tests {
         let config =
             json_schema!({"$defs": {"RuleKey": {}, "RuleLevel": {}, "CategorySettings": {}}});
         assert!(matches!(
-            check_config_definitions(&config),
+            config_definitions(&config),
             Err(GenreSchemaError::MissingConfigDefinition { name }) if name == "Ref"
         ));
     }
@@ -391,7 +374,7 @@ mod tests {
     #[test]
     fn a_config_schema_without_any_definitions_is_refused() {
         assert!(matches!(
-            check_config_definitions(&json_schema!({})),
+            config_definitions(&json_schema!({})),
             Err(GenreSchemaError::MissingConfigDefinition { name }) if name == "Ref"
         ));
     }
@@ -399,6 +382,6 @@ mod tests {
     #[test]
     fn the_published_config_schema_has_every_definition_the_genre_schema_takes() {
         let config = Schema::try_from(slopvac_config::config_schema()).unwrap();
-        assert!(check_config_definitions(&config).is_ok());
+        assert!(config_definitions(&config).is_ok());
     }
 }

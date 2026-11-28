@@ -211,13 +211,28 @@ mod tests {
 
     use super::*;
 
-    /// A builder that fails, with a cause that has a source of its own.
+    /// The cause that the builder's error must carry, as itself.
+    #[derive(Debug)]
+    struct Cause;
+
+    impl std::fmt::Display for Cause {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("the known cause")
+        }
+    }
+
+    impl std::error::Error for Cause {}
+
+    /// A builder whose conversion failed with [`Cause`].
     fn failing() -> std::result::Result<(), slopvac_context::GenreSchemaError> {
-        Err(slopvac_context::GenreSchemaError::MissingConfigDefinition { name: "Ref".into() })
+        Err(slopvac_context::GenreSchemaError::InvalidConfigDefinition {
+            name: "Ref".into(),
+            source: Box::new(Cause),
+        })
     }
 
     #[test]
-    fn a_failed_genre_builder_is_a_build_error_with_its_source_and_writes_nothing() {
+    fn a_failed_genre_builder_is_a_build_error_that_carries_its_cause_and_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let err = write_after(dir.path(), failing).unwrap_err();
         assert!(
@@ -230,7 +245,21 @@ mod tests {
             ),
             "{err:?}"
         );
-        assert!(err.source().is_some(), "the build error lost its source");
+        let schema_error = err
+            .source()
+            .and_then(|source| source.downcast_ref::<slopvac_context::GenreSchemaError>())
+            .expect("Error::Build keeps the schema error as its source");
+        assert!(
+            matches!(
+                schema_error,
+                slopvac_context::GenreSchemaError::InvalidConfigDefinition { name, .. } if name == "Ref"
+            ),
+            "{schema_error:?}"
+        );
+        let cause = schema_error
+            .source()
+            .expect("the schema error keeps the conversion cause");
+        assert!(cause.downcast_ref::<Cause>().is_some(), "{cause}");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }
