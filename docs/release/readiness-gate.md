@@ -23,7 +23,8 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 
 - It runs on `ubuntu-24.04` with `contents: read`, no secrets and no environment, and it allows the unprivileged user namespaces that the N1 network-sandbox test needs.
 - `publish-pypi.yml` calls it on every 3.x release candidate and stable tag, dry runs included.
-- `release.yml` calls it on pushes of gated 3.x tags. Pull requests skip it.
+- `release.yml` calls it on pushes of gated 3.x tags, and never on a pull request.
+- A pull request that changes `.github/workflows/release-gate.yml`, `scripts/release_gate.py`, `scripts/release-gate.toml` or the gate's tests also runs the workflow on its own trigger. It checks out the pull request's head and runs the same command items, with the same permissions and one concurrency group per pull request. A change to the gate is therefore tested before it merges.
 - Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
 
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer runs `python3 scripts/release_gate.py`, which adds two groups of items to the command items:
