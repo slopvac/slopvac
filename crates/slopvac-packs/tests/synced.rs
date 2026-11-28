@@ -2524,25 +2524,67 @@ fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pin
     );
 }
 
+/// Every file under `dir`, by path, with its bytes.
+fn tree_bytes(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fn walk(dir: &Path, base: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else {
+                let name = path.strip_prefix(base).unwrap().display().to_string();
+                out.insert(name, fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// A policy that pins each `(namespace, key)` of `pins` on `registry.example`.
+fn pinned_in(pins: &[(&str, &str)]) -> KeyPolicy {
+    let mut pinned: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();
+    for (namespace, k) in pins {
+        pinned
+            .entry(slopvac_plugins::sign::PinScope::new(
+                "registry.example",
+                namespace,
+            ))
+            .or_default()
+            .push(key(k));
+    }
+    KeyPolicy {
+        pinned,
+        ..KeyPolicy::default()
+    }
+}
+
 /// A signed entry loads only while the policy pins its key for its pair. With no key for the
-/// pair, the next step is to pin one. With another key for the pair, as after a rotation, the
-/// next step is to update.
+/// pair, the next step is to pin one, also when the signing key is pinned for another namespace
+/// on the same registry. With another key for the pair, as after a rotation, the next step is to
+/// update.
 #[rstest]
 #[case::unpinned(
     &[],
     "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
 )]
 #[case::rotated(
-    &[KEY_B],
+    &[("acme", KEY_B)],
     "is not pinned for namespace `acme`, which pins another key; run `slopvac plugins update` for a release that key signs"
 )]
+#[case::pinned_for_another_namespace(
+    &[("other", KEY_A)],
+    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
+)]
 fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
-    #[case] keys: &[&str],
+    #[case] pins: &[(&str, &str)],
     #[case] next_step: &str,
 ) {
     let (w, lock) = signed_world();
+    let before = tree_bytes(&w.tmp.path().join("store"));
 
-    let result = load_synced(&ids(&["rulepack"]), &lock, &w.store(), &pinned(keys));
+    let result = load_synced(&ids(&["rulepack"]), &lock, &w.store(), &pinned_in(pins));
 
     let loaded: Vec<String> = result
         .as_ref()
@@ -2557,5 +2599,10 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
             "plugin `rulepack`: signature check failed: key {} {next_step}",
             key(KEY_A).key_id()
         )
+    );
+    assert_eq!(
+        tree_bytes(&w.tmp.path().join("store")),
+        before,
+        "the load changed the store"
     );
 }
