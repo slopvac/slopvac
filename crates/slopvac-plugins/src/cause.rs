@@ -159,7 +159,8 @@ pub(crate) fn store(e: &TrustError) -> Result<Reported, String> {
         TrustError::NotAHash(_)
         | TrustError::NamespaceBound { .. }
         | TrustError::ReservedNamespace { .. }
-        | TrustError::NotPinned(_)
+        | TrustError::NotPinned { .. }
+        | TrustError::PinsWithoutHost { .. }
         | TrustError::Revoked(_)
         | TrustError::TooLarge { .. }
         | TrustError::TreeUnresolved(_) => e.to_string(),
