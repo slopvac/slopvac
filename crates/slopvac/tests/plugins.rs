@@ -1985,7 +1985,7 @@ enum Pin {
 }
 
 /// With the tree installed, a cached statement or signature file that is gone while the
-/// manifest still names it is what the load refuses, whether or not the pair has a pin:
+/// manifest still names it is what the load refuses, whether the pair has a pin or not:
 /// `trust` reports that refusal, with its code, and records nothing.
 #[rstest::rstest]
 fn trust_reports_the_loads_refusal_for_a_cached_signature_file_that_is_gone(
