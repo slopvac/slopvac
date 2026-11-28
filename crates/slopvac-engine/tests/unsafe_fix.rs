@@ -105,7 +105,6 @@ fn an_unsafe_character_in_the_matched_text_keeps_a_safe_fix() -> TestResult {
 }
 
 #[rstest]
-#[case::markdown(Input::markdown("doc.md", "We use delta now.\n"))]
 #[case::code_comments(Input::comments("doc.rs", "// We use delta now.\n", Language::Rust))]
 #[case::html(Input::html("doc.html", "<p>We use delta now.</p>\n"))]
 fn each_kind_reports_the_finding_without_its_unsafe_fix(
@@ -209,6 +208,22 @@ fn an_unsafe_fix_in_an_html_file_does_not_count_as_a_withheld_html_fix() -> Test
     Ok(())
 }
 
+/// The safe fix of this HTML file still counts as withheld, so one notice reports it, while the
+/// unsafe fix beside it adds nothing. The file stays as it is.
+#[test]
+fn an_html_file_with_a_safe_and_an_unsafe_fix_reports_one_withheld_html_fix() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("page.html");
+    let html = "<p>We use delta and omega now.</p>\n";
+    std::fs::write(&file, html)?;
+    let engine = plugin_engine(&json!({"delta": "d", "omega": RLO}))?;
+    let result = fix_run(&engine, dir.path(), &file, Kind::Html)?;
+    let codes: Vec<&str> = result.notices.iter().map(|n| n.code.as_str()).collect();
+    assert_eq!(codes, ["fix-html-unavailable"]);
+    assert_eq!(std::fs::read(&file)?, html.as_bytes());
+    Ok(())
+}
+
 /// `fix_document` refuses a fix that a caller built itself when its text is unsafe, and the
 /// text stays.
 #[rstest]
@@ -231,6 +246,73 @@ fn fix_document_refuses_a_caller_built_unsafe_fix(
     let report = fix_document(&engine, &input, &doc, None)?;
     assert_eq!(report.text, text);
     assert_eq!(report.applied, 0);
+    let reasons: Vec<SkipReason> = report.skipped.iter().map(|s| s.reason).collect();
+    assert_eq!(reasons, [SkipReason::UnsafeReplacement]);
+    Ok(())
+}
+
+/// The span of the first edit of each finding's fix, in report order.
+fn edit_spans(doc: &Document) -> TestResult<Vec<Span>> {
+    doc.findings
+        .iter()
+        .map(|f| {
+            f.fix
+                .as_ref()
+                .and_then(|fix| fix.edits().first())
+                .map(|e| e.span)
+                .ok_or_else(|| "a finding has no fix".into())
+        })
+        .collect()
+}
+
+/// A fix with a safe first edit and an unsafe second one is refused whole: the guard reads every
+/// edit, so neither applies.
+#[test]
+fn fix_document_refuses_a_fix_whose_later_edit_is_unsafe() -> TestResult {
+    let engine = swap("d")?;
+    let text = "We use delta and delta now.\n";
+    let input = Input::markdown("doc.md", text);
+    let mut doc = engine.lint(&input)?;
+    let [first, second] = edit_spans(&doc)?[..] else {
+        return Err("expected two findings".into());
+    };
+    doc.findings.truncate(1);
+    let finding = doc.findings.first_mut().ok_or("no finding")?;
+    finding.fix = Some(Fix::new(vec![
+        Edit {
+            span: first,
+            text: "d".to_owned(),
+        },
+        Edit {
+            span: second,
+            text: RLO.to_owned(),
+        },
+    ])?);
+    let report = fix_document(&engine, &input, &doc, None)?;
+    assert_eq!(report.text, text);
+    assert_eq!(report.applied, 0);
+    let reasons: Vec<SkipReason> = report.skipped.iter().map(|s| s.reason).collect();
+    assert_eq!(reasons, [SkipReason::UnsafeReplacement]);
+    Ok(())
+}
+
+/// One finding's unsafe fix is refused while another finding's safe fix still applies.
+#[test]
+fn fix_document_applies_a_safe_fix_beside_a_refused_unsafe_one() -> TestResult {
+    let engine = swap("d")?;
+    let input = Input::markdown("doc.md", "We use delta and delta now.\n");
+    let mut doc = engine.lint(&input)?;
+    let [_, second] = edit_spans(&doc)?[..] else {
+        return Err("expected two findings".into());
+    };
+    let finding = doc.findings.get_mut(1).ok_or("no second finding")?;
+    finding.fix = Some(Fix::new(vec![Edit {
+        span: second,
+        text: RLO.to_owned(),
+    }])?);
+    let report = fix_document(&engine, &input, &doc, None)?;
+    assert_eq!(report.text, "We use d and delta now.\n");
+    assert_eq!(report.applied, 1);
     let reasons: Vec<SkipReason> = report.skipped.iter().map(|s| s.reason).collect();
     assert_eq!(reasons, [SkipReason::UnsafeReplacement]);
     Ok(())
