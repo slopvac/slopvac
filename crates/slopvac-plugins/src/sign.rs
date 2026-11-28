@@ -81,6 +81,10 @@ pub enum SignError {
         /// Namespace of the artifact.
         namespace: String,
     },
+    /// The first-party namespace holds only the compiled key, and the key id named by the lock
+    /// entry or by the statement is not one of them. The text names no namespace and no key id.
+    #[error("{}", SignPhrase::NotFirstPartyKey.as_static())]
+    FirstPartyKeyRefused,
     /// The signature does not verify.
     #[error("{}", SignPhrase::BadSignature.as_static())]
     BadSignature,
@@ -356,23 +360,15 @@ impl KeyPolicy {
                     namespace,
                     registry: registry.to_owned(),
                 }
+            } else if self.is_first_party(namespace.as_str()) {
+                SignError::FirstPartyKeyRefused
             } else {
                 SignError::KeyReplaced { key_id, namespace }
             },
         )
     }
 
-    /// Whether the user pinned a key for `(registry, namespace)`. A first-party namespace takes
-    /// no user pin, so it has none.
-    pub(crate) fn holds_pin_for(&self, registry: &str, namespace: &str) -> bool {
-        !self.is_first_party(namespace)
-            && self
-                .pinned
-                .get(&PinScope::new(registry, namespace))
-                .is_some_and(|keys| !keys.is_empty())
-    }
-
-    fn is_first_party(&self, namespace: &str) -> bool {
+    pub(crate) fn is_first_party(&self, namespace: &str) -> bool {
         namespace == FIRST_PARTY_NAMESPACE
             || self.first_party_namespaces.iter().any(|n| n == namespace)
     }
