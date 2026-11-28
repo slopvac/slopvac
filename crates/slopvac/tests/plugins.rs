@@ -2180,13 +2180,13 @@ mod conformance {
     /// manifest still names it is what the load refuses, whether the pair has a pin or not:
     /// `trust` reports that refusal, with its code, and records nothing.
     #[rstest::rstest]
+    #[case::pinned_signature(Pin::Present, slopvac_plugins::sign::MEDIA_MINISIG)]
+    #[case::pinned_statement(Pin::Present, slopvac_plugins::sign::MEDIA_STATEMENT)]
+    #[case::unpinned_signature(Pin::Absent, slopvac_plugins::sign::MEDIA_MINISIG)]
+    #[case::unpinned_statement(Pin::Absent, slopvac_plugins::sign::MEDIA_STATEMENT)]
     fn trust_reports_the_loads_refusal_for_a_cached_signature_file_that_is_gone(
-        #[values(Pin::Present, Pin::Absent)] pin: Pin,
-        #[values(
-            slopvac_plugins::sign::MEDIA_MINISIG,
-            slopvac_plugins::sign::MEDIA_STATEMENT
-        )]
-        gone: &str,
+        #[case] pin: Pin,
+        #[case] gone: &str,
     ) {
         use slopvac_plugins::oci::Manifest;
         let sandbox = Sandbox::new();
