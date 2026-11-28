@@ -233,3 +233,40 @@ fn an_entry_whose_valid_signature_was_made_for_another_artifact_is_refused() {
     );
     assert_eq!(w.store_bytes(), before, "the load changed the store");
 }
+/// A cached statement for the pinned key that names another namespace than the lock entry's is
+/// refused as a statement for another artifact. Its text is the fixed identity phrase, and the
+/// namespace that only the statement claims is in no `Display` along the whole `source()` chain.
+#[test]
+fn an_entry_whose_statement_claims_another_namespace_is_refused_without_naming_it() {
+    let key = signed_fixture::Key::primary();
+    let claimed = signed_fixture::publish_claiming(
+        &key,
+        &key.public().key_id(),
+        "elsewhere",
+        "rulepack",
+        "1.0.0",
+        NOT_BEFORE,
+        &FILES,
+    );
+    let w = World::holding(claimed);
+    let lock = w.lock(&signature_table(&key.public().key_id()));
+    let before = w.store_bytes();
+
+    let result = load(&w, &lock, &pinned(&[key.public()]));
+
+    assert_eq!(result.as_ref().ok(), None, "nothing from the entry loads");
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("signature-invalid"));
+    assert_eq!(
+        err.to_string(),
+        "plugin `rulepack`: signature check failed: the signed statement does not match the \
+         manifest: the id, namespace or version is not the one requested"
+    );
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        let text = e.to_string();
+        assert!(!text.contains("elsewhere"), "{text}");
+        next = e.source();
+    }
+    assert_eq!(w.store_bytes(), before, "the load changed the store");
+}
