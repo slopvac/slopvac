@@ -383,9 +383,9 @@ impl Store {
 
     /// How many unattended filings still count at `now`. Creates nothing.
     pub(super) fn recent(&self, now: u64) -> Result<usize, StateProblem> {
-        Ok(self
-            .read()?
-            .map_or(0, |r| r.unattended.iter().filter(|t| counts(**t, now)).count()))
+        Ok(self.read()?.map_or(0, |r| {
+            r.unattended.iter().filter(|t| counts(**t, now)).count()
+        }))
     }
 
     /// Take one slot of the rate limit at `now`: under the guard lock, drop the entries that no

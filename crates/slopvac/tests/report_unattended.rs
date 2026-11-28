@@ -23,7 +23,7 @@ use slopvac_cli::errors::CliError;
 use slopvac_cli::report::gh::{Found, Gh, GhError};
 use slopvac_cli::report::github::Opener;
 use slopvac_cli::report::unattended::Channel;
-use slopvac_cli::report::{run, Deps};
+use slopvac_cli::report::{Deps, run};
 
 /// The fixed time of every library test, in Unix seconds.
 const NOW: u64 = 1_800_000_000;
@@ -227,7 +227,29 @@ impl World {
 }
 
 mod conformance {
+    use super::binary::{counting_gh, report_args, slopvac};
     use super::*;
+    use predicates::prelude::*;
+
+    // The built binary is a development build, so it is the stable channel.
+    /// Conformance: N14
+    #[test]
+    fn a_stable_build_refuses_unattended_and_runs_no_gh() {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let log = counting_gh(bin_dir.path());
+        let state = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let body = work.path().join("b.md");
+        slopvac(bin_dir.path(), state.path())
+            .args(report_args(&body, &["--unattended"]))
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("error[report-unattended-stable]"));
+        assert!(!log.exists(), "gh ran");
+        assert!(!body.exists(), "the body was written");
+        assert_eq!(std::fs::read_dir(state.path()).unwrap().count(), 0);
+    }
+
 
     /// Conformance: N14
     #[rstest]
@@ -259,7 +281,6 @@ mod conformance {
         assert_eq!(w.record(), before);
     }
 
-    /// Conformance: N15
     #[test]
     fn a_fourth_filing_in_24_hours_starts_no_gh_issue_create() {
         let w = World::candidate();
@@ -275,7 +296,6 @@ mod conformance {
         assert_eq!(w.record(), before);
     }
 
-    /// Conformance: N18
     #[rstest]
     #[case::one("1")]
     #[case::true_word("true")]
@@ -519,7 +539,7 @@ mod binary {
     use predicates::prelude::*;
 
     /// A `gh` on `PATH` that records every call and answers as a logged-in `gh` does.
-    fn counting_gh(dir: &Path) -> PathBuf {
+    pub(super) fn counting_gh(dir: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let log = dir.join("calls.log");
         let script = format!(
@@ -532,7 +552,7 @@ mod binary {
         log
     }
 
-    fn slopvac(bin_dir: &Path, state: &Path) -> Command {
+    pub(super) fn slopvac(bin_dir: &Path, state: &Path) -> Command {
         let mut std_cmd = std::process::Command::cargo_bin("slopvac").expect("binary builds");
         for var in [
             "CI",
@@ -555,7 +575,7 @@ mod binary {
         Command::from_std(std_cmd)
     }
 
-    fn report_args(body: &Path, flags: &[&str]) -> Vec<String> {
+    pub(super) fn report_args(body: &Path, flags: &[&str]) -> Vec<String> {
         let mut args = vec!["report", "bug", "--title", "crash on empty input"]
             .into_iter()
             .map(String::from)
@@ -565,23 +585,6 @@ mod binary {
         args.push("--gh".to_owned());
         args.extend(flags.iter().map(|s| (*s).to_owned()));
         args
-    }
-
-    #[test]
-    fn a_stable_build_refuses_unattended_and_runs_no_gh() {
-        let bin_dir = tempfile::tempdir().unwrap();
-        let log = counting_gh(bin_dir.path());
-        let state = tempfile::tempdir().unwrap();
-        let work = tempfile::tempdir().unwrap();
-        let body = work.path().join("b.md");
-        slopvac(bin_dir.path(), state.path())
-            .args(report_args(&body, &["--unattended"]))
-            .assert()
-            .code(2)
-            .stderr(predicate::str::contains("error[report-unattended-stable]"));
-        assert!(!log.exists(), "gh ran");
-        assert!(!body.exists(), "the body was written");
-        assert_eq!(std::fs::read_dir(state.path()).unwrap().count(), 0);
     }
 
     #[test]
