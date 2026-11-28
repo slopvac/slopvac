@@ -409,7 +409,58 @@ pub(crate) fn scan_lines<'a>(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
+
+    #[rstest]
+    #[case::stale_figure("core:orwell.stale-figure", "dead-metaphor")]
+    #[case::slop_lexicon("core:prose-inflation.slop-lexicon", "quotation")]
+    #[case::frozen_verb("core:prose-discipline.frozen-verb", "identifier-fidelity")]
+    #[case::plugin_rule("acme:house-style.no-jargon", "domain-term")]
+    fn an_allow_directive_parses_back_to_its_rule_and_reason(
+        #[case] rule: &str,
+        #[case] reason: &str,
+    ) {
+        assert_eq!(
+            parse_allow(&allow_directive(rule, reason)),
+            Some((rule.to_owned(), Some(reason.to_owned())))
+        );
+    }
+
+    #[rstest]
+    #[case::disable(disable_directive(), disable_keyword!())]
+    #[case::enable(enable_directive(), enable_keyword!())]
+    #[case::disable_next_line(disable_next_line_directive(), disable_next_line_keyword!())]
+    fn a_fixed_directive_is_found_at_the_start_of_its_line(
+        #[case] line: &str,
+        #[case] keyword: &str,
+    ) {
+        assert_eq!(find_plain(line, keyword), Some(0));
+    }
+
+    #[test]
+    fn a_disable_next_line_directive_is_not_read_as_disable() {
+        assert_eq!(
+            find_plain(disable_next_line_directive(), disable_keyword!()),
+            None
+        );
+    }
+
+    #[rstest]
+    #[case::allow(
+        allow_directive("core:orwell.stale-figure", "dead-metaphor"),
+        "<!-- slopvac-allow: rule=core:orwell.stale-figure reason=dead-metaphor -->"
+    )]
+    #[case::disable(disable_directive().to_owned(), "<!-- slopvac-disable -->")]
+    #[case::enable(enable_directive().to_owned(), "<!-- slopvac-enable -->")]
+    #[case::disable_next_line(
+        disable_next_line_directive().to_owned(),
+        "<!-- slopvac-disable-next-line -->"
+    )]
+    fn a_formatter_writes_the_exact_directive(#[case] written: String, #[case] expected: &str) {
+        assert_eq!(written, expected);
+    }
 
     #[test]
     fn parse_allow_reads_a_namespaced_id_and_a_reason() {

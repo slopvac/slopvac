@@ -19,7 +19,10 @@ mod common;
 
 use common::{category, engine, places, ruleset, settings, tokens};
 use serde_json::json;
-use slopvac_engine::{Engine, Input, Level};
+use slopvac_engine::{
+    Engine, Input, Level, allow_directive, disable_directive, disable_next_line_directive,
+    enable_directive,
+};
 use slopvac_model::{Document, Severity};
 
 fn dull() -> serde_json::Value {
@@ -168,4 +171,47 @@ fn an_allow_before_a_table_covers_every_row() {
     ));
     assert_eq!(places(&doc).len(), 1);
     assert_eq!(doc.findings[0].start.line(), 7);
+}
+
+/// The lines of the findings of `rule` in `source`, linted with the core rules.
+fn core_lines(source: &str, rule: &str) -> Vec<usize> {
+    common::legacy_engine("normal")
+        .lint(&Input::markdown("a.md", source))
+        .unwrap()
+        .findings
+        .iter()
+        .filter(|f| f.rule_id.as_str() == rule)
+        .map(|f| f.start.line())
+        .collect()
+}
+
+const SLOP: &str = "core:prose-inflation.slop-lexicon";
+
+#[test]
+fn a_formatted_allow_suppresses_the_named_core_rule_on_the_next_block() {
+    let source = format!(
+        "{}\nThe tool is robust.\n\nThe next tool is robust.\n",
+        allow_directive(SLOP, "quotation")
+    );
+    assert_eq!(core_lines(&source, SLOP), [4]);
+    assert!(core_lines(&source, "core:meta.invalid-suppression").is_empty());
+}
+
+#[test]
+fn formatted_disable_and_enable_bound_a_region() {
+    let source = format!(
+        "Early robust tool.\n\n{}\n\nHidden robust tool.\n\n{}\n\nLate robust tool.\n",
+        disable_directive(),
+        enable_directive()
+    );
+    assert_eq!(core_lines(&source, SLOP), [1, 9]);
+}
+
+#[test]
+fn a_formatted_disable_next_line_covers_the_next_line_only() {
+    let source = format!(
+        "{}\nThe robust tool.\n\nAnother robust tool.\n",
+        disable_next_line_directive()
+    );
+    assert_eq!(core_lines(&source, SLOP), [4]);
 }
