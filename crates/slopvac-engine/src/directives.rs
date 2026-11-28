@@ -72,9 +72,11 @@ macro_rules! reason_key {
 /// The function trusts its arguments and checks neither of them. `rule` is a qualified
 /// rule id, such as `core:orwell.stale-figure`, and `reason` is one exception from the
 /// closed list of that rule. The engine reads the directive back only when both arguments
-/// are non-empty. `rule` may hold only letters, digits, `_`, `.`, `:` and `-`, and
-/// `reason` only letters, digits, `_` and `-`. Any other character in an argument, white
-/// space and `-->` included, makes the directive unreadable.
+/// are non-empty.
+/// `rule` may hold only alphanumeric characters, as Unicode defines them, and `_`, `.`,
+/// `:` and `-`, and `reason` only alphanumeric characters, `_` and `-`. Any other
+/// character in an argument, white space and `-->` included, can make the directive
+/// unreadable or change what the engine reads back.
 #[must_use]
 pub fn allow_directive(rule: &str, reason: &str) -> String {
     [
