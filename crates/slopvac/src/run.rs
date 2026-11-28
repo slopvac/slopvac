@@ -361,6 +361,7 @@ fn dispatch(
                         opener: &opener,
                         gh: &gh,
                         channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
+                        config_failure: None,
                         clock: &clock,
                     },
                     out,

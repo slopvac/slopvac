@@ -150,6 +150,7 @@ impl World {
         let result = run(
             m,
             &Deps {
+                config_failure: None,
                 env: &self.env,
                 offline: self.offline,
                 cwd: self.cwd.clone(),
