@@ -16,8 +16,8 @@ use crate::errors::CliError;
 
 mod messages;
 
-pub use messages::message_entries;
 use messages::RuleCatalogError;
+pub use messages::message_entries;
 
 const FILES: [(&str, &str); 26] = [
     (
@@ -135,13 +135,12 @@ pub fn core() -> Result<RuleSet, CliError> {
     let sources = FILES
         .iter()
         .map(|(name, text)| (PathBuf::from(name), (*text).to_owned()));
-    RuleSet::from_sources(&pack, sources, &CompileOptions::default())
-        .map_err(|err| {
-            RuleCatalogError::RulesUnavailable {
-                detail: err.to_string(),
-            }
-            .into()
-        })
+    RuleSet::from_sources(&pack, sources, &CompileOptions::default()).map_err(|err| {
+        RuleCatalogError::RulesUnavailable {
+            detail: err.to_string(),
+        }
+        .into()
+    })
 }
 
 /// Every rule set a run knows: the core rules and the term-casing rules. Config validation,

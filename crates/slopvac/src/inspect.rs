@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 
 use clap::ArgMatches;
 use serde::Serialize;
+use slopvac_messages::Catalog as _;
 use slopvac_model::GenreId;
 use slopvac_report::RenderOptions;
 use slopvac_rules::{Example, LoadedCategory, LoadedRule, Match, MatchKind};
@@ -364,7 +365,10 @@ fn example_lines(number: usize, example: &Example) -> Vec<String> {
             lines.push(format!("  {}", InspectMessage::MdGoodEmpty.text()));
         }
         Some(g) => {
-            lines.extend([format!("  {}", InspectMessage::MdGood.text()), String::new()]);
+            lines.extend([
+                format!("  {}", InspectMessage::MdGood.text()),
+                String::new(),
+            ]);
             lines.extend(fenced(g));
         }
     }
@@ -443,9 +447,9 @@ fn rule_block(rule: &LoadedRule, sev: &Severities) -> Vec<String> {
     ];
     match question_of(rule) {
         Some(q) => lines.push(InspectMessage::MdQuestion.then(&clean(q))),
-        None => lines.push(
-            InspectMessage::MdMessage.then(&clean(&message_text(r.message.as_str()))),
-        ),
+        None => {
+            lines.push(InspectMessage::MdMessage.then(&clean(&message_text(r.message.as_str()))))
+        }
     }
     if let Some(fix) = &r.fix {
         lines.push(InspectMessage::MdFix.then(&clean(fix)));
