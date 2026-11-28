@@ -567,7 +567,6 @@ mod binary {
         args
     }
 
-    /// Conformance: N14
     #[test]
     fn a_stable_build_refuses_unattended_and_runs_no_gh() {
         let bin_dir = tempfile::tempdir().unwrap();
