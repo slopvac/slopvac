@@ -290,11 +290,10 @@ where
     Schema: TryFrom<C>,
     <Schema as TryFrom<C>>::Error: std::error::Error + Send + Sync + 'static,
 {
-    let config = Schema::try_from(config).map_err(|source| {
-        GenreSchemaError::InvalidConfigSchema {
+    let config =
+        Schema::try_from(config).map_err(|source| GenreSchemaError::InvalidConfigSchema {
             source: Box::new(source),
-        }
-    })?;
+        })?;
     check_config_definitions(&config)?;
     Ok(schema_generator().into_root_schema_for::<GenreDocument>())
 }
