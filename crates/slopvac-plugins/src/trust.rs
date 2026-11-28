@@ -47,7 +47,7 @@ use thiserror::Error;
 
 use crate::error::PluginError;
 use crate::extract::{ExtractError, TreeHash, tree_hash, verify_tree};
-use crate::host::{PluginSpec, SpawnGate};
+use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::PluginDeclaration;
@@ -952,6 +952,7 @@ pub struct TrustGate {
     python: HashMap<String, ManagedEnv>,
     launches: HashMap<String, PythonRuntime>,
     plugins: HashMap<String, VerifiedPlugin>,
+    run_dir: Option<PathBuf>,
 }
 
 impl TrustGate {
@@ -970,7 +971,16 @@ impl TrustGate {
             python: HashMap::new(),
             launches: HashMap::new(),
             plugins: plugins.into_iter().map(|p| (p.name.clone(), p)).collect(),
+            run_dir: None,
         }
+    }
+
+    /// Make the private copy of each tree that a spawn runs from in `dir`, in place of
+    /// `plugin-runs` in the per-user cache directory.
+    #[must_use]
+    pub fn with_run_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.run_dir = Some(dir.into());
+        self
     }
 
     /// Revocations that must never run, from the revocation list. They win over
@@ -1169,7 +1179,7 @@ impl TrustGate {
 }
 
 impl SpawnGate for TrustGate {
-    fn check(&self, spec: &PluginSpec) -> Result<(), PluginError> {
+    fn check(&self, spec: &PluginSpec) -> Result<Launch, PluginError> {
         let name = &spec.name;
         let vp = self
             .plugins
@@ -1238,7 +1248,7 @@ impl SpawnGate for TrustGate {
             Err(_) => return Err(PluginError::Untrusted(name.clone())),
         };
         match state {
-            TrustState::Trusted | TrustState::TrustedByEnv => Ok(()),
+            TrustState::Trusted | TrustState::TrustedByEnv => Ok(Launch::as_named(spec)),
             TrustState::Revoked | TrustState::Untrusted { .. } => Err(PluginError::Untrusted(
                 messages::name_with(name, &hash.to_string()),
             )),

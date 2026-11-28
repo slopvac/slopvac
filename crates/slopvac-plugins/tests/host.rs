@@ -22,8 +22,8 @@ use slopvac_plugins::hooks::{
     RecipeAction, RecipeFile, Rendered, Segment, Span,
 };
 use slopvac_plugins::{
-    BudgetCaps, DrainHook, HookKind, HostConfig, Plugin, PluginError, PluginSpec, ReadHook,
-    RunBudget, SpawnGate,
+    BudgetCaps, DrainHook, HookKind, HostConfig, Launch, Plugin, PluginError, PluginSpec,
+    ReadHook, RunBudget, SpawnGate,
 };
 
 #[test]
@@ -1440,10 +1440,10 @@ struct BlockingGate {
 }
 
 impl SpawnGate for BlockingGate {
-    fn check(&self, _: &PluginSpec) -> Result<(), PluginError> {
+    fn check(&self, spec: &PluginSpec) -> Result<Launch, PluginError> {
         self.entered.send(()).unwrap();
         self.release.recv().unwrap();
-        Ok(())
+        Ok(Launch::as_named(spec))
     }
 }
 

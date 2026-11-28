@@ -21,7 +21,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -297,6 +297,40 @@ pub struct PluginSpec {
     pub env: Vec<(String, String)>,
 }
 
+/// Where a checked plugin starts: the program and the working directory that its
+/// [`SpawnGate`] chose.
+///
+/// The host spawns from these, never from the spec's own paths.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Launch {
+    program: PathBuf,
+    cwd: PathBuf,
+}
+
+impl Launch {
+    /// Start the program and working directory that `spec` names, as they are.
+    #[must_use]
+    pub fn as_named(spec: &PluginSpec) -> Self {
+        Self {
+            program: spec.program.clone(),
+            cwd: spec.cwd.clone(),
+        }
+    }
+
+    /// The program to run.
+    #[must_use]
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// The working directory of the plugin.
+    #[must_use]
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+}
+
 /// The pre-spawn check that backs plugin-protocol.md section 4.3.
 ///
 /// [`crate::trust::TrustGate`] is the production implementation: it recomputes
@@ -304,11 +338,11 @@ pub struct PluginSpec {
 /// revocation list before every spawn. Signatures are verified earlier, at sync.
 pub trait SpawnGate: Send + Sync {
     /// Refuse the spawn with [`PluginError::Untrusted`] or
-    /// [`PluginError::HashMismatch`], or allow it.
+    /// [`PluginError::HashMismatch`], or allow it and say where it starts.
     ///
     /// # Errors
     /// Any reason the plugin must not run.
-    fn check(&self, spec: &PluginSpec) -> Result<(), PluginError>;
+    fn check(&self, spec: &PluginSpec) -> Result<Launch, PluginError>;
 }
 
 /// Allocates request ids: 1 up to a maximum, never reused, never wrapped.
@@ -777,6 +811,9 @@ struct Conn {
     limits_ready: Option<Sender<()>>,
     /// Dropping this stops the lifetime watchdog.
     _watchdog_stop: Sender<()>,
+    /// Where the plugin started. A field drops after [`Drop::drop`] has killed and reaped the
+    /// group, so whatever the launch holds outlives the plugin.
+    _launch: Launch,
 }
 
 /// What ended a caller's wait for a reply.
@@ -1027,8 +1064,12 @@ impl std::fmt::Debug for Plugin {
     }
 }
 
-fn prespawn(spec: &PluginSpec, cfg: &HostConfig, gate: &dyn SpawnGate) -> Result<(), PluginError> {
-    gate.check(spec)?;
+fn prespawn(
+    spec: &PluginSpec,
+    cfg: &HostConfig,
+    gate: &dyn SpawnGate,
+) -> Result<Launch, PluginError> {
+    let launch = gate.check(spec)?;
     if spec.declaration.network && cfg.offline {
         return Err(PluginError::Offline(spec.name.clone()));
     }
@@ -1037,7 +1078,7 @@ fn prespawn(spec: &PluginSpec, cfg: &HostConfig, gate: &dyn SpawnGate) -> Result
             return Err(PluginError::RequiredFeatureMissing(f.clone()));
         }
     }
-    Ok(())
+    Ok(launch)
 }
 
 fn check_reply(
@@ -1162,7 +1203,7 @@ impl Plugin {
                 teardown: Teardown::default(),
             });
         }
-        prespawn(spec, cfg, gate).map_err(|error| StartError {
+        let launch = prespawn(spec, cfg, gate).map_err(|error| StartError {
             error,
             teardown: Teardown::default(),
         })?;
@@ -1170,7 +1211,7 @@ impl Plugin {
         // start that waited in its gate cannot spawn after a breach.
         let conn = cfg
             .budget
-            .admit(|| spawn(spec, cfg))
+            .admit(|| spawn(spec, launch, cfg))
             .map_err(|m| StartError {
                 error: PluginError::ProtocolViolation(messages::named(&spec.name, &m)),
                 teardown: Teardown::default(),
@@ -1561,7 +1602,11 @@ fn limit_hit(_status: ExitStatus, _caps: &RunCaps) -> Option<String> {
         reason = "only the Unix launcher path can fail"
     )
 )]
-fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, PluginError> {
+fn plugin_command(
+    spec: &PluginSpec,
+    launch: &Launch,
+    cfg: &HostConfig,
+) -> Result<Command, PluginError> {
     let env = [("PATH", spec.path_env.as_str()), ("LANG", "C.UTF-8")]
         .into_iter()
         .chain(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -1584,7 +1629,7 @@ fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, Plugin
             &launcher,
             limits,
             cfg.launcher_sweep,
-            &spec.program,
+            launch.program(),
             &spec.args,
             env,
         ))
@@ -1592,7 +1637,7 @@ fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, Plugin
     #[cfg(not(unix))]
     {
         let _ = cfg;
-        let mut cmd = Command::new(&spec.program);
+        let mut cmd = Command::new(launch.program());
         cmd.args(&spec.args).env_clear().envs(env);
         Ok(cmd)
     }
@@ -1602,16 +1647,16 @@ fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, Plugin
     clippy::too_many_lines,
     reason = "the catalog calls take more lines than the former literals; the body is unchanged"
 )]
-fn spawn(spec: &PluginSpec, cfg: &HostConfig) -> Result<Conn, StartError> {
+fn spawn(spec: &PluginSpec, launch: Launch, cfg: &HostConfig) -> Result<Conn, StartError> {
     let spawn_failed = |e: io::Error| StartError {
         error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
         teardown: Teardown::default(),
     };
-    let mut cmd = plugin_command(spec, cfg).map_err(|error| StartError {
+    let mut cmd = plugin_command(spec, &launch, cfg).map_err(|error| StartError {
         error,
         teardown: Teardown::default(),
     })?;
-    cmd.current_dir(&spec.cwd)
+    cmd.current_dir(launch.cwd())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1710,6 +1755,7 @@ fn spawn(spec: &PluginSpec, cfg: &HostConfig) -> Result<Conn, StartError> {
         cancel_grace: cfg.timeouts.cancel_grace,
         limits_ready: Some(limits_ready),
         _watchdog_stop: watchdog_stop,
+        _launch: launch,
     })
 }
 

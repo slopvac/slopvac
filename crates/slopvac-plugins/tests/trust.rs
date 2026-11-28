@@ -120,6 +120,7 @@ fn trust(gate: &TrustGate, vp: &VerifiedPlugin, spec: &PluginSpec) {
 
 fn gate(s: &Scratch, vp: &VerifiedPlugin) -> TrustGate {
     TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![vp.clone()])
+        .with_run_dir(s.dir("runs"))
 }
 
 fn hash_of(g: &TrustGate, vp: &VerifiedPlugin, spec: &PluginSpec) -> Digest {
@@ -293,7 +294,8 @@ fn tm29_a_wrong_env_hash_grants_nothing_and_the_right_one_does_without_writing()
 
     let hash = hash_of(&gate(&s, &vp), &vp, &spec);
     let env = parse_trust_env(&format!("{}, {}", Digest::of(b"x"), hash)).unwrap();
-    let g = TrustGate::new(TrustStore::open(s.dir("state")), env, vec![vp.clone()]);
+    let g = TrustGate::new(TrustStore::open(s.dir("state")), env, vec![vp.clone()])
+        .with_run_dir(s.dir("runs"));
     assert_eq!(g.state(&vp, &spec).unwrap().1, TrustState::TrustedByEnv);
     g.check(&spec).unwrap();
     assert!(
@@ -1362,6 +1364,7 @@ mod unix_only {
             vec![hash],
             vec![vp.clone()],
         )
+        .with_run_dir(s.dir("runs"))
         .with_external_programs([python()]);
         assert!(Plugin::start(&spec, &cfg(), &g).unwrap().shutdown().clean());
         assert!(!s.dir("state").exists());
@@ -1939,6 +1942,261 @@ mod unix_only {
             "an old approval does not come back with the new key"
         );
         assert_eq!(mode(&s.dir("state/trust.key")), 0o600);
+    }
+
+    /// How a case starts the fake plugin from its store tree.
+    #[derive(Debug, Clone, Copy)]
+    enum Runs {
+        /// The interpreter outside the tree runs `plugin.py`, named relative to the working
+        /// directory.
+        ScriptFromCwd,
+        /// `plugin.py` is an executable `#!` script in the tree, run by its own path.
+        ProgramInTree,
+    }
+
+    /// A tree whose `plugin.py` is executable and names the test's interpreter on its `#!` line.
+    fn install_program(s: &Scratch) -> VerifiedPlugin {
+        let script = format!("#!{}\n{PLUGIN_PY}", python().display());
+        let archive = targz(&[("plugin.py", script.as_bytes()), ("VERSION", b"1.0.0")]);
+        let out = extract_targz(
+            archive.as_slice(),
+            &s.dir("cache"),
+            &HashSet::from(["plugin.py".to_owned()]),
+            Limits::default(),
+        )
+        .unwrap();
+        VerifiedPlugin {
+            name: "fake".into(),
+            version: Some("1.0.0".into()),
+            source: "oci:ghcr.io/acme/fake".into(),
+            manifest: common::manifest_of(&out.root),
+            root: out.root,
+            tree: out.hash,
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+        }
+    }
+
+    /// An installed plugin, the spec that starts it as `how` says, and a gate for it. Not
+    /// trusted yet.
+    fn prepared(s: &Scratch, how: Runs) -> (VerifiedPlugin, PluginSpec, TrustGate) {
+        let (vp, spec) = match how {
+            Runs::ScriptFromCwd => {
+                let vp = install(s, "1.0.0", "");
+                let spec = spawn_spec(&vp);
+                (vp, spec)
+            }
+            Runs::ProgramInTree => {
+                let vp = install_program(s);
+                let spec = PluginSpec {
+                    program: vp.root.join("plugin.py"),
+                    args: vec!["ok".into(), "{}".into()],
+                    path_env: "/usr/bin:/bin".into(),
+                    ..spec_for(&vp, decl())
+                };
+                (vp, spec)
+            }
+        };
+        let g = spawn_gate(s, &vp);
+        (vp, spec, g)
+    }
+
+    /// The entries of the run directory, or none when it does not exist.
+    fn copies(s: &Scratch) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = fs::read_dir(s.dir("runs"))
+            .map(|rd| rd.map(|e| e.unwrap().path()).collect())
+            .unwrap_or_default();
+        found.sort();
+        found
+    }
+
+    /// The permission bits of `p`, without following a link, or `None` when it does not exist.
+    fn mode_of(p: &Path) -> Option<u32> {
+        fs::symlink_metadata(p)
+            .ok()
+            .map(|m| m.permissions().mode() & 0o7777)
+    }
+
+    /// A gate that passes the trust gate and then swaps one file of the store tree, as a writer
+    /// of the same user could between the check and the spawn.
+    struct SwapAfterCheck {
+        inner: TrustGate,
+        file: PathBuf,
+        bytes: Vec<u8>,
+    }
+
+    impl SpawnGate for SwapAfterCheck {
+        fn check(&self, spec: &PluginSpec) -> Result<slopvac_plugins::Launch, PluginError> {
+            let launch = self.inner.check(spec)?;
+            let staged = self.file.with_extension("swap");
+            fs::write(&staged, &self.bytes).unwrap();
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::rename(&staged, &self.file).unwrap();
+            Ok(launch)
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::script_named_from_the_working_directory(Runs::ScriptFromCwd)]
+    #[case::program_in_the_tree(Runs::ProgramInTree)]
+    fn tm7_a_program_swapped_in_the_store_after_the_check_does_not_run(#[case] how: Runs) {
+        let s = Scratch::new(&format!("u-tm7-{how:?}"));
+        let (vp, spec, g) = prepared(&s, how);
+        trust(&g, &vp, &spec);
+        fs::set_permissions(&vp.root, fs::Permissions::from_mode(0o700)).unwrap();
+        let marker = s.dir("swapped-program-ran");
+        let swap = SwapAfterCheck {
+            inner: g,
+            file: vp.root.join("plugin.py"),
+            bytes: format!(
+                "#!{}\nopen({:?}, 'w').write('ran')\n",
+                python().display(),
+                marker.display().to_string()
+            )
+            .into_bytes(),
+        };
+        let started = Plugin::start(&spec, &cfg(), &swap);
+        assert!(!marker.exists(), "the swapped bytes ran");
+        let p = started.unwrap();
+        assert_eq!(
+            p.tag("main", &docs(1)).unwrap().len(),
+            1,
+            "the verified bytes run"
+        );
+        assert!(p.shutdown().clean());
+    }
+
+    #[test]
+    fn the_copy_a_plugin_runs_from_is_private_to_the_user() {
+        let s = Scratch::new("u-copy-mode");
+        let (vp, spec, g) = prepared(&s, Runs::ProgramInTree);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        let found = copies(&s);
+        assert_eq!(mode_of(&s.dir("runs")), Some(0o700), "the run directory");
+        assert_eq!(found.len(), 1, "one copy for the running plugin: {found:?}");
+        let tree = found[0].join("tree");
+        assert_eq!(mode_of(&found[0]), Some(0o700), "the copy");
+        assert_eq!(mode_of(&tree), Some(0o700), "the copied tree");
+        assert_eq!(mode_of(&tree.join("plugin.py")), Some(0o500), "the program");
+        assert_eq!(mode_of(&tree.join("VERSION")), Some(0o400), "a data file");
+        assert!(p.shutdown().clean());
+    }
+
+    #[test]
+    fn tm83_the_copy_is_removed_once_the_plugin_has_shut_down() {
+        let s = Scratch::new("u-copy-gone");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert_eq!(copies(&s).len(), 1, "a copy while the plugin runs");
+        assert!(p.shutdown().clean());
+        assert_eq!(
+            copies(&s),
+            Vec::<PathBuf>::new(),
+            "no copy after the shutdown"
+        );
+    }
+
+    /// A copy as a run leaves it: its lock file and a sealed tree.
+    fn leave_copy(dir: &Path) -> fs::File {
+        fs::create_dir(dir).unwrap();
+        fs::create_dir(dir.join("tree")).unwrap();
+        fs::write(dir.join("tree/plugin.py"), "pass\n").unwrap();
+        fs::set_permissions(
+            dir.join("tree/plugin.py"),
+            fs::Permissions::from_mode(0o400),
+        )
+        .unwrap();
+        fs::File::create(dir.join("lock")).unwrap()
+    }
+
+    #[test]
+    fn tm83_a_copy_left_by_an_ended_run_is_removed_and_a_live_one_stays() {
+        let s = Scratch::new("u-copy-stale");
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        fs::create_dir(&runs).unwrap();
+        fs::set_permissions(&runs, fs::Permissions::from_mode(0o700)).unwrap();
+        drop(leave_copy(&runs.join("ended")));
+        let held = leave_copy(&runs.join("live"));
+        held.lock().unwrap();
+        let p = Plugin::start(&spec, &cfg(), &g).unwrap();
+        assert!(!runs.join("ended").exists(), "the copy of the ended run");
+        assert!(
+            runs.join("live/tree/plugin.py").exists(),
+            "the copy of the live run"
+        );
+        assert!(p.shutdown().clean());
+        drop(held);
+    }
+
+    #[rstest::rstest]
+    #[case::open_to_group_and_others("mode", "it is open to group or others")]
+    #[case::a_symbolic_link("link", "it is a symbolic link or not a directory")]
+    fn tm83_an_unsafe_run_directory_is_refused_before_the_spawn(
+        #[case] kind: &str,
+        #[case] why: &str,
+    ) {
+        let s = Scratch::new(&format!("u-runs-{kind}"));
+        let (vp, mut spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        let pidfile = s.dir("pid");
+        spec.args.push(pidfile.display().to_string());
+        trust(&g, &vp, &spec);
+        let runs = s.dir("runs");
+        let elsewhere = s.dir("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o700)).unwrap();
+        if kind == "mode" {
+            fs::create_dir(&runs).unwrap();
+            fs::set_permissions(&runs, fs::Permissions::from_mode(0o755)).unwrap();
+        } else {
+            std::os::unix::fs::symlink(&elsewhere, &runs).unwrap();
+        }
+        let started = Plugin::start(&spec, &cfg(), &g);
+        let refused = started
+            .as_ref()
+            .err()
+            .map(|e| (e.error.slopvac_code(), e.error.to_string()));
+        assert_eq!(
+            refused,
+            Some((
+                "plugin-spawn-failed",
+                format!("plugin failed to start: fake (preparing the plugin run directory: {why})")
+            ))
+        );
+        assert!(
+            !s.dir("pid.log").exists(),
+            "no plugin was spawned to read a message"
+        );
+        assert_eq!(
+            fs::read_dir(&elsewhere).unwrap().count(),
+            0,
+            "nothing was written"
+        );
+        if kind == "mode" {
+            assert_eq!(mode_of(&runs), Some(0o755), "refused, not repaired");
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::to_a_file("outside/secret")]
+    #[case::to_a_directory("outside")]
+    fn a_link_planted_in_the_tree_is_not_followed_into_a_copy(#[case] target: &str) {
+        let s = Scratch::new(&format!("u-copy-link-{}", target.len()));
+        let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
+        trust(&g, &vp, &spec);
+        fs::create_dir(s.dir("outside")).unwrap();
+        fs::write(s.dir("outside/secret"), "not part of the tree").unwrap();
+        fs::set_permissions(&vp.root, fs::Permissions::from_mode(0o700)).unwrap();
+        std::os::unix::fs::symlink(s.dir(target), vp.root.join("leak")).unwrap();
+        let refused = Plugin::start(&spec, &cfg(), &g)
+            .err()
+            .map(|e| e.error.slopvac_code());
+        assert_eq!(refused, Some("plugin-hash-mismatch"));
+        assert_eq!(copies(&s), Vec::<PathBuf>::new(), "no copy remains");
     }
 }
 

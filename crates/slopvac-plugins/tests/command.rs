@@ -1050,6 +1050,7 @@ mod python_env {
         // The spawn gate the host uses, wired to the managed environment of the plugin.
         let (vp, spec) = loader.parts();
         let gate = TrustGate::new(TrustStore::open(p.f.state()), vec![], vec![vp])
+            .with_run_dir(p.f.state().join("runs"))
             .with_python_plugins(&p.envs)
             .unwrap()
             .with_revocation_cache(p.f.revocations());
