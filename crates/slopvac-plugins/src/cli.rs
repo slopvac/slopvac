@@ -27,7 +27,7 @@ use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
     Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, Syncer,
-    pinned_signer, status, status_with_python, update_notices,
+    status, status_with_python, update_notices,
 };
 use crate::trust::{
     NamedFile, RotationFiles, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
@@ -124,11 +124,15 @@ pub enum LoadError {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
         id: PackId,
     },
-    /// The signing key of the entry has no pin for its registry host and namespace, or its
-    /// cached signature does not verify against the pinned key. The text is withheld, as for
-    /// [`Self::Refused`]: `plugins trust` reports the signature check itself.
-    #[error("{}", withheld(TRUST_INPUTS))]
-    KeyRefused,
+    /// The signature check of the load refused the entry: its signing key has no pin for its
+    /// registry host and namespace, the pair pins another key, or its cached signature is
+    /// missing or does not verify. The refusal keeps its code. Its text shows only where it
+    /// names no path and gives the next step, and is withheld otherwise.
+    #[error("{refusal}")]
+    KeyRefused {
+        /// The code and the text that `plugins trust` reports.
+        refusal: Reported,
+    },
     /// Any other refusal. Its detail can name a path, so it is not kept.
     #[error("{}", withheld(TRUST_INPUTS))]
     Refused,
@@ -141,12 +145,27 @@ impl LoadError {
         Self::StoreUnreadable { id: id.clone() }
     }
 
+    /// A load that the signature check refused with `e`. A failure that is not a signature
+    /// refusal is [`Self::Refused`], whose detail is withheld.
+    #[must_use]
+    pub fn key_refused(e: &SyncError) -> Self {
+        match e {
+            SyncError::Unsigned { .. }
+            | SyncError::Sign { .. }
+            | SyncError::SignatureDiffersFromLock { .. } => Self::KeyRefused {
+                refusal: cause::signature(e),
+            },
+            _ => Self::Refused,
+        }
+    }
+
     /// The stable code of the refusal, when it has one of its own.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::StoreUnreadable { .. } => Some("plugin-store-unreadable"),
-            Self::KeyRefused | Self::Refused => None,
+            Self::KeyRefused { refusal } => Some(refusal.code()),
+            Self::Refused => None,
         }
     }
 }
@@ -965,18 +984,18 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
             }
         })
     };
-    let load = loader.load(pack);
-    // A `KeyRefused` load means the signing key has no pin, or the cached signature does not
-    // verify. The cached signature check reports why, as it reports it for a key that has a pin;
-    // a key with no pin then reports as sync reports it.
-    if matches!(load, Err(LoadError::KeyRefused)) {
-        verify_cached()?;
-        if let Err(e @ SyncError::Sign { .. }) = pinned_signer(pack, runner.policy) {
-            return Err(RunError::Failed {
-                source: cause::sync(&runner.dirs.project_root, &e),
-            });
+    // A signature refusal of the load is reported as the load gives it, with its code and its
+    // next step. A cached file that is not what its name says is reported first, as for a key
+    // with a pin, because the cache is not trusted.
+    let load = match loader.load(pack) {
+        Err(LoadError::KeyRefused { refusal }) => {
+            if let Err(e @ RunError::TrustInputs { .. }) = verify_cached() {
+                return Err(e);
+            }
+            return Err(RunError::Failed { source: refusal });
         }
-    }
+        load => load,
+    };
     let (vp, spec) = load.map_err(|e| match e {
         // The sentence names the plugin from the locked entry that was loaded, never an id that
         // the loader supplies.

@@ -213,7 +213,7 @@ impl PluginLoader for InstalledPlugins<'_> {
                 LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
                     LoadError::store_unreadable(&locked.id)
                 }
-                LoadRefusal::Synced(SyncedError::Signature(_)) => LoadError::KeyRefused,
+                LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
                 _ => LoadError::from(refusal.to_string()),
             }
         })
