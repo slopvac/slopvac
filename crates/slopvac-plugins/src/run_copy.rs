@@ -347,9 +347,9 @@ pub(crate) fn resolve_run_dir(run_dir: &Path) -> Result<PathBuf, Cause> {
 /// without following a link. A link the walk meets appeared after the path was resolved, so the
 /// run directory is refused. Each directory above the run directory must be owned by root or the
 /// user and closed to writes by group and others, except a sticky directory that root owns. A
-/// missing directory is created through the one above it and checked the same way. The run
-/// directory itself is created with mode 0700 if it is absent, and must be a directory owned by
-/// the user and closed to group and others.
+/// missing directory is created through the one above it with mode 0700 (less the umask) and
+/// checked the same way. The run directory itself is created the same way if it is absent, and
+/// must be a directory owned by the user and closed to group and others.
 fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
     let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
     let refused = |why| run_dir_failed(Cause::Refused(why));
@@ -371,7 +371,7 @@ fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
     let mut dir = Dir::open_ambient_dir("/", ambient_authority()).map_err(failed)?;
     check_above(&dir)?;
     for name in above {
-        dir = open_child(&dir, name, 0o777)?;
+        dir = open_child(&dir, name, 0o700)?;
         check_above(&dir)?;
     }
     let runs = open_child(&dir, own, 0o700)?;
