@@ -138,6 +138,26 @@ pub static RETIRED: &[Retired] = &[
         code: "config-unreadable",
         note: "The command preflight reads the config through the config layer. A config that cannot be read reports config-io.",
     },
+    Retired {
+        code: "plugins-trust-namespace-bound",
+        note: "Replaced by the error code namespace-bound, which names the registry host.",
+    },
+    Retired {
+        code: "plugins-trust-not-pinned",
+        note: "Replaced by the error code namespace-not-pinned, which names the registry host.",
+    },
+    Retired {
+        code: "plugins-trust-rotation-refused",
+        note: "Replaced by the error codes rotation-invalid and rotation-rollback.",
+    },
+    Retired {
+        code: "plugins-trust-revoked",
+        note: "Replaced by the error code rotation-key-revoked.",
+    },
+    Retired {
+        code: "plugins-trust-revoked-key",
+        note: "Replaced by the error code rotation-key-revoked.",
+    },
 ];
 
 /// The entries of [`ALL`], paired with their catalog names.
