@@ -923,6 +923,46 @@ fn an_html_finding_is_shown_and_offers_no_fix_action() {
     client.finish().unwrap();
 }
 
+/// A plugin rule, loaded as the plugin loader loads one, whose replacement for `utilize` holds
+/// a character that `slopvac-sanitize` treats as unsafe. The finding shows, and no action
+/// writes that text into the document.
+#[rstest::rstest]
+#[case::a_bidi_override("u\u{202e}se")]
+#[case::an_escape("u\u{1b}[2Jse")]
+fn a_finding_whose_replacement_is_unsafe_offers_no_fix_action(#[case] to: &str) {
+    let rule = json!({
+        "id": "swap", "name": "n", "message": "Found {match}.", "severity": "warning",
+        "match": {"kind": "substitution", "substitutions": {"utilize": to}},
+        "citation": {"source": "s"}
+    });
+    let category = json!({
+        "schema_version": 3, "id": "style", "title": "t", "description": "d", "rules": [rule]
+    });
+    let set = RuleSet::from_sources(
+        &PackId::new("acme").unwrap(),
+        vec![("style.json".into(), category.to_string())],
+        &CompileOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let linter = EngineLinter::new(vec![set], engine_settings()).unwrap();
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    let published = client.open(FLAGGED);
+    assert_eq!(only_diagnostic(&published)["code"], "acme:style.swap");
+    let found = actions_at(&mut client, URI);
+    let titles: Vec<&str> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert!(
+        !titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
+        "{titles:?}"
+    );
+    assert!(!found.to_string().contains(to), "{found}");
+    client.finish().unwrap();
+}
+
 #[test]
 fn only_markdown_files_get_allow_reasons() {
     let linter = engine_linter();
