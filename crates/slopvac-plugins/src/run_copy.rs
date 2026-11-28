@@ -320,6 +320,10 @@ fn fill(copy: &Dir, files: &BTreeMap<String, Vec<u8>>) -> Result<(), CopyFailure
 /// The kind of a failure other than a missing directory, or `InvalidInput` for a path with no
 /// parent or no name.
 pub(crate) fn resolve_run_dir(run_dir: &Path) -> Result<PathBuf, Cause> {
+    // The break: nothing is resolved, so the walk refuses every link.
+    if run_dir.is_absolute() {
+        return Ok(run_dir.to_path_buf());
+    }
     let (Some(above), Some(own)) = (run_dir.parent(), run_dir.file_name()) else {
         return Err(Cause::Io(io::ErrorKind::InvalidInput));
     };
