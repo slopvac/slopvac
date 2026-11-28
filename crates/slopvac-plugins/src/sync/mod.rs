@@ -80,6 +80,7 @@ use crate::lock::{
     LockedPack, Lockfile, PackId, ResolvedPack, SourceKind, diff, outdated as lock_outdated,
 };
 use crate::messages::sync::{self as messages, SyncPhrase};
+use crate::messages::trust::SignPhrase;
 use crate::oci::{
     Client, Descriptor, Digest, MAX_MANIFEST_BYTES, MEDIA_MANIFEST, Manifest, OciError, Reference,
     Target,
@@ -190,13 +191,27 @@ pub fn verified_signer<'p>(
     };
     let key_id = match gate.verify_cached_signature(pack) {
         Ok(key_id) => key_id,
-        // The pair has a key, so a signer that it does not hold was replaced.
+        // The pair has a key, so a signer that it does not hold was replaced. The namespace is
+        // the entry's own: the statement's is not verified. A statement whose key id the pair
+        // holds names another namespace, so it is a statement for another artifact.
         Err(SyncError::Sign {
-            source: SignError::KeyNotPinned {
-                key_id, namespace, ..
-            },
+            source: SignError::KeyNotPinned { key_id, .. },
             ..
-        }) => return Err(sign(SignError::KeyReplaced { key_id, namespace })),
+        }) => {
+            return Err(sign(
+                if policy
+                    .signing_key(&reference.registry, namespace, &key_id)
+                    .is_some()
+                {
+                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
+                } else {
+                    SignError::KeyReplaced {
+                        key_id,
+                        namespace: namespace.to_owned(),
+                    }
+                },
+            ));
+        }
         // A cached statement or signature file that is absent is a missing signature. A
         // missing manifest stays what it is: sync installed nothing.
         Err(SyncError::OfflinePackMissing { what, .. })
