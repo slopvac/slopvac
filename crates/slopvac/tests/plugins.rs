@@ -216,7 +216,11 @@ mod conformance {
             format!("{{\"schema_version\":2,\"records\":[{records}],\"pins\":[{pins}]}}")
         };
         match kind {
-            Damage::OverCap => format!("{}{}", store("", ""), " ".repeat(8 << 20)),
+            Damage::OverCap => format!(
+                "{}{}",
+                store("", &pin_json("ghcr.io", &fresh_key())),
+                " ".repeat(8 << 20)
+            ),
             Damage::PinDuplicate => store(
                 "",
                 &format!(
