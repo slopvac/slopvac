@@ -18,6 +18,99 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use slopvac_model::Span;
 use slopvac_parse::{BlockKind, Document};
 
+// The pieces of the directive syntax. They are literals so that `concat!` can build the
+// fixed directives at compile time. The parser and the formatters both read them.
+macro_rules! open {
+    () => {
+        "<!--"
+    };
+}
+macro_rules! close {
+    () => {
+        "-->"
+    };
+}
+macro_rules! allow_keyword {
+    () => {
+        "slopvac-allow"
+    };
+}
+macro_rules! disable_keyword {
+    () => {
+        "slopvac-disable"
+    };
+}
+macro_rules! enable_keyword {
+    () => {
+        "slopvac-enable"
+    };
+}
+macro_rules! disable_next_line_keyword {
+    () => {
+        "slopvac-disable-next-line"
+    };
+}
+macro_rules! allow_separator {
+    () => {
+        ":"
+    };
+}
+macro_rules! rule_key {
+    () => {
+        "rule="
+    };
+}
+macro_rules! reason_key {
+    () => {
+        "reason="
+    };
+}
+
+/// Returns the directive `<!-- slopvac-allow: rule={rule} reason={reason} -->`, with no
+/// line break at the end.
+///
+/// The function trusts its arguments and checks neither of them. `rule` is a qualified
+/// rule id, such as `core:orwell.stale-figure`, and `reason` is one exception from the
+/// closed list of that rule. The engine cannot read the directive back if an argument
+/// holds white space or `-->`.
+#[must_use]
+pub fn allow_directive(rule: &str, reason: &str) -> String {
+    [
+        concat!(
+            open!(),
+            " ",
+            allow_keyword!(),
+            allow_separator!(),
+            " ",
+            rule_key!()
+        ),
+        rule,
+        concat!(" ", reason_key!()),
+        reason,
+        concat!(" ", close!()),
+    ]
+    .concat()
+}
+
+/// Returns the directive `<!-- slopvac-disable -->`, with no line break at the end.
+#[must_use]
+pub fn disable_directive() -> &'static str {
+    concat!(open!(), " ", disable_keyword!(), " ", close!())
+}
+
+/// Returns the directive `<!-- slopvac-enable -->`, with no line break at the end.
+#[must_use]
+pub fn enable_directive() -> &'static str {
+    concat!(open!(), " ", enable_keyword!(), " ", close!())
+}
+
+/// Returns the directive `<!-- slopvac-disable-next-line -->`, with no line break at the
+/// end.
+#[must_use]
+pub fn disable_next_line_directive() -> &'static str {
+    concat!(open!(), " ", disable_next_line_keyword!(), " ", close!())
+}
+
 /// The lines of a source text. Line numbers start at 1.
 pub(crate) struct Lines<'a> {
     source: &'a str,
@@ -168,7 +261,7 @@ fn annotation_targets(lines: &Lines<'_>, annotation_line: usize) -> Vec<usize> {
     let mut index = annotation_line + 1;
     while index <= lines.len() {
         let stripped = lines.text(index).trim();
-        if !stripped.is_empty() && !stripped.starts_with("<!--") {
+        if !stripped.is_empty() && !stripped.starts_with(open!()) {
             break;
         }
         index += 1;
@@ -233,22 +326,22 @@ fn written(open: &BTreeSet<usize>, line: &str, at: usize) -> bool {
 
 /// The first `<!-- name -->` in `line`, as the byte offset of its `<!--`.
 fn find_plain(line: &str, name: &str) -> Option<usize> {
-    line.match_indices("<!--").map(|(i, _)| i).find(|&i| {
-        line[i + 4..]
+    line.match_indices(open!()).map(|(i, _)| i).find(|&i| {
+        line[i + open!().len()..]
             .trim_start()
             .strip_prefix(name)
-            .is_some_and(|rest| rest.trim_start().starts_with("-->"))
+            .is_some_and(|rest| rest.trim_start().starts_with(close!()))
     })
 }
 
 /// Every `<!-- slopvac-allow` in `line`, as the byte offset of its `<!--`.
 fn find_attempts(line: &str) -> Vec<usize> {
-    line.match_indices("<!--")
+    line.match_indices(open!())
         .map(|(i, _)| i)
         .filter(|&i| {
-            line[i + 4..]
+            line[i + open!().len()..]
                 .trim_start()
-                .strip_prefix("slopvac-allow")
+                .strip_prefix(allow_keyword!())
                 .is_some_and(|rest| !rest.chars().next().is_some_and(is_word))
         })
         .collect()
@@ -261,11 +354,11 @@ fn is_word(c: char) -> bool {
 /// Parse a whole `<!-- slopvac-allow: rule=<id> [reason=<name>] -->`.
 fn parse_allow(text: &str) -> Option<(String, Option<String>)> {
     let rest = text
-        .strip_prefix("<!--")?
+        .strip_prefix(open!())?
         .trim_start()
-        .strip_prefix("slopvac-allow:")?
+        .strip_prefix(concat!(allow_keyword!(), allow_separator!()))?
         .trim_start()
-        .strip_prefix("rule=")?;
+        .strip_prefix(rule_key!())?;
     let id_len = rest
         .find(|c: char| !(is_word(c) || matches!(c, '.' | ':' | '-')))
         .unwrap_or(rest.len());
@@ -273,16 +366,17 @@ fn parse_allow(text: &str) -> Option<(String, Option<String>)> {
         return None;
     }
     let (mut rule, mut rest) = rest.split_at(id_len);
-    // The id class holds `-`, so `rule=a.b-->` swallowed the arrow. Give it back, as a
-    // backtracking match would.
-    if rest.starts_with('>') && rule.ends_with("--") && rule.len() > 2 {
-        let keep = rule.len() - 2;
-        rest = &text[text.len() - rest.len() - 2..];
+    // The id class holds `-`, so `rule=a.b-->` swallowed the dashes of the close. Give
+    // them back, as a backtracking match would.
+    let (dashes, tip) = close!().split_at(close!().len() - 1);
+    if rest.starts_with(tip) && rule.ends_with(dashes) && rule.len() > dashes.len() {
+        let keep = rule.len() - dashes.len();
+        rest = &text[text.len() - rest.len() - dashes.len()..];
         rule = &rule[..keep];
     }
     let trimmed = rest.trim_start();
     if rest.len() != trimmed.len()
-        && let Some(after) = trimmed.strip_prefix("reason=")
+        && let Some(after) = trimmed.strip_prefix(reason_key!())
     {
         let len = after
             .find(|c: char| !(is_word(c) || c == '-'))
@@ -291,9 +385,9 @@ fn parse_allow(text: &str) -> Option<(String, Option<String>)> {
             return None;
         }
         let (reason, tail) = after.split_at(len);
-        return (tail.trim_start() == "-->").then(|| (rule.to_owned(), Some(reason.to_owned())));
+        return (tail.trim_start() == close!()).then(|| (rule.to_owned(), Some(reason.to_owned())));
     }
-    (trimmed == "-->").then(|| (rule.to_owned(), None))
+    (trimmed == close!()).then(|| (rule.to_owned(), None))
 }
 
 /// Scan `source` for directives.
@@ -332,16 +426,16 @@ pub(crate) fn scan_lines<'a>(
             }
             continue;
         }
-        if find_plain(line, "slopvac-disable").is_some_and(|at| written(&open, line, at)) {
+        if find_plain(line, disable_keyword!()).is_some_and(|at| written(&open, line, at)) {
             block_disabled = true;
         }
-        if find_plain(line, "slopvac-enable").is_some_and(|at| written(&open, line, at)) {
+        if find_plain(line, enable_keyword!()).is_some_and(|at| written(&open, line, at)) {
             block_disabled = false;
         }
         if block_disabled {
             out.disabled.insert(number);
         }
-        if find_plain(line, "slopvac-disable-next-line").is_some_and(|at| written(&open, line, at))
+        if find_plain(line, disable_next_line_keyword!()).is_some_and(|at| written(&open, line, at))
         {
             out.disabled.extend(targets_for(number));
         }
@@ -351,7 +445,9 @@ pub(crate) fn scan_lines<'a>(
             .collect();
         open = runs_toggled(&open, line, line.len());
         for at in attempts {
-            let end = line[at..].find("-->").map_or(line.len(), |c| at + c + 3);
+            let end = line[at..]
+                .find(close!())
+                .map_or(line.len(), |c| at + c + close!().len());
             let raw = line[at..end].trim();
             let span = Span::new(
                 lines.start(number) + at,
