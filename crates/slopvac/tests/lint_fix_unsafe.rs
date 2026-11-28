@@ -60,7 +60,7 @@ fn a_fix_run_leaves_the_file_byte_identical_when_the_term_is_unsafe(
     let dir = tempfile::tempdir_in(support::neutral_dir())?;
     fs::write(
         dir.path().join("slopvac.toml"),
-        "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n",
+        "schema_version = 3\n\n[thresholds]\nmax_warnings = 0\n\n[terms]\nfiles = [\"terms.toml\"]\n",
     )?;
     fs::write(
         dir.path().join("terms.toml"),
@@ -72,7 +72,9 @@ fn a_fix_run_leaves_the_file_byte_identical_when_the_term_is_unsafe(
         .args(["lint", "--fix", "--format", "json", "a.md"])
         .assert();
     let output = assert.get_output();
-    assert_ne!(output.status.code(), Some(2), "{output:?}");
+    // The run is complete, and the casing finding is a warning that stays, so it is over
+    // `max_warnings = 0` and the gate fails: exit 1.
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(casing(&stdout)?, [("Zorb".to_owned(), false)], "{stdout}");
     assert_eq!(fs::read(&doc)?, DOC.as_bytes());
