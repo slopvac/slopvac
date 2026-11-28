@@ -63,7 +63,7 @@ These keys have no 2.x counterpart.
 ## Notice data
 
 A notice may carry `data`, a JSON object whose values may be any JSON value, nested objects and arrays included. A notice with no details
-omits it. Each notice code documents its own keys, and a consumer must ignore keys it does not know. For the codes in the tables below that the engine emits, the schema declares the documented keys and their types. For any other code, the schema does not constrain the keys.
+omits it. Each notice code documents its own keys, and a consumer must ignore keys it does not know. For each code in the tables below, the schema declares the documented keys and their types. For any other code, the schema does not constrain the keys.
 
 These codes list rule ids in `data.rules`, an array of strings in sorted order:
 
@@ -93,7 +93,7 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | `data.reported` | `review-model-reported-mismatch` | The model the provider reports. |
 | `data.items` | `review-model-same`, `review-model-reported-mismatch` | The payload items the reported model covers, as an array of `{role, line}`. Present when `reviewer_source` is `reported`, and always on the mismatch notice. |
 
-An `items` entry has the `role` of the payload item (`changed`, `added`, `dropped`, `original_document` or `revised_document`) and its `line`. The line sits in the revision, except for `dropped` and `original_document`, which sit in the original.
+An `items` entry has the `role` of the payload item (`changed`, `added`, `dropped`, `original_document` or `revised_document`) and its `line`. The line sits in the revision, except for `dropped` and `original_document`, which sit in the original. `items` has at least one entry.
 
 `extract-budget` has these keys:
 
@@ -129,6 +129,8 @@ same keys.
 | `data.budget` | Name of the config cap that the load passed: `extends-depth`, `extends-files`, `extends-bytes`, `extends-applied-bytes`, `file-blocks` or `index-extra`. |
 | `data.limit` | The integer limit, in the unit of that cap. |
 | `data.path` | The config file at which the budget tripped, relative to the root, or `<external>/<file name>` outside it (policies.md, sections 1.7 and 1.9). Never an absolute path. For the `extends-*` budgets it is the file whose `extends` entry passed the limit; for `extends-depth` that is the last file accepted, because its own entry would nest too deep. For `file-blocks` and `index-extra` it is the file that holds the entries. |
+
+`context-budget-exceeded` has the same three keys. `data.budget` names a document budget from policies.md, section 1.9, such as `tags`, and `data.limit` is in the unit that section gives for it. `data.path` is the document as the report shows it.
 
 `rules-budget-exceeded` has the same three keys. `data.budget` is `plugin-files`, `plugin-entries`, `plugin-bytes` or `rule-entries`, and `data.limit` is in the unit that policies.md, section 1.9, gives for it. `data.path` is the plugin directory, or for `rule-entries` the rule file, relative to the root, or `<external>/<file name>` outside it.
 
