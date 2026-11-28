@@ -39,6 +39,7 @@ PUBLISHING_ACTIONS = (
 )
 PUBLISHING_COMMANDS = re.compile(
     r"\bgh\s+(release|api)\b|\bgit\s+push\b|\btwine\b|\buv\s+publish\b|\bcargo\s+publish\b"
+    r"|\brelease_signing\.py\s+sign\b|\bminisign\b"
 )
 STATUS_FUNCTION = re.compile(r"\b(always|cancelled|failure)\(\)")
 GATE_RESULT = "needs.release-gate.result == 'success'"
