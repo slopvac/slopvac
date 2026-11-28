@@ -54,9 +54,7 @@ fn the_budget_sentinel_is_read_as_a_map_with_a_null_value() {
 // is in no document and in no schema, so the reader refuses it, as the schema does.
 
 #[rstest]
-#[case::signal_kind(
-    "detect:\n  signals:\n    - kind: {2: ~}\n      pattern: x\n"
-)]
+#[case::signal_kind("detect:\n  signals:\n    - kind: {2: ~}\n      pattern: x\n")]
 #[case::rule_level("rules:\n  r.a: {0: ~}\n")]
 #[case::category_level("categories:\n  c:\n    severity: {1: ~}\n")]
 #[case::budget_sentinel("categories:\n  c:\n    max_per_100_words: {0: ~}\n")]
