@@ -3,7 +3,7 @@
 //!
 //! Contract: `docs/contract/policies.md`, sections 1.4 and 1.5. The checks run in code before any
 //! write or process start, in this order: build channel, consent, CI, `DO_NOT_TRACK`, offline
-//! mode, the project setting, private data, the rate limit, then the search for an open issue
+//! mode, the project setting (`guidance.report` in the config of `Deps::cwd`), private data, the rate limit, then the search for an open issue
 //! with the same title. A slot of the rate limit is charged just before `gh issue create`.
 
 use slopvac_messages::Catalog as _;
@@ -82,7 +82,10 @@ pub(super) fn gate(deps: &Deps<'_>) -> Result<Armed, CliError> {
             slopvac_messages::render(&message),
         ));
     }
-    if deps.project_off {
+    // A setting that cannot be read counts as off.
+    let project_on = slopvac_agents::guidance::Guidance::load(&deps.cwd, None)
+        .is_ok_and(|g| g.topic_enabled("report"));
+    if !project_on {
         return Err(ReportError::ProjectOff.into());
     }
     let now = (deps.clock)().ok_or(StateProblem::Clock)?;

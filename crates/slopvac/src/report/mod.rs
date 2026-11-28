@@ -251,8 +251,6 @@ pub struct Deps<'a> {
     pub channel: unattended::Channel,
     /// The time in Unix seconds, or `None` before 1970.
     pub clock: &'a dyn Fn() -> Option<u64>,
-    /// The project sets `guidance.report = "off"`.
-    pub project_off: bool,
 }
 
 /// Run `slopvac report`. Writes the preview to `out` and the warnings to `err_out`.

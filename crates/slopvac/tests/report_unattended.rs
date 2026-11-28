@@ -119,7 +119,6 @@ struct World {
     gh: FakeGh,
     channel: Channel,
     offline: bool,
-    project_off: bool,
 }
 
 impl World {
@@ -132,7 +131,6 @@ impl World {
             gh: FakeGh::new(),
             channel: Channel::Candidate,
             offline: false,
-            project_off: false,
         };
         w.seed("on", &[]);
         w
@@ -203,12 +201,11 @@ impl World {
             &Deps {
                 env: &env,
                 offline: self.offline,
-                cwd: PathBuf::from("/nonexistent-cwd-for-report-tests"),
+                cwd: self.work.path().to_path_buf(),
                 opener: &NoBrowser,
                 gh: &self.gh,
                 channel: self.channel,
                 clock: &|| Some(NOW),
-                project_off: self.project_off,
             },
             &mut Vec::new(),
             &mut Vec::new(),
@@ -378,10 +375,13 @@ fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
     assert_eq!(w.record(), before);
 }
 
-#[test]
-fn a_project_that_turns_reporting_off_refuses() {
-    let mut w = World::candidate();
-    w.project_off = true;
+/// The project config, read from the working directory of the run.
+#[rstest]
+#[case::off("[guidance]\nreport = \"off\"\n")]
+#[case::unreadable("[guidance\n")]
+fn a_project_that_turns_reporting_off_refuses(#[case] config: &str) {
+    let w = World::candidate();
+    std::fs::write(w.work.path().join("slopvac.toml"), config).unwrap();
     let before = w.record();
     let err = w.refusal();
     assert_eq!(err.code, "report-project-off", "{err}");

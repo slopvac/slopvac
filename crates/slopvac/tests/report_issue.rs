@@ -157,7 +157,6 @@ impl World {
                 gh: &self.gh,
                 channel: slopvac_cli::report::unattended::Channel::Stable,
                 clock: &|| Some(1_700_000_000),
-                project_off: false,
             },
             out,
             &mut err,
