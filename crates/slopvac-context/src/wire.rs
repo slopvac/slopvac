@@ -255,13 +255,10 @@ pub fn genre_schema() -> Result<Schema, GenreSchemaError> {
 /// [`genre_schema`] for the given config schema, so a test can hand it one that fails.
 fn genre_schema_from<C>(config: C) -> Result<Schema, GenreSchemaError>
 where
-    Schema: TryFrom<C>,
-    <Schema as TryFrom<C>>::Error: std::error::Error + Send + Sync + 'static,
+    Schema: TryFrom<C, Error = serde_json::Error>,
 {
-    let config =
-        Schema::try_from(config).map_err(|source| GenreSchemaError::InvalidConfigSchema {
-            source,
-        })?;
+    let config = Schema::try_from(config)
+        .map_err(|source| GenreSchemaError::InvalidConfigSchema { source })?;
     let definitions = config_definitions(&config)?;
     let mut schema = schema_generator().into_root_schema_for::<GenreDocument>();
     let defs = schema
