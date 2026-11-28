@@ -514,40 +514,87 @@ mod tests {
         .unwrap();
     }
 
+    /// Which keys a key-selection case pins on `registry.example`.
+    #[derive(Debug, Clone, Copy)]
+    enum Pins {
+        /// No key at all.
+        None,
+        /// Another key for `acme`, as after a rotation.
+        OtherKeyForTheNamespace,
+        /// The signing key, for the namespace `other` only.
+        SignerForAnotherNamespace,
+    }
+
+    /// Every file under `dir`, by path, with its bytes.
+    fn tree_bytes(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        fn walk(dir: &Path, base: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, base, out);
+                } else {
+                    let name = path.strip_prefix(base).unwrap().display().to_string();
+                    out.insert(name, fs::read(&path).unwrap());
+                }
+            }
+        }
+        let mut out = std::collections::BTreeMap::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
     /// A signed code plugin loads only while the policy pins its key for its registry and
-    /// namespace. With no key for the pair, the next step is to pin one. With another key for
-    /// the pair, as after a rotation, the next step is to update.
+    /// namespace. With no key for the pair, the next step is to pin one, also when the signing
+    /// key is pinned for another namespace on the same registry. With another key for the pair,
+    /// as after a rotation, the next step is to update.
     #[rstest]
     #[case::unpinned(
-        false,
+        Pins::None,
         "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
     )]
     #[case::rotated(
-        true,
+        Pins::OtherKeyForTheNamespace,
         "is not pinned for namespace `acme`, which pins another key; run `slopvac plugins update` for a release that key signs"
     )]
+    #[case::pinned_for_another_namespace(
+        Pins::SignerForAnotherNamespace,
+        "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
+    )]
     fn a_signed_code_plugin_whose_key_is_not_pinned_is_refused(
-        #[case] other_key_pinned: bool,
+        #[case] pins: Pins,
         #[case] next_step: &str,
     ) {
         let mut world = World::new();
         let key = |pair: minisign::KeyPair| PublicKey::from_base64(&pair.pk.to_base64()).unwrap();
         let signer = key(minisign::KeyPair::generate_unencrypted_keypair().unwrap());
-        if other_key_pinned {
-            let other = key(minisign::KeyPair::generate_unencrypted_keypair().unwrap());
-            world.policy.pinned = std::collections::BTreeMap::from([(
-                PinScope::new("registry.example", "acme"),
-                vec![other],
-            )]);
+        let pinned = |namespace: &str, k: PublicKey| {
+            std::collections::BTreeMap::from([(
+                PinScope::new("registry.example", namespace),
+                vec![k],
+            )])
+        };
+        match pins {
+            Pins::None => {}
+            Pins::OtherKeyForTheNamespace => {
+                let other = key(minisign::KeyPair::generate_unencrypted_keypair().unwrap());
+                world.policy.pinned = pinned("acme", other);
+            }
+            Pins::SignerForAnotherNamespace => {
+                world.policy.pinned = pinned("other", signer.clone());
+            }
         }
         cache_signed_fmt(&world, &signer.key_id());
+        let (lock_before, store_before) = (
+            fs::read(world.lock_path()).unwrap(),
+            tree_bytes(&world.store()),
+        );
 
         let result = world.loader().try_load(&world.fmt());
 
-        assert!(
-            result.is_err(),
-            "the plugin loads: {:?}",
-            result.map(|(p, _)| p.name)
+        assert_eq!(
+            result.as_ref().map(|(p, _)| p.name.clone()).ok(),
+            None,
+            "nothing from the entry loads"
         );
         let Err(refusal) = result else { return };
         assert_eq!(refusal.code(), "signature-invalid");
@@ -557,6 +604,16 @@ mod tests {
                 "plugin `fmt`: signature check failed: key {} {next_step}",
                 signer.key_id()
             )
+        );
+        assert_eq!(
+            fs::read(world.lock_path()).unwrap(),
+            lock_before,
+            "the load changed the lock"
+        );
+        assert_eq!(
+            tree_bytes(&world.store()),
+            store_before,
+            "the load changed the store"
         );
     }
 
