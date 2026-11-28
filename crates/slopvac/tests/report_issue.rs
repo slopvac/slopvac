@@ -18,7 +18,7 @@ use assert_cmd::cargo::CommandCargoExt;
 use predicates::prelude::*;
 use slopvac_cli::cli;
 use slopvac_cli::env::MapEnv;
-use slopvac_cli::report::gh::{Gh, GhError};
+use slopvac_cli::report::gh::{Found, Gh, GhError};
 use slopvac_cli::report::github::{Opener, prefilled_url};
 use slopvac_cli::report::{Deps, run};
 
@@ -62,6 +62,10 @@ impl Gh for FakeGh {
         let body = std::fs::read_to_string(body_file).unwrap();
         self.created.borrow_mut().push((title.to_owned(), body));
         Ok("https://github.com/slopvac/slopvac/issues/77".into())
+    }
+
+    fn search(&self, _title: &str) -> Result<Vec<Found>, GhError> {
+        Ok(Vec::new())
     }
 }
 
@@ -151,6 +155,9 @@ impl World {
                 cwd: self.cwd.clone(),
                 opener: &self.opener,
                 gh: &self.gh,
+                channel: slopvac_cli::report::unattended::Channel::Stable,
+                clock: &|| Some(1_700_000_000),
+                project_off: false,
             },
             out,
             &mut err,

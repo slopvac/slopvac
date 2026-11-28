@@ -20,6 +20,7 @@ pub mod github;
 pub mod issue;
 pub mod messages;
 pub mod scrub;
+pub mod unattended;
 
 use std::path::{Path, PathBuf};
 
@@ -219,6 +220,14 @@ pub fn command() -> Command {
                 .help(ReportPhrase::YesHelp.as_static()),
         )
         .arg(
+            Arg::new("unattended")
+                .long("unattended")
+                .action(ArgAction::SetTrue)
+                .requires("gh")
+                .conflicts_with("include-text")
+                .help(ReportPhrase::UnattendedHelp.as_static()),
+        )
+        .arg(
             Arg::new("open")
                 .long("open")
                 .action(ArgAction::SetTrue)
@@ -238,6 +247,12 @@ pub struct Deps<'a> {
     pub opener: &'a dyn github::Opener,
     /// The GitHub CLI.
     pub gh: &'a dyn gh::Gh,
+    /// Whether this build is a release candidate.
+    pub channel: unattended::Channel,
+    /// The time in Unix seconds, or `None` before 1970.
+    pub clock: &'a dyn Fn() -> Option<u64>,
+    /// The project sets `guidance.report = "off"`.
+    pub project_off: bool,
 }
 
 /// Run `slopvac report`. Writes the preview to `out` and the warnings to `err_out`.

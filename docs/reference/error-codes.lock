@@ -148,6 +148,7 @@ cli-report-gh-command text
 cli-report-gh-exit text
 cli-report-gh-failed-exit text
 cli-report-gh-failed-timeout text
+cli-report-gh-failed-unreadable text
 cli-report-gh-help text
 cli-report-gh-missing-short text
 cli-report-gh-not-logged-in-short text
@@ -181,6 +182,7 @@ cli-report-sample-open text
 cli-report-sample-read text
 cli-report-sample-too-large text
 cli-report-title-help text
+cli-report-unattended-help text
 cli-report-warning text
 cli-report-write-failed text
 cli-report-yes-help text

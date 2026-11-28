@@ -346,6 +346,12 @@ fn dispatch(
                 }
                 let opener = report::github::SystemOpener;
                 let gh = report::gh::SystemGh::default();
+                let clock = || {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .map(|d| d.as_secs())
+                };
                 report::run(
                     m,
                     &report::Deps {
@@ -354,6 +360,9 @@ fn dispatch(
                         cwd,
                         opener: &opener,
                         gh: &gh,
+                        channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
+                        clock: &clock,
+                        project_off: false,
                     },
                     out,
                     err_out,
