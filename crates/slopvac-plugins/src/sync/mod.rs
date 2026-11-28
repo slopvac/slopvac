@@ -191,24 +191,27 @@ pub fn verified_signer<'p>(
     };
     let key_id = match gate.verify_cached_signature(pack) {
         Ok(key_id) => key_id,
-        // The pair has a key, so a signer that it does not hold was replaced. The namespace is
-        // the entry's own: the statement's is not verified. A statement whose key id the pair
-        // holds names another namespace, so it is a statement for another artifact.
+        // A pair with a user pin that does not hold the signer's key id had its key replaced.
+        // The namespace is the entry's own: the statement's is not verified. A statement whose
+        // key id the pair holds names another namespace, so it is a statement for another
+        // artifact. A pair with no user pin, such as the first-party namespace, was not
+        // replaced, so its refusal is the same mismatch.
         Err(SyncError::Sign {
             source: SignError::KeyNotPinned { key_id, .. },
             ..
         }) => {
             return Err(sign(
-                if policy
-                    .signing_key(&reference.registry, namespace, &key_id)
-                    .is_some()
+                if policy.holds_pin_for(&reference.registry, namespace)
+                    && policy
+                        .signing_key(&reference.registry, namespace, &key_id)
+                        .is_none()
                 {
-                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
-                } else {
                     SignError::KeyReplaced {
                         key_id,
                         namespace: namespace.to_owned(),
                     }
+                } else {
+                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
                 },
             ));
         }
