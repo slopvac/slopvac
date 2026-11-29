@@ -310,14 +310,20 @@ fn assert_first_party_refusal(result: Result<Vec<String>, SyncedError>, ids: &[&
 
 /// A first-party entry whose statement matches its id, namespace and version, but claims a key
 /// other than the compiled one, is refused by key selection, not as a statement for another
-/// artifact.
-#[test]
-fn a_first_party_statement_that_claims_another_key_is_refused_by_key_selection() {
+/// artifact. A claimed key id that is not well formed gets the same refusal.
+#[rstest::rstest]
+#[case::another_key(None)]
+#[case::lowercase_hex(Some("0123456789abcdef"))]
+#[case::non_hex_character(Some("0123456789ABCDEG"))]
+fn a_first_party_statement_that_claims_another_key_is_refused_by_key_selection(
+    #[case] malformed: Option<&str>,
+) {
     let compiled = signed_fixture::Key::primary();
     let other = signed_fixture::Key::secondary();
+    let claimed_id = malformed.map_or_else(|| other.public().key_id(), str::to_owned);
     let claimed = signed_fixture::publish_claiming(
         &other,
-        &other.public().key_id(),
+        &claimed_id,
         "slopvac",
         "rulepack",
         "1.0.0",
@@ -332,7 +338,11 @@ fn a_first_party_statement_that_claims_another_key_is_refused_by_key_selection()
 
     assert_first_party_refusal(
         result,
-        &[&compiled.public().key_id(), &other.public().key_id()],
+        &[
+            &compiled.public().key_id(),
+            &other.public().key_id(),
+            &claimed_id,
+        ],
     );
     assert_eq!(w.store_bytes(), before, "the load changed the store");
 }

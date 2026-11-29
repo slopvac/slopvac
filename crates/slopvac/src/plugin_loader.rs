@@ -778,10 +778,13 @@ mod tests {
     /// A first-party entry that the first-party key does not sign is refused by key selection,
     /// with a phrase that names neither the namespace nor a key id. Nothing loads.
     #[rstest]
-    #[case::the_statement_claims_another_key(false)]
-    #[case::the_lock_names_another_key(true)]
+    #[case::the_statement_claims_another_key(false, None)]
+    #[case::the_statement_claims_lowercase_hex(false, Some("0123456789abcdef"))]
+    #[case::the_statement_claims_a_non_hex_character(false, Some("0123456789ABCDEG"))]
+    #[case::the_lock_names_another_key(true, None)]
     fn a_first_party_code_plugin_signed_with_another_key_is_refused_by_key_selection(
         #[case] lock_names_the_other_key: bool,
+        #[case] malformed: Option<&str>,
     ) {
         let mut world = World::new();
         let other = super::signed_fixture::Key::primary();
@@ -791,8 +794,10 @@ mod tests {
         };
         let compiled_id = super::signed_fixture::Key::secondary().public().key_id();
         let other_id = other.public().key_id();
-        let published = super::signed_fixture::publish(
+        let claimed_id = malformed.map_or_else(|| other_id.clone(), str::to_owned);
+        let published = super::signed_fixture::publish_claiming(
             &other,
+            &claimed_id,
             "slopvac",
             "fmt",
             "1.0.0",
@@ -826,7 +831,12 @@ mod tests {
         let mut next: Option<&dyn std::error::Error> = Some(&refusal);
         while let Some(e) = next {
             let text = e.to_string();
-            for needle in [compiled_id.as_str(), other_id.as_str(), "slopvac"] {
+            for needle in [
+                compiled_id.as_str(),
+                other_id.as_str(),
+                claimed_id.as_str(),
+                "slopvac",
+            ] {
                 assert!(!text.contains(needle), "{needle}: {text}");
             }
             next = e.source();
