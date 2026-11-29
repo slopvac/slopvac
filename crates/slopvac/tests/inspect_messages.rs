@@ -98,10 +98,6 @@ fn config_that_turns_the_rule_off() -> (tempfile::TempDir, std::path::PathBuf) {
 #[rstest]
 #[case::text(&[], include_str!("fixtures/inspect/chat-cfg-text.txt"))]
 #[case::markdown(&["--format", "md"], include_str!("fixtures/inspect/chat-cfg-md.txt"))]
-#[expect(
-    clippy::expect_used,
-    reason = "the temporary directory path is UTF-8 on every platform the tests run on"
-)]
 fn a_configured_severity_names_the_layer_that_set_it(
     #[case] extra: &[&str],
     #[case] expected: &str,
