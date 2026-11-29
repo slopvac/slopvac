@@ -188,9 +188,26 @@ def test_a_gate_job_that_did_not_succeed_blocks_at_once(conclusion):
     assert clock.sleeps == []
 
 
-def test_a_peer_run_without_a_gate_job_blocks():
-    api = FakeActions([run()], {101: [{"name": "plan", "conclusion": "success"}]})
+@pytest.mark.parametrize(
+    "name",
+    [
+        "plan",
+        GATE_JOB,
+        f"release-gate / {GATE_JOB} (extra)",
+        f"release-gate {GATE_JOB}",
+        f"release-gate / other / {GATE_JOB.lower()}",
+    ],
+)
+def test_a_peer_run_without_the_gate_job_blocks(name):
+    job = {"name": name, "status": "completed", "conclusion": "success"}
+    api = FakeActions([run()], {101: [job]})
     with pytest.raises(ValueError, match="no release gate job"):
+        check(api)
+
+
+def test_a_peer_run_with_two_gate_jobs_blocks():
+    api = FakeActions([run()], {101: [gate(), gate(name=f"other / {GATE_JOB}")]})
+    with pytest.raises(ValueError, match="exactly one release gate job"):
         check(api)
 
 
