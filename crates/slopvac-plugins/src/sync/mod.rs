@@ -1143,23 +1143,7 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why,
         };
-        let mut path = self.project_root.to_path_buf();
-        for part in rel.split('/') {
-            path.push(part);
-            let meta =
-                fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
-            if meta.file_type().is_symlink() {
-                return Err(source(messages::path_link(rel)));
-            }
-        }
-        // Defence in depth after the segment walk: the resolved path must stay inside
-        // the project root, whatever the platform makes of the segments.
-        let inside = fs::canonicalize(self.project_root)
-            .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
-            .map_err(|e| source(messages::path_io(rel, &e)))?;
-        if !inside {
-            return Err(source(messages::path_outside(rel)));
-        }
+        let path = confined_path(self.project_root, id, rel)?;
         let mismatch = |actual: &str| SyncError::DigestMismatch {
             id: id.clone(),
             expected: pack.digest.to_string(),
@@ -1444,4 +1428,37 @@ pub fn available_versions(
     versions.sort();
     versions.dedup();
     Ok(versions)
+}
+
+/// The project path `rel` of plugin `id` under `project_root`. No segment may be a symbolic
+/// link, and the resolved path must stay inside the root.
+///
+/// # Errors
+/// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
+fn confined_path(
+    project_root: &Path,
+    id: &PackId,
+    rel: &str,
+) -> Result<PathBuf, SyncError> {
+    let source = |why: String| SyncError::Source {
+        id: id.clone(),
+        why,
+    };
+    let mut path = project_root.to_path_buf();
+    for part in rel.split('/') {
+        path.push(part);
+        let meta = fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
+        if meta.file_type().is_symlink() {
+            return Err(source(messages::path_link(rel)));
+        }
+    }
+    // Defence in depth after the segment walk: the resolved path must stay inside
+    // the project root, whatever the platform makes of the segments.
+    let inside = fs::canonicalize(project_root)
+        .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
+        .map_err(|e| source(messages::path_io(rel, &e)))?;
+    if !inside {
+        return Err(source(messages::path_outside(rel)));
+    }
+    Ok(path)
 }

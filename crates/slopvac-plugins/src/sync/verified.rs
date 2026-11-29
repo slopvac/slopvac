@@ -10,13 +10,13 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 
 use super::cache::Store;
 use super::error::{CacheCause, SyncError};
-use super::{Syncer, payload_layer};
+use super::{Syncer, confined_path, payload_layer};
 use crate::extract::{Limits, TreeHash, hash_targz, open_regular};
 use crate::lock::{LockedPack, SourceKind};
 use crate::messages::sync as messages;
@@ -70,6 +70,38 @@ pub(super) fn cause_of(e: &io::Error) -> CacheCause {
         CacheCause::io(e)
     }
 }
+
+    /// The tree a load reads for `pack` and the hash it must have. A path source that names a
+    /// directory under `project_root` is the tree sync used in place, with the hash the lock
+    /// pins; every other source is the store tree of [`Store::verified_tree`].
+    ///
+    /// Returns `None` when the store has no tree for the pack.
+    ///
+    /// # Errors
+    /// [`SyncError::DigestMismatch`] when the lock pins an in-place directory with a digest that
+    /// is not a tree hash, so no tree can match it; [`SyncError::Source`] when its path has a
+    /// link or leaves the root; and the errors of [`Store::verified_tree`].
+    pub fn installed_tree(
+        &self,
+        project_root: &Path,
+        pack: &LockedPack,
+        executables: &HashSet<String>,
+        limits: Limits,
+    ) -> Result<Option<VerifiedTree>, SyncError> {
+        if let SourceKind::Path(rel) = pack.source.kind()
+            && fs::metadata(project_root.join(rel)).is_ok_and(|m| m.is_dir())
+        {
+            let dir = confined_path(project_root, &pack.id, rel)?;
+            let hash =
+                TreeHash::parse(pack.digest.as_str()).map_err(|_| SyncError::DigestMismatch {
+                    id: pack.id.clone(),
+                    expected: pack.digest.to_string(),
+                    actual: String::new(),
+                })?;
+            return Ok(Some(VerifiedTree { dir, hash }));
+        }
+        self.verified_tree(pack, executables, limits)
+    }
 
 impl Store {
     /// The tree that the lock pins for `pack`, with the hash derived from the lock alone.

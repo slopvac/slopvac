@@ -400,7 +400,9 @@ fn check_requirements(pack: &LoadedPack, loaded: &[LoadedPack]) -> Result<(), Sy
     Ok(())
 }
 
-/// Load the plugins in `requested`, and the plugins they require, from `lock` and `store`.
+/// Load the plugins in `requested`, and the plugins they require, from `lock` and `store`. A
+/// path source that names a directory under `project_root` loads from that directory, which
+/// sync used in place.
 ///
 /// The result is in dependency order. The built-in core is not part of it: put it first with
 /// [`Packs::with_synced`].
@@ -419,6 +421,7 @@ fn check_requirements(pack: &LoadedPack, loaded: &[LoadedPack]) -> Result<(), Sy
 pub fn load_synced(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
@@ -426,6 +429,7 @@ pub fn load_synced(
     load_synced_within(
         requested,
         lock,
+        project_root,
         store,
         trust,
         policy,
@@ -448,6 +452,7 @@ pub fn load_synced(
 pub fn load_synced_within(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
@@ -456,6 +461,7 @@ pub fn load_synced_within(
     load_inner(
         requested,
         lock,
+        project_root,
         store,
         trust,
         policy,
@@ -476,6 +482,7 @@ pub fn load_synced_within(
 pub fn load_synced_observed(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
@@ -485,6 +492,7 @@ pub fn load_synced_observed(
     load_inner(
         requested,
         lock,
+        project_root,
         store,
         trust,
         policy,
@@ -496,6 +504,7 @@ pub fn load_synced_observed(
 fn load_inner(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
@@ -540,10 +549,16 @@ fn load_inner(
                 });
             }
         }
-        // The hash comes from the lock and the cached archive, never from a store record, and
-        // the tree must hash to it before any file is read (threat model E8).
+        // The hash comes from the lock and the cached archive, or from the lock alone for a
+        // directory that sync used in place, never from a store record, and the tree must hash
+        // to it before any file is read (threat model E8).
         // STUB(slopvac-8l4.9.28): the executable set is empty until config supplies it.
-        let tree = match store.verified_tree(&locked, &HashSet::new(), ExtractLimits::default()) {
+        let tree = match store.installed_tree(
+            project_root,
+            &locked,
+            &HashSet::new(),
+            ExtractLimits::default(),
+        ) {
             Ok(Some(tree)) => tree,
             Ok(None) => return Err(SyncedError::NotInstalled { id }),
             // The cached archive hashes to something other than the lock pins: a hash was
@@ -630,6 +645,7 @@ impl Packs {
     pub fn with_synced(
         requested: &[PackId],
         lock: &Lockfile,
+        project_root: &Path,
         store: &Store,
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
@@ -638,6 +654,7 @@ impl Packs {
         Self::with_synced_within(
             requested,
             lock,
+            project_root,
             store,
             trust,
             policy,
@@ -654,6 +671,7 @@ impl Packs {
     pub fn with_synced_within(
         requested: &[PackId],
         lock: &Lockfile,
+        project_root: &Path,
         store: &Store,
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
@@ -669,6 +687,7 @@ impl Packs {
         packs.extend(load_synced_within(
             requested,
             lock,
+            project_root,
             store,
             trust,
             policy,
