@@ -172,7 +172,9 @@ def test_a_crate_wide_ignore_leaves_a_crate_with_a_near_name_flagged(
     assert flagged(tmp_path, ignored, near_name) == [near_name]
 
 
-# The `Evidence` of `slopvac-styles/src/detect.rs`, which `Suggestion::describe` shows to users.
+# A structural control: an `evidence:` initializer outside `slopvac-context`, shaped like the
+# `Evidence` of `slopvac-styles/src/detect.rs`. The rule has no evidence exemption, so it must
+# flag the literal here.
 STYLES_EVIDENCE = """pub fn probe(n: usize) -> Suggestion {
     Suggestion {
         style: String::new(),
@@ -199,25 +201,123 @@ EVIDENCE_FILES = [
     "crates/slopvac-context/src/builtin/sentence.rs",
 ]
 
-# The shapes that build the evidence of a context tag: an `evidence:` initializer and the
-# closure that `sentence_tags` turns into evidence. Only `format!` builds evidence text.
+# The five expressions that build the evidence of a context tag today, as (file, 1-based line).
+EVIDENCE_SITES = [
+    ("crates/slopvac-context/src/builtin/sentence.rs", 86),
+    ("crates/slopvac-context/src/builtin/sentence.rs", 94),
+    ("crates/slopvac-context/src/builtin/sentence.rs", 235),
+    ("crates/slopvac-context/src/builtin/sentence.rs", 240),
+    ("crates/slopvac-context/src/declared.rs", 88),
+]
+
+# The exact expressions that build the evidence of a context tag. Each relation names the
+# parent it needs, so a `format!` nested anywhere else does not match:
+# - a `format!` that is the value of the `evidence:` field of a `Tag { ... }` struct
+#   expression, alone or as the receiver of `.into()`;
+# - a `format!` that the evidence closure, the fourth argument of `sentence_tags`, returns.
+#   The closure returns `Ok(...)` through a `return` whose nearest closure or function is that
+#   closure, or as the last expression of its body. The `format!` sits in it as
+#   `Ok(Some(format!(...)))` or as the body of the closure in `Ok(x.map(|m| format!(...)))`.
 EVIDENCE_SHAPES = """id: evidence-shapes
 language: rust
 severity: error
 message: evidence
+utils:
+  tag-evidence-field:
+    kind: field_initializer
+    has: {field: field, regex: '^evidence$'}
+    inside:
+      kind: field_initializer_list
+      inside:
+        kind: struct_expression
+        field: body
+        has: {field: name, regex: '^Tag$'}
+  sentence-closure:
+    kind: closure_expression
+    nthChild:
+      position: 4
+      ofRule:
+        not:
+          any: [{kind: line_comment}, {kind: block_comment}]
+    inside:
+      kind: arguments
+      inside:
+        kind: call_expression
+        field: arguments
+        has: {field: function, kind: identifier, regex: '^sentence_tags$'}
+  closure-result:
+    kind: call_expression
+    has: {field: function, kind: identifier, regex: '^Ok$'}
+    any:
+      - inside:
+          kind: return_expression
+          inside:
+            kind: closure_expression
+            matches: sentence-closure
+            stopBy:
+              any:
+                - {kind: closure_expression}
+                - {kind: function_item}
+      - nthChild:
+          position: 1
+          reverse: true
+          ofRule:
+            not:
+              any: [{kind: line_comment}, {kind: block_comment}]
+        inside:
+          kind: block
+          inside:
+            kind: closure_expression
+            field: body
+            matches: sentence-closure
 rule:
-  all:
-    - kind: macro_invocation
-    - has: {field: macro, regex: '^format$'}
-    - any:
-        - inside:
-            kind: field_initializer
-            has: {field: field, regex: '^evidence$'}
-            stopBy: end
-        - inside:
+  kind: macro_invocation
+  has: {field: macro, kind: identifier, regex: '^format$'}
+  any:
+    - inside:
+        field: value
+        matches: tag-evidence-field
+    - inside:
+        kind: field_expression
+        field: value
+        has: {field: field, regex: '^into$'}
+        inside:
+          kind: call_expression
+          field: function
+          has: {field: arguments, regex: '^\\(\\s*\\)$'}
+          inside:
+            field: value
+            matches: tag-evidence-field
+    - inside:
+        kind: arguments
+        inside:
+          kind: call_expression
+          field: arguments
+          has: {field: function, kind: identifier, regex: '^Some$'}
+          inside:
+            kind: arguments
+            inside:
+              kind: call_expression
+              field: arguments
+              matches: closure-result
+    - inside:
+        kind: closure_expression
+        field: body
+        inside:
+          kind: arguments
+          inside:
             kind: call_expression
-            has: {field: function, regex: '^sentence_tags$'}
-            stopBy: end
+            field: arguments
+            has:
+              field: function
+              kind: field_expression
+              has: {field: field, regex: '^map$'}
+            inside:
+              kind: arguments
+              inside:
+                kind: call_expression
+                field: arguments
+                matches: closure-result
 """
 
 
@@ -233,34 +333,113 @@ def real_evidence_files() -> dict[str, str]:
     return {path: (ROOT / path).read_text(encoding="utf-8") for path in EVIDENCE_FILES}
 
 
-def non_evidence_findings(tmp_path: Path, files: dict[str, str]) -> tuple[list[dict], list[dict]]:
-    """The rule's findings on `files` with the two evidence ignores removed, and those that are
-    not tag evidence."""
+def span(finding: dict) -> tuple[str, int, int]:
+    """A finding's file and full byte range."""
+    offsets = finding["range"]["byteOffset"]
+    return finding["file"], offsets["start"], offsets["end"]
+
+
+def evidence_scan(tmp_path: Path, files: dict[str, str]) -> tuple[list[dict], list[dict], list[dict]]:
+    """The rule's findings on `files` with the two evidence ignores removed, the matches of
+    `EVIDENCE_SHAPES`, and the findings whose full range is not one of those matches."""
     rule = without_ignores((ROOT / RULE).read_text(encoding="utf-8"), *EVIDENCE_FILES)
     found = scan(tmp_path / "rule", files, rule=rule)
-    shapes = scan(tmp_path / "shapes", files, rule=rule, inline=EVIDENCE_SHAPES)
-    evidence = {(f["file"], f["range"]["byteOffset"]["start"]) for f in shapes}
-    stray = [f for f in found if (f["file"], f["range"]["byteOffset"]["start"]) not in evidence]
-    return found, stray
+    shapes = [
+        f
+        for f in scan(tmp_path / "shapes", files, rule=rule, inline=EVIDENCE_SHAPES)
+        if f["ruleId"] == "evidence-shapes"
+    ]
+    evidence = {span(f) for f in shapes}
+    stray = [f for f in found if span(f) not in evidence]
+    return found, shapes, stray
+
+
+def test_the_evidence_shapes_match_exactly_the_known_evidence_sites(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    _, shapes, _ = evidence_scan(tmp_path, real_evidence_files())
+    sites = sorted((f["file"], f["range"]["start"]["line"] + 1) for f in shapes)
+    assert sites == EVIDENCE_SITES
 
 
 def test_every_finding_in_the_evidence_files_is_tag_evidence(ast_grep: None, tmp_path: Path) -> None:
-    found, stray = non_evidence_findings(tmp_path, real_evidence_files())
-    assert found, "the files hold evidence text, so an empty result means the check is idle"
-    assert stray == []
+    found, shapes, _ = evidence_scan(tmp_path, real_evidence_files())
+    assert sorted(span(f) for f in found) == sorted(span(f) for f in shapes)
+
+
+SENTENCE = EVIDENCE_FILES[1]
+DECLARED = EVIDENCE_FILES[0]
 
 
 @pytest.mark.parametrize(
-    "planted",
+    ("target", "planted", "expected"),
     [
-        pytest.param('println!("cannot read the file");', id="a-print"),
-        pytest.param('let _unused = format!("cannot read {}", 1);', id="a-format-outside-the-evidence"),
+        pytest.param(
+            DECLARED,
+            'fn planted() { println!("cannot read the file"); }',
+            ['println!("cannot read the file")'],
+            id="a-print",
+        ),
+        pytest.param(
+            DECLARED,
+            'fn planted() { let _unused = format!("cannot read {}", 1); }',
+            ['format!("cannot read {}", 1)'],
+            id="a-format-outside-the-evidence",
+        ),
+        pytest.param(
+            DECLARED,
+            "fn planted(g: &str) -> Tag { Tag { kind: String::new(), span: 0..1, confidence: 1.0,"
+            ' evidence: format!("declared by {}", format!("genre name {g}")).into() } }',
+            ['format!("genre name {g}")'],
+            id="a-format-nested-in-the-evidence-value",
+        ),
+        pytest.param(
+            DECLARED,
+            "fn planted(g: &str) -> Tag { Tag { kind: String::new(), span: 0..1, confidence: 1.0,"
+            ' evidence: format!("declared by genre {g}").help("Print the report") } }',
+            [
+                'format!("declared by genre {g}")',
+                'format!("declared by genre {g}").help("Print the report")',
+            ],
+            id="a-help-call-that-starts-with-the-evidence-format",
+        ),
+        pytest.param(
+            SENTENCE,
+            "fn planted(doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {"
+            ' sentence_tags(doc, &format!("kind of {}", 1), 0.5, |_| Ok(None), sink) }',
+            ['format!("kind of {}", 1)'],
+            id="a-format-in-another-sentence-tags-argument",
+        ),
+        pytest.param(
+            SENTENCE,
+            "fn planted(doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {"
+            ' sentence_tags(doc, "k", 0.5, |s| { println!("{}", format!("found a marker {s}"));'
+            " Ok(None) }, sink) }",
+            ['format!("found a marker {s}")', 'println!("{}", format!("found a marker {s}"))'],
+            id="a-format-in-the-closure-that-is-printed",
+        ),
+        pytest.param(
+            SENTENCE,
+            "fn planted(doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {"
+            ' sentence_tags(doc, "k", 0.5, |s| { let shown = format!("found a marker {s}");'
+            " emit(&shown); Ok(None) }, sink) }",
+            ['format!("found a marker {s}")'],
+            id="a-format-in-the-closure-that-is-bound",
+        ),
+        pytest.param(
+            SENTENCE,
+            "fn planted(doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {"
+            ' sentence_tags(doc, "k", 0.5, |s| { let f = || { return Ok(Some(format!("found a'
+            ' marker {s}"))); }; Ok(None) }, sink) }',
+            ['format!("found a marker {s}")'],
+            id="a-format-returned-from-an-inner-closure",
+        ),
     ],
 )
 def test_a_planted_literal_in_an_evidence_file_is_not_tag_evidence(
-    ast_grep: None, tmp_path: Path, planted: str
+    ast_grep: None, tmp_path: Path, target: str, planted: str, expected: list[str]
 ) -> None:
     files = real_evidence_files()
-    files[EVIDENCE_FILES[0]] += f"\nfn planted() {{ {planted} }}\n"
-    _, stray = non_evidence_findings(tmp_path, files)
-    assert [f["file"] for f in stray] == [EVIDENCE_FILES[0]]
+    files[target] += f"\n{planted}\n"
+    _, _, stray = evidence_scan(tmp_path, files)
+    assert sorted((f["file"], f["text"]) for f in stray) == [(target, text) for text in expected]
