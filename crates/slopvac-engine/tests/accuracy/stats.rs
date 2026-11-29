@@ -757,21 +757,52 @@ mod tests {
         assert_eq!(check_record_allowed(&ctx), expected);
     }
 
+    fn controls(hits: u64, n: u64) -> RuleCard {
+        RuleCard {
+            control_fpr: Some(counts(hits, n)),
+            ..RuleCard::default()
+        }
+    }
+
+    fn regressed(result: &Comparison) -> Vec<(&str, Metric)> {
+        result
+            .regressions
+            .iter()
+            .map(|r| (r.rule.as_str(), r.metric))
+            .collect()
+    }
+
+    /// `gate.py` compares a rule the baseline lacks against zero false positives on clean
+    /// controls, so a new rule that fires on clean text fails until the baseline is recorded
+    /// again. Fifteen of twenty has a Wilson interval of 0.531 to 0.888, all above zero.
     #[test]
-    fn a_rate_the_baseline_does_not_store_is_never_made_up_or_gated() {
-        // Twenty clean controls for a rule the baseline does not hold: no zero baseline is
-        // invented, so nothing is compared and nothing counts as gated.
-        let controls = RuleCard {
+    fn a_new_rule_that_fires_on_clean_controls_regresses() {
+        let base = scorecard(1000, &[("core:a.b", card(Some(counts(20, 20)), 0))]);
+        let now = scorecard(
+            1000,
+            &[
+                ("core:a.b", card(Some(counts(20, 20)), 0)),
+                ("core:new.rule", controls(15, 20)),
+            ],
+        );
+        let result = compare(&base, &now, &BTreeMap::new());
+        assert_eq!(regressed(&result), [("core:new.rule", Metric::ControlFpr)]);
+        assert_eq!(result.new_rules, ["core:new.rule"]);
+    }
+
+    /// The same fallback holds for a rule the baseline has, when it stores no false-positive
+    /// rate for it: the rule gains 20 clean controls and fires on 15.
+    #[test]
+    fn a_baseline_rule_without_a_stored_control_rate_is_held_to_zero() {
+        let base = scorecard(1000, &[("core:a.b", card(Some(counts(20, 20)), 0))]);
+        let gained = RuleCard {
+            recall: Some(counts(20, 20)),
             control_fpr: Some(counts(15, 20)),
             ..RuleCard::default()
         };
-        let base = scorecard(1000, &[("core:other", card(None, 0))]);
-        let now = scorecard(1000, &[("core:new.rule", controls)]);
+        let now = scorecard(1000, &[("core:a.b", gained)]);
         let result = compare(&base, &now, &BTreeMap::new());
-        assert_eq!(result.regressions.len(), 0);
-        assert_eq!(result.gated, 0);
-        assert_eq!(result.new_rules, ["core:new.rule"]);
-        assert_eq!(check_gated(&result), Err(Unusable::NothingGated));
+        assert_eq!(regressed(&result), [("core:a.b", Metric::ControlFpr)]);
     }
 
     #[test]
