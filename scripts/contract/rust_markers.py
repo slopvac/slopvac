@@ -5,17 +5,28 @@ Two tags share this reader: `/// Conformance:` inside `mod conformance { ... }` 
 module nesting and the pattern of one id. The release gate selects tests by module path
 prefix, so a tag counts only on a test that sits directly in the innermost module.
 
+A tag documents the item it belongs to: the contiguous block of doc comments and attributes
+around the tag, and the first line after that block, which must be a `fn`. Any other item
+there, or a blank line, is a tag that is not on a test function. Attributes above the tag count
+as much as those below it.
+
 A tag counts only on a runnable test: a `#[test]` or `#[rstest]` function with no `#[ignore]`.
 A test limited with `#[cfg(...)]` counts only when the cfg admits Linux, the OS of the gate. The
 reader evaluates three conditions exactly: `unix`, `test` and `target_os = "linux"`. Any other
 cfg (`not(...)`, `all(...)`, `any(...)`, a feature, another OS) is false for Linux, so it fails
 closed. The cfgs it reads are the `#![cfg(..)]` lines of the file and the `#[cfg(..)]` lines on
 each module of the nesting.
+
+A `strict` spec adds three rules that the gate's name filter needs. The tag must name a row id.
+The file must be a Cargo test target that nextest can select by name: a top-level
+`crates/<crate>/tests/<name>.rs` file whose `[[test]]` entry, if any, keeps the default harness.
+A runnable test in the module without a tag is listed by `untagged_tests`.
 """
 
 from __future__ import annotations
 
 import re
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +38,11 @@ _CFG_START = re.compile(r"#!?\[cfg\(")
 _CFG_LINUX = re.compile(r'#!?\[cfg\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\]')
 _INDENT = "    "
 
+NOT_A_TEST = "the tag is not on a test function"
+NO_ID = "the tag names no row id"
+NOT_A_TARGET = "the file is not a top-level crates/<crate>/tests/<name>.rs test target"
+NO_HARNESS = "the test target has no harness, so nextest cannot select its tests by name"
+
 
 @dataclass(frozen=True)
 class TagSpec:
@@ -35,12 +51,21 @@ class TagSpec:
     word: str
     module: tuple[str, ...]
     id_pattern: re.Pattern[str]
+    strict: bool = False
+
+    @property
+    def module_text(self) -> str:
+        opens = " ".join(f"mod {name} {{" for name in self.module)
+        closes = " ".join("}" for _ in self.module)
+        return f"{opens} … {closes}"
 
 
 CONFORMANCE = TagSpec("Conformance", ("conformance",), re.compile(r"[A-Z]+[0-9]+"))
 # A matrix row id holds colons, dashes and sometimes a space (`cmd:rules list`), so an id is
 # any run between commas, trimmed.
-COMPAT = TagSpec("Compat", ("compat", "preserve"), re.compile(r"[^,\s](?:[^,]*[^,\s])?"))
+COMPAT = TagSpec(
+    "Compat", ("compat", "preserve"), re.compile(r"[^,\s](?:[^,]*[^,\s])?"), strict=True
+)
 
 
 @dataclass(frozen=True)
@@ -54,14 +79,26 @@ class Marked:
     inside: bool
     runnable: bool = True
     on_linux: bool = True
-
-    @property
-    def why(self) -> str:  # STUB(red run): the real reason follows in the next commit
-        return ""
+    problem: str = ""
+    tag_line: int = 0
+    module: str = ""
 
     @property
     def counts(self) -> bool:
-        return self.inside and self.runnable and self.on_linux
+        return self.inside and self.runnable and self.on_linux and not self.problem
+
+    @property
+    def why(self) -> str:
+        """Why the tag does not count, or an empty string when it does."""
+        if self.problem:
+            return self.problem
+        if not self.inside:
+            return f"the test is not directly in {self.module}"
+        if not self.runnable:
+            return "the item is not a runnable test (it needs #[test] or #[rstest] and no #[ignore])"
+        if not self.on_linux:
+            return "the test is not admitted on Linux, the OS of the gate"
+        return ""
 
 
 def admits_linux(attrs: str) -> bool:
@@ -104,34 +141,135 @@ def _scope_attrs(lines: list[str], spans: list[tuple[int, int]] | None) -> str:
     return "\n".join(found).replace("#![", "#[")
 
 
+def _block_start(lines: list[str], i: int) -> int:
+    """The first line of the doc comments and attributes that end just above line `i`.
+
+    A multi-line attribute ends in a line that closes more brackets than it opens, and ends
+    with `]`. The scan goes up until the brackets balance again.
+    """
+    depth = 0
+    k = i
+    while k > 0:
+        s = lines[k - 1].strip()
+        if s.startswith("//"):
+            k -= 1
+            continue
+        net = s.count("]") - s.count("[")
+        if depth > 0 or s.startswith(("#[", "#![")) or (net > 0 and s.endswith("]")):
+            depth = max(depth + net, 0)
+            k -= 1
+            continue
+        break
+    return k
+
+
+def _block_end(lines: list[str], i: int) -> int:
+    """The first line after the doc comments and attributes that start just below line `i`."""
+    depth = 0
+    k = i + 1
+    while k < len(lines):
+        s = lines[k].strip()
+        if s.startswith("//"):
+            k += 1
+            continue
+        if depth > 0 or s.startswith(("#[", "#![")):
+            depth = max(depth + s.count("[") - s.count("]"), 0)
+            k += 1
+            continue
+        break
+    return k
+
+
+def _attrs(block: list[str]) -> str:
+    """The attribute text of a block, without its comments."""
+    return "\n".join(line for line in block if not line.strip().startswith("//"))
+
+
+def _marker(spec: TagSpec) -> re.Pattern[str]:
+    return re.compile(rf"^\s*///\s*{spec.word}:(?P<rest>.*)$")
+
+
+def target_problem(root: Path, path: Path) -> str:
+    """Why nextest cannot select by name the tests of this file, or an empty string."""
+    parts = path.relative_to(root).parts
+    if len(parts) != 4 or parts[0] != "crates" or parts[2] != "tests" or path.suffix != ".rs":
+        return NOT_A_TARGET
+    manifest = root / "crates" / parts[1] / "Cargo.toml"
+    if manifest.exists():
+        for target in tomllib.loads(manifest.read_text(encoding="utf-8")).get("test", []):
+            same_path = "path" in target and (manifest.parent / target["path"]).resolve() == path.resolve()
+            if target.get("harness") is False and (target.get("name") == path.stem or same_path):
+                return NO_HARNESS
+    return ""
+
+
+def _files(root: Path) -> list[Path]:
+    return sorted(root.glob("crates/*/tests/**/*.rs"))
+
+
 def markers(root: Path, spec: TagSpec) -> list[Marked]:
     """Every tag doc line under `root/crates/*/tests`, with the test it sits on."""
-    marker = re.compile(rf"^\s*///\s*{spec.word}:(?P<rest>.*)$")
+    marker = _marker(spec)
     found: list[Marked] = []
-    for path in sorted(root.glob("crates/*/tests/**/*.rs")):
+    for path in _files(root):
         lines = path.read_text(encoding="utf-8").split("\n")
         spans = _module_spans(lines, spec.module)
         scope_attrs = _scope_attrs(lines, spans)
+        target = target_problem(root, path) if spec.strict else ""
         for i, line in enumerate(lines):
             tag = marker.match(line)
             if not tag:
                 continue
             ids = tuple(spec.id_pattern.findall(tag["rest"]))
-            for j in range(i + 1, len(lines)):
-                fn = _FN.match(lines[j])
-                if fn:
-                    inside = (
-                        spans is not None
-                        and spans[-1][0] < j < spans[-1][1]
-                        and fn["indent"] == _INDENT * len(spec.module)
-                    )
-                    attrs = "\n".join(lines[i + 1 : j])
-                    cfg_attrs = scope_attrs + "\n" + attrs
-                    runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
-                    found.append(
-                        Marked(path, j + 1, fn["name"], ids, inside, runnable, admits_linux(cfg_attrs))
-                    )
-                    break
-            else:
-                found.append(Marked(path, i + 1, "<no test follows>", ids, False))
+            where = {"path": path, "ids": ids, "tag_line": i + 1, "module": spec.module_text}
+            end = _block_end(lines, i)
+            fn = _FN.match(lines[end]) if end < len(lines) else None
+            if not fn:
+                name = "<no test follows>" if end >= len(lines) else "<not a test function>"
+                found.append(Marked(line=i + 1, test=name, inside=False, problem=target or NOT_A_TEST, **where))
+                continue
+            inside = (
+                spans is not None
+                and spans[-1][0] < end < spans[-1][1]
+                and fn["indent"] == _INDENT * len(spec.module)
+            )
+            attrs = _attrs(lines[_block_start(lines, i) : end])
+            runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
+            problem = target or (NO_ID if spec.strict and not ids else "")
+            found.append(
+                Marked(
+                    line=end + 1,
+                    test=fn["name"],
+                    inside=inside,
+                    runnable=runnable,
+                    on_linux=admits_linux(scope_attrs + "\n" + attrs),
+                    problem=problem,
+                    **where,
+                )
+            )
+    return found
+
+
+def untagged_tests(root: Path, spec: TagSpec) -> list[tuple[Path, int, str]]:
+    """Runnable tests in the spec's module, in files the gate can select, that carry no tag."""
+    marker = _marker(spec)
+    found: list[tuple[Path, int, str]] = []
+    for path in _files(root):
+        if target_problem(root, path):
+            continue
+        lines = path.read_text(encoding="utf-8").split("\n")
+        spans = _module_spans(lines, spec.module)
+        if spans is None:
+            continue
+        scope_attrs = _scope_attrs(lines, spans)
+        for j in range(spans[-1][0] + 1, min(spans[-1][1], len(lines))):
+            fn = _FN.match(lines[j])
+            if not fn or fn["indent"] != _INDENT * len(spec.module):
+                continue
+            block = lines[_block_start(lines, j) : j]
+            attrs = _attrs(block)
+            runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
+            tagged = any(marker.match(line) for line in block)
+            if runnable and admits_linux(scope_attrs + "\n" + attrs) and not tagged:
+                found.append((path, j + 1, fn["name"]))
     return found

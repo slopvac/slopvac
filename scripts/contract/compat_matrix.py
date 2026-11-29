@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import argparse
 import ast
+import fnmatch
 import importlib.util
 import json
 import sys
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -128,19 +130,26 @@ def source_rows() -> list[dict]:
 
 
 class Tagged(NamedTuple):
-    """One tag on one test: the row it proves, the kind of test, and the test's name."""
+    """One tag on one test: the row it proves, the kind of test, and the test's name.
+
+    `where` is the `path:line` of the tag and `reason` says why a tag does not count. Both are
+    empty for a tag made by hand. A tag with no row id has an empty `row`.
+    """
 
     row: str
     kind: str  # "rust" or "python"
     test: str
     counts: bool
+    where: str = ""
+    reason: str = ""
 
 
 # Rows proven by a pytest test, not a Rust one: the Action and the hook have no Rust code, and
 # the uvx install is a packaging behaviour.
 PYTHON_SOURCES = ("action.yml", ".pre-commit-hooks.yaml")
 PYTHON_ROWS = ("behavior:uvx-install",)
-_PYTHON_TEST_DIRS = ("tests", "packages/*/tests")
+# pytest's default `python_files`; the repository config sets no override.
+_PYTHON_FILES = ("test_*.py", "*_test.py")
 
 
 def _load_rust_markers():
@@ -169,70 +178,106 @@ def _is_compat_mark(node: ast.AST) -> bool:
 
 
 def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
+    """The tags of one file. A mark that pytest would not collect is an error at its line."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     rel = path.relative_to(root).as_posix()
+    file_collected = any(fnmatch.fnmatch(path.name, pattern) for pattern in _PYTHON_FILES)
     tags: list[Tagged] = []
     seen = 0
 
-    def visit(node: ast.AST, scope: tuple[str, ...]) -> None:
+    def visit(node: ast.AST, scope: tuple[str, ...], collected: bool) -> None:
         nonlocal seen
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.ClassDef):
-                visit(child, (*scope, child.name))
+                visit(child, (*scope, child.name), collected and child.name.startswith("Test"))
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in child.decorator_list:
                     if not _is_compat_mark(deco):
                         continue
                     seen += 1
+                    where = f"{rel}:{deco.lineno}"
+                    if not (collected and child.name.startswith("test")):
+                        raise ValueError(
+                            f"{where}: pytest does not collect {child.name}: the file name must match "
+                            "test_*.py or *_test.py, a class name must start with Test and a "
+                            "function name with test"
+                        )
                     rows = [
                         a.value
                         for a in deco.args
                         if isinstance(a, ast.Constant) and isinstance(a.value, str)
                     ]
                     if len(rows) != len(deco.args) or not rows or deco.keywords:
-                        raise ValueError(
-                            f"{rel}:{deco.lineno}: compat takes row ids as string arguments"
-                        )
+                        raise ValueError(f"{where}: compat takes row ids as string arguments")
                     test = "::".join([rel, *scope, child.name])
-                    tags.extend(Tagged(row, "python", test, True) for row in rows)
+                    tags.extend(Tagged(row, "python", test, True, where) for row in rows)
 
-    visit(tree, ())
+    visit(tree, (), file_collected)
     if seen != sum(1 for n in ast.walk(tree) if _is_compat_mark(n)):
         raise ValueError(f"{rel}: pytest.mark.compat must decorate a test function")
     return tags
 
 
+def pytest_testpaths(root: Path = ROOT) -> list[str]:
+    """The `testpaths` of the root pytest config: the directories pytest collects from."""
+    data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    return data["tool"]["pytest"]["ini_options"]["testpaths"]
+
+
 def python_tags(root: Path = ROOT) -> list[Tagged]:
-    """Every `@pytest.mark.compat("<row id>", ...)` under the test directories, read by AST."""
-    paths = sorted({p for d in _PYTHON_TEST_DIRS for p in root.glob(f"{d}/**/*.py")})
+    """Every `@pytest.mark.compat("<row id>", ...)` under the pytest `testpaths`, read by AST."""
+    paths = sorted({p for d in pytest_testpaths(root) for p in (root / d).rglob("*.py")})
     return [tag for path in paths for tag in _python_file_tags(path, root)]
 
 
 def rust_tags(root: Path = ROOT) -> list[Tagged]:
-    """Every `/// Compat: <row id>` doc line under `crates/*/tests`."""
+    """Every `/// Compat:` doc line under `crates/*/tests`. A tag with no id has an empty row."""
     markers = _load_rust_markers()
     prefix = "::".join(markers.COMPAT.module)
-    return [
-        Tagged(row, "rust", f"{m.path.relative_to(root).as_posix()}::{prefix}::{m.test}", m.counts)
-        for m in markers.markers(root, markers.COMPAT)
-        for row in m.ids
-    ]
+    tags: list[Tagged] = []
+    for m in markers.markers(root, markers.COMPAT):
+        rel = m.path.relative_to(root).as_posix()
+        test = f"{rel}::{prefix}::{m.test}"
+        where = f"{rel}:{m.tag_line}"
+        reason = "" if m.counts else m.why
+        tags.extend(Tagged(row, "rust", test, m.counts, where, reason) for row in m.ids or ("",))
+    return tags
 
 
 def collect_tags(root: Path = ROOT) -> list[Tagged]:
     return rust_tags(root) + python_tags(root)
 
 
-def untagged_rust_tests(root: Path = ROOT) -> list[str]:  # STUB(red run)
-    return []
+def untagged_rust_tests(root: Path = ROOT) -> list[str]:
+    """`path:line name` of each runnable test in `mod compat { mod preserve { … } }` with no tag."""
+    markers = _load_rust_markers()
+    return [
+        f"{path.relative_to(root).as_posix()}:{line} {name}"
+        for path, line, name in markers.untagged_tests(root, markers.COMPAT)
+    ]
 
 
-def load_pending(path: Path = PENDING) -> list[dict]:  # STUB(red run): the old inline read
-    return tomllib.loads(path.read_text(encoding="utf-8"))["row"]
+def load_pending(path: Path = PENDING) -> list[dict]:
+    """The entries of pending.toml. A file that holds only its comment header lists none."""
+    return tomllib.loads(path.read_text(encoding="utf-8")).get("row", [])
 
 
-def pending_problems(rows: list[dict], entries: list[dict]) -> list[str]:  # STUB(red run)
-    return []
+def pending_problems(rows: list[dict], entries: list[dict]) -> list[str]:
+    """How pending.toml differs from the rows that the matrix marks pending."""
+    pending = {r["id"]: r["owner"] for r in rows if r["test"] == "pending"}
+    ids = [e["id"] for e in entries]
+    problems = [f"{i} is listed twice in pending.toml" for i in sorted(set(ids)) if ids.count(i) > 1]
+    problems += [f"{i} is pending but not listed in pending.toml" for i in sorted(set(pending) - set(ids))]
+    problems += [f"{i} is listed in pending.toml but is not pending" for i in sorted(set(ids) - set(pending))]
+    for entry in entries:
+        owner = pending.get(entry["id"])
+        if owner is not None and entry["owner"] != owner:
+            problems.append(
+                f"{entry['id']}: pending.toml owner {entry['owner']} differs from the matrix owner {owner}"
+            )
+    if ids != sorted(ids):
+        problems.append("pending.toml is not sorted by id")
+    return problems
 
 
 def _kind_for(row: dict) -> str:
@@ -240,26 +285,35 @@ def _kind_for(row: dict) -> str:
     return "python" if python else "rust"
 
 
-def tag_problems(rows: list[dict], tags: list[Tagged], untagged: list[str] = ()) -> list[str]:
-    """Why a tag does not prove its row: unknown or non-preserve row, wrong kind, not counted."""
+def tag_problems(rows: list[dict], tags: list[Tagged], untagged: Sequence[str] = ()) -> list[str]:
+    """Why a tag does not prove its row, and which runnable tests carry no tag at all."""
     by_id = {r["id"]: r for r in rows}
     problems: list[str] = []
     for tag in tags:
+        label = tag.where or tag.test
         row = by_id.get(tag.row)
-        if row is None:
-            problems.append(f"{tag.test}: unknown row {tag.row}")
+        if not tag.row:
+            problems.append(f"{label}: {tag.reason}")
+        elif row is None:
+            problems.append(f"{label}: unknown row {tag.row}")
         elif row["disposition"] != "preserve":
-            problems.append(f"{tag.test}: {tag.row} is not a preserve row")
+            problems.append(f"{label}: {tag.row} is not a preserve row")
         elif tag.kind != _kind_for(row):
-            problems.append(f"{tag.test}: {tag.row} needs a {_kind_for(row)} tag")
+            problems.append(f"{label}: {tag.row} needs a {_kind_for(row)} tag")
         elif not tag.counts:
-            problems.append(f"{tag.test}: tag for {tag.row} does not count")
+            why = f": {tag.reason}" if tag.reason else ""
+            problems.append(f"{label}: tag for {tag.row} does not count{why}")
+    problems += [f"{item}: the test has no `/// Compat:` tag" for item in untagged]
     return problems
 
 
 def build(tags: list[Tagged] | None = None, root: Path = ROOT) -> list[dict]:
-    """Merge source rows and behaviour rows with their dispositions and tagged tests."""
-    tags = collect_tags() if tags is None else tags
+    """Merge source rows and behaviour rows with their dispositions and tagged tests.
+
+    Without `tags`, the tags come from `root`, and a runnable test with no tag is an error.
+    """
+    untagged = untagged_rust_tests(root) if tags is None else []
+    tags = collect_tags(root) if tags is None else tags
     tests: dict[str, set[str]] = {}
     for tag in tags:
         if tag.counts:
@@ -285,7 +339,7 @@ def build(tags: list[Tagged] | None = None, root: Path = ROOT) -> list[dict]:
             row["test"] = "n/a"
         else:
             row["test"] = sorted(tests[row["id"]]) if row["id"] in tests else "pending"
-    problems = tag_problems(rows, tags)
+    problems = tag_problems(rows, tags, untagged)
     if problems:
         raise ValueError("bad compat tags:\n" + "\n".join(problems))
     return sorted(rows, key=lambda r: r["id"])
