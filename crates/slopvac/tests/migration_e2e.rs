@@ -423,13 +423,14 @@ mod migration_e2e {
         Ok(())
     }
 
-    /// The files of a tree as one text, each under a `==> <path> <==` heading. The files of the
-    /// timestamped backup directory are left out, because its name holds the time of the run;
-    /// every other file below [`BACKUP`] shows.
-    fn render(files: &BTreeMap<String, Vec<u8>>) -> TestResult<String> {
+    /// The files of a tree as one text, each under a `==> <path> <==` heading. The files below
+    /// `backup`, the directory that the run made for its backup, are left out, because its name
+    /// holds the time of the run; every other file below [`BACKUP`] shows.
+    fn render_tree(files: &BTreeMap<String, Vec<u8>>, backup: &str) -> TestResult<String> {
+        let skip = format!("{backup}/");
         let mut out = String::new();
         for (path, bytes) in files {
-            if in_timestamped_backup(path) {
+            if path.starts_with(&skip) {
                 continue;
             }
             out.push_str("==> ");
@@ -441,25 +442,33 @@ mod migration_e2e {
         Ok(out)
     }
 
-    /// Whether `path` lies in a backup directory below [`BACKUP_TREE`]: one named for the UTC
-    /// time of the run, `YYYYMMDDTHHMMSSZ`, with a `-<n>` suffix when that name was taken.
-    fn in_timestamped_backup(path: &str) -> bool {
-        let Some(name) = path
-            .strip_prefix(&format!("{BACKUP_TREE}/"))
-            .and_then(|rest| rest.split_once('/'))
-            .map(|(name, _)| name)
-        else {
-            return false;
+    /// The names of the direct children of [`BACKUP_TREE`] in `root`, none when it is absent.
+    fn backup_children(root: &Path) -> TestResult<BTreeSet<String>> {
+        let dir = root.join(BACKUP_TREE);
+        if !dir.exists() {
+            return Ok(BTreeSet::new());
+        }
+        fs::read_dir(dir)?
+            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+            .collect()
+    }
+
+    /// The backup directory that one `migrate --write` made: the one new direct child of
+    /// [`BACKUP_TREE`] between `before` and now, which must be a directory and not a link.
+    fn made_backup(root: &Path, before: &BTreeSet<String>, what: &str) -> TestResult<String> {
+        let new: Vec<String> = backup_children(root)?.difference(before).cloned().collect();
+        let [name] = new.as_slice() else {
+            return Err(format!(
+                "{what}: the write made {} entries below {BACKUP_TREE}, not one: {new:?}",
+                new.len()
+            )
+            .into());
         };
-        let (time, suffix) = name.split_once('-').unwrap_or((name, "0"));
-        let digits = |s: &[u8]| !s.is_empty() && s.iter().all(u8::is_ascii_digit);
-        let time = time.as_bytes();
-        time.len() == 16
-            && digits(&time[..8])
-            && time[8] == b'T'
-            && digits(&time[9..15])
-            && time[15] == b'Z'
-            && digits(suffix.as_bytes())
+        let path = format!("{BACKUP_TREE}/{name}");
+        if !fs::symlink_metadata(root.join(&path))?.file_type().is_dir() {
+            return Err(format!("{what}: {path} is not a directory").into());
+        }
+        Ok(path)
     }
 
     fn expect_success(out: &Output, what: &str) {
@@ -521,7 +530,11 @@ mod migration_e2e {
     #[case::pyproject("pyproject", Mode::Preserve)]
     fn write_produces_the_reviewed_tree(#[case] name: &str, #[case] mode: Mode) -> TestResult {
         let project = Project::of(name)?;
+        let before = backup_children(project.path())?;
         expect_success(&project.migrate(mode.args())?, name);
+        let backup = made_backup(project.path(), &before, name)?;
+        // The expression text stays as the reviewed snapshots record it.
+        let render = |files: &BTreeMap<String, Vec<u8>>| render_tree(files, &backup);
         insta::assert_snapshot!(format!("tree_{name}"), render(&project.files()?)?);
         Ok(())
     }
