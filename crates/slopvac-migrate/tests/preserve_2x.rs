@@ -6,13 +6,19 @@
 //! `tests/fixtures/preserve/vectors.json`; `tests/contract/test_migrate_fixtures.py`
 //! fails when that file is stale. A scenario that `tests/fixtures/preserve/refused.json`
 //! lists must stop with `migrate-output-invalid` instead.
-use std::collections::{BTreeMap, HashMap};
+//!
+//! The model resolves each file under every genre of the core pack, with the core pack's real
+//! genre chains, because the engine gives every document a genre. 2.x had no genres, so no
+//! genre may change a 2.x level. Contract test M6, the review checklist of each genre, runs
+//! the built binary, so it is in `crates/slopvac/tests/migrate_review_checklist.rs`.
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use slopvac_config::{ConfigLayer, Inputs, PackFile, Presets, Setting};
+use slopvac_config::{ConfigLayer, Inputs, PackFile, Presets, Resolved, Setting};
 use slopvac_migrate::{Options, RenameTable, migrate_config};
+use slopvac_packs::Packs;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -51,15 +57,24 @@ fn table<'a>(t: &'a toml::Table, key: &str, what: &str) -> Result<&'a toml::Tabl
 }
 
 /// The `core:legacy-<profile>` styles, as the core pack ships them: the bundled
-/// legacy data with each 2.x name qualified through the rename table.
-struct LegacyStyles(HashMap<String, Vec<Setting>>);
+/// legacy data with each 2.x name qualified through the rename table, the styles whose data
+/// turns the genre layer off (`genre_settings = false`), and the core pack's genre chains.
+struct LegacyStyles {
+    styles: HashMap<String, Vec<Setting>>,
+    genre_layer_off: HashSet<String>,
+    packs: Packs,
+}
 
 impl LegacyStyles {
     fn bundled(renames: &RenameTable) -> Result<Self> {
         let mut styles = HashMap::new();
+        let mut genre_layer_off = HashSet::new();
         for profile in ["strict", "normal", "relaxed"] {
             let file = format!("data/legacy/legacy-{profile}.toml");
             let style = read_toml(&file)?;
+            if style.get("genre_settings").and_then(toml::Value::as_bool) == Some(false) {
+                genre_layer_off.insert(format!("core:legacy-{profile}"));
+            }
             let mut settings = Vec::new();
             for (name, dials) in table(&style, "categories", &file)? {
                 let cat = renames
@@ -87,17 +102,32 @@ impl LegacyStyles {
             }
             styles.insert(format!("core:legacy-{profile}"), settings);
         }
-        Ok(Self(styles))
+        Ok(Self {
+            styles,
+            genre_layer_off,
+            packs: Packs::core()?,
+        })
+    }
+
+    /// The id of every genre of the core pack.
+    fn genres(&self) -> Vec<String> {
+        self.packs.genres().map(|g| g.id.clone()).collect()
     }
 }
 
 impl Presets for LegacyStyles {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
-        self.0.get(name).cloned()
+        self.styles.get(name).cloned()
     }
 
-    fn genre_chain(&self, _name: &str) -> Vec<Vec<Setting>> {
-        Vec::new()
+    fn genre_settings(&self, listed: &[String]) -> bool {
+        !listed
+            .iter()
+            .any(|name| self.genre_layer_off.contains(name))
+    }
+
+    fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
+        self.packs.genre_chain(name)
     }
 
     fn pack_config(&self, _name: &str) -> Option<PackFile> {
@@ -148,6 +178,54 @@ fn rule_category(renames: &RenameTable, qid: &str, judgement: bool) -> Result<Op
     Ok(Some(category))
 }
 
+/// Where `resolved` differs from the measured 2.x state of one file: the rule levels and the
+/// category budgets and weights of `base` with the file's own differences in `want`. Each line
+/// starts with `label`.
+fn differences(
+    resolved: &Resolved,
+    renames: &RenameTable,
+    catalogue: &toml::Table,
+    base: &Value,
+    want: &Value,
+    label: &str,
+) -> Result<Vec<String>> {
+    let judgement = |qid: &str| catalogue["rules"][qid]["kind"].as_str() == Some("judgement");
+    let mut wrong = Vec::new();
+    for (qid, level) in overlay(&base["levels"], &want["levels"])? {
+        let Some(id) = renames.rule(&qid) else {
+            continue;
+        };
+        let category = rule_category(renames, &qid, judgement(&qid))?;
+        let got = resolved
+            .level(&id, category.as_deref())
+            .map(|l| l.level.as_str());
+        if got != level.as_str() {
+            wrong.push(format!("{label} {qid}: {got:?}, 2.x {level}"));
+        }
+    }
+    for (cat, dials) in overlay(&base["dials"], &want["dials"])? {
+        if dials == json!("off") {
+            continue;
+        }
+        // A category that 3.0 removed has nothing to resolve.
+        let Some(id) = renames.category(&cat) else {
+            continue;
+        };
+        let budget = resolved.budget(&id);
+        // With no weight set, 3.0 scores at the category's own weight.
+        let weight = resolved
+            .get(&["categories", &id, "weight"])
+            .and_then(Value::as_f64)
+            .or_else(|| catalogue["weights"][&cat].as_float());
+        if budget != dials["budget"].as_f64() || weight != dials["weight"].as_f64() {
+            wrong.push(format!(
+                "{label} {cat}: budget {budget:?} weight {weight:?}, 2.x {dials}"
+            ));
+        }
+    }
+    Ok(wrong)
+}
+
 #[test]
 fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
     let vectors: Value = serde_json::from_str(&fs::read_to_string(
@@ -156,8 +234,8 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
     let measured = &vectors["measured_2x"];
     let renames = RenameTable::bundled();
     let presets = LegacyStyles::bundled(&renames)?;
+    let genres = presets.genres();
     let catalogue = read_toml("data/legacy/catalogue.toml")?;
-    let judgement = |qid: &str| catalogue["rules"][qid]["kind"].as_str() == Some("judgement");
     let inputs = Inputs {
         presets: &presets,
         front_matter: &[],
@@ -209,38 +287,12 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
                 .as_str()
                 .ok_or_else(|| format!("{name} {file}: no measured profile"))?;
             let base = &measured["base"][profile];
-            let resolved = config.resolve(Path::new(file), &inputs);
-            for (qid, level) in overlay(&base["levels"], &want["levels"])? {
-                let Some(id) = renames.rule(&qid) else {
-                    continue;
-                };
-                let category = rule_category(&renames, &qid, judgement(&qid))?;
-                let got = resolved
-                    .level(&id, category.as_deref())
-                    .map(|l| l.level.as_str());
-                if got != level.as_str() {
-                    wrong.push(format!("{name} {file} {qid}: {got:?}, 2.x {level}"));
-                }
-            }
-            for (cat, dials) in overlay(&base["dials"], &want["dials"])? {
-                if dials == json!("off") {
-                    continue;
-                }
-                // A category that 3.0 removed has nothing to resolve.
-                let Some(id) = renames.category(&cat) else {
-                    continue;
-                };
-                let budget = resolved.budget(&id);
-                // With no weight set, 3.0 scores at the category's own weight.
-                let weight = resolved
-                    .get(&["categories", &id, "weight"])
-                    .and_then(Value::as_f64)
-                    .or_else(|| catalogue["weights"][&cat].as_float());
-                if budget != dials["budget"].as_f64() || weight != dials["weight"].as_f64() {
-                    wrong.push(format!(
-                        "{name} {file} {cat}: budget {budget:?} weight {weight:?}, 2.x {dials}"
-                    ));
-                }
+            for genre in &genres {
+                let resolved =
+                    config.resolve_detecting(Path::new(file), &inputs, Some(genre.as_str()));
+                let label = format!("{name} {file} ({genre})");
+                let found = differences(&resolved, &renames, &catalogue, base, want, &label)?;
+                wrong.extend(found);
             }
         }
     }

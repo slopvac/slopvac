@@ -270,6 +270,34 @@ fn the_after_side_lints_a_document_as_slopvac_lint_does(
     Ok(())
 }
 
+/// One `prose-craft.negative-requirement` finding. 2.x reports it at `warning` under the
+/// normal profile. The `agent-instructions` genre, which `AGENTS.md` takes, turns it off.
+const NEGATIVE_REQUIREMENT: &str = "You cannot deploy without a token.\n";
+const NEGATIVE_REQUIREMENT_RULE: &str = "core:prose-craft.negative-requirement";
+
+/// 2.x had no genres, so `--preserve-behavior` keeps a 2.x level that a genre file changes
+/// (config.md, section 1.1). Without the flag, the migrated config lists no legacy style and the
+/// genre's level applies.
+#[rstest]
+#[case::preserved(true, (1, 1))]
+#[case::plain(false, (1, 0))]
+fn a_legacy_style_keeps_the_2x_level_against_a_genre_rule(
+    #[case] preserve_behavior: bool,
+    #[case] expected: (usize, usize),
+) -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 2\nprofile = \"normal\"\n",
+    )?;
+    fs::write(dir.path().join("AGENTS.md"), NEGATIVE_REQUIREMENT)?;
+    assert_eq!(
+        sides(dir.path(), preserve_behavior, NEGATIVE_REQUIREMENT_RULE)?,
+        expected
+    );
+    Ok(())
+}
+
 /// A directive that `slopvac lint` reports as an error is an error of the comparison too: the
 /// document was not checked as written. `network.offline` is no setting, so the directive is a
 /// `config-unknown-key` at its key, which starts at column 15 of line 1.

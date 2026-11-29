@@ -1,0 +1,1 @@
+error[unknown-rule]: unknown rule: ai-residue.chat-leakage. Rule IDs carry a plugin prefix in 3.0, such as `core:ste-words.spelling`; `slopvac migrate` rewrites 2.x IDs.

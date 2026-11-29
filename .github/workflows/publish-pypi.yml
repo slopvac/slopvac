@@ -112,9 +112,21 @@ jobs:
         if: ${{ steps.mode.outputs.publish == 'true' && steps.parse.outputs.active == 'true' }}
         run: python3 scripts/release_signing.py require-key
 
+  # The release gate's command items run on Linux before anything is built for release,
+  # signed or published. It reads only the tagged tree: no secrets, no environment.
+  # A dry run runs it too. Exit 1 (an item failed) and exit 2 (an item could not run)
+  # both fail the job, so every job below that needs it stops.
+  release-gate:
+    name: Release gate
+    needs: validate
+    if: ${{ needs.validate.outputs.active == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-gate.yml
+
   evals:
     name: Offline evals and migration end-to-end
-    needs: validate
+    needs: [validate, release-gate]
     if: ${{ needs.validate.outputs.active == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -147,7 +159,7 @@ jobs:
 
   wheels:
     name: Wheels
-    needs: validate
+    needs: [validate, release-gate]
     if: ${{ needs.validate.outputs.active == 'true' }}
     permissions:
       contents: read
@@ -160,7 +172,7 @@ jobs:
   # Candidates only: a stable release gets its archives from release.yml.
   archives:
     name: Archive (${{ matrix.target }})
-    needs: validate
+    needs: [validate, release-gate]
     if: ${{ needs.validate.outputs.stable != 'true' && needs.validate.outputs.active == 'true' }}
     runs-on: ${{ matrix.os }}
     permissions:
@@ -240,7 +252,7 @@ jobs:
   # the signatures it uploads.
   sign:
     name: Sign the candidate assets
-    needs: [validate, wheels, archives]
+    needs: [validate, release-gate, wheels, archives]
     if: ${{ needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -284,7 +296,7 @@ jobs:
   # passed candidate tested this tree and the tag still points at this commit.
   provenance:
     name: Stable release has a passed candidate
-    needs: validate
+    needs: [validate, release-gate]
     if: >-
       ${{ needs.validate.outputs.publish == 'true' &&
       needs.validate.outputs.active == 'true' &&
@@ -301,10 +313,11 @@ jobs:
   # already-published version must fail, not pass silently.
   publish:
     name: Publish to PyPI
-    needs: [validate, evals, wheels, archives, sign, provenance]
+    needs: [validate, release-gate, evals, wheels, archives, sign, provenance]
     # Skipped jobs stand for "not this tag kind", so name the results that must hold.
     if: >-
-      ${{ !cancelled() && needs.validate.outputs.publish == 'true' &&
+      ${{ !cancelled() && needs.release-gate.result == 'success' &&
+      needs.validate.outputs.publish == 'true' &&
       needs.validate.outputs.active == 'true' &&
       needs.evals.result == 'success' && needs.wheels.result == 'success' &&
       (needs.validate.outputs.stable == 'true' &&
@@ -357,7 +370,7 @@ jobs:
   # Runs after the PyPI approval, so one approval covers the whole candidate.
   prerelease:
     name: GitHub prerelease
-    needs: [validate, publish, wheels, archives, sign]
+    needs: [validate, release-gate, publish, wheels, archives, sign]
     if: ${{ needs.validate.outputs.publish == 'true' && needs.validate.outputs.stable != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

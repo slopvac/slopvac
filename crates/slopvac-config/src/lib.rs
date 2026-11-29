@@ -37,7 +37,9 @@ pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
 pub use level::Level;
 pub use load::{LoadedConfig, load, load_labeled, load_text};
-pub use messages::{document_size_message, error_entries, phrase_entries, text_entries};
+pub use messages::{
+    document_size_message, error_entries, help_migrate, phrase_entries, text_entries,
+};
 pub use presets::{PackFile, PresetFailure, Presets};
 pub use read::{
     MAX_CONFIG_BYTES, MAX_DOCUMENT_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES,
@@ -47,7 +49,7 @@ pub use resolve::{
     ConfigLevel, Contribution, Explained, GroupedKey, Inputs, LevelFrom, Resolved, ResolvedLevel,
     core_defaults, describe, render_explain,
 };
-pub use schema::{validate_config, validate_frontmatter, validate_style};
+pub use schema::{validate_config, validate_frontmatter, validate_plugin_style, validate_style};
 pub use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 pub use source::{Setting, bare_source, layer_name, located_source};
 pub use unknown_rule::{UnknownRule, unknown_rules};
@@ -61,6 +63,10 @@ pub const RULE_LEVELS: &[&str] = level::NAMES;
 /// The category density budget that clears a budget a lower layer set. This is the one source
 /// for the config and style readers and for the budget definition in the schemas.
 pub const BUDGET_NONE: &str = schema::BUDGET_NONE;
+
+/// The default of a style's `genre_settings`: the genre chain adds its settings. The style
+/// reader and the `default` keyword of the style schema both read this constant.
+pub const DEFAULT_GENRE_SETTINGS: bool = schema::DEFAULT_GENRE_SETTINGS;
 
 /// The least value of a density budget. It also bounds a count and a weight. The bound is
 /// inclusive: the value itself is accepted. This is the one source for the config and style

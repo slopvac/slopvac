@@ -330,8 +330,6 @@ fn bare_2x_rule_id_points_at_migrate() {
 #[test]
 fn removed_options_point_at_the_replacement() {
     for args in [
-        &["rules", "--profile", "strict"][..],
-        &["rules", "--rules-dir", "x"][..],
         &["explain", CHAT_LEAKAGE, "--profile", "strict"][..],
         &["explain", CHAT_LEAKAGE, "--rules-dir", "x"][..],
     ] {
@@ -565,6 +563,34 @@ fn an_unknown_style_is_named_with_the_styles_that_ship() {
         .stderr(predicate::str::starts_with(
             "error[unknown-style]: unknown style \"chicago\"; the styles that ship are: ",
         ));
+}
+
+/// A judgement rule whose 2.x normal level differs from the level it ships with: it ships at
+/// `suggestion`, and the 2.x normal profile reviews it at `error` (`core:legacy-normal`).
+const CONCRETE_FLOOR: &str = "core:orwell.concrete-floor";
+
+/// A `core:legacy-*` style ships, so `rules` and `explain` read the levels it sets.
+#[test]
+fn rules_lists_the_judgement_rules_of_a_genre_under_a_legacy_style() {
+    let (_dir, file) = config("schema_version = 3\nstyles = [\"core:legacy-normal\"]\n");
+    let v = rule_json(
+        &["rules", "--kind", "judgement", "--genre", "consumer"],
+        &file,
+    );
+    let entry = v["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == CONCRETE_FLOOR)
+        .expect("the judgement rule is listed");
+    assert_eq!(entry["effective_severity"], "error");
+}
+
+#[test]
+fn explain_reads_the_level_that_a_legacy_style_sets() {
+    let (_dir, file) = config("schema_version = 3\nstyles = [\"core:legacy-normal\"]\n");
+    let v = rule_json(&["explain", CONCRETE_FLOOR], &file);
+    assert_eq!(v["effective_severity"], "error");
 }
 
 /// A base config and a project config that extends it, in one directory.

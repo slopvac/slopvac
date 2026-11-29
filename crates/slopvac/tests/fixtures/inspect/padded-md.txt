@@ -1,0 +1,24 @@
+<!-- slopvac-disable -->
+### `core:ai-tells-content-shape.padded-symmetry`: Let a section be two sentences
+
+- Category: `ai-tells-content-shape`
+- Scope: `document`
+- Kind: `judgement`
+- Severity: `suggestion`
+- Question: Does any section exist to match a sibling's length, or does any FAQ/Tips/Troubleshooting section answer a question nobody asked?
+- Fix: Delete the padding and let the section be short.
+- Example 1, `bad`:
+
+  ```text
+  ## Troubleshooting
+
+  If the loader fails, check the logs.
+  ```
+
+  `good`: empty, so the fix deletes the text.
+
+  Note: A troubleshooting section for problems that do not exist.
+- Source: AI tells catalog — content-shape.md ("Padded symmetry")
+- Source note: Judgement-only. Related to the immutable historical record's "Asymmetric structure" at https://github.com/srobroek/slopvac/blob/18c37dcaf2d11ef43ab9cf4610cae0664e2644af/packages/slopvac-lint/docs/counter-signals.md, whose positive form is proposed as a document metric, `section-length-dispersion`. That metric is the mechanizable proxy; this rule is the decidable question.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/ai-tells-content-shape/padded-symmetry/>
+<!-- slopvac-enable -->

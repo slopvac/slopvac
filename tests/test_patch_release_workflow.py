@@ -308,8 +308,25 @@ def _as_list(needs) -> list[str]:
 def test_only_the_dist_entry_jobs_and_the_legacy_job_read_the_route(workflow):
     jobs = workflow["jobs"]
     routed = {n for n, j in jobs.items() if "route" in _as_list(j.get("needs"))}
-    assert routed == {"plan", "custom-release-provenance", "publish-legacy-release"}
-    assert jobs["plan"]["if"] == "${{ needs.route.outputs.gated == 'true' }}"
+    assert routed == {
+        "release-gate",  # expectation added for the new job
+        "plan",
+        "custom-release-provenance",
+        "publish-legacy-release",
+    }
+    # The gate runs on a tag push only; plan and provenance wait for it, and the
+    # draft-PR skip still comes from the route job.
+    assert (
+        jobs["release-gate"]["if"]
+        == "${{ needs.route.outputs.gated == 'true' && !github.event.pull_request }}"
+    )
+    assert jobs["plan"]["if"] == (
+        "${{ always() && needs.route.result == 'success'"
+        " && needs.route.outputs.gated == 'true'"
+        " && (needs.release-gate.result == 'success'"
+        " || (github.event.pull_request != null"
+        " && needs.release-gate.result == 'skipped')) }}"
+    )
     assert jobs["custom-release-provenance"]["if"] == jobs["plan"]["if"]
     legacy = jobs["publish-legacy-release"]
     assert legacy["if"] == "${{ needs.route.outputs.gated == 'false' }}"
@@ -319,6 +336,7 @@ def test_every_dist_job_depends_on_the_routed_plan(workflow):
     jobs = workflow["jobs"]
     others = set(jobs) - {
         "route",
+        "release-gate",  # expectation added for the new job: it needs only the route
         "plan",
         "custom-release-provenance",
         "publish-legacy-release",
@@ -559,6 +577,7 @@ def test_the_signing_job_needs_the_build_jobs_and_runs_when_the_host_job_would(
 ):
     sign = workflow["jobs"]["sign"]
     assert set(sign["needs"]) == {
+        "release-gate",  # expectation added for the new job
         "plan",
         "custom-release-provenance",
         "build-local-artifacts",

@@ -27,6 +27,7 @@ files:
   - crates/slopvac-terms/src/**
   - crates/slopvac-text/src/**
   - crates/slopvac-migrate/src/**
+  - crates/slopvac/src/cli.rs
   - crates/slopvac/src/cli_messages.rs
   - crates/slopvac/src/errors.rs
   - crates/slopvac/src/output.rs
@@ -36,10 +37,15 @@ files:
   - crates/slopvac/src/summary.rs
   - crates/slopvac/src/update_notice.rs
   - crates/slopvac/src/redact.rs
+  - crates/slopvac/src/run.rs
   - crates/slopvac/src/doctor/**
   - crates/slopvac/src/severity.rs
   - crates/slopvac/src/lint_terms.rs
   - crates/slopvac/src/plugin_loader.rs
+  - crates/slopvac/src/inspect.rs
+  - crates/slopvac/src/rule_catalog.rs
+  - crates/slopvac/src/engine.rs
+  - crates/slopvac/src/owners.rs
 ignores:
   # The form field labels go to GitHub issue forms, and open PR #798 edits the file.
   - crates/slopvac/src/report/fields.rs
