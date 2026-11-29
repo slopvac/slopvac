@@ -51,6 +51,13 @@ run = [
   "test(/^compat::preserve/)",
 ]
 
+# pytest exits 5 when no test carries the marker. The gate allows that before a stable
+# tag only, so a stable release needs at least one marked Python preserve test.
+[[command]]
+id = "compat-preserve-python"
+title = "Compatibility matrix preserve rows (Python tests)"
+run = ["python3", "-m", "pytest", "-q", "-m", "compat"]
+
 [[command]]
 id = "conformance"
 title = "Conformance tests (plugin protocol, positions, lint report, policies)"

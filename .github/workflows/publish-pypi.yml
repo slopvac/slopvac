@@ -123,6 +123,9 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/release-gate.yml
+    with:
+      # The tag `validate` parsed; the job runs only when it is an rc or stable tag.
+      tag: ${{ inputs.tag || github.ref_name }}
 
   evals:
     name: Offline evals and migration end-to-end

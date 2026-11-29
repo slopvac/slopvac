@@ -113,6 +113,17 @@ class ReleaseTag:
     active: bool
 
 
+def tag_kind(tag: str) -> str | None:
+    """Return ``"rc"`` for an ``rc/vX.Y.Z-rc.N`` tag, ``"stable"`` for a ``vX.Y.Z``
+    tag, and None for any other text. The whole string must match.
+    """
+    if _RC_TAG.fullmatch(tag):
+        return "rc"
+    if _STABLE_TAG.fullmatch(tag):
+        return "stable"
+    return None
+
+
 def parse_candidate_tag(tag: str) -> Candidate:
     match = _RC_TAG.fullmatch(tag)
     if match is None:
