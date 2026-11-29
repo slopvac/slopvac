@@ -74,14 +74,17 @@ pub(super) fn cause_of(e: &io::Error) -> CacheCause {
 impl Store {
     /// The tree a load reads for `pack` and the hash it must have. A path source that names a
     /// directory under `project_root` is the tree sync used in place, with the hash the lock
-    /// pins; every other source is the store tree of [`Store::verified_tree`].
+    /// pins; every other source is the store tree of [`Store::verified_tree`]. Only a path that
+    /// does not exist goes to the store: a path that cannot be read is a refusal, never a
+    /// missing install.
     ///
     /// Returns `None` when the store has no tree for the pack.
     ///
     /// # Errors
     /// [`SyncError::DigestMismatch`] when the lock pins an in-place directory with a digest that
-    /// is not a tree hash, so no tree can match it; [`SyncError::Source`] when its path has a
-    /// link or leaves the root; and the errors of [`Store::verified_tree`].
+    /// is not a tree hash, so no tree can match it; [`SyncError::Source`] when the path cannot
+    /// be read, has a link or leaves the root, naming it relative to the root; and the errors
+    /// of [`Store::verified_tree`].
     pub fn installed_tree(
         &self,
         project_root: &Path,
@@ -90,7 +93,16 @@ impl Store {
         limits: Limits,
     ) -> Result<Option<VerifiedTree>, SyncError> {
         if let SourceKind::Path(rel) = pack.source.kind()
-            && fs::metadata(project_root.join(rel)).is_ok_and(|m| m.is_dir())
+            && match fs::metadata(project_root.join(rel)) {
+                Ok(meta) => meta.is_dir(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => {
+                    return Err(SyncError::Source {
+                        id: pack.id.clone(),
+                        why: crate::messages::sync::path_io(rel, &e),
+                    });
+                }
+            }
         {
             let dir = confined_path(project_root, &pack.id, rel)?;
             let hash =
