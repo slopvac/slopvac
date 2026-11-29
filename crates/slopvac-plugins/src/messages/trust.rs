@@ -316,6 +316,11 @@ pub(crate) enum TrustText {
     #[code("plugins-trust-mismatch-tree-refused")]
     #[text("{name} (tree refused: {cause})")]
     MismatchTreeRefused { name: String, cause: String },
+    /// A variable that names the per-user cache directory is not valid UTF-8. `var` is the
+    /// variable's name, never its value.
+    #[code("plugins-trust-phrase-run-dir-env-not-utf8")]
+    #[text("the environment variable {var} is not valid UTF-8")]
+    RunDirEnvNotUtf8 { var: String },
     /// A plugin name with a detail in parentheses.
     #[code("plugins-trust-name-with")]
     #[text("{name} ({detail})")]
@@ -382,6 +387,38 @@ pub(crate) enum TrustPhrase {
     #[code("plugins-trust-phrase-resolve-tree")]
     #[text("resolving the plugin tree")]
     ResolveTree,
+    /// The operation of preparing the directory that holds the private copies of plugin trees.
+    #[code("plugins-trust-phrase-run-dir")]
+    #[text("preparing the plugin run directory")]
+    RunDir,
+    /// The run directory is a link or not a directory.
+    #[code("plugins-trust-phrase-run-dir-link")]
+    #[text("it is a symbolic link or not a directory")]
+    RunDirLink,
+    /// The run directory belongs to another user.
+    #[code("plugins-trust-phrase-run-dir-owner")]
+    #[text("it is owned by another user")]
+    RunDirOwner,
+    /// The run directory grants access to group or others.
+    #[code("plugins-trust-phrase-run-dir-mode")]
+    #[text("it is open to group or others")]
+    RunDirMode,
+    /// Another user could rename a directory above the run directory.
+    #[code("plugins-trust-phrase-run-dir-ancestor")]
+    #[text("another user can replace a directory above it")]
+    RunDirAncestor,
+    /// The per-user cache directory needs the home directory, which is not known.
+    #[code("plugins-trust-phrase-run-dir-no-home")]
+    #[text("the home directory is not known")]
+    RunDirNoHome,
+    /// A private copy of a plugin tree stayed behind, in the warning that a failed removal logs.
+    #[code("plugins-run-copy-cleanup-failed")]
+    #[text("a private plugin copy could not be removed")]
+    RunCopyCleanupFailed,
+    /// The operation of copying the verified tree that a spawn runs from.
+    #[code("plugins-trust-phrase-copy-tree")]
+    #[text("copying the plugin tree")]
+    CopyTree,
     /// The operation of securing the store file.
     #[code("plugins-trust-phrase-secure-file")]
     #[text("securing the trust file")]
@@ -1029,6 +1066,14 @@ pub(crate) fn mismatch_tree_refused(name: &str, cause: &str) -> String {
     .to_string()
 }
 
+/// `var`, which names the per-user cache directory, is not valid UTF-8. Names no value.
+pub(crate) fn run_dir_env_not_utf8(var: &str) -> String {
+    TrustText::RunDirEnvNotUtf8 {
+        var: var.to_owned(),
+    }
+    .to_string()
+}
+
 pub(crate) fn name_with(name: &str, detail: &str) -> String {
     TrustText::NameWith {
         name: name.to_owned(),
@@ -1596,6 +1641,10 @@ mod tests {
                 "p (tree refused: c)",
             ),
             (
+                TrustText::RunDirEnvNotUtf8 { var: s("V") },
+                "the environment variable V is not valid UTF-8",
+            ),
+            (
                 TrustText::NameWith {
                     name: s("p"),
                     detail: s("d"),
@@ -1646,6 +1695,23 @@ mod tests {
             (TrustPhrase::ReplaceStore, "replacing the trust store"),
             (TrustPhrase::SecureDir, "securing the trust directory"),
             (TrustPhrase::ResolveTree, "resolving the plugin tree"),
+            (TrustPhrase::RunDir, "preparing the plugin run directory"),
+            (
+                TrustPhrase::RunDirLink,
+                "it is a symbolic link or not a directory",
+            ),
+            (TrustPhrase::RunDirOwner, "it is owned by another user"),
+            (TrustPhrase::RunDirMode, "it is open to group or others"),
+            (
+                TrustPhrase::RunDirAncestor,
+                "another user can replace a directory above it",
+            ),
+            (TrustPhrase::RunDirNoHome, "the home directory is not known"),
+            (
+                TrustPhrase::RunCopyCleanupFailed,
+                "a private plugin copy could not be removed",
+            ),
+            (TrustPhrase::CopyTree, "copying the plugin tree"),
             (TrustPhrase::SecureFile, "securing the trust file"),
             (TrustPhrase::TempKey, "creating a temporary trust key file"),
             (TrustPhrase::WriteKey, "writing the trust key"),
