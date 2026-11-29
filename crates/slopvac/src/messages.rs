@@ -48,11 +48,16 @@ pub static ALL: &[Registered] = &[
     ("slopvac-migrate-text", slopvac_migrate::text_entries),
     ("slopvac-migrate-phrases", slopvac_migrate::phrase_entries),
     ("cli io", crate::cli_messages::entries),
+    ("cli phrases", crate::cli_messages::phrase_entries),
     ("lint options", lint_option_entries),
     ("lint fix", lint_fix_entries),
     ("lint fix reason", lint_fix_reason_entries),
     ("lint settings", lint_settings_entries),
     ("init", crate::init::message_entries),
+    (
+        "slopvac-packs-source-phrases",
+        slopvac_packs::source_phrase_entries,
+    ),
     ("self update", slopvac_update::error_entries),
     ("self update text", slopvac_update::text_entries),
     ("self update phrases", slopvac_update::phrase_entries),
@@ -64,6 +69,11 @@ pub static ALL: &[Registered] = &[
         "plugin loader",
         crate::plugin_loader::messages::message_entries,
     ),
+    ("inspect", crate::inspect::message_entries),
+    ("rule catalog", crate::rule_catalog::message_entries),
+    ("engine", crate::engine::message_entries),
+    ("engine phrases", crate::engine::phrase_entries),
+    ("owners", crate::owners::message_entries),
 ];
 
 fn report_entries() -> &'static [Entry] {
@@ -144,6 +154,26 @@ pub static RETIRED: &[Retired] = &[
     Retired {
         code: "config-unreadable",
         note: "The command preflight reads the config through the config layer. A config that cannot be read reports config-io.",
+    },
+    Retired {
+        code: "plugins-trust-namespace-bound",
+        note: "Replaced by the error code namespace-bound, which names the registry host.",
+    },
+    Retired {
+        code: "plugins-trust-not-pinned",
+        note: "Replaced by the error code namespace-not-pinned, which names the registry host.",
+    },
+    Retired {
+        code: "plugins-trust-rotation-refused",
+        note: "Replaced by the error codes rotation-invalid and rotation-rollback.",
+    },
+    Retired {
+        code: "plugins-trust-revoked",
+        note: "Replaced by the error code rotation-key-revoked.",
+    },
+    Retired {
+        code: "plugins-trust-revoked-key",
+        note: "Replaced by the error code rotation-key-revoked.",
     },
 ];
 

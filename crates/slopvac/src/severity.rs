@@ -13,12 +13,11 @@ use slopvac_config::{
     ConfigError, Discovery, Inputs, LoadedConfig, Rejected, Resolved, describe, load_labeled,
 };
 use slopvac_messages::Catalog as _;
-use slopvac_rules::{LoadedRule, MatchKind};
-use slopvac_styles::BuiltinSource;
+use slopvac_rules::LoadedRule;
 
 use crate::errors::CliError;
 use crate::lint_messages::LintOptionError;
-use crate::lint_settings;
+use crate::lint_settings::{self, Decided};
 use crate::redact;
 use crate::rule_catalog::Catalog;
 
@@ -51,8 +50,6 @@ pub struct Severities {
     /// config key for such a name names none of them.
     shared: HashSet<String>,
 }
-
-const RANKS: [&str; 3] = ["suggestion", "warning", "error"];
 
 /// Redact every backtick-quoted absolute path in `text`.
 ///
@@ -167,31 +164,23 @@ impl Severities {
         let Some(config) = config else {
             return Ok(Self::unconfigured());
         };
-        let styles = config.project_value(&["styles"]);
-        for name in styles
-            .as_ref()
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str())
-        {
-            if !BuiltinSource::names().any(|n| n == name) {
-                // The code is the one `lint_messages` registers. The text has no file prefix, so
-                // it is its own entry. The name is debug-quoted and not escaped, as before:
-                // slopvac-8l4.21.26 tracks the fix.
-                let code = LintOptionError::UnknownStyle {
-                    name: String::new(),
-                    shipped: String::new(),
-                }
-                .code();
-                return Err(CliError::new(
-                    code,
-                    slopvac_messages::render(&SeverityMessage::UnknownStyle {
-                        name: format!("{name:?}"),
-                        shipped: BuiltinSource::names().collect::<Vec<_>>().join(", "),
-                    }),
-                ));
+        // Lint's own check, so the three commands accept and refuse the same names.
+        if let Some(name) = lint_settings::unknown_style(&config) {
+            // The code is the one `lint_messages` registers. The text has no file prefix, so
+            // it is its own entry. The name is debug-quoted and not escaped, as before:
+            // slopvac-8l4.21.26 tracks the fix.
+            let code = LintOptionError::UnknownStyle {
+                name: String::new(),
+                shipped: String::new(),
             }
+            .code();
+            return Err(CliError::new(
+                code,
+                slopvac_messages::render(&SeverityMessage::UnknownStyle {
+                    name: format!("{name:?}"),
+                    shipped: lint_settings::shipped_styles(),
+                }),
+            ));
         }
         Ok(Self::from_config(&config))
     }
@@ -245,59 +234,52 @@ impl Severities {
         self
     }
 
-    /// The effective severity of `rule`.
+    /// The effective severity of `rule`: the level that lint applies.
     ///
-    /// A `rules` or `categories` entry sets the level outright. Otherwise the profile's
-    /// `severity_shift` moves the shipped level along suggestion, warning, error.
+    /// The level comes from the calculation lint uses (`lint_settings::layered_level`). The
+    /// profile's `severity_shift` moves a level that a style, the genre chain or the rule
+    /// definition gives, and a `rules` or `categories` entry in a config file sets the level
+    /// outright.
     #[must_use]
     pub fn of(&self, rule: &LoadedRule, shipped: &str) -> Effective {
         let category = rule.category().as_str();
-        let qualified_category = format!("{}:{category}", rule.id().pack());
-        // A judgement rule has no finding to grade. Only a `rules` entry sets its level; a
-        // `categories` entry does not (docs/contract/profiles.md, "Judgement rules").
-        let bare = |name| self.bare(name);
-        let mut categories: Vec<&str> = Vec::new();
-        if rule.kind() != MatchKind::Judgement {
-            categories.push(qualified_category.as_str());
-            categories.extend(bare(category));
-        }
-        let mut keys = vec![rule.id().as_str()];
-        keys.extend(bare(rule.id().local()));
-        // Either spelling of a key counts, and the layer that wrote the entry decides.
-        let named = self.resolved.level_by_any(&keys, &categories);
-        if let Some(named) = named {
+        let qualified = format!("{}:{category}", rule.id().pack());
+        let key = lint_settings::CategoryKey {
+            qualified: &qualified,
+            bare: self.bare(category),
+        };
+        let shift = lint_settings::severity_shift(&self.resolved);
+        let floor = lint_settings::category_floor(&self.resolved, &key);
+        let bare_rule = self.bare(rule.id().local()).is_some();
+        let layered =
+            lint_settings::layered_level(&self.resolved, rule, &key, bare_rule, shift, floor);
+        if let Some(layered) = layered
+            && let Some(level) = layered.level
+        {
+            let entry = || Some(describe(&layered.named.source));
+            let from = match layered.decided {
+                Decided::Shift => self.shift_from(),
+                Decided::Floor => lint_settings::floor_source(&self.resolved, &key)
+                    .map(describe)
+                    .or_else(entry),
+                Decided::Entry => entry(),
+            };
             return Effective {
-                level: named.level.as_str().to_owned(),
+                level: lint_settings::level_word(level).to_owned(),
                 shipped: shipped.to_owned(),
-                from: Some(describe(&named.source)),
+                from,
             };
         }
-        let shift = self
-            .resolved
-            .get(&["profile", "severity_shift"])
-            .and_then(serde_json::Value::as_i64)
-            .unwrap_or(0);
-        let moved = RANKS
-            .iter()
-            .position(|r| *r == shipped)
-            .filter(|_| shift != 0)
-            .map(|at| {
-                let top = i64::try_from(RANKS.len() - 1).unwrap_or(0);
-                let to = (i64::try_from(at).unwrap_or(0) + shift).clamp(0, top);
-                RANKS[usize::try_from(to).unwrap_or(0)]
-            });
+        // No layer names the rule, so the shift moves the level of its definition.
+        let moved = lint_settings::level_of(shipped)
+            .map(|level| lint_settings::shifted(level, shift))
+            .map(lint_settings::level_word)
+            .filter(|level| *level != shipped);
         match moved {
             Some(level) => Effective {
                 level: level.to_owned(),
                 shipped: shipped.to_owned(),
-                from: self
-                    .resolved
-                    .source(&["profile", "severity_shift"])
-                    .map(|s| {
-                        slopvac_messages::render(&SeverityMessage::ShiftFrom {
-                            origin: describe(s),
-                        })
-                    }),
+                from: self.shift_from(),
             },
             None => Effective {
                 level: shipped.to_owned(),
@@ -305,6 +287,17 @@ impl Severities {
                 from: None,
             },
         }
+    }
+
+    /// Where the profile's `severity_shift` came from, for a level that it moved.
+    fn shift_from(&self) -> Option<String> {
+        self.resolved
+            .source(&["profile", "severity_shift"])
+            .map(|s| {
+                slopvac_messages::render(&SeverityMessage::ShiftFrom {
+                    origin: describe(s),
+                })
+            })
     }
 }
 

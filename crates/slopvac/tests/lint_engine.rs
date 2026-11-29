@@ -439,6 +439,28 @@ fn an_unknown_rule_in_a_config_layer_is_one_warning_notice_and_the_run_still_lin
     assert_one_unknown_rule_notice(&dir, &report, rule, file, line, 1);
 }
 
+/// The data of an unknown rule notice is exactly `rule`, `line` and `column`, and the report
+/// validates against the published schema.
+#[test]
+fn an_unknown_rule_notice_carries_exactly_the_rule_and_its_position() {
+    // The key is on line 4 of the config and starts it, so it sits at column 1.
+    let config = "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n";
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    let report = lint_clean_project(&dir);
+    let found = notices_with(&report, "config-unknown-rule");
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(
+        found[0]["data"],
+        serde_json::json!({"rule": "core:orwell.no-such-rule", "line": 4, "column": 1}),
+        "{report}"
+    );
+    let errors: Vec<String> = support::report_validator()
+        .iter_errors(&report)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
 #[rstest]
 #[case::vertical_list_lead_in("ste-sentences.vertical-list-lead-in-missing-colon")]
 #[case::vertical_list_item_punctuation("ste-sentences.vertical-list-item-punctuation")]

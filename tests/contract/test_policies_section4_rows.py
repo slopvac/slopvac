@@ -22,9 +22,11 @@ The checks that read the repository and the checks of the checker itself (on tre
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +37,16 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 
+if "rust_markers" not in sys.modules:
+    _spec = importlib.util.spec_from_file_location(
+        "rust_markers", REPO / "scripts" / "contract" / "rust_markers.py"
+    )
+    _module = importlib.util.module_from_spec(_spec)
+    sys.modules["rust_markers"] = _module
+    _spec.loader.exec_module(_module)
+rust_markers = sys.modules["rust_markers"]
+Marked = rust_markers.Marked
+
 # Row families whose tests are Rust tests that run under the gate. For now only the N rows are
 # gated. The R, C, H and V rows have no marked Rust test yet, so they need no marker until a
 # later change maps them.
@@ -42,15 +54,6 @@ GATED_FAMILIES = frozenset("N")
 
 _SECTION = re.compile(r"^## 4\. Conformance tests$", re.MULTILINE)
 _ROW = re.compile(r"^\|\s*([A-Z]+[0-9]+)\s*\|", re.MULTILINE)
-_MARKER = re.compile(r"^\s*///\s*Conformance:(?P<rest>.*)$")
-_ID = re.compile(r"[A-Z]+[0-9]+")
-_FN = re.compile(r"^(?P<indent>\s*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(?P<name>\w+)")
-_MODULE = "mod conformance {"
-_RUNNABLE = re.compile(r"#\[(?:rstest(?:::rstest)?|test)\b")
-_IGNORED = re.compile(r"#\[ignore\b")
-_CFG_START = re.compile(r"#!?\[cfg\(")
-# The only conditions the checker reads exactly. Each holds on Linux.
-_CFG_LINUX = re.compile(r'#!?\[cfg\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\]')
 
 
 def _family(row: str) -> str:
@@ -67,82 +70,9 @@ def table_rows(policies: Path) -> list[str]:
     return _ROW.findall(rest[: end.start()] if end else rest)
 
 
-def _admits_linux(attrs: str) -> bool:
-    """True only when every `cfg` is a condition the checker reads exactly, and it holds on Linux.
-
-    Anything else is false for Linux: `not(...)`, `all(...)`, `any(...)`, a feature or another
-    OS. A cfg the checker cannot evaluate must not credit a row.
-    """
-    return all(_CFG_LINUX.match(attrs, m.start()) for m in _CFG_START.finditer(attrs))
-
-
-@dataclass(frozen=True)
-class Marked:
-    path: Path
-    line: int
-    test: str
-    ids: tuple[str, ...]
-    inside: bool
-    runnable: bool = True
-    on_linux: bool = True
-
-    @property
-    def counts(self) -> bool:
-        return self.inside and self.runnable and self.on_linux
-
-
-def _module_span(lines: list[str]) -> tuple[int, int] | None:
-    """Zero-based line numbers of `mod conformance {` and of its closing brace, both in column 0."""
-    for i, line in enumerate(lines):
-        if line == _MODULE:
-            for j in range(i + 1, len(lines)):
-                if lines[j] == "}":
-                    return i, j
-            return i, len(lines)
-    return None
-
-
-def _scope_attrs(lines: list[str], span: tuple[int, int] | None) -> str:
-    """The `#![cfg(..)]` lines of the file and the `#[cfg(..)]` lines on `mod conformance`."""
-    found = [line for line in lines if line.startswith("#![cfg(")]
-    if span is not None:
-        k = span[0]
-        while k > 0 and lines[k - 1].startswith("#["):
-            k -= 1
-            found.append(lines[k])
-    return "\n".join(found).replace("#![", "#[")
-
-
 def markers(root: Path) -> list[Marked]:
     """Every `/// Conformance:` doc line under `root/crates/*/tests`, with the test it sits on."""
-    found: list[Marked] = []
-    for path in sorted(root.glob("crates/*/tests/**/*.rs")):
-        lines = path.read_text(encoding="utf-8").split("\n")
-        span = _module_span(lines)
-        scope_attrs = _scope_attrs(lines, span)
-        for i, line in enumerate(lines):
-            marker = _MARKER.match(line)
-            if not marker:
-                continue
-            ids = tuple(_ID.findall(marker["rest"]))
-            for j in range(i + 1, len(lines)):
-                fn = _FN.match(lines[j])
-                if fn:
-                    inside = (
-                        span is not None
-                        and span[0] < j < span[1]
-                        and fn["indent"] == "    "
-                    )
-                    attrs = "\n".join(lines[i + 1 : j])
-                    cfg_attrs = scope_attrs + "\n" + attrs
-                    runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
-                    found.append(
-                        Marked(path, j + 1, fn["name"], ids, inside, runnable, _admits_linux(cfg_attrs))
-                    )
-                    break
-            else:
-                found.append(Marked(path, i + 1, "<no test follows>", ids, False))
-    return found
+    return rust_markers.markers(root, rust_markers.CONFORMANCE)
 
 
 @dataclass

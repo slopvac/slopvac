@@ -319,12 +319,13 @@ impl Group {
     }
 
     /// End the group after its leader exited: kill everything still in it
-    /// while the leader holds its ids, reap the leader, then unregister.
+    /// while the leader holds its ids, reap the leader, run `after_reap`, then
+    /// unregister. A [`Self::wait_done`] that returns `true` has seen `after_reap` finish.
     ///
     /// Called by the waiter only. A leader that has not exited yet is
     /// killed and then reaped. On Windows a graceful exit, an answered
     /// `shutdown` and then status 0 without a kill, skips the tree kill.
-    pub(crate) fn finish(&self, leader: Leader) {
+    pub(crate) fn finish(&self, leader: Leader, after_reap: impl FnOnce()) {
         {
             let mut st = lock(&self.state);
             #[cfg(unix)]
@@ -338,6 +339,7 @@ impl Group {
             }
             st.reaped = Some(leader.reap());
         }
+        after_reap();
         lock(&LIVE).retain(|g| !std::ptr::eq(Arc::as_ptr(g), self));
         lock(&self.state).done = true;
         self.done.notify_all();

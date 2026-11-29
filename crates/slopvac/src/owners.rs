@@ -11,10 +11,33 @@ use slopvac_agents::claims;
 use slopvac_agents::review::{self, ReviewEnv};
 use slopvac_agents::{AgentsError, prime, setup};
 use slopvac_config::Discovery;
+use slopvac_messages::Catalog as _;
 use slopvac_terms::TermsError;
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
+use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
+
+mod messages;
+use messages::OwnersMessage;
+pub use messages::message_entries;
+
+/// An error with the code and the text of one entry.
+fn owned(message: &OwnersMessage) -> CliError {
+    CliError::new(message.code(), slopvac_messages::render(message))
+}
+
+/// The `output-failed` error of a write that failed, with the sentence that says what.
+fn output_failed(err: &std::io::Error) -> CliError {
+    let sentence = OwnersMessage::OutputFailed {
+        kind: err.kind().to_string(),
+    };
+    let refusal = IoMessage::OutputFailed {
+        detail: slopvac_messages::render(&sentence),
+    };
+    CliError::new(refusal.code(), refusal.text())
+}
 
 fn cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_default()
@@ -23,12 +46,7 @@ fn cwd() -> PathBuf {
 fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
-        .map_err(|err| {
-            CliError::new(
-                "output-failed",
-                format!("cannot write output: {}", err.kind()),
-            )
-        })
+        .map_err(|err| output_failed(&err))
 }
 
 /// A byte code from an owner crate's exit status.
@@ -41,18 +59,28 @@ fn shown(path: &str) -> String {
 }
 
 fn terms_error(err: &TermsError) -> CliError {
-    let (code, path) = match err {
-        TermsError::Io { path, .. } => ("terms-io", path),
-        TermsError::TooLarge { code, path, .. } => (*code, path),
-        TermsError::Parse { path, .. } => ("terms-parse", path),
-        TermsError::MissingSchemaVersion { path } => ("terms-missing-schema-version", path),
-        TermsError::SchemaVersion { path, .. } => ("terms-schema-version", path),
-        TermsError::UnknownKey { path, .. } => ("terms-unknown-key", path),
-        TermsError::Entry { path, .. } => ("terms-entry", path),
-    };
+    let (TermsError::Io { path, .. }
+    | TermsError::TooLarge { path, .. }
+    | TermsError::Parse { path, .. }
+    | TermsError::MissingSchemaVersion { path }
+    | TermsError::SchemaVersion { path, .. }
+    | TermsError::UnknownKey { path, .. }
+    | TermsError::Entry { path, .. }) = err;
     // The owner's own wording, with its path (carried as data) replaced whole.
     let message = err.to_string().replace(path.as_str(), &shown(path));
-    CliError::new(code, redact::redact_root(&message, &cwd()))
+    let detail = redact::redact_root(&message, &cwd());
+    match err {
+        // The terms crate owns the code of an oversized file.
+        TermsError::TooLarge { code, .. } => CliError::new(code, detail),
+        TermsError::Io { .. } => owned(&OwnersMessage::TermsIo { detail }),
+        TermsError::Parse { .. } => owned(&OwnersMessage::TermsParse { detail }),
+        TermsError::MissingSchemaVersion { .. } => {
+            owned(&OwnersMessage::TermsMissingSchemaVersion { detail })
+        }
+        TermsError::SchemaVersion { .. } => owned(&OwnersMessage::TermsSchemaVersion { detail }),
+        TermsError::UnknownKey { .. } => owned(&OwnersMessage::TermsUnknownKey { detail }),
+        TermsError::Entry { .. } => owned(&OwnersMessage::TermsEntry { detail }),
+    }
 }
 
 /// Name an owner's error from its fields. Every path the owner reports is relative to the
@@ -60,15 +88,14 @@ fn terms_error(err: &TermsError) -> CliError {
 /// to the run root or as `<external>/<file name>` outside it (policies.md, 1.7).
 pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
     let error = CliError::new(err.code(), agents_message(err, root));
-    match err.budget() {
-        Some((budget, limit)) => {
-            let mut data = crate::engine::budget_data_of(budget, limit);
-            if let Some(path) = err.input_path() {
-                data.insert("path".into(), path.into());
-            }
-            error.with_data(data)
-        }
-        None => error,
+    // A budget refusal carries its data only with the input it names: the data of
+    // `context-budget-exceeded` is the budget, the limit and the path together, or none.
+    // Without a path the message still names the budget and the limit.
+    match (err.budget(), err.input_path()) {
+        (Some((budget, limit)), Some(path)) => error.with_data(
+            slopvac_model::NoticeData::context_budget_exceeded(budget, limit as u64, path),
+        ),
+        _ => error,
     }
 }
 
@@ -77,47 +104,50 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
     // Every path in an `AgentsError` is relative to the root the caller passed. An absolute
     // path (a file the user named on the command line) replaces the root in `join`.
     let path = |p: &Path| redact::shown_path(&root.join(p), &cwd);
+    let say = |message: OwnersMessage| slopvac_messages::render(&message);
     match err {
-        AgentsError::UnsafeTarget(target) => {
-            format!("unsafe steering target: {}", path(Path::new(target)))
-        }
-        AgentsError::MalformedMarkers(p) => format!(
-            "malformed or ambiguous slopvac markers in {}; repair the begin/end pair first",
-            path(p)
-        ),
-        AgentsError::UnclosedFence(p) => format!(
-            "{} has an unterminated code fence that would hide the slopvac block; close the fence first",
-            path(p)
-        ),
-        AgentsError::Partial { changed, source } => format!(
-            "{}; already changed: {}",
-            agents_message(source, root),
-            changed
+        AgentsError::UnsafeTarget(target) => say(OwnersMessage::UnsafeTarget {
+            path: path(Path::new(target)),
+        }),
+        AgentsError::MalformedMarkers(p) => say(OwnersMessage::MalformedMarkers { path: path(p) }),
+        AgentsError::UnclosedFence(p) => say(OwnersMessage::UnclosedFence { path: path(p) }),
+        AgentsError::Partial { changed, source } => say(OwnersMessage::Partial {
+            message: agents_message(source, root),
+            changed: changed
                 .iter()
                 .map(|c| path(Path::new(c)))
                 .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        AgentsError::Text(e) => format!("text segmentation failed: {e}"),
+                .join(", "),
+        }),
+        AgentsError::Text(e) => say(OwnersMessage::TextFailed {
+            detail: e.to_string(),
+        }),
         AgentsError::Context(e) => e.to_string(),
-        AgentsError::InputBudget { shown, source } => {
-            format!("{}: {source}", slopvac_sanitize::line(shown))
-        }
-        AgentsError::NotUtf8(p) => format!("steering must be UTF-8: {}", path(p)),
-        AgentsError::Conflict(p) => format!("file changed during setup; retry: {}", path(p)),
-        AgentsError::NotManaged(p) => format!(
-            "{} is not a slopvac-managed file; move it aside to install it",
-            path(p)
-        ),
-        AgentsError::Io { path: p, source } => format!("{}: {source}", path(p)),
+        AgentsError::InputBudget { shown, source } => say(OwnersMessage::InputBudget {
+            shown: slopvac_sanitize::line(shown),
+            detail: source.to_string(),
+        }),
+        AgentsError::NotUtf8(p) => say(OwnersMessage::NotUtf8 { path: path(p) }),
+        AgentsError::Conflict(p) => say(OwnersMessage::Conflict { path: path(p) }),
+        AgentsError::NotManaged(p) => say(OwnersMessage::NotManaged { path: path(p) }),
+        AgentsError::Io { path: p, source } => say(OwnersMessage::Io {
+            path: path(p),
+            detail: source.to_string(),
+        }),
         AgentsError::Usage(m) | AgentsError::Coded { message: m, .. } => m.clone(),
         // The config crate's rendered text, which leads with its own `error[code]:` and names
         // paths as the user typed them.
         AgentsError::Config { code, source } => {
             let rendered = source.diagnostics();
-            let body = rendered
-                .strip_prefix(&format!("error[{code}]: "))
-                .unwrap_or(&rendered);
+            // The config crate's text leads with `error[<code>]: `. The same entry gives the
+            // prefix, and the space is layout.
+            let prefix = format!(
+                "{} ",
+                slopvac_messages::render(&SeverityMessage::LaterCode {
+                    code: code.to_string(),
+                })
+            );
+            let body = rendered.strip_prefix(&prefix).unwrap_or(&rendered);
             // Replace each path the owner named, whole, before any text inference.
             let mut body = body.to_owned();
             for named in source.paths() {
@@ -180,19 +210,20 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         }
         match e {
             // The same code and wording as the lint path's refusal of an oversized document.
-            slopvac_context::Error::TooLarge { path, .. } => CliError::new(
-                "document-too-large",
-                format!(
-                    "{}: larger than the 64 MiB document limit",
-                    slopvac_sanitize::line(&shown(&path))
-                ),
-            ),
+            slopvac_context::Error::TooLarge { path, .. } => {
+                IoMessage::stdin_too_large(&slopvac_sanitize::line(&shown(&path)))
+            }
             // The lint path's code and wording for a file it refuses to read.
-            slopvac_context::Error::Unreadable { path } => CliError::new(
-                "input-unreadable",
-                format!("{}: cannot read", slopvac_sanitize::line(&shown(&path))),
-            ),
-            _ => CliError::new("genre-failed", message),
+            slopvac_context::Error::Unreadable { path } => {
+                let refusal = IoMessage::InputUnreadable {
+                    detail: IoMessage::StdinNotReadable {
+                        shown: slopvac_sanitize::line(&shown(&path)),
+                    }
+                    .text(),
+                };
+                CliError::new(refusal.code(), refusal.text())
+            }
+            _ => owned(&OwnersMessage::GenreFailed { detail: message }),
         }
     })?;
     write(out, &text)?;
@@ -211,12 +242,7 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
 /// `slopvac validate`.
 pub fn validate(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     let presets = crate::lint_settings::presets();
-    slopvac_config::validate::run(m, &cwd(), presets, out).map_err(|err| {
-        CliError::new(
-            "output-failed",
-            format!("cannot write output: {}", err.kind()),
-        )
-    })
+    slopvac_config::validate::run(m, &cwd(), presets, out).map_err(|err| output_failed(&err))
 }
 
 /// `slopvac setup`.
@@ -309,7 +335,7 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
                     &engine::failure_report(&error),
                     &slopvac_report::NoSources,
                 )
-                .map_err(|err| CliError::new("render-failed", err.to_string()))?;
+                .map_err(|err| IoMessage::render_failed(err.to_string()))?;
                 write(out, &report)?;
             }
             return Err(error);
@@ -433,5 +459,42 @@ mod tests {
         assert!(text.starts_with(&format!("error[{code}]: ")), "{text}");
         assert!(text.contains(expected), "{text}");
         assert!(!text.contains("proj/proj"), "{text}");
+    }
+
+    /// The `data` of the notice that a budget refusal reports in the JSON form: exactly the
+    /// budget, its limit and the shown input with an input path, and no `data` key without one.
+    /// Either way the message names the budget and its limit.
+    #[rstest]
+    #[case::with_an_input_path(
+        AgentsError::InputBudget {
+            shown: "new.md".to_owned(),
+            source: Box::new(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        },
+        Some(serde_json::json!({"budget": "sentences", "limit": 4321, "path": "new.md"}))
+    )]
+    #[case::without_an_input_path(
+        AgentsError::Context(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        None
+    )]
+    fn a_budget_refusal_carries_the_path_budget_data_or_none(
+        #[case] err: AgentsError,
+        #[case] expected: Option<serde_json::Value>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let error = agents_error(&err, Path::new("proj"));
+        let json = slopvac_report::render(
+            slopvac_report::Format::Json,
+            &engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )?;
+        let report: serde_json::Value = serde_json::from_str(&json)?;
+        let notice = &report["notices"][0];
+        assert_eq!(notice["code"], "context-budget-exceeded", "{report}");
+        assert_eq!(notice.get("data").cloned(), expected, "{report}");
+        // The catalog text of the sentence budget, with the limit of the case.
+        let names = "the text has more than 4321 sentences";
+        let message = notice["message"].as_str().unwrap_or_default();
+        assert!(message.contains(names), "{report}");
+        assert!(error.to_string().contains(names), "{error}");
+        Ok(())
     }
 }

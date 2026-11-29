@@ -21,12 +21,13 @@ use slopvac_plugins::extract::{
     ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
 };
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
-use slopvac_plugins::sign::RESERVED_ID;
+use slopvac_plugins::sign::{KeyPolicy, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
 use slopvac_plugins::{PluginError, RunError};
 
 use crate::messages::PackMessage;
 use crate::source::MemorySource;
+use crate::source_cause::SourceCause;
 use crate::{Budget, Limits, LoadedPack, Manifest, PackError, PackKind, Packs, Source, to_lock_id};
 
 /// What a test hangs on the hash pass of a load: called for each file right after it is read.
@@ -54,6 +55,17 @@ pub enum SyncedError {
     NotInstalled {
         /// The plugin id.
         id: String,
+    },
+    /// The OCI source of a signed entry does not parse. Sync parses the source before it
+    /// fetches anything, so it installed nothing: the text and the code are those of
+    /// [`Self::NotInstalled`], and the source keeps the kind of the parse failure only.
+    #[error("{}", PackMessage::NotInstalled { id: String::from(.id) })]
+    SourceUnparsed {
+        /// The plugin id.
+        id: String,
+        /// The kind of the parse failure.
+        #[source]
+        cause: SourceCause,
     },
     /// The stored tree differs from the lock digest. The run exits 2.
     #[error("{}", PackMessage::Tampered { id: String::from(.id) })]
@@ -97,6 +109,10 @@ pub enum SyncedError {
         /// The field that differs: `id`, `version` or `kind`.
         field: &'static str,
     },
+    /// The policy holds no pin for the key that signed the lock entry, on the entry's registry
+    /// host and namespace. The text names the next step: pin a key, or update after a rotation.
+    #[error("{0}")]
+    Signature(#[source] Box<SyncError>),
     /// Plugins require each other in a loop.
     #[error("{}", PackMessage::RequiresCycle { cycle: crate::messages::join_cycle(.cycle) })]
     RequiresCycle {
@@ -232,8 +248,11 @@ impl SyncedError {
         use crate::messages::code_of;
         Some(match self {
             Self::Pack(e) => return e.code(),
+            Self::Signature(e) => return Some(e.code()),
             Self::NotLocked { .. } => code_of!(NotLocked { id }),
-            Self::NotInstalled { .. } => code_of!(NotInstalled { id }),
+            Self::NotInstalled { .. } | Self::SourceUnparsed { .. } => {
+                code_of!(NotInstalled { id })
+            }
             Self::Tampered { .. } => code_of!(Tampered { id }),
             Self::TooLarge { .. } => code_of!(TooLarge { id, part, cap }),
             Self::StoreUnreadable { .. } => code_of!(StoreUnreadable { id }),
@@ -386,8 +405,12 @@ fn check_requirements(pack: &LoadedPack, loaded: &[LoadedPack]) -> Result<(), Sy
 /// The result is in dependency order. The built-in core is not part of it: put it first with
 /// [`Packs::with_synced`].
 ///
+/// A signed entry loads only while `policy` pins its signing key for the registry host and
+/// namespace of its source. The load checks each plugin before it reads a file of the plugin.
+///
 /// # Errors
-/// [`SyncedError`]: a plugin the lock does not pin ([`SyncedError::NotLocked`]), a tree that is
+/// [`SyncedError`]: a plugin the lock does not pin ([`SyncedError::NotLocked`]), a signing key
+/// with no pin in `policy` for the entry ([`SyncedError::Signature`]), a tree that is
 /// absent or differs from its digest, an unsupported extension API, a manifest that disagrees
 /// with the lock, a code plugin that `trust` does not trust ([`SyncedError::Untrusted`]),
 /// that changed after trust ([`SyncedError::ChangedAfterTrust`]) or that `trust` cannot answer
@@ -398,8 +421,16 @@ pub fn load_synced(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_synced_within(requested, lock, store, trust, &mut Budget::default())
+    load_synced_within(
+        requested,
+        lock,
+        store,
+        trust,
+        policy,
+        &mut Budget::default(),
+    )
 }
 
 /// Like [`load_synced`], and charges `budget` as each pack loads: file bytes as they are read,
@@ -419,6 +450,7 @@ pub fn load_synced_within(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     load_inner(
@@ -426,6 +458,7 @@ pub fn load_synced_within(
         lock,
         store,
         trust,
+        policy,
         budget,
         #[cfg(feature = "test-support")]
         None,
@@ -445,10 +478,19 @@ pub fn load_synced_observed(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_inner(requested, lock, store, trust, budget, Some(after_hash))
+    load_inner(
+        requested,
+        lock,
+        store,
+        trust,
+        policy,
+        budget,
+        Some(after_hash),
+    )
 }
 
 fn load_inner(
@@ -456,6 +498,7 @@ fn load_inner(
     lock: &Lockfile,
     store: &Store,
     trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
     #[cfg(feature = "test-support")] mut after_hash: Option<HashObserver<'_>>,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
@@ -467,6 +510,35 @@ fn load_inner(
                 id,
                 api: locked.slopvac_api,
             });
+        }
+        // The pin of the signing key decides whether the entry loads. The check runs before the
+        // load reads a file.
+        match slopvac_plugins::sync::verified_signer(&locked, store, policy) {
+            Ok(_) => {}
+            // Sync parses the source before it fetches anything, so it installed nothing.
+            Err(SyncError::Fetch { source, .. }) => {
+                return Err(SyncedError::SourceUnparsed {
+                    id,
+                    cause: SourceCause::of(&source),
+                });
+            }
+            // A cached manifest that is absent: sync installed nothing.
+            Err(SyncError::OfflinePackMissing { .. }) => {
+                return Err(SyncedError::NotInstalled { id });
+            }
+            Err(
+                e @ (SyncError::Unsigned { .. }
+                | SyncError::Sign { .. }
+                | SyncError::SignatureDiffersFromLock { .. }),
+            ) => return Err(SyncedError::Signature(Box::new(e))),
+            // A cached file that hashes to something other than its name.
+            Err(SyncError::DigestMismatch { .. }) => return Err(SyncedError::Tampered { id }),
+            Err(source) => {
+                return Err(SyncedError::StoreUnreadable {
+                    id,
+                    source: Box::new(source),
+                });
+            }
         }
         // The hash comes from the lock and the cached archive, never from a store record, and
         // the tree must hash to it before any file is read (threat model E8).
@@ -560,9 +632,18 @@ impl Packs {
         lock: &Lockfile,
         store: &Store,
         trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
-        Self::with_synced_within(requested, lock, store, trust, Limits::default(), reserved)
+        Self::with_synced_within(
+            requested,
+            lock,
+            store,
+            trust,
+            policy,
+            Limits::default(),
+            reserved,
+        )
     }
 
     /// Like [`Packs::with_synced`], under `limits` for the run. The core pack counts toward the
@@ -575,6 +656,7 @@ impl Packs {
         lock: &Lockfile,
         store: &Store,
         trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
         limits: Limits,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
@@ -589,6 +671,7 @@ impl Packs {
             lock,
             store,
             trust,
+            policy,
             &mut budget,
         )?);
         Ok(Self::new_within(packs, limits, reserved)?)

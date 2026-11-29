@@ -57,7 +57,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
 1. The highest layer that names the rule or its category wins. The layers are the style layer, the project config, and then each matching override block in file order.
 2. Within one layer, a `rules` entry beats a `categories` entry.
 3. A `rules` entry at `off` holds against every `categories` entry. Only a `rules` entry in a higher layer revives the rule.
-4. A winning category level rises to the merged `minimum_severity` of the category. `off` sets no floor.
+4. A winning category level rises to the merged `minimum_severity` of the category. `off` sets no floor. A category level of `off` stays `off` under any floor, whichever layer set the level or the floor, so a floor never turns a category back on.
 5. A rule that no layer names reports at the level of its definition.
 
 2.x resolved the same cases in a different order. A profile category level did not apply to an advisory rule, but an authored category level did. A profile per-rule default beat an authored category level. The expansion in section 4 closes those gaps. The resolver needs no tier.
@@ -66,7 +66,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
 
 `slopvac migrate --preserve-behavior` writes a 3.0 config that reproduces the 2.x gates. Without the flag, `migrate` writes only the profile name, the default 3.0 styles apply, and the golden suite policy mode reviews the deltas (`slopvac-8l4.2.7`). The expansion has these steps, and the tests in `tests/contract/test_profile_mapping.py` run each as a scenario against the 2.x engine.
 
-- **E1.** Set `profile` to the 2.x profile and `styles` to `["core:legacy-<profile>"]`. Copy the authored `categories` and `rules`.
+- **E1.** Set `profile` to the 2.x profile and `styles` to `["core:legacy-<profile>"]`. Copy the authored `categories` and `rules`. Every `core:legacy-*` style sets `genre_settings = false`, because 2.x had no genres (config.md, section 1.1), so a genre file cannot change a 2.x level.
 - **E2.** For each category that a layer authors, write into that layer a `rules` entry for each profile default of that category that the layer does not set itself. The value is the default for the profile in force in that layer. In 2.x a per-rule default beat an authored category level.
 - **E3.** The 3.0 config forbids `styles` in an override, and it refuses two override blocks with the same `files`. For each override i that sets `profile`, fold the profile switch into block i, at the place of block i. The switch holds:
   - the category dials of the target style, minus any field the top level authors, `max_per_100_words = "none"` for each category that the target style leaves without a budget while another style gives it one (this clears a budget that the base style or an earlier switch set), and the category's own 2.x weight for each category that the target style leaves without a weight while another style gives it one;

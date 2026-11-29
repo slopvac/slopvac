@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use clap::ArgMatches;
 
 use crate::cli;
+use crate::cli_messages::IoMessage;
 use crate::color::{self, ColorChoice};
 use crate::engine::{EngineLinter, LintRequest, Linter};
 use crate::env::Env;
@@ -267,11 +268,10 @@ fn parse_args(
     match tree.try_get_matches_from(args) {
         Ok(m) => Ok(Invocation::Parsed(m)),
         Err(err) if err.use_stderr() && is_report => {
-            let _ = writeln!(
-                err_out,
-                "error[usage]: invalid arguments for `slopvac report` ({:?}). Run `slopvac report --help`.",
-                err.kind()
-            );
+            let sentence = IoMessage::UsageReportInvalid {
+                kind: format!("{:?}", err.kind()),
+            };
+            let _ = writeln!(err_out, "{}", IoMessage::usage(&sentence));
             Err(exit::INCOMPLETE)
         }
         Err(err) if err.use_stderr() => {
@@ -439,6 +439,8 @@ fn plugins(
     env: &dyn Env,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    // Refusals that need no store come first, so a damaged store cannot hide them.
+    slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
@@ -513,7 +515,16 @@ pub(crate) fn with_plugin_runner<T>(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
     );
-    let policy = sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    let mut policy =
+        sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    // Each pin binds one registry host and namespace, so a pin never verifies an artifact
+    // from another host. A store whose pins cannot be read stops the command.
+    policy.pinned = slopvac_plugins::trust::TrustStore::open(&dirs_state)
+        .pinned_map()
+        .map_err(|e| {
+            let e = slopvac_plugins::RunError::trust_store(&root, &e);
+            CliError::new(e.code(), e.to_string())
+        })?;
     let source = oci::Reference::parse(revoke::DEFAULT_SOURCE)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     let revocations = revoke::Revocations::with_compiled_root(&dirs_state, source, &now)
@@ -649,7 +660,7 @@ fn reject_removed(m: &ArgMatches, names: &[&str]) -> Result<(), CliError> {
         if m.contains_id(name)
             && let Some(message) = cli::removed_message(name)
         {
-            return Err(CliError::new("removed-option", message));
+            return Err(IoMessage::removed_option(message));
         }
     }
     Ok(())
@@ -707,7 +718,7 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
         &|name| env.var(name).ok_or(std::env::VarError::NotPresent),
         &std::env::home_dir,
     )
-    .map_err(|e| CliError::new("migrate-io-failed", format!("cache directory: {e}")))?;
+    .map_err(|e| cache_dir_failed(&e.to_string()))?;
     slopvac_migrate::execute(
         m,
         &linter,
@@ -719,14 +730,19 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
     .map_err(|e| CliError::new(e.code(), e.to_string()))
 }
 
+/// The error for a per-user cache directory that cannot be resolved.
+fn cache_dir_failed(reason: &str) -> CliError {
+    let (code, text) = slopvac_migrate::io_failed("cache directory", reason);
+    CliError::new(code, text)
+}
+
 fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
     out.write_all(bytes)
         .and_then(|()| out.flush())
         .map_err(|err| {
-            CliError::new(
-                "output-failed",
-                format!("cannot write output: {}", err.kind()),
-            )
+            IoMessage::output_failed(&IoMessage::RunOutputFailed {
+                kind: err.kind().to_string(),
+            })
         })?;
     Ok(exit::PASS)
 }
@@ -735,15 +751,14 @@ fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliErr
 fn lsp(m: &ArgMatches) -> Result<slopvac_lsp::Exit, CliError> {
     let root = std::env::current_dir().unwrap_or_default();
     let server = crate::lsp_project::project_linter(&root).into_server();
-    slopvac_lsp::run(m, server).map_err(|e| CliError::new("lsp-failed", e.to_string()))
+    slopvac_lsp::run(m, server).map_err(|e| IoMessage::lsp_failed(e.to_string()))
 }
 
 fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
     let failed = |err: std::io::Error| {
-        CliError::new(
-            "output-failed",
-            format!("cannot write man pages: {}", err.kind()),
-        )
+        IoMessage::output_failed(&IoMessage::ManWriteFailed {
+            kind: err.kind().to_string(),
+        })
     };
     if let Some(dir) = m.get_one::<PathBuf>("out-dir") {
         generate::write_man_pages(dir).map_err(failed)?;
@@ -817,7 +832,7 @@ fn lint_with(
         .map(|v| v.cloned().collect())
         .unwrap_or_default();
     if stdin.is_none() && targets.is_empty() {
-        return Err(CliError::new("no-input", "pass paths or use --stdin"));
+        return Err(IoMessage::no_input());
     }
     tracing::info!(
         targets = targets.len(),
@@ -858,7 +873,7 @@ fn lint_with(
             } else {
                 let document = crate::explain_config::Document::new(explained.inputs)
                     .render()
-                    .map_err(|err| CliError::new("render-failed", err.to_string()))?;
+                    .map_err(|err| IoMessage::render_failed(err.to_string()))?;
                 write_stdout(out, document.as_bytes())?;
             }
         } else {
@@ -1026,6 +1041,17 @@ mod tests {
             Some(ColorChoice::Always)
         );
         assert_eq!(scan_color_flag(&a(&["s", "x"])), None);
+    }
+
+    #[test]
+    fn an_unresolvable_cache_directory_is_a_migrate_io_failure() {
+        let reason = slopvac_fs::cache_dir_with(&|_| Err(std::env::VarError::NotPresent), &|| None)
+            .expect_err("no home directory")
+            .to_string();
+        assert_eq!(
+            cache_dir_failed(&reason).to_string(),
+            "error[migrate-io-failed]: cache directory: cannot determine the home directory"
+        );
     }
 }
 

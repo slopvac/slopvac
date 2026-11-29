@@ -23,6 +23,7 @@ use slopvac_packs::{
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::Lockfile;
+use slopvac_plugins::sign::KeyPolicy;
 use slopvac_plugins::sync::Store;
 use slopvac_rules::PackBudget;
 
@@ -315,7 +316,13 @@ impl World {
         requested: &[&str],
         trust: &dyn TrustQuery,
     ) -> Result<Vec<LoadedPack>, SyncedError> {
-        load_synced(&ids(requested), &self.lock(), &self.store(), trust)
+        load_synced(
+            &ids(requested),
+            &self.lock(),
+            &self.store(),
+            trust,
+            &KeyPolicy::default(),
+        )
     }
 }
 
@@ -420,6 +427,7 @@ fn a_data_plugin_loads_the_rule_file_its_hash_covered_not_the_one_on_disk() {
         &w.lock(),
         &w.store(),
         NO_TRUST,
+        &KeyPolicy::default(),
         &mut Budget::default(),
         &mut swap,
     )
@@ -586,7 +594,14 @@ fn a_pack_in_the_store_but_not_in_the_lock_is_not_loaded() {
     w.install(&Spec::new("acme"));
     let lock = Lockfile::parse("schema_version = 3\nplugins = []\n").unwrap();
 
-    let err = load_synced(&ids(&["acme"]), &lock, &w.store(), NO_TRUST).unwrap_err();
+    let err = load_synced(
+        &ids(&["acme"]),
+        &lock,
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+    )
+    .unwrap_err();
 
     assert!(matches!(err, SyncedError::NotLocked { .. }), "{err}");
 }
@@ -758,6 +773,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
         &w.lock(),
         &w.store(),
         NO_TRUST,
+        &KeyPolicy::default(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -765,6 +781,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
         &w.lock(),
         &w.store(),
         NO_TRUST,
+        &KeyPolicy::default(),
         &mut budget,
     );
 
@@ -824,6 +841,7 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
         &w.lock(),
         &w.store(),
         &untrusted_record(trust, &root),
+        &KeyPolicy::default(),
         &[],
     )
     .unwrap_err();
@@ -864,8 +882,22 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
     // The run budget holds `next` alone, so any charge for `acme` leaves too little for it.
     let mut budget = Budget::new(small(|l| fit(&next, l)));
 
-    let refused = load_synced_within(&ids(&["acme"]), &w.lock(), &w.store(), &record, &mut budget);
-    let loaded = load_synced_within(&ids(&["next"]), &w.lock(), &w.store(), &record, &mut budget);
+    let refused = load_synced_within(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        &record,
+        &KeyPolicy::default(),
+        &mut budget,
+    );
+    let loaded = load_synced_within(
+        &ids(&["next"]),
+        &w.lock(),
+        &w.store(),
+        &record,
+        &KeyPolicy::default(),
+        &mut budget,
+    );
 
     let err = refused.unwrap_err();
     assert!(refused_for_trust(&err, trust), "{err:?}");
@@ -878,9 +910,16 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
     let tree = w.install(&code_plugin(&["a", "b"]));
     let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
 
-    let sets = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), &record, &[])
-        .unwrap()
-        .into_rule_sets();
+    let sets = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        &record,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap()
+    .into_rule_sets();
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
@@ -936,6 +975,7 @@ fn the_trust_query_sees_the_manifest_bytes_the_hash_covered_not_the_ones_on_disk
         &w.lock(),
         &w.store(),
         &seen,
+        &KeyPolicy::default(),
         &mut Budget::default(),
         &mut swap,
     )
@@ -965,6 +1005,7 @@ fn a_trust_store_that_cannot_answer_stops_the_load_before_any_file_compiles() {
         &w.lock(),
         &w.store(),
         &Recorded::failing(),
+        &KeyPolicy::default(),
         &[],
     )
     .unwrap_err();
@@ -992,6 +1033,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
         &w.lock(),
         &w.store(),
         &failing,
+        &KeyPolicy::default(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -999,6 +1041,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
         &w.lock(),
         &w.store(),
         &failing,
+        &KeyPolicy::default(),
         &mut budget,
     );
 
@@ -1054,9 +1097,16 @@ fn a_data_plugin_loads_with_no_trust_recorded() {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["a"]));
 
-    let sets = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[])
-        .unwrap()
-        .into_rule_sets();
+    let sets = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap()
+    .into_rule_sets();
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
@@ -1093,7 +1143,15 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
     ));
     w.install(&spec);
 
-    let packs = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap();
+    let packs = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap();
 
     let ids: Vec<&str> = packs.taggers().map(|t| t.id.as_str()).collect();
     assert_eq!(ids.len(), Packs::core().unwrap().taggers().count() + 1);
@@ -1116,8 +1174,15 @@ fn a_synced_tagger_over_the_pattern_cap_is_refused() {
     ));
     w.install(&spec);
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     assert_eq!(err.code(), Some("tagger-pattern-too-long"), "{err}");
     assert!(
@@ -1131,7 +1196,15 @@ fn a_synced_tagger_over_the_pattern_cap_is_refused() {
 fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
     let mut w = World::new();
     w.install(&Spec::new("acme").genre("consumer", "profile: strict\n"));
-    let packs = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap();
+    let packs = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap();
     let at = Reference::new("docs/config.toml", 4, 9);
 
     let err = packs.resolve_genre("consumer", &at).unwrap_err();
@@ -1152,7 +1225,15 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
 fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
     let mut w = World::new();
     w.install(&Spec::new("acme").genre("consumer", "profile: strict\n"));
-    let packs = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap();
+    let packs = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap();
     let at = Reference::new("docs/config.toml", 4, 9);
 
     let (spec, from) = packs.resolve_genre("acme:consumer", &at).unwrap();
@@ -1172,7 +1253,15 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
 fn a_bare_genre_name_only_a_synced_pack_defines_resolves() {
     let mut w = World::new();
     w.install(&Spec::new("acme").genre("memo", ""));
-    let packs = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap();
+    let packs = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap();
 
     let (_, from) = packs
         .resolve_genre("memo", &Reference::new("c.toml", 1, 1))
@@ -1244,7 +1333,14 @@ fn base_then_unread_top(base: &Spec) -> World {
 
 fn run_error(w: &World, limits: Limits) -> PackError {
     let mut budget = Budget::new(limits);
-    match load_synced_within(&ids(&["top"]), &w.lock(), &w.store(), NO_TRUST, &mut budget) {
+    match load_synced_within(
+        &ids(&["top"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &mut budget,
+    ) {
         Err(SyncedError::Pack(e)) => e,
         other => panic!("{other:?}"),
     }
@@ -1339,6 +1435,7 @@ fn the_core_pack_counts_toward_the_run_budget() {
         &w.lock(),
         &w.store(),
         NO_TRUST,
+        &KeyPolicy::default(),
         small(|l| l.run_rules = 1),
         &[],
     )
@@ -1367,7 +1464,14 @@ fn registering_packs_applies_the_same_budgets_as_loading_them(
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["abcdef", "ghi"]));
     // Loaded under the default limits, then registered under small ones.
-    let packs = load_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST).unwrap();
+    let packs = load_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+    )
+    .unwrap();
 
     let err = Packs::new_within(packs, small(set), &[]).unwrap_err();
 
@@ -1560,9 +1664,16 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
     w.install(&Spec::new("base").rules(&["a"]));
     w.install(&Spec::new("top").requires("base").rules(&["b", "c"]));
 
-    let sets = Packs::with_synced(&ids(&["top"]), &w.lock(), &w.store(), NO_TRUST, &[])
-        .unwrap()
-        .into_rule_sets();
+    let sets = Packs::with_synced(
+        &ids(&["top"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap()
+    .into_rule_sets();
 
     let got: Vec<(String, usize)> = sets
         .iter()
@@ -1581,8 +1692,15 @@ fn a_synced_tagger_that_takes_a_core_tagger_id_is_refused() {
         &format!("schema_version: 3\nid: {id}\ntag: acme-tag\nmatch:\n  - pattern: 'a'\n"),
     ));
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     assert!(err.to_string().contains("taggers/t.yaml"), "{err}");
 }
@@ -1596,8 +1714,15 @@ fn a_synced_tagger_that_emits_a_core_tag_is_refused() {
         &format!("schema_version: 3\nid: acme-t\ntag: {tag}\nmatch:\n  - pattern: 'a'\n"),
     ));
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     assert!(err.to_string().contains("taggers/t.yaml"), "{err}");
 }
@@ -1691,7 +1816,14 @@ fn a_synced_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
         &format!("schema_version: 3\nid: acme-t\ntag: {tag}\nmatch:\n  - pattern: 'a'\n"),
     ));
 
-    let synced = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &reserved);
+    let synced = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &reserved,
+    );
 
     match (refused, synced) {
         (false, Ok(_)) => {}
@@ -1775,7 +1907,14 @@ fn plugin_with_style_of(len: usize, utf8: bool) -> World {
 fn a_plugin_style_of_exactly_one_mebibyte_loads() {
     let w = plugin_with_style_of(MIB, true);
 
-    let loaded = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]);
+    let loaded = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    );
 
     assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
@@ -1793,8 +1932,15 @@ fn a_plugin_style_over_one_mebibyte_is_refused_as_too_large(
 ) {
     let w = plugin_with_style_of(len, utf8);
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     let SyncedError::Pack(PackError::Source(SourceError::StyleTooLarge { style, cap })) = &err
     else {
@@ -1817,7 +1963,14 @@ fn a_one_and_a_half_mebibyte_category_still_loads() {
     let mut w = World::new();
     w.install(&spec);
 
-    let loaded = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]);
+    let loaded = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    );
 
     assert!(loaded.is_ok(), "{:?}", loaded.err());
 }
@@ -1833,8 +1986,15 @@ fn an_oversized_category_that_is_not_utf8_is_refused_as_too_large() {
     let mut w = World::new();
     w.install(&spec);
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     let SyncedError::Pack(PackError::Source(SourceError::TooLarge { cap })) = &err else {
         panic!("{err:?}");
@@ -1851,7 +2011,15 @@ fn two_plugins_that_share_a_bare_rule_id_both_load() {
     w.install(&Spec::new("base").rules(&["a"]));
     w.install(&Spec::new("top").requires("base").rules(&["b"]));
 
-    let packs = Packs::with_synced(&ids(&["top"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap();
+    let packs = Packs::with_synced(
+        &ids(&["top"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap();
 
     let ids: Vec<String> = packs
         .rule_sets()
@@ -1892,8 +2060,15 @@ fn a_plugin_rule_with_a_core_rule_id_is_refused_with_its_own_code() {
     let mut w = World::new();
     w.install(&spec);
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     assert_eq!(err.code(), Some("plugin-rule-id-collision"), "{err}");
     assert_eq!(
@@ -1928,7 +2103,15 @@ fn a_plugin_category_that_shares_an_id_with_a_core_category_loads_beside_it() {
     let mut w = World::new();
     w.install(&spec);
 
-    let packs = Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap();
+    let packs = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap();
 
     let shared: Vec<(String, String)> = packs
         .rule_sets()
@@ -1991,8 +2174,15 @@ fn a_plugin_with_a_category_only_clash_and_a_rule_clash_is_refused_for_the_rule_
     let mut w = World::new();
     w.install(&spec);
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     assert!(
         matches!(
@@ -2014,9 +2204,34 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
     w.install(&Spec::new("acme").rules(&["a"]));
     let (clash, local) = colliding_with_core_as("other");
     w.install(&clash);
-    let mut loaded = load_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST).unwrap();
-    loaded.extend(load_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST).unwrap());
-    loaded.extend(load_synced(&ids(&["other"]), &w.lock(), &w.store(), NO_TRUST).unwrap());
+    let mut loaded = load_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+    )
+    .unwrap();
+    loaded.extend(
+        load_synced(
+            &ids(&["acme"]),
+            &w.lock(),
+            &w.store(),
+            NO_TRUST,
+            &KeyPolicy::default(),
+        )
+        .unwrap(),
+    );
+    loaded.extend(
+        load_synced(
+            &ids(&["other"]),
+            &w.lock(),
+            &w.store(),
+            NO_TRUST,
+            &KeyPolicy::default(),
+        )
+        .unwrap(),
+    );
     loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
 
     let err = Packs::new(loaded, &[]).unwrap_err();
@@ -2070,8 +2285,15 @@ fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] l
     let mut w = World::new();
     w.install(&spec);
 
-    let err =
-        Packs::with_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST, &[]).unwrap_err();
+    let err = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap_err();
 
     assert!(
         matches!(
@@ -2113,7 +2335,16 @@ fn core_clashes_across_plugins_name_the_lowest_qualified_id_in_any_order(#[case]
     let mut loaded = Vec::new();
     for &i in order {
         let name = ["alpha", "beta", "gamma"][i];
-        loaded.extend(load_synced(&ids(&[name]), &w.lock(), &w.store(), NO_TRUST).unwrap());
+        loaded.extend(
+            load_synced(
+                &ids(&[name]),
+                &w.lock(),
+                &w.store(),
+                NO_TRUST,
+                &KeyPolicy::default(),
+            )
+            .unwrap(),
+        );
     }
     loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
 
@@ -2141,7 +2372,16 @@ fn duplicate_ids_name_the_lowest_qualified_id_in_any_order(#[case] order: &[&'st
     w.install(&Spec::new("beta").rules(&["a", "b"]));
     let mut loaded = Vec::new();
     for name in order {
-        loaded.extend(load_synced(&ids(&[name]), &w.lock(), &w.store(), NO_TRUST).unwrap());
+        loaded.extend(
+            load_synced(
+                &ids(&[name]),
+                &w.lock(),
+                &w.store(),
+                NO_TRUST,
+                &KeyPolicy::default(),
+            )
+            .unwrap(),
+        );
     }
 
     let err = Packs::new(loaded, &[]).unwrap_err();
@@ -2176,7 +2416,16 @@ fn core_clashes_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
     w.install(&extra);
     let mut loaded = Vec::new();
     for name in order {
-        loaded.extend(load_synced(&ids(&[name]), &w.lock(), &w.store(), NO_TRUST).unwrap());
+        loaded.extend(
+            load_synced(
+                &ids(&[name]),
+                &w.lock(),
+                &w.store(),
+                NO_TRUST,
+                &KeyPolicy::default(),
+            )
+            .unwrap(),
+        );
     }
     loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
 
@@ -2203,7 +2452,16 @@ fn duplicates_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
     w.install(&Spec::new("acme-extra").rules(&["a"]));
     let mut loaded = Vec::new();
     for name in order {
-        loaded.extend(load_synced(&ids(&[name]), &w.lock(), &w.store(), NO_TRUST).unwrap());
+        loaded.extend(
+            load_synced(
+                &ids(&[name]),
+                &w.lock(),
+                &w.store(),
+                NO_TRUST,
+                &KeyPolicy::default(),
+            )
+            .unwrap(),
+        );
     }
 
     let err = Packs::new(loaded, &[]).unwrap_err();
@@ -2222,8 +2480,24 @@ fn duplicates_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
 fn the_same_qualified_rule_id_supplied_twice_is_refused() {
     let mut w = World::new();
     w.install(&Spec::new("acme").rules(&["a"]));
-    let mut loaded = load_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST).unwrap();
-    loaded.extend(load_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST).unwrap());
+    let mut loaded = load_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+    )
+    .unwrap();
+    loaded.extend(
+        load_synced(
+            &ids(&["acme"]),
+            &w.lock(),
+            &w.store(),
+            NO_TRUST,
+            &KeyPolicy::default(),
+        )
+        .unwrap(),
+    );
 
     let err = Packs::new(loaded, &[]).unwrap_err();
 
@@ -2236,7 +2510,14 @@ fn a_plugin_listed_before_the_core_is_still_checked_against_the_core_ids() {
     let (spec, _) = colliding_with_core();
     let mut w = World::new();
     w.install(&spec);
-    let mut loaded = load_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST).unwrap();
+    let mut loaded = load_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+    )
+    .unwrap();
     loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
 
     let err = Packs::new(loaded, &[]).unwrap_err();
@@ -2284,7 +2565,14 @@ fn a_rule_with_4097_tokens_is_refused_with_the_rule_entries_budget() {
     let mut w = World::new();
     w.install(&spec);
 
-    let err = load_synced(&ids(&["acme"]), &w.lock(), &w.store(), NO_TRUST).unwrap_err();
+    let err = load_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+    )
+    .unwrap_err();
 
     assert_eq!(err.code(), Some("rules-budget-exceeded"), "{err}");
     assert_eq!(err.budget(), Some((PackBudget::RuleEntries, 4096)), "{err}");
@@ -2442,8 +2730,229 @@ fn a_forged_record_and_a_swapped_tree_do_not_load_a_data_plugin() {
     ))
     .unwrap();
 
-    let err = load_synced(&ids(&["acme"]), &lock, &w.store(), NO_TRUST).unwrap_err();
+    let err = load_synced(
+        &ids(&["acme"]),
+        &lock,
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+    )
+    .unwrap_err();
 
     assert!(matches!(err, SyncedError::Tampered { .. }), "{err}");
     assert_eq!(err.code(), Some("plugin-tampered"));
+}
+
+/// The two fixed minisign public keys of the plugins test fixture.
+const KEY_A: &str = "RWRxKYFmhTOTlF4dZfQiksjUwa9hMA1yuN35jOIAQKIimPtv5bjRXTEY";
+const KEY_B: &str = "RWRRIIgHQg1gzQLcqtxsaLPEIESQOk6K95Uu4Hzms+lijW6eYTQpVaLv";
+
+fn key(b64: &str) -> slopvac_plugins::sign::PublicKey {
+    slopvac_plugins::sign::PublicKey::from_base64(b64).unwrap()
+}
+
+/// A policy that pins `keys` for `registry.example` and the namespace `acme`.
+fn pinned(keys: &[&str]) -> KeyPolicy {
+    KeyPolicy {
+        pinned: std::collections::BTreeMap::from([(
+            slopvac_plugins::sign::PinScope::new("registry.example", "acme"),
+            keys.iter().map(|k| key(k)).collect(),
+        )]),
+        ..KeyPolicy::default()
+    }
+}
+
+/// A data plugin `rulepack` with one rule, cached the way sync leaves an OCI entry signed by
+/// `KEY_A`: the manifest and its layer in the blobs, the tree under its hash, and a lock entry
+/// with the signature table.
+fn signed_world() -> (World, Lockfile) {
+    signed_world_from("oci://registry.example/acme/rulepack:1.0.0")
+}
+
+/// [`signed_world`] with the lock entry's source set to `source`.
+fn signed_world_from(source: &str) -> (World, Lockfile) {
+    let w = World::new();
+    let spec = Spec::new("rulepack").rules(&["zorblax"]);
+    let tree = w.write_tree(&spec);
+    let archive = targz_of_dir(&tree);
+    let layer = slopvac_plugins::oci::Digest::of(&archive);
+    let manifest = format!(
+        "{{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\
+         \"config\":{{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"{}\",\"size\":2}},\
+         \"layers\":[{{\"mediaType\":\"application/vnd.slopvac.pack.layer.v1.tar+gzip\",\"digest\":\"{layer}\",\"size\":{}}}]}}",
+        slopvac_plugins::oci::Digest::of(b"{}"),
+        archive.len()
+    );
+    let manifest_digest = slopvac_plugins::oci::Digest::of(manifest.as_bytes());
+    let blobs = w.tmp.path().join("store/blobs");
+    fs::create_dir_all(&blobs).unwrap();
+    fs::write(blobs.join(layer.hex()), &archive).unwrap();
+    fs::write(blobs.join(manifest_digest.hex()), &manifest).unwrap();
+    let hash = tree_hash(&tree).unwrap();
+    let trees = w.tmp.path().join("store/trees");
+    fs::rename(&tree, trees.join(format!("tree-{}", hash.hex()))).unwrap();
+    let lock = Lockfile::parse(&format!(
+        "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+         slopvac_api = 1\nsource = \"{source}\"\n\
+         digest = \"{manifest_digest}\"\n[plugins.signature]\nkey_id = \"{}\"\n\
+         not_before = \"2026-11-01T00:00:00Z\"\n",
+        key(KEY_A).key_id()
+    ))
+    .unwrap();
+    (w, lock)
+}
+
+/// A signed entry whose OCI source does not parse is refused as not installed, because sync
+/// parses the source before it fetches anything. The refusal keeps the kind of the parse failure
+/// as its source, and no text in its chain names the source or the registry.
+#[test]
+fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failure() {
+    // No tag and no digest: the lock reader keeps the text, and a reference needs a target.
+    let (w, lock) = signed_world_from("oci://registry.example/acme/rulepack");
+
+    let err = load_synced(
+        &ids(&["rulepack"]),
+        &lock,
+        &w.store(),
+        NO_TRUST,
+        &pinned(&[KEY_A]),
+    )
+    .unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-not-installed"));
+    assert_eq!(
+        err.to_string(),
+        "plugin `rulepack` is locked but not installed; run `slopvac plugins sync`"
+    );
+    let source = std::error::Error::source(&err).expect("the refusal keeps its cause");
+    assert_eq!(
+        source.downcast_ref::<slopvac_packs::SourceCause>(),
+        Some(&slopvac_packs::SourceCause::Invalid),
+        "{source:?}"
+    );
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        let shown = format!("{e} {e:?}");
+        for named in ["oci://", "registry.example", "acme/rulepack"] {
+            assert!(!shown.contains(named), "{shown}");
+        }
+        next = e.source();
+    }
+}
+
+/// The store of [`signed_world`] holds no cached statement or signature, so with the signing key
+/// pinned the load has nothing to verify, and refuses the entry.
+#[test]
+fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pinned() {
+    let (w, lock) = signed_world();
+
+    let result = load_synced(
+        &ids(&["rulepack"]),
+        &lock,
+        &w.store(),
+        NO_TRUST,
+        &pinned(&[KEY_A]),
+    );
+
+    let loaded: Vec<String> = result
+        .as_ref()
+        .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
+        .unwrap_or_default();
+    assert_eq!(loaded, Vec::<String>::new(), "nothing from the entry loads");
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("signature-invalid"));
+    assert_eq!(
+        err.to_string(),
+        "plugin `rulepack`: signature check failed: the artifact has no signature"
+    );
+}
+
+/// Every file under `dir`, by path, with its bytes.
+fn tree_bytes(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fn walk(dir: &Path, base: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else {
+                let name = path.strip_prefix(base).unwrap().display().to_string();
+                out.insert(name, fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// A policy that pins each `(registry, namespace, key)` of `pins`.
+fn pinned_in(pins: &[(&str, &str, &str)]) -> KeyPolicy {
+    let mut pinned: std::collections::BTreeMap<_, Vec<_>> = std::collections::BTreeMap::new();
+    for (registry, namespace, k) in pins {
+        pinned
+            .entry(slopvac_plugins::sign::PinScope::new(registry, namespace))
+            .or_default()
+            .push(key(k));
+    }
+    KeyPolicy {
+        pinned,
+        ..KeyPolicy::default()
+    }
+}
+
+/// A signed entry loads only while the policy pins its key for its pair. With no key for the
+/// pair, the next step is to pin one, also when the signing key is pinned for another namespace
+/// on the same registry, or for the same namespace on another registry. With another key for
+/// the pair, as after a rotation, the next step is to update.
+#[rstest]
+#[case::unpinned(
+    &[],
+    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
+)]
+#[case::rotated(
+    &[("registry.example", "acme", KEY_B)],
+    "is not pinned for namespace `acme`, which pins another key; run `slopvac plugins update` for a release that key signs"
+)]
+#[case::pinned_for_another_namespace(
+    &[("registry.example", "other", KEY_A)],
+    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
+)]
+#[case::pinned_on_another_registry(
+    &[("ghcr.io", "acme", KEY_A)],
+    "is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`"
+)]
+fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
+    #[case] pins: &[(&str, &str, &str)],
+    #[case] next_step: &str,
+) {
+    let (w, lock) = signed_world();
+    let before = tree_bytes(&w.tmp.path().join("store"));
+
+    let result = load_synced(
+        &ids(&["rulepack"]),
+        &lock,
+        &w.store(),
+        NO_TRUST,
+        &pinned_in(pins),
+    );
+
+    let loaded: Vec<String> = result
+        .as_ref()
+        .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
+        .unwrap_or_default();
+    assert_eq!(loaded, Vec::<String>::new(), "nothing from the entry loads");
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("signature-invalid"));
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "plugin `rulepack`: signature check failed: key {} {next_step}",
+            key(KEY_A).key_id()
+        )
+    );
+    assert_eq!(
+        tree_bytes(&w.tmp.path().join("store")),
+        before,
+        "the load changed the store"
+    );
 }

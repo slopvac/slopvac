@@ -13,9 +13,11 @@ use slopvac_messages::{Catalog, Entry, render};
 use crate::lock::LockDiff;
 use crate::messages::cli::{Reported, RunError};
 use crate::messages::sync::{cache_tampered, cache_unreadable, config_drift, update_busy};
+use crate::messages::trust::store_damaged;
 use crate::revoke::RevocationError;
+use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
-use crate::trust::TrustError;
+use crate::trust::{TrustError, is_fixed_store_reason};
 use crate::update::UpdateError;
 
 /// The CI refusal when the configured plugin ids and the lock disagree. It keeps the
@@ -117,15 +119,36 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
 pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
     let text = match e {
         SyncError::Revocation(inner) => return revocation(inner),
+        SyncError::Unsigned { .. }
+        | SyncError::Sign { .. }
+        | SyncError::SignatureDiffersFromLock { .. } => return signature(e),
         SyncError::CacheTampered { id, path } => cache_tampered(id, Path::new(&under(path, root))),
         SyncError::CacheUnreadable { id, path, cause } => {
             cache_unreadable(id, Path::new(&under(path, root)), cause)
         }
         SyncError::OfflinePackMissing { .. }
-        | SyncError::Unsigned { .. }
+        | SyncError::ManifestMismatch { .. }
+        | SyncError::ManifestNoKind { .. }
+        | SyncError::ManifestNotUtf8 { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
         | SyncError::LockMismatch(_) => e.to_string(),
+        _ => withheld(e.code()),
+    };
+    Reported::new(e.code(), text)
+}
+
+/// A refusal of the signature check. It names no path, so it needs no root. The text shows for
+/// an entry the lock does not sign, and for a key that its pair no longer pins when the key id
+/// is a well-formed key id, because each names the next step. The key id of a statement is not
+/// verified, and any other signature text can quote the statement, so those are withheld.
+pub(crate) fn signature(e: &SyncError) -> Reported {
+    let text = match e {
+        SyncError::Unsigned { .. } => e.to_string(),
+        SyncError::Sign {
+            source: SignError::KeyReplaced { key_id, .. },
+            ..
+        } if is_key_id(key_id) => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
@@ -152,17 +175,38 @@ fn code(e: &TrustError) -> Option<&'static str> {
 /// A trust store failure: the reported failure when it has a code, else the sentence alone.
 /// A refused program or environment, and an unusable trust key, report the code of the spawn
 /// path. A tree with no location to hash reports `plugins-trust-inputs-failed`. A failure of
-/// the store itself has no code of its own and reports `plugins-store-failed`.
-pub(crate) fn store(e: &TrustError) -> Result<Reported, String> {
+/// the store itself has no code of its own and reports `plugins-store-failed`. A store the
+/// reader refuses for a fixed reason shows that reason and its path under `root`.
+pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
     let text = match e {
         TrustError::Revocation(inner) => return Ok(revocation(inner)),
+        TrustError::Corrupt {
+            path,
+            why,
+            not_json: false,
+        } if is_fixed_store_reason(why) => {
+            store_damaged(&under(path, root), why)
+        }
         TrustError::NotAHash(_)
         | TrustError::NamespaceBound { .. }
         | TrustError::ReservedNamespace { .. }
-        | TrustError::NotPinned(_)
+        | TrustError::NotPinned { .. }
         | TrustError::Revoked(_)
         | TrustError::TooLarge { .. }
-        | TrustError::TreeUnresolved(_) => e.to_string(),
+        | TrustError::TreeUnresolved(_)
+        | TrustError::KeyInvalid { .. }
+        | TrustError::FingerprintMismatch { .. }
+        | TrustError::RotationFile { .. }
+        | TrustError::RotationStatement { .. }
+        | TrustError::RevocationsMissing
+        // A parse or key failure can quote the statement, so only the fixed causes print.
+        | TrustError::Rotation(
+            SignError::BadSignature
+            | SignError::KeyNotPinned { .. }
+            | SignError::Mismatch(_)
+            | SignError::Rollback(_)
+            | SignError::StatementTooLarge,
+        ) => e.to_string(),
         _ => withheld(code(e).unwrap_or(STORE_FAILED)),
     };
     match code(e) {
@@ -216,7 +260,7 @@ mod tests {
     #[test]
     fn a_refused_program_reports_the_spawn_code_not_the_store_code() {
         let e = TrustError::Program("/home/someone/prog".to_owned());
-        let r = store(&e).unwrap();
+        let r = store(Path::new("/project"), &e).unwrap();
         assert_eq!(slopvac_messages::Catalog::code(&r), "plugin-usage");
         assert_eq!(
             r.to_string(),
@@ -242,7 +286,7 @@ mod tests {
                 "trust-key-unusable",
             ),
         ] {
-            let r = store(&e).unwrap();
+            let r = store(Path::new("/project"), &e).unwrap();
             assert_eq!(slopvac_messages::Catalog::code(&r), code);
         }
     }
@@ -252,9 +296,10 @@ mod tests {
         let e = TrustError::Corrupt {
             path: "/x/trust.json".into(),
             why: "w".to_owned(),
+            not_json: false,
         };
         assert_eq!(
-            store(&e).unwrap_err(),
+            store(Path::new("/project"), &e).unwrap_err(),
             "plugins-store-failed: details are withheld because they can name paths outside the project"
         );
     }

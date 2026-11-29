@@ -1,0 +1,82 @@
+<!-- slopvac-disable -->
+### `core:ai-tells-register.false-agency-remainder`: Judge whether an abstraction occupies the subject slot
+
+- Category: `ai-tells-register`
+- Scope: `sentence`
+- Kind: `judgement`
+- Severity: `suggestion`
+- Question: Is the subject performing deliberate intent or choice, or is it a checkable technical actor under a specification? If it is a MUST/MUST NOT/DEFAULT line, imperative steering, quoted text, or a component causally operating, PRESERVE; flag only unowned intent, merit, or self-causation.
+- Fix: Name the human. Where no specific person fits, use "you" and put the reader in the seat.
+- Example 1, `bad`:
+
+  ```text
+  The complaint becomes a fix.
+  ```
+
+  `good`:
+
+  ```text
+  The team fixed it that week.
+  ```
+- Example 2, `bad`:
+
+  ```text
+  A bet lives or dies in days.
+  ```
+
+  `good`:
+
+  ```text
+  You learn within a week whether the bet paid.
+  ```
+- Example 3, `bad`:
+
+  ```text
+  The parser rejects malformed JSON.
+  ```
+
+  `good`: none.
+
+  Note: preserve: technical actor performing a checkable operation
+- Example 4, `bad`:
+
+  ```text
+  The cache evicts entries.
+  ```
+
+  `good`: none.
+
+  Note: preserve: component performing a checkable operation
+- Example 5, `bad`:
+
+  ```text
+  MUST reject invalid input.
+  ```
+
+  `good`: none.
+
+  Note: preserve: normative specification line
+- Example 6, `bad`:
+
+  ```text
+  Run the migration.
+  ```
+
+  `good`: none.
+
+  Note: preserve: imperative steering
+- Example 7, `bad`:
+
+  ```text
+  The cache wants to protect you.
+  ```
+
+  `good`:
+
+  ```text
+  The cache evicts entries.
+  ```
+- Source: AI tells catalog — register.md ("False agency")
+- Source note: Judgement remainder of prose-agency.false-agency, which mechanises the seven named subject-verb bands. This rule carries the open case, because the catalog's own definition -- "an abstraction promoted to actor" -- is productive: any abstract noun can occupy the subject slot, so no closed list finishes the job. The catalog distinguishes it from the two entries around it: those grant a component desert ("earns its keep", ai-tells-register.anthropomorphised-justification-core) or self-causation ("falls out naturally", ai-tells-register.organic-consequence-core). An artifact that disclaims a claim ("this change makes no claim about...") is ai-tells-register.disclaimed-claim-core, not this rule.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/ai-tells-register/false-agency-remainder/>
+<!-- slopvac-enable -->

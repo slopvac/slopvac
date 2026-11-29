@@ -47,6 +47,9 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The generator reads the rule listing from this binary, and the lint step runs it.
+      - name: Build the slopvac binary
+        run: cargo build --locked -p slopvac
       # The caller's event applies here: a push to main skips the test, because the
       # merge-group run already ran it on this tree, and still builds the site.
       - name: Test the generator
@@ -58,8 +61,6 @@ jobs:
         run: >-
           uv run python scripts/docs/build_site.py
           --out "$RUNNER_TEMP/site-src" --starlight site
-      - name: Build the slopvac binary
-        run: cargo build --locked -p slopvac
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid). Exit 2 is never a pass. The step prints the real exit
       # code and re-raises it. The pages sit outside the checkout; the binary lints them

@@ -30,6 +30,7 @@ use lsp_types::{
     TextDocumentSyncSaveOptions, TextEdit, Unregistration, UnregistrationParams, Uri,
     WorkspaceEdit,
 };
+use slopvac_engine::allow_directive;
 use slopvac_model::{Notice, PositionEncoding, Severity, SourceIndex};
 
 use slopvac_messages::render;
@@ -840,9 +841,8 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
                 rule,
             ) {
                 let at = Position::new(line, 0);
-                let directive =
-                    // ast-grep-ignore: user-text-literal
-                    format!("<!-- slopvac-allow: rule={rule} reason={reason} -->{newline}");
+                let mut directive = allow_directive(rule.as_str(), &reason);
+                directive.push_str(newline);
                 actions.push(action(
                     render(&LspMessage::ActionAllow {
                         rule: rule.to_string(),

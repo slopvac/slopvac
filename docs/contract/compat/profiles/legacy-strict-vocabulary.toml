@@ -5,6 +5,7 @@
 # when it moves a `vocabulary.path` into `terms.blocklists`.
 schema_version = 3
 description = "The 2.x strict level of the vocabulary rules. Add it after `core:legacy-strict` when the project sets a word blocklist."
+genre_settings = false
 
 [rules]
 "ste-verbs.verb-form-not-listed" = "error"

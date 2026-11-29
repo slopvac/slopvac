@@ -1,0 +1,3 @@
+# Example
+
+A small package.

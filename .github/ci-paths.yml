@@ -93,7 +93,8 @@ rust:
   - 'scripts/revocation_list.py'
   - 'tests/fixtures/workflow-escape-vectors.json'
   - 'tests/golden/**'
-  - 'evals/corpus/**'
+  # The accuracy:: ratchet reads the manifest, corpus, defect bank, labels and baseline.
+  - 'evals/**'
   - '.github/ISSUE_TEMPLATE/**'
 
 diagram-adapter:
@@ -127,7 +128,6 @@ docs-site:
   - 'schemas/**'
   # The site reads the plugin protocol code tables from this generated file.
   - 'docs/reference/plugin-protocol-codes.json'
-  - 'packages/slopvac-lint/src/slopvac/rules/**'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'

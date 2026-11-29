@@ -63,9 +63,9 @@ const MAX_META_BYTES: u64 = 64 * 1024;
 /// Ceiling on nodes (files, directories and the sidecar) in a stored tree.
 /// Extraction and verification charge the same [`NodeBudget`], and extraction
 /// clamps its limit to this ceiling, so a tree that extracts also verifies.
-const MAX_TREE_NODES: usize = 20_000;
+pub(crate) const MAX_TREE_NODES: usize = 20_000;
 /// Deepest directory nesting verification accepts (path segments).
-const MAX_TREE_DEPTH: usize = 32;
+pub(crate) const MAX_TREE_DEPTH: usize = 32;
 /// Most bytes tree verification hashes.
 const MAX_TREE_BYTES: u64 = 256 << 20;
 /// Longest sidecar line: a path of at most 1024 bytes plus its newline.
@@ -237,7 +237,8 @@ impl std::fmt::Display for TreeHash {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// Lowercase hex of `bytes`.
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {
         s.push(char::from(b"0123456789abcdef"[usize::from(b >> 4)]));
@@ -680,6 +681,26 @@ pub fn extract_targz<S: std::hash::BuildHasher>(
     executable: &HashSet<String, S>,
     limits: Limits,
 ) -> Result<Extracted, ExtractError> {
+    extract_targz_accepting(archive, store, executable, limits, |_| {
+        Ok::<(), std::convert::Infallible>(())
+    })?
+    .map_err(|never| match never {})
+}
+
+/// As [`extract_targz`], with `accept` asked about the manifest at the root of the archive, as
+/// the extraction pass read it, before the tree reaches the store. When `accept` refuses, the
+/// staged tree is removed, nothing is published, and its error is returned in the inner
+/// `Result`.
+///
+/// # Errors
+/// As [`extract_targz`].
+pub(crate) fn extract_targz_accepting<S: std::hash::BuildHasher, E>(
+    archive: impl Read,
+    store: &Path,
+    executable: &HashSet<String, S>,
+    limits: Limits,
+    accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
+) -> Result<Result<Extracted, E>, ExtractError> {
     ensure_private_dir(store)?;
     let staging_parent = store.join(".staging");
     ensure_private_child(&staging_parent)?;
@@ -690,7 +711,7 @@ pub fn extract_targz<S: std::hash::BuildHasher>(
     let root = staging.path().join("tree");
     fs::create_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
 
-    let result = unpack(archive, &root, store, executable, limits);
+    let result = unpack(archive, &root, store, executable, limits, accept);
     // Discarded copies (a duplicate of a stored tree, or a failed install) can be
     // sealed, which TempDir cannot delete. Unseal and remove them here.
     let leftover = if root.exists() {
@@ -1016,24 +1037,28 @@ struct Scanned {
     bytes: u64,
 }
 
-fn unpack<S: std::hash::BuildHasher>(
+fn unpack<S: std::hash::BuildHasher, E>(
     archive: impl Read,
     root: &Path,
     store: &Path,
     executable: &HashSet<String, S>,
     limits: Limits,
-) -> Result<Extracted, ExtractError> {
+    accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
+) -> Result<Result<Extracted, E>, ExtractError> {
     let scanned = scan_archive(archive, Some(root), executable, limits)?;
+    if let Err(refusal) = accept(scanned.manifest.as_deref()) {
+        return Ok(Err(refusal));
+    }
     let exec_set: HashSet<&str> = scanned.exec_paths.iter().map(String::as_str).collect();
     let (final_dir, quarantined) = install(root, store, &scanned.hash, &exec_set)?;
-    Ok(Extracted {
+    Ok(Ok(Extracted {
         quarantined,
         root: final_dir,
         hash: scanned.hash,
         files: scanned.files,
         bytes: scanned.bytes,
         manifest: scanned.manifest,
-    })
+    }))
 }
 
 /// The tree hash that extracting `archive` would give, with the same rules, limits and
@@ -1734,6 +1759,34 @@ pub fn tree_hash_capturing_files(
     cap: u64,
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
     hash_walk(dir, &Keep::All(cap), &mut |_, _| {})
+}
+
+/// [`tree_hash`], and every file of the tree as the same pass hashed it, by relative path, bounded
+/// only by the tree's own limits. The private copy that a spawn runs from is written from these
+/// bytes.
+///
+/// # Errors
+/// As [`tree_hash`]. A tree past the byte bound is a [`ExtractError::CaptureLimit`].
+pub(crate) fn tree_snapshot(
+    dir: &Path,
+) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
+    hash_walk(dir, &Keep::All(MAX_TREE_BYTES), &mut |_, _| {})
+}
+
+/// The files that the executable list among `files` names. `files` must come from a hash pass,
+/// which has already checked the list against the tree.
+pub(crate) fn listed_executables(
+    files: &std::collections::BTreeMap<String, Vec<u8>>,
+) -> HashSet<&str> {
+    files
+        .get(EXEC_SIDECAR)
+        .map(|list| {
+            list.split(|&b| b == b'\n')
+                .filter(|line| !line.is_empty())
+                .filter_map(|line| std::str::from_utf8(line).ok())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// [`tree_hash`], and the bytes of the file `name` at the root of the tree as the same pass

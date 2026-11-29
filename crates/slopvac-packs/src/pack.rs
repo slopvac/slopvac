@@ -760,7 +760,11 @@ impl StyleSource for PackStyles<'_> {
             .resolve(name)
             .map_err(|_| StyleError::NotFound(name.to_owned()))?;
         let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
-        Style::parse(bare, &entry.value)
+        // Only a core style may set a core-only key such as `genre_settings`.
+        match entry.provenance.source {
+            Source::Core => Style::parse(bare, &entry.value),
+            Source::Pack | Source::Plugin => Style::parse_plugin(bare, &entry.value),
+        }
     }
 }
 
@@ -775,6 +779,10 @@ impl Presets for Packs {
 
     fn check_styles(&self, listed: &[String]) -> Result<(), PresetFailure> {
         self.style_presets().check_styles(listed)
+    }
+
+    fn genre_settings(&self, listed: &[String]) -> bool {
+        self.style_presets().genre_settings(listed)
     }
 
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {

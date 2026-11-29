@@ -345,7 +345,7 @@ The config can change the hook timeouts for each plugin. The config bead owns th
 
 A plugin sees no path unless it required or asked for `document-path` and the host granted it. A granted `path` is relative to the project root. For standard input it is `<stdin>`, and for a file outside the root it is `<external>/<file name>`, as in policies.md section 1.7. It is relative, and has no `..` segment, no drive letter and no backslash. The host omits the project root, the home directory and the cache directory.
 
-The working directory of the plugin is its own installed directory, not the project. This sets only where relative paths resolve. It is not containment: 3.0 ships no sandbox, and a plugin can read any file the user can (threat-model.md, residual risk R1).
+The working directory of the plugin is its private copy of the installed tree (threat-model.md, P11), not the project. This sets only where relative paths resolve. It is not containment: 3.0 ships no sandbox, and a plugin can read any file the user can (threat-model.md, residual risk R1).
 
 ### 8.2 Paths the plugin returns
 

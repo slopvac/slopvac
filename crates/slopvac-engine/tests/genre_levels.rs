@@ -125,6 +125,24 @@ fn without_per_document_genres_the_run_genre_applies_to_every_document() {
     assert_eq!(severities(&doc), []);
 }
 
+/// A listed `core:legacy-*` style sets `genre_settings` to `false` (`docs/contract/config.md`,
+/// section 1.1). The run's genre then gives no level, so the rule keeps the `error` it ships
+/// with, where `change-comms` turns it off.
+#[test]
+fn without_genre_settings_the_run_genre_leaves_the_shipped_severity() {
+    let mut settings = settings();
+    settings.genre_assignments = None;
+    settings.genre = GenreResult {
+        id: GenreId::new("change-comms").unwrap(),
+        source: GenreSource::Explicit,
+        reasons: Vec::new(),
+    };
+    settings.genre_settings = false;
+    let doc = lint_genre(settings, "consumer");
+    assert_eq!(doc.genre.id.as_str(), "change-comms");
+    assert_eq!(severities(&doc), [Severity::Error]);
+}
+
 #[test]
 fn a_genre_without_a_tolerance_keeps_the_shipped_severity() {
     assert_eq!(
