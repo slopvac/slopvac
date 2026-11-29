@@ -330,6 +330,12 @@ pub(crate) fn rpc_code_name(number: i64) -> &'static str {
         .find(|row| row.host_maps && row.number == number)
         .map_or("internal-error", |row| row.name)
 }
+/// The reader of marked blocks in a contract document, shared with the section 3.5 table tests
+/// of the `slopvac` crate.
+#[cfg(test)]
+#[path = "../tests/doc_blocks/mod.rs"]
+mod doc_blocks;
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -337,6 +343,7 @@ mod tests {
     use rstest::rstest;
     use slopvac_messages::Catalog;
 
+    use super::doc_blocks::{self, Scan, Section};
     use super::{HOST_CODES, RPC_CODES, protocol_error_tables};
     use crate::error::{PluginError, RpcError};
     use crate::messages::host::HostMessage;
@@ -356,146 +363,22 @@ mod tests {
 
     const DOC: &str = include_str!("../../../docs/contract/plugin-protocol.md");
 
-    /// The opening run of a fenced code block: its character and length (`CommonMark`).
-    fn fence_open(line: &str) -> Option<(char, usize)> {
-        let text = line.trim_start_matches(' ');
-        if line.len() - text.len() > 3 {
-            return None;
-        }
-        let ch = text.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-        let run = text.chars().take_while(|&c| c == ch).count();
-        // A backtick fence cannot hold a backtick in its info string.
-        (run >= 3 && !(ch == '`' && text[run..].contains('`'))).then_some((ch, run))
-    }
-
-    /// Whether `line` closes a fence opened with `ch` and `run`: a run at least as long, then
-    /// nothing but white space.
-    fn fence_close(line: &str, ch: char, run: usize) -> bool {
-        let text = line.trim_start_matches(' ');
-        let found = text.chars().take_while(|&c| c == ch).count();
-        line.len() - text.len() <= 3 && found >= run && text[found..].trim().is_empty()
-    }
-
-    /// What one pass over the document finds: each generated block with its text, and the
-    /// table rows of section 10 outside every block. Code fences hide everything inside them.
-    /// A marker is a whole line, exactly `<!-- generated:NAME begin -->` or `... end -->`, and
-    /// any other line that holds the marker prefix is an error, so no reader can take a loose
-    /// marker differently.
-    #[derive(Debug, Default)]
-    struct Scan {
-        blocks: Vec<(String, String)>,
-        stray: Vec<String>,
-    }
-
-    /// The name and edge of a whole-line marker: `true` for begin.
-    fn marker(line: &str) -> Option<(&str, bool)> {
-        let rest = line.strip_prefix("<!-- generated:")?;
-        let (name, begin) = rest
-            .strip_suffix(" begin -->")
-            .map(|name| (name, true))
-            .or_else(|| rest.strip_suffix(" end -->").map(|name| (name, false)))?;
-        let valid = !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        valid.then_some((name, begin))
-    }
-
-    /// The level and title of an ATX heading: up to three spaces of indent, one to six `#`, then
-    /// a space or tab, or the end of the line (`CommonMark`). A closing run of `#` is not part
-    /// of the title.
-    fn atx_heading(line: &str) -> Option<(usize, &str)> {
-        let text = line.trim_start_matches(' ');
-        if line.len() - text.len() > 3 {
-            return None;
-        }
-        let level = text.chars().take_while(|&c| c == '#').count();
-        let rest = &text[level..];
-        if !(1..=6).contains(&level) || !(rest.is_empty() || rest.starts_with([' ', '\t'])) {
-            return None;
-        }
-        let title = rest.trim();
-        let closed = title.trim_end_matches('#');
-        let title =
-            if closed.len() < title.len() && (closed.is_empty() || closed.ends_with([' ', '\t'])) {
-                closed.trim_end()
-            } else {
-                title
-            };
-        Some((level, title))
-    }
+    /// Section 10 of plugin-protocol.md, whose blocks the generator writes.
+    const SECTION_10: Section = Section {
+        level: 2,
+        title: "10. Error codes",
+        prefix: "generated",
+        label: "section 10",
+    };
 
     fn scan(doc: &str) -> Result<Scan, String> {
-        let mut out = Scan::default();
-        let mut fence: Option<(char, usize)> = None;
-        let mut open: Option<(String, String)> = None;
-        let mut section = false;
-        let mut heading = false;
-        for line in doc.lines() {
-            // A fence decides only which marker and heading lines count. Inside a block, the
-            // raw text between the markers is compared, fences included.
-            let mut counts = fence.is_none();
-            if let Some((ch, run)) = fence {
-                if fence_close(line, ch, run) {
-                    fence = None;
-                }
-            } else if let Some(found) = fence_open(line) {
-                fence = Some(found);
-                counts = false;
-            }
-            if !counts {
-                if let Some((_, text)) = open.as_mut() {
-                    text.push_str(line);
-                    text.push('\n');
-                }
-                continue;
-            }
-            // A heading of level one or two ends the section, and only the exact title opens it.
-            if let Some((level @ (1 | 2), title)) = atx_heading(line) {
-                section = level == 2 && title == "10. Error codes";
-                heading |= section;
-            }
-            if line.contains("<!-- generated:") {
-                match (marker(line), open.take()) {
-                    (Some((name, true)), None) if section => {
-                        open = Some((name.to_owned(), String::new()));
-                    }
-                    (Some((name, true)), None) => {
-                        return Err(format!("block `{name}` is outside section 10"));
-                    }
-                    (Some((name, false)), Some((begun, text))) if name == begun => {
-                        out.blocks.push((begun, text));
-                    }
-                    _ => return Err(format!("loose or unbalanced marker line: {line:?}")),
-                }
-            } else if let Some((_, text)) = open.as_mut() {
-                text.push_str(line);
-                text.push('\n');
-            } else if section && line.trim_start().starts_with('|') {
-                out.stray.push(line.to_owned());
-            }
-        }
-        match open {
-            Some((name, _)) => Err(format!("block `{name}` is never closed")),
-            None if !heading => Err("the `## 10. Error codes` heading is missing".to_owned()),
-            None => Ok(out),
-        }
+        doc_blocks::scan(doc, &SECTION_10)
     }
 
     /// The text of the one generated block `name`. A missing or repeated block means the
     /// document drifted from the table.
     fn block_in(doc: &str, name: &str) -> Result<String, String> {
-        let mut found = scan(doc)?
-            .blocks
-            .into_iter()
-            .filter(|(block, _)| block == name);
-        match (found.next(), found.next()) {
-            (Some((_, text)), None) => Ok(text),
-            (first, second) => Err(format!(
-                "`{name}` needs exactly one block, found {}",
-                usize::from(first.is_some()) + usize::from(second.is_some())
-            )),
-        }
+        doc_blocks::block_in(doc, &SECTION_10, name)
     }
 
     fn block(name: &str) -> String {
