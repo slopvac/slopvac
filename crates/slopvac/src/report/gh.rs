@@ -7,9 +7,9 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::REPOSITORY;
@@ -248,8 +248,8 @@ pub fn command_line(title: &str, body_file: &Path) -> Option<String> {
 struct Answer {
     /// The exit status, `None` when the run was killed at the deadline.
     code: Option<i32>,
-    /// The first `cap` bytes of standard output.
-    out: String,
+    /// The first `cap` bytes of standard output, as written.
+    out: Vec<u8>,
     /// Standard output held more than `cap` bytes.
     overflow: bool,
 }
@@ -268,9 +268,24 @@ fn drain(mut stdout: impl Read, cap: usize) -> std::io::Result<(Vec<u8>, bool)> 
     Ok((kept, overflow))
 }
 
-/// Run `program` with `args`, no input, and kill it at the deadline. Standard output is read on
-/// a thread while the child runs. Standard error goes to the null device, so it cannot fill a
-/// pipe either.
+/// Whether the child has exited. The exit stays unreaped, so its pid still names its process
+/// group and the group can be signalled safely.
+fn has_exited(child: &Child) -> std::io::Result<bool> {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    Ok(waitid(WaitId::Pid(Pid::from_child(child)), options)?.is_some())
+}
+
+/// End the process group of an unreaped child: the child and everything it started. An error
+/// means the group is already empty.
+fn kill_group(child: &Child) {
+    use rustix::process::{Pid, Signal, kill_process_group};
+    let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
+}
+
+/// Run `program` with `args`, no input, in a process group of its own, and kill the group at
+/// the deadline. Standard output is read on a thread while the child runs. Standard error goes
+/// to the null device, so it cannot fill a pipe either.
 fn run(
     program: &OsStr,
     args: &[OsString],
@@ -285,37 +300,44 @@ fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn()
         .map_err(|_| GhError::Missing)?;
     let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
+        kill_group(&child);
         let _ = child.wait();
         return Err(GhError::Failed(None));
     };
-    let (sender, receiver) = mpsc::channel();
+    let (sender, receiver) = crossbeam_channel::bounded(1);
     std::thread::spawn(move || {
         // The receiver is gone after a timeout, and nobody needs the answer then.
         let _ = sender.send(drain(stdout, cap));
     });
     let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => {
+    loop {
+        match has_exited(&child) {
+            Ok(true) => break,
+            Ok(false) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             _ => {
-                let _ = child.kill();
+                kill_group(&child);
                 let _ = child.wait();
+                // Every holder of the pipe is dead, so the reader ends at once. The wait is
+                // bounded anyway, and the answer is not needed.
+                let _ = receiver.recv_timeout(Duration::from_secs(1));
                 return Ok(Answer {
                     code: None,
-                    out: String::new(),
+                    out: Vec::new(),
                     overflow: false,
                 });
             }
         }
-    };
-    // The child is gone, so its end of the pipe is closed, unless a grandchild kept it open.
+    }
+    // What `gh` started and left running would hold its output open: end it while the pid of
+    // the group is still reserved.
+    kill_group(&child);
+    let status = child.wait().map_err(|_| GhError::Failed(None))?;
     let wait = deadline
         .saturating_duration_since(Instant::now())
         .max(Duration::from_secs(1));
@@ -324,7 +346,7 @@ fn run(
     };
     Ok(Answer {
         code: status.code(),
-        out: String::from_utf8_lossy(&kept).into_owned(),
+        out: kept,
         overflow,
     })
 }
@@ -349,7 +371,7 @@ impl Gh for SystemGh {
             SHORT_ANSWER_CAP,
         )?;
         match answer.code {
-            Some(0) => Ok(answer.out.trim().to_owned()),
+            Some(0) => Ok(String::from_utf8_lossy(&answer.out).trim().to_owned()),
             code => Err(GhError::Failed(code)),
         }
     }
@@ -365,7 +387,8 @@ impl Gh for SystemGh {
             // More than the cap cannot be a list of `SEARCH_LIMIT` issues, whatever its start says.
             Some(0) if answer.overflow => Err(GhError::Unreadable),
             Some(0) => {
-                serde_json::from_str(&answer.out).map_err(|e| GhError::Undecodable(Decode::of(&e)))
+                let text = String::from_utf8(answer.out).map_err(|_| GhError::Unreadable)?;
+                serde_json::from_str(&text).map_err(|e| GhError::Undecodable(Decode::of(&e)))
             }
             code => Err(GhError::Failed(code)),
         }
@@ -581,6 +604,55 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         assert!(cause.contains("line 1"), "{cause:?}");
         assert!(!cause.contains("SECRETVALUE"), "{cause:?}");
         assert!(!err.to_string().contains("SECRETVALUE"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_that_is_not_utf8_is_refused_even_when_it_would_repair_into_a_list() {
+        let dir = tempfile::tempdir().unwrap();
+        // The byte 0xFF inside a title: a lossy conversion turns it into valid JSON.
+        let body = r#"printf '[{"title":"a\377","url":"u"}]'"#;
+        let gh = SystemGh::at(script(dir.path(), body), GH_TIMEOUT);
+        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
+    }
+
+    /// Whether `pid` is gone: no such process, or one that is only waiting to be reaped.
+    #[cfg(unix)]
+    fn gone(pid: &str) -> bool {
+        for _ in 0..50 {
+            let out = Command::new("ps")
+                .args(["-o", "stat=", "-p", pid])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&out.stdout);
+            if state.trim().is_empty() || state.trim().starts_with('Z') {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_ends_what_gh_started_and_leaves_no_process_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        // A background process that holds standard output, then `gh` itself hangs.
+        let body = format!(
+            "sleep 60 &\necho $! > '{}'\nsleep 60",
+            pid_file.display()
+        );
+        let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
+        let started = Instant::now();
+        assert_eq!(gh.search("x"), Err(GhError::Failed(None)));
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        assert!(gone(pid.trim()), "process {} is still running", pid.trim());
     }
 
     #[cfg(unix)]
