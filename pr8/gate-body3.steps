@@ -1,0 +1,5 @@
+build-slopvac: cd /home/sjors/personal/dev/slopvac-wt/pr8-v2 && git rev-parse HEAD && git status --porcelain && cargo build -p slopvac --locked
+sha-config: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-steps2/slopvac.toml /home/sjors/personal/dev/slopvac-wt/pr8-v2/slopvac.toml
+sha-body: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps2 && git rev-parse HEAD && git status --porcelain && sha256sum pr8/body.md
+gate-body: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps2 && /home/sjors/personal/dev/slopvac-wt/pr8-v2/target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-steps2/slopvac.toml pr8/body.md
+status-after: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps2 && git status --porcelain
