@@ -519,3 +519,29 @@ def test_the_gate_step_runs_in_a_shell_that_stops_on_error(docs):
         ((docs[GATE_WORKFLOW].get("defaults") or {}).get("run") or {}).get("shell"),
     }
     assert shells <= {None, "bash", "bash -eo pipefail {0}"}
+
+
+@pytest.mark.parametrize(
+    "key", ["if", "env", "working-directory", "timeout-minutes", "shell", "id"]
+)
+def test_the_gate_step_sets_no_key_that_could_skip_or_reconfigure_it(docs, key):
+    assert key not in gate_run_step(docs)
+
+
+def test_the_gate_step_is_last_and_the_job_has_no_other_skip(docs):
+    """The gate step is the job's last step, so no later step can matter.
+
+    A step-level `if` would leave the job green without running one item, so the step
+    keeps only `name` and `run`. The job's own `if` is the draft skip and nothing else,
+    and no `defaults` can move the working directory or the shell. The job `env` is pinned
+    exactly, and the workflow sets none.
+    """
+    job = gate_job(docs)
+    step = gate_run_step(docs)
+    assert job["steps"][-1] is step
+    assert set(step) == {"name", "run"}
+    assert job["if"] == "github.event.pull_request.draft != true"
+    assert "defaults" not in job
+    assert "defaults" not in docs[GATE_WORKFLOW]
+    assert job["env"] == {"SLOPVAC_REQUIRE_NEXTEST": "1"}
+    assert "env" not in docs[GATE_WORKFLOW]
