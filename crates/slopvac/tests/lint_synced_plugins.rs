@@ -397,7 +397,9 @@ fn a_locked_plugin_without_its_store_tree_is_not_installed_and_names_no_absolute
         "categories = [\"categories/c.json\"]",
         &[("categories/c.json", category())],
     );
-    fs::remove_dir_all(sandbox.home().join("data/slopvac/trees")).unwrap();
+    // The store's trees are read-only, so they are moved aside rather than removed.
+    let store = sandbox.home().join("data/slopvac");
+    fs::rename(store.join("trees"), store.join("trees-aside")).unwrap();
 
     let (code, report, stderr) = sandbox.lint();
 
