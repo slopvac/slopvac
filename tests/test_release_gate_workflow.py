@@ -11,8 +11,10 @@ no environment.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import subprocess
 from copy import deepcopy
 from pathlib import Path
 
@@ -545,3 +547,69 @@ def test_the_gate_step_is_last_and_the_job_has_no_other_skip(docs):
     assert "defaults" not in docs[GATE_WORKFLOW]
     assert job["env"] == {"SLOPVAC_REQUIRE_NEXTEST": "1"}
     assert "env" not in docs[GATE_WORKFLOW]
+
+
+# --- the gate learns which tag it runs for --------------------------------------
+
+# The tag expression each caller already classifies: publish-pypi.yml's `validate` job
+# parses `inputs.tag || github.ref_name`, and release.yml's `route` job reads
+# `github.ref_name` (its gate job runs only on a tag push).
+CALLER_TAG = {
+    "publish-pypi.yml": "${{ inputs.tag || github.ref_name }}",
+    "release.yml": "${{ github.ref_name }}",
+}
+INPUT_TAG = re.compile(r"\$\{\{\s*inputs\.tag\s*\}\}")
+
+
+def test_the_gate_workflow_requires_a_tag_from_its_callers(docs):
+    inputs = docs[GATE_WORKFLOW]["on"]["workflow_call"] or {}
+    tag = (inputs.get("inputs") or {}).get("tag") or {}
+    assert (tag.get("required"), tag.get("type")) == ("true", "string")
+
+
+@pytest.mark.parametrize("workflow", RELEASE_WORKFLOWS)
+def test_each_release_workflow_passes_its_tag_to_the_gate(docs, workflow):
+    job = docs[workflow]["jobs"][GATE]
+    assert job["uses"] == f"./.github/workflows/{GATE_WORKFLOW}"
+    assert job.get("with") == {"tag": CALLER_TAG[workflow]}
+
+
+def gate_argv(docs: dict[str, dict], tag_input: str) -> list[str]:
+    """The argv the gate step hands to `uv`, when the `tag` input is `tag_input`.
+
+    The step runs in bash with `uv` replaced by a function that prints its arguments, and
+    with the workflow, job and step env, where `${{ inputs.tag }}` takes the value. A
+    pull request run has no input, so an empty value stands for it. No expression may be
+    pasted into the script itself, where a tag name would be shell syntax.
+    """
+    step = gate_run_step(docs)
+    assert "${{" not in step["run"]
+    env = {
+        **(docs[GATE_WORKFLOW].get("env") or {}),
+        **(gate_job(docs).get("env") or {}),
+        **(step.get("env") or {}),
+    }
+    resolved = {k: INPUT_TAG.sub(lambda _: tag_input, v) for k, v in env.items()}
+    assert not [k for k, v in resolved.items() if "${{" in v]
+    script = 'uv() { printf "%s\\0" "$@"; }\n' + step["run"]
+    done = subprocess.run(
+        ["bash", "-e", "-c", script],
+        env={"PATH": os.environ["PATH"], **resolved},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.split("\0")[:-1]
+
+
+@pytest.mark.parametrize(
+    "tag",
+    ["rc/v3.0.0-rc.1", "v3.0.0", "v3.0.0$(false);exit 0"],
+    ids=["rc", "stable", "shell"],
+)
+def test_the_gate_step_passes_the_tag_input_as_one_argument(docs, tag):
+    assert gate_argv(docs, tag) == [*GATE_COMMAND[1:], "--tag", tag]
+
+
+def test_the_gate_step_passes_no_tag_on_a_pull_request_run(docs):
+    assert gate_argv(docs, "") == GATE_COMMAND[1:]
