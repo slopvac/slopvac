@@ -17,7 +17,7 @@
 //! 2.x config, `crates/slopvac-migrate/tests/fixtures/repo-2x.toml`, so the two cannot drift.
 
 mod migration_e2e {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::Output;
@@ -30,6 +30,61 @@ mod migration_e2e {
 
     /// The backup directory that `migrate --write` creates, which holds a timestamp.
     const BACKUP: &str = ".slopvac";
+
+    /// One rule in one document whose 3.0 level after `migrate --preserve-behavior` differs from
+    /// the level 2.x measured. Each entry is an rc.1 blocker that its bead tracks. The test fails
+    /// when an entry stops holding exactly as written, so a fix or a different wrong level
+    /// shows up and the entry is removed or updated.
+    struct KnownGap {
+        /// The bead that tracks the gap.
+        bead: &'static str,
+        fixture: &'static str,
+        document: &'static str,
+        rule: &'static str,
+        /// The level 2.x measured.
+        level_2x: &'static str,
+        /// The level `lint --explain-config` reports, or `None` when it reports the rule at no
+        /// level.
+        level_3x: Option<&'static str>,
+    }
+
+    /// The known gaps, one entry per fixture, document and rule.
+    ///
+    /// - `slopvac-8l4.12.72`: lint never runs the generated `ste-words.spelling` rule, so the
+    ///   rule has no 3.0 level.
+    /// - `slopvac-8l4.16.55`: the built-in genre chain (layer 3) outranks the
+    ///   `core:legacy-<profile>` style (layer 2), so a genre file's rule level replaces the
+    ///   2.x level.
+    const KNOWN_GAPS: &[KnownGap] = &[];
+
+    /// A rule in a document whose 3.0 level differs from 2.x.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Mismatch {
+        document: String,
+        rule: String,
+        level_2x: Option<String>,
+        level_3x: Option<String>,
+    }
+
+    impl Mismatch {
+        fn describe(&self) -> String {
+            format!(
+                "{}: {}: 2.x {:?}, 3.0 {:?}",
+                self.document, self.rule, self.level_2x, self.level_3x
+            )
+        }
+    }
+
+    impl From<&KnownGap> for Mismatch {
+        fn from(gap: &KnownGap) -> Self {
+            Self {
+                document: gap.document.to_owned(),
+                rule: gap.rule.to_owned(),
+                level_2x: Some(gap.level_2x.to_owned()),
+                level_3x: gap.level_3x.map(str::to_owned),
+            }
+        }
+    }
 
     /// How a test runs `migrate`.
     #[derive(Debug, Clone, Copy)]
@@ -247,6 +302,7 @@ mod migration_e2e {
 
         let paths: Vec<&str> = files.keys().map(String::as_str).collect();
         let got = levels_3x(&project, &paths)?;
+        let mut found: Vec<Mismatch> = Vec::new();
         for (file, measured) in files {
             let want: BTreeMap<String, String> = measured["levels"]
                 .as_object()
@@ -257,14 +313,42 @@ mod migration_e2e {
             let have = got
                 .get(file)
                 .ok_or_else(|| format!("{name}: no explain record for {file}"))?;
-            let differ: Vec<String> = want
-                .keys()
-                .chain(have.keys())
-                .filter(|id| want.get(*id) != have.get(*id))
-                .map(|id| format!("{id}: 2.x {:?}, 3.0 {:?}", want.get(id), have.get(id)))
-                .collect();
-            assert!(differ.is_empty(), "{name}: {file}:\n{}", differ.join("\n"));
+            let ids: BTreeSet<&String> = want.keys().chain(have.keys()).collect();
+            for id in ids {
+                if want.get(id) != have.get(id) {
+                    found.push(Mismatch {
+                        document: file.clone(),
+                        rule: id.clone(),
+                        level_2x: want.get(id).cloned(),
+                        level_3x: have.get(id).cloned(),
+                    });
+                }
+            }
         }
+
+        let known: Vec<Mismatch> = KNOWN_GAPS
+            .iter()
+            .filter(|gap| gap.fixture == name)
+            .map(Mismatch::from)
+            .collect();
+        let new: Vec<String> = found
+            .iter()
+            .filter(|m| !known.contains(m))
+            .map(Mismatch::describe)
+            .collect();
+        let changed: Vec<String> = KNOWN_GAPS
+            .iter()
+            .filter(|gap| gap.fixture == name && !found.contains(&Mismatch::from(*gap)))
+            .map(|gap| format!("{} ({})", Mismatch::from(gap).describe(), gap.bead))
+            .collect();
+        assert!(
+            new.is_empty() && changed.is_empty(),
+            "{name}: levels that differ from 2.x and are not in KNOWN_GAPS:\n{}\n\
+             KNOWN_GAPS entries that no longer hold as listed; remove the entry if its gap is \
+             fixed, or update it if the 3.0 level changed:\n{}",
+            new.join("\n"),
+            changed.join("\n"),
+        );
         Ok(())
     }
 
