@@ -324,8 +324,8 @@ fn slopvac_trust_is_parsed_on_demand_and_every_clone_gives_the_same_answer() {
     let good = TrustEnv::new(&valid.to_string());
     assert_eq!(good.hashes().unwrap(), [valid]);
     assert_eq!(good.clone().hashes().unwrap(), good.hashes().unwrap());
-    assert!(TrustEnv::new("").hashes().unwrap().is_empty());
-    assert!(TrustEnv::default().hashes().unwrap().is_empty());
+    assert_eq!(TrustEnv::new("").hashes().unwrap(), []);
+    assert_eq!(TrustEnv::default().hashes().unwrap(), []);
 
     let bad = TrustEnv::new("sha256:abc");
     assert!(matches!(bad.hashes(), Err(TrustError::NotAHash(1))));
