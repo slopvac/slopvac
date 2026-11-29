@@ -24,9 +24,9 @@ PEER_COMMAND = [
     "--repo",
     "$REPO",
     "--sha",
-    "$EVENT_SHA",
+    "$SHA",
     "--workflow",
-    "$PEER_WORKFLOW",
+    "$PEER",
 ]
 # The check waits up to about two hours (tests/test_release_peer_gate.py), so the job
 # that runs it needs a longer timeout than the default ten minutes.
@@ -67,8 +67,8 @@ def test_the_peer_step_runs_the_command_with_the_runs_own_tag_commit_and_peer():
     assert step["env"] == {
         "TAG": "${{ github.ref_name }}",
         "REPO": "${{ github.repository }}",
-        "EVENT_SHA": "${{ github.sha }}",
-        "PEER_WORKFLOW": "${{ inputs.peer-workflow }}",
+        "SHA": "${{ github.sha }}",
+        "PEER": "${{ inputs.peer-workflow }}",
         "GH_TOKEN": "${{ github.token }}",
     }
 

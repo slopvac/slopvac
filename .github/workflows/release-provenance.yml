@@ -82,11 +82,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-          EVENT_SHA: ${{ github.sha }}
-          PEER_WORKFLOW: ${{ inputs.peer-workflow }}
+          SHA: ${{ github.sha }}
+          PEER: ${{ inputs.peer-workflow }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 scripts/release_provenance.py check-peer-gate "$TAG" --repo "$REPO" --sha "$EVENT_SHA" --workflow "$PEER_WORKFLOW"
+          python3 scripts/release_provenance.py check-peer-gate "$TAG" --repo "$REPO" --sha "$SHA" --workflow "$PEER"
 
       # GitHub returns bypass_actors only to a token that can administer the
       # repository, which GITHUB_TOKEN cannot. The release App's installation token
