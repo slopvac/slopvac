@@ -404,7 +404,8 @@ impl LoadedPack {
     }
 }
 
-/// The number of files a `provides` table lists.
+/// The number of files a `provides` table lists for a data load: every kind but `prime`, which
+/// the load does not read.
 fn file_count(p: &Provides) -> usize {
     [
         &p.categories,
@@ -413,7 +414,6 @@ fn file_count(p: &Provides) -> usize {
         &p.terms,
         &p.taggers,
         &p.configs,
-        &p.prime,
         &p.blocklists,
     ]
     .into_iter()
