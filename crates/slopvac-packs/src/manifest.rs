@@ -214,6 +214,29 @@ pub struct Provides {
     pub blocklists: Vec<PackPath>,
 }
 
+impl Provides {
+    /// Whether the plugin provides no file at all, as a code plugin that only offers hooks.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        // Every field is named, so a new kind of file must be counted here.
+        let Self {
+            categories,
+            styles,
+            genres,
+            terms,
+            taggers,
+            configs,
+            prime,
+            blocklists,
+        } = self;
+        [
+            categories, styles, genres, terms, taggers, configs, prime, blocklists,
+        ]
+        .iter()
+        .all(|files| files.is_empty())
+    }
+}
+
 /// A pack this pack needs.
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = x_extensions)]
