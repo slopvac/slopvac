@@ -342,6 +342,7 @@ _CUSTOM_NEW = """\
       require-candidate: ${{ !github.event.pull_request }}
       # A gate that fails in the PyPI workflow stops this release too.
       peer-workflow: publish-pypi.yml
+      own-workflow: release.yml
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 """

@@ -26,6 +26,12 @@ on:
           that workflow's release gate job on this tag and fails unless it succeeded.
         type: string
         default: ""
+      own-workflow:
+        description: >-
+          File name of the calling workflow. The peer check needs it to find this
+          push's own run, so a caller that sets peer-workflow sets this too.
+        type: string
+        default: ""
     secrets:
       RELEASE_APP_PRIVATE_KEY:
         description: >-
@@ -73,8 +79,9 @@ jobs:
       # A stable tag starts publish-pypi.yml and release.yml, and each runs its own
       # release gate. This step makes each wait for the other's gate job, so a gate
       # that fails in either workflow stops both. It reads Actions runs with the
-      # workflow token and fails closed. Only peer runs created with this run count, so
-      # an older push of the same tag and commit cannot approve a new one.
+      # workflow token and fails closed. It needs exactly one push run of each workflow
+      # for this tag and commit within ten minutes, so an older or a second push cannot
+      # approve this one. A manual dispatch measures from the push it publishes.
       - name: Check the peer release gate
         id: peer
         if: >-
@@ -85,11 +92,13 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           PEER: ${{ inputs.peer-workflow }}
+          OWN: ${{ inputs.own-workflow }}
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/release_provenance.py check-peer-gate "$TAG" \
-            --repo "$REPO" --sha "$SHA" --workflow "$PEER" --run-id "$RUN_ID"
+            --repo "$REPO" --sha "$SHA" --workflow "$PEER" --own-workflow "$OWN" \
+            --run-id "$RUN_ID"
 
       # GitHub returns bypass_actors only to a token that can administer the
       # repository, which GITHUB_TOKEN cannot. The release App's installation token

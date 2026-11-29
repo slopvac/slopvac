@@ -35,6 +35,8 @@ PEER_COMMAND = [
     "$SHA",
     "--workflow",
     "$PEER",
+    "--own-workflow",
+    "$OWN",
     "--run-id",
     "$RUN_ID",
 ]
@@ -64,8 +66,9 @@ def refusal_step() -> dict:
     return steps[0]
 
 
-def test_the_reusable_workflow_takes_an_optional_peer_workflow_input():
-    spec = load(PROVENANCE)["on"]["workflow_call"]["inputs"]["peer-workflow"]
+@pytest.mark.parametrize("name", ["peer-workflow", "own-workflow"])
+def test_the_reusable_workflow_takes_optional_workflow_inputs(name):
+    spec = load(PROVENANCE)["on"]["workflow_call"]["inputs"][name]
     assert spec["type"] == "string"
     assert spec["default"] == ""
     assert "required" not in spec or spec["required"] == "false"
@@ -80,6 +83,7 @@ def test_the_peer_step_runs_the_command_with_the_runs_own_tag_commit_and_peer():
         "REPO": "${{ github.repository }}",
         "SHA": "${{ github.sha }}",
         "PEER": "${{ inputs.peer-workflow }}",
+        "OWN": "${{ inputs.own-workflow }}",
         "RUN_ID": "${{ github.run_id }}",
         "GH_TOKEN": "${{ github.token }}",
     }
@@ -230,16 +234,47 @@ def test_the_gate_job_name_is_the_one_the_check_looks_for():
     assert job["name"] == "Release gate (command items)"
 
 
+@pytest.mark.parametrize(
+    ("workflow", "provenance", "peer"),
+    [
+        ("publish-pypi.yml", "provenance", "release.yml"),
+        ("release.yml", "custom-release-provenance", "publish-pypi.yml"),
+    ],
+)
+def test_each_caller_names_its_own_file_and_the_other(workflow, provenance, peer):
+    """The check finds this push's own run by the caller's file name, so a caller must
+    name itself, and the peer must be the other release workflow."""
+    with_ = load(workflow)["jobs"][provenance].get("with", {})
+    assert with_.get("own-workflow") == workflow
+    assert with_.get("peer-workflow") == peer
+
+
+def test_the_manual_dispatch_reaches_the_check_on_a_tag():
+    """`just` dispatches publish-pypi.yml on an existing tag. That run is not a push, so
+    the check anchors it on the push it publishes."""
+    assert "workflow_dispatch" in load("publish-pypi.yml")["on"]
+    context = {
+        "inputs.require-candidate": True,
+        "inputs.peer-workflow": "release.yml",
+        "github.ref_type": "tag",
+    }
+    assert evaluate(peer_step()["if"], context) is True
+
+
 def test_publish_pypi_waits_for_the_release_workflows_gate():
     job = load("publish-pypi.yml")["jobs"]["provenance"]
     assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
-    assert job.get("with") == {"peer-workflow": "release.yml"}
+    assert job.get("with") == {
+        "peer-workflow": "release.yml",
+        "own-workflow": "publish-pypi.yml",
+    }
 
 
 def test_release_waits_for_the_pypi_workflows_gate():
     job = load("release.yml")["jobs"]["custom-release-provenance"]
     assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
     assert job.get("with", {}).get("peer-workflow") == "publish-pypi.yml"
+    assert job.get("with", {}).get("own-workflow") == "release.yml"
     assert "require-candidate" in job.get("with", {})
 
 
