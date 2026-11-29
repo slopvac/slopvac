@@ -29,19 +29,10 @@ pub const INSPECT_FORMATS: [&str; 3] = ["text", "json", "md"];
 ///
 /// They are declared hidden so the error is specific, not a generic usage error.
 pub const REMOVED_LINT_OPTIONS: [(&str, &str); 4] = [
-    (
-        "profile",
-        CliPhrase::RemovedProfile.as_static(),
-    ),
-    (
-        "rules-dir",
-        CliPhrase::RemovedRulesDir.as_static(),
-    ),
+    ("profile", CliPhrase::RemovedProfile.as_static()),
+    ("rules-dir", CliPhrase::RemovedRulesDir.as_static()),
     ("no-vale", CliPhrase::RemovedNoVale.as_static()),
-    (
-        "comments",
-        CliPhrase::RemovedComments.as_static(),
-    ),
+    ("comments", CliPhrase::RemovedComments.as_static()),
 ];
 
 /// The names in [`REMOVED_LINT_OPTIONS`].
@@ -144,7 +135,10 @@ fn lint() -> Command {
                 .action(ArgAction::Append)
                 .help(CliPhrase::HelpLintDisable.as_static()),
         )
-        .arg(format_arg(&LINT_FORMATS, CliPhrase::HelpLintFormat.as_static()))
+        .arg(format_arg(
+            &LINT_FORMATS,
+            CliPhrase::HelpLintFormat.as_static(),
+        ))
         .arg(
             Arg::new("out")
                 .long("out")
@@ -223,7 +217,10 @@ fn explain() -> Command {
                 .required(true)
                 .help(CliPhrase::HelpExplainRule.as_static()),
         )
-        .arg(format_arg(&INSPECT_FORMATS, CliPhrase::HelpOutputFormat.as_static()))
+        .arg(format_arg(
+            &INSPECT_FORMATS,
+            CliPhrase::HelpOutputFormat.as_static(),
+        ))
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
@@ -256,7 +253,10 @@ fn rules() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpRulesIncludeExcluded.as_static()),
         )
-        .arg(format_arg(&INSPECT_FORMATS, CliPhrase::HelpOutputFormat.as_static()))
+        .arg(format_arg(
+            &INSPECT_FORMATS,
+            CliPhrase::HelpOutputFormat.as_static(),
+        ))
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
@@ -305,7 +305,10 @@ fn init() -> Command {
 fn doctor() -> Command {
     Command::new("doctor")
         .about(CliPhrase::HelpDoctorAbout.as_static())
-        .arg(format_arg(&["text", "json"], CliPhrase::HelpOutputFormat.as_static()))
+        .arg(format_arg(
+            &["text", "json"],
+            CliPhrase::HelpOutputFormat.as_static(),
+        ))
         .arg(config_arg())
 }
 
@@ -325,13 +328,15 @@ fn completions() -> Command {
 }
 
 fn man() -> Command {
-    Command::new("man").about(CliPhrase::HelpManAbout.as_static()).arg(
-        Arg::new("out-dir")
-            .long("out-dir")
-            .value_name("DIR")
-            .value_parser(value_parser!(std::path::PathBuf))
-            .help(CliPhrase::HelpManOutDir.as_static()),
-    )
+    Command::new("man")
+        .about(CliPhrase::HelpManAbout.as_static())
+        .arg(
+            Arg::new("out-dir")
+                .long("out-dir")
+                .value_name("DIR")
+                .value_parser(value_parser!(std::path::PathBuf))
+                .help(CliPhrase::HelpManOutDir.as_static()),
+        )
 }
 
 /// Build the full command tree.
@@ -340,9 +345,7 @@ pub fn command() -> Command {
     let mut cmd = Command::new("slopvac")
         .version(env!("CARGO_PKG_VERSION"))
         .about(CliPhrase::HelpRootAbout.as_static())
-        .long_about(
-            CliPhrase::HelpRootLongAbout.as_static(),
-        )
+        .long_about(CliPhrase::HelpRootLongAbout.as_static())
         .subcommand_required(false)
         .arg(
             Arg::new("offline")
@@ -385,7 +388,11 @@ pub fn command() -> Command {
         .subcommand(slopvac_plugins::command())
         .subcommand(completions())
         .subcommand(man())
-        .subcommand(Command::new("cli-reference").about(CliPhrase::HelpCliReferenceAbout.as_static()).hide(true));
+        .subcommand(
+            Command::new("cli-reference")
+                .about(CliPhrase::HelpCliReferenceAbout.as_static())
+                .hide(true),
+        );
     for (name, about) in PLACEHOLDERS {
         cmd = cmd.subcommand(placeholder(name, about));
     }

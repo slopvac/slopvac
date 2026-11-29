@@ -430,7 +430,9 @@ pub(crate) enum CliPhrase {
     HelpNoColor,
     /// Help for `--offline`.
     #[code("cli-help-offline")]
-    #[text("Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off.")]
+    #[text(
+        "Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."
+    )]
     HelpOffline,
     /// Command help for `onboard`.
     #[code("cli-help-onboard-about")]
@@ -450,8 +452,10 @@ pub(crate) enum CliPhrase {
     HelpRootAbout,
     /// Long command help for the root command.
     #[code("cli-help-root-long-about")]
-    #[text("Lint prose and source comments. `slopvac PATH...` lints, as does `slopvac lint PATH...`.\n\n\
-         Exit codes: 0 pass, 1 a gate failed, 2 the run was incomplete or the invocation was invalid.")]
+    #[text(
+        "Lint prose and source comments. `slopvac PATH...` lints, as does `slopvac lint PATH...`.\n\n\
+         Exit codes: 0 pass, 1 a gate failed, 2 the run was incomplete or the invocation was invalid."
+    )]
     HelpRootLongAbout,
     /// Command help for `rules`.
     #[code("cli-help-rules-about")]
@@ -483,11 +487,15 @@ pub(crate) enum CliPhrase {
     RemovedNoVale,
     /// The pointer for the removed `--profile` option.
     #[code("cli-removed-profile")]
-    #[text("--profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile.")]
+    #[text(
+        "--profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile."
+    )]
     RemovedProfile,
     /// The pointer for the removed `--rules-dir` option.
     #[code("cli-removed-rules-dir")]
-    #[text("--rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry.")]
+    #[text(
+        "--rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry."
+    )]
     RemovedRulesDir,
 }
 
