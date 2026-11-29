@@ -25,12 +25,16 @@ Subcommands:
       carry: no extras, each file named for NAME and VERSION, and the project
       name and version inside each file's own metadata equal to them. Run it in
       an upload job, after the download and before the upload
-  check-peer-gate TAG --repo OWNER/NAME --sha SHA --workflow FILE --run-id ID
-      exit 0 when the other release workflow (FILE) ran its release gate job for this
-      same tag push (a run created no earlier than run ID, this one, minus a small
-      skew) and it concluded success. Waits for the run and the job, and fails closed
-      on anything else: no such run, a job that did not succeed, a token that cannot
-      read runs, an answer that is incomplete, or a wait that runs out. Read-only
+  check-peer-gate TAG --repo OWNER/NAME --sha SHA --workflow FILE --own-workflow FILE
+                  --run-id ID
+      exit 0 when the other release workflow (--workflow) ran its release gate job for
+      this same tag push and it concluded success. This run (ID, of --own-workflow) and
+      the peer run must each be the only push run of their workflow for this tag and
+      commit within 10 minutes of the anchor, which is this run's creation time (the
+      latest push run of --own-workflow when this run is a manual dispatch). Waits for
+      the peer run and its job, and fails closed on anything else: two pushes in the
+      window, no such run, a job that did not succeed, a token that cannot read runs,
+      an answer that is incomplete, or a wait that runs out. Read-only
   check-draft TAG --repo OWNER/NAME [--app-slug SLUG]
       exit 0 when the release for TAG is unpublished and was created by
       github-actions[bot] or SLUG[bot] (release-please); read-only
@@ -53,7 +57,7 @@ import time
 import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 # SemVer forbids leading zeros in every numeric field, and \d would also accept
@@ -76,11 +80,15 @@ MAX_PAGES = 10
 PEER_WAIT_SECONDS = 120 * 60
 PEER_POLL_SECONDS = 60
 # Both workflows start from one tag push, so their runs are created within seconds of
-# each other. A peer run must be created no earlier than this run minus the skew, which
-# keeps an older push of the same tag and commit (the tag deleted and pushed again)
-# from approving this one. Too small a skew only makes the check wait and then refuse;
-# too large a skew could let an old run count, so it is small.
-PEER_SKEW_SECONDS = 120
+# each other, a little longer when the queue is slow. A run counts as part of this push
+# only when it was created within this many seconds of the anchor, on either side.
+# Inside that window the check needs exactly one push run of each workflow. The runs
+# API gives no push identity that both workflows share, so two pushes of one tag and
+# commit that are closer together than the window cannot be told apart, and the check
+# refuses them. Ten minutes covers a slow queue. It also keeps the wait after a second
+# push short: wait that long and push the tag again. Runs outside the window are
+# ignored, passed or failed.
+PEER_WINDOW_SECONDS = 600
 _RUN_ID = re.compile(r"[0-9]+")
 # A reusable call lists its job as "<caller job name> / <job name>", and the callers
 # name their job differently, so the check matches the end of the name.
@@ -536,8 +544,8 @@ def _read_pages(
     return items
 
 
-def _is_peer_run(run: dict, repo: str, tag: str, sha: str, workflow: str) -> bool:
-    """A run counts only as this tag's push run of the peer workflow in this repository."""
+def _is_tag_push_run(run: dict, repo: str, tag: str, sha: str, workflow: str) -> bool:
+    """A run counts only as this tag's push run of ``workflow`` in this repository."""
     head = run.get("head_repository")
     return (
         isinstance(head, dict)
@@ -546,6 +554,44 @@ def _is_peer_run(run: dict, repo: str, tag: str, sha: str, workflow: str) -> boo
         and run.get("head_sha") == sha
         and run.get("head_branch") == tag
         and run.get("path") == f".github/workflows/{workflow}"
+    )
+
+
+def _created(run: dict, what: str) -> datetime:
+    return _parse_time(run.get("created_at"), what)
+
+
+def _push_runs(
+    repo: str,
+    tag: str,
+    sha: str,
+    workflow: str,
+    runner: Callable[..., str],
+    budget: _Budget,
+) -> list[dict]:
+    """Every push run of ``workflow`` for this tag and commit in this repository."""
+    runs = _read_pages(
+        runner,
+        f"repos/{repo}/actions/workflows/{workflow}/runs?head_sha={sha}&event=push",
+        "workflow_runs",
+        f"the runs of {workflow}",
+        budget,
+    )
+    return [run for run in runs if _is_tag_push_run(run, repo, tag, sha, workflow)]
+
+
+def _in_window(runs: list[dict], anchor: datetime, window: float) -> list[dict]:
+    return [
+        run
+        for run in runs
+        if abs((_created(run, f"run {run['id']}") - anchor).total_seconds()) <= window
+    ]
+
+
+def _two_pushes(tag: str, sha: str, workflow: str, window: float) -> ValueError:
+    return ValueError(
+        f"two pushes of {tag} at {sha} within {int(window // 60)} minutes "
+        f"({workflow}); wait and push the tag again"
     )
 
 
@@ -586,14 +632,53 @@ def _peer_gate_state(
     return True
 
 
-def _own_start(
-    repo: str, sha: str, run_id: str, runner: Callable[..., str], budget: _Budget
+def _anchor(
+    repo: str,
+    tag: str,
+    sha: str,
+    own_workflow: str,
+    run_id: str,
+    runner: Callable[..., str],
+    budget: _Budget,
+    window: float,
 ) -> datetime:
-    """When this workflow run was created, read from the API, or ``ValueError``."""
+    """The time the check measures this push from, or ``ValueError``.
+
+    A push run anchors on its own creation time, which a rerun keeps. A manual dispatch is
+    created later than the push it publishes, so it anchors on the latest push run of its
+    own workflow. This run's workflow must have exactly one push run for the tag and
+    commit within the window, so two pushes that close together are refused.
+    """
     own = _get(runner, f"repos/{repo}/actions/runs/{run_id}", "this run", budget)
     if not isinstance(own, dict) or own.get("head_sha") != sha:
         raise ValueError(f"cannot read this run: it is not a run at {sha}")
-    return _parse_time(own.get("created_at"), "this run")
+    if own.get("path") != f".github/workflows/{own_workflow}":
+        raise ValueError(f"cannot read this run: it is not a run of {own_workflow}")
+    pushes = _push_runs(repo, tag, sha, own_workflow, runner, budget)
+    event = own.get("event")
+    if event == "push":
+        anchor = _created(own, "this run")
+    elif event == "workflow_dispatch":
+        if not pushes:
+            raise ValueError(
+                f"no push run of {own_workflow} for {tag} at {sha} to anchor this "
+                "dispatch"
+            )
+        anchor = max(_created(run, f"run {run['id']}") for run in pushes)
+    else:
+        raise ValueError(
+            f"cannot read this run: it was started by {event!r}, not a push or a dispatch"
+        )
+    near = _in_window(pushes, anchor, window)
+    if len(near) > 1:
+        raise _two_pushes(tag, sha, own_workflow, window)
+    if event == "push" and int(run_id) not in {run["id"] for run in near}:
+        raise ValueError(
+            f"cannot read this run: it is not among the push runs of {own_workflow}"
+        )
+    if not near:
+        raise ValueError(f"cannot read this run: no push run of {own_workflow} near it")
+    return anchor
 
 
 def check_peer_gate(
@@ -601,6 +686,7 @@ def check_peer_gate(
     repo: str,
     sha: str,
     workflow: str,
+    own_workflow: str,
     run_id: str,
     runner: Callable[..., str] = run_command,
     *,
@@ -608,42 +694,35 @@ def check_peer_gate(
     clock: Callable[[], float] = time.monotonic,
     wait_seconds: float = PEER_WAIT_SECONDS,
     poll_seconds: float = PEER_POLL_SECONDS,
-    skew_seconds: float = PEER_SKEW_SECONDS,
+    window_seconds: float = PEER_WINDOW_SECONDS,
 ) -> None:
     """Fail unless the peer workflow's release gate job succeeded for this tag push.
 
-    A peer run counts only when it is a push run of ``tag`` at ``sha`` of ``workflow`` in
-    ``repo`` and was created no earlier than this run (``run_id``) minus the skew. Older
-    runs, passed or failed, are ignored: an old success cannot approve a new push, and an
-    old failure cannot block it. The check waits for at least one such run, and every one
-    must pass. It refuses when its wait runs out, also when a result arrives after that.
+    This run (``run_id`` of ``own_workflow``) and the peer run must each be the only push
+    run of their workflow for ``tag`` at ``sha`` in ``repo`` within ``window_seconds`` of
+    the anchor, so an older or a second push cannot approve this one. Runs outside the
+    window are ignored, passed or failed. The check waits for the peer run and its gate
+    job, and refuses when its wait runs out, also when a result arrives after that.
     """
     if _STABLE_TAG.fullmatch(tag) is None:
         raise ValueError(f"not a stable tag (expected vX.Y.Z): {tag}")
-    if _WORKFLOW_FILE.fullmatch(workflow) is None:
-        raise ValueError(
-            f"the peer workflow must be a plain workflow file name: {workflow!r}"
-        )
+    for name in (workflow, own_workflow):
+        if _WORKFLOW_FILE.fullmatch(name) is None:
+            raise ValueError(
+                f"the workflow must be a plain workflow file name: {name!r}"
+            )
     if _RUN_ID.fullmatch(run_id) is None:
         raise ValueError(f"the run id must be digits: {run_id!r}")
     budget = _Budget(clock, wait_seconds)
-    earliest = _own_start(repo, sha, run_id, runner, budget) - timedelta(
-        seconds=skew_seconds
+    anchor = _anchor(
+        repo, tag, sha, own_workflow, run_id, runner, budget, window_seconds
     )
     while True:
-        runs = [
-            run
-            for run in _read_pages(
-                runner,
-                f"repos/{repo}/actions/workflows/{workflow}/runs"
-                f"?head_sha={sha}&event=push",
-                "workflow_runs",
-                f"the runs of {workflow}",
-                budget,
-            )
-            if _is_peer_run(run, repo, tag, sha, workflow)
-            and _parse_time(run.get("created_at"), f"run {run['id']}") >= earliest
-        ]
+        runs = _in_window(
+            _push_runs(repo, tag, sha, workflow, runner, budget), anchor, window_seconds
+        )
+        if len(runs) > 1:
+            raise _two_pushes(tag, sha, workflow, window_seconds)
         states = [_peer_gate_state(run, repo, runner, budget) for run in runs]
         if runs and all(states) and budget.left() >= 0:
             return
@@ -719,6 +798,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     peer.add_argument(
         "--workflow", required=True, help="the other release workflow file"
     )
+    peer.add_argument(
+        "--own-workflow", required=True, help="the workflow file this run is of"
+    )
     peer.add_argument("--run-id", required=True, help="id of this workflow run")
     draft = sub.add_parser("check-draft")
     draft.add_argument("tag")
@@ -752,7 +834,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ),
             )
         elif args.command == "check-peer-gate":
-            check_peer_gate(args.tag, args.repo, args.sha, args.workflow, args.run_id)
+            check_peer_gate(
+                args.tag,
+                args.repo,
+                args.sha,
+                args.workflow,
+                args.own_workflow,
+                args.run_id,
+            )
             print(f"peer release gate passed: {args.workflow}")
         elif args.command == "check-draft":
             check_draft(args.tag, args.repo, args.app_slug)

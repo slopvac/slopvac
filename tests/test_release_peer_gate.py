@@ -32,7 +32,13 @@ SHA = "a" * 40
 PEER = "release.yml"
 OWN_RUN_ID = "555"
 OWN_START = datetime(2026, 11, 29, 3, 0, 0, tzinfo=UTC)
-SKEW = prov.PEER_SKEW_SECONDS
+OWN_WORKFLOW = "publish-pypi.yml"
+WINDOW = prov.PEER_WINDOW_SECONDS
+BASE_OWN = {
+    "head_sha": SHA,
+    "event": "push",
+    "path": f".github/workflows/{OWN_WORKFLOW}",
+}
 # The gate job's own name, from release-gate.yml. In a run's job list a reusable call
 # shows as "<caller job name> / <job name>", and the caller name differs per workflow.
 GATE_JOB = "Release gate (command items)"
@@ -78,11 +84,13 @@ class FakeActions:
         self.jobs: dict[int, list[dict]] = dict(jobs or {})
         self.own: dict[int, dict] = {
             int(OWN_RUN_ID): {
+                **BASE_OWN,
                 "id": int(OWN_RUN_ID),
-                "head_sha": SHA,
                 "created_at": iso(OWN_START),
             }
         }
+        # The push runs of this run's own workflow, as the API lists them.
+        self.own_runs: list[dict] = [own_run()]
         self.earlier: dict[int, list[list[dict]]] = {}
         self.error = error
         self.total_runs: int | None = None
@@ -113,13 +121,16 @@ class FakeActions:
             r"repos/[^/]+/[^/]+/actions/workflows/(?P<wf>[^/?]+)/runs\?(?P<q>.*)", url
         )
         if runs:
-            assert runs["wf"] == PEER, url
+            assert runs["wf"] in (PEER, OWN_WORKFLOW), url
+            source = self.runs if runs["wf"] == PEER else self.own_runs
             query = dict(part.split("=") for part in runs["q"].split("&"))
             page, per_page = int(query["page"]), int(query["per_page"])
-            total = len(self.runs) if self.total_runs is None else self.total_runs
+            total = len(source)
+            if self.total_runs is not None and runs["wf"] == PEER:
+                total = self.total_runs
             body = {
                 "total_count": total,
-                "workflow_runs": self.runs[(page - 1) * per_page : page * per_page],
+                "workflow_runs": source[(page - 1) * per_page : page * per_page],
                 **self.extra_run_fields,
             }
             return json.dumps(body)
@@ -163,6 +174,22 @@ def run(run_id: int = 101, **overrides) -> dict:
     return {**base, **overrides}
 
 
+def own_run(run_id: int = int(OWN_RUN_ID), **overrides) -> dict:
+    """A push run of this run's own workflow (publish-pypi.yml)."""
+    base = {
+        "id": run_id,
+        "event": "push",
+        "head_sha": SHA,
+        "head_branch": TAG,
+        "path": f".github/workflows/{OWN_WORKFLOW}",
+        "status": "in_progress",
+        "conclusion": None,
+        "created_at": iso(OWN_START),
+        "head_repository": {"full_name": REPO},
+    }
+    return {**base, **overrides}
+
+
 def gate(conclusion: str | None = "success", status: str = "completed", **o) -> dict:
     return {
         "name": f"release-gate / {GATE_JOB}",
@@ -179,6 +206,7 @@ def check(api, clock: Clock | None = None, **kwargs) -> Clock:
         kwargs.pop("repo", REPO),
         kwargs.pop("sha", SHA),
         kwargs.pop("workflow", PEER),
+        kwargs.pop("own_workflow", OWN_WORKFLOW),
         kwargs.pop("run_id", OWN_RUN_ID),
         api,
         sleep=clock.sleep,
@@ -293,16 +321,29 @@ def test_an_older_failed_run_does_not_block_a_new_green_run():
     assert api.job_reads == [102]
 
 
-def test_a_run_created_exactly_at_the_edge_of_the_window_counts():
-    edge = run(created_at=iso(OWN_START - timedelta(seconds=SKEW)))
+@pytest.mark.parametrize("offset", [-WINDOW, WINDOW], ids=["before", "after"])
+def test_a_run_created_exactly_at_the_edge_of_the_window_counts(offset):
+    edge = run(created_at=iso(OWN_START + timedelta(seconds=offset)))
     check(FakeActions([edge], {101: [gate()]}))
 
 
 def test_a_run_created_a_second_before_the_window_does_not_count():
-    early = run(created_at=iso(OWN_START - timedelta(seconds=SKEW + 1)))
+    early = run(created_at=iso(OWN_START - timedelta(seconds=WINDOW + 1)))
     api = FakeActions([early], {101: [gate()]})
     with pytest.raises(ValueError, match="did not appear"):
         check(api)
+
+
+def test_a_run_created_after_the_window_does_not_count():
+    late = run(created_at=iso(OWN_START + timedelta(minutes=11)))
+    api = FakeActions([late], {101: [gate()]})
+    with pytest.raises(ValueError, match="did not appear"):
+        check(api)
+
+
+def test_a_peer_run_created_nine_minutes_after_the_anchor_counts():
+    late = run(created_at=iso(OWN_START + timedelta(minutes=9)))
+    check(FakeActions([late], {101: [gate()]}))
 
 
 def outcome(api) -> str:
@@ -322,18 +363,120 @@ def test_a_rerun_of_this_run_keeps_the_window_it_was_created_in():
     api = FakeActions([run()], {101: [gate("success")]})
     api.earlier[101] = [[gate("failure")]]
     api.own[int(OWN_RUN_ID)] = {
-        "id": int(OWN_RUN_ID),
-        "head_sha": SHA,
-        "created_at": iso(OWN_START),
+        **api.own[int(OWN_RUN_ID)],
         "run_attempt": 2,
         "run_started_at": iso(OWN_START + timedelta(hours=3)),
     }
     assert outcome(api) == "passed"
 
 
-def test_every_run_in_the_window_must_have_a_passed_gate():
-    api = FakeActions([run(101), run(102)], {101: [gate()], 102: [gate("failure")]})
-    with pytest.raises(ValueError, match="did not succeed"):
+# --- two pushes of one tag and commit are refused -----------------------------------
+
+TWO_PUSHES = r"two pushes.*wait and push the tag again"
+
+
+def test_two_peer_runs_in_the_window_are_refused():
+    api = FakeActions([run(101), run(102)], {101: [gate()], 102: [gate()]})
+    with pytest.raises(ValueError, match=TWO_PUSHES):
+        check(api)
+
+
+def test_a_second_run_of_this_workflow_in_the_window_is_refused():
+    second = own_run(556, created_at=iso(OWN_START + timedelta(seconds=30)))
+    api = FakeActions([run()], {101: [gate()]})
+    api.own_runs = [own_run(), second]
+    with pytest.raises(ValueError, match=TWO_PUSHES):
+        check(api)
+
+
+def test_an_old_green_peer_run_with_a_second_own_run_in_the_window_is_refused():
+    # The tag was pushed twice a minute apart. The first push's peer gate passed.
+    old_peer = run(created_at=iso(OWN_START - timedelta(seconds=60)))
+    second = own_run(556, created_at=iso(OWN_START - timedelta(seconds=60)))
+    api = FakeActions([old_peer], {101: [gate()]})
+    api.own_runs = [own_run(), second]
+    with pytest.raises(ValueError, match=TWO_PUSHES):
+        check(api)
+
+
+def test_a_second_own_run_outside_the_window_is_ignored():
+    earlier = own_run(556, created_at=iso(OWN_START - timedelta(hours=2)))
+    api = FakeActions([run()], {101: [gate()]})
+    api.own_runs = [earlier, own_run()]
+    check(api)
+
+
+def test_this_run_must_be_among_the_push_runs_of_its_workflow():
+    api = FakeActions([run()], {101: [gate()]})
+    api.own_runs = [own_run(999)]
+    with pytest.raises(ValueError, match="not among the push runs"):
+        check(api)
+
+
+# --- a manual dispatch anchors on the push it publishes ------------------------------
+
+
+def dispatch(api: FakeActions, push_runs: list[dict], hours: float = 1) -> None:
+    api.own[int(OWN_RUN_ID)] = {
+        **BASE_OWN,
+        "id": int(OWN_RUN_ID),
+        "event": "workflow_dispatch",
+        "created_at": iso(OWN_START + timedelta(hours=hours)),
+    }
+    api.own_runs = push_runs
+
+
+def test_a_dispatch_an_hour_after_the_push_passes_on_that_pushs_peer_gate():
+    api = FakeActions([run()], {101: [gate()]})
+    dispatch(api, [own_run(600)])
+    assert outcome(api) == "passed"
+
+
+def test_a_dispatch_is_never_counted_as_a_push():
+    api = FakeActions([run()], {101: [gate()]})
+    dispatch(api, [own_run(600), own_run(555, event="workflow_dispatch")])
+    assert outcome(api) == "passed"
+
+
+def test_a_dispatch_without_a_push_run_is_refused():
+    api = FakeActions([run()], {101: [gate()]})
+    dispatch(api, [])
+    with pytest.raises(ValueError, match="to anchor this dispatch"):
+        check(api)
+
+
+def test_a_dispatch_with_two_pushes_in_the_window_is_refused():
+    api = FakeActions([run()], {101: [gate()]})
+    dispatch(
+        api,
+        [own_run(600), own_run(601, created_at=iso(OWN_START + timedelta(seconds=60)))],
+    )
+    with pytest.raises(ValueError, match=TWO_PUSHES):
+        check(api)
+
+
+def test_a_dispatch_anchors_on_the_latest_push_run():
+    older = own_run(600, created_at=iso(OWN_START - timedelta(days=3)))
+    api = FakeActions([run()], {101: [gate()]})
+    dispatch(api, [older, own_run(601)])
+    assert outcome(api) == "passed"
+
+
+@pytest.mark.parametrize("event", ["schedule", "pull_request", "release", None])
+def test_a_run_started_by_another_event_is_refused(event):
+    api = FakeActions([run()], {101: [gate()]})
+    api.own[int(OWN_RUN_ID)] = {**api.own[int(OWN_RUN_ID)], "event": event}
+    with pytest.raises(ValueError, match="started by"):
+        check(api)
+
+
+def test_a_run_of_another_workflow_is_refused():
+    api = FakeActions([run()], {101: [gate()]})
+    api.own[int(OWN_RUN_ID)] = {
+        **api.own[int(OWN_RUN_ID)],
+        "path": ".github/workflows/other.yml",
+    }
+    with pytest.raises(ValueError, match="not a run of"):
         check(api)
 
 
@@ -348,10 +491,10 @@ def test_a_peer_run_without_a_readable_start_time_blocks(created):
     "own",
     [
         {},
-        {"head_sha": SHA},
-        {"head_sha": SHA, "created_at": "yesterday"},
-        {"head_sha": SHA, "created_at": 20261129},
-        {"head_sha": "b" * 40, "created_at": iso(OWN_START)},
+        {**BASE_OWN},
+        {**BASE_OWN, "created_at": "yesterday"},
+        {**BASE_OWN, "created_at": 20261129},
+        {**BASE_OWN, "head_sha": "b" * 40, "created_at": iso(OWN_START)},
     ],
     ids=["empty", "no-start", "bad-start", "number", "other-commit"],
 )
@@ -511,7 +654,7 @@ def test_a_token_that_cannot_read_jobs_blocks_at_once():
         return api(argv, timeout)
 
     clock = Clock()
-    prov_args = (TAG, REPO, SHA, PEER, OWN_RUN_ID, deny_jobs)
+    prov_args = (TAG, REPO, SHA, PEER, OWN_WORKFLOW, OWN_RUN_ID, deny_jobs)
     with pytest.raises(ValueError, match="cannot read"):
         prov.check_peer_gate(*prov_args, sleep=clock.sleep, clock=clock.monotonic)
     assert clock.sleeps == []
@@ -524,6 +667,7 @@ def test_an_answer_that_is_not_json_blocks():
             REPO,
             SHA,
             PEER,
+            OWN_WORKFLOW,
             OWN_RUN_ID,
             lambda argv, timeout=None: "<html>",
             sleep=lambda s: None,
@@ -559,6 +703,7 @@ def test_a_jobs_list_shorter_than_its_total_blocks():
             REPO,
             SHA,
             PEER,
+            OWN_WORKFLOW,
             OWN_RUN_ID,
             short,
             sleep=clock.sleep,
@@ -596,6 +741,7 @@ def test_a_body_without_a_total_blocks():
             REPO,
             SHA,
             PEER,
+            OWN_WORKFLOW,
             OWN_RUN_ID,
             no_total,
             sleep=clock.sleep,
@@ -647,6 +793,8 @@ ARGV = [
     SHA,
     "--workflow",
     PEER,
+    "--own-workflow",
+    OWN_WORKFLOW,
     "--run-id",
     OWN_RUN_ID,
 ]
@@ -656,7 +804,7 @@ def test_the_command_passes_its_arguments_to_the_check(monkeypatch):
     seen = []
     monkeypatch.setattr(prov, "check_peer_gate", lambda *a, **k: seen.append(a))
     assert prov.main(ARGV) == 0
-    assert seen == [(TAG, REPO, SHA, PEER, OWN_RUN_ID)]
+    assert seen == [(TAG, REPO, SHA, PEER, OWN_WORKFLOW, OWN_RUN_ID)]
 
 
 def test_the_command_exits_one_and_names_the_reason_when_the_check_fails(
@@ -670,8 +818,10 @@ def test_the_command_exits_one_and_names_the_reason_when_the_check_fails(
     assert "did not succeed" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("missing", ["--repo", "--sha", "--workflow", "--run-id"])
-def test_the_command_requires_repo_sha_workflow_and_run_id(missing):
+@pytest.mark.parametrize(
+    "missing", ["--repo", "--sha", "--workflow", "--own-workflow", "--run-id"]
+)
+def test_the_command_requires_every_option(missing):
     argv = list(ARGV)
     at = argv.index(missing)
     del argv[at : at + 2]
