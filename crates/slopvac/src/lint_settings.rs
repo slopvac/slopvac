@@ -1883,4 +1883,24 @@ pub(crate) mod tests {
             (ConfigLayer::Directive, Some("doc.md".to_owned()), Some(8))
         );
     }
+
+    /// No command reaches `settings-invalid` on a config that passed its checks, so this unit
+    /// test pins its text: the step, a colon and the library error as it prints. No contract
+    /// document states the text; the values are the ones main printed.
+    #[rstest]
+    #[case::notice_code("notice code", KebabName::new("Bad").unwrap_err().to_string(), "notice code: invalid kebab-case name \"Bad\"")]
+    #[case::notice("notice", NonEmptyString::new("").unwrap_err().to_string(), "notice: invalid text: empty string")]
+    #[case::genre("genre", GenreId::new("Bad Id").unwrap_err().to_string(), "genre: invalid genre id \"Bad Id\"")]
+    #[case::profile("profile", NonEmptyString::new("").unwrap_err().to_string(), "profile: invalid text: empty string")]
+    fn an_internal_failure_names_the_step_and_the_library_error(
+        #[case] what: &str,
+        #[case] err: String,
+        #[case] text: &str,
+    ) {
+        let error = internal(what, err);
+        assert_eq!(
+            (error.code, error.message.as_str()),
+            ("settings-invalid", text)
+        );
+    }
 }
