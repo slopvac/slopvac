@@ -29,13 +29,13 @@ ignores:
   - crates/slopvac-schemas/src/main.rs
   # Generated reference prose: the code that writes the genre pages is exempt with them.
   - crates/slopvac-context/src/reference.rs
-  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, and holds no
-  # other user text today. A test fails when it holds any. The bead scopes the exemption to
-  # the evidence value and removes this entry.
+  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, so the whole
+  # file is exempt. Gap: until that bead lands, nothing stops new user text from entering this
+  # file. The bead scopes the exemption to the evidence value and removes this entry.
   - crates/slopvac-context/src/declared.rs
-  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, and holds no
-  # other user text today. A test fails when it holds any. The bead scopes the exemption to
-  # the evidence value and removes this entry.
+  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, so the whole
+  # file is exempt. Gap: until that bead lands, nothing stops new user text from entering this
+  # file. The bead scopes the exemption to the evidence value and removes this entry.
   - crates/slopvac-context/src/builtin/sentence.rs
   # TEMPORARY: slopvac-8l4.21.37
   - crates/slopvac-context/src/genre.rs
