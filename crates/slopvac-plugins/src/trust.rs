@@ -1166,10 +1166,20 @@ fn parse_entries(value: &str) -> Result<Vec<Digest>, usize> {
 /// A command that loads or starts no code plugin never asks, so a bad entry cannot stop it.
 /// Clones share one parse, so every caller of a run sees the same answer. One bad entry voids
 /// the whole value.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct TrustEnv {
     raw: std::sync::Arc<str>,
     parsed: std::sync::Arc<std::sync::OnceLock<Result<Vec<Digest>, usize>>>,
+}
+
+impl std::fmt::Debug for TrustEnv {
+    /// Shows whether the value was parsed and nothing of the value: it can hold a secret that a
+    /// person pasted.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrustEnv")
+            .field("parsed", &self.parsed.get().is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl TrustEnv {
@@ -1180,6 +1190,14 @@ impl TrustEnv {
             raw: raw.into(),
             parsed: std::sync::Arc::default(),
         }
+    }
+
+    /// The value of the variable as the operating system holds it. A byte sequence that is not
+    /// Unicode becomes U+FFFD, which no content hash holds, so the entry that has it is not a
+    /// hash and its position is reported like any other bad entry.
+    #[must_use]
+    pub fn from_os(raw: &std::ffi::OsStr) -> Self {
+        Self::new(&raw.to_string_lossy())
     }
 
     /// The hashes that the variable names, parsed on the first call.

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use slopvac_config::LoadedConfig;
 use slopvac_model::PackId;
 use slopvac_packs::{Limits, Packs, SyncedError};
-use slopvac_plugins::lock::read_project_lock;
+use slopvac_plugins::lock::{Lockfile, PackId as LockPackId, PackKind, read_project_lock};
 use slopvac_plugins::sync::Store;
 use slopvac_rules::RuleSet;
 
@@ -78,6 +78,13 @@ impl RunPlugins {
         // key a trust answer binds.
         let (policy, revocations, trusted_env) =
             crate::run::trust_inputs(&crate::env::SystemEnv, &dirs.state_dir, &self.root)?;
+        // A code plugin needs a trust answer, so a bad `SLOPVAC_TRUST` stops the run before the
+        // load reads any file of an install.
+        if needs_trust_answer(&self.ids, &lock) {
+            trusted_env
+                .hashes()
+                .map_err(|bad| crate::run::trust_env_error(&bad, &self.root))?;
+        }
         let trust = RecordedTrust::new(
             &dirs.state_dir,
             &dirs.cache_dir,
@@ -95,19 +102,82 @@ impl RunPlugins {
             Limits::default(),
             reserved,
         )
-        .map_err(|error| {
-            trust.refused_env().map_or_else(
-                || refusal(error),
-                |bad| crate::run::trust_env_error(&bad, &self.root),
-            )
-        })?;
+        .map_err(refusal)?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(packs.into_rule_sets().into_iter().skip(1).collect())
     }
+}
+
+/// Whether a plugin in `ids`, or a plugin that one requires, is locked as a code plugin. A
+/// plugin that the lock does not hold is left for the load to refuse.
+fn needs_trust_answer(ids: &[PackId], lock: &Lockfile) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut pending: Vec<LockPackId> = ids
+        .iter()
+        .filter_map(|id| slopvac_packs::to_lock_id(id).ok())
+        .collect();
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id.to_string()) {
+            continue;
+        }
+        let Some(locked) = lock.get(&id) else {
+            continue;
+        };
+        if locked.kind == PackKind::Code {
+            return true;
+        }
+        pending.extend(locked.requires.iter().cloned());
+    }
+    false
 }
 
 /// The refusal of a plugin load, under the code of its cause.
 fn refusal(error: SyncedError) -> CliError {
     let refusal = LoadRefusal::Synced(error);
     CliError::escaping(refusal.code(), &refusal.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+    use slopvac_plugins::oci::Digest;
+
+    use super::*;
+
+    /// A lock of `data-a` (data), `data-b` (data, requires `data-a`), `code-a` (code) and
+    /// `data-c` (data, requires `code-a`).
+    fn lock() -> Lockfile {
+        let digest = Digest::of(b"x");
+        let entry = |id: &str, kind: &str, requires: &str| {
+            format!(
+                "[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\nversion = \"1.0.0\"\n\
+                 slopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\ndigest = \"{digest}\"\n\
+                 requires = [{requires}]\n\n"
+            )
+        };
+        let text = format!(
+            "schema_version = 3\n\n{}{}{}{}",
+            entry("data-a", "data", ""),
+            entry("data-b", "data", "\"data-a\""),
+            entry("code-a", "code", ""),
+            entry("data-c", "data", "\"code-a\""),
+        );
+        Lockfile::parse(&text).expect("a valid lock")
+    }
+
+    /// Only a listed or required code plugin needs a trust answer. A plugin that the lock does
+    /// not hold is left for the load to refuse.
+    #[rstest]
+    #[case::a_listed_code_plugin(&["code-a"], true)]
+    #[case::a_listed_data_plugin(&["data-a"], false)]
+    #[case::data_that_requires_data(&["data-b"], false)]
+    #[case::data_that_requires_code(&["data-c"], true)]
+    #[case::a_code_plugin_among_data_plugins(&["data-a", "data-b", "code-a"], true)]
+    #[case::no_plugin(&[], false)]
+    #[case::a_plugin_the_lock_does_not_hold(&["missing"], false)]
+    fn a_trust_answer_is_needed_for_a_code_plugin_only(#[case] ids: &[&str], #[case] needed: bool) {
+        let ids: Vec<PackId> = ids.iter().map(|id| id.parse().unwrap()).collect();
+
+        assert_eq!(needs_trust_answer(&ids, &lock()), needed);
+    }
 }

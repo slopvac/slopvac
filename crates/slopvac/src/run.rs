@@ -541,8 +541,10 @@ fn utc_now() -> String {
 
 /// The compiled keys with the user's pins from the trust store in `state_dir`, and the
 /// revocation cache there. `slopvac plugins` and a lint run's load of synced plugins read the
-/// same keys and the same pins. The third value is `SLOPVAC_TRUST`, read here for every command
-/// wherever the variable is set. It is parsed only when a code plugin needs a trust answer.
+/// same keys and the same pins. The third value is `SLOPVAC_TRUST`. Every command that builds the
+/// plugin runner or loads synced plugins reads it here, as the operating system holds it, so a
+/// value that is not Unicode counts as set. It is parsed only when a code plugin needs a trust
+/// answer.
 ///
 /// # Errors
 /// `plugins-setup-failed` when the compiled keys or the revocation source do not parse, the
@@ -576,7 +578,7 @@ pub(crate) fn trust_inputs(
     let revocations = revoke::Revocations::with_compiled_root(state_dir, source, &utc_now())
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     let trusted_env =
-        slopvac_plugins::trust::TrustEnv::new(&env.var("SLOPVAC_TRUST").unwrap_or_default());
+        slopvac_plugins::trust::TrustEnv::from_os(&env.var_os("SLOPVAC_TRUST").unwrap_or_default());
     Ok((policy, revocations, trusted_env))
 }
 
