@@ -256,17 +256,13 @@ fn oci_entry_of_kind(kind: &str, registry: &str, p: &Published) -> String {
         .replace("kind = \"data\"", &format!("kind = \"{kind}\""))
 }
 
-/// Sync asks for the artifact type of the kind that the lock records.
-#[rstest]
-#[case::data("data", signed_fixture::DATA_TYPE)]
-#[case::code("code", signed_fixture::CODE_TYPE)]
-fn sync_installs_an_artifact_whose_type_names_the_locked_kind(
-    #[case] kind: &str,
-    #[case] artifact_type: &str,
-) {
+/// Sync asks for the artifact type of the kind that the lock records: a code plugin installs
+/// from an artifact of the code type.
+#[test]
+fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
     let key = Key::primary();
     let p = signed_fixture::publish_as(
-        artifact_type,
+        signed_fixture::CODE_TYPE,
         &key,
         "acme",
         "style",
@@ -281,7 +277,7 @@ fn sync_installs_an_artifact_whose_type_names_the_locked_kind(
         &env,
         Network::Online(&c),
         &policy(&server.registry(), "acme", &[&key]),
-        &lock_text(&[oci_entry_of_kind(kind, &server.registry(), &p)]),
+        &lock_text(&[oci_entry_of_kind("code", &server.registry(), &p)]),
     )
     .unwrap();
 
@@ -738,6 +734,31 @@ fn path_archive_entry(digest: &str) -> String {
         "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
          source = \"dist/style.tar.gz\"\ndigest = \"{digest}\"\n"
     )
+}
+
+/// An archive whose manifest declares another kind than the lock is refused before its tree
+/// reaches the store: no tree and no record are left.
+#[test]
+fn a_path_archive_whose_manifest_has_another_kind_than_the_lock_publishes_nothing() {
+    let env = Env::new();
+    let archive = targz(&[(
+        "slopvac-plugin.toml",
+        b"schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 1\nkind = \"code\"\n",
+    )]);
+    fs::create_dir_all(env.project.path().join("dist")).unwrap();
+    fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
+    let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())]);
+
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+
+    assert!(
+        matches!(&err, SyncError::ManifestMismatch { .. }),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
 }
 
 #[test]

@@ -1348,15 +1348,25 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
-    /// A manifest whose id or version differs from the lock entry stops `plugins trust` with
-    /// `plugin-manifest-mismatch`, a message that names the field, and nothing is recorded.
+    /// A manifest whose id, version or kind differs from the lock entry stops `plugins trust`
+    /// with `plugin-manifest-mismatch`, a message that names the field, and nothing is recorded.
+    /// Sync refuses a manifest of another kind, so the kind case runs on the project directory
+    /// that the lock names, without a sync.
     #[rstest::rstest]
-    #[case::id("id = \"fmt\"", "id = \"other\"", "id")]
-    #[case::version("version = \"1.0.0\"", "version = \"1.1.0\"", "version")]
+    #[case::id("id = \"fmt\"", "id = \"other\"", "id", true)]
+    #[case::version("version = \"1.0.0\"", "version = \"1.1.0\"", "version", true)]
+    #[case::kind(
+        "kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\nhooks = []\n\
+         features = { required = [], optional = [] }\n",
+        "kind = \"data\"\n[provides]\n",
+        "kind",
+        false
+    )]
     fn trust_of_a_code_plugin_whose_manifest_differs_from_the_lock_reports_plugin_manifest_mismatch(
         #[case] from: &str,
         #[case] to: &str,
         #[case] field: &str,
+        #[case] synced: bool,
     ) {
         let sandbox = Sandbox::new();
         let plugin = sandbox.project().join("plugins/fmt");
@@ -1375,11 +1385,13 @@ mod conformance {
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
         ));
-        sandbox
-            .slopvac()
-            .args(["--offline", "plugins", "sync"])
-            .assert()
-            .success();
+        if synced {
+            sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "sync"])
+                .assert()
+                .success();
+        }
 
         let out = sandbox
             .slopvac()
@@ -1395,6 +1407,38 @@ mod conformance {
             )
         );
         assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A plugin whose manifest declares another kind than the lock stops `plugins sync` with
+    /// `plugin-manifest-mismatch` and a message that names the plugin and the field.
+    #[test]
+    fn sync_of_a_plugin_whose_manifest_has_another_kind_than_the_lock_names_it_and_the_field() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\
+             [provides]\n",
+        )
+        .unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[plugin-manifest-mismatch]: plugin `fmt`: the installed manifest has another \
+             kind than the lock\n"
+        );
     }
 
     /// A manifest over 1 MiB stops `plugins trust` before it parses anything. The command reports

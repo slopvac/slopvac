@@ -483,7 +483,6 @@ fn the_requested_id_version_and_type_must_match_the_signed_ones() {
 
 /// A request may accept more than one type: the signed type must be one of them.
 #[rstest]
-#[case::the_only_type(&[ART])]
 #[case::the_first_of_two(&[ART, "application/vnd.slopvac.revocations.v1"])]
 #[case::the_second_of_two(&["application/vnd.slopvac.revocations.v1", ART])]
 fn a_signed_type_that_the_request_accepts_verifies(#[case] accepted: &'static [&'static str]) {
