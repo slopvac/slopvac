@@ -243,11 +243,13 @@ impl TrustQuery for RecordedTrust {
         .with_revocation_cache(self.revocations.clone());
         match gate.state(&plugin, &spec) {
             Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
+            // The list names the plugin, so its records are inert. The load refuses it as
+            // revoked, not as untrusted, because `plugins trust` cannot help.
+            Ok((_, TrustState::Revoked)) => Ok(Trust::Revoked),
             // A record holds no path, so a record of this plugin's name does not tell a moved
             // tree from a changed one: a hash with no record is untrusted (threat model,
-            // section 5.4, TM-82). A revoked plugin, and a launch that can never be trusted,
-            // are not trusted either.
-            Ok((_, TrustState::Untrusted { .. } | TrustState::Revoked))
+            // section 5.4, TM-82). A launch that can never be trusted is not trusted either.
+            Ok((_, TrustState::Untrusted { .. }))
             | Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
             Err(error) => {
                 tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
@@ -392,6 +394,75 @@ mod tests {
         #[case] case: fn(&dyn trust_conformance::TrustStore),
     ) {
         case(&RecordedStore);
+    }
+
+    /// A trusted code plugin whose manifest digest or signing key the cached revocation list
+    /// names is revoked, not untrusted: its records are inert, and `plugins trust` cannot help.
+    #[rstest]
+    #[case::by_its_manifest_digest(true)]
+    #[case::by_its_signing_key(false)]
+    fn recorded_trust_answers_revoked_for_a_trusted_plugin_the_cached_list_names(
+        #[case] by_digest: bool,
+    ) {
+        let trees = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(trees.path()).unwrap().join("fmt");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("slopvac-plugin.toml"), PLUGIN_TOML).unwrap();
+        fs::write(root.join("bin/fmt"), "").unwrap();
+        let tree = slopvac_plugins::extract::tree_hash(&root).unwrap();
+        let key_id = super::signed_fixture::Key::primary().public().key_id();
+        let digest = format!("sha256:{}", "1".repeat(64));
+        let lock = slopvac_plugins::lock::Lockfile::parse(&format!(
+            "schema_version = 3\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"oci://registry.example/acme/fmt:1.0.0\"\n\
+             digest = \"{digest}\"\n[plugins.signature]\nkey_id = \"{key_id}\"\n\
+             not_before = \"2026-11-01T00:00:00Z\"\n"
+        ))
+        .unwrap();
+        let locked = lock.packs()[0].clone();
+        let manifest = slopvac_packs::Manifest::parse(PLUGIN_TOML).unwrap();
+        let subject = TrustSubject::new(
+            &locked,
+            &root,
+            &tree,
+            PLUGIN_TOML.as_bytes(),
+            &manifest,
+            None,
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        fs::create_dir_all(&state).unwrap();
+        let list_root = super::signed_fixture::Key::secondary();
+        let source =
+            slopvac_plugins::oci::Reference::parse(slopvac_plugins::revoke::DEFAULT_SOURCE)
+                .unwrap();
+        let revocations = Revocations::new(
+            &state,
+            vec![list_root.public()],
+            source,
+            "2026-11-29T00:00:00Z",
+        )
+        .unwrap();
+        let owned = OwnedTrust {
+            _dir: dir,
+            state,
+            revocations,
+        };
+        owned.record(&subject);
+        assert_eq!(owned.trust(&subject), Ok(Trust::Trusted), "trust is recorded");
+        let (keys, digests) = if by_digest {
+            (vec![], vec![digest.as_str()])
+        } else {
+            (vec![key_id.as_str()], vec![])
+        };
+        super::signed_fixture::cache_revocations(
+            &owned.revocations.cache_file(),
+            &list_root,
+            &keys,
+            &digests,
+        );
+
+        assert_eq!(owned.trust(&subject), Ok(Trust::Revoked));
     }
 
     /// The tree hash of the fixture below (`bin/fmt` empty, `PLUGIN_TOML` as the manifest),
