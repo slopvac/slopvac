@@ -193,6 +193,33 @@ fn an_untrusted_code_plugin_contributes_no_rule_and_lint_exits_2_with_plugin_unt
     );
 }
 
+/// Once `plugins trust` records the installed code plugin, its rule file loads and its rule
+/// reports, so the trust that a lint run reads is the trust that the command records.
+#[test]
+fn a_trusted_code_plugin_rule_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
 /// A plugin tagger may not emit a context tag that a genre of the run declares, here the
 /// `security` context of the built-in `security` genre. The plugin does not load, and the run
 /// exits 2 with `plugin-not-loaded`.
