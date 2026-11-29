@@ -176,6 +176,13 @@ pub enum SyncError {
         #[source]
         cause: CacheCause,
     },
+    /// The extracted manifest declares another kind than the lock. The code is
+    /// `plugin-manifest-mismatch`, as for a load whose manifest differs from the lock.
+    #[error("{}", messages::manifest_mismatch(id))]
+    ManifestMismatch {
+        /// Pack id.
+        id: PackId,
+    },
     /// Safe extraction refused the archive, or a file operation failed.
     #[error("{}", messages::plugin_cause(id, source))]
     Extract {
@@ -230,6 +237,7 @@ impl SyncError {
             Self::LockMismatch(_) => "lock-mismatch",
             Self::CacheTampered { .. } => "cache-tampered",
             Self::CacheUnreadable { .. } => "plugin-store-unreadable",
+            Self::ManifestMismatch { .. } => "plugin-manifest-mismatch",
             Self::DigestMismatch { .. } => "digest-mismatch",
             // A credential helper refused while fetching a signature blob is a
             // login problem, not a bad signature.

@@ -233,6 +233,11 @@ pub(crate) enum CliText {
     #[code("plugins-load-store-unreadable")]
     #[text("cannot read the cached files of plugin `{id}`")]
     LoadStoreUnreadable { id: String },
+    /// A code plugin whose installed manifest differs from its lock entry in `field`, as the
+    /// loader refuses it.
+    #[code("plugins-load-manifest-mismatch")]
+    #[text("plugin `{id}`: the installed manifest has another {field} than the lock")]
+    LoadManifestMismatch { id: String, field: String },
     /// Sync extracted the plugin for the first time.
     #[code("plugins-change-installed")]
     #[text("installed")]

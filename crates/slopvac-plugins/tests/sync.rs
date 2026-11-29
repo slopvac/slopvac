@@ -250,6 +250,46 @@ fn sync_installs_exactly_the_locked_pack() {
     );
 }
 
+/// The lock entry of [`oci_entry`] with `kind` in place of `data`.
+fn oci_entry_of_kind(kind: &str, registry: &str, p: &Published) -> String {
+    oci_entry("style", registry, &p.digest, &p.key_id)
+        .replace("kind = \"data\"", &format!("kind = \"{kind}\""))
+}
+
+/// Sync asks for the artifact type of the kind that the lock records.
+#[rstest]
+#[case::data("data", signed_fixture::DATA_TYPE)]
+#[case::code("code", signed_fixture::CODE_TYPE)]
+fn sync_installs_an_artifact_whose_type_names_the_locked_kind(
+    #[case] kind: &str,
+    #[case] artifact_type: &str,
+) {
+    let key = Key::primary();
+    let p = signed_fixture::publish_as(
+        artifact_type,
+        &key,
+        "acme",
+        "style",
+        "1.2.0",
+        NOT_BEFORE,
+        FILES,
+    );
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let c = client();
+    let report = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &lock_text(&[oci_entry_of_kind(kind, &server.registry(), &p)]),
+    )
+    .unwrap();
+
+    assert_eq!(report.packs.len(), 1);
+    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(env.trees(), vec![report.packs[0].tree.clone()]);
+}
+
 #[test]
 fn a_registry_serving_other_content_for_the_locked_digest_installs_nothing() {
     let key = Key::primary();
@@ -1530,6 +1570,116 @@ mod python {
         ("plugin.py", "print('plugin')\n"),
         ("pylock.toml", EMPTY_LOCK),
     ];
+
+    /// An artifact whose signed type names another kind than the lock fails at verification:
+    /// nothing is extracted and no environment is built, even for a Python code plugin.
+    #[rstest]
+    #[case::locked_data_signed_code("data", signed_fixture::CODE_TYPE)]
+    #[case::locked_code_signed_data("code", signed_fixture::DATA_TYPE)]
+    fn an_artifact_whose_type_names_another_kind_than_the_lock_builds_no_environment(
+        #[case] kind: &str,
+        #[case] artifact_type: &str,
+    ) {
+        let key = Key::primary();
+        let files: Vec<(&str, &[u8])> = PLUGIN_FILES
+            .iter()
+            .map(|(name, text)| (*name, text.as_bytes()))
+            .collect();
+        let p = signed_fixture::publish_as(
+            artifact_type,
+            &key,
+            "acme",
+            "style",
+            "1.2.0",
+            NOT_BEFORE,
+            &files,
+        );
+        let server = registry(&[&p]);
+        let env = Env::new();
+        let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+        let envs_dir = env.data.path().join("envs");
+        let envs = EnvStore::open(&envs_dir, env.project.path());
+        let (store, revs) = (env.store(), env.revocations(NOW));
+        let pol = policy(&server.registry(), "acme", &[&key]);
+        let lock = lock_text(&[oci_entry_of_kind(kind, &server.registry(), &p)]);
+        let c = client();
+        let build = PythonBuild {
+            envs: &envs,
+            uv: &uv,
+            python_install_dir: Path::new("/nonexistent/uv-python"),
+        };
+
+        let syncer = Syncer::new(&store, Network::Online(&c), &pol, env.project.path(), &revs);
+        let err = syncer.with_python(build).sync(&lock).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                SyncError::Sign {
+                    source: SignError::Mismatch(_),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert_eq!(err.code(), "signature-invalid");
+        assert_eq!(err.exit_code(), 2);
+        assert_eq!(
+            err.to_string(),
+            "plugin `style`: signature check failed: the signed statement does not match the \
+             manifest: the artifact type differs"
+        );
+        env.assert_no_trees();
+        assert!(!envs_dir.exists(), "an environment directory was made");
+        assert_eq!(
+            fs::read_to_string(env.data.path().join("uv-bin/uv.log")).unwrap_or_default(),
+            "",
+            "uv ran"
+        );
+    }
+
+    /// A tree whose manifest declares another kind than the lock is refused after extraction
+    /// with `plugin-manifest-mismatch`, and no environment is built.
+    #[rstest]
+    #[case::locked_data_declares_code("data", PLUGIN_MANIFEST.to_owned())]
+    #[case::locked_code_declares_data(
+        "code",
+        PLUGIN_MANIFEST.replace("kind = \"code\"", "kind = \"data\"")
+    )]
+    fn a_manifest_of_another_kind_than_the_lock_is_refused_before_any_environment(
+        #[case] locked: &str,
+        #[case] manifest: String,
+    ) {
+        let mut t = Setup::python(&[
+            ("slopvac-plugin.toml", manifest.as_str()),
+            ("plugin.py", "print('plugin')\n"),
+            ("pylock.toml", EMPTY_LOCK),
+        ]);
+        t.lock = Lockfile::parse(
+            &t.lock
+                .to_toml()
+                .replace("kind = \"code\"", &format!("kind = \"{locked}\"")),
+        )
+        .unwrap();
+
+        let err = t.sync(Network::Offline, true).unwrap_err();
+
+        assert!(
+            matches!(&err, SyncError::ManifestMismatch { .. }),
+            "{err:?}"
+        );
+        assert_eq!(err.code(), "plugin-manifest-mismatch");
+        assert_eq!(err.exit_code(), 2);
+        assert_eq!(
+            err.to_string(),
+            "plugin `py`: the installed manifest has another kind than the lock"
+        );
+        assert!(
+            !t.env.data.path().join("envs").exists(),
+            "an environment directory was made"
+        );
+        assert_eq!(t.uv_log(), "", "uv ran");
+    }
 
     #[test]
     fn sync_and_status_find_a_manifest_under_the_name_the_contract_gives() {

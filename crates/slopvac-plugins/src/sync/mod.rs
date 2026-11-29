@@ -77,7 +77,8 @@ use crate::extract::{
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, PackId, ResolvedPack, SourceKind, diff, outdated as lock_outdated,
+    LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
+    outdated as lock_outdated,
 };
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
@@ -92,9 +93,29 @@ use crate::sign::{
     signature_layers, verify,
 };
 
-/// `artifactType` of a pack artifact. Provisional: the contract names the
-/// field but not yet its value (`slopvac-8l4.9.5`).
-pub const ARTIFACT_TYPE_PACK: &str = "application/vnd.slopvac.pack.v1";
+/// `artifactType` of a data plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_DATA: &str = "application/vnd.slopvac.plugin.data.v1";
+/// `artifactType` of a code plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_CODE: &str = "application/vnd.slopvac.plugin.code.v1";
+
+/// The `artifactType` that names `kind`.
+#[must_use]
+pub fn artifact_type(kind: PackKind) -> &'static str {
+    match kind {
+        PackKind::Data => ARTIFACT_TYPE_DATA,
+        PackKind::Code => ARTIFACT_TYPE_CODE,
+    }
+}
+
+/// The plugin kind that `artifact_type` names, or `None` for a type that names no kind.
+#[must_use]
+pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
+    match artifact_type {
+        ARTIFACT_TYPE_DATA => Some(PackKind::Data),
+        ARTIFACT_TYPE_CODE => Some(PackKind::Code),
+        _ => None,
+    }
+}
 /// Media type of the layer that holds the pack as a `.tar.gz`.
 pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
 const MAX_MINISIG_BYTES: u64 = 4 * 1024;
@@ -227,6 +248,19 @@ pub fn verified_signer<'p>(
         Err(e) => return Err(e),
     };
     Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
+}
+
+/// The `kind` field of a plugin manifest.
+#[derive(serde::Deserialize)]
+struct DeclaredKind {
+    kind: Option<String>,
+}
+
+/// The kind that the plugin manifest `bytes` declare, or `None` when the bytes are not TOML or
+/// declare no kind.
+fn declared_kind(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    toml::from_str::<DeclaredKind>(text).ok()?.kind
 }
 
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
@@ -380,12 +414,14 @@ impl<'a> Gate<'a> {
         let minisig_text = String::from_utf8(minisig_bytes)
             .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
         let version = pack.version.to_string();
+        // The signed type carries the kind, so an artifact of another kind than the lock fails
+        // here, before anything is extracted.
         let expect = Expectation {
             id: id.as_str(),
             registry: &reference.registry,
             namespace,
             version: &version,
-            artifact_type: ARTIFACT_TYPE_PACK,
+            artifact_types: &[artifact_type(pack.kind)],
             floor: Some((&version, lock_signature.not_before.as_str())),
             allow_downgrade: false,
         };
@@ -758,6 +794,7 @@ impl<'a> Syncer<'a> {
         };
         for ((pack, how), (before, aside)) in acquired.into_iter().zip(states) {
             let (mut outcome, accepted) = self.install(pack, how, &before)?;
+            Self::check_manifest_kind(pack, &accepted)?;
             outcome.python_env = self.python_env(pack, &outcome.tree, &accepted)?;
             outcome.repaired = self.store.take_repaired(&pack.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
@@ -765,6 +802,19 @@ impl<'a> Syncer<'a> {
             report.packs.push(outcome);
         }
         Ok(report)
+    }
+
+    /// The kind that the accepted manifest declares must be the locked kind, before any Python
+    /// environment is built. A tree without a manifest, or a manifest whose kind cannot be read,
+    /// is left to the readers that refuse it.
+    fn check_manifest_kind(pack: &LockedPack, accepted: &Accepted) -> Result<(), SyncError> {
+        let declared = accepted.manifest.as_deref().and_then(declared_kind);
+        match declared {
+            Some(kind) if kind != pack.kind.as_str() => Err(SyncError::ManifestMismatch {
+                id: pack.id.clone(),
+            }),
+            _ => Ok(()),
+        }
     }
 
     fn python_env(
