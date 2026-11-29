@@ -126,6 +126,20 @@ def test_code_class_runs_the_cla_text_test(path):
 @pytest.mark.parametrize(
     "path",
     [
+        "tests/test_user_text_literal_files.py",
+        "ast-grep/rules/user-text-literal.yml",
+        "ast-grep/tests/user-text-literal-test.yml",
+    ],
+)
+def test_rust_class_runs_the_user_text_literal_coverage_test(path):
+    # The test needs ast-grep, which only the Rust static job has, so the pytest job skips it.
+    # A change to the test or to the rule must select the job that runs it.
+    assert in_class("rust", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "site/astro.config.mjs",
         "docs/site.toml",
         "docs/site-lint.toml",
