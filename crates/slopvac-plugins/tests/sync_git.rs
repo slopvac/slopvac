@@ -351,6 +351,60 @@ fn a_commit_whose_tree_matches_the_lock_is_installed_without_git_metadata() {
     assert!(states[0].is_recorded(), "{states:?}");
 }
 
+/// The files of a plugin whose manifest declares the code kind.
+const CODE_FILES: &[(&str, &[u8])] = &[(
+    "slopvac-plugin.toml",
+    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n",
+)];
+
+/// A commit whose manifest declares another kind than the lock is refused before its tree
+/// reaches the store: no tree and no record are left.
+#[test]
+fn a_git_tree_whose_manifest_has_another_kind_than_the_lock_publishes_nothing() {
+    let remote = Remote::with_files(CODE_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(CODE_FILES));
+
+    let err = env.sync(Network::Online(&c), &remote, &lock).unwrap_err();
+
+    assert!(
+        matches!(&err, SyncError::ManifestMismatch { .. }),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+}
+
+/// A stored tree whose manifest declares another kind than the lock is refused before sync
+/// records it for the locked digest.
+#[test]
+fn a_stored_git_tree_whose_manifest_has_another_kind_than_the_lock_is_not_recorded() {
+    let remote = Remote::with_files(CODE_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let as_data = remote.lock(&expected_digest(CODE_FILES));
+    let as_code = Lockfile::parse(
+        &as_data
+            .to_toml()
+            .replace("kind = \"data\"", "kind = \"code\""),
+    )
+    .unwrap();
+    env.sync(Network::Online(&c), &remote, &as_code).unwrap();
+    // The record is lost, so only the refused sync below could write it again.
+    fs::remove_dir_all(env.data.path().join("slopvac/refs")).unwrap();
+
+    let err = env
+        .sync(Network::Online(&c), &remote, &as_data)
+        .unwrap_err();
+
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    let states = status(&env.store(), env.project.path(), &as_data).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+}
+
 /// A git tree changed after the pass that checked it against the lock is refused, and nothing is
 /// installed: the install never takes the hash of the changed tree for the locked one.
 #[test]

@@ -112,6 +112,11 @@ pub(crate) enum SyncText {
         path: String,
         cause: String,
     },
+    /// The extracted manifest declares another kind than the lock. The failure carries the
+    /// code `plugin-manifest-mismatch`.
+    #[code("plugins-sync-manifest-mismatch")]
+    #[text("plugin `{id}`: the installed manifest has another kind than the lock")]
+    ManifestMismatch { id: String },
     /// The cause of an unreadable cached file: the operating system refused the read.
     #[code("plugins-sync-cache-io")]
     #[text("{kind}")]
@@ -936,6 +941,14 @@ pub(crate) fn cache_unreadable(id: &PackId, path: &Path, cause: &CacheCause) -> 
     .to_string()
 }
 
+/// `plugin-manifest-mismatch` for an extracted manifest of another kind than the lock.
+pub(crate) fn manifest_mismatch(id: &PackId) -> String {
+    SyncText::ManifestMismatch {
+        id: esc(id.as_str()),
+    }
+    .to_string()
+}
+
 /// `cache-tampered`.
 pub(crate) fn cache_tampered(id: &PackId, path: &Path) -> String {
     SyncMessage::CacheTampered {
@@ -1741,6 +1754,10 @@ mod tests {
                     cause: s("c"),
                 },
                 "plugin `a`: cannot read the cached file /b/x: c",
+            ),
+            (
+                SyncText::ManifestMismatch { id: s("a") },
+                "plugin `a`: the installed manifest has another kind than the lock",
             ),
             (SyncText::CacheIo { kind: s("k") }, "k"),
             (SyncText::CacheTooLarge { cap: 7 }, "over the 7 byte limit"),

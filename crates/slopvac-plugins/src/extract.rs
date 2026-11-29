@@ -681,6 +681,26 @@ pub fn extract_targz<S: std::hash::BuildHasher>(
     executable: &HashSet<String, S>,
     limits: Limits,
 ) -> Result<Extracted, ExtractError> {
+    extract_targz_accepting(archive, store, executable, limits, |_| {
+        Ok::<(), std::convert::Infallible>(())
+    })?
+    .map_err(|never| match never {})
+}
+
+/// As [`extract_targz`], with `accept` asked about the manifest at the root of the archive, as
+/// the extraction pass read it, before the tree reaches the store. When `accept` refuses, the
+/// staged tree is removed, nothing is published, and its error is returned in the inner
+/// `Result`.
+///
+/// # Errors
+/// As [`extract_targz`].
+pub(crate) fn extract_targz_accepting<S: std::hash::BuildHasher, E>(
+    archive: impl Read,
+    store: &Path,
+    executable: &HashSet<String, S>,
+    limits: Limits,
+    accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
+) -> Result<Result<Extracted, E>, ExtractError> {
     ensure_private_dir(store)?;
     let staging_parent = store.join(".staging");
     ensure_private_child(&staging_parent)?;
@@ -691,7 +711,7 @@ pub fn extract_targz<S: std::hash::BuildHasher>(
     let root = staging.path().join("tree");
     fs::create_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
 
-    let result = unpack(archive, &root, store, executable, limits);
+    let result = unpack(archive, &root, store, executable, limits, accept);
     // Discarded copies (a duplicate of a stored tree, or a failed install) can be
     // sealed, which TempDir cannot delete. Unseal and remove them here.
     let leftover = if root.exists() {
@@ -1017,24 +1037,28 @@ struct Scanned {
     bytes: u64,
 }
 
-fn unpack<S: std::hash::BuildHasher>(
+fn unpack<S: std::hash::BuildHasher, E>(
     archive: impl Read,
     root: &Path,
     store: &Path,
     executable: &HashSet<String, S>,
     limits: Limits,
-) -> Result<Extracted, ExtractError> {
+    accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
+) -> Result<Result<Extracted, E>, ExtractError> {
     let scanned = scan_archive(archive, Some(root), executable, limits)?;
+    if let Err(refusal) = accept(scanned.manifest.as_deref()) {
+        return Ok(Err(refusal));
+    }
     let exec_set: HashSet<&str> = scanned.exec_paths.iter().map(String::as_str).collect();
     let (final_dir, quarantined) = install(root, store, &scanned.hash, &exec_set)?;
-    Ok(Extracted {
+    Ok(Ok(Extracted {
         quarantined,
         root: final_dir,
         hash: scanned.hash,
         files: scanned.files,
         bytes: scanned.bytes,
         manifest: scanned.manifest,
-    })
+    }))
 }
 
 /// The tree hash that extracting `archive` would give, with the same rules, limits and

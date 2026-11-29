@@ -2288,7 +2288,7 @@ mod native_archive {
     use slopvac_plugins::sign::{
         ANNOTATION_ID, ANNOTATION_VERSION, MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, Statement,
     };
-    use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
+    use slopvac_plugins::sync::MEDIA_PACK_LAYER;
 
     use super::*;
 
@@ -2329,7 +2329,7 @@ mod native_archive {
         let mut manifest = Manifest {
             schema_version: 2,
             media_type: Some(MEDIA_MANIFEST.into()),
-            artifact_type: Some(ARTIFACT_TYPE_PACK.into()),
+            artifact_type: Some(crate::signed_fixture::CODE_TYPE.into()),
             config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
             layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
             subject: None,
@@ -2554,7 +2554,8 @@ fn signed_oci_entry(p: &signed_fixture::Published) -> String {
 fn trust_of_a_signed_oci_plugin_prints_its_source_kind_and_the_verified_key_id() {
     let f = Fixture::new();
     let key = signed_fixture::Key::primary();
-    let p = signed_fixture::publish(
+    let p = signed_fixture::publish_as(
+        signed_fixture::CODE_TYPE,
         &key,
         "slopvac",
         "fake",
@@ -2764,7 +2765,8 @@ mod conformance {
     fn update_moves_the_pin_and_records_no_trust() {
         let f = Fixture::new();
         let key = signed_fixture::Key::primary();
-        let old = signed_fixture::publish(
+        let old = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
             &key,
             "acme",
             "style",
@@ -2772,7 +2774,8 @@ mod conformance {
             FLOOR,
             &[("plugin", b"#!/bin/sh\n")],
         );
-        let new = signed_fixture::publish(
+        let new = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
             &key,
             "acme",
             "style",

@@ -72,12 +72,13 @@ use verified::Cached;
 pub use verified::VerifiedTree;
 
 use crate::extract::{
-    ExtractError, Limits, StagedTree, TreeHash, extract_targz, tree_hash_capturing,
+    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
     verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, PackId, ResolvedPack, SourceKind, diff, outdated as lock_outdated,
+    LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
+    outdated as lock_outdated,
 };
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
@@ -92,9 +93,29 @@ use crate::sign::{
     signature_layers, verify,
 };
 
-/// `artifactType` of a pack artifact. Provisional: the contract names the
-/// field but not yet its value (`slopvac-8l4.9.5`).
-pub const ARTIFACT_TYPE_PACK: &str = "application/vnd.slopvac.pack.v1";
+/// `artifactType` of a data plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_DATA: &str = "application/vnd.slopvac.plugin.data.v1";
+/// `artifactType` of a code plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_CODE: &str = "application/vnd.slopvac.plugin.code.v1";
+
+/// The `artifactType` that names `kind`.
+#[must_use]
+pub fn artifact_type(kind: PackKind) -> &'static str {
+    match kind {
+        PackKind::Data => ARTIFACT_TYPE_DATA,
+        PackKind::Code => ARTIFACT_TYPE_CODE,
+    }
+}
+
+/// The plugin kind that `artifact_type` names, or `None` for a type that names no kind.
+#[must_use]
+pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
+    match artifact_type {
+        ARTIFACT_TYPE_DATA => Some(PackKind::Data),
+        ARTIFACT_TYPE_CODE => Some(PackKind::Code),
+        _ => None,
+    }
+}
 /// Media type of the layer that holds the pack as a `.tar.gz`.
 pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
 const MAX_MINISIG_BYTES: u64 = 4 * 1024;
@@ -227,6 +248,19 @@ pub fn verified_signer<'p>(
         Err(e) => return Err(e),
     };
     Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
+}
+
+/// The `kind` field of a plugin manifest.
+#[derive(serde::Deserialize)]
+struct DeclaredKind {
+    kind: Option<String>,
+}
+
+/// The kind that the plugin manifest `bytes` declare, or `None` when the bytes are not TOML or
+/// declare no kind.
+fn declared_kind(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    toml::from_str::<DeclaredKind>(text).ok()?.kind
 }
 
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
@@ -380,12 +414,14 @@ impl<'a> Gate<'a> {
         let minisig_text = String::from_utf8(minisig_bytes)
             .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
         let version = pack.version.to_string();
+        // The signed type carries the kind, so an artifact of another kind than the lock fails
+        // here, before anything is extracted.
         let expect = Expectation {
             id: id.as_str(),
             registry: &reference.registry,
             namespace,
             version: &version,
-            artifact_type: ARTIFACT_TYPE_PACK,
+            artifact_types: &[artifact_type(pack.kind)],
             floor: Some((&version, lock_signature.not_before.as_str())),
             allow_downgrade: false,
         };
@@ -767,6 +803,20 @@ impl<'a> Syncer<'a> {
         Ok(report)
     }
 
+    /// The kind that the accepted manifest declares must be the locked kind. The install checks
+    /// it before it publishes or records a tree, so no Python environment is built either. A
+    /// tree without a manifest, or a manifest whose kind cannot be read, is left to the readers
+    /// that refuse it.
+    fn check_manifest_kind(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
+        let declared = manifest.and_then(declared_kind);
+        match declared {
+            Some(kind) if kind != pack.kind.as_str() => Err(SyncError::ManifestMismatch {
+                id: pack.id.clone(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
     fn python_env(
         &self,
         pack: &LockedPack,
@@ -823,6 +873,7 @@ impl<'a> Syncer<'a> {
         };
         let archive = match how {
             Acquired::InPlace(dir, manifest) => {
+                Self::check_manifest_kind(pack, manifest.as_deref())?;
                 let hash = Self::locked_tree_hash(pack)?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
@@ -830,6 +881,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Stored(dir, manifest) => {
+                Self::check_manifest_kind(pack, manifest.as_deref())?;
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(pack)?;
@@ -840,6 +892,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Staged(staged, accepted) => {
+                Self::check_manifest_kind(pack, accepted.manifest.as_deref())?;
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
@@ -857,8 +910,14 @@ impl<'a> Syncer<'a> {
         // The copy was verified when acquisition made it. It is extracted from its own handle, and
         // dropped (removed) when this function returns.
         let exec = self.executables.get(&pack.id).cloned().unwrap_or_default();
-        let done = extract_targz(archive.reader(), &self.store.trees(), &exec, self.limits)
-            .map_err(extract)?;
+        let done = extract_targz_accepting(
+            archive.reader(),
+            &self.store.trees(),
+            &exec,
+            self.limits,
+            |manifest| Self::check_manifest_kind(pack, manifest),
+        )
+        .map_err(extract)??;
         drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
