@@ -34,8 +34,8 @@ use slopvac_plugins::{PluginDeclaration, PluginError, PluginSpec, SpawnGate};
 const PLUGIN_PY: &str = include_str!("fixtures/fake_plugin.py");
 const NOW: &str = "2026-11-14T12:00:00Z";
 
-/// A directory of the test's own, made under a new random name in the temporary directory, so
-/// it never takes over a directory that exists. A failed removal fails the test.
+/// A directory of the test's own, made under a new random name in the temporary directory or in
+/// a given one, so it never takes over a directory that exists. A failed removal fails the test.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -45,6 +45,19 @@ impl Scratch {
             .tempdir()
             .unwrap();
         Self(made.keep())
+    }
+    /// A new directory in `parent`, a shared directory such as a sticky one: made with mode 0700
+    /// under a random name, and refused if the name exists.
+    #[cfg(unix)]
+    fn new_in(parent: &std::path::Path, name: &str) -> Self {
+        use std::hash::{BuildHasher, Hasher};
+        use std::os::unix::fs::DirBuilderExt;
+        let random = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        let path = parent.join(format!("slopvac-trust-{name}-{random:016x}"));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        Self(path)
     }
     fn dir(&self, name: &str) -> PathBuf {
         self.0.join(name)
@@ -2916,46 +2929,12 @@ mod unix_only {
             })
     }
 
-    /// A private directory the test reserved in a shared sticky directory: made there with mode
-    /// 0700 under a random name, and refused if the name exists. Only what is inside it is
-    /// removed, and a failed removal fails the test.
-    struct Reserved(PathBuf);
-
-    impl Reserved {
-        fn new(sticky: &Path) -> Self {
-            use std::hash::{BuildHasher, Hasher};
-            use std::os::unix::fs::DirBuilderExt;
-            let random = std::collections::hash_map::RandomState::new()
-                .build_hasher()
-                .finish();
-            let path = sticky.join(format!("slopvac-trust-{random:016x}"));
-            fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for Reserved {
-        #[expect(
-            clippy::print_stderr,
-            reason = "a failed removal during a panic is printed, because a second panic in a drop aborts"
-        )]
-        fn drop(&mut self) {
-            if let Err(e) = evict(&self.0) {
-                assert!(
-                    std::thread::panicking(),
-                    "the reserved directory is removed: {e}"
-                );
-                eprintln!("the reserved directory was not removed: {e}");
-            }
-        }
-    }
-
     #[test]
     fn a_fresh_cache_directory_under_a_sticky_directory_root_owns_starts_a_plugin() {
         let s = Scratch::new("u-sticky-cache");
         let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
         let sticky = sticky_root_dir().expect("a root-owned sticky directory");
-        let fresh = Reserved::new(&sticky);
+        let fresh = Scratch::new_in(&sticky, "u-sticky-cache");
         let g = g.with_run_dir(fresh.0.join("cache").join("plugin-runs"));
         trust(&g, &vp, &spec);
         let started = Plugin::start(&spec, &cfg(), &g);
@@ -2975,7 +2954,7 @@ mod unix_only {
         let s = Scratch::new("u-umask-cache-child");
         let (vp, spec, g) = prepared(&s, Runs::ScriptFromCwd);
         let sticky = sticky_root_dir().expect("a root-owned sticky directory");
-        let fresh = Reserved::new(&sticky);
+        let fresh = Scratch::new_in(&sticky, "u-umask-cache");
         let cache = fresh.0.join("cache");
         let g = g.with_run_dir(cache.join("plugin-runs"));
         trust(&g, &vp, &spec);
