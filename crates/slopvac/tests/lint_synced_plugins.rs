@@ -16,6 +16,8 @@ use assert_cmd::Command;
 use rstest::rstest;
 use serde_json::Value;
 
+mod support;
+
 /// A word no core rule matches, so a finding on it comes from the plugin.
 const WORD: &str = "zorbleflux";
 
@@ -854,4 +856,123 @@ fn an_untrusted_code_plugin_that_provides_a_file_lint_reads_exits_2_with_plugin_
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "{report}"
     );
+}
+
+/// A category with `rules`, already-built JSON rule entries, joined by commas.
+fn category_with_rules(id: &str, rules: &str) -> String {
+    format!(r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{rules}]}}"#)
+}
+
+/// A category file with no rules: valid, and it counts toward `plugin-files` without adding
+/// any rule toward `plugin-run-rules`.
+fn empty_category(id: &str) -> String {
+    category_with_rules(id, "")
+}
+
+/// A minimal valid rule, distinct by `id`, that compiles to a trivial single-token matcher.
+fn minimal_rule(id: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","name":"N","message":"m","severity":"warning","match":{{"kind":"tokens","tokens":["t-{id}"]}},"citation":{{"source":"s"}}}}"#
+    )
+}
+
+/// Install a data plugin whose `provides.categories` lists one more file than
+/// `plugin-files` allows (256), so the load is refused before it reads any of them
+/// (`slopvac_rules::MAX_PACK_FILES`).
+fn install_over_the_file_budget(sandbox: &Sandbox) {
+    const COUNT: usize = 257;
+    let provides = format!(
+        "categories = [{}]",
+        (0..COUNT)
+            .map(|i| format!("\"categories/c{i}.json\""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let files: Vec<(String, String)> = (0..COUNT)
+        .map(|i| {
+            (
+                format!("categories/c{i}.json"),
+                empty_category(&format!("c{i}")),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, String)> = files.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    sandbox.install("data", &provides, &files);
+}
+
+/// Install a data plugin with two category files of `RULES_PER_FILE` rules each: enough,
+/// together with the core pack's own rules, to cross `plugin-run-rules` (20,000) while each
+/// file stays far under the 2 MiB per-file cap, so the refusal is the run budget, not a file
+/// size or a per-plugin cap.
+fn install_over_the_run_rule_budget(sandbox: &Sandbox) {
+    const RULES_PER_FILE: usize = 10_500;
+    let category = |file_index: usize| -> (String, String) {
+        let rules: Vec<String> = (0..RULES_PER_FILE)
+            .map(|i| minimal_rule(&format!("r{file_index}-{i}")))
+            .collect();
+        (
+            format!("categories/c{file_index}.json"),
+            category_with_rules(&format!("c{file_index}"), &rules.join(",")),
+        )
+    };
+    let files = [category(0), category(1)];
+    let files_ref: Vec<(&str, String)> =
+        files.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c0.json\", \"categories/c1.json\"]",
+        &files_ref,
+    );
+}
+
+/// A synced plugin load that passes a `rules-budget-exceeded` budget (bead slopvac-8l4.9.82)
+/// reports the budget it crossed and its limit: one per-plugin budget (`plugin-files`) and one
+/// per-run budget (`plugin-run-rules`), with the exit code, stderr code and `data` worked out
+/// from the fixtures, not from the code under test. Contract's ruling (PR #716 comment
+/// 7071326088) asks only for `data.budget` and `data.limit`, so neither case carries a
+/// `data.path`, even though the per-plugin case names a plugin.
+#[rstest]
+#[case::per_plugin_files(
+    install_over_the_file_budget as fn(&Sandbox),
+    "plugin-files",
+    256
+)]
+#[case::per_run_rules(
+    install_over_the_run_rule_budget as fn(&Sandbox),
+    "plugin-run-rules",
+    20_000
+)]
+fn a_synced_plugin_budget_refusal_carries_its_budget_and_limit(
+    #[case] install: fn(&Sandbox),
+    #[case] budget: &str,
+    #[case] limit: u64,
+) {
+    let sandbox = Sandbox::new();
+    install(&sandbox);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[rules-budget-exceeded]: "),
+        "{stderr}"
+    );
+    let notice = report["notices"]
+        .as_array()
+        .and_then(|notices| {
+            notices
+                .iter()
+                .find(|n| n["code"] == "rules-budget-exceeded")
+        })
+        .unwrap_or_else(|| panic!("no rules-budget-exceeded notice: {report}"));
+    assert_eq!(
+        notice["data"],
+        serde_json::json!({"budget": budget, "limit": limit}),
+        "{report}"
+    );
+    let errors: Vec<String> = support::report_validator()
+        .iter_errors(&report)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
 }
