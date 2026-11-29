@@ -64,11 +64,11 @@ impl Decode {
 
 impl std::fmt::Display for Decode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} error at line {}, column {}",
-            self.category, self.line, self.column
-        )
+        f.write_str(&say(&ReportText::DecodeFailure {
+            category: self.category.to_owned(),
+            line: self.line.to_string(),
+            column: self.column.to_string(),
+        }))
     }
 }
 
@@ -364,8 +364,9 @@ impl Gh for SystemGh {
         match answer.code {
             // More than the cap cannot be a list of `SEARCH_LIMIT` issues, whatever its start says.
             Some(0) if answer.overflow => Err(GhError::Unreadable),
-            Some(0) => serde_json::from_str(&answer.out)
-                .map_err(|e| GhError::Undecodable(Decode::of(&e))),
+            Some(0) => {
+                serde_json::from_str(&answer.out).map_err(|e| GhError::Undecodable(Decode::of(&e)))
+            }
             code => Err(GhError::Failed(code)),
         }
     }
@@ -547,9 +548,9 @@ printf ']'"#;
     fn a_search_answer_between_the_pipe_buffer_and_the_cap_is_read() {
         let dir = tempfile::tempdir().unwrap();
         // An empty list padded to 60 000 bytes: more than a macOS pipe holds, less than the cap.
-        let body = r#"printf '['
+        let body = r"printf '['
 head -c 60000 /dev/zero | tr '\0' ' '
-printf ']'"#;
+printf ']'";
         let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
         let started = Instant::now();
         assert_eq!(gh.search("x"), Ok(Vec::new()));
@@ -561,8 +562,8 @@ printf ']'"#;
     fn a_search_answer_over_the_cap_is_refused_even_when_its_first_64_kib_are_a_list() {
         let dir = tempfile::tempdir().unwrap();
         // `[]` is a whole list, and 70 000 bytes of blanks follow it.
-        let body = r#"printf '[]'
-head -c 70000 /dev/zero | tr '\0' ' '"#;
+        let body = r"printf '[]'
+head -c 70000 /dev/zero | tr '\0' ' '";
         let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
         assert_eq!(gh.search("x"), Err(GhError::Unreadable));
     }
@@ -571,10 +572,7 @@ head -c 70000 /dev/zero | tr '\0' ' '"#;
     #[test]
     fn an_undecodable_answer_keeps_its_position_but_none_of_its_text() {
         let dir = tempfile::tempdir().unwrap();
-        let gh = SystemGh::at(
-            script(dir.path(), r#"echo '["SECRETVALUE"]'"#),
-            GH_TIMEOUT,
-        );
+        let gh = SystemGh::at(script(dir.path(), r#"echo '["SECRETVALUE"]'"#), GH_TIMEOUT);
         let err = gh.search("x").unwrap_err();
         let cause = std::error::Error::source(&err)
             .map(ToString::to_string)

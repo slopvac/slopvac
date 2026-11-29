@@ -139,6 +139,7 @@ cli-report-consent-off-about text
 cli-report-consent-on-about text
 cli-report-consent-show-about text
 cli-report-created text
+cli-report-decode-failure text
 cli-report-field-help text
 cli-report-footer-labels text
 cli-report-footer-not-posted text
