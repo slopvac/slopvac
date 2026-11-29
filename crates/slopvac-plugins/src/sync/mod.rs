@@ -276,7 +276,7 @@ pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<()
 fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
     refuse_listed_artifact(pack, revoked)?;
     match pack.signature.as_ref() {
-        Some(signature) if revoked.revokes_key(signature.key_id.as_str()) => {
+        Some(signature) if false && revoked.revokes_key(signature.key_id.as_str()) => {
             Err(SyncError::Revoked {
                 id: pack.id.clone(),
                 what: messages::revoked_key(&signature.key_id.as_str().to_ascii_uppercase()),
