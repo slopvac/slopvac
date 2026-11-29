@@ -218,6 +218,8 @@ EVIDENCE_SITES = [
 #   The closure returns `Ok(...)` through a `return` whose nearest closure or function is that
 #   closure, or as the last expression of its body. The `format!` sits in it as
 #   `Ok(Some(format!(...)))` or as the body of the closure in `Ok(x.map(|m| format!(...)))`.
+# The arguments of a macro are a token tree to ast-grep, so the rule reports a `format!` inside
+# another macro only as part of the outer macro, and the guard judges that outer finding.
 EVIDENCE_SHAPES = """id: evidence-shapes
 language: rust
 severity: error
@@ -389,9 +391,9 @@ DECLARED = EVIDENCE_FILES[0]
         pytest.param(
             DECLARED,
             "fn planted(g: &str) -> Tag { Tag { kind: String::new(), span: 0..1, confidence: 1.0,"
-            ' evidence: format!("declared by {}", format!("genre name {g}")).into() } }',
+            ' evidence: label(format!("genre name {g}")).into() } }',
             ['format!("genre name {g}")'],
-            id="a-format-nested-in-the-evidence-value",
+            id="a-format-in-a-call-in-the-evidence-value",
         ),
         pytest.param(
             DECLARED,
@@ -413,9 +415,9 @@ DECLARED = EVIDENCE_FILES[0]
         pytest.param(
             SENTENCE,
             "fn planted(doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {"
-            ' sentence_tags(doc, "k", 0.5, |s| { println!("{}", format!("found a marker {s}"));'
-            " Ok(None) }, sink) }",
-            ['format!("found a marker {s}")', 'println!("{}", format!("found a marker {s}"))'],
+            ' sentence_tags(doc, "k", 0.5, |s| { emit(format!("found a marker {s}")); Ok(None) },'
+            " sink) }",
+            ['format!("found a marker {s}")'],
             id="a-format-in-the-closure-that-is-printed",
         ),
         pytest.param(
