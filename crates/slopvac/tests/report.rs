@@ -87,20 +87,6 @@ fn text_is_the_default_and_ends_with_a_verdict_line() {
 }
 
 #[test]
-fn json_validates_against_the_published_schema() {
-    let report: Value = serde_json::from_str(&stdout_of("json")).expect("json");
-    let problems: Vec<String> = validator()
-        .iter_errors(&report)
-        .map(|e| e.to_string())
-        .collect();
-    assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(report["schema_version"], 3);
-    assert_eq!(report["documents"][0]["path"], "<stdin>");
-    assert_eq!(report["documents"][0]["words"], 3);
-    assert_eq!(report["summary"]["documents"], 1);
-}
-
-#[test]
 fn github_prints_no_annotations_without_findings() {
     assert_eq!(stdout_of("github"), "");
 }
@@ -193,21 +179,6 @@ fn file_documents_keep_the_path_as_given() {
         .clone();
     let report: Value = serde_json::from_slice(&out).expect("json");
     assert_eq!(report["documents"][0]["path"], "doc.md");
-}
-
-#[test]
-fn out_writes_the_chosen_format_to_the_file_and_names_it_on_stdout() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let target = dir.path().join("report.json");
-    slopvac()
-        .args(["lint", "--stdin", "--format", "json", "--out"])
-        .arg(&target)
-        .write_stdin(TEXT)
-        .assert()
-        .code(0)
-        .stdout(format!("report: {}\n", target.display()));
-    let report: Value = serde_json::from_str(&fs::read_to_string(&target).unwrap()).unwrap();
-    assert_eq!(report["schema_version"], 3);
 }
 
 #[test]
@@ -368,4 +339,42 @@ fn sarif_says_the_run_failed_when_an_input_was_skipped() {
         invocation["toolExecutionNotifications"][0]["descriptor"]["id"],
         "input-unreadable"
     );
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: behavior:lint-json-schema
+        #[test]
+        fn json_validates_against_the_published_schema() {
+            let report: Value = serde_json::from_str(&stdout_of("json")).expect("json");
+            let problems: Vec<String> = validator()
+                .iter_errors(&report)
+                .map(|e| e.to_string())
+                .collect();
+            assert!(problems.is_empty(), "{problems:?}");
+            assert_eq!(report["schema_version"], 3);
+            assert_eq!(report["documents"][0]["path"], "<stdin>");
+            assert_eq!(report["documents"][0]["words"], 3);
+            assert_eq!(report["summary"]["documents"], 1);
+        }
+
+        /// Compat: opt:lint:--out
+        #[test]
+        fn out_writes_the_chosen_format_to_the_file_and_names_it_on_stdout() {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let target = dir.path().join("report.json");
+            slopvac()
+                .args(["lint", "--stdin", "--format", "json", "--out"])
+                .arg(&target)
+                .write_stdin(TEXT)
+                .assert()
+                .code(0)
+                .stdout(format!("report: {}\n", target.display()));
+            let report: Value =
+                serde_json::from_str(&fs::read_to_string(&target).unwrap()).unwrap();
+            assert_eq!(report["schema_version"], 3);
+        }
+    }
 }
