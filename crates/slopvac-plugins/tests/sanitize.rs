@@ -80,7 +80,6 @@ fn cases() -> Vec<(&'static str, String)> {
             .to_string(),
         ),
         ("Trust::Program", TrustError::Program(h()).to_string()),
-        ("Trust::NotAHash", TrustError::NotAHash(h()).to_string()),
         ("Oci::Invalid", OciError::Invalid(h()).to_string()),
         ("Oci::NotFound", OciError::NotFound(h()).to_string()),
         (

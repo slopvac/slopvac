@@ -297,12 +297,22 @@ fn tm28_a_trust_file_in_the_project_grants_nothing() {
 
 #[test]
 fn tm29_slopvac_trust_accepts_content_hashes_only() {
-    assert!(
-        matches!(parse_trust_env("my-plugin"), Err(TrustError::NotAHash(t)) if t == "my-plugin")
-    );
+    assert!(matches!(
+        parse_trust_env("my-plugin"),
+        Err(TrustError::NotAHash(1))
+    ));
     assert!(matches!(
         parse_trust_env("1.0.0, latest"),
-        Err(TrustError::NotAHash(_))
+        Err(TrustError::NotAHash(1))
+    ));
+    let valid = Digest::of(b"x");
+    assert!(matches!(
+        parse_trust_env(&format!("{valid}, latest")),
+        Err(TrustError::NotAHash(2))
+    ));
+    assert!(matches!(
+        parse_trust_env(&format!("{valid},, sha256:abc {valid}")),
+        Err(TrustError::NotAHash(2))
     ));
     assert_eq!(parse_trust_env("").unwrap(), Vec::<Digest>::new());
 }

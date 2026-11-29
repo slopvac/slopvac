@@ -42,6 +42,7 @@ pub(crate) mod codes {
     pub(crate) const CLOCK_INVALID: &str = "revocation-clock-invalid";
     pub(crate) const LIST_MISSING: &str = "revocation-list-missing";
     pub(crate) const LIST_STALE: &str = "revocation-list-stale";
+    pub(crate) const TRUST_ENV_INVALID: &str = "trust-env-invalid";
 }
 
 /// The published error codes and notices of the trust store and the revocation list.
@@ -152,6 +153,14 @@ pub(crate) enum TrustMessage {
         "the cached revocation list (issued {issued}) expired at {expires}; run `slopvac plugins sync` online"
     )]
     ListStale { issued: String, expires: String },
+    /// An entry of `SLOPVAC_TRUST` is not a content hash. The message names the entry by its
+    /// one-based position and never shows the entry, because it may be a secret that was pasted
+    /// into the variable (policies.md, section 1.7).
+    #[code("trust-env-invalid")]
+    #[message(
+        "entry {position} of SLOPVAC_TRUST is not a sha256 content hash, so SLOPVAC_TRUST trusts nothing; it names hashes only, never a name or a tag"
+    )]
+    TrustEnvInvalid { position: usize },
 }
 
 /// Sentences with parameters: trust store failures, program and environment refusals, and the
@@ -173,9 +182,9 @@ pub(crate) enum TrustText {
     /// `SLOPVAC_TRUST` names something other than a content hash.
     #[code("plugins-trust-not-a-hash")]
     #[text(
-        "`{token}` in SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag"
+        "entry {position} of SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag"
     )]
-    NotAHash { token: String },
+    NotAHash { position: usize },
     /// The program cannot be tied to the verified tree or the allowlist.
     #[code("plugins-trust-program-refused")]
     #[text("program refused: {why}")]
@@ -959,8 +968,14 @@ pub(crate) fn tree_unresolved(kind: std::io::ErrorKind) -> String {
     trust_io(TrustPhrase::ResolveTree.as_static(), &kind.to_string())
 }
 
-pub(crate) fn not_a_hash(token: &str) -> String {
-    TrustText::NotAHash { token: esc(token) }.to_string()
+/// The sentence of a `SLOPVAC_TRUST` entry that is not a content hash, by its position.
+pub(crate) fn not_a_hash(position: usize) -> String {
+    TrustText::NotAHash { position }.to_string()
+}
+
+/// The reported message of `trust-env-invalid`, by the position of the entry.
+pub(crate) fn trust_env_invalid(position: usize) -> String {
+    TrustMessage::TrustEnvInvalid { position }.to_string()
 }
 
 pub(crate) fn namespace_bound(registry: &str, namespace: &str, existing: &str) -> String {
@@ -1665,6 +1680,11 @@ mod tests {
                 "revocation-list-stale",
                 "the cached revocation list (issued I) expired at E; run `slopvac plugins sync` online",
             ),
+            (
+                TrustMessage::TrustEnvInvalid { position: 2 },
+                "trust-env-invalid",
+                "entry 2 of SLOPVAC_TRUST is not a sha256 content hash, so SLOPVAC_TRUST trusts nothing; it names hashes only, never a name or a tag",
+            ),
         ];
         let all = registered();
         for (message, code, text) in &messages {
@@ -1691,6 +1711,7 @@ mod tests {
             codes::CLOCK_INVALID,
             codes::LIST_MISSING,
             codes::LIST_STALE,
+            codes::TRUST_ENV_INVALID,
         ];
         assert_eq!(constants.len(), messages.len());
         for (constant, (_, code, _)) in constants.iter().zip(&messages) {
@@ -1720,8 +1741,8 @@ mod tests {
                 "writing: denied",
             ),
             (
-                TrustText::NotAHash { token: s("abc") },
-                "`abc` in SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag",
+                TrustText::NotAHash { position: 3 },
+                "entry 3 of SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag",
             ),
             (
                 TrustText::ProgramRefused { why: s("w") },
