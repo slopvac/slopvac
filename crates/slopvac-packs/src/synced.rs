@@ -491,6 +491,10 @@ pub fn load_synced_within(
 /// As [`load_synced_within`].
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a load takes its lock, root, store, trust, keys and budget apart"
+)]
 pub fn load_synced_observed(
     requested: &[PackId],
     lock: &Lockfile,
@@ -513,6 +517,14 @@ pub fn load_synced_observed(
     )
 }
 
+// The test seam adds the eighth argument.
+#[cfg_attr(
+    feature = "test-support",
+    expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys and budget apart"
+    )
+)]
 fn load_inner(
     requested: &[PackId],
     lock: &Lockfile,
@@ -681,6 +693,10 @@ impl Packs {
     ///
     /// # Errors
     /// As [`Packs::with_synced`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys and budget apart"
+    )]
     pub fn with_synced_within(
         requested: &[PackId],
         lock: &Lockfile,
