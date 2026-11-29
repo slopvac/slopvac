@@ -51,6 +51,8 @@ rustix = { workspace = true, features = ["fs", "process"] }
 [dev-dependencies]
 proptest.workspace = true
 rstest.workspace = true
+# The accuracy ratchet hashes the corpus manifest.
+sha2.workspace = true
 # The lint work test counts the steps the section, heading and sentence taggers take.
 slopvac-context = { workspace = true, features = ["work-counters"] }
 # The prose work test counts the paragraphs the diagram signals analyse.

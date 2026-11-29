@@ -61,7 +61,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | Item id | Command | State today |
 | --- | --- | --- |
 | `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Runs the six tests in `mod golden` of `crates/slopvac-engine/tests/golden.rs`. Five of them lint the v3 golden inputs with the engine at the three profiles. A run passes only when its difference from the golden equals the one recorded, with a reason, in `golden-divergences.json`. The sixth checks that every recorded difference belongs to a run of the suite and has a reason. The item does not run the built binary: binary parity is `slopvac-8l4.3.72`. |
-| `accuracy` | the same, with `test(/^accuracy::/)` | Fails until they exist. |
+| `accuracy` | the same, with `test(/^accuracy::/)` | Runs. It is a ratchet: it fails when a rule gets worse than `evals/baselines/rust.json`. See [The accuracy ratchet](#the-accuracy-ratchet). |
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
@@ -121,12 +121,35 @@ date = 2026-11-14
 
 An item passes only when `status` is `pass`, `evidence` holds at least one link and every link starts with `https://`, `approver` is not empty, and `date` is a TOML date. The script rejects unknown keys, unknown item ids, and duplicate items, and reports them in an `evidence-file` row.
 
+## The accuracy ratchet
+
+The `accuracy` item is a ratchet, not an absolute bar. It passes while no rule is worse than the committed baseline beyond sampling noise. A rule that was weak when the baseline was recorded stays weak and passes. These stay stable-release blockers that the item does not cover:
+
+- The 65% precision floor.
+- Precision for rules beyond the two hand-labelled sets. It needs the labels from `slopvac-8l4.15.27` and the maintainer review in `slopvac-8l4.15.32`.
+
+The test file is `crates/slopvac-engine/tests/accuracy.rs`. It lints committed files in process with the core rules and needs no Python, uv or Vale:
+
+- `evals/corpus` documents give findings on human text, as a rate over their word count.
+- `evals/defect-bank.json` gives recall on its `bad` texts and false positives on its `good` texts.
+- `evals/labels/rule-accuracy` measures precision for those labelled rules, and folds their true positives into recall.
+
+The comparison follows `evals/gate.py` with one difference: the noise bound is the Wilson interval alone, with no bootstrap. A rate on fewer than 10 cases is listed as uncertain and never fails. Precision is gated only for a rule with at least 20 adjudicated true positives. A rule or metric that the baseline measured and the run does not is a regression. A baseline from another `evals/manifest.json` is an error. So is a baseline with no rules or no human-text words, and a run in which no stored rate had enough cases to be gated. Only stored rates count toward the check that something was gated. A rule that the baseline lacks is held to zero false positives on its clean controls, as in `gate.py`. The test reads only git-tracked input files and rule files. A failure names each rule, metric, baseline value and current value. The run uses one split, because the defect bank has no documents to split.
+
+After an intended change to a rule, the corpus or the labels, record the baseline again from a clean checkout and commit it by itself:
+
+```sh
+just accuracy-baseline
+```
+
+The recipe refuses a dirty tree and writes `evals/baselines/rust.json` with the commit it ran at and the manifest hash. Say in the pull request why the baseline moved.
+
 ## Test name convention
 
 The Rust suite items select tests by module path prefix. An epic that owns a suite names its tests to match:
 
 - `golden::` for golden corpus tests.
-- `accuracy::` for the precision and recall gate.
+- `accuracy::` for the precision and recall ratchet.
 - `compat::preserve` for compatibility matrix rows with the `preserve` disposition.
 - `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when an N row has no marked test, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
