@@ -34,14 +34,17 @@ use slopvac_plugins::{PluginDeclaration, PluginError, PluginSpec, SpawnGate};
 const PLUGIN_PY: &str = include_str!("fixtures/fake_plugin.py");
 const NOW: &str = "2026-11-14T12:00:00Z";
 
+/// A directory of the test's own, made under a new random name in the temporary directory, so
+/// it never takes over a directory that exists. A failed removal fails the test.
 struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("slopvac-trust-{name}-{}", std::process::id()));
-        let _ = evict(&p);
-        fs::create_dir_all(&p).unwrap();
-        Self(p)
+        let made = tempfile::Builder::new()
+            .prefix(&format!("slopvac-trust-{name}-"))
+            .tempdir()
+            .unwrap();
+        Self(made.keep())
     }
     fn dir(&self, name: &str) -> PathBuf {
         self.0.join(name)
@@ -49,8 +52,18 @@ impl Scratch {
 }
 
 impl Drop for Scratch {
+    #[expect(
+        clippy::print_stderr,
+        reason = "a failed removal during a panic is printed, because a second panic in a drop aborts"
+    )]
     fn drop(&mut self) {
-        let _ = evict(&self.0);
+        if let Err(e) = evict(&self.0) {
+            assert!(
+                std::thread::panicking(),
+                "the scratch directory is removed: {e}"
+            );
+            eprintln!("the scratch directory was not removed: {e}");
+        }
     }
 }
 
