@@ -413,6 +413,62 @@ def test_this_run_must_be_among_the_push_runs_of_its_workflow():
         check(api)
 
 
+def test_a_second_own_run_that_appears_during_the_wait_is_refused():
+    api = FakeActions([run(status="in_progress", conclusion=None)])
+    api.jobs[101] = [gate(None, "in_progress")]
+
+    def push_again(polls: int) -> None:
+        if polls == 2:
+            api.own_runs.append(
+                own_run(556, created_at=iso(OWN_START + timedelta(seconds=90)))
+            )
+            api.jobs[101] = [gate("success")]
+
+    with pytest.raises(ValueError, match=TWO_PUSHES):
+        check(api, Clock(push_again))
+
+
+def test_a_second_peer_run_that_appears_during_the_wait_is_refused():
+    api = FakeActions([run(status="in_progress", conclusion=None)])
+    api.jobs[101] = [gate(None, "in_progress")]
+
+    def push_again(polls: int) -> None:
+        if polls == 2:
+            api.runs.append(run(102, created_at=iso(OWN_START + timedelta(seconds=90))))
+            api.jobs[101] = [gate("success")]
+            api.jobs[102] = [gate("success")]
+
+    with pytest.raises(ValueError, match=TWO_PUSHES):
+        check(api, Clock(push_again))
+
+
+def test_a_second_own_run_that_appears_only_at_the_last_read_is_refused():
+    """The runs are listed on every poll, so a run that shows up after the last poll but
+    before the check accepts is caught only by the read right before accepting. The
+    second run appears when the gate job is read, which happens after the last poll."""
+    api = FakeActions([run()], {101: [gate()]})
+
+    def push_again(url: str) -> None:
+        if "/jobs" in url and len(api.own_runs) == 1:
+            api.own_runs.append(
+                own_run(556, created_at=iso(OWN_START + timedelta(seconds=90)))
+            )
+
+    api.on_call = push_again
+    assert re.search(TWO_PUSHES, outcome(api))
+
+
+def test_a_second_peer_run_that_appears_only_at_the_last_read_is_refused():
+    api = FakeActions([run()], {101: [gate()], 102: [gate()]})
+
+    def push_again(url: str) -> None:
+        if "/jobs" in url and len(api.runs) == 1:
+            api.runs.append(run(102, created_at=iso(OWN_START + timedelta(seconds=90))))
+
+    api.on_call = push_again
+    assert re.search(TWO_PUSHES, outcome(api))
+
+
 # --- a manual dispatch anchors on the push it publishes ------------------------------
 
 
@@ -445,21 +501,35 @@ def test_a_dispatch_without_a_push_run_is_refused():
         check(api)
 
 
-def test_a_dispatch_with_two_pushes_in_the_window_is_refused():
-    api = FakeActions([run()], {101: [gate()]})
-    dispatch(
-        api,
-        [own_run(600), own_run(601, created_at=iso(OWN_START + timedelta(seconds=60)))],
-    )
-    with pytest.raises(ValueError, match=TWO_PUSHES):
-        check(api)
+PUSHED_TWICE = r"was pushed more than once; rerun the push run of publish-pypi.yml"
 
 
-def test_a_dispatch_anchors_on_the_latest_push_run():
-    older = own_run(600, created_at=iso(OWN_START - timedelta(days=3)))
+@pytest.mark.parametrize(
+    "seconds_apart", [60, 3 * 24 * 3600], ids=["in-the-window", "days-apart"]
+)
+def test_a_dispatch_with_two_push_runs_in_history_is_refused(seconds_apart):
     api = FakeActions([run()], {101: [gate()]})
+    older = own_run(600, created_at=iso(OWN_START - timedelta(seconds=seconds_apart)))
     dispatch(api, [older, own_run(601)])
-    assert outcome(api) == "passed"
+    with pytest.raises(ValueError, match=PUSHED_TWICE):
+        check(api)
+    assert api.job_reads == []
+
+
+def test_a_dispatch_is_refused_when_a_second_push_run_appears_while_it_waits():
+    api = FakeActions([run(status="in_progress", conclusion=None)])
+    api.jobs[101] = [gate(None, "in_progress")]
+    dispatch(api, [own_run(600)])
+
+    def push_again(polls: int) -> None:
+        if polls == 2:
+            api.own_runs.append(
+                own_run(601, created_at=iso(OWN_START + timedelta(days=1)))
+            )
+            api.jobs[101] = [gate("success")]
+
+    with pytest.raises(ValueError, match=PUSHED_TWICE):
+        check(api, Clock(push_again))
 
 
 @pytest.mark.parametrize("event", ["schedule", "pull_request", "release", None])

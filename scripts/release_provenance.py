@@ -30,11 +30,13 @@ Subcommands:
       exit 0 when the other release workflow (--workflow) ran its release gate job for
       this same tag push and it concluded success. This run (ID, of --own-workflow) and
       the peer run must each be the only push run of their workflow for this tag and
-      commit within 10 minutes of the anchor, which is this run's creation time (the
-      latest push run of --own-workflow when this run is a manual dispatch). Waits for
-      the peer run and its job, and fails closed on anything else: two pushes in the
-      window, no such run, a job that did not succeed, a token that cannot read runs,
-      an answer that is incomplete, or a wait that runs out. Read-only
+      commit within 10 minutes of the anchor, which is this run's creation time. A
+      manual dispatch anchors on the push run of --own-workflow, and needs exactly one
+      such push run in the whole history. Both workflows' runs are listed again on
+      every poll and once more right before accepting. Waits for the peer run and its
+      job, and fails closed on anything else: two pushes, no such run, a job that did
+      not succeed, a token that cannot read runs, an answer that is incomplete, or a
+      wait that runs out. Read-only
   check-draft TAG --repo OWNER/NAME [--app-slug SLUG]
       exit 0 when the release for TAG is unpublished and was created by
       github-actions[bot] or SLUG[bot] (release-please); read-only
@@ -640,45 +642,84 @@ def _anchor(
     run_id: str,
     runner: Callable[..., str],
     budget: _Budget,
-    window: float,
-) -> datetime:
-    """The time the check measures this push from, or ``ValueError``.
+) -> tuple[str, datetime]:
+    """This run's event and the time the check measures this push from.
 
-    A push run anchors on its own creation time, which a rerun keeps. A manual dispatch is
-    created later than the push it publishes, so it anchors on the latest push run of its
-    own workflow. This run's workflow must have exactly one push run for the tag and
-    commit within the window, so two pushes that close together are refused.
+    A push run anchors on its own creation time, which a rerun keeps. A manual dispatch
+    is created later than the push it publishes, so it anchors on the one push run of its
+    own workflow for this tag and commit. Any other event is refused.
     """
     own = _get(runner, f"repos/{repo}/actions/runs/{run_id}", "this run", budget)
     if not isinstance(own, dict) or own.get("head_sha") != sha:
         raise ValueError(f"cannot read this run: it is not a run at {sha}")
     if own.get("path") != f".github/workflows/{own_workflow}":
         raise ValueError(f"cannot read this run: it is not a run of {own_workflow}")
-    pushes = _push_runs(repo, tag, sha, own_workflow, runner, budget)
     event = own.get("event")
     if event == "push":
-        anchor = _created(own, "this run")
-    elif event == "workflow_dispatch":
-        if not pushes:
-            raise ValueError(
-                f"no push run of {own_workflow} for {tag} at {sha} to anchor this "
-                "dispatch"
-            )
-        anchor = max(_created(run, f"run {run['id']}") for run in pushes)
+        return event, _created(own, "this run")
+    if event == "workflow_dispatch":
+        pushes = _push_runs(repo, tag, sha, own_workflow, runner, budget)
+        _require_one_push_in_history(pushes, tag, sha, own_workflow)
+        return event, _created(pushes[0], f"run {pushes[0]['id']}")
+    raise ValueError(
+        f"cannot read this run: it was started by {event!r}, not a push or a dispatch"
+    )
+
+
+def _require_one_push_in_history(
+    pushes: list[dict], tag: str, sha: str, own_workflow: str
+) -> None:
+    """A dispatch needs exactly one push run of its workflow, whenever it ran.
+
+    The check cannot tell which of two push runs belongs to the tag as it stands now, so
+    it refuses and sends the maintainer back to the push run.
+    """
+    if not pushes:
+        raise ValueError(
+            f"no push run of {own_workflow} for {tag} at {sha} to anchor this dispatch"
+        )
+    if len(pushes) > 1:
+        raise ValueError(
+            f"{tag} at {sha} was pushed more than once; rerun the push run of "
+            f"{own_workflow} instead of dispatching"
+        )
+
+
+def _window_peers(
+    repo: str,
+    tag: str,
+    sha: str,
+    workflow: str,
+    own_workflow: str,
+    run_id: str,
+    event: str,
+    anchor: datetime,
+    window: float,
+    runner: Callable[..., str],
+    budget: _Budget,
+) -> list[dict]:
+    """The peer push runs in the window, after a fresh read of both workflows' runs.
+
+    Fails unless this push is the only push run of its own workflow, and fails when two
+    peer push runs sit in the window. Every call lists both workflows again.
+    """
+    pushes = _push_runs(repo, tag, sha, own_workflow, runner, budget)
+    if event == "workflow_dispatch":
+        _require_one_push_in_history(pushes, tag, sha, own_workflow)
     else:
-        raise ValueError(
-            f"cannot read this run: it was started by {event!r}, not a push or a dispatch"
-        )
-    near = _in_window(pushes, anchor, window)
-    if len(near) > 1:
-        raise _two_pushes(tag, sha, own_workflow, window)
-    if event == "push" and int(run_id) not in {run["id"] for run in near}:
-        raise ValueError(
-            f"cannot read this run: it is not among the push runs of {own_workflow}"
-        )
-    if not near:
-        raise ValueError(f"cannot read this run: no push run of {own_workflow} near it")
-    return anchor
+        near = _in_window(pushes, anchor, window)
+        if len(near) > 1:
+            raise _two_pushes(tag, sha, own_workflow, window)
+        if int(run_id) not in {run["id"] for run in near}:
+            raise ValueError(
+                f"cannot read this run: it is not among the push runs of {own_workflow}"
+            )
+    peers = _in_window(
+        _push_runs(repo, tag, sha, workflow, runner, budget), anchor, window
+    )
+    if len(peers) > 1:
+        raise _two_pushes(tag, sha, workflow, window)
+    return peers
 
 
 def check_peer_gate(
@@ -700,9 +741,12 @@ def check_peer_gate(
 
     This run (``run_id`` of ``own_workflow``) and the peer run must each be the only push
     run of their workflow for ``tag`` at ``sha`` in ``repo`` within ``window_seconds`` of
-    the anchor, so an older or a second push cannot approve this one. Runs outside the
-    window are ignored, passed or failed. The check waits for the peer run and its gate
-    job, and refuses when its wait runs out, also when a result arrives after that.
+    the anchor, so an older or a second push cannot approve this one. A manual dispatch
+    needs exactly one push run of its workflow in the whole history. Runs outside the
+    window are ignored, passed or failed. Both workflows' runs are listed again on every
+    poll, and once more right before the check accepts. The check waits for the peer run
+    and its gate job, and refuses when its wait runs out, also when a result arrives
+    after that.
     """
     if _STABLE_TAG.fullmatch(tag) is None:
         raise ValueError(f"not a stable tag (expected vX.Y.Z): {tag}")
@@ -714,18 +758,37 @@ def check_peer_gate(
     if _RUN_ID.fullmatch(run_id) is None:
         raise ValueError(f"the run id must be digits: {run_id!r}")
     budget = _Budget(clock, wait_seconds)
-    anchor = _anchor(
-        repo, tag, sha, own_workflow, run_id, runner, budget, window_seconds
-    )
-    while True:
-        runs = _in_window(
-            _push_runs(repo, tag, sha, workflow, runner, budget), anchor, window_seconds
+    event, anchor = _anchor(repo, tag, sha, own_workflow, run_id, runner, budget)
+
+    def window_peers() -> list[dict]:
+        return _window_peers(
+            repo,
+            tag,
+            sha,
+            workflow,
+            own_workflow,
+            run_id,
+            event,
+            anchor,
+            window_seconds,
+            runner,
+            budget,
         )
-        if len(runs) > 1:
-            raise _two_pushes(tag, sha, workflow, window_seconds)
+
+    while True:
+        runs = window_peers()
         states = [_peer_gate_state(run, repo, runner, budget) for run in runs]
         if runs and all(states) and budget.left() >= 0:
-            return
+            # The last read before accepting: a second push that appeared while the
+            # gate ran must still be refused, and the run that passed must be the one.
+            final = window_peers()
+            if [run["id"] for run in final] != [run["id"] for run in runs]:
+                raise ValueError(
+                    f"the push runs of {workflow} for {tag} at {sha} changed while the "
+                    "check ran; wait and push the tag again"
+                )
+            if budget.left() >= 0:
+                return
         if budget.left() > 0:
             sleep(min(poll_seconds, budget.left()))
         if budget.left() <= 0:
