@@ -339,10 +339,14 @@ fn dispatch(
                 // config.md 2.2: no network action until the config resolves, so `--open`
                 // prints the URL as it does offline.
                 let offline = globals.offline || unresolved.is_some();
-                if (m.get_flag("yes") || m.get_flag("unattended"))
-                    && let Some(failure) = unresolved
+                // An unattended run holds the failure until the step that needs the
+                // configuration, so the checks before it refuse first.
+                let unattended = m.get_flag("unattended");
+                if m.get_flag("yes")
+                    && !unattended
+                    && let Some(failure) = &unresolved
                 {
-                    return Err(failure);
+                    return Err(failure.clone());
                 }
                 let opener = report::github::SystemOpener;
                 let gh = report::gh::SystemGh::default();
@@ -361,7 +365,7 @@ fn dispatch(
                         opener: &opener,
                         gh: &gh,
                         channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
-                        config_failure: None,
+                        config_failure: unresolved.filter(|_| unattended),
                         clock: &clock,
                     },
                     out,
