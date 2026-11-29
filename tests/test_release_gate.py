@@ -862,6 +862,16 @@ def _text(text: str):
     return write
 
 
+def _bytes(data: bytes):
+    """Write the bytes as they are, so no newline translation can change them."""
+
+    def write(path: Path) -> Path:
+        path.write_bytes(data)
+        return path
+
+    return write
+
+
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("tag", ALL_TAGS, ids=TAG_IDS)
 @pytest.mark.parametrize(
@@ -871,6 +881,9 @@ def _text(text: str):
         _directory,
         _not_utf8,
         _text("[[row]\nid = 1\n"),
+        # TOML forbids a bare carriage return; text-mode reading would turn it into
+        # a newline and the list would parse as empty.
+        _bytes(b"row = []\r"),
         _text("row = 1\n"),
         _text('[[row]]\nid = "hook:slopvac"\n'),
         _text('[[row]]\nid = 7\nowner = "slopvac-8l4.12.1"\n'),
@@ -880,6 +893,7 @@ def _text(text: str):
         "unreadable",
         "not-utf8",
         "bad-toml",
+        "bare-cr",
         "row-not-a-table",
         "row-without-owner",
         "non-string-id",
