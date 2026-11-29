@@ -6,7 +6,7 @@
 
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use super::messages::{ReportError, ReportPhrase, phrase};
@@ -42,6 +42,9 @@ impl PrivateBody {
         let dir = tempfile::Builder::new()
             .prefix("report-")
             .tempdir_in(&base)
+            .map_err(|e| fail(ReportPhrase::BodyFileCreate, &e))?;
+        // The directory is owner-only whatever the umask and the `tempfile` version.
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
             .map_err(|e| fail(ReportPhrase::BodyFileCreate, &e))?;
         let path = dir.path().join("body.md");
         let mut file = OpenOptions::new()
