@@ -624,6 +624,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-22, TM-23, TM-24, TM-25, TM-30 | `sign.rs` | K1 to K4, K10 |
 | TM-22, TM-26, TM-27, TM-39, TM-46, TM-48 | `sync.rs` | K1, K5, K6, N9, E8, E10 |
 | TM-31 | `sync.rs`, `sync_git.rs` | K11 |
+| TM-40 (hooks, filters and a submodule) | `sync_git.rs` | N10 |
 | TM-41 | `index.rs` | N11 |
 | TM-33, TM-34, TM-35, TM-36, TM-38 | `oci.rs` | N1 to N4, N6 |
 | TM-37 | `oci_wire.rs` | N5 |
@@ -637,7 +638,15 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-80, TM-81 | `command.rs`, `revoke.rs`, `trust.rs` | K1, K5 |
 | TM-84, TM-85 | `crates/slopvac/tests/plugins.rs` | K5, E10 |
 
-Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-21, TM-32, TM-40, TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
+Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-21, TM-32, TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
+
+TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case of each stays open:
+
+- TM-10 checks the host's log subscriber, not the `SLOPVAC_LOG` switch.
+- TM-14 checks both caps when the reply is read. Only the case of inserted bytes also checks that the file on disk is unchanged.
+- TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
+
+TM-37's test covers the refused certificate. That no option turns the check off is a review of the source, not a test.
 
 ## 8. Work items from this model
 
