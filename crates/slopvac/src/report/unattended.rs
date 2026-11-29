@@ -93,9 +93,10 @@ pub(super) fn gate(deps: &Deps<'_>) -> Result<Armed, CliError> {
     Ok(Armed { store, now })
 }
 
-/// A title as the search compares it: trimmed and case folded.
+/// A title as the search compares it: trimmed and case folded with the Unicode full case
+/// folding, so `ς` and `Σ` meet at `σ` and `ß` at `ss`.
 fn normal(title: &str) -> String {
-    title.trim().to_lowercase()
+    caseless::default_case_fold_str(title.trim())
 }
 
 impl Armed {
