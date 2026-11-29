@@ -46,6 +46,7 @@ files:
   - crates/slopvac/src/rule_catalog.rs
   - crates/slopvac/src/engine.rs
   - crates/slopvac/src/owners.rs
+  - crates/slopvac/src/lint_settings.rs
 ignores:
   # The form field labels go to GitHub issue forms, and open PR #798 edits the file.
   - crates/slopvac/src/report/fields.rs

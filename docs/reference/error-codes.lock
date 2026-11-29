@@ -258,6 +258,7 @@ cli-report-write-failed text
 cli-report-yes-help text
 cli-rule-level-invalid text
 cli-run-output-failed text
+cli-selection-unknown text
 cli-severity-help text
 cli-severity-later-code text
 cli-severity-location text
@@ -422,6 +423,7 @@ config-source-refused text
 config-too-large error
 config-type-mismatch text
 config-type-mismatch-label text
+config-unknown-category error
 config-unknown-key error
 config-unknown-rule notice
 config-unreadable error
@@ -2012,6 +2014,7 @@ self-update-failed error
 self-update-long-about text
 self-update-unmanaged error
 self-update-up-to-date text
+settings-invalid error
 setup-io error
 setup-partial-changed text
 setup-picks-claude text
