@@ -14,10 +14,10 @@ The `user-text-literal` rule now covers `crates/*/src/**`, so a new crate needs 
 
 ### Ignores
 
-The rule has no exemption for the evidence of a context tag. This pull request takes the fallback, not exact scoping. These points apply:
+The rule has no exemption for the evidence of a context tag. This pull request takes the fallback path and does not scope the exemption exactly. These points apply:
 
 - Exact scoping needs the evidence value of a `Tag { ... }` struct expression inside `crates/slopvac-context/**`. The ast-grep rule language has no path matcher, because `files` and `ignores` apply to a whole rule. A rule that exempts by field name also exempts the `Evidence` in `slopvac-styles`, which `Suggestion::describe` shows to users.
-- `declared.rs` and `builtin/sentence.rs` are temporary exact-file ignores under `slopvac-8l4.21.37`, and the bead scopes the exemption to the evidence value. Each comment says the file holds no other user text today.
+- `declared.rs` and `builtin/sentence.rs` are temporary exact-file ignores under `slopvac-8l4.21.37`, and the bead scopes the exemption to the evidence value. Each comment says the file holds no other user text at this head.
 - A coverage test scans a copy of the two files with the ignores removed. It asserts that every finding is a `format!` in an `evidence:` initializer or a `sentence_tags` closure, and that a planted print or a planted `format!` elsewhere is not.
 - A literal in an `evidence:` initializer shaped like the one in `slopvac-styles/src/detect.rs` is flagged, in an `ast-grep test` case and in a test at a `crates/slopvac-styles/src` path.
 - The reviewer hint at `declared.rs:97` is a plain string literal in a `match` arm. The rule matches message calls (`format!`, `write!`, `println!`, `CliError` and the clap text methods), so it skips that literal with or without a file ignore. The hint is user-facing, and `slopvac-8l4.21.37` moves it onto the catalog.
