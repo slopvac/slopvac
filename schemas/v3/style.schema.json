@@ -70,6 +70,11 @@
       "type": "array",
       "uniqueItems": true
     },
+    "genre_settings": {
+      "default": true,
+      "description": "Whether the genre chain adds its settings. `false` keeps genre detection and adds no genre setting. Only a core style may set it.",
+      "type": "boolean"
+    },
     "rules": {
       "additionalProperties": {
         "$ref": "config.schema.json#/$defs/RuleLevel"

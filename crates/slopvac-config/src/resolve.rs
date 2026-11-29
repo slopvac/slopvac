@@ -585,6 +585,8 @@ impl LoadedConfig {
     /// As [`LoadedConfig::resolve`], with the genre that detection chose for the document.
     /// It supplies the genre layer only when no `[[genres]]` block, front matter, directive
     /// or flag names a genre: an explicit genre always wins and the layer then comes from it.
+    /// When [`Presets::genre_settings`] is `false` for the `styles` list, the layer is empty
+    /// whichever genre the document has.
     #[must_use]
     pub fn resolve_detecting(
         &self,
@@ -627,7 +629,9 @@ impl LoadedConfig {
             .rfind(|s| s.path == ["genre"])
             .and_then(|s| s.value.as_str())
             .or(detected);
-        if let Some(name) = genre {
+        if let Some(name) = genre
+            && inputs.presets.genre_settings(&listed)
+        {
             for layer in inputs.presets.genre_chain(name) {
                 out.apply_all(layer);
             }

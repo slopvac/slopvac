@@ -4,8 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use slopvac_config::flatten::{Origin, flatten};
-use slopvac_config::tree::parse_toml;
-use slopvac_config::tree::Node;
+use slopvac_config::tree::{Node, parse_toml};
 use slopvac_config::{
     Code, ConfigLayer, DEFAULT_GENRE_SETTINGS, Diagnostic, Setting, SourceFile, render,
     validate_plugin_style, validate_style, version,

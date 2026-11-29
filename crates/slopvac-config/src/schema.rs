@@ -634,6 +634,7 @@ pub fn style_shape() -> Shape {
             ),
             ("categories", keyed(category_settings())),
             ("rules", keyed(rule_level())),
+            ("genre_settings", Shape::Bool),
             (
                 "terms",
                 table(
