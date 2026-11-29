@@ -106,11 +106,12 @@ A minisign signature covers one byte string, the **signed statement**. A layer c
 
 Layout in the OCI artifact (implemented in `crates/slopvac-plugins/src/sign.rs`):
 
-- The artifact is an OCI manifest with an `artifactType` for the plugin kind, one config blob and the content layers. Two further layers carry the signature, and the verifier finds each by media type:
+- The artifact is an OCI manifest with an `artifactType` for the plugin kind, one config blob and the content layers. A data plugin has the type `application/vnd.slopvac.plugin.data.v1`, and a code plugin has `application/vnd.slopvac.plugin.code.v1`. Two further layers carry the signature, and the verifier finds each by media type:
   - `application/vnd.slopvac.signature.statement.v1+json` holds the canonical statement;
   - `application/vnd.slopvac.signature.minisig.v1` holds the `.minisig` text, at most 4 KiB.
 - An artifact has exactly one layer of each type. A missing layer is `MissingSignature` and a repeated one is `DuplicateSignature`. The statement does not list the two signature layers, because the digest of the statement layer depends on the statement.
 - The manifest carries the annotations `dev.slopvac.id` and `dev.slopvac.version`. They are trusted only because the statement repeats the same values.
+- Sync asks for the type of the kind that the lockfile records, and the verifier checks it at step 4, before anything is extracted. Update accepts either type and records the kind that the verified type names. After extraction, the manifest's kind must match the type, or the plugin is refused with `plugin-manifest-mismatch`.
 
 What is signed. The signed bytes are the canonical statement, byte for byte, and nothing else. Minisign signs them in the prehashed mode. The verifier refuses a legacy (non-prehashed) signature.
 
@@ -131,7 +132,7 @@ The verifier runs these steps in order, and the first failure ends the check:
 1. The statement is at most 64 KiB, strict and canonical, and its fields parse.
 2. The key comes from the policy for the statement's namespace (section 5.2) and has the statement's `keyId`.
 3. The minisign signature verifies over the exact statement bytes.
-4. The statement and the manifest agree. `schema_version` is 1, the listed layers equal the manifest's other layers, and the config digest matches. The `artifactType` matches the manifest and the request. The `id`, `namespace` and `version` match the request, and the annotations match.
+4. The statement and the manifest agree. `schema_version` is 1, the listed layers equal the manifest's other layers, and the config digest matches. The `artifactType` matches the manifest and is a type that the request accepts. The `id`, `namespace` and `version` match the request, and the annotations match.
 5. `notBefore` is a real calendar time, and the rollback rule of section 5.3 holds.
 
 A layer that the statement does not list makes the artifact invalid. The minisign trusted comment is signed, but the host does not use it to decide anything.
