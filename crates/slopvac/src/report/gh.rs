@@ -305,6 +305,7 @@ fn run(
         .map_err(|_| GhError::Missing)?;
     let Some(stdout) = child.stdout.take() else {
         kill_group(&child);
+        let _ = child.kill();
         let _ = child.wait();
         return Err(GhError::Failed(None));
     };
@@ -322,6 +323,7 @@ fn run(
             }
             _ => {
                 kill_group(&child);
+                let _ = child.kill();
                 let _ = child.wait();
                 // Every holder of the pipe is dead, so the reader ends at once. The wait is
                 // bounded anyway, and the answer is not needed.
