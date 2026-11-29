@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -122,6 +123,95 @@ def test_peak_rss_counts_the_child_allocation():
     result = bb.measure(Path(sys.executable), scenario, runs=1, warmup=0)
     assert result["status"] == "ok"
     assert result["peak_rss_kb"] >= CHILD_ALLOCATION_KB
+
+
+linux_only = pytest.mark.skipif(
+    sys.platform != "linux", reason="the measuring shim runs on Linux only"
+)
+
+
+def no_compiler(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", "")
+
+
+def broken_shim_source(monkeypatch, tmp_path):
+    source = tmp_path / "broken.c"
+    source.write_text("int main(void) { return }\n")
+    monkeypatch.setattr(bb, "LAUNCHER_SOURCE", source)
+
+
+def unexecutable_shim(monkeypatch, tmp_path):
+    # Stands in for a scratch directory on a noexec mount.
+    build = bb.build_launcher
+
+    def build_without_exec_bit(directory):
+        launcher = build(directory)
+        launcher.chmod(0o600)
+        return launcher
+
+    monkeypatch.setattr(bb, "build_launcher", build_without_exec_bit)
+
+
+@linux_only
+@pytest.mark.parametrize(
+    "break_shim",
+    [
+        pytest.param(no_compiler, id="no cc on PATH"),
+        pytest.param(broken_shim_source, id="shim does not compile"),
+        pytest.param(unexecutable_shim, id="shim cannot start"),
+    ],
+)
+def test_run_exits_2_and_writes_nothing_without_a_working_shim(
+    tmp_path, monkeypatch, capsys, break_shim
+):
+    break_shim(monkeypatch, tmp_path)
+    scenarios = tmp_path / "s.toml"
+    scenarios.write_text('[[scenario]]\nname = "ok"\nargs = ["-c", "pass"]\n')
+    out = tmp_path / "out.json"
+    code = bb.main(
+        [
+            "run",
+            "--binary",
+            sys.executable,
+            "--scenarios",
+            str(scenarios),
+            "--runs",
+            "1",
+            "--warmup",
+            "0",
+            "--output",
+            str(out),
+        ]
+    )
+    assert code == 2
+    assert "cannot measure:" in capsys.readouterr().err
+    assert not out.exists()
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("contents", "mode"),
+    [
+        pytest.param(None, None, id="missing"),
+        pytest.param("#!/bin/sh\nexit 0\n", 0o644, id="not executable"),
+        # execvp would hand this to /bin/sh; the shim must not.
+        pytest.param("exit 0\n", 0o755, id="no interpreter line"),
+    ],
+)
+def test_a_target_the_shim_cannot_start_is_a_launcher_error(tmp_path, contents, mode):
+    target = tmp_path / "target"
+    if contents is not None:
+        target.write_text(contents)
+        target.chmod(mode)
+    with pytest.raises(bb.LauncherError, match="cannot start"):
+        bb.measure(target, {"name": "t", "args": []}, runs=1, warmup=0)
+
+
+def test_a_target_that_exits_127_is_recorded_as_exit_127():
+    shell = Path(shutil.which("sh"))
+    scenario = {"name": "exit 127", "args": ["-c", "exit 127"]}
+    result = bb.measure(shell, scenario, runs=1, warmup=0)
+    assert result == {"name": "exit 127", "status": "error", "exit_code": 127}
 
 
 def test_enforce_fails_when_over_budget(tmp_path):
