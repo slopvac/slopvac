@@ -282,7 +282,10 @@ impl Session {
         let mut seen = Vec::new();
         loop {
             let frame = self.wait_for(|m| m["method"] == "textDocument/publishDiagnostics");
-            let on = frame["params"]["uri"].as_str().unwrap_or_default().to_owned();
+            let on = frame["params"]["uri"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
             let diagnostics = frame["params"]["diagnostics"]
                 .as_array()
                 .cloned()
@@ -303,7 +306,10 @@ impl Session {
 }
 
 fn codes(diagnostics: &[Value]) -> Vec<&str> {
-    diagnostics.iter().filter_map(|d| d["code"].as_str()).collect()
+    diagnostics
+        .iter()
+        .filter_map(|d| d["code"].as_str())
+        .collect()
 }
 
 /// The range of the first diagnostic with `code`.

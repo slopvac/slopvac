@@ -361,13 +361,16 @@ impl Project {
         if let Some(config) = &config {
             watch_all(dependencies, config.dependencies());
             // The lock pins the plugins the config lists, so a change to it loads them again.
-            watch_all(dependencies, &[config.root.join(slopvac_plugins::update::LOCK_PATH)]);
+            watch_all(
+                dependencies,
+                &[config.root.join(slopvac_plugins::update::LOCK_PATH)],
+            );
         }
         // The plugins of the project config, loaded through the lock, the store and the trust
         // answers that `slopvac lint` reads (config.md, section 1.3.1).
         let plugins = RunPlugins::of(config.as_deref()).map_err(fallback)?;
-        let catalog = Catalog::load_with(&plugins, &lint_settings::declared_contexts())
-            .map_err(fallback)?;
+        let catalog =
+            Catalog::load_with(&plugins, &lint_settings::declared_contexts()).map_err(fallback)?;
         let notices = match &config {
             Some(config) => lint_settings::validate_located(config, &catalog)
                 .map_err(|located| Box::new(self.located_failure(config, *located)))?,
