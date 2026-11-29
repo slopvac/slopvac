@@ -39,7 +39,8 @@
 //! write.
 //! Update does not extract anything; `plugins sync` installs the new lock.
 //!
-//! `slopvac_api` and `requires` are carried over from the old entry.
+//! `slopvac_api` and `requires` are carried over from the old entry. The kind is the one that
+//! the verified artifact type names, so a new version may change it.
 // STUB(slopvac-8l4.9.36): the new version's values come from its pack manifest,
 // and no manifest reader exists yet. Until the swap lands, an update that
 // changes them needs a hand edit of the lock.
@@ -62,14 +63,20 @@ use crate::apply::ApplyError;
 use crate::apply::fs::{self, Current, Expect, nonblocking};
 
 use crate::lock::{
-    LockError, LockedPack, Lockfile, MAX_LOCK_BYTES, PackId, Signature, Source, SourceKind,
-    Version, VersionReq, outdated,
+    LockError, LockedPack, Lockfile, MAX_LOCK_BYTES, PackId, PackKind, Signature, Source,
+    SourceKind, Version, VersionReq, outdated,
 };
 use crate::messages::sync::{self as messages, SyncPhrase};
+use crate::messages::trust::SignPhrase;
 use crate::oci::{Client, MEDIA_MANIFEST, Reference, Target, valid_tag};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
-use crate::sign::{Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, fetch_and_verify};
-use crate::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER, Network, SyncError};
+use crate::sign::{
+    Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, SignError, fetch_and_verify,
+};
+use crate::sync::{
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, MEDIA_PACK_LAYER, Network, SyncError,
+    kind_of_artifact_type,
+};
 
 /// The lock file, relative to the project root.
 pub const LOCK_PATH: &str = ".slopvac/plugins.lock";
@@ -606,6 +613,14 @@ fn reference_of(pack: &LockedPack, text: &str) -> Result<Reference, SyncError> {
     })
 }
 
+/// The plugin kind that the verified `artifact_type` names.
+fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError> {
+    kind_of_artifact_type(artifact_type).ok_or_else(|| SyncError::Sign {
+        id: id.clone(),
+        source: SignError::Mismatch(SignPhrase::ArtifactType.as_static().into()),
+    })
+}
+
 /// Fetches, verifies and checks `version` of `pack`; returns the new entry.
 fn resolve(
     client: &Client,
@@ -659,7 +674,8 @@ fn resolve(
         registry: &repository.registry,
         namespace,
         version: &tag,
-        artifact_type: ARTIFACT_TYPE_PACK,
+        // A new version may change kind: the lock records the kind that the signed type names.
+        artifact_types: &[ARTIFACT_TYPE_DATA, ARTIFACT_TYPE_CODE],
         floor: pack
             .signature
             .as_ref()
@@ -673,6 +689,7 @@ fn resolve(
                 source,
             }
         })?;
+    let kind = verified_kind(id, &verified.statement().artifact_type)?;
     let key_id = verified.key().key_id();
     if revoked.revokes_key(&key_id) {
         return Err(SyncError::Revoked {
@@ -713,6 +730,7 @@ fn resolve(
                 .parse()
                 .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
         }),
+        kind,
         ..pack.clone()
     })
 }

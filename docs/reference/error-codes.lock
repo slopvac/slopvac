@@ -1220,6 +1220,7 @@ plugins-launch-usage text
 plugins-line text
 plugins-list-core text
 plugins-list-not-locked text
+plugins-load-manifest-mismatch text
 plugins-load-store-unreadable text
 plugins-lock-api-integer text
 plugins-lock-api-range text
@@ -1616,6 +1617,7 @@ plugins-sync-layer-not-archive text
 plugins-sync-layer-too-large text
 plugins-sync-layout text
 plugins-sync-line text
+plugins-sync-manifest-mismatch text
 plugins-sync-manifest-not-image text
 plugins-sync-manifest-parse text
 plugins-sync-not-plain-file text

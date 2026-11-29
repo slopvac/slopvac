@@ -208,11 +208,15 @@ impl PluginLoader for InstalledPlugins<'_> {
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
         self.try_load(locked).map_err(|refusal| {
             tracing::debug!(code = refusal.code(), plugin = %locked.id, "plugin loader refused");
-            // A cache that cannot be read is reported under its own code. Every other refusal
-            // is logged above and reaches the command as an opaque refusal.
+            // A cache that cannot be read and a manifest that differs from the lock are
+            // reported under their own codes. Every other refusal is logged above and reaches
+            // the command as an opaque refusal.
             match refusal {
                 LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
                     LoadError::store_unreadable(&locked.id)
+                }
+                LoadRefusal::Code(CodePluginError::Mismatch { field, .. }) => {
+                    LoadError::manifest_mismatch(&locked.id, field)
                 }
                 LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
                 _ => LoadError::from(refusal.to_string()),
@@ -590,7 +594,8 @@ mod tests {
     /// `fmt` cached the way a sync of the artifact `key` signed leaves it, on
     /// `registry.example/acme`, with `signature` as the signature table of its lock entry.
     fn cache_published_fmt(world: &World, key: &super::signed_fixture::Key, signature: &str) {
-        let published = super::signed_fixture::publish(
+        let published = super::signed_fixture::publish_as(
+            super::signed_fixture::CODE_TYPE,
             key,
             "acme",
             "fmt",
@@ -721,7 +726,8 @@ mod tests {
         let mut world = World::new();
         let key = super::signed_fixture::Key::primary();
         pin(&mut world, &key);
-        let other = super::signed_fixture::publish(
+        let other = super::signed_fixture::publish_as(
+            super::signed_fixture::CODE_TYPE,
             &key,
             "acme",
             "fmt",
@@ -732,7 +738,8 @@ mod tests {
                 ("slopvac-plugin.toml", PLUGIN_TOML.as_bytes()),
             ],
         );
-        let own = super::signed_fixture::publish(
+        let own = super::signed_fixture::publish_as(
+            super::signed_fixture::CODE_TYPE,
             &key,
             "acme",
             "fmt",
@@ -796,7 +803,8 @@ mod tests {
         let compiled_id = super::signed_fixture::Key::secondary().public().key_id();
         let other_id = other.public().key_id();
         let claimed_id = malformed.map_or_else(|| other_id.clone(), str::to_owned);
-        let published = super::signed_fixture::publish_claiming(
+        let published = super::signed_fixture::publish_claiming_as(
+            super::signed_fixture::CODE_TYPE,
             &other,
             &claimed_id,
             "slopvac",
