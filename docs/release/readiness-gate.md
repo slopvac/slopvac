@@ -65,13 +65,33 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
-| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Fails until they exist. |
+| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
-| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Fails until the release binary and the budgets file exist. |
+| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
 The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py`.
+
+## Installed binary budgets
+
+`scripts/perf/binary-budgets.toml` holds the bars that `perf-installed-binary` enforces.
+
+- **Reference platform:** Linux x86_64, on the runner of the release-gate job (`ubuntu-24.04`). The numbers come from a release build, 20 runs after 3 warm-up runs. Numbers from another machine do not set a budget, because time differs between machines, and peak RSS differs between Linux and macOS.
+- **Peak RSS** protects the fixed cost of starting a command: the binary code it touches and the rule set-up. In the measured scenarios that cost does not grow with the input. The README scenarios, the largest inputs, catch a cost that starts to grow with it.
+- **Median time** protects the latency of each scenario. **The p95 time** protects the slow tail, with more room for the noise of a shared runner.
+- **Binary size** protects the download, and the part of peak RSS that comes from the binary file.
+
+Each budget is the base times a fixed factor, or the floor when that is larger, rounded up to the multiple in the table. The base is the worse value of two measured runs, and the file names both runs:
+
+| Metric | Factor | Floor | Rounded up to a multiple of |
+|---|---|---|---|
+| Peak RSS (KiB) | 1.25 | none | 1024 |
+| Binary size (bytes) | 1.25 | none | 1048576 |
+| Median time (milliseconds) | 1.5 | 50 | 25 |
+| p95 time (milliseconds) | 2 | 100 | 50 |
+
+A budget may go down in any change. To raise one, measure again on the reference platform, apply the same factors and say in the pull request why the cost rose. The budgets hold the measured cost and do not approve it: a slow command stays a defect even when it is inside its budget.
 
 ## Recorded approvals
 
