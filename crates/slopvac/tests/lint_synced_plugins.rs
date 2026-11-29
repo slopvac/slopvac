@@ -12,6 +12,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 use assert_cmd::Command;
+use rstest::rstest;
 use serde_json::Value;
 
 /// A word no core rule matches, so a finding on it comes from the plugin.
@@ -193,6 +194,36 @@ impl Sandbox {
     }
 }
 
+/// Assert that `out` names no absolute path (policies.md, section 1.7): neither the plugin
+/// store, nor the test's temporary directory, nor any word that starts with `/` at the start
+/// of a line or after a space and is not under the project root.
+fn assert_no_absolute_path(sandbox: &Sandbox, out: &str) {
+    let store = sandbox.home().join("data/slopvac");
+    let temp = sandbox.dir.path().to_path_buf();
+    for root in [store, temp] {
+        let canonical = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        for path in [root, canonical] {
+            let text = path.to_str().unwrap();
+            assert!(!out.contains(text), "names {text}: {out}");
+        }
+    }
+    let project = fs::canonicalize(sandbox.project()).unwrap();
+    let project = [sandbox.project(), project];
+    for line in out.lines() {
+        for word in line.split(' ') {
+            let word = word.trim_start_matches(['`', '\'', '"', '(']);
+            if word.starts_with('/') {
+                assert!(
+                    project
+                        .iter()
+                        .any(|root| word.starts_with(root.to_str().unwrap())),
+                    "names the absolute path {word}: {out}"
+                );
+            }
+        }
+    }
+}
+
 /// A category file `id` with one rule `rule` that matches [`WORD`].
 fn category_with(id: &str, rule: &str) -> String {
     format!(
@@ -351,6 +382,32 @@ fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "{report}"
     );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &report.to_string());
+}
+
+/// A plugin that the lock pins but whose tree the store no longer holds is not installed: the
+/// run exits 2 with `plugin-not-installed`, and the refusal names no absolute path, though the
+/// store sits outside the project (policies.md, section 1.7).
+#[test]
+fn a_locked_plugin_without_its_store_tree_is_not_installed_and_names_no_absolute_path() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    fs::remove_dir_all(sandbox.home().join("data/slopvac/trees")).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-not-installed]: "),
+        "{stderr}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
 /// An untrusted code plugin that provides no data file, only a provider hook, is not used by
@@ -481,6 +538,79 @@ fn a_trusted_code_plugin_in_a_moved_plugin_store_exits_2_with_plugin_untrusted()
     fs::rename(sandbox.home().join("data"), &moved).unwrap();
 
     let (code, report, stderr) = sandbox.lint_with_data(&moved);
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// An untrusted code plugin that provides only `prime` snippets gives lint nothing to read, so
+/// the run's exit code and stderr are those of the same run with no plugin listed, and nothing
+/// from the plugin is reported.
+#[test]
+fn an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged() {
+    let sandbox = Sandbox::new();
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        "prime = [\"prime/write.md\"]",
+        "[]",
+        &[
+            ("prime/write.md", "A note.\n".to_owned()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    let (listed_code, report, listed_stderr) = sandbox.lint();
+    fs::write(
+        sandbox.project().join("slopvac.toml"),
+        "schema_version = 3\n",
+    )
+    .unwrap();
+
+    let (unlisted_code, _, unlisted_stderr) = sandbox.lint();
+
+    assert_eq!(
+        (listed_code, listed_stderr),
+        (unlisted_code, unlisted_stderr)
+    );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// An untrusted code plugin that provides one file of any kind lint reads, which is every kind
+/// but `prime`, is refused: the run exits 2 with `plugin-untrusted`, and nothing from the
+/// plugin is reported. The trust check runs before any of those files is parsed, so each
+/// file holds only a placeholder.
+#[rstest]
+#[case::categories("categories", "categories/c.json")]
+#[case::styles("styles", "styles/s.toml")]
+#[case::genres("genres", "genres/g.yaml")]
+#[case::terms("terms", "terms/t.toml")]
+#[case::taggers("taggers", "taggers/t.yaml")]
+#[case::configs("configs", "configs/c.toml")]
+#[case::blocklists("blocklists", "blocklists/b.yml")]
+fn an_untrusted_code_plugin_that_provides_a_file_lint_reads_exits_2_with_plugin_untrusted(
+    #[case] kind: &str,
+    #[case] file: &str,
+) {
+    let sandbox = Sandbox::new();
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        &format!("{kind} = [\"{file}\"]"),
+        "[]",
+        &[
+            (file, "placeholder\n".to_owned()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
