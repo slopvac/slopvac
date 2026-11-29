@@ -1,0 +1,3 @@
+pytest-red: cd /home/sjors/personal/dev/slopvac-wt/pr8-red3 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -o addopts= -q -rsx -p no:warnings tests/test_user_text_literal_files.py
+astgrep-test-red: cd /home/sjors/personal/dev/slopvac-wt/pr8-red3 && ast-grep test
+status-after: cd /home/sjors/personal/dev/slopvac-wt/pr8-red3 && git status --porcelain
