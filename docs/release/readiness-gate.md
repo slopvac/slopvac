@@ -67,7 +67,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Fails until they exist. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
-| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Fails until the release binary and the budgets file exist. |
+| `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds, and fails when a value is over its budget. A missing binary, or a run that cannot measure, exits 2. |
 
 The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py`.
 
@@ -80,7 +80,7 @@ The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead
 - **Median time** protects the latency of each scenario. **The p95 time** protects the slow tail, with more room for the noise of a shared runner.
 - **Binary size** protects the download, and the part of peak RSS that comes from the binary file.
 
-Each budget is the measured value times a fixed factor, rounded up:
+Each budget is the base times a fixed factor, or the floor when that is larger, rounded up to the multiple in the table. The base is the worse value of two measured runs, and the file names both runs:
 
 | Metric | Factor | Floor | Rounded up to a multiple of |
 |---|---|---|---|
