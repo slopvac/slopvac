@@ -30,11 +30,19 @@ pub struct Section {
     pub indents: &'static [&'static str],
 }
 
+/// One block: its name, the indent of its markers and the raw text between them.
+#[derive(Debug)]
+pub struct Block {
+    pub name: String,
+    pub indent: &'static str,
+    pub text: String,
+}
+
 /// What one pass over the document finds: each block with its text, and the table rows of the
 /// section outside every block.
 #[derive(Debug, Default)]
 pub struct Scan {
-    pub blocks: Vec<(String, String)>,
+    pub blocks: Vec<Block>,
     pub stray: Vec<String>,
 }
 
@@ -104,7 +112,7 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
     let loose = format!("<!-- {}:", section.prefix);
     let mut out = Scan::default();
     let mut fence: Option<(char, usize)> = None;
-    let mut open: Option<(String, String)> = None;
+    let mut open: Option<Block> = None;
     let mut inside = false;
     let mut heading = false;
     for line in doc.lines() {
@@ -120,9 +128,9 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
             counts = false;
         }
         if !counts {
-            if let Some((_, text)) = open.as_mut() {
-                text.push_str(line);
-                text.push('\n');
+            if let Some(block) = open.as_mut() {
+                block.text.push_str(line);
+                block.text.push('\n');
             }
             continue;
         }
@@ -135,27 +143,39 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
             heading |= inside;
         }
         if line.contains(&loose) {
-            match (marker(line, section.prefix), open.take()) {
-                (Some((name, true)), None) if inside => {
-                    open = Some((name.to_owned(), String::new()));
+            // A marker is the whole line after one of the section's indents.
+            let found = section.indents.iter().find_map(|&indent| {
+                line.strip_prefix(indent)
+                    .and_then(|rest| marker(rest, section.prefix))
+                    .map(|(name, begin)| (indent, name, begin))
+            });
+            match (found, open.take()) {
+                (Some((indent, name, true)), None) if inside => {
+                    open = Some(Block {
+                        name: name.to_owned(),
+                        indent,
+                        text: String::new(),
+                    });
                 }
-                (Some((name, true)), None) => {
+                (Some((_, name, true)), None) => {
                     return Err(format!("block `{name}` is outside {}", section.label));
                 }
-                (Some((name, false)), Some((begun, text))) if name == begun => {
-                    out.blocks.push((begun, text));
+                (Some((indent, name, false)), Some(block))
+                    if name == block.name && indent == block.indent =>
+                {
+                    out.blocks.push(block);
                 }
                 _ => return Err(format!("loose or unbalanced marker line: {line:?}")),
             }
-        } else if let Some((_, text)) = open.as_mut() {
-            text.push_str(line);
-            text.push('\n');
+        } else if let Some(block) = open.as_mut() {
+            block.text.push_str(line);
+            block.text.push('\n');
         } else if inside && line.trim_start().starts_with('|') {
             out.stray.push(line.to_owned());
         }
     }
     match open {
-        Some((name, _)) => Err(format!("block `{name}` is never closed")),
+        Some(block) => Err(format!("block `{}` is never closed", block.name)),
         None if !heading => Err(format!(
             "the `{} {}` heading is missing",
             "#".repeat(section.level),
@@ -168,12 +188,16 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
 /// The text of the one block `name` in `section`. A missing or repeated block means the
 /// document drifted.
 pub fn block_in(doc: &str, section: &Section, name: &str) -> Result<String, String> {
+    one_block(doc, section, name).map(|block| block.text)
+}
+
+fn one_block(doc: &str, section: &Section, name: &str) -> Result<Block, String> {
     let mut found = scan(doc, section)?
         .blocks
         .into_iter()
-        .filter(|(block, _)| block == name);
+        .filter(|block| block.name == name);
     match (found.next(), found.next()) {
-        (Some((_, text)), None) => Ok(text),
+        (Some(block), None) => Ok(block),
         (first, second) => Err(format!(
             "`{name}` needs exactly one block, found {}",
             usize::from(first.is_some()) + usize::from(second.is_some())
@@ -181,10 +205,53 @@ pub fn block_in(doc: &str, section: &Section, name: &str) -> Result<String, Stri
     }
 }
 
+/// The first cell of a table row, trimmed.
+fn first_cell(row: &str) -> &str {
+    row.strip_prefix('|')
+        .and_then(|rest| rest.split('|').next())
+        .unwrap_or_default()
+        .trim()
+}
+
 /// The code in the first cell of each row of the one table in block `name`, after its header
-/// and separator rows.
+/// and separator rows. Every line of the block is a row at the indent of its markers, so a
+/// fence, a blank line or a row at another indent is refused.
 pub fn codes_in(doc: &str, section: &Section, name: &str) -> Result<Vec<String>, String> {
-    // STUB(slopvac-8l4.2.65): the red tests run against no rows; the reader replaces it.
-    let _ = (doc, section, name);
-    Ok(Vec::new())
+    let block = one_block(doc, section, name)?;
+    let mut rows = Vec::new();
+    for line in block.text.lines() {
+        match line.strip_prefix(block.indent) {
+            Some(row) if row.starts_with('|') => rows.push(row),
+            _ => {
+                return Err(format!(
+                    "block `{name}` holds a line that is not a table row at its indent: {line:?}"
+                ));
+            }
+        }
+    }
+    let [header, separator, body @ ..] = rows.as_slice() else {
+        return Err(format!("block `{name}` holds no code rows"));
+    };
+    let separator_cell = first_cell(separator);
+    if first_cell(header) != "Code"
+        || separator_cell.is_empty()
+        || !separator_cell.chars().all(|c| c == '-' || c == ':')
+    {
+        return Err(format!(
+            "block `{name}` does not start with a `Code` header and its separator"
+        ));
+    }
+    if body.is_empty() {
+        return Err(format!("block `{name}` holds no code rows"));
+    }
+    body.iter()
+        .map(|row| {
+            first_cell(row)
+                .strip_prefix('`')
+                .and_then(|cell| cell.strip_suffix('`'))
+                .filter(|code| !code.is_empty() && !code.contains('`'))
+                .map(str::to_owned)
+                .ok_or_else(|| format!("row {row:?} does not start with a code in backticks"))
+        })
+        .collect()
 }
