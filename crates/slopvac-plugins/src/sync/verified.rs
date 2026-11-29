@@ -71,6 +71,7 @@ pub(super) fn cause_of(e: &io::Error) -> CacheCause {
     }
 }
 
+impl Store {
     /// The tree a load reads for `pack` and the hash it must have. A path source that names a
     /// directory under `project_root` is the tree sync used in place, with the hash the lock
     /// pins; every other source is the store tree of [`Store::verified_tree`].
@@ -103,7 +104,6 @@ pub(super) fn cause_of(e: &io::Error) -> CacheCause {
         self.verified_tree(pack, executables, limits)
     }
 
-impl Store {
     /// The tree that the lock pins for `pack`, with the hash derived from the lock alone.
     ///
     /// - A git pack's digest is its tree hash.
