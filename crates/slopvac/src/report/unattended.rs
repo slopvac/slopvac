@@ -2,8 +2,8 @@
 //! issue reporting on.
 //!
 //! Contract: `docs/contract/policies.md`, sections 1.4 and 1.5. The checks run in code before any
-//! write or process start, in this order: build channel, consent, CI, `DO_NOT_TRACK`, offline
-//! mode, the project setting (`guidance.report` in the config of `Deps::cwd`), private data, the rate limit, then the search for an open issue
+//! write or process start, in this order: build channel, consent, CI, `DO_NOT_TRACK`, the
+//! configuration and offline mode, the project setting (`guidance.report` in the config of `Deps::cwd`), private data, the rate limit, then the search for an open issue
 //! with the same title. A slot of the rate limit is charged just before `gh issue create`.
 
 use slopvac_messages::Catalog as _;
@@ -57,8 +57,8 @@ fn do_not_track(env: &dyn Env) -> bool {
 ///
 /// # Errors
 /// The first refusal: `report-unattended-stable`, `report-consent-missing`,
-/// `report-state-failed`, `report-ci-refused`, `report-do-not-track`, `offline-network-needed`
-/// or `report-project-off`.
+/// `report-state-failed`, `report-ci-refused`, `report-do-not-track`, the error of a
+/// configuration that does not resolve, `offline-network-needed` or `report-project-off`.
 pub(super) fn gate(deps: &Deps<'_>) -> Result<Armed, CliError> {
     if deps.channel != Channel::Candidate {
         return Err(ReportError::UnattendedStable.into());
@@ -72,6 +72,10 @@ pub(super) fn gate(deps: &Deps<'_>) -> Result<Armed, CliError> {
     }
     if do_not_track(deps.env) {
         return Err(ReportError::DoNotTrack.into());
+    }
+    // The configuration decides offline mode, so a failure to resolve it ends the run here.
+    if let Some(failure) = &deps.config_failure {
+        return Err(failure.clone());
     }
     if deps.offline {
         // The code has one home, in the `slopvac-update` catalog, with the command as a parameter.
