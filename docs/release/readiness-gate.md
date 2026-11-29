@@ -17,7 +17,7 @@ python3 scripts/release_gate.py --commands-only   # pinned commands only
 
 ## Command items in the release jobs
 
-`--commands-only` runs the eight pinned commands (`golden`, `accuracy`, `compat-preserve`, `conformance`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and the `suites-configured` row, which checks in both modes that each command equals its trusted argv. It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the seven pinned commands (`golden`, `accuracy`, `compat-preserve`, `conformance`, `conformance-contract`, `migration-e2e` and `perf-installed-binary`) and the `suites-configured` row, which checks in both modes that each command equals its trusted argv. It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
@@ -45,9 +45,8 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Conformance tests (Rust) | `conformance` |
 | Contract tests (schemas, positions, lint report, matrix) | `conformance-contract` |
 | Migration end-to-end | `migration-e2e` |
-| Performance budgets (Rust) | `perf-budgets` |
 | Installed binary budgets | `perf-installed-binary` |
-| Every mandatory suite is configured | `release-gate.toml` lists all eight commands, each equal to its trusted argv (see below). |
+| Every mandatory suite is configured | `release-gate.toml` lists all seven commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
 | Recorded approvals | One passing record for each approval in the evidence file (see below). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
@@ -66,8 +65,9 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
-| `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
+
+Until `slopvac-8l4.14.5` lands, the gate has no item for Rust performance budgets. That bead adds the `perf_budget::` tests and restores the `perf-budgets` item in `scripts/release-gate.toml`, in `TRUSTED_COMMANDS` and on this page. Until then, `perf-installed-binary` is the gate's performance check.
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
@@ -153,6 +153,6 @@ The Rust suite items select tests by module path prefix. An epic that owns a sui
 - `compat::preserve` for compatibility matrix rows with the `preserve` disposition.
 - `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when an N row has no marked test, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
-- `perf_budget::` for budget measurements. These tests run the installed CLI.
+- `perf_budget::` for budget measurements. These tests run the installed CLI. The prefix stays reserved for `slopvac-8l4.14.5`, so no other suite uses it.
 
 Changing a prefix means changing the entry in `scripts/release-gate.toml` and `TRUSTED_COMMANDS` in `scripts/release_gate.py` together.
