@@ -1,6 +1,6 @@
 //! Only a style from the core pack can turn the genre layer off. A plugin style that sets
-//! `genre_settings` is refused as a style with an unknown key is, so it contributes nothing
-//! (docs/contract/config.md, section 1.1).
+//! `genre_settings` fails to load as a style with an unknown key fails, so it contributes
+//! nothing (docs/contract/config.md, section 1.1).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
@@ -34,10 +34,15 @@ fn a_core_style_turns_the_genre_layer_off() {
 }
 
 #[rstest]
-#[case::genre_settings("schema_version = 3\ngenre_settings = false\n")]
-#[case::unknown_key("schema_version = 3\nfoo = false\n")]
-fn a_plugin_style_with_a_core_only_key_is_refused_like_an_unknown_key(#[case] style: &str) {
-    let (_dir, packs) = packs("acme", Source::Pack, style);
+fn a_plugin_style_with_a_core_only_key_is_refused_like_an_unknown_key(
+    #[values(Source::Pack, Source::Plugin)] origin: Source,
+    #[values(
+        "schema_version = 3\ngenre_settings = false\n",
+        "schema_version = 3\nfoo = false\n"
+    )]
+    style: &str,
+) {
+    let (_dir, packs) = packs("acme", origin, style);
     assert!(packs.style("acme:s").is_none());
     assert!(packs.genre_settings(&["acme:s".to_owned()]));
 }
