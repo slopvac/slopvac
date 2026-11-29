@@ -164,6 +164,14 @@ pub(crate) enum IoMessage {
         /// The exit status, in the system's words.
         status: String,
     },
+    /// A `--category` or `--disable` name that is no category and no rule. The text of a `usage`
+    /// error.
+    #[code("cli-selection-unknown")]
+    #[text("unknown category or rule {name}; see `slopvac rules`")]
+    SelectionUnknown {
+        /// The name as written, quoted.
+        name: String,
+    },
     /// `lint` got no path and no `--stdin`.
     #[code("no-input")]
     #[message("pass paths or use --stdin")]
