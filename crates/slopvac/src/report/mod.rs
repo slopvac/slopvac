@@ -369,7 +369,7 @@ fn create_with_gh(
     armed: Option<&unattended::Armed>,
 ) -> Result<(), CliError> {
     match armed {
-        Some(armed) => armed.charge()?,
+        Some(armed) => armed.charge(deps)?,
         None => check_gh(deps)?,
     }
     let created = deps.gh.create(title, body_file).map_err(|e| {
