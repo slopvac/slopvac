@@ -62,6 +62,7 @@ class FakeActions:
     def __init__(self, runs=(), jobs=None, error: Exception | None = None) -> None:
         self.runs: list[dict] = list(runs)
         self.jobs: dict[int, list[dict]] = dict(jobs or {})
+        self.earlier: dict[int, list[list[dict]]] = {}
         self.error = error
         self.calls: list[list[str]] = []
         self.job_reads: list[int] = []
@@ -87,8 +88,18 @@ class FakeActions:
         )
         assert jobs, url
         run_id = int(jobs["id"])
-        self.job_reads.append(run_id)
-        return json.dumps({"jobs": self.jobs.get(run_id, [])})
+        query = dict(part.split("=") for part in jobs["q"].split("&"))
+        page, per_page = int(query["page"]), int(query["per_page"])
+        if page == 1:
+            self.job_reads.append(run_id)
+        latest = self.jobs.get(run_id, [])
+        # The API's default is the latest attempt only; `filter=all` adds the earlier ones.
+        if query.get("filter", "latest") == "all":
+            listed = [j for attempt in self.earlier.get(run_id, []) for j in attempt]
+            listed += latest
+        else:
+            listed = latest
+        return json.dumps({"jobs": listed[(page - 1) * per_page : page * per_page]})
 
 
 def run(run_id: int = 101, **overrides) -> dict:
@@ -149,6 +160,37 @@ def test_other_jobs_of_the_peer_run_do_not_matter():
     other = {"name": "plan", "status": "completed", "conclusion": "failure"}
     api = FakeActions([run()], {101: [other, gate()]})
     check(api)
+
+
+def other_jobs(count: int = 100) -> list[dict]:
+    return [
+        {"name": f"build {n}", "status": "completed", "conclusion": "success"}
+        for n in range(count)
+    ]
+
+
+def test_a_gate_job_on_a_later_page_of_jobs_is_found():
+    api = FakeActions([run()], {101: [*other_jobs(), gate()]})
+    check(api)
+
+
+def test_a_failed_gate_job_on_a_later_page_of_jobs_still_blocks():
+    api = FakeActions([run()], {101: [*other_jobs(), gate("failure")]})
+    with pytest.raises(ValueError, match="did not succeed"):
+        check(api)
+
+
+def test_a_successful_rerun_of_a_failed_gate_passes():
+    api = FakeActions([run()], {101: [gate("success")]})
+    api.earlier[101] = [[gate("failure")]]
+    check(api)
+
+
+def test_only_the_latest_attempt_is_read():
+    api = FakeActions([run()], {101: [gate("success")]})
+    api.earlier[101] = [[gate("failure")]]
+    check(api)
+    assert not any("filter=all" in argv[2] for argv in api.calls)
 
 
 def test_a_gate_job_still_running_is_waited_for():
