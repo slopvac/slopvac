@@ -242,7 +242,34 @@ mod tests {
                 ("context-file-unreadable", Kind::Text),
                 ("context-data-invalid", Kind::Text),
                 ("context-pattern-budget-stopped", Kind::Text),
+                ("context-genre-schema-definition-missing", Kind::Error),
+                ("context-genre-schema-invalid", Kind::Error),
+                ("context-genre-schema-definition-invalid", Kind::Error),
             ]
         );
+    }
+
+    fn json_error() -> serde_json::Error {
+        serde_json::from_str::<serde_json::Value>("{").unwrap_err()
+    }
+
+    #[rstest]
+    #[case::definition_missing(
+        GenreSchemaError::MissingConfigDefinition { name: "Ref".to_owned() },
+        "config.schema.json defines no `Ref`, which the genre schema takes from it"
+    )]
+    #[case::schema_invalid(
+        GenreSchemaError::InvalidConfigSchema { source: json_error() },
+        "config.schema.json is not a valid schema"
+    )]
+    #[case::definition_invalid(
+        GenreSchemaError::InvalidConfigDefinition { name: "Ref".to_owned(), source: json_error() },
+        "the `Ref` definition of config.schema.json is not a valid schema"
+    )]
+    fn each_genre_schema_error_renders_its_published_text(
+        #[case] error: GenreSchemaError,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(error.to_string(), expected);
     }
 }
