@@ -95,10 +95,12 @@ fn a_diagram_rule_the_genre_excludes_leaves_the_fence_unchecked(
     let entries = diagram_unchecked(&doc);
     if !unchecked {
         assert_eq!(entries, Vec::<&Notice>::new());
+        assert!(doc.unchecked.is_empty(), "{:?}", doc.unchecked);
         assert!(doc.gate.is_passed(), "{:?}", doc.gate.reasons());
         return;
     }
     assert_eq!(entries.len(), 1, "{:?}", doc.unchecked);
+    assert_eq!(doc.unchecked.len(), 1, "{:?}", doc.unchecked);
     let entry = entries[0];
     assert_eq!(entry.level, NoticeLevel::Warning);
     assert_eq!(entry.path.as_deref(), Some("a.md"));
