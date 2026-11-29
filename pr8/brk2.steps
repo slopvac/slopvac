@@ -1,0 +1,5 @@
+status-before: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git rev-parse HEAD && git status --porcelain
+a-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-a2.patch
+a-scan: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && ast-grep scan
+a-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-a2.patch
+a-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git status --porcelain
