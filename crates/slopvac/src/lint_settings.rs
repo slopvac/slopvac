@@ -920,7 +920,8 @@ pub(crate) enum Decided {
     /// The profile's `severity_shift`: the floored level differs from the floored level
     /// without the shift.
     Shift,
-    /// The category's `minimum_severity`: it raised the level, and the shift changed nothing.
+    /// The category's `minimum_severity`: the shift changed nothing, and the floor raised the
+    /// level with the shift or without it.
     Floor,
 }
 
@@ -962,9 +963,12 @@ pub(crate) fn layered_level(
     let outcome = engine_level(named.level).map(|base| {
         let moved = if inherited { shifted(base, shift) } else { base };
         let level = floor_of(moved);
-        let decided = if level != floor_of(base) {
+        let unshifted = floor_of(base);
+        // The shift decides when the floored level differs without it. Otherwise the floor
+        // decides when it raised the level, shifted or not.
+        let decided = if level != unshifted {
             Decided::Shift
-        } else if level != moved {
+        } else if level != moved || unshifted != base {
             Decided::Floor
         } else {
             Decided::Entry
