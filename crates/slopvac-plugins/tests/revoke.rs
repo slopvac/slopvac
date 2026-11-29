@@ -1,3 +1,4 @@
+// for the same reason it must not cache the revocation list.
 //! Revocation list, its cache, the spawn-time check and key rotation
 //! (threat model section 5.3, K5, K6; TM-26 spawn and status parts, TM-27).
 //!
