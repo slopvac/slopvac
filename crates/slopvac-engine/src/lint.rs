@@ -548,16 +548,33 @@ pub(crate) struct Linted {
     pub(crate) notices: Vec<Notice>,
     /// How many reported findings had a fix that the run dropped, because the input is a
     /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
+    /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
     pub(crate) withheld_fixes: usize,
 }
 
-/// Drop the fix of every finding in a standalone HTML file, and return how many it dropped.
+/// Drop the fix of every finding that must not carry one, and return how many fixes it
+/// dropped because the input is a standalone HTML file.
 ///
-/// The rule lives only here, so the fix run, every report format and the language
-/// server's quick fixes all see no edit for such a file. It runs on the findings
-/// the report keeps, after suppressions and genre settings, so the count covers only
-/// findings the user sees. Other kinds keep their fixes.
+/// Two rules drop a fix, and they live only here, so the fix run, every report format and
+/// the language server's quick fixes all see no edit for such a finding:
+///
+/// - In every kind, the engine drops a fix whose final text holds a character that
+///   `slopvac-sanitize` treats as unsafe, other than a newline or a tab (policies section 1.8).
+/// - A standalone HTML file keeps no fix. Only the fixes that pass the first rule count, so
+///   the `fix-html-unavailable` count names fixes that another file kind keeps.
+///
+/// It runs on the findings the report keeps, after suppressions and genre settings, so the
+/// count covers only findings the user sees.
 fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
+    for finding in findings.iter_mut() {
+        if finding
+            .fix
+            .as_ref()
+            .is_some_and(|fix| !crate::fix::writes_safe_text(fix))
+        {
+            finding.fix = None;
+        }
+    }
     if kind != Kind::Html {
         return 0;
     }
@@ -1019,7 +1036,9 @@ impl Engine {
 
     /// Lint one input and also return its run-level notices.
     ///
-    /// A finding in a standalone HTML file carries no fix.
+    /// A finding in a standalone HTML file carries no fix. A finding whose replacement holds a
+    /// character that `slopvac-sanitize` treats as unsafe, other than a newline or a tab,
+    /// carries none either.
     ///
     /// The notices are about the run, not about a check that failed to run. An extractor
     /// emits one at level `info` for unsupported content inside a supported input: the

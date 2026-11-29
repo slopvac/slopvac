@@ -1,0 +1,19 @@
+core:ai-tells-agentic.formulaic-universal-heading -- Replace a universal slogan with a title
+kind: pattern   severity: warning   scope: paragraph
+
+universal slogan: <match> -- title it with a noun phrase, or state one scoped fact
+
+Fix: Name the section with a noun phrase, or scope the claim and state it as a sentence.
+
+Examples
+  - Every Number Traces To A Record
+  + Every number in the ledger traces to a source record.
+    The rewrite scopes the subject with a prepositional phrase, so the predicate no longer sits against the bare noun. The loader proves the non-match, which is the body invariant this rule must never claim.
+  - Every Change Tells A Story
+  + Every change requires a changelog entry.
+  - Every Request Finds Its Way
+  + Request routing
+
+Source: retired review guidance ("Read the headings alone, in order")
+  Three shape conditions carry this rule, and each one alone is what keeps a real invariant out of it. The predicate must sit IMMEDIATELY against the bare subject noun, so a scoped invariant is not a match ("Every request TO THIS ENDPOINT requires authentication", "Every file IN THIS DIRECTORY contains a header"). The complement must be at least two words, so a terse invariant with a one-word object is not a match ("Every request requires authentication"). And the match runs to the end of the block through word characters only, so any terminal punctuation excludes it -- a heading carries none, a body sentence does. Together they select the title-shaped universal claim and leave the class invariant, which is the one construction "every" is genuinely for. `scope: paragraph`, not `heading`: the native engine's paragraph scope covers every rendered block INCLUDING headings, list items, and quotes, whereas heading scope compiles to a Vale `heading` payload and Vale then owns the rule, leaving it unchecked under `--no-vale`. See compile_vale.PARAGRAPH_SCOPE_REASON. The comma-joined pair form is prose-scope.formulaic-subject-verb-slogan; the judgement remainder for a slogan carrying no fixed frame is ai-tells-content-shape.epigram-closer-remainder.
+Page: https://slopvac.github.io/slopvac/v3/rules/ai-tells-agentic/formulaic-universal-heading/
