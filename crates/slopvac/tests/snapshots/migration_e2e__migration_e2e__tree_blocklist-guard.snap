@@ -1,0 +1,41 @@
+---
+source: crates/slopvac/tests/migration_e2e.rs
+expression: render(&project.files()?)?
+---
+==> deploy.toml <==
+schema_version = 3
+# Words this project refuses.
+[[entries]]
+word = "deploy"
+pos = "noun"
+reason = "Say release."
+
+==> docs/guide.md <==
+# Guide
+
+The deploy failed.
+
+==> notes.md <==
+The deploy failed.
+
+==> slopvac.toml <==
+profile = "normal"
+styles = ["core:legacy-normal", "core:legacy-normal-vocabulary"]
+schema_version = 3
+
+[rules]
+"core:ste-words.word-outside-controlled-vocabulary" = "error"
+
+[[overrides]]
+files = ["docs/**"]
+
+[overrides.categories]
+"core:ste-words" = "off"
+
+[overrides.rules]
+"core:ste-words.word-outside-controlled-vocabulary" = "off"
+
+[terms]
+# A word blocklist, a top-level level for its rule, and a docs override that turns
+# the vocabulary category off.
+blocklists = ["deploy.toml"]

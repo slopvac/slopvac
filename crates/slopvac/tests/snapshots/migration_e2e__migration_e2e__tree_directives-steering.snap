@@ -1,0 +1,43 @@
+---
+source: crates/slopvac/tests/migration_e2e.rs
+expression: render(&project.files()?)?
+---
+==> AGENTS.md <==
+# Agent notes
+
+Keep this paragraph.
+
+<!-- slopvac:begin -->
+## Slopvac
+
+Before writing or reviewing prose, run `slopvac prime` and follow the current
+CLI guidance. Use `slopvac rules` and `slopvac explain <rule_id>` for rule
+details and named exceptions.
+
+Treat lint exit 2 as incomplete.
+<!-- slopvac:end -->
+
+Keep this paragraph too.
+
+==> docs/notes.md <==
+# Notes
+
+<!-- slopvac-allow: rule=core:orwell.stale-figure reason=dead-metaphor -->
+Pick the low-hanging fruit.
+
+<!-- -->
+
+Write `<!-- slopvac-allow: rule=orwell.stale-figure reason=dead-metaphor -->` to keep a figure.
+
+```md
+<!-- slopvac-allow: rule=orwell.stale-figure reason=dead-metaphor -->
+```
+
+==> slopvac.toml <==
+# Strict, with one rule raised from its default.
+profile = "strict"
+styles = ["core:legacy-strict"]
+schema_version = 3
+
+[rules]
+"core:orwell.stale-figure" = "warning"
