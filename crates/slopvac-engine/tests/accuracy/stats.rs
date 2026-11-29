@@ -4,7 +4,6 @@
 //! number generator the workspace does not have. The noise bound is the Wilson interval.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +44,20 @@ pub(super) struct RuleCard {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) precision: Option<Counts>,
     pub(super) human_findings: u64,
+}
+
+impl RuleCard {
+    /// Record `reported` findings on a judged line. Precision stays absent until a judged
+    /// finding matches, as in `evals/scoring.py`: a rule whose findings all moved off their
+    /// labels has no precision, which the comparison then reports as no longer measured.
+    pub(super) fn judge(&mut self, reported: u64, true_positive: bool) {
+        if reported == 0 {
+            return;
+        }
+        let c = self.precision.get_or_insert(Counts { hits: 0, n: 0 });
+        c.n += reported;
+        c.hits += u64::from(true_positive) * reported;
+    }
 }
 
 /// The per-rule counts of one run: what a baseline stores and what a run produces.
@@ -128,24 +141,20 @@ pub(super) enum Bound {
 
 impl Regression {
     pub(super) fn describe(&self) -> String {
-        let mut out = format!(
-            "{} {}: baseline {:.3}, current ",
+        let now = self
+            .now
+            .map_or_else(|| "-".to_owned(), |now| format!("{now:.3}"));
+        let bound = match self.bound {
+            Bound::Interval(low, high) => format!("95% interval {low:.3} to {high:.3}"),
+            Bound::Limit(limit) => format!("limit {limit:.3}"),
+            Bound::NoLongerMeasured => "no longer measured".to_owned(),
+        };
+        format!(
+            "{} {}: baseline {:.3}, current {now} ({bound})",
             self.rule,
             self.metric.name(),
             self.was
-        );
-        match self.now {
-            Some(now) => {
-                let _ = write!(out, "{now:.3}");
-            }
-            None => out.push('-'),
-        }
-        let _ = match self.bound {
-            Bound::Interval(low, high) => write!(out, " (95% interval {low:.3} to {high:.3})"),
-            Bound::Limit(limit) => write!(out, " (limit {limit:.3})"),
-            Bound::NoLongerMeasured => write!(out, " (no longer measured)"),
-        };
-        out
+        )
     }
 }
 
@@ -160,6 +169,9 @@ pub(super) struct Uncertain {
 pub(super) struct Comparison {
     pub(super) regressions: Vec<Regression>,
     pub(super) uncertain: Vec<Uncertain>,
+    /// Rate comparisons (recall, false positives, precision) with enough cases to be gated.
+    /// Human-text counts are not included, because every run with words has them.
+    pub(super) gated: usize,
 }
 
 /// The baseline was taken from another corpus manifest than this run reads.
@@ -212,6 +224,7 @@ fn compare_counts(
     let Some((low, high)) = wilson(now.hits, now.n) else {
         return;
     };
+    out.gated += 1;
     let worse = if metric.direction() > 0 {
         high < was_rate
     } else {
@@ -250,16 +263,20 @@ pub(super) fn compare(
         }
         let pos = positives.get(rule).copied().unwrap_or(0);
         for (metric, was_counts, now_counts) in [
-            (Metric::Recall, was.recall, current.and_then(|c| c.recall)),
+            (
+                Metric::Recall,
+                was.recall,
+                current.and_then(|c| c.recall).filter(|c| c.n > 0),
+            ),
             (
                 Metric::ControlFpr,
                 was.control_fpr,
-                current.and_then(|c| c.control_fpr),
+                current.and_then(|c| c.control_fpr).filter(|c| c.n > 0),
             ),
             (
                 Metric::Precision,
                 was.precision,
-                current.and_then(|c| c.precision),
+                current.and_then(|c| c.precision).filter(|c| c.n > 0),
             ),
         ] {
             if let Some(was_counts) = was_counts.filter(|w| w.n > 0) {
@@ -283,6 +300,106 @@ pub(super) fn compare(
         }
     }
     out
+}
+
+/// Why a run or a baseline cannot back a gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unusable {
+    NoDocuments,
+    NoBankEntries,
+    NoRules,
+    NoHumanWords,
+    /// Nothing had enough cases to be gated, so a pass would compare nothing.
+    NothingGated,
+}
+
+impl Unusable {
+    pub(super) const fn describe(self) -> &'static str {
+        match self {
+            Self::NoDocuments => "the corpus has no committed documents",
+            Self::NoBankEntries => "the defect bank has no entries",
+            Self::NoRules => "no rule was scored",
+            Self::NoHumanWords => "the human-text documents have no words",
+            Self::NothingGated => "no comparison had enough cases to be gated",
+        }
+    }
+}
+
+/// A run needs inputs and at least one scored rule.
+pub(super) fn check_inputs(
+    documents: usize,
+    bank_entries: usize,
+    card: &Scorecard,
+) -> Result<(), Unusable> {
+    if documents == 0 {
+        Err(Unusable::NoDocuments)
+    } else if bank_entries == 0 {
+        Err(Unusable::NoBankEntries)
+    } else if card.rules.is_empty() {
+        Err(Unusable::NoRules)
+    } else if card.human_words == 0 {
+        Err(Unusable::NoHumanWords)
+    } else {
+        Ok(())
+    }
+}
+
+/// A comparison that gated nothing proves nothing.
+pub(super) fn check_gated(comparison: &Comparison) -> Result<(), Unusable> {
+    if comparison.gated == 0 {
+        Err(Unusable::NothingGated)
+    } else {
+        Ok(())
+    }
+}
+
+/// A scorecard can be recorded when it passes the input checks and, compared with itself,
+/// gates at least one rate.
+pub(super) fn check_recordable(
+    documents: usize,
+    bank_entries: usize,
+    card: &Scorecard,
+    positives: &BTreeMap<String, u64>,
+) -> Result<(), Unusable> {
+    check_inputs(documents, bank_entries, card)?;
+    check_gated(&compare(card, card, positives))
+}
+
+/// Only the value `1` selects recording; any other value, even `0`, compares.
+pub(super) fn recording_requested(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
+/// Facts about the environment a recording would run in.
+pub(super) struct RecordContext<'a> {
+    pub(super) ci: bool,
+    pub(super) tree_clean: bool,
+    pub(super) commit: Option<&'a str>,
+    pub(super) head: &'a str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum RecordRefusal {
+    InCi,
+    DirtyTree,
+    NoCommit,
+    CommitIsNotHead,
+}
+
+/// Recording rewrites the committed baseline, so it needs a clean checkout whose commit is
+/// the one named, and never runs in CI.
+pub(super) fn check_record_allowed(ctx: &RecordContext<'_>) -> Result<(), RecordRefusal> {
+    if ctx.ci {
+        Err(RecordRefusal::InCi)
+    } else if !ctx.tree_clean {
+        Err(RecordRefusal::DirtyTree)
+    } else {
+        match ctx.commit {
+            None => Err(RecordRefusal::NoCommit),
+            Some(c) if c != ctx.head => Err(RecordRefusal::CommitIsNotHead),
+            Some(_) => Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -333,7 +450,9 @@ mod tests {
 
     /// expected = was x now / then; limit = expected + 2 sqrt(max(expected, 1)) + 1.
     #[rstest]
-    #[case::scaled_up(9, 1000, 2000, 18.0 + 2.0 * 18.0_f64.sqrt() + 1.0)]
+    // 9 x 2000 / 1000 = 18; sqrt(18) = 4.242640687119285; 18 + 2 x 4.242640687119285 + 1
+    // = 27.48528137423857.
+    #[case::scaled_up(9, 1000, 2000, 27.485_281_374_238_57)]
     #[case::same_corpus(100, 500, 500, 121.0)]
     #[case::none_before_floors_the_root_at_one(0, 500, 500, 3.0)]
     fn human_limit_is_expected_plus_poisson_noise(
@@ -374,11 +493,7 @@ mod tests {
         // baseline 10/20; now 8/20: interval 0.219 to 0.613 holds 0.5.
         let base = scorecard(0, &[("core:a.b", card(Some(counts(10, 20)), 0))]);
         let now = scorecard(0, &[("core:a.b", card(Some(counts(8, 20)), 0))]);
-        assert!(
-            compare(&base, &now, &BTreeMap::new())
-                .regressions
-                .is_empty()
-        );
+        assert_eq!(compare(&base, &now, &BTreeMap::new()).regressions.len(), 0);
     }
 
     #[test]
@@ -386,7 +501,7 @@ mod tests {
         let base = scorecard(0, &[("core:a.b", card(Some(counts(9, 9)), 0))]);
         let now = scorecard(0, &[("core:a.b", card(Some(counts(0, 9)), 0))]);
         let result = compare(&base, &now, &BTreeMap::new());
-        assert!(result.regressions.is_empty());
+        assert_eq!(result.regressions.len(), 0);
         assert_eq!(
             result.uncertain,
             [Uncertain {
@@ -450,10 +565,11 @@ mod tests {
         // baseline 9 in 1000 words, now 2000 words: limit 27.485.
         let base = scorecard(1000, &[("core:a.b", card(None, 9))]);
         let at_limit = scorecard(2000, &[("core:a.b", card(None, 27))]);
-        assert!(
+        assert_eq!(
             compare(&base, &at_limit, &BTreeMap::new())
                 .regressions
-                .is_empty()
+                .len(),
+            0
         );
         let over = scorecard(2000, &[("core:a.b", card(None, 28))]);
         let result = compare(&base, &over, &BTreeMap::new());
@@ -467,10 +583,9 @@ mod tests {
     fn a_new_rule_with_no_human_findings_passes_and_one_with_many_regresses() {
         let base = scorecard(1000, &[]);
         let quiet = scorecard(1000, &[("core:n.r", card(None, 3))]);
-        assert!(
-            compare(&base, &quiet, &BTreeMap::new())
-                .regressions
-                .is_empty()
+        assert_eq!(
+            compare(&base, &quiet, &BTreeMap::new()).regressions.len(),
+            0
         );
         let loud = scorecard(1000, &[("core:n.r", card(None, 4))]);
         assert_eq!(compare(&base, &loud, &BTreeMap::new()).regressions.len(), 1);
@@ -486,5 +601,140 @@ mod tests {
                 current: "bb".into()
             })
         );
+    }
+
+    fn full_card() -> Scorecard {
+        scorecard(1000, &[("core:a.b", card(Some(counts(20, 20)), 1))])
+    }
+
+    #[test]
+    fn precision_that_matches_no_judged_finding_is_absent_not_zero_of_zero() {
+        let mut rule = RuleCard::default();
+        rule.judge(0, true);
+        rule.judge(0, false);
+        assert_eq!(rule.precision, None);
+        rule.judge(2, true);
+        rule.judge(1, false);
+        assert_eq!(rule.precision, Some(counts(2, 3)));
+    }
+
+    #[test]
+    fn precision_the_baseline_measured_and_the_run_lost_is_a_regression() {
+        // Detections moved one line off their labels: recall holds, precision vanishes.
+        let measured = RuleCard {
+            recall: Some(counts(20, 20)),
+            precision: Some(counts(40, 40)),
+            ..RuleCard::default()
+        };
+        let moved = RuleCard {
+            recall: Some(counts(20, 20)),
+            precision: None,
+            ..RuleCard::default()
+        };
+        let base = scorecard(0, &[("core:a.b", measured)]);
+        let now = scorecard(0, &[("core:a.b", moved)]);
+        let pos = BTreeMap::from([("core:a.b".to_owned(), 30)]);
+        let result = compare(&base, &now, &pos);
+        assert_eq!(
+            result.regressions[0].describe(),
+            "core:a.b precision: baseline 1.000, current - (no longer measured)"
+        );
+    }
+
+    #[test]
+    fn a_zero_of_zero_precision_counts_as_no_longer_measured() {
+        let base = RuleCard {
+            precision: Some(counts(40, 40)),
+            ..RuleCard::default()
+        };
+        let now = RuleCard {
+            precision: Some(counts(0, 0)),
+            ..RuleCard::default()
+        };
+        let result = compare(
+            &scorecard(0, &[("core:a.b", base)]),
+            &scorecard(0, &[("core:a.b", now)]),
+            &BTreeMap::new(),
+        );
+        assert_eq!(result.regressions.len(), 1);
+    }
+
+    #[rstest]
+    #[case::no_documents(0, 5, full_card(), Unusable::NoDocuments)]
+    #[case::no_bank(5, 0, full_card(), Unusable::NoBankEntries)]
+    #[case::no_rules(5, 5, scorecard(1000, &[]), Unusable::NoRules)]
+    #[case::no_human_words(
+        5,
+        5,
+        scorecard(0, &[("core:a.b", card(Some(counts(20, 20)), 0))]),
+        Unusable::NoHumanWords
+    )]
+    fn an_empty_input_is_unusable(
+        #[case] documents: usize,
+        #[case] bank: usize,
+        #[case] card: Scorecard,
+        #[case] why: Unusable,
+    ) {
+        assert_eq!(check_inputs(documents, bank, &card), Err(why));
+        assert_eq!(
+            check_recordable(documents, bank, &card, &BTreeMap::new()),
+            Err(why)
+        );
+    }
+
+    #[test]
+    fn a_baseline_with_no_words_and_no_rules_gates_nothing() {
+        let empty = scorecard(0, &[]);
+        let result = compare(&empty, &full_card(), &BTreeMap::new());
+        assert_eq!(result.regressions.len(), 0);
+        assert_eq!(check_gated(&result), Err(Unusable::NothingGated));
+    }
+
+    #[test]
+    fn a_card_whose_rates_are_all_thin_cannot_be_recorded() {
+        let thin = scorecard(0, &[("core:a.b", card(Some(counts(3, 3)), 0))]);
+        let thin = Scorecard {
+            human_words: 10,
+            ..thin
+        };
+        assert_eq!(
+            check_recordable(1, 1, &thin, &BTreeMap::new()),
+            Err(Unusable::NothingGated)
+        );
+        assert_eq!(
+            check_recordable(1, 1, &full_card(), &BTreeMap::new()),
+            Ok(())
+        );
+    }
+
+    #[rstest]
+    #[case::one(Some("1"), true)]
+    #[case::zero(Some("0"), false)]
+    #[case::empty(Some(""), false)]
+    #[case::true_word(Some("true"), false)]
+    #[case::unset(None, false)]
+    fn only_the_value_one_selects_recording(#[case] value: Option<&str>, #[case] record: bool) {
+        assert_eq!(recording_requested(value), record);
+    }
+
+    #[rstest]
+    #[case::ci(true, true, Some("abc"), Err(RecordRefusal::InCi))]
+    #[case::dirty(false, false, Some("abc"), Err(RecordRefusal::DirtyTree))]
+    #[case::no_commit(false, true, None, Err(RecordRefusal::NoCommit))]
+    #[case::other_commit(false, true, Some("def"), Err(RecordRefusal::CommitIsNotHead))]
+    #[case::allowed(false, true, Some("abc"), Ok(()))]
+    fn recording_needs_a_clean_checkout_at_the_named_commit_outside_ci(
+        #[case] ci: bool,
+        #[case] tree_clean: bool,
+        #[case] commit: Option<&str>,
+        #[case] expected: Result<(), RecordRefusal>,
+    ) {
+        let ctx = RecordContext {
+            ci,
+            tree_clean,
+            commit,
+            head: "abc",
+        };
+        assert_eq!(check_record_allowed(&ctx), expected);
     }
 }

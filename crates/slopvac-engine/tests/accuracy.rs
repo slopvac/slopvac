@@ -32,7 +32,10 @@ mod accuracy {
     use slopvac_engine::{Engine, Input};
     use slopvac_model::PackId;
     use slopvac_rules::{CompileOptions, RuleSet};
-    use stats::{Counts, Scorecard, check_manifest, compare};
+    use stats::{
+        Counts, RecordContext, Scorecard, check_gated, check_inputs, check_manifest,
+        check_record_allowed, check_recordable, compare, recording_requested,
+    };
 
     use crate::common::settings;
 
@@ -82,6 +85,9 @@ mod accuracy {
         card: Scorecard,
         /// Adjudicated true positives for each rule.
         positives: BTreeMap<String, u64>,
+        /// Committed corpus documents and defect-bank entries read.
+        documents: usize,
+        bank_entries: usize,
     }
 
     type Found = Vec<(String, usize)>;
@@ -126,6 +132,55 @@ mod accuracy {
         found
             .iter()
             .any(|(r, line)| r == rule && (lo..=hi).contains(line))
+    }
+
+    /// Hand-judged labels: precision of what the engine reports now, and recall of the true
+    /// positives, which fold into the same recall as the seeded ones. Returns the adjudicated
+    /// true positives for each rule.
+    fn judge_labels(
+        dir: &Path,
+        by_id: &BTreeMap<&str, &Found>,
+        card: &mut Scorecard,
+    ) -> BTreeMap<String, u64> {
+        let mut positives: BTreeMap<String, u64> = BTreeMap::new();
+        let mut label_files: Vec<PathBuf> = std::fs::read_dir(dir.join("labels/rule-accuracy"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+            .collect();
+        label_files.sort();
+        for file in label_files {
+            for line in read(&file).lines().filter(|l| !l.is_empty()) {
+                let mut row: LabelRow = serde_json::from_str(line)
+                    .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+                row.rule = qualified(&row.rule);
+                let tp = match row.verdict.as_str() {
+                    "tp" => true,
+                    "fp" => false,
+                    _ => continue,
+                };
+                let found = by_id
+                    .get(row.document.as_str())
+                    .unwrap_or_else(|| panic!("label for an unknown document {}", row.document));
+                let rule_card = card.rules.entry(row.rule.clone()).or_default();
+                if tp {
+                    *positives.entry(row.rule.clone()).or_default() += 1;
+                    let hit = fires(
+                        found,
+                        &row.rule,
+                        row.line.saturating_sub(LINE_SLACK),
+                        row.line + LINE_SLACK,
+                    );
+                    bump(&mut rule_card.recall, hit);
+                }
+                let reported = found
+                    .iter()
+                    .filter(|(r, l)| *r == row.rule && *l == row.line)
+                    .count() as u64;
+                rule_card.judge(reported, tp);
+            }
+        }
+        positives
     }
 
     fn measure() -> Run {
@@ -191,53 +246,13 @@ mod accuracy {
             );
         }
 
-        // Hand-judged labels: precision of what the engine reports now, and recall of the
-        // true positives, which fold into the same recall as the seeded ones.
-        let mut positives: BTreeMap<String, u64> = BTreeMap::new();
-        let mut label_files: Vec<PathBuf> = std::fs::read_dir(dir.join("labels/rule-accuracy"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
-            .collect();
-        label_files.sort();
-        for file in label_files {
-            for line in read(&file).lines().filter(|l| !l.is_empty()) {
-                let mut row: LabelRow = serde_json::from_str(line)
-                    .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-                row.rule = qualified(&row.rule);
-                let tp = match row.verdict.as_str() {
-                    "tp" => true,
-                    "fp" => false,
-                    _ => continue,
-                };
-                let found = by_id
-                    .get(row.document.as_str())
-                    .unwrap_or_else(|| panic!("label for an unknown document {}", row.document));
-                let rule_card = card.rules.entry(row.rule.clone()).or_default();
-                if tp {
-                    *positives.entry(row.rule.clone()).or_default() += 1;
-                    let hit = fires(
-                        found,
-                        &row.rule,
-                        row.line.saturating_sub(LINE_SLACK),
-                        row.line + LINE_SLACK,
-                    );
-                    bump(&mut rule_card.recall, hit);
-                }
-                // Precision counts the findings the engine reports on a judged line.
-                let reported = found
-                    .iter()
-                    .filter(|(r, l)| *r == row.rule && *l == row.line)
-                    .count() as u64;
-                let c = rule_card.precision.get_or_insert(Counts { hits: 0, n: 0 });
-                c.n += reported;
-                c.hits += u64::from(tp) * reported;
-            }
-        }
+        let positives = judge_labels(&dir, &by_id, &mut card);
         Run {
             manifest_sha256,
             card,
             positives,
+            documents: docs.len(),
+            bank_entries: entries.len(),
         }
     }
 
@@ -245,12 +260,38 @@ mod accuracy {
         evals().join("baselines/rust.json")
     }
 
+    fn git(args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
     fn record(run: &Run) {
-        let commit = std::env::var("ACCURACY_COMMIT")
-            .expect("ACCURACY_COMMIT names the commit of the clean checkout");
+        let commit = std::env::var("ACCURACY_COMMIT").ok();
+        let head = git(&["rev-parse", "HEAD"]);
+        let ctx = RecordContext {
+            ci: std::env::var_os("CI").is_some() || std::env::var_os("GITHUB_ACTIONS").is_some(),
+            tree_clean: git(&["status", "--porcelain", "--untracked-files=no"])
+                .trim()
+                .is_empty(),
+            commit: commit.as_deref(),
+            head: head.trim(),
+        };
+        if let Err(refusal) = check_record_allowed(&ctx) {
+            panic!("refusing to record the baseline: {refusal:?}");
+        }
+        if let Err(why) =
+            check_recordable(run.documents, run.bank_entries, &run.card, &run.positives)
+        {
+            panic!("refusing to record the baseline: {}", why.describe());
+        }
         let baseline = Baseline {
             schema: BASELINE_SCHEMA,
-            commit,
+            commit: ctx.head.to_owned(),
             manifest_sha256: run.manifest_sha256.clone(),
             card: run.card.clone(),
         };
@@ -267,7 +308,7 @@ mod accuracy {
         let started = std::time::Instant::now();
         let run = measure();
         eprintln!("measured in {:.1?}", started.elapsed());
-        if std::env::var_os("ACCURACY_RECORD").is_some() {
+        if recording_requested(std::env::var("ACCURACY_RECORD").ok().as_deref()) {
             record(&run);
             return;
         }
@@ -285,7 +326,13 @@ mod accuracy {
                 m.baseline, m.current
             );
         }
+        if let Err(why) = check_inputs(run.documents, run.bank_entries, &run.card) {
+            panic!("the run is unusable: {}", why.describe());
+        }
         let result = compare(&baseline.card, &run.card, &run.positives);
+        if let Err(why) = check_gated(&result) {
+            panic!("the baseline cannot back the gate: {}", why.describe());
+        }
         eprintln!(
             "{} rate(s) rest on too few cases or adjudicated positives and were not gated",
             result.uncertain.len()
