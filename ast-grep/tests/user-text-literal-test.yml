@@ -61,15 +61,13 @@ valid:
     mod tests {
         fn f() { println!("some test output"); }
     }
-  # Context tag evidence is exempt: the `evidence` field and the closures that `sentence_tags`
-  # turns into evidence.
+invalid:
+  # No `evidence` exemption lives in the rule: the context files that build tag evidence sit in
+  # `ignores`, and a rule that skipped every `evidence:` initializer would also skip a
+  # user-facing one, such as the `Evidence` that `Suggestion::describe` shows.
+  - 'fn f(n: usize) -> Suggestion { Suggestion { style: s, evidence: Evidence { file: f, text: format!("found {} problems", n) } } }'
   - 'fn f() { Tag { kind: k, evidence: format!("declared by genre `{g}`").into() }; }'
   - 'fn f() { sentence_tags(doc, "requirement", 0.8, |s| Ok(Some(format!("requirement: marker `{w}`"))), sink); }'
-invalid:
-  # Evidence is exempt only where it is built: another field or another call is flagged.
-  - 'fn f() { Tag { kind: k, label: format!("declared by genre `{g}`").into() }; }'
-  - 'fn f() { other_call(doc, "requirement", 0.8, |s| Ok(Some(format!("requirement: marker `{w}`"))), sink); }'
-  - 'fn f() { let s = format!("declared by genre `{g}`"); }'
   - 'fn f() { println!("cannot read the file"); }'
   - 'fn f() { eprintln!("warning: {} is stale", name); }'
   - 'fn f() { write!(out, "found {} problems", n)?; }'

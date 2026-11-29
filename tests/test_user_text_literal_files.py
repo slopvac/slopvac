@@ -32,24 +32,34 @@ def ast_grep() -> None:
         pytest.skip("ast-grep is not on PATH")
 
 
-def flagged(tmp_path: Path, *sources: str) -> list[str]:
-    """The files of a scratch tree that the real rule flags, given a literal at each source."""
+def scan(
+    tmp_path: Path,
+    files: dict[str, str],
+    *,
+    rule: str | None = None,
+    inline: str | None = None,
+) -> list[dict]:
+    """The findings of `ast-grep scan` on a scratch tree that holds the rule and `files`."""
     (tmp_path / RULE.parent).mkdir(parents=True)
-    shutil.copy(ROOT / RULE, tmp_path / RULE)
+    text = rule if rule is not None else (ROOT / RULE).read_text(encoding="utf-8")
+    (tmp_path / RULE).write_text(text, encoding="utf-8")
     (tmp_path / "sgconfig.yml").write_text("ruleDirs:\n  - ast-grep/rules\n")
-    for source in sources:
+    for source, content in files.items():
         target = tmp_path / source
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(LITERAL)
-    done = subprocess.run(
-        ["ast-grep", "scan", "--json=compact"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+        target.write_text(content, encoding="utf-8")
+    command = ["ast-grep", "scan", "--json=compact"]
+    if inline is not None:
+        command += ["--inline-rules", inline]
+    done = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
     assert done.returncode in (0, 1), done.stderr
-    return sorted({finding["file"] for finding in json.loads(done.stdout)})
+    return json.loads(done.stdout)
+
+
+def flagged(tmp_path: Path, *sources: str, text: str = LITERAL) -> list[str]:
+    """The files of a scratch tree that the real rule flags, given `text` at each source."""
+    findings = scan(tmp_path, {source: text for source in sources})
+    return sorted({finding["file"] for finding in findings})
 
 
 @pytest.mark.parametrize(
@@ -103,6 +113,21 @@ def test_a_literal_message_in_a_crate_test_directory_is_not_flagged(
             "crates/slopvac-pcre2/src/a_new_module.rs",
             id="temporary-exact-file-in-pcre2",
         ),
+        pytest.param(
+            "crates/slopvac-context/src/declared.rs",
+            "crates/slopvac-context/src/a_new_module.rs",
+            id="temporary-exact-file-with-tag-evidence",
+        ),
+        pytest.param(
+            "crates/slopvac-context/src/builtin/sentence.rs",
+            "crates/slopvac-context/src/builtin/a_new_module.rs",
+            id="temporary-exact-file-with-tag-evidence-in-builtin",
+        ),
+        pytest.param(
+            "crates/slopvac/src/report/fields.rs",
+            "crates/slopvac/src/report/a_new_module.rs",
+            id="exact-file-in-a-directory",
+        ),
     ],
 )
 def test_an_exact_file_ignore_leaves_its_siblings_flagged(
@@ -127,13 +152,115 @@ def test_a_crate_wide_ignore_covers_the_crate_and_no_other(
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("ignored", "near_name"),
     [
-        pytest.param("crates/slopvac-context/src/declared.rs", id="declared"),
-        pytest.param("crates/slopvac-context/src/builtin/sentence.rs", id="sentence"),
+        pytest.param(
+            "crates/slopvac-messages-derive/src/lib.rs",
+            "crates/slopvac-messages/src/lib.rs",
+            id="messages-derive-and-messages",
+        ),
+        pytest.param(
+            "crates/frontmatter-spans/src/lib.rs",
+            "crates/frontmatter-spans-extra/src/lib.rs",
+            id="frontmatter-spans-and-a-longer-name",
+        ),
     ],
 )
-def test_a_literal_outside_the_tag_evidence_is_flagged(
-    ast_grep: None, tmp_path: Path, source: str
+def test_a_crate_wide_ignore_leaves_a_crate_with_a_near_name_flagged(
+    ast_grep: None, tmp_path: Path, ignored: str, near_name: str
 ) -> None:
-    assert flagged(tmp_path, source) == [source]
+    assert flagged(tmp_path, ignored, near_name) == [near_name]
+
+
+# The `Evidence` of `slopvac-styles/src/detect.rs`, which `Suggestion::describe` shows to users.
+STYLES_EVIDENCE = """pub fn probe(n: usize) -> Suggestion {
+    Suggestion {
+        style: String::new(),
+        preset: None,
+        evidence: Evidence {
+            file: String::new(),
+            line: 1,
+            text: format!("found {} problems", n),
+        },
+    }
+}
+"""
+
+
+def test_an_evidence_initializer_outside_the_context_crate_is_flagged(
+    ast_grep: None, tmp_path: Path
+) -> None:
+    source = "crates/slopvac-styles/src/probe.rs"
+    assert flagged(tmp_path, source, text=STYLES_EVIDENCE) == [source]
+
+
+EVIDENCE_FILES = [
+    "crates/slopvac-context/src/declared.rs",
+    "crates/slopvac-context/src/builtin/sentence.rs",
+]
+
+# The shapes that build the evidence of a context tag: an `evidence:` initializer and the
+# closure that `sentence_tags` turns into evidence. Only `format!` builds evidence text.
+EVIDENCE_SHAPES = """id: evidence-shapes
+language: rust
+severity: error
+message: evidence
+rule:
+  all:
+    - kind: macro_invocation
+    - has: {field: macro, regex: '^format$'}
+    - any:
+        - inside:
+            kind: field_initializer
+            has: {field: field, regex: '^evidence$'}
+            stopBy: end
+        - inside:
+            kind: call_expression
+            has: {field: function, regex: '^sentence_tags$'}
+            stopBy: end
+"""
+
+
+def without_ignores(rule: str, *paths: str) -> str:
+    for path in paths:
+        entry = f"  - {path}\n"
+        assert rule.count(entry) == 1, path
+        rule = rule.replace(entry, "")
+    return rule
+
+
+def real_evidence_files() -> dict[str, str]:
+    return {path: (ROOT / path).read_text(encoding="utf-8") for path in EVIDENCE_FILES}
+
+
+def non_evidence_findings(tmp_path: Path, files: dict[str, str]) -> tuple[list[dict], list[dict]]:
+    """The rule's findings on `files` with the two evidence ignores removed, and those that are
+    not tag evidence."""
+    rule = without_ignores((ROOT / RULE).read_text(encoding="utf-8"), *EVIDENCE_FILES)
+    found = scan(tmp_path / "rule", files, rule=rule)
+    shapes = scan(tmp_path / "shapes", files, rule=rule, inline=EVIDENCE_SHAPES)
+    evidence = {(f["file"], f["range"]["byteOffset"]["start"]) for f in shapes}
+    stray = [f for f in found if (f["file"], f["range"]["byteOffset"]["start"]) not in evidence]
+    return found, stray
+
+
+def test_every_finding_in_the_evidence_files_is_tag_evidence(ast_grep: None, tmp_path: Path) -> None:
+    found, stray = non_evidence_findings(tmp_path, real_evidence_files())
+    assert found, "the files hold evidence text, so an empty result means the check is idle"
+    assert stray == []
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        pytest.param('println!("cannot read the file");', id="a-print"),
+        pytest.param('let _unused = format!("cannot read {}", 1);', id="a-format-outside-the-evidence"),
+    ],
+)
+def test_a_planted_literal_in_an_evidence_file_is_not_tag_evidence(
+    ast_grep: None, tmp_path: Path, planted: str
+) -> None:
+    files = real_evidence_files()
+    files[EVIDENCE_FILES[0]] += f"\nfn planted() {{ {planted} }}\n"
+    _, stray = non_evidence_findings(tmp_path, files)
+    assert [f["file"] for f in stray] == [EVIDENCE_FILES[0]]
