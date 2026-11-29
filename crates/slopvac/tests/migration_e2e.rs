@@ -12,7 +12,8 @@
 //!   reports at no level, and every `KNOWN_GAPS` entry names a measured document.
 //!   `tests/contract/test_migrate_fixtures.py` fails when that file is stale.
 //! - `migrate --restore` returns the project root and the cache root (`SLOPVAC_CACHE_DIR`)
-//!   entry for entry and byte for byte, and keeps another project's record in that cache.
+//!   entry for entry and byte for byte, apart from an empty record directory in the cache, and
+//!   keeps another project's record in that cache.
 //! - A layout that `migrate` refuses exits 2 and writes nothing to either root.
 //!
 //! The `repo-config` fixture takes its config from `slopvac-migrate`'s copy of this repository's
@@ -34,6 +35,8 @@ mod migration_e2e {
     const BACKUP: &str = ".slopvac";
     /// The subtree below [`BACKUP`] that holds the backup of one write.
     const BACKUP_TREE: &str = ".slopvac/migrate-backup";
+    /// The directory below the cache root that holds one restore record per project.
+    const RECORD_DIR: &str = "migrate-backups";
 
     /// The fixtures that `migration-e2e.json` measures: the cases of the level test.
     const MEASURED: &[&str] = &["blocklist-guard", "directives-steering", "pyproject"];
@@ -420,12 +423,13 @@ mod migration_e2e {
         Ok(())
     }
 
-    /// The files of a tree as one text, each under a `==> <path> <==` heading, with the backup
-    /// directory left out because its name holds the time of the run.
+    /// The files of a tree as one text, each under a `==> <path> <==` heading. The files of the
+    /// timestamped backup directory are left out, because its name holds the time of the run;
+    /// every other file below [`BACKUP`] shows.
     fn render(files: &BTreeMap<String, Vec<u8>>) -> TestResult<String> {
         let mut out = String::new();
         for (path, bytes) in files {
-            if path.starts_with(&format!("{BACKUP}/")) {
+            if in_timestamped_backup(path) {
                 continue;
             }
             out.push_str("==> ");
@@ -435,6 +439,27 @@ mod migration_e2e {
             out.push('\n');
         }
         Ok(out)
+    }
+
+    /// Whether `path` lies in a backup directory below [`BACKUP_TREE`]: one named for the UTC
+    /// time of the run, `YYYYMMDDTHHMMSSZ`, with a `-<n>` suffix when that name was taken.
+    fn in_timestamped_backup(path: &str) -> bool {
+        let Some(name) = path
+            .strip_prefix(&format!("{BACKUP_TREE}/"))
+            .and_then(|rest| rest.split_once('/'))
+            .map(|(name, _)| name)
+        else {
+            return false;
+        };
+        let (time, suffix) = name.split_once('-').unwrap_or((name, "0"));
+        let digits = |s: &[u8]| !s.is_empty() && s.iter().all(u8::is_ascii_digit);
+        let time = time.as_bytes();
+        time.len() == 16
+            && digits(&time[..8])
+            && time[8] == b'T'
+            && digits(&time[9..15])
+            && time[15] == b'Z'
+            && digits(suffix.as_bytes())
     }
 
     fn expect_success(out: &Output, what: &str) {
@@ -667,7 +692,8 @@ mod migration_e2e {
 
     /// `migrate --restore` after `migrate --write` gives back the project root and the cache
     /// root entry for entry and byte for byte: it removes the files and directories the write
-    /// created, the backup and its record included.
+    /// created, the backup and its record included. The one exception is the record directory
+    /// in the cache, which may stay behind empty.
     #[rstest]
     #[case::repo_config("repo-config", Mode::Plain)]
     #[case::blocklist_guard("blocklist-guard", Mode::Preserve)]
@@ -686,7 +712,19 @@ mod migration_e2e {
             "{name}: the write changed nothing outside its backup"
         );
         expect_success(&project.migrate(&["--restore"])?, name);
-        let differ = before.diff(&project.roots()?);
+        let mut after = project.roots()?;
+        // Restore leaves an empty record directory in the cache: removing it could race the
+        // write of another project that shares the cache. Only that directory, only empty.
+        if !before.cache.contains_key(RECORD_DIR)
+            && after.cache.get(RECORD_DIR) == Some(&Entry::Dir)
+            && !after
+                .cache
+                .keys()
+                .any(|path| path.starts_with(&format!("{RECORD_DIR}/")))
+        {
+            after.cache.remove(RECORD_DIR);
+        }
+        let differ = before.diff(&after);
         assert!(
             differ.is_empty(),
             "{name}: changed by the round trip: {differ:?}"
