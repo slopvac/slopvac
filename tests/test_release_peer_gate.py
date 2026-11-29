@@ -14,7 +14,7 @@ import importlib.util
 import json
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -31,7 +31,7 @@ TAG = "v3.0.0"
 SHA = "a" * 40
 PEER = "release.yml"
 OWN_RUN_ID = "555"
-OWN_START = datetime(2026, 11, 29, 3, 0, 0, tzinfo=timezone.utc)
+OWN_START = datetime(2026, 11, 29, 3, 0, 0, tzinfo=UTC)
 SKEW = prov.PEER_SKEW_SECONDS
 # The gate job's own name, from release-gate.yml. In a run's job list a reusable call
 # shows as "<caller job name> / <job name>", and the caller name differs per workflow.
