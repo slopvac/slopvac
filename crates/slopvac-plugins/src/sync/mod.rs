@@ -229,6 +229,48 @@ pub fn verified_signer<'p>(
     Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
 }
 
+/// Refuse `pack` at load when the cached revocation list names its locked artifact or the key
+/// that signed it (threat model K5). Every load of a synced plugin calls this before it reads the
+/// plugin's tree, for data and code plugins alike.
+///
+/// It reads the cache only and never the network. A machine that never fetched the list has
+/// nothing cached, and every entry passes (threat model R3).
+///
+/// # Errors
+/// [`SyncError::Revoked`] when the list names the entry, and the error of
+/// [`Revocations::cached`] when the cache cannot be used.
+pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<(), SyncError> {
+    // STUB(slopvac-8l4.9.132): load behaviour for a damaged cached list awaits contract.
+    let current = revocations.cached()?;
+    refuse_listed(pack, &current.list)
+}
+
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack` or the key id its
+/// lock entry records.
+fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
+    refuse_listed_artifact(pack, revoked)?;
+    match pack.signature.as_ref() {
+        Some(signature) if revoked.revokes_key(signature.key_id.as_str()) => {
+            Err(SyncError::Revoked {
+                id: pack.id.clone(),
+                what: messages::revoked_key(&signature.key_id.as_str().to_ascii_uppercase()),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`.
+fn refuse_listed_artifact(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
+    if revoked.revokes_digest(pack.digest.as_str()) {
+        return Err(SyncError::Revoked {
+            id: pack.id.clone(),
+            what: messages::revoked_artifact(&pack.digest),
+        });
+    }
+    Ok(())
+}
+
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
 /// none. The signature layers do not count.
 fn payload_layer<'m>(
@@ -715,12 +757,7 @@ impl<'a> Syncer<'a> {
         };
         let revoked = &current.list;
         for pack in lock.packs() {
-            if revoked.revokes_digest(pack.digest.as_str()) {
-                return Err(SyncError::Revoked {
-                    id: pack.id.clone(),
-                    what: messages::revoked_artifact(&pack.digest),
-                });
-            }
+            refuse_listed_artifact(pack, revoked)?;
         }
         let _lock = self.store.lock()?;
         // A repair is reported by the run that made it. The marks are dropped under the store
