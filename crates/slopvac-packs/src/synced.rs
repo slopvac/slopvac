@@ -198,7 +198,8 @@ pub struct TrustSubject<'a> {
 
 impl<'a> TrustSubject<'a> {
     /// The installation of `locked` at `root`, verified against `tree`, with the captured
-    /// `manifest_bytes` and the `manifest` parsed from them, and no signer.
+    /// `manifest_bytes`, the `manifest` parsed from them, and the key `signer` that the pin
+    /// check verified it with.
     #[must_use]
     pub const fn new(
         locked: &'a LockedPack,
@@ -206,6 +207,7 @@ impl<'a> TrustSubject<'a> {
         tree: &'a TreeHash,
         manifest_bytes: &'a [u8],
         manifest: &'a Manifest,
+        signer: Option<&'a PublicKey>,
     ) -> Self {
         Self {
             locked,
@@ -213,14 +215,8 @@ impl<'a> TrustSubject<'a> {
             tree,
             manifest_bytes,
             manifest,
-            signer: None,
+            signer,
         }
-    }
-
-    /// The same installation, signed with `signer`.
-    #[must_use]
-    pub const fn with_signer(self, signer: Option<&'a PublicKey>) -> Self {
-        Self { signer, ..self }
     }
 }
 
@@ -646,8 +642,7 @@ fn load_inner(
         let pack = LoadedPack::load_checked(&source, origin, budget, |m| {
             check_manifest(&locked, m)?;
             check_trust(
-                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m)
-                    .with_signer(signer),
+                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),
                 trust,
             )
         })?;
