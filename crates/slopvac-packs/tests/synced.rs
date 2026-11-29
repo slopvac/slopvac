@@ -23,6 +23,7 @@ use slopvac_packs::{
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::Lockfile;
+use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::Store;
 use slopvac_rules::PackBudget;
@@ -127,6 +128,15 @@ fn the_recorded_double_answers_the_shared_trust_cases(
 
 /// No trust recorded for any plugin. A load of data plugins asks for none.
 const NO_TRUST: &Recorded = &Recorded::none();
+
+/// A revocation cache with no list in it, as on a machine that never fetched one: every plugin
+/// passes the check (threat model R3). Its directory does not exist, and a load never writes.
+fn no_list() -> Revocations {
+    let source =
+        slopvac_plugins::oci::Reference::parse(slopvac_plugins::revoke::DEFAULT_SOURCE).unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/no-revocation-list");
+    Revocations::new(dir, Vec::new(), source, "2026-11-29T00:00:00Z").unwrap()
+}
 
 /// One pack to install: its manifest values and extra files.
 struct Spec {
@@ -336,6 +346,7 @@ impl World {
             &self.store(),
             trust,
             &KeyPolicy::default(),
+            &no_list(),
         )
     }
 }
@@ -443,6 +454,7 @@ fn a_data_plugin_loads_the_rule_file_its_hash_covered_not_the_one_on_disk() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &mut Budget::default(),
         &mut swap,
     )
@@ -616,6 +628,7 @@ fn a_pack_in_the_store_but_not_in_the_lock_is_not_loaded() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
     )
     .unwrap_err();
 
@@ -791,6 +804,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -800,6 +814,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &mut budget,
     );
 
@@ -861,6 +876,7 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
         &w.store(),
         &untrusted_record(trust, &root),
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -908,6 +924,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
         &w.store(),
         &record,
         &KeyPolicy::default(),
+        &no_list(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -917,6 +934,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
         &w.store(),
         &record,
         &KeyPolicy::default(),
+        &no_list(),
         &mut budget,
     );
 
@@ -938,6 +956,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
         &w.store(),
         &record,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap()
@@ -999,6 +1018,7 @@ fn the_trust_query_sees_the_manifest_bytes_the_hash_covered_not_the_ones_on_disk
         &w.store(),
         &seen,
         &KeyPolicy::default(),
+        &no_list(),
         &mut Budget::default(),
         &mut swap,
     )
@@ -1030,6 +1050,7 @@ fn a_trust_store_that_cannot_answer_stops_the_load_before_any_file_compiles() {
         &w.store(),
         &Recorded::failing(),
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -1059,6 +1080,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
         &w.store(),
         &failing,
         &KeyPolicy::default(),
+        &no_list(),
         &mut budget,
     );
     let loaded = load_synced_within(
@@ -1068,6 +1090,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
         &w.store(),
         &failing,
         &KeyPolicy::default(),
+        &no_list(),
         &mut budget,
     );
 
@@ -1130,6 +1153,7 @@ fn a_data_plugin_loads_with_no_trust_recorded() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap()
@@ -1177,6 +1201,7 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap();
@@ -1209,6 +1234,7 @@ fn a_synced_tagger_over_the_pattern_cap_is_refused() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -1232,6 +1258,7 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap();
@@ -1262,6 +1289,7 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap();
@@ -1291,6 +1319,7 @@ fn a_bare_genre_name_only_a_synced_pack_defines_resolves() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap();
@@ -1372,6 +1401,7 @@ fn run_error(w: &World, limits: Limits) -> PackError {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &mut budget,
     ) {
         Err(SyncedError::Pack(e)) => e,
@@ -1470,6 +1500,7 @@ fn the_core_pack_counts_toward_the_run_budget() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         small(|l| l.run_rules = 1),
         &[],
         &[],
@@ -1506,6 +1537,7 @@ fn registering_packs_applies_the_same_budgets_as_loading_them(
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
     )
     .unwrap();
 
@@ -1707,6 +1739,7 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap()
@@ -1736,6 +1769,7 @@ fn a_synced_tagger_that_takes_a_core_tagger_id_is_refused() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -1759,6 +1793,7 @@ fn a_synced_tagger_that_emits_a_core_tag_is_refused() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -1862,6 +1897,7 @@ fn a_synced_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &reserved,
     );
 
@@ -1954,6 +1990,7 @@ fn a_plugin_style_of_exactly_one_mebibyte_loads() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     );
 
@@ -1980,6 +2017,7 @@ fn a_plugin_style_over_one_mebibyte_is_refused_as_too_large(
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -2012,6 +2050,7 @@ fn a_one_and_a_half_mebibyte_category_still_loads() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     );
 
@@ -2036,6 +2075,7 @@ fn an_oversized_category_that_is_not_utf8_is_refused_as_too_large() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -2062,6 +2102,7 @@ fn two_plugins_that_share_a_bare_rule_id_both_load() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap();
@@ -2112,6 +2153,7 @@ fn a_plugin_rule_with_a_core_rule_id_is_refused_with_its_own_code() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -2156,6 +2198,7 @@ fn a_plugin_category_that_shares_an_id_with_a_core_category_loads_beside_it() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap();
@@ -2228,6 +2271,7 @@ fn a_plugin_with_a_category_only_clash_and_a_rule_clash_is_refused_for_the_rule_
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -2259,6 +2303,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
     )
     .unwrap();
     loaded.extend(
@@ -2269,6 +2314,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
             &w.store(),
             NO_TRUST,
             &KeyPolicy::default(),
+            &no_list(),
         )
         .unwrap(),
     );
@@ -2280,6 +2326,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
             &w.store(),
             NO_TRUST,
             &KeyPolicy::default(),
+            &no_list(),
         )
         .unwrap(),
     );
@@ -2343,6 +2390,7 @@ fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] l
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
         &[],
     )
     .unwrap_err();
@@ -2395,6 +2443,7 @@ fn core_clashes_across_plugins_name_the_lowest_qualified_id_in_any_order(#[case]
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
+                &no_list(),
             )
             .unwrap(),
         );
@@ -2433,6 +2482,7 @@ fn duplicate_ids_name_the_lowest_qualified_id_in_any_order(#[case] order: &[&'st
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
+                &no_list(),
             )
             .unwrap(),
         );
@@ -2478,6 +2528,7 @@ fn core_clashes_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
+                &no_list(),
             )
             .unwrap(),
         );
@@ -2515,6 +2566,7 @@ fn duplicates_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
+                &no_list(),
             )
             .unwrap(),
         );
@@ -2543,6 +2595,7 @@ fn the_same_qualified_rule_id_supplied_twice_is_refused() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
     )
     .unwrap();
     loaded.extend(
@@ -2553,6 +2606,7 @@ fn the_same_qualified_rule_id_supplied_twice_is_refused() {
             &w.store(),
             NO_TRUST,
             &KeyPolicy::default(),
+            &no_list(),
         )
         .unwrap(),
     );
@@ -2575,6 +2629,7 @@ fn a_plugin_listed_before_the_core_is_still_checked_against_the_core_ids() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
     )
     .unwrap();
     loaded.push(LoadedPack::load(&core_source(), Source::Core).unwrap());
@@ -2631,6 +2686,7 @@ fn a_rule_with_4097_tokens_is_refused_with_the_rule_entries_budget() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
     )
     .unwrap_err();
 
@@ -2797,6 +2853,7 @@ fn a_forged_record_and_a_swapped_tree_do_not_load_a_data_plugin() {
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
+        &no_list(),
     )
     .unwrap_err();
 
@@ -2878,6 +2935,7 @@ fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failur
         &w.store(),
         NO_TRUST,
         &pinned(&[KEY_A]),
+        &no_list(),
     )
     .unwrap_err();
 
@@ -2915,6 +2973,7 @@ fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pin
         &w.store(),
         NO_TRUST,
         &pinned(&[KEY_A]),
+        &no_list(),
     );
 
     let loaded: Vec<String> = result
@@ -2998,6 +3057,7 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
         &w.store(),
         NO_TRUST,
         &pinned_in(pins),
+        &no_list(),
     );
 
     let loaded: Vec<String> = result
