@@ -437,6 +437,17 @@ fn genre_registry() -> &'static slopvac_context::GenreRegistry {
     })
 }
 
+/// The context tags that the genres of a run declare. No plugin tagger may emit one.
+#[expect(
+    clippy::expect_used,
+    reason = "the built-in genres are compiled into the binary, so a failed read is a build defect"
+)]
+pub(crate) fn declared_contexts() -> Vec<String> {
+    genre_registry()
+        .declared_context_tags()
+        .expect("the built-in genres declare their contexts")
+}
+
 /// Check that the genre that a layer of `resolved` names is one the registry holds, as the
 /// engine checks it before it lints the document. `slopvac lint`, `--explain-config`, the
 /// language server and `slopvac migrate` all build settings through [`build_with_origins`],

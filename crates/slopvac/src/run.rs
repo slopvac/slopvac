@@ -415,7 +415,10 @@ fn plugins_setup_failed(detail: &str) -> CliError {
 
 /// The directories of `slopvac plugins`: the plugin store is the per-user data directory and
 /// the trust store sits in the state directory (doctor.md, "Directories").
-fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, CliError> {
+pub(crate) fn plugin_dirs(
+    env: &dyn Env,
+    root: PathBuf,
+) -> Result<slopvac_plugins::Dirs, CliError> {
     let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
     let store = slopvac_fs::data_dir_with(&lookup, &std::env::home_dir)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
@@ -427,7 +430,7 @@ fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, Cl
 /// A `[[plugins]]` entry that the config accepts but the plugins group cannot use. The message
 /// is the sentence from the plugins catalog, which names the entry and never a value. The
 /// code is the config's own, `config-invalid-value`, as contract ruled on the pull request.
-fn plugin_config_invalid(message: String) -> CliError {
+pub(crate) fn plugin_config_invalid(message: String) -> CliError {
     CliError::new(slopvac_config::Code::InvalidValue.as_str(), message)
 }
 
@@ -463,7 +466,7 @@ pub(crate) fn with_plugin_runner<T>(
         &crate::plugin_loader::InstalledPlugins<'_>,
     ) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
-    use slopvac_plugins::{Runner, oci, revoke, sign, sync};
+    use slopvac_plugins::{Runner, oci, sync};
     let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
     let offline = offline::project(offline, env, config);
     let dirs = plugin_dirs(env, root.clone())?;
@@ -508,16 +511,8 @@ pub(crate) fn with_plugin_runner<T>(
             ));
         }
     }
-    let now = sign::utc_time(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
-    );
-    let policy = sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
-    let source = oci::Reference::parse(revoke::DEFAULT_SOURCE)
-        .map_err(|e| plugins_setup_failed(&e.to_string()))?;
-    let revocations = revoke::Revocations::with_compiled_root(&dirs_state, source, &now)
-        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    let now = utc_now();
+    let (policy, revocations) = trust_inputs(&dirs_state)?;
     let client = oci::Client::new(&root);
     let network = if offline {
         sync::Network::Offline
@@ -533,6 +528,39 @@ pub(crate) fn with_plugin_runner<T>(
         .with_loader(&loader)
         .with_locked(ci);
     f(&runner, &loader)
+}
+
+/// The current time in the form the plugins library reads.
+fn utc_now() -> String {
+    slopvac_plugins::sign::utc_time(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
+    )
+}
+
+/// The compiled keys and the revocation cache in `state_dir`, which every trust answer reads:
+/// `slopvac plugins` and a lint run's load of synced plugins alike.
+///
+/// # Errors
+/// `plugins-setup-failed` when the compiled keys or the revocation source do not parse, and the
+/// revocation cache's own code when it cannot be set up.
+pub(crate) fn trust_inputs(
+    state_dir: &std::path::Path,
+) -> Result<
+    (
+        slopvac_plugins::sign::KeyPolicy,
+        slopvac_plugins::revoke::Revocations,
+    ),
+    CliError,
+> {
+    use slopvac_plugins::{oci, revoke, sign};
+    let policy = sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    let source = oci::Reference::parse(revoke::DEFAULT_SOURCE)
+        .map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    let revocations = revoke::Revocations::with_compiled_root(state_dir, source, &utc_now())
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    Ok((policy, revocations))
 }
 
 /// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config

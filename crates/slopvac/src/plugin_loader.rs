@@ -6,21 +6,28 @@
 //! E8), so no record in the store sets that hash. One pass hashes the tree and keeps the
 //! manifest bytes it read, and the load parses only those bytes: a tree that hashes to anything
 //! else is a refusal before any parse.
+//!
+//! It also answers the trust question that a lint run's load of synced plugins asks for each
+//! code plugin, from the same trust store.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use slopvac_messages::Catalog as _;
 use slopvac_packs::{
-    CodePluginContext, CodePluginError, SyncedError, TooLargePart, load_code_plugin,
+    CodePluginContext, CodePluginError, SyncedError, TooLargePart, Trust, TrustQuery,
+    TrustQueryError, TrustSubject, load_code_plugin,
 };
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError};
-use slopvac_plugins::trust::VerifiedPlugin;
+use slopvac_plugins::revoke::Revocations;
+use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{LoadError, PluginLoader};
+
+use crate::errors::CliError;
 
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
 /// hash, so it is the same on every machine: the system directories only.
@@ -68,17 +75,6 @@ impl<'a> InstalledPlugins<'a> {
             store: Store::new(store_dir),
             policy,
         }
-    }
-
-    /// The fingerprint of the key that signed `locked`, when the policy holds that key.
-    fn fingerprint(&self, locked: &LockedPack) -> Option<String> {
-        let key_id = locked.signature.as_ref()?.key_id.as_str();
-        self.policy
-            .first_party
-            .iter()
-            .chain(self.policy.pinned.values().flatten())
-            .find(|key| key.key_id() == key_id)
-            .map(PublicKey::fingerprint)
     }
 
     /// The directory sync left for `locked` and the tree hash the lock pins for it. A path
@@ -147,7 +143,7 @@ impl<'a> InstalledPlugins<'a> {
             return Err(SyncedError::Tampered { id: name }.into());
         }
         let mut context = CodePluginContext::new(expected, PLUGIN_PATH);
-        if let Some(fingerprint) = self.fingerprint(locked) {
+        if let Some(fingerprint) = fingerprint(self.policy, locked) {
             context = context.with_key_fingerprint(fingerprint);
         }
         Ok(load_code_plugin(
@@ -156,6 +152,85 @@ impl<'a> InstalledPlugins<'a> {
             manifest.as_deref(),
             &context,
         )?)
+    }
+}
+
+/// The fingerprint of the key that signed `locked`, when `policy` holds that key.
+fn fingerprint(policy: &KeyPolicy, locked: &LockedPack) -> Option<String> {
+    let key_id = locked.signature.as_ref()?.key_id.as_str();
+    policy
+        .first_party
+        .iter()
+        .chain(policy.pinned.values().flatten())
+        .find(|key| key.key_id() == key_id)
+        .map(PublicKey::fingerprint)
+}
+
+/// The trust state of each code plugin that a lint run loads, as `plugins trust` recorded it.
+/// The answer comes from the same trust store, revocation cache, keys and launch context as
+/// `plugins status` reads, built from what the load verified, so the tree is not read again.
+pub(crate) struct RecordedTrust {
+    store: PathBuf,
+    policy: KeyPolicy,
+    revocations: Revocations,
+}
+
+impl RecordedTrust {
+    /// The trust store in `state_dir`, the compiled keys and the revocation cache there.
+    ///
+    /// # Errors
+    /// `plugins-setup-failed` when the compiled keys do not parse, and the revocation cache's
+    /// own code when it cannot be set up.
+    pub(crate) fn new(state_dir: &Path) -> Result<Self, CliError> {
+        let (policy, revocations) = crate::run::trust_inputs(state_dir)?;
+        Ok(Self {
+            store: state_dir.to_path_buf(),
+            policy,
+            revocations,
+        })
+    }
+}
+
+impl TrustQuery for RecordedTrust {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+        if let Some(fingerprint) = fingerprint(&self.policy, subject.locked) {
+            context = context.with_key_fingerprint(fingerprint);
+        }
+        // A plugin whose files break the code plugin contract has no launch to hash, so
+        // `plugins trust` cannot have recorded it.
+        let Ok((plugin, spec)) = load_code_plugin(
+            subject.locked,
+            subject.root,
+            Some(subject.manifest_bytes),
+            &context,
+        ) else {
+            return Ok(Trust::Untrusted);
+        };
+        let gate = TrustGate::new(
+            TrustStore::open(&self.store),
+            Vec::new(),
+            vec![plugin.clone()],
+        )
+        .with_revocation_cache(self.revocations.clone());
+        match gate.state(&plugin, &spec) {
+            Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
+            // A record of this plugin exists, so its files changed after trust.
+            Ok((
+                _,
+                TrustState::Untrusted {
+                    previously_trusted: true,
+                    ..
+                },
+            )) => Ok(Trust::Changed),
+            Ok((_, TrustState::Untrusted { .. } | TrustState::Revoked)) => Ok(Trust::Untrusted),
+            // A launch that can never be trusted is not trusted.
+            Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
+            Err(error) => {
+                tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
+                Err(TrustQueryError::StoreUnreadable)
+            }
+        }
     }
 }
 
