@@ -260,6 +260,35 @@ mod conformance {
         assert_eq!(world.spawns(), 1);
     }
 
+    /// An entry that looks like a secret: `sha256:` and 63 hex digits, one short of a content hash.
+    const BAD_ENTRY_HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde";
+
+    /// `review` starts the provider, a code plugin, so a bad entry of `SLOPVAC_TRUST` stops it
+    /// with `trust-env-invalid` before the plugin starts, and no 8 characters of the entry reach
+    /// stdout or stderr.
+    #[test]
+    fn a_bad_slopvac_trust_entry_stops_review_before_the_provider_starts() {
+        let world = World::new(REWRITE, &configured());
+        world.trust();
+        world.script(&json!({"text": {"1": "first", "2": "second"}}));
+        let valid = slopvac_plugins::oci::Digest::of(b"another plugin");
+
+        let out = world
+            .slopvac()
+            .env("SLOPVAC_TRUST", format!("{valid}, sha256:{BAD_ENTRY_HEX}"))
+            .args(["review", "new.md", "--original", "old.md"])
+            .output()
+            .expect("run");
+
+        assert_refused(&out, "trust-env-invalid");
+        assert_eq!(world.spawns(), 0, "the provider started");
+        let shown = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), stderr(&out));
+        for window in BAD_ENTRY_HEX.as_bytes().windows(8) {
+            let window = std::str::from_utf8(window).unwrap();
+            assert!(!shown.contains(window), "output shows `{window}`: {shown}");
+        }
+    }
+
     /// The registry text that marks a report as untrusted provider output, as the catalog holds it.
     fn untrusted_line() -> String {
         let entry = slopvac_agents::message_entries()
