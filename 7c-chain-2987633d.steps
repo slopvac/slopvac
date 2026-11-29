@@ -1,0 +1,13 @@
+head: git rev-parse HEAD
+status_before: git status --porcelain
+markdownlint: npx --yes markdownlint-cli2@0.18.1
+fmt: cargo fmt --all --check
+clippy: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+nextest: cargo nextest run --workspace --no-fail-fast
+doctest: cargo test --doc --workspace --locked
+rustdoc: RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items --locked
+prek: prek run --all-files
+taplo: taplo fmt --check
+astgrep-test: ast-grep test
+astgrep-scan: ast-grep scan
+status_after: git status --porcelain

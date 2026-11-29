@@ -1,0 +1,13 @@
+diff --git a/crates/slopvac/src/lint_settings.rs b/crates/slopvac/src/lint_settings.rs
+index e79109ba5f..47683e05f0 100644
+--- a/crates/slopvac/src/lint_settings.rs
++++ b/crates/slopvac/src/lint_settings.rs
+@@ -771,7 +771,7 @@ fn internal(what: &str, err: impl std::fmt::Display) -> CliError {
+         what: what.to_owned(),
+         detail: err.to_string(),
+     };
+-    CliError::new(text.code(), slopvac_messages::render(&text))
++    CliError::new("usage", slopvac_messages::render(&text))
+ }
+ 
+ /// What a `--category` or `--disable` name selects, with the plugin resolved.

@@ -1,0 +1,13 @@
+diff --git a/crates/slopvac/src/lint_settings.rs b/crates/slopvac/src/lint_settings.rs
+index e79109ba5f..825c99b9b1 100644
+--- a/crates/slopvac/src/lint_settings.rs
++++ b/crates/slopvac/src/lint_settings.rs
+@@ -850,7 +850,7 @@ fn base_settings(
+         },
+     };
+     let mut settings = Settings::new(
+-        NonEmptyString::new(profile).map_err(|e| internal("profile", e))?,
++        NonEmptyString::new(profile).map_err(|e| internal("genre", e))?,
+         genre,
+     );
+     settings.config_sources = sources;

@@ -1,0 +1,6 @@
+head: git rev-parse HEAD
+status_before: git status --porcelain
+setup: mkdir -p /home/sjors/.cache/7c-badparent/tmp && ls -l /home/sjors/.cache/7c-badparent/slopvac.toml
+control: cargo nextest run --locked -p slopvac --test cli_selection_bytes --no-fail-fast
+badparent: env TMPDIR=/home/sjors/.cache/7c-badparent/tmp cargo nextest run --locked -p slopvac --test cli_selection_bytes --no-fail-fast
+status_after: git status --porcelain
