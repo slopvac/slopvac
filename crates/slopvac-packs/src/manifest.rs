@@ -232,9 +232,11 @@ impl Provides {
             prime: _,
             blocklists,
         } = self;
-        [categories, styles, genres, terms, taggers, configs, blocklists]
-            .iter()
-            .any(|files| !files.is_empty())
+        [
+            categories, styles, genres, terms, taggers, configs, blocklists,
+        ]
+        .iter()
+        .any(|files| !files.is_empty())
     }
 }
 
