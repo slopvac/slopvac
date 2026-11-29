@@ -82,16 +82,18 @@ impl Sandbox {
         hooks: &str,
         files: &[(&str, String)],
     ) {
-        let mut manifest = format!(
-            "schema_version = 3\nid = \"acme\"\nversion = \"{version}\"\nslopvac_api = 1\n\
-             kind = \"{kind}\"\n\n[provides]\n{provides}\n"
-        );
-        if kind == "code" {
-            manifest.push_str(&format!(
+        let plugin = if kind == "code" {
+            format!(
                 "\n[plugin]\ncommand = \"bin/acme\"\nnetwork = false\nhooks = {hooks}\n\
                  features = {{ required = [], optional = [] }}\n"
-            ));
-        }
+            )
+        } else {
+            String::new()
+        };
+        let manifest = format!(
+            "schema_version = 3\nid = \"acme\"\nversion = \"{version}\"\nslopvac_api = 1\n\
+             kind = \"{kind}\"\n\n[provides]\n{provides}\n{plugin}"
+        );
         let mut all = vec![("slopvac-plugin.toml", manifest)];
         all.extend(files.iter().cloned());
         let archive = targz(&all);
@@ -351,7 +353,11 @@ fn an_untrusted_provider_only_code_plugin_leaves_the_lint_result_unchanged() {
         &[("bin/acme", String::new())],
     );
     let (listed_code, _, listed_stderr) = sandbox.lint();
-    fs::write(sandbox.project().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(
+        sandbox.project().join("slopvac.toml"),
+        "schema_version = 3\n",
+    )
+    .unwrap();
 
     let (unlisted_code, _, unlisted_stderr) = sandbox.lint();
 
@@ -399,7 +405,9 @@ fn a_plugin_rule_in_a_terms_category_with_its_own_id_reports_its_finding() {
     let (_, report, stderr) = sandbox.lint();
 
     assert!(
-        rule_ids(&report).iter().any(|id| id == "acme:terms.spelling"),
+        rule_ids(&report)
+            .iter()
+            .any(|id| id == "acme:terms.spelling"),
         "no acme:terms.spelling finding: {report}\n{stderr}"
     );
 }
@@ -425,7 +433,10 @@ fn a_code_plugin_updated_after_trust_exits_2_with_plugin_hash_mismatch() {
     let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(code, Some(2), "{stderr}");
-    assert!(stderr.starts_with("error[plugin-hash-mismatch]: "), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-hash-mismatch]: "),
+        "{stderr}"
+    );
     assert!(
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "{report}"
