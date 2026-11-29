@@ -434,4 +434,41 @@ mod tests {
         assert!(text.contains(expected), "{text}");
         assert!(!text.contains("proj/proj"), "{text}");
     }
+
+    /// The `data` of the notice that a budget refusal reports in the JSON form: exactly the
+    /// budget, its limit and the shown input with an input path, and no `data` key without one.
+    /// Either way the message names the budget and its limit.
+    #[rstest]
+    #[case::with_an_input_path(
+        AgentsError::InputBudget {
+            shown: "new.md".to_owned(),
+            source: Box::new(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        },
+        Some(serde_json::json!({"budget": "sentences", "limit": 4321, "path": "new.md"}))
+    )]
+    #[case::without_an_input_path(
+        AgentsError::Context(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        None
+    )]
+    fn a_budget_refusal_carries_the_path_budget_data_or_none(
+        #[case] err: AgentsError,
+        #[case] expected: Option<serde_json::Value>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let error = agents_error(&err, Path::new("proj"));
+        let json = slopvac_report::render(
+            slopvac_report::Format::Json,
+            &engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )?;
+        let report: serde_json::Value = serde_json::from_str(&json)?;
+        let notice = &report["notices"][0];
+        assert_eq!(notice["code"], "context-budget-exceeded", "{report}");
+        assert_eq!(notice.get("data").cloned(), expected, "{report}");
+        // The catalog text of the sentence budget, with the limit of the case.
+        let names = "the text has more than 4321 sentences";
+        let message = notice["message"].as_str().unwrap_or_default();
+        assert!(message.contains(names), "{report}");
+        assert!(error.to_string().contains(names), "{error}");
+        Ok(())
+    }
 }
