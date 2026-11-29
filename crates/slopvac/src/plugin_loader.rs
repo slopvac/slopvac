@@ -6,20 +6,25 @@
 //! E8), so no record in the store sets that hash. One pass hashes the tree and keeps the
 //! manifest bytes it read, and the load parses only those bytes: a tree that hashes to anything
 //! else is a refusal before any parse.
+//!
+//! It also answers the trust question that a lint run's load of synced plugins asks for each
+//! code plugin, from the same trust store.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use slopvac_messages::Catalog as _;
 use slopvac_packs::{
-    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, load_code_plugin,
+    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
+    TrustQueryError, TrustSubject, load_code_plugin,
 };
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
+use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError, verified_signer};
-use slopvac_plugins::trust::VerifiedPlugin;
+use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{LoadError, PluginLoader};
 
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
@@ -199,6 +204,81 @@ impl<'a> InstalledPlugins<'a> {
             manifest.as_deref(),
             &context,
         )?)
+    }
+}
+
+/// The trust state of each code plugin that a lint run loads, as `plugins trust` recorded it.
+/// The answer comes from the same trust store, revocation cache, keys and launch context as
+/// `plugins status` reads, built from what the load verified, so the tree is not read again.
+pub(crate) struct RecordedTrust<'a> {
+    trust_dir: PathBuf,
+    plugins: Store,
+    policy: &'a KeyPolicy,
+    revocations: Revocations,
+}
+
+impl<'a> RecordedTrust<'a> {
+    /// The trust store in `state_dir`, the plugin store at `store_dir`, the keys of `policy` and
+    /// the revocation cache `revocations`.
+    pub(crate) fn new(
+        state_dir: &Path,
+        store_dir: &Path,
+        policy: &'a KeyPolicy,
+        revocations: Revocations,
+    ) -> Self {
+        Self {
+            trust_dir: state_dir.to_path_buf(),
+            plugins: Store::new(store_dir),
+            policy,
+            revocations,
+        }
+    }
+}
+
+impl TrustQuery for RecordedTrust<'_> {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+        // The key that the load's pin check verified, as `plugins trust` takes it. The load ran
+        // the same check before it asked, so a failure here is a store that changed under it.
+        match verified_signer(subject.locked, &self.plugins, self.policy) {
+            Ok(Some(key)) => context = context.with_key_fingerprint(key.fingerprint()),
+            Ok(None) => {}
+            Err(_) => return Err(TrustQueryError::StoreUnreadable),
+        }
+        // A plugin whose files break the code plugin contract has no launch to hash, so
+        // `plugins trust` cannot have recorded it.
+        let Ok((plugin, spec)) = load_code_plugin(
+            subject.locked,
+            subject.root,
+            Some(subject.manifest_bytes),
+            &context,
+        ) else {
+            return Ok(Trust::Untrusted);
+        };
+        let gate = TrustGate::new(
+            TrustStore::open(&self.trust_dir),
+            Vec::new(),
+            vec![plugin.clone()],
+        )
+        .with_revocation_cache(self.revocations.clone());
+        match gate.state(&plugin, &spec) {
+            Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
+            // A record of this plugin exists, so its files changed after trust.
+            Ok((
+                _,
+                TrustState::Untrusted {
+                    previously_trusted: true,
+                    ..
+                },
+            )) => Ok(Trust::Changed),
+            // A revoked plugin, and a launch that can never be trusted, are not trusted.
+            Ok((_, TrustState::Untrusted { .. } | TrustState::Revoked))
+            | Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
+            Err(error) => {
+                tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
+                Err(TrustQueryError::StoreUnreadable)
+            }
+        }
     }
 }
 

@@ -1,0 +1,242 @@
+//! `slopvac lint` with the plugins the project config lists, through the installed binary. Each
+//! plugin is synced into the plugin store first, as a user would, and the lint run then loads it
+//! from the lock and the store (config.md, section 1.3.1; plugins.md, section 2).
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::fs;
+use std::io::Write as _;
+use std::path::PathBuf;
+
+use assert_cmd::Command;
+use serde_json::Value;
+
+/// A word no core rule matches, so a finding on it comes from the plugin.
+const WORD: &str = "zorbleflux";
+
+/// A category file with one rule that matches [`WORD`].
+fn category() -> String {
+    format!(
+        r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
+    )
+}
+
+/// A project directory and per-user directories that belong to one test.
+struct Sandbox {
+    dir: tempfile::TempDir,
+}
+
+impl Sandbox {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("project/.slopvac")).unwrap();
+        fs::create_dir_all(dir.path().join("project/dist")).unwrap();
+        Self { dir }
+    }
+
+    fn project(&self) -> PathBuf {
+        self.dir.path().join("project")
+    }
+
+    fn slopvac(&self) -> Command {
+        let home = self.dir.path().join("home");
+        let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+        cmd.current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("NO_COLOR", "1");
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_CACHE_DIR",
+            "SLOPVAC_TRUST",
+            "CI",
+            "FORCE_COLOR",
+            "CLICOLOR_FORCE",
+        ] {
+            cmd.env_remove(var);
+        }
+        cmd
+    }
+
+    /// Put plugin `acme` of `kind` with `files` in the project as `dist/acme.tar.gz`, list it in
+    /// the config and the lock, sync it into the store, and write `doc.md`, which holds [`WORD`].
+    fn install(&self, kind: &str, provides: &str, files: &[(&str, String)]) {
+        let mut manifest = format!(
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"{kind}\"\n\n[provides]\n{provides}\n"
+        );
+        if kind == "code" {
+            manifest.push_str(
+                "\n[plugin]\ncommand = \"bin/acme\"\nnetwork = false\nhooks = []\n\
+                 features = { required = [], optional = [] }\n",
+            );
+        }
+        let mut all = vec![("slopvac-plugin.toml", manifest)];
+        all.extend(files.iter().cloned());
+        let archive = targz(&all);
+        fs::write(self.project().join("dist/acme.tar.gz"), &archive).unwrap();
+        let digest = slopvac_plugins::oci::Digest::of(&archive);
+        fs::write(
+            self.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n",
+        )
+        .unwrap();
+        fs::write(
+            self.project().join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"{kind}\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"dist/acme.tar.gz\"\n\
+                 digest = \"{digest}\"\n"
+            ),
+        )
+        .unwrap();
+        self.slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        fs::write(
+            self.project().join("doc.md"),
+            format!("# Title\n\nA {WORD} here.\n"),
+        )
+        .unwrap();
+    }
+
+    /// `slopvac lint --format json doc.md`: the exit code, the report and stderr.
+    fn lint(&self) -> (Option<i32>, Value, String) {
+        let out = self
+            .slopvac()
+            .args(["lint", "--format", "json", "doc.md"])
+            .output()
+            .expect("run");
+        let report = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        (
+            out.status.code(),
+            report,
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    }
+}
+
+/// A `.tar.gz` of `files`.
+fn targz(files: &[(&str, String)]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for (name, text) in files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(text.len() as u64);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, name, text.as_bytes()).unwrap();
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar.into_inner().unwrap()).unwrap();
+    gz.finish().unwrap()
+}
+
+/// The rule id of every finding in `report`.
+fn rule_ids(report: &Value) -> Vec<String> {
+    report["documents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+        .filter_map(|f| f["rule_id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A listed data plugin's rule takes part in the run: its finding carries the qualified id
+/// `<plugin>:<category>.<rule>` (plugins.md, section 2).
+#[test]
+fn a_synced_data_plugin_rule_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// A code plugin that `plugins trust` has not trusted loads none of its data files: its rule
+/// file adds no rule, and the run exits 2 with `plugin-untrusted` (config.md, section 1.3.1).
+#[test]
+fn an_untrusted_code_plugin_contributes_no_rule_and_lint_exits_2_with_plugin_untrusted() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// Once `plugins trust` records the installed code plugin, its rule file loads and its rule
+/// reports, so the trust that a lint run reads is the trust that the command records.
+#[test]
+fn a_trusted_code_plugin_rule_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// A plugin tagger may not emit a context tag that a genre of the run declares, here the
+/// `security` context of the built-in `security` genre. The plugin does not load, and the run
+/// exits 2 with `plugin-not-loaded`.
+#[test]
+fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "taggers = [\"taggers/t.yaml\"]",
+        &[(
+            "taggers/t.yaml",
+            "schema_version: 3\nid: acme-t\ntag: security\nmatch:\n  - pattern: 'a'\n".to_owned(),
+        )],
+    );
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
+}

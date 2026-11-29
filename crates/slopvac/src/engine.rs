@@ -29,7 +29,7 @@ use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::redact;
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, RunPlugins};
 use crate::severity::messages::SeverityMessage;
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
@@ -611,7 +611,13 @@ fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>),
             .map_err(|err| config_error(&err, &request.root))?;
         configs.explicit = Some(config);
     }
-    let rules = Catalog::load()?;
+    // One plugin set per run, from the root config: the `--config` file, or the nearest config
+    // of the project root (config.md, section 1.3.1).
+    let root_config = configs
+        .of(&request.root)
+        .map_err(|err| config_error(&err, &request.root))?;
+    let plugins = RunPlugins::of(root_config.as_deref())?;
+    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts())?;
     run.notices
         .extend(validate_configs(request, &configs, &rules)?);
     let items = collect(request, &configs, run)?;
