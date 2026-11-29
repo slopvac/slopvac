@@ -1916,11 +1916,11 @@ mod skip_tests {
         // The error the run returns carries the same detail as the notice.
         assert_eq!(
             run.incomplete[0].data,
-            Some(NoticeData::context_budget_exceeded(
+            Some(Box::new(NoticeData::context_budget_exceeded(
                 budget,
                 limit,
                 "docs/a.md"
-            ))
+            )))
         );
     }
 

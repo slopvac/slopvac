@@ -13,8 +13,9 @@ pub struct CliError {
     /// Human message. Not an interface.
     pub message: String,
     /// Machine-readable detail for a code that documents keys, such as a budget refusal. The
-    /// report notice of the error carries it as its `data`. `None` for most errors.
-    pub data: Option<slopvac_model::NoticeData>,
+    /// report notice of the error carries it as its `data`. `None` for most errors. Boxed, so
+    /// an error stays small.
+    pub data: Option<Box<slopvac_model::NoticeData>>,
     /// The message a report notice carries when it differs from [`CliError::message`]: the
     /// same text before its untrusted parts (file names, config values) were escaped for
     /// stderr. Each report format escapes the notice for its own output.
@@ -51,7 +52,7 @@ impl CliError {
     /// error's own code, so the report notice can carry it.
     #[must_use]
     pub fn with_data(mut self, data: slopvac_model::NoticeData) -> Self {
-        self.data = Some(data);
+        self.data = Some(Box::new(data));
         self
     }
 
@@ -61,7 +62,7 @@ impl CliError {
         match &self.data {
             // `Notice::with` refuses data of another code; the notice then carries none, so it
             // never holds a shape its code does not declare.
-            Some(data) => notice.clone().with(data.clone()).unwrap_or(notice),
+            Some(data) => notice.clone().with((**data).clone()).unwrap_or(notice),
             None => notice,
         }
     }
