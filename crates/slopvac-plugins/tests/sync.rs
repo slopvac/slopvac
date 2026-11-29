@@ -1899,6 +1899,66 @@ mod python {
         assert!(t.envs.load(&t.hash, "3.12").unwrap().is_none());
     }
 
+    /// A manifest that is missing, is not UTF-8, is not TOML or names no kind cannot match the
+    /// locked kind. Sync refuses the plugin before it publishes or records the tree, so no
+    /// environment is built, though the lock names a Python code plugin.
+    #[rstest]
+    #[case::missing(None)]
+    #[case::not_utf8(Some(
+        &b"# \xff\nschema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+           kind = \"code\"\n"[..]
+    ))]
+    #[case::not_toml(Some(&b"kind = \"code\"\nthis line is not toml\n"[..]))]
+    #[case::no_kind(Some(
+        &b"schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n"[..]
+    ))]
+    fn a_manifest_that_names_no_kind_is_refused_before_the_tree_is_published(
+        #[case] manifest: Option<&[u8]>,
+    ) {
+        let env = Env::new();
+        let mut files: Vec<(&str, &[u8])> = vec![
+            ("plugin.py", b"print('plugin')\n"),
+            ("pylock.toml", EMPTY_LOCK.as_bytes()),
+        ];
+        if let Some(manifest) = manifest {
+            files.push(("slopvac-plugin.toml", manifest));
+        }
+        let archive = targz(&files);
+        fs::create_dir_all(env.project.path().join("dist")).unwrap();
+        fs::write(env.project.path().join("dist/py.tar.gz"), &archive).unwrap();
+        let lock = lock_text(&[format!(
+            "\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"dist/py.tar.gz\"\ndigest = \"{}\"\n",
+            Digest::of(&archive)
+        )]);
+        let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+        let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+
+        let result = Syncer::new(&env.store(), Network::Offline, &pol, env.project.path(), &revs)
+            .with_python(PythonBuild {
+                envs: &envs,
+                uv: &uv,
+                python_install_dir: Path::new("/nonexistent/uv-python"),
+            })
+            .sync(&lock);
+
+        let err = result.as_ref().err();
+        assert_eq!(err.map(SyncError::code), Some("plugin-manifest-mismatch"));
+        assert_eq!(
+            err.map(ToString::to_string).as_deref(),
+            Some("plugin `py`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock")
+        );
+        env.assert_no_trees();
+        let states = status(&env.store(), env.project.path(), &lock).unwrap();
+        assert!(!states[0].is_recorded(), "{states:?}");
+        assert!(
+            !env.data.path().join("envs").exists(),
+            "an environment directory was made"
+        );
+    }
+
     #[test]
     fn an_extracted_archive_is_built_from_the_manifest_that_was_accepted() {
         let env = Env::new();
