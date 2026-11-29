@@ -509,7 +509,9 @@
       "disposition": "preserve",
       "note": "reference --check exits non-zero when the file is stale.",
       "owner": "slopvac-8l4.12.10",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/reference.rs::compat::preserve::check_fails_on_a_stale_file"
+      ]
     },
     {
       "id": "behavior:reference-write",
@@ -519,7 +521,9 @@
       "disposition": "preserve",
       "note": "reference --write regenerates the rules reference.",
       "owner": "slopvac-8l4.12.10",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/reference.rs::compat::preserve::write_names_the_file_and_the_number_of_rules"
+      ]
     },
     {
       "id": "behavior:report-out-open",
@@ -805,7 +809,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.12.10",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/reference.rs::compat::preserve::reference_prints_the_rules_reference"
+      ]
     },
     {
       "id": "cmd:root",
@@ -1553,7 +1559,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.12.10",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/reference.rs::compat::preserve::check_passes_on_a_current_file"
+      ]
     },
     {
       "id": "opt:reference:--rules-dir",
@@ -1577,7 +1585,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.12.10",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/reference.rs::compat::preserve::write_creates_the_file_and_its_missing_directories"
+      ]
     },
     {
       "id": "opt:root:--version",

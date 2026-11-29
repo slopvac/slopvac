@@ -150,14 +150,6 @@ id = "behavior:prime-topics"
 owner = "slopvac-8l4.11.1"
 
 [[row]]
-id = "behavior:reference-check"
-owner = "slopvac-8l4.12.10"
-
-[[row]]
-id = "behavior:reference-write"
-owner = "slopvac-8l4.12.10"
-
-[[row]]
 id = "behavior:rst-linting"
 owner = "slopvac-8l4.3.21"
 
@@ -188,10 +180,6 @@ owner = "slopvac-8l4.13.2"
 [[row]]
 id = "cmd:lint"
 owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "cmd:reference"
-owner = "slopvac-8l4.12.10"
 
 [[row]]
 id = "cmd:root"
@@ -272,14 +260,6 @@ owner = "slopvac-8l4.11.1"
 [[row]]
 id = "opt:prime:topic"
 owner = "slopvac-8l4.11.1"
-
-[[row]]
-id = "opt:reference:--check"
-owner = "slopvac-8l4.12.10"
-
-[[row]]
-id = "opt:reference:--write"
-owner = "slopvac-8l4.12.10"
 
 [[row]]
 id = "opt:root:--version"

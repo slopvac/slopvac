@@ -35,6 +35,7 @@ pub mod owners;
 mod plugin_loader;
 mod preflight;
 pub mod redact;
+mod reference;
 pub mod report;
 mod review_provider;
 pub mod rule_catalog;
