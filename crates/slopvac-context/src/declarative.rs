@@ -11,11 +11,12 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
+use slopvac_model::is_slug;
 use slopvac_model::{ContextTag, NonEmptyString, SLUG, SchemaVersion, x_extensions};
 use slopvac_rules::UniqueVec;
 
 use crate::pattern::Unlimited;
-use crate::schema::{Extensions, TAGGER_SCHEMA_VERSION, check_schema_version, is_name, present};
+use crate::schema::{Extensions, TAGGER_SCHEMA_VERSION, check_schema_version, present};
 use crate::structural::{Scope, Settings, StructuralTagger, When};
 use crate::{
     BlockKind, BlockView, DocumentView, Error, Pattern, PatternBudget, Tag, TagSink, Tagger,
@@ -201,10 +202,10 @@ impl TaggerSpec {
             self.schema_version,
             TAGGER_SCHEMA_VERSION,
         )?;
-        if !is_name(&self.id) {
+        if !is_slug(&self.id) {
             return Err(fail("id must be lowercase kebab-case"));
         }
-        if !is_name(&self.tag) {
+        if !is_slug(&self.tag) {
             return Err(fail("tag must be a context tag (lowercase kebab-case)"));
         }
         if !(0.0..=1.0).contains(&self.confidence) {
