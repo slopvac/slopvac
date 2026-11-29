@@ -568,7 +568,7 @@ def test_a_dispatch_whose_anchor_push_run_stays_the_same_is_accepted():
             api.jobs[101] = [gate("success")]
 
     clock = Clock(finish)
-    check(api, clock)
+    assert outcome(api, clock) == "passed"
     assert len(clock.sleeps) == 2
 
 
