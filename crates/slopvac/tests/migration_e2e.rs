@@ -55,7 +55,130 @@ mod migration_e2e {
     /// - `slopvac-8l4.16.55`: the built-in genre chain (layer 3) outranks the
     ///   `core:legacy-<profile>` style (layer 2), so a genre file's rule level replaces the
     ///   2.x level.
-    const KNOWN_GAPS: &[KnownGap] = &[];
+    const KNOWN_GAPS: &[KnownGap] = &[
+        // `ste-words.spelling` has no 3.0 level: lint does not run the generated rule.
+        gap(
+            SPELLING,
+            "blocklist-guard",
+            "docs/guide.md",
+            RULE_SPELLING,
+            "off",
+            None,
+        ),
+        gap(
+            SPELLING,
+            "blocklist-guard",
+            "notes.md",
+            RULE_SPELLING,
+            "warning",
+            None,
+        ),
+        gap(
+            SPELLING,
+            "directives-steering",
+            "AGENTS.md",
+            RULE_SPELLING,
+            "error",
+            None,
+        ),
+        gap(
+            SPELLING,
+            "directives-steering",
+            "docs/notes.md",
+            RULE_SPELLING,
+            "error",
+            None,
+        ),
+        gap(
+            SPELLING,
+            "pyproject",
+            "README.md",
+            RULE_SPELLING,
+            "off",
+            None,
+        ),
+        gap(
+            SPELLING,
+            "pyproject",
+            "docs/api/reference.md",
+            RULE_SPELLING,
+            "error",
+            None,
+        ),
+        gap(
+            SPELLING,
+            "pyproject",
+            "docs/intro.md",
+            RULE_SPELLING,
+            "off",
+            None,
+        ),
+        // The genre chain outranks the legacy style.
+        gap(
+            GENRE,
+            "directives-steering",
+            "AGENTS.md",
+            RULE_HISTORY,
+            "error",
+            Some("warning"),
+        ),
+        gap(
+            GENRE,
+            "directives-steering",
+            "AGENTS.md",
+            RULE_NEGATIVE,
+            "warning",
+            Some("off"),
+        ),
+        gap(
+            GENRE,
+            "directives-steering",
+            "docs/notes.md",
+            RULE_HISTORY,
+            "error",
+            Some("warning"),
+        ),
+        gap(
+            GENRE,
+            "pyproject",
+            "README.md",
+            RULE_HISTORY,
+            "off",
+            Some("warning"),
+        ),
+        gap(
+            GENRE,
+            "pyproject",
+            "docs/intro.md",
+            RULE_HISTORY,
+            "off",
+            Some("warning"),
+        ),
+    ];
+
+    const SPELLING: &str = "slopvac-8l4.12.72";
+    const GENRE: &str = "slopvac-8l4.16.55";
+    const RULE_SPELLING: &str = "core:ste-words.spelling";
+    const RULE_HISTORY: &str = "core:docs-discipline.history-internal-reference";
+    const RULE_NEGATIVE: &str = "core:prose-craft.negative-requirement";
+
+    const fn gap(
+        bead: &'static str,
+        fixture: &'static str,
+        document: &'static str,
+        rule: &'static str,
+        level_2x: &'static str,
+        level_3x: Option<&'static str>,
+    ) -> KnownGap {
+        KnownGap {
+            bead,
+            fixture,
+            document,
+            rule,
+            level_2x,
+            level_3x,
+        }
+    }
 
     /// A rule in a document whose 3.0 level differs from 2.x.
     #[derive(Debug, PartialEq, Eq)]
