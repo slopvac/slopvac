@@ -88,7 +88,6 @@ def test_a_tagged_row_lists_its_tests_and_an_untagged_row_reads_pending():
     tags = [
         compat.Tagged("opt:lint:--category", "rust", "crates/a/tests/b.rs::compat::preserve::t2", True),
         compat.Tagged("opt:lint:--category", "rust", "crates/a/tests/b.rs::compat::preserve::t1", True),
-        compat.Tagged("opt:lint:--format", "rust", "crates/a/tests/b.rs::compat::preserve::skipped", False),
     ]
     built = {r["id"]: r["test"] for r in compat.build(tags)}
     assert built["opt:lint:--category"] == [
@@ -96,6 +95,12 @@ def test_a_tagged_row_lists_its_tests_and_an_untagged_row_reads_pending():
         "crates/a/tests/b.rs::compat::preserve::t2",
     ]
     assert built["opt:lint:--format"] == "pending"
+
+
+def test_a_tag_that_does_not_count_stops_the_build():
+    tags = [compat.Tagged("opt:lint:--format", "rust", "crates/a/tests/b.rs::compat::preserve::skipped", False)]
+    with pytest.raises(ValueError, match="tag for opt:lint:--format does not count"):
+        compat.build(tags)
 
 
 def test_a_row_with_tests_renders_them_in_the_markdown_cell():
