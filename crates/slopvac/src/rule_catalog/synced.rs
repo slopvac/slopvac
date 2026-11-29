@@ -94,11 +94,9 @@ impl RunPlugins {
             &policy,
             Limits::default(),
             reserved,
+            built_in,
         )
         .map_err(refusal)?;
-        packs
-            .check_extra_sets(built_in)
-            .map_err(|e| refusal(SyncedError::Pack(e)))?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(packs.into_rule_sets().into_iter().skip(1).collect())
     }

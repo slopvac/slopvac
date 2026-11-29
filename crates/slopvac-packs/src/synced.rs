@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use semver::Version;
+use slopvac_rules::RuleSet;
 use slopvac_model::{ApiVersion, PackId};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::extract::tree_hash_capturing_files_observed;
@@ -681,17 +682,21 @@ impl Packs {
             policy,
             Limits::default(),
             reserved,
+            &[],
         )
     }
 
     /// Like [`Packs::with_synced`], under `limits` for the run. The core pack counts toward the
-    /// same budget as the synced plugins.
+    /// same budget as the synced plugins. The rules of `built_in`, the sets the caller ships
+    /// beside the core pack such as the term-casing rules, count as the core's: their ids join
+    /// the core's before any plugin rule is checked, so a clash with either is one class, and
+    /// the refusal names the lowest qualified id of that class before any duplicate id.
     ///
     /// # Errors
     /// As [`Packs::with_synced`].
     #[expect(
         clippy::too_many_arguments,
-        reason = "a load takes its lock, root, store, trust, keys and budget apart"
+        reason = "a load takes its lock, root, store, trust, keys, budget and built-in rules apart"
     )]
     pub fn with_synced_within(
         requested: &[PackId],
@@ -702,6 +707,7 @@ impl Packs {
         policy: &KeyPolicy,
         limits: Limits,
         reserved: &[String],
+        built_in: &[&RuleSet],
     ) -> Result<Self, SyncedError> {
         let mut budget = Budget::new(limits);
         let mut packs = vec![LoadedPack::load_within(
@@ -718,6 +724,6 @@ impl Packs {
             policy,
             &mut budget,
         )?);
-        Ok(Self::new_within(packs, limits, reserved)?)
+        Ok(Self::new_checked(packs, limits, reserved, built_in)?)
     }
 }
