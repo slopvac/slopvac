@@ -1435,11 +1435,7 @@ pub fn available_versions(
 ///
 /// # Errors
 /// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
-fn confined_path(
-    project_root: &Path,
-    id: &PackId,
-    rel: &str,
-) -> Result<PathBuf, SyncError> {
+fn confined_path(project_root: &Path, id: &PackId, rel: &str) -> Result<PathBuf, SyncError> {
     let source = |why: String| SyncError::Source {
         id: id.clone(),
         why,
