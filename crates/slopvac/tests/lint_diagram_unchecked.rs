@@ -376,8 +376,7 @@ fn the_language_server_shows_the_entry_as_a_warning() {
     // The last diagnostics the server published for the buffer are what the editor shows.
     let published = lsp_bodies(&run.stdout)
         .into_iter()
-        .filter(|b| b["method"] == "textDocument/publishDiagnostics" && b["params"]["uri"] == uri)
-        .last()
+        .rfind(|b| b["method"] == "textDocument/publishDiagnostics" && b["params"]["uri"] == uri)
         .unwrap_or_else(|| panic!("no diagnostics for {uri}: {}", run.stdout));
     let found: Vec<(Value, Value)> = published["params"]["diagnostics"]
         .as_array()
