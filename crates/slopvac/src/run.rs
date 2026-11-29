@@ -883,6 +883,7 @@ fn lint_with(
                 .get_many::<String>("disable")
                 .map(|v| v.cloned().collect())
                 .unwrap_or_default(),
+            locale: m.get_one::<String>("locale").cloned(),
         },
     };
     if m.get_flag("explain-config") {
