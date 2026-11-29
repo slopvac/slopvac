@@ -758,15 +758,18 @@ fn a_trusted_code_plugin_in_a_moved_plugin_store_exits_2_with_plugin_untrusted()
 /// An untrusted code plugin that provides only `prime` snippets gives lint nothing to read, so
 /// the run's exit code and stderr are those of the same run with no plugin listed, and nothing
 /// from the plugin is reported. That holds for a `prime` entry that a load could not expand
-/// (nine nested `{` are over the glob limit of eight) and for one that matches more files than
-/// a load may read (257, over the limit of 256), because lint expands no `prime` entry.
+/// (nine nested `{` are over the glob limit of eight), for one glob that matches more files
+/// than a load may read (257, over the limit of 256), and for 257 entries that each list one
+/// file, because lint expands no `prime` entry and counts none, whether it is listed or matched
+/// by a glob.
 #[rstest]
-#[case::one_file("prime/n0.md", 1)]
-#[case::a_star_glob("prime/*.md", 2)]
-#[case::a_glob_a_load_refuses("prime/{{{{{{{{{n0.md", 1)]
-#[case::more_files_than_a_load_reads("prime/*.md", 257)]
+#[case::one_file(vec!["prime/n0.md".to_owned()], 1)]
+#[case::a_star_glob(vec!["prime/*.md".to_owned()], 2)]
+#[case::a_glob_a_load_refuses(vec!["prime/{{{{{{{{{n0.md".to_owned()], 1)]
+#[case::more_files_than_a_load_reads(vec!["prime/*.md".to_owned()], 257)]
+#[case::more_files_listed_than_a_load_reads(listed_notes(257), 257)]
 fn an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged(
-    #[case] entry: &str,
+    #[case] entries: Vec<String>,
     #[case] notes: usize,
 ) {
     let sandbox = Sandbox::new();
@@ -778,7 +781,7 @@ fn an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged(
     sandbox.install_with(
         "code",
         "1.0.0",
-        &format!("prime = [\"{entry}\"]"),
+        &format!("prime = [{}]", toml_strings(entries)),
         "[]",
         &files,
     );
@@ -799,6 +802,20 @@ fn an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged(
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "{report}"
     );
+}
+
+/// `prime/n0.md` to `prime/n{count - 1}.md`, one entry each.
+fn listed_notes(count: usize) -> Vec<String> {
+    (0..count).map(|n| format!("prime/n{n}.md")).collect()
+}
+
+/// The items of a TOML array of strings. The entries hold no quote or backslash.
+fn toml_strings(entries: Vec<String>) -> String {
+    entries
+        .into_iter()
+        .map(|entry| format!("\"{entry}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// An untrusted code plugin that provides one file of any kind lint reads, which is every kind
