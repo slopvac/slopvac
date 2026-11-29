@@ -165,14 +165,14 @@ def test_the_gate_job_name_is_the_one_the_check_looks_for():
 def test_publish_pypi_waits_for_the_release_workflows_gate():
     job = load("publish-pypi.yml")["jobs"]["provenance"]
     assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
-    assert job["with"] == {"peer-workflow": "release.yml"}
+    assert job.get("with") == {"peer-workflow": "release.yml"}
 
 
 def test_release_waits_for_the_pypi_workflows_gate():
     job = load("release.yml")["jobs"]["custom-release-provenance"]
     assert job["uses"] == f"./.github/workflows/{PROVENANCE}"
-    assert job["with"]["peer-workflow"] == "publish-pypi.yml"
-    assert "require-candidate" in job["with"]
+    assert job.get("with", {}).get("peer-workflow") == "publish-pypi.yml"
+    assert "require-candidate" in job.get("with", {})
 
 
 @pytest.mark.parametrize(
