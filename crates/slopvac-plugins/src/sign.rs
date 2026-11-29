@@ -518,8 +518,8 @@ pub struct Expectation<'a> {
     pub namespace: &'a str,
     /// Requested version.
     pub version: &'a str,
-    /// Expected `artifactType`.
-    pub artifact_type: &'a str,
+    /// The `artifactType` values the request accepts. The signed type must be one of them.
+    pub artifact_types: &'a [&'a str],
     /// Version and `notBefore` the lockfile already holds, if any.
     pub floor: Option<(&'a str, &'a str)>,
     /// Allow a version or `notBefore` below the floor (an explicit downgrade).
@@ -737,7 +737,7 @@ fn check_binding(
         return Err(mismatch(SignPhrase::Config.as_static()));
     }
     if manifest.artifact_type.as_deref() != Some(st.artifact_type.as_str())
-        || st.artifact_type != expect.artifact_type
+        || !expect.artifact_types.contains(&st.artifact_type.as_str())
     {
         return Err(mismatch(SignPhrase::ArtifactType.as_static()));
     }

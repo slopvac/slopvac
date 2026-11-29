@@ -265,6 +265,7 @@ cli-report-write-failed text
 cli-report-yes-help text
 cli-rule-level-invalid text
 cli-run-output-failed text
+cli-selection-unknown text
 cli-severity-help text
 cli-severity-later-code text
 cli-severity-location text
@@ -429,6 +430,7 @@ config-source-refused text
 config-too-large error
 config-type-mismatch text
 config-type-mismatch-label text
+config-unknown-category error
 config-unknown-key error
 config-unknown-rule notice
 config-unreadable error
@@ -452,6 +454,9 @@ config-version-unsupported text
 context-data-invalid text
 context-file-too-large text
 context-file-unreadable text
+context-genre-schema-definition-invalid error
+context-genre-schema-definition-missing error
+context-genre-schema-invalid error
 context-genre-unknown text
 context-glob-invalid text
 context-glob-set-invalid text
@@ -1306,6 +1311,7 @@ plugins-launch-usage text
 plugins-line text
 plugins-list-core text
 plugins-list-not-locked text
+plugins-load-manifest-mismatch text
 plugins-load-store-unreadable text
 plugins-lock-api-integer text
 plugins-lock-api-range text
@@ -1702,6 +1708,8 @@ plugins-sync-layer-not-archive text
 plugins-sync-layer-too-large text
 plugins-sync-layout text
 plugins-sync-line text
+plugins-sync-manifest-mismatch text
+plugins-sync-manifest-no-kind text
 plugins-sync-manifest-not-image text
 plugins-sync-manifest-parse text
 plugins-sync-not-plain-file text
@@ -2024,6 +2032,7 @@ self-update-failed error
 self-update-long-about text
 self-update-unmanaged error
 self-update-up-to-date text
+settings-invalid error
 setup-io error
 setup-partial-changed text
 setup-picks-claude text

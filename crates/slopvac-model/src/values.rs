@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
-use crate::ids::{IdError, is_kebab, is_pack};
+use crate::ids::{IdError, is_kebab, is_slug};
 use crate::schema;
 
 /// A number or text that breaks its constraint.
@@ -256,11 +256,11 @@ macro_rules! id_newtype {
 
 id_newtype!(
     /// Category identifier: a lower-case letter, then lower-case letters, digits and hyphens.
-    CategoryId, "CategoryId", false, "", crate::messages::ModelPhrase::CategoryId.as_static(), is_pack, schema::SLUG
+    CategoryId, "CategoryId", false, "", crate::messages::ModelPhrase::CategoryId.as_static(), is_slug, schema::SLUG
 );
 id_newtype!(
     /// Genre identifier: a lower-case letter, then lower-case letters, digits and hyphens.
-    GenreId, "Genre", false, crate::messages::ModelPhrase::GenreDescription.as_static(), crate::messages::ModelPhrase::GenreId.as_static(), is_pack, schema::SLUG
+    GenreId, "Genre", false, crate::messages::ModelPhrase::GenreDescription.as_static(), crate::messages::ModelPhrase::GenreId.as_static(), is_slug, schema::SLUG
 );
 id_newtype!(
     /// Stable kebab-case name, such as a notice code or genre signal.
