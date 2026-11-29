@@ -426,6 +426,18 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
     }
 }
 
+/// The `data.budget` and `data.limit` of a synced plugin load that passed a rules budget
+/// (`rules-budget-exceeded`), the same way [`budget_data`] reports them for a config budget.
+/// `None` for any other [`slopvac_packs::SyncedError`].
+///
+/// `SyncedError::budget_plugin` can also name the plugin whose load crossed the budget, but
+/// contract's ruling on this code (PR #716 comment 7071326088) asks only for `data.budget` and
+/// `data.limit`, so this never attaches a path.
+pub(crate) fn synced_budget_data(err: &slopvac_packs::SyncedError) -> Option<NoticeData> {
+    let (budget, limit) = err.budget()?;
+    Some(NoticeData::rules_budget_exceeded(budget.as_str(), limit))
+}
+
 /// The `budget`, `limit` and `path` keys of a refused config's budget diagnostic.
 ///
 /// Only `ConfigError::Rejected` carries budget data, and the loader builds it with exactly one

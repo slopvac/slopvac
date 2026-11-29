@@ -22,6 +22,7 @@ const COMMENT_RULE_NAMED_NOT_RUN: &str = "comment-rule-named-not-run";
 const CASES_RULE_UNCHECKED: &str = "cases-rule-unchecked";
 const EXTRACT_UNSUPPORTED: &str = "extract-unsupported";
 const EXTRACT_BUDGET: &str = "extract-budget";
+const RULES_BUDGET_EXCEEDED: &str = "rules-budget-exceeded";
 const CONTEXT_BUDGET_EXCEEDED: &str = "context-budget-exceeded";
 const CONFIG_BUDGET_EXCEEDED: &str = "config-budget-exceeded";
 const CONFIG_UNKNOWN_RULE: &str = "config-unknown-rule";
@@ -41,6 +42,11 @@ const RULES_CODES: &[&str] = &[
 const UNSUPPORTED_CODES: &[&str] = &[EXTRACT_UNSUPPORTED];
 
 /// Notice codes whose `data` is a [`BudgetNoticeData`].
+///
+/// `rules-budget-exceeded` is deliberately absent: the schema keeps it untyped (any object),
+/// because adding it here would change the published `lint-report.schema.json`, a contract-
+/// owned file, and no contract ruling has asked for that. [`NoticeData::rules_budget_exceeded`]
+/// still builds a `BudgetNoticeData` shape for it; the schema just does not enforce the shape.
 const BUDGET_CODES: &[&str] = &[EXTRACT_BUDGET];
 
 /// Notice codes whose `data` is a [`PathBudgetNoticeData`].
@@ -559,6 +565,25 @@ impl NoticeData {
     pub fn extract_budget(budget: impl Into<String>, limit: u64) -> Self {
         Self {
             code: EXTRACT_BUDGET,
+            shape: Shape::Budget(BudgetNoticeData {
+                budget: budget.into(),
+                limit,
+            }),
+        }
+    }
+
+    /// Data for `rules-budget-exceeded`: a plugin load that passed a rules budget (policies.md,
+    /// section 1.9). `budget` is one of the `PackBudget` names, such as `plugin-files` or
+    /// `plugin-run-rules`.
+    ///
+    /// The refusal can also name the plugin whose load crossed the budget, but contract's
+    /// ruling on this code (PR #716 comment 7071326088) asks only for `data.budget` and
+    /// `data.limit`, so this carries no path. The code stays untyped in the published schema,
+    /// which accepts any object for it, the same as before this data existed.
+    #[must_use]
+    pub fn rules_budget_exceeded(budget: impl Into<String>, limit: u64) -> Self {
+        Self {
+            code: RULES_BUDGET_EXCEEDED,
             shape: Shape::Budget(BudgetNoticeData {
                 budget: budget.into(),
                 limit,

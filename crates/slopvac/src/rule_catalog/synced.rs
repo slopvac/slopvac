@@ -102,8 +102,15 @@ impl RunPlugins {
     }
 }
 
-/// The refusal of a plugin load, under the code of its cause.
+/// The refusal of a plugin load, under the code of its cause. A budget refusal also carries
+/// its `data.budget` and `data.limit` (bead slopvac-8l4.9.82, contract's ruling in PR #716
+/// comment 7071326088).
 fn refusal(error: SyncedError) -> CliError {
+    let data = crate::engine::synced_budget_data(&error);
     let refusal = LoadRefusal::Synced(error);
-    CliError::escaping(refusal.code(), &refusal.to_string())
+    let out = CliError::escaping(refusal.code(), &refusal.to_string());
+    match data {
+        Some(data) => out.with_data(data),
+        None => out,
+    }
 }
