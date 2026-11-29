@@ -121,6 +121,10 @@ fn a_legacy_style_keeps_the_rules_of_the_assigned_genre_file_from_applying(
 /// `legacy-relaxed` sets the history rule `off`. A vocabulary companion sets no level for the
 /// negative-requirement rule, so the rule keeps the `warning` it ships with. The two cases
 /// without a style show the level that each genre file gives.
+///
+/// The `strict`, `normal` and `relaxed` cases are characterisation cases: each of those styles
+/// sets a level that already outranks the genre level, so they pass on main too. Only the three
+/// vocabulary cases cover the engine's `genre_settings` gate.
 #[rstest]
 #[case::no_style_history("", "plain.md", HISTORY, HISTORY_RULE, &["warning"])]
 #[case::no_style_negative(

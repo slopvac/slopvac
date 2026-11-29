@@ -165,7 +165,8 @@ pub struct Settings {
     /// makes the run incomplete instead of joining the info notice.
     pub named_rules: BTreeSet<RuleId>,
     /// Levels the genre chain gives single rules. They sit below `rule_levels` and the
-    /// `categories` levels: explicit configuration beats a genre default.
+    /// `categories` levels: explicit configuration beats a genre default. A caller that fills
+    /// this map directly bypasses [`Settings::genre_settings`]: its levels apply either way.
     pub genre_levels: BTreeMap<RuleId, Level>,
     /// Whether the genre chain gives rule levels: [`Settings::apply_genre_levels`] and the
     /// levels of the genre each document gets under [`Settings::genre_assignments`]. `false`
