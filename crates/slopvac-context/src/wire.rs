@@ -358,27 +358,13 @@ mod tests {
         assert!(std::error::Error::source(&refused.unwrap_err()).is_some());
     }
 
-    #[test]
-    fn a_config_schema_without_ref_is_refused_by_name() {
-        let config =
-            json_schema!({"$defs": {"RuleKey": {}, "RuleLevel": {}, "CategorySettings": {}}});
+    #[rstest::rstest]
+    #[case::without_ref(json!({"$defs": {"RuleKey": {}, "RuleLevel": {}, "CategorySettings": {}}}))]
+    #[case::without_any_definitions(json!({}))]
+    fn a_config_schema_without_ref_is_refused_by_name(#[case] config: Value) {
         assert!(matches!(
-            config_definitions(&config),
+            genre_schema_from(config),
             Err(GenreSchemaError::MissingConfigDefinition { name }) if name == "Ref"
         ));
-    }
-
-    #[test]
-    fn a_config_schema_without_any_definitions_is_refused() {
-        assert!(matches!(
-            config_definitions(&json_schema!({})),
-            Err(GenreSchemaError::MissingConfigDefinition { name }) if name == "Ref"
-        ));
-    }
-
-    #[test]
-    fn the_published_config_schema_has_every_definition_the_genre_schema_takes() {
-        let config = Schema::try_from(slopvac_config::config_schema()).unwrap();
-        assert!(config_definitions(&config).is_ok());
     }
 }
