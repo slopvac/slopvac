@@ -24,6 +24,8 @@ Lowest priority first. A higher layer wins.
 | 8 | Inline directives | `directive` | Directives in the document |
 | 9 | CLI flags | `cli` | Flags such as `--profile` |
 
+A style can turn layer 3 off with `genre_settings = false`. When any style in the `styles` list sets it, the genre chain adds no settings to any document: no `profile`, `styles`, `contexts`, `categories` or `rules` from a genre file. Genre detection still runs. The lint report and the config record still name the genre, and the review checklist for that genre still applies. Matching `[[genres]]` blocks in the project config are layer 6 and still apply. Only a core style may set the key. A plugin style that sets it is refused in the same way as a style with an unknown key.
+
 The order comes from the plan, section "Layer order". Environment switches (`SLOPVAC_OFFLINE`) are source `env`. They only set sticky values, so they sit outside the order (section 1.3).
 
 **2.x behavior.** The chain had three layers: the profile, the top-level tables, and each matching `[[overrides]]` block in file order (`config.py`, module docstring and `resolve_for`). Front matter, genres, styles and `extends` did not exist.
