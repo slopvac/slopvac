@@ -5,7 +5,6 @@
 //! underneath (docs/contract/profiles.md, section 3).
 
 use std::collections::HashSet;
-use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,13 +12,18 @@ use clap::ArgMatches;
 use slopvac_config::{
     ConfigError, Discovery, Inputs, LoadedConfig, Rejected, Resolved, describe, load_labeled,
 };
+use slopvac_messages::Catalog as _;
 use slopvac_rules::{LoadedRule, MatchKind};
 use slopvac_styles::BuiltinSource;
 
 use crate::errors::CliError;
+use crate::lint_messages::LintOptionError;
 use crate::lint_settings;
 use crate::redact;
 use crate::rule_catalog::Catalog;
+
+pub(crate) mod messages;
+use messages::SeverityMessage;
 
 /// A rule's severity after the layers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,15 +97,28 @@ fn describe_rejected(rejected: &Rejected, cwd: &Path) -> String {
         .enumerate()
         .map(|(i, d)| {
             let (line, column) = d.location(&rejected.text);
+            // The templates hold no edge spaces: the separator and the indent are layout, set
+            // here, so the printed text keeps its bytes.
             let mut text = if i == 0 {
                 String::new()
             } else {
-                format!("error[{}]: ", d.code.as_str())
+                let mut lead = slopvac_messages::render(&SeverityMessage::LaterCode {
+                    code: d.code.as_str().to_owned(),
+                });
+                lead.push(' ');
+                lead
             };
             text.push_str(&redact_quoted(&d.message, cwd));
-            let _ = write!(text, "\n --> {}:{line}:{column}", rejected.file);
+            text.push_str("\n ");
+            text.push_str(&slopvac_messages::render(&SeverityMessage::Location {
+                file: rejected.file.clone(),
+                line,
+                column,
+            }));
             if let Some(help) = &d.help {
-                text.push_str("\nhelp: ");
+                text.push('\n');
+                text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+                text.push(' ');
                 text.push_str(&redact_quoted(help, cwd));
             }
             text
@@ -130,9 +147,11 @@ impl Severities {
         let config = if let Some(path) = m.get_one::<std::path::PathBuf>("config") {
             let shown = redact::shown_path(path, &cwd);
             if !path.is_file() {
+                // Not escaped, as before: slopvac-8l4.21.26 tracks the fix.
+                let refusal = SeverityMessage::ConfigNotFound { shown };
                 return Err(CliError::new(
-                    "config-not-found",
-                    format!("--config {shown}: no such file"),
+                    refusal.code(),
+                    slopvac_messages::render(&refusal),
                 ));
             }
             Some(
@@ -156,13 +175,23 @@ impl Severities {
             .flatten()
             .filter_map(|v| v.as_str())
         {
-            if !BuiltinSource::names().any(|n| n == name) {
+            if !BuiltinSource::names().any(|n| n == name)
+                && lint_settings::legacy_name(name).is_none()
+            {
+                // The code is the one `lint_messages` registers. The text has no file prefix, so
+                // it is its own entry. The name is debug-quoted and not escaped, as before:
+                // slopvac-8l4.21.26 tracks the fix.
+                let code = LintOptionError::UnknownStyle {
+                    name: String::new(),
+                    shipped: String::new(),
+                }
+                .code();
                 return Err(CliError::new(
-                    "unknown-style",
-                    format!(
-                        "unknown style {name:?}; the styles that ship are: {}.",
-                        BuiltinSource::names().collect::<Vec<_>>().join(", ")
-                    ),
+                    code,
+                    slopvac_messages::render(&SeverityMessage::UnknownStyle {
+                        name: format!("{name:?}"),
+                        shipped: BuiltinSource::names().collect::<Vec<_>>().join(", "),
+                    }),
                 ));
             }
         }
@@ -266,7 +295,11 @@ impl Severities {
                 from: self
                     .resolved
                     .source(&["profile", "severity_shift"])
-                    .map(|s| format!("profile severity_shift from {}", describe(s))),
+                    .map(|s| {
+                        slopvac_messages::render(&SeverityMessage::ShiftFrom {
+                            origin: describe(s),
+                        })
+                    }),
             },
             None => Effective {
                 level: shipped.to_owned(),

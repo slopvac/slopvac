@@ -522,6 +522,44 @@ fn styles_then_genre_sit_below_extends_and_the_project() {
     assert_eq!(genre.get(&["genre"]), Some(&json!("reference")));
 }
 
+/// [`Packs`] with a `styles` list that turns the genre layer off.
+struct GenreLayerOff;
+
+impl Presets for GenreLayerOff {
+    fn style(&self, name: &str) -> Option<Vec<Setting>> {
+        Packs.style(name)
+    }
+
+    fn genre_settings(&self, _listed: &[String]) -> bool {
+        false
+    }
+
+    fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
+        Packs.genre_chain(name)
+    }
+
+    fn pack_config(&self, name: &str) -> Option<PackFile> {
+        Packs.pack_config(name)
+    }
+}
+
+/// With the genre layer off, the genre's own settings drop out, while a matching `[[genres]]`
+/// block, which is layer 6, still names the genre and sets its fields (config.md, section 1.1).
+#[test]
+fn a_style_list_that_turns_the_genre_layer_off_keeps_the_genres_blocks() {
+    let fx = Fixture::new();
+    fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nstyles = [\"acme:house\"]\n\n[[genres]]\ngenre = \"reference\"\nfiles = [\"ref/**\"]\n\n[genres.rules]\n\"core:other\" = \"warning\"\n",
+    );
+    let cfg = load(&fx.root().join("slopvac.toml"), &GenreLayerOff).unwrap();
+    let r = cfg.resolve(Path::new("ref/a.md"), &inputs(&GenreLayerOff));
+    assert_eq!(r.get(&["locale"]), Some(&json!("en-US")));
+    assert_eq!(r.get(&["rules", "core:one"]), Some(&json!("suggestion")));
+    assert_eq!(r.get(&["rules", "core:other"]), Some(&json!("warning")));
+    assert_eq!(r.get(&["genre"]), Some(&json!("reference")));
+}
+
 #[test]
 fn a_front_matter_genre_picks_the_genre_chain() {
     let fx = Fixture::new();

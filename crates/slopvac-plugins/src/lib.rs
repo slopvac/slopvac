@@ -40,6 +40,7 @@ pub mod process;
 pub mod protocol;
 pub mod pyenv;
 pub mod revoke;
+mod run_copy;
 pub mod sign;
 pub mod strict;
 pub mod sync;
@@ -58,8 +59,8 @@ pub use cli::{
 pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};
 pub use host::{
-    DrainHook, HostConfig, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate, StderrLog,
-    Timeouts,
+    DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,
+    StderrLog, Timeouts,
 };
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;

@@ -676,59 +676,63 @@ fn check_tier(tier: &str) {
     );
 }
 
-#[test]
-fn rule_examples_agree_with_the_golden() {
-    check_tier("rule-examples");
-}
+mod golden {
+    use super::*;
 
-#[test]
-fn stacklok_pages_agree_with_the_golden() {
-    check_tier("stacklok");
-}
-
-#[test]
-fn issue_samples_agree_with_the_golden() {
-    check_tier("issues");
-}
-
-#[test]
-fn format_samples_agree_with_the_golden() {
-    check_tier("formats");
-}
-
-#[test]
-fn corpus_documents_agree_with_the_golden() {
-    check_tier("corpus");
-}
-
-/// Every recorded difference belongs to a run of the suite and has a reason; every reason
-/// belongs to a recorded difference.
-#[test]
-fn the_divergence_file_matches_the_suite() {
-    let stored = read_json(&divergence_path());
-    let ids: Vec<String> = inputs().into_iter().map(|e| e.id).collect();
-    let mut recorded_inputs = Vec::new();
-    for (key, diff) in stored["runs"].as_object().unwrap() {
-        let (profile, id) = key.split_once('/').unwrap();
-        assert!(PROFILES.contains(&profile), "{key}: unknown profile");
-        assert!(ids.iter().any(|i| i == id), "{key}: not a golden input");
-        assert!(!skipped(id), "{key}: the input is skipped");
-        assert!(!diff.as_object().unwrap().is_empty(), "{key}: empty entry");
-        recorded_inputs.push(id.to_owned());
+    #[test]
+    fn rule_examples_agree_with_the_golden() {
+        check_tier("rule-examples");
     }
-    let reasons = stored["reasons"].as_object().unwrap();
-    for id in &recorded_inputs {
-        let reason = reasons.get(id).and_then(Value::as_str);
-        assert!(
-            reason.is_some_and(|r| !r.is_empty() && !r.starts_with("TODO")),
-            "{id}: no reason"
-        );
+
+    #[test]
+    fn stacklok_pages_agree_with_the_golden() {
+        check_tier("stacklok");
     }
-    for id in reasons.keys() {
-        assert!(
-            recorded_inputs.contains(id),
-            "{id}: a reason without a recorded difference"
-        );
+
+    #[test]
+    fn issue_samples_agree_with_the_golden() {
+        check_tier("issues");
+    }
+
+    #[test]
+    fn format_samples_agree_with_the_golden() {
+        check_tier("formats");
+    }
+
+    #[test]
+    fn corpus_documents_agree_with_the_golden() {
+        check_tier("corpus");
+    }
+
+    /// Every recorded difference belongs to a run of the suite and has a reason; every reason
+    /// belongs to a recorded difference.
+    #[test]
+    fn the_divergence_file_matches_the_suite() {
+        let stored = read_json(&divergence_path());
+        let ids: Vec<String> = inputs().into_iter().map(|e| e.id).collect();
+        let mut recorded_inputs = Vec::new();
+        for (key, diff) in stored["runs"].as_object().unwrap() {
+            let (profile, id) = key.split_once('/').unwrap();
+            assert!(PROFILES.contains(&profile), "{key}: unknown profile");
+            assert!(ids.iter().any(|i| i == id), "{key}: not a golden input");
+            assert!(!skipped(id), "{key}: the input is skipped");
+            assert!(!diff.as_object().unwrap().is_empty(), "{key}: empty entry");
+            recorded_inputs.push(id.to_owned());
+        }
+        let reasons = stored["reasons"].as_object().unwrap();
+        for id in &recorded_inputs {
+            let reason = reasons.get(id).and_then(Value::as_str);
+            assert!(
+                reason.is_some_and(|r| !r.is_empty() && !r.starts_with("TODO")),
+                "{id}: no reason"
+            );
+        }
+        for id in reasons.keys() {
+            assert!(
+                recorded_inputs.contains(id),
+                "{id}: a reason without a recorded difference"
+            );
+        }
     }
 }
 

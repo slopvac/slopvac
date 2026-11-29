@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Measure an installed slopvac binary: startup, lint time, peak RSS, size.
 
-Stdlib only. It reports; it does not gate unless --enforce is passed with a
-budgets file. Run `binary_bench.py run --binary PATH`, then compare two JSON
-results with `binary_bench.py compare BASE HEAD`.
+Stdlib only, plus a C compiler (`cc`) on Linux, where each run goes through
+the small shim in maxrss.c so peak RSS excludes this interpreter. It reports;
+it does not gate unless --enforce is passed with a budgets file. Run
+`binary_bench.py run --binary PATH`, then compare two JSON results with
+`binary_bench.py compare BASE HEAD`.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import json
 import math
 import os
 import platform
+import re
 import statistics
 import subprocess
 import sys
@@ -24,6 +27,9 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = ROOT / "scripts/perf/binary-scenarios.toml"
+LAUNCHER_SOURCE = ROOT / "scripts/perf/maxrss.c"
+# The shim's one stdout line: elapsed nanoseconds, wait status, raw ru_maxrss.
+RECORD = re.compile(rb"(\d+) (\d+) (\d+)\n")
 SCHEMA = 1
 WARMUP = 3
 RUNS = 20
@@ -61,8 +67,46 @@ def load_scenarios(path: Path = SCENARIOS) -> list[dict[str, Any]]:
     return scenarios
 
 
-def run_once(command: list[str], env: dict[str, str]) -> tuple[float, int, int]:
+class LauncherError(RuntimeError):
+    """The Linux measuring shim could not be built or did not report."""
+
+
+def build_launcher(directory: Path) -> Path | None:
+    """Compile the measuring shim into directory on Linux; None elsewhere.
+
+    A Linux child's ru_maxrss keeps the RSS high-water mark of the process
+    that forked it, so a child forked by this interpreter reads as at least
+    the interpreter's size. The shim is a small C parent that forks, execs
+    and wait4s the command. macOS does not carry the parent's RSS, so it
+    keeps the direct path.
+    """
+    if sys.platform != "linux":
+        return None
+    launcher = directory / "maxrss"
+    try:
+        subprocess.run(  # noqa: S603 - fixed compiler argv over a repository file
+            ["cc", "-O2", "-o", str(launcher), str(LAUNCHER_SOURCE)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except OSError as error:
+        raise LauncherError(
+            f"cannot run cc to build {LAUNCHER_SOURCE}: {error}"
+        ) from error
+    except subprocess.CalledProcessError as error:
+        raise LauncherError(
+            f"cc failed to build {LAUNCHER_SOURCE}: {error.stderr.strip()}"
+        ) from error
+    return launcher
+
+
+def run_once(
+    command: list[str], env: dict[str, str], launcher: Path | None = None
+) -> tuple[float, int, int]:
     """Run once; return wall milliseconds, exit code and peak RSS in KB."""
+    if launcher is not None:
+        return run_launched(launcher, command, env)
     start = time.perf_counter()
     process = subprocess.Popen(  # noqa: S603 - command is built from the scenario file
         command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env
@@ -71,6 +115,25 @@ def run_once(command: list[str], env: dict[str, str]) -> tuple[float, int, int]:
     elapsed = (time.perf_counter() - start) * 1000
     process.returncode = os.waitstatus_to_exitcode(status)
     return elapsed, process.returncode, rss_kb(usage.ru_maxrss)
+
+
+def run_launched(
+    launcher: Path, command: list[str], env: dict[str, str]
+) -> tuple[float, int, int]:
+    """Run once through the shim, which times the command from fork to wait4."""
+    try:
+        out = subprocess.run(  # noqa: S603 - command is built from the scenario file
+            [str(launcher), *command], capture_output=True, env=env, check=False
+        )
+    except OSError as error:
+        raise LauncherError(f"cannot start the measuring shim: {error}") from error
+    record = RECORD.fullmatch(out.stdout)
+    if out.returncode != 0 or record is None:
+        # The shim's stderr can echo a path that is not valid UTF-8.
+        diagnostic = out.stderr.decode("utf-8", errors="replace").strip()
+        raise LauncherError(f"measuring shim exited {out.returncode}: {diagnostic}")
+    elapsed_ns, status, raw = (int(field) for field in record.groups())
+    return elapsed_ns / 1_000_000, os.waitstatus_to_exitcode(status), rss_kb(raw)
 
 
 def measure(
@@ -82,13 +145,14 @@ def measure(
     times: list[float] = []
     rss: list[int] = []
     with tempfile.TemporaryDirectory(prefix="slopvac-bench-") as scratch:
+        launcher = build_launcher(Path(scratch))
         for index in range(warmup + runs):
             env = dict(os.environ)
             if scenario.get("cold"):
                 cache = Path(scratch) / f"cache-{index}"
                 env["XDG_CACHE_HOME"] = str(cache)
                 env["SLOPVAC_CACHE_DIR"] = str(cache)
-            elapsed, code, peak = run_once(command, env)
+            elapsed, code, peak = run_once(command, env, launcher)
             if code not in accepted:
                 return {"name": scenario["name"], "status": "error", "exit_code": code}
             if index >= warmup:
@@ -180,6 +244,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         if not scenarios:
             print(f"unknown scenario: {args.scenario}", file=sys.stderr)
             return 2
+    try:
+        measured = [measure(binary, s, args.runs, args.warmup) for s in scenarios]
+    except LauncherError as error:
+        print(f"cannot measure: {error}", file=sys.stderr)
+        return 2
     result = {
         "schema": SCHEMA,
         "binary": str(binary),
@@ -187,7 +256,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "binary_size_bytes": binary.stat().st_size,
         "platform": f"{platform.system().lower()}-{platform.machine().lower()}",
         "cpu_count": os.cpu_count(),
-        "scenarios": [measure(binary, s, args.runs, args.warmup) for s in scenarios],
+        "scenarios": measured,
     }
     text = json.dumps(result, indent=2) + "\n"
     if args.output:

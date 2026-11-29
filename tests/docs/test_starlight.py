@@ -13,19 +13,25 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import rules_listing
 
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
 PREFIX = "https://slopvac.github.io/slopvac/schemas/v3/"
 
 
 @pytest.fixture
-def site_dir(tmp_path: Path) -> Path:
-    rules = tmp_path / "rules"
-    rules.mkdir()
-    (rules / "demo.yml").write_text(
-        "id: demo\ntitle: Demo\ndescription: A demo.\nrules:\n"
-        "  - id: no-foo\n    name: Avoid foo\n    kind: pattern\n"
-        "    message: 'foo \"quoted\"'\n"
+def site_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(
+        build_site,
+        "rules_listing",
+        lambda: rules_listing.listing(
+            [rules_listing.category("demo", title="Demo", description="A demo.")],
+            [
+                rules_listing.rule(
+                    "demo", "no-foo", name="Avoid foo", message='foo "quoted"'
+                )
+            ],
+        ),
     )
     schemas = tmp_path / "schemas"
     schemas.mkdir()
@@ -55,7 +61,6 @@ def site_dir(tmp_path: Path) -> Path:
         [
             "--out", str(tmp_path / "out"),
             "--config", str(config),
-            "--rules-dir", str(rules),
             "--schemas-dir", str(schemas),
             "--plugins-dir", str(tmp_path / "packs"),
             "--starlight", str(site),
@@ -102,7 +107,6 @@ def test_stale_generated_pages_are_removed_on_rebuild(site_dir: Path) -> None:
         [
             "--out", str(site_dir.parent / "out"),
             "--config", str(site_dir.parent / "site.toml"),
-            "--rules-dir", str(site_dir.parent / "rules"),
             "--schemas-dir", str(site_dir.parent / "schemas"),
             "--starlight", str(site_dir),
         ]

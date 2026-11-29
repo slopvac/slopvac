@@ -1,11 +1,12 @@
 # Release-readiness gate
 
-`scripts/release_gate.py` runs the checklist for the 3.0.0 release (bead `slopvac-8l4.13.9`) and prints one row of evidence per item. A candidate is promoted to stable only when the script exits 0.
+`scripts/release_gate.py` runs the checklist for the 3.0.0 release (bead `slopvac-8l4.13.9`) and prints one row of evidence per item. A candidate is promoted to stable only when the script exits 0 in full mode, the default.
 
 ```sh
 python3 scripts/release_gate.py                   # Markdown table
 python3 scripts/release_gate.py --json            # machine-readable
 python3 scripts/release_gate.py --evidence PATH   # other evidence file
+python3 scripts/release_gate.py --commands-only   # pinned commands only
 ```
 
 | Exit | Meaning |
@@ -13,6 +14,23 @@ python3 scripts/release_gate.py --evidence PATH   # other evidence file
 | 0 | Every item passed. |
 | 1 | At least one item failed. |
 | 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. This is never a pass. |
+
+## Command items in the release jobs
+
+`--commands-only` runs the eight pinned commands (`golden`, `accuracy`, `compat-preserve`, `conformance`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and the `suites-configured` row, which checks in both modes that each command equals its trusted argv. It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+
+The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
+
+- It runs on `ubuntu-24.04` with `contents: read`, no secrets and no environment, and it allows the unprivileged user namespaces that the N1 network-sandbox test needs.
+- `publish-pypi.yml` calls it on every 3.x release candidate and stable tag, dry runs included.
+- `release.yml` calls it on pushes of gated 3.x tags, and never on a pull request.
+- A pull request that changes `.github/workflows/release-gate.yml`, `scripts/release_gate.py`, `scripts/release-gate.toml` or the gate's tests also runs the workflow on its own trigger. The job runs once the pull request is marked ready for review, and on each push after that. The run checks out the pull request's head and runs the same command items, with the same permissions and one concurrency group per pull request. A change to the gate is therefore tested before it merges.
+- Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
+
+Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer runs `python3 scripts/release_gate.py`, which adds two groups of items to the command items:
+
+- the tracker items `release-beads`, `no-stubs` and `soft-blocked`, which need `bd`;
+- every recorded approval in `release-evidence.toml`: the security review, the five signed-artifact triples, the action contract, the hook contract, the policies doc and the accessibility pass (see [Recorded approvals](#recorded-approvals)).
 
 ## Items
 
@@ -34,20 +52,24 @@ python3 scripts/release_gate.py --evidence PATH   # other evidence file
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
 
+On Linux, `perf-installed-binary` needs a C compiler on `PATH` as `cc`. The harness builds `scripts/perf/maxrss.c`, a small parent process, so the peak RSS it reads belongs to the binary and not to the Python interpreter. Without `cc` the harness exits 2, and the gate reports the item as failed.
+
 ## Pinned runners
 
 Each item runs one trusted command. The `run` array of its entry in `scripts/release-gate.toml` must equal the argv in `TRUSTED_COMMANDS` in `scripts/release_gate.py`, word for word. The script rejects another executable, a changed filter or flag, an extra command, and a non-string id. It never runs a rejected command, and it runs every accepted command from the repository root.
 
 | Item id | Command | State today |
 | --- | --- | --- |
-| `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Fails until Rust tests with that prefix exist. |
+| `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Runs the six tests in `mod golden` of `crates/slopvac-engine/tests/golden.rs`. Five of them lint the v3 golden inputs with the engine at the three profiles. A run passes only when its difference from the golden equals the one recorded, with a reason, in `golden-divergences.json`. The sixth checks that every recorded difference belongs to a run of the suite and has a reason. The item does not run the built binary: binary parity is `slopvac-8l4.3.72`. |
 | `accuracy` | the same, with `test(/^accuracy::/)` | Fails until they exist. |
-| `compat-preserve` | the same, with `test(/^compat::preserve/)` | Fails until they exist. The matrix marks preserve rows `pending`. |
+| `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Fails until the release binary and the budgets file exist. |
+
+`compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
 The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py`.
 

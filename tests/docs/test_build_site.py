@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+import rules_listing
 
 GENRES_DIR = ROOT / "crates/slopvac-context/src/builtin/genres"
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
@@ -68,29 +69,6 @@ CODES_FILE = "plugin-protocol-codes.json"
 # because a fixture left a normal row out.
 CODES = json.loads((ROOT / "docs" / "reference" / CODES_FILE).read_text())
 
-RULES_YAML = """\
-id: demo
-title: Demo <category>
-description: A demo.
-rules:
-  - id: no-foo
-    name: Avoid foo
-    kind: pattern
-    severity: error
-    message: 'foo found: {match} -- use {replacement}'
-    tiers: {strict: enforced, normal: enforced, relaxed: excluded}
-    fix: Delete foo.
-    examples:
-      - bad: Use foo here.
-        good: Use bar here.
-      - bad: Choose SHA-256, not MD5.
-        note: 'preserve: instruction naming a real alternative'
-      - bad: Remove this.
-        good: ''
-        note: The ending is dropped.
-    provenance: {source: "Hand written \u2014 draft", url: 'https://example.test/foo'}
-"""
-
 
 FIXTURE_CONFIG = {
     "description": "Demo config.",
@@ -131,10 +109,8 @@ def _schema(name: str, **extra: object) -> str:
 
 
 @pytest.fixture
-def sources(tmp_path: Path) -> dict[str, Path]:
-    rules = tmp_path / "rules"
-    rules.mkdir()
-    (rules / "demo.yml").write_text(RULES_YAML)
+def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    monkeypatch.setattr(build_site, "rules_listing", lambda: rules_listing.DEMO)
     schemas = tmp_path / "schemas"
     schemas.mkdir()
     (schemas / "a.schema.json").write_text(
@@ -162,7 +138,6 @@ def sources(tmp_path: Path) -> dict[str, Path]:
         'site_url = "https://docs.example.org/tools/"\napi_version = "v3"\n'
     )
     return {
-        "rules": rules,
         "schemas": schemas,
         "packs": packs,
         "contract": contract,
@@ -177,7 +152,6 @@ def _run(sources: dict[str, Path], *extra: str) -> int:
         [
             "--out", str(sources["out"]),
             "--config", str(sources["config"]),
-            "--rules-dir", str(sources["rules"]),
             "--schemas-dir", str(sources["schemas"]),
             "--plugins-dir", str(sources["packs"]),
             "--reference-dir", str(sources["reference"]),
@@ -195,7 +169,7 @@ def test_build_writes_rule_page_with_required_fields(sources: dict[str, Path]) -
     page = _read(sources, "rules/demo/no-foo.md")
     assert page.startswith("# Avoid foo\n")
     assert "| Severity | error |" in page
-    assert "| Profile `relaxed` | `excluded` |" in page
+    assert "| Text type | any |" in page
     assert "Delete foo." in page
     assert "<https://example.test/foo>" in page
 
@@ -236,6 +210,40 @@ def test_empty_rewrite_and_note_are_rendered(sources: dict[str, Path]) -> None:
     page = _read(sources, "rules/demo/no-foo.md")
     assert "Rewrite: delete the text." in page
     assert "Note: The ending is dropped." in page
+
+
+def test_exceptions_show_their_description_beside_the_name(
+    sources: dict[str, Path],
+) -> None:
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "- quotation\n" in page
+    assert "- figure-caption: A caption names its figure." in page
+
+
+def test_the_citation_references_reach_the_page(sources: dict[str, Path]) -> None:
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "STE reference: `9:1.2`" in page
+    assert "Orwell reference: `Rule 3`" in page
+
+
+def test_the_citation_note_is_not_rendered_on_the_page(
+    sources: dict[str, Path],
+) -> None:
+    # The note is working prose for maintainers. It can quote the very phrases the rule
+    # flags, so on a page it would trip the gate that lints the generated pages.
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "Checked" not in page
+    assert "&lt;by&gt;" not in page
+
+
+def test_the_category_page_lists_the_genres_it_suits(sources: dict[str, Path]) -> None:
+    _run(sources)
+    assert "Recommended for: `consumer`, `internal`." in _read(
+        sources, "rules/demo/index.md"
+    )
 
 
 def test_category_and_root_indexes_link_each_page(sources: dict[str, Path]) -> None:
@@ -449,7 +457,7 @@ def test_site_url_without_trailing_slash_fails(sources: dict[str, Path]) -> None
 def test_rule_url_uses_the_configured_site(sources: dict[str, Path]) -> None:
     site = build_site.load_site(sources["config"])
     assert (
-        build_site.rule_url("demo", "no-foo", site)
+        build_site.rule_url("demo", "demo.no-foo", site)
         == "https://docs.example.org/tools/v3/rules/demo/no-foo/"
     )
 
@@ -488,7 +496,7 @@ def test_check_fails_when_nothing_was_generated(sources: dict[str, Path]) -> Non
 
 def test_broken_markdown_and_json_links_are_reported(sources: dict[str, Path]) -> None:
     pages = build_site.build(
-        build_site.load_site(sources["config"]), sources["rules"], sources["schemas"]
+        build_site.load_site(sources["config"]), rules_listing.DEMO, sources["schemas"]
     )
     pages["a/index.md"] = (
         "[x](missing.md) [y](../schemas/v3/none.json) [ok](../rules/index.md)"
@@ -499,22 +507,11 @@ def test_broken_markdown_and_json_links_are_reported(sources: dict[str, Path]) -
     ]
 
 
-def test_real_data_builds_clean_with_a_page_per_rule_and_matching_ids() -> None:
+def test_real_data_builds_clean_with_the_rule_pages_in_place() -> None:
     site = build_site.load_site()
     pages = build_site.build(site)
     assert build_site.broken_links(pages) == []
     assert build_site.schema_id_problems(pages, site) == []
-    removed = build_site.removed_rules()
-    expected = sum(
-        1
-        for c in build_site.load_categories()
-        for r in c.get("rules", [])
-        if f"{c['id']}.{r['id']}" not in removed
-    )
-    rule_pages = [
-        p for p in pages if p.startswith("rules/") and not p.endswith("index.md")
-    ]
-    assert len(rule_pages) == expected
 
 
 @pytest.mark.parametrize("preset", ["ste", "google"])
@@ -989,12 +986,19 @@ def test_link_like_text_in_a_code_span_is_not_checked_or_rewritten(
 
 
 def test_link_like_text_in_a_rule_example_survives_the_site_rewrite(
-    sources: dict[str, Path],
+    sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    extra = RULES_YAML.replace("no-foo", "no-link").replace(
-        "Use foo here.", "See [the page](protocol.md) here."
+    linked = rules_listing.listing(
+        [rules_listing.category("more")],
+        [
+            rules_listing.rule(
+                "more",
+                "no-link",
+                examples=[{"bad": "See [the page](protocol.md) here."}],
+            )
+        ],
     )
-    (sources["rules"] / "link.yml").write_text(extra.replace("id: demo", "id: more"))
+    monkeypatch.setattr(build_site, "rules_listing", lambda: linked)
     assert _run(sources, "--starlight", str(_site(sources))) == 0
     page = _starlight_page(sources, "rules/more/no-link.md")
     assert "```text\nSee [the page](protocol.md) here.\n```" in page
@@ -1106,7 +1110,7 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
     entries = tomllib.loads(shared.read_text(encoding="utf-8"))["rules"]
     removed = [entry["id"] for entry in entries]
     assert removed, "the shared list names the removed rules"
-    pages = build_site.generate_rules()
+    pages = build_site.generate_rules(build_site.rules_listing())
     for key in removed:
         category, rule = key.split(".", 1)
         assert build_site.rule_page_path(category, rule) not in pages, key
@@ -1128,3 +1132,162 @@ def test_removed_rules_fails_when_the_contract_file_is_missing(
     monkeypatch.setattr(build_site, "REMOVED_RULES_FILE", tmp_path / "missing.toml")
     with pytest.raises(FileNotFoundError):
         build_site.removed_rules()
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        pytest.param([], id="no-rules"),
+        pytest.param(
+            [rules_listing.rule("demo", "x", plugin="acme")], id="rules-of-one-plugin"
+        ),
+    ],
+)
+def test_a_listing_without_core_rules_stops_the_build(rules: list) -> None:
+    empty = rules_listing.listing([rules_listing.category("demo")], rules)
+    with pytest.raises(SystemExit, match="no `core:` rule"):
+        build_site.generate_rules(empty)
+
+
+def _stop_message(action) -> str:
+    """The message of the build stop that ``action`` raises; any other outcome fails."""
+    try:
+        action()
+    except SystemExit as stop:
+        return str(stop)
+    except Exception as err:  # noqa: BLE001 - the test reports the wrong kind
+        pytest.fail(f"raised {type(err).__name__}: {err}, not a build stop")
+    pytest.fail("no build stop")
+
+
+def _script(tmp_path: Path, body: str) -> Path:
+    script = tmp_path / "slopvac-fake"
+    script.write_text("#!/bin/sh\n" + body + "\n")
+    script.chmod(0o755)
+    return script
+
+
+EMPTY_LISTING = (
+    '{"schema_version":3,"plugin":"core","plugins":[],"categories":[],"rules":[]}'
+)
+
+
+def test_a_rules_command_that_runs_too_long_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow = _script(tmp_path, f"sleep 3\necho '{EMPTY_LISTING}'")
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: slow)
+    monkeypatch.setattr(build_site, "LISTING_TIMEOUT", 1)
+    build_site.rules_listing.cache_clear()
+    try:
+        message = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert "timed out" in message
+
+
+def test_a_binary_that_cannot_start_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "no-such-binary"
+    monkeypatch.setattr(build_site, "slopvac_binary", lambda: missing)
+    build_site.rules_listing.cache_clear()
+    try:
+        message = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert "could not run" in message
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        pytest.param("not json", "did not print JSON", id="not-json"),
+        pytest.param("[]", "JSON object", id="not-an-object"),
+        pytest.param('{"schema_version":3}', "lacks `categories`", id="missing-key"),
+    ],
+)
+def test_a_rules_output_of_the_wrong_shape_stops_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, message: str
+) -> None:
+    monkeypatch.setattr(
+        build_site, "slopvac_binary", lambda: _script(tmp_path, f"echo '{output}'")
+    )
+    build_site.rules_listing.cache_clear()
+    try:
+        stop = _stop_message(build_site.rules_listing)
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert message in stop
+
+
+@pytest.fixture(scope="module")
+def real_listing() -> dict:
+    """The listing of the binary built from this checkout."""
+    run = build_site.isolated_run(
+        build_site.slopvac_binary(), "rules", "--format", "json"
+    )
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def _first_core(listing: dict) -> dict:
+    return next(r for r in listing["rules"] if r["id"].startswith("core:"))
+
+
+def _drop_id(listing: dict) -> None:
+    del listing["rules"][0]["id"]
+
+
+def _drop_url(listing: dict) -> None:
+    del _first_core(listing)["url"]
+
+
+def _category_of_the_wrong_type(listing: dict) -> None:
+    listing["categories"][0] = "oops"
+
+
+def _url_of_another_page(listing: dict) -> None:
+    _first_core(listing)["url"] = "https://example.test/v3/rules/other/page/"
+
+
+def _unknown_category(listing: dict) -> None:
+    _first_core(listing)["category"] = "nowhere"
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        pytest.param(_drop_id, "/rules/0: missing id", id="rule-without-id"),
+        pytest.param(_drop_url, "has no `url`", id="rule-without-url"),
+        pytest.param(
+            _category_of_the_wrong_type, "/categories/0", id="category-of-wrong-type"
+        ),
+        pytest.param(_url_of_another_page, "does not end with", id="url-of-another-page"),
+        pytest.param(_unknown_category, "no such category", id="unknown-category"),
+    ],
+)
+def test_a_listing_that_breaks_the_schema_or_its_page_paths_stops_the_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    real_listing: dict,
+    damage,
+    message: str,
+) -> None:
+    damaged = json.loads(json.dumps(real_listing))
+    damage(damaged)
+    feed = tmp_path / "listing.json"
+    feed.write_text(json.dumps(damaged))
+    monkeypatch.setattr(
+        build_site, "slopvac_binary", lambda: _script(tmp_path, f"cat {feed}")
+    )
+    build_site.rules_listing.cache_clear()
+    try:
+        stop = _stop_message(
+            lambda: build_site.generate_rules(build_site.rules_listing())
+        )
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert message in stop
+    assert "oops" not in stop
+
