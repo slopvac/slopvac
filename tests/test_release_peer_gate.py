@@ -317,7 +317,7 @@ def test_an_older_failed_run_does_not_block_a_new_green_run():
     old = run(101, created_at=iso(OWN_START - timedelta(days=2)))
     new = run(102)
     api = FakeActions([old, new], {101: [gate("failure")], 102: [gate()]})
-    check(api)
+    assert outcome(api) == "passed"
     assert api.job_reads == [102]
 
 
@@ -410,7 +410,7 @@ def test_a_second_own_run_outside_the_window_is_ignored():
     earlier = own_run(556, created_at=iso(OWN_START - timedelta(hours=2)))
     api = FakeActions([run()], {101: [gate()]})
     api.own_runs = [earlier, own_run()]
-    check(api)
+    assert outcome(api) == "passed"
 
 
 def test_this_run_must_be_among_the_push_runs_of_its_workflow():
