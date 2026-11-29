@@ -4,7 +4,7 @@
     "announce": "682a90138310a6a4cbb98acba3e0fa3068fedd21f40a1380b1aa4e18f76ad802",
     "build-global-artifacts": "562ef33393ece284a4819450a2e3105b34a2f56bf31ddcf6930f75185d2c9603",
     "build-local-artifacts": "8c2207e956e271ab8da69daa3f131a19e952a520f32e7bd2d4a15e8908f0e11c",
-    "custom-release-provenance": "e139a93fd961431c8e430e209647ec00743a23ad8a56ffccbe78f34e89d86fb4",
+    "custom-release-provenance": "2068c047325ec7b88565fc3676067d19a12c47d1badce49652edea2be286a5f8",
     "host": "be4dcb8b2dba1dc8a1940c5d596393008bf8994fd9598d3031ffa2159574ac8e",
     "plan": "3ce21960ce825546f6c2f09d3a8e9e30926733e33d9e94daf692c7f461a72297",
     "publish-homebrew-formula": "4d460a45a1058378200f89a878caa22cf91c897c5f6ce56a35203c4328e6d8c8",
