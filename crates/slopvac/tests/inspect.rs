@@ -86,6 +86,11 @@ fn fixture_rules() -> Vec<(Vec<String>, String)> {
             let kind = rule["match"]["kind"].as_str().expect("kind").to_owned();
             out.push((genres.clone(), kind));
         }
+        // The catalogue also holds the spelling rule that the engine generates for the
+        // locale, a substitution rule in `ste-words` (docs/contract/profiles.md).
+        if v["id"] == "ste-words" {
+            out.push((genres.clone(), "substitution".to_owned()));
+        }
     }
     out
 }
