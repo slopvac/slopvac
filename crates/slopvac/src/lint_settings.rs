@@ -961,7 +961,11 @@ pub(crate) fn layered_level(
     let by_category = named.from == LevelFrom::Category;
     let floor_of = |l: Level| if by_category { floored(l, floor) } else { l };
     let outcome = engine_level(named.level).map(|base| {
-        let moved = if inherited { shifted(base, shift) } else { base };
+        let moved = if inherited {
+            shifted(base, shift)
+        } else {
+            base
+        };
         let level = floor_of(moved);
         let unshifted = floor_of(base);
         // The shift decides when the floored level differs without it. Otherwise the floor

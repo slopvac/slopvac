@@ -390,13 +390,22 @@ fn subject(source: Source, level: &str) -> (Option<&'static str>, &'static str) 
             Some("legacy-normal"),
             "core:ai-tells-structure.contrastive-appositive",
         ),
-        (Source::StyleRule, "warning") => (Some("legacy-normal"), "core:orwell.compound-preposition"),
-        (Source::StyleRule, "error") => (Some("legacy-normal"), "core:ai-tells-structure.heading-echo"),
-        (Source::StyleCategory, "off") => (Some("legacy-relaxed"), "core:prose-craft.acronym-periods"),
+        (Source::StyleRule, "warning") => {
+            (Some("legacy-normal"), "core:orwell.compound-preposition")
+        }
+        (Source::StyleRule, "error") => (
+            Some("legacy-normal"),
+            "core:ai-tells-structure.heading-echo",
+        ),
+        (Source::StyleCategory, "off") => {
+            (Some("legacy-relaxed"), "core:prose-craft.acronym-periods")
+        }
         (Source::StyleCategory, "suggestion") => {
             (Some("legacy-normal"), "core:ste-punctuation.semicolon-used")
         }
-        (Source::StyleCategory, "warning") => (Some("legacy-normal"), "core:prose-craft.acronym-periods"),
+        (Source::StyleCategory, "warning") => {
+            (Some("legacy-normal"), "core:prose-craft.acronym-periods")
+        }
         (Source::StyleCategory, "error") => (Some("legacy-normal"), "core:orwell.not-un"),
         (Source::Definition, "suggestion") => (None, "core:ste-practices.omitted-conjunction-that"),
         (Source::Definition, "warning") => (None, "core:prose-craft.acronym-periods"),
@@ -490,170 +499,954 @@ fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String
 #[case::stylerule_off_down_floor_warning(Source::StyleRule, "off", -1, Some("warning"), "off", Credit::Inherited)]
 #[case::stylerule_off_down_floor_error(Source::StyleRule, "off", -1, Some("error"), "off", Credit::Inherited)]
 #[case::stylerule_off_level_floor_none(Source::StyleRule, "off", 0, None, "off", Credit::Inherited)]
-#[case::stylerule_off_level_floor_off(Source::StyleRule, "off", 0, Some("off"), "off", Credit::Inherited)]
-#[case::stylerule_off_level_floor_suggestion(Source::StyleRule, "off", 0, Some("suggestion"), "off", Credit::Inherited)]
-#[case::stylerule_off_level_floor_warning(Source::StyleRule, "off", 0, Some("warning"), "off", Credit::Inherited)]
-#[case::stylerule_off_level_floor_error(Source::StyleRule, "off", 0, Some("error"), "off", Credit::Inherited)]
+#[case::stylerule_off_level_floor_off(
+    Source::StyleRule,
+    "off",
+    0,
+    Some("off"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylerule_off_level_floor_suggestion(
+    Source::StyleRule,
+    "off",
+    0,
+    Some("suggestion"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylerule_off_level_floor_warning(
+    Source::StyleRule,
+    "off",
+    0,
+    Some("warning"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylerule_off_level_floor_error(
+    Source::StyleRule,
+    "off",
+    0,
+    Some("error"),
+    "off",
+    Credit::Inherited
+)]
 #[case::stylerule_off_up_floor_none(Source::StyleRule, "off", 1, None, "off", Credit::Inherited)]
-#[case::stylerule_off_up_floor_off(Source::StyleRule, "off", 1, Some("off"), "off", Credit::Inherited)]
-#[case::stylerule_off_up_floor_suggestion(Source::StyleRule, "off", 1, Some("suggestion"), "off", Credit::Inherited)]
-#[case::stylerule_off_up_floor_warning(Source::StyleRule, "off", 1, Some("warning"), "off", Credit::Inherited)]
-#[case::stylerule_off_up_floor_error(Source::StyleRule, "off", 1, Some("error"), "off", Credit::Inherited)]
+#[case::stylerule_off_up_floor_off(
+    Source::StyleRule,
+    "off",
+    1,
+    Some("off"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylerule_off_up_floor_suggestion(
+    Source::StyleRule,
+    "off",
+    1,
+    Some("suggestion"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylerule_off_up_floor_warning(
+    Source::StyleRule,
+    "off",
+    1,
+    Some("warning"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylerule_off_up_floor_error(
+    Source::StyleRule,
+    "off",
+    1,
+    Some("error"),
+    "off",
+    Credit::Inherited
+)]
 #[case::stylerule_suggestion_down_floor_none(Source::StyleRule, "suggestion", -1, None, "suggestion", Credit::Inherited)]
 #[case::stylerule_suggestion_down_floor_off(Source::StyleRule, "suggestion", -1, Some("off"), "suggestion", Credit::Inherited)]
 #[case::stylerule_suggestion_down_floor_suggestion(Source::StyleRule, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Inherited)]
 #[case::stylerule_suggestion_down_floor_warning(Source::StyleRule, "suggestion", -1, Some("warning"), "suggestion", Credit::Inherited)]
 #[case::stylerule_suggestion_down_floor_error(Source::StyleRule, "suggestion", -1, Some("error"), "suggestion", Credit::Inherited)]
-#[case::stylerule_suggestion_level_floor_none(Source::StyleRule, "suggestion", 0, None, "suggestion", Credit::Inherited)]
-#[case::stylerule_suggestion_level_floor_off(Source::StyleRule, "suggestion", 0, Some("off"), "suggestion", Credit::Inherited)]
-#[case::stylerule_suggestion_level_floor_suggestion(Source::StyleRule, "suggestion", 0, Some("suggestion"), "suggestion", Credit::Inherited)]
-#[case::stylerule_suggestion_level_floor_warning(Source::StyleRule, "suggestion", 0, Some("warning"), "suggestion", Credit::Inherited)]
-#[case::stylerule_suggestion_level_floor_error(Source::StyleRule, "suggestion", 0, Some("error"), "suggestion", Credit::Inherited)]
-#[case::stylerule_suggestion_up_floor_none(Source::StyleRule, "suggestion", 1, None, "warning", Credit::Shift)]
-#[case::stylerule_suggestion_up_floor_off(Source::StyleRule, "suggestion", 1, Some("off"), "warning", Credit::Shift)]
-#[case::stylerule_suggestion_up_floor_suggestion(Source::StyleRule, "suggestion", 1, Some("suggestion"), "warning", Credit::Shift)]
-#[case::stylerule_suggestion_up_floor_warning(Source::StyleRule, "suggestion", 1, Some("warning"), "warning", Credit::Shift)]
-#[case::stylerule_suggestion_up_floor_error(Source::StyleRule, "suggestion", 1, Some("error"), "warning", Credit::Shift)]
+#[case::stylerule_suggestion_level_floor_none(
+    Source::StyleRule,
+    "suggestion",
+    0,
+    None,
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylerule_suggestion_level_floor_off(
+    Source::StyleRule,
+    "suggestion",
+    0,
+    Some("off"),
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylerule_suggestion_level_floor_suggestion(
+    Source::StyleRule,
+    "suggestion",
+    0,
+    Some("suggestion"),
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylerule_suggestion_level_floor_warning(
+    Source::StyleRule,
+    "suggestion",
+    0,
+    Some("warning"),
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylerule_suggestion_level_floor_error(
+    Source::StyleRule,
+    "suggestion",
+    0,
+    Some("error"),
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylerule_suggestion_up_floor_none(
+    Source::StyleRule,
+    "suggestion",
+    1,
+    None,
+    "warning",
+    Credit::Shift
+)]
+#[case::stylerule_suggestion_up_floor_off(
+    Source::StyleRule,
+    "suggestion",
+    1,
+    Some("off"),
+    "warning",
+    Credit::Shift
+)]
+#[case::stylerule_suggestion_up_floor_suggestion(
+    Source::StyleRule,
+    "suggestion",
+    1,
+    Some("suggestion"),
+    "warning",
+    Credit::Shift
+)]
+#[case::stylerule_suggestion_up_floor_warning(
+    Source::StyleRule,
+    "suggestion",
+    1,
+    Some("warning"),
+    "warning",
+    Credit::Shift
+)]
+#[case::stylerule_suggestion_up_floor_error(
+    Source::StyleRule,
+    "suggestion",
+    1,
+    Some("error"),
+    "warning",
+    Credit::Shift
+)]
 #[case::stylerule_warning_down_floor_none(Source::StyleRule, "warning", -1, None, "suggestion", Credit::Shift)]
 #[case::stylerule_warning_down_floor_off(Source::StyleRule, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::stylerule_warning_down_floor_suggestion(Source::StyleRule, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
 #[case::stylerule_warning_down_floor_warning(Source::StyleRule, "warning", -1, Some("warning"), "suggestion", Credit::Shift)]
 #[case::stylerule_warning_down_floor_error(Source::StyleRule, "warning", -1, Some("error"), "suggestion", Credit::Shift)]
-#[case::stylerule_warning_level_floor_none(Source::StyleRule, "warning", 0, None, "warning", Credit::Inherited)]
-#[case::stylerule_warning_level_floor_off(Source::StyleRule, "warning", 0, Some("off"), "warning", Credit::Inherited)]
-#[case::stylerule_warning_level_floor_suggestion(Source::StyleRule, "warning", 0, Some("suggestion"), "warning", Credit::Inherited)]
-#[case::stylerule_warning_level_floor_warning(Source::StyleRule, "warning", 0, Some("warning"), "warning", Credit::Inherited)]
-#[case::stylerule_warning_level_floor_error(Source::StyleRule, "warning", 0, Some("error"), "warning", Credit::Inherited)]
-#[case::stylerule_warning_up_floor_none(Source::StyleRule, "warning", 1, None, "error", Credit::Shift)]
-#[case::stylerule_warning_up_floor_off(Source::StyleRule, "warning", 1, Some("off"), "error", Credit::Shift)]
-#[case::stylerule_warning_up_floor_suggestion(Source::StyleRule, "warning", 1, Some("suggestion"), "error", Credit::Shift)]
-#[case::stylerule_warning_up_floor_warning(Source::StyleRule, "warning", 1, Some("warning"), "error", Credit::Shift)]
-#[case::stylerule_warning_up_floor_error(Source::StyleRule, "warning", 1, Some("error"), "error", Credit::Shift)]
+#[case::stylerule_warning_level_floor_none(
+    Source::StyleRule,
+    "warning",
+    0,
+    None,
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylerule_warning_level_floor_off(
+    Source::StyleRule,
+    "warning",
+    0,
+    Some("off"),
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylerule_warning_level_floor_suggestion(
+    Source::StyleRule,
+    "warning",
+    0,
+    Some("suggestion"),
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylerule_warning_level_floor_warning(
+    Source::StyleRule,
+    "warning",
+    0,
+    Some("warning"),
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylerule_warning_level_floor_error(
+    Source::StyleRule,
+    "warning",
+    0,
+    Some("error"),
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylerule_warning_up_floor_none(
+    Source::StyleRule,
+    "warning",
+    1,
+    None,
+    "error",
+    Credit::Shift
+)]
+#[case::stylerule_warning_up_floor_off(
+    Source::StyleRule,
+    "warning",
+    1,
+    Some("off"),
+    "error",
+    Credit::Shift
+)]
+#[case::stylerule_warning_up_floor_suggestion(
+    Source::StyleRule,
+    "warning",
+    1,
+    Some("suggestion"),
+    "error",
+    Credit::Shift
+)]
+#[case::stylerule_warning_up_floor_warning(
+    Source::StyleRule,
+    "warning",
+    1,
+    Some("warning"),
+    "error",
+    Credit::Shift
+)]
+#[case::stylerule_warning_up_floor_error(
+    Source::StyleRule,
+    "warning",
+    1,
+    Some("error"),
+    "error",
+    Credit::Shift
+)]
 #[case::stylerule_error_down_floor_none(Source::StyleRule, "error", -1, None, "warning", Credit::Shift)]
 #[case::stylerule_error_down_floor_off(Source::StyleRule, "error", -1, Some("off"), "warning", Credit::Shift)]
 #[case::stylerule_error_down_floor_suggestion(Source::StyleRule, "error", -1, Some("suggestion"), "warning", Credit::Shift)]
 #[case::stylerule_error_down_floor_warning(Source::StyleRule, "error", -1, Some("warning"), "warning", Credit::Shift)]
 #[case::stylerule_error_down_floor_error(Source::StyleRule, "error", -1, Some("error"), "warning", Credit::Shift)]
-#[case::stylerule_error_level_floor_none(Source::StyleRule, "error", 0, None, "error", Credit::Inherited)]
-#[case::stylerule_error_level_floor_off(Source::StyleRule, "error", 0, Some("off"), "error", Credit::Inherited)]
-#[case::stylerule_error_level_floor_suggestion(Source::StyleRule, "error", 0, Some("suggestion"), "error", Credit::Inherited)]
-#[case::stylerule_error_level_floor_warning(Source::StyleRule, "error", 0, Some("warning"), "error", Credit::Inherited)]
-#[case::stylerule_error_level_floor_error(Source::StyleRule, "error", 0, Some("error"), "error", Credit::Inherited)]
-#[case::stylerule_error_up_floor_none(Source::StyleRule, "error", 1, None, "error", Credit::Inherited)]
-#[case::stylerule_error_up_floor_off(Source::StyleRule, "error", 1, Some("off"), "error", Credit::Inherited)]
-#[case::stylerule_error_up_floor_suggestion(Source::StyleRule, "error", 1, Some("suggestion"), "error", Credit::Inherited)]
-#[case::stylerule_error_up_floor_warning(Source::StyleRule, "error", 1, Some("warning"), "error", Credit::Inherited)]
-#[case::stylerule_error_up_floor_error(Source::StyleRule, "error", 1, Some("error"), "error", Credit::Inherited)]
+#[case::stylerule_error_level_floor_none(
+    Source::StyleRule,
+    "error",
+    0,
+    None,
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_level_floor_off(
+    Source::StyleRule,
+    "error",
+    0,
+    Some("off"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_level_floor_suggestion(
+    Source::StyleRule,
+    "error",
+    0,
+    Some("suggestion"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_level_floor_warning(
+    Source::StyleRule,
+    "error",
+    0,
+    Some("warning"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_level_floor_error(
+    Source::StyleRule,
+    "error",
+    0,
+    Some("error"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_up_floor_none(
+    Source::StyleRule,
+    "error",
+    1,
+    None,
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_up_floor_off(
+    Source::StyleRule,
+    "error",
+    1,
+    Some("off"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_up_floor_suggestion(
+    Source::StyleRule,
+    "error",
+    1,
+    Some("suggestion"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_up_floor_warning(
+    Source::StyleRule,
+    "error",
+    1,
+    Some("warning"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylerule_error_up_floor_error(
+    Source::StyleRule,
+    "error",
+    1,
+    Some("error"),
+    "error",
+    Credit::Inherited
+)]
 #[case::stylecategory_off_down_floor_none(Source::StyleCategory, "off", -1, None, "off", Credit::Inherited)]
 #[case::stylecategory_off_down_floor_off(Source::StyleCategory, "off", -1, Some("off"), "off", Credit::Inherited)]
 #[case::stylecategory_off_down_floor_suggestion(Source::StyleCategory, "off", -1, Some("suggestion"), "off", Credit::Inherited)]
 #[case::stylecategory_off_down_floor_warning(Source::StyleCategory, "off", -1, Some("warning"), "off", Credit::Inherited)]
 #[case::stylecategory_off_down_floor_error(Source::StyleCategory, "off", -1, Some("error"), "off", Credit::Inherited)]
-#[case::stylecategory_off_level_floor_none(Source::StyleCategory, "off", 0, None, "off", Credit::Inherited)]
-#[case::stylecategory_off_level_floor_off(Source::StyleCategory, "off", 0, Some("off"), "off", Credit::Inherited)]
-#[case::stylecategory_off_level_floor_suggestion(Source::StyleCategory, "off", 0, Some("suggestion"), "off", Credit::Inherited)]
-#[case::stylecategory_off_level_floor_warning(Source::StyleCategory, "off", 0, Some("warning"), "off", Credit::Inherited)]
-#[case::stylecategory_off_level_floor_error(Source::StyleCategory, "off", 0, Some("error"), "off", Credit::Inherited)]
-#[case::stylecategory_off_up_floor_none(Source::StyleCategory, "off", 1, None, "off", Credit::Inherited)]
-#[case::stylecategory_off_up_floor_off(Source::StyleCategory, "off", 1, Some("off"), "off", Credit::Inherited)]
-#[case::stylecategory_off_up_floor_suggestion(Source::StyleCategory, "off", 1, Some("suggestion"), "off", Credit::Inherited)]
-#[case::stylecategory_off_up_floor_warning(Source::StyleCategory, "off", 1, Some("warning"), "off", Credit::Inherited)]
-#[case::stylecategory_off_up_floor_error(Source::StyleCategory, "off", 1, Some("error"), "off", Credit::Inherited)]
+#[case::stylecategory_off_level_floor_none(
+    Source::StyleCategory,
+    "off",
+    0,
+    None,
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_level_floor_off(
+    Source::StyleCategory,
+    "off",
+    0,
+    Some("off"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_level_floor_suggestion(
+    Source::StyleCategory,
+    "off",
+    0,
+    Some("suggestion"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_level_floor_warning(
+    Source::StyleCategory,
+    "off",
+    0,
+    Some("warning"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_level_floor_error(
+    Source::StyleCategory,
+    "off",
+    0,
+    Some("error"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_up_floor_none(
+    Source::StyleCategory,
+    "off",
+    1,
+    None,
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_up_floor_off(
+    Source::StyleCategory,
+    "off",
+    1,
+    Some("off"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_up_floor_suggestion(
+    Source::StyleCategory,
+    "off",
+    1,
+    Some("suggestion"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_up_floor_warning(
+    Source::StyleCategory,
+    "off",
+    1,
+    Some("warning"),
+    "off",
+    Credit::Inherited
+)]
+#[case::stylecategory_off_up_floor_error(
+    Source::StyleCategory,
+    "off",
+    1,
+    Some("error"),
+    "off",
+    Credit::Inherited
+)]
 #[case::stylecategory_suggestion_down_floor_none(Source::StyleCategory, "suggestion", -1, None, "suggestion", Credit::Inherited)]
 #[case::stylecategory_suggestion_down_floor_off(Source::StyleCategory, "suggestion", -1, Some("off"), "suggestion", Credit::Inherited)]
 #[case::stylecategory_suggestion_down_floor_suggestion(Source::StyleCategory, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Inherited)]
 #[case::stylecategory_suggestion_down_floor_warning(Source::StyleCategory, "suggestion", -1, Some("warning"), "warning", Credit::Floor)]
 #[case::stylecategory_suggestion_down_floor_error(Source::StyleCategory, "suggestion", -1, Some("error"), "error", Credit::Floor)]
-#[case::stylecategory_suggestion_level_floor_none(Source::StyleCategory, "suggestion", 0, None, "suggestion", Credit::Inherited)]
-#[case::stylecategory_suggestion_level_floor_off(Source::StyleCategory, "suggestion", 0, Some("off"), "suggestion", Credit::Inherited)]
-#[case::stylecategory_suggestion_level_floor_suggestion(Source::StyleCategory, "suggestion", 0, Some("suggestion"), "suggestion", Credit::Inherited)]
-#[case::stylecategory_suggestion_level_floor_warning(Source::StyleCategory, "suggestion", 0, Some("warning"), "warning", Credit::Floor)]
-#[case::stylecategory_suggestion_level_floor_error(Source::StyleCategory, "suggestion", 0, Some("error"), "error", Credit::Floor)]
-#[case::stylecategory_suggestion_up_floor_none(Source::StyleCategory, "suggestion", 1, None, "warning", Credit::Shift)]
-#[case::stylecategory_suggestion_up_floor_off(Source::StyleCategory, "suggestion", 1, Some("off"), "warning", Credit::Shift)]
-#[case::stylecategory_suggestion_up_floor_suggestion(Source::StyleCategory, "suggestion", 1, Some("suggestion"), "warning", Credit::Shift)]
-#[case::stylecategory_suggestion_up_floor_warning(Source::StyleCategory, "suggestion", 1, Some("warning"), "warning", Credit::Floor)]
-#[case::stylecategory_suggestion_up_floor_error(Source::StyleCategory, "suggestion", 1, Some("error"), "error", Credit::Floor)]
+#[case::stylecategory_suggestion_level_floor_none(
+    Source::StyleCategory,
+    "suggestion",
+    0,
+    None,
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylecategory_suggestion_level_floor_off(
+    Source::StyleCategory,
+    "suggestion",
+    0,
+    Some("off"),
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylecategory_suggestion_level_floor_suggestion(
+    Source::StyleCategory,
+    "suggestion",
+    0,
+    Some("suggestion"),
+    "suggestion",
+    Credit::Inherited
+)]
+#[case::stylecategory_suggestion_level_floor_warning(
+    Source::StyleCategory,
+    "suggestion",
+    0,
+    Some("warning"),
+    "warning",
+    Credit::Floor
+)]
+#[case::stylecategory_suggestion_level_floor_error(
+    Source::StyleCategory,
+    "suggestion",
+    0,
+    Some("error"),
+    "error",
+    Credit::Floor
+)]
+#[case::stylecategory_suggestion_up_floor_none(
+    Source::StyleCategory,
+    "suggestion",
+    1,
+    None,
+    "warning",
+    Credit::Shift
+)]
+#[case::stylecategory_suggestion_up_floor_off(
+    Source::StyleCategory,
+    "suggestion",
+    1,
+    Some("off"),
+    "warning",
+    Credit::Shift
+)]
+#[case::stylecategory_suggestion_up_floor_suggestion(
+    Source::StyleCategory,
+    "suggestion",
+    1,
+    Some("suggestion"),
+    "warning",
+    Credit::Shift
+)]
+#[case::stylecategory_suggestion_up_floor_warning(
+    Source::StyleCategory,
+    "suggestion",
+    1,
+    Some("warning"),
+    "warning",
+    Credit::Floor
+)]
+#[case::stylecategory_suggestion_up_floor_error(
+    Source::StyleCategory,
+    "suggestion",
+    1,
+    Some("error"),
+    "error",
+    Credit::Floor
+)]
 #[case::stylecategory_warning_down_floor_none(Source::StyleCategory, "warning", -1, None, "suggestion", Credit::Shift)]
 #[case::stylecategory_warning_down_floor_off(Source::StyleCategory, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::stylecategory_warning_down_floor_suggestion(Source::StyleCategory, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
 #[case::stylecategory_warning_down_floor_warning(Source::StyleCategory, "warning", -1, Some("warning"), "warning", Credit::Floor)]
 #[case::stylecategory_warning_down_floor_error(Source::StyleCategory, "warning", -1, Some("error"), "error", Credit::Floor)]
-#[case::stylecategory_warning_level_floor_none(Source::StyleCategory, "warning", 0, None, "warning", Credit::Inherited)]
-#[case::stylecategory_warning_level_floor_off(Source::StyleCategory, "warning", 0, Some("off"), "warning", Credit::Inherited)]
-#[case::stylecategory_warning_level_floor_suggestion(Source::StyleCategory, "warning", 0, Some("suggestion"), "warning", Credit::Inherited)]
-#[case::stylecategory_warning_level_floor_warning(Source::StyleCategory, "warning", 0, Some("warning"), "warning", Credit::Inherited)]
-#[case::stylecategory_warning_level_floor_error(Source::StyleCategory, "warning", 0, Some("error"), "error", Credit::Floor)]
-#[case::stylecategory_warning_up_floor_none(Source::StyleCategory, "warning", 1, None, "error", Credit::Shift)]
-#[case::stylecategory_warning_up_floor_off(Source::StyleCategory, "warning", 1, Some("off"), "error", Credit::Shift)]
-#[case::stylecategory_warning_up_floor_suggestion(Source::StyleCategory, "warning", 1, Some("suggestion"), "error", Credit::Shift)]
-#[case::stylecategory_warning_up_floor_warning(Source::StyleCategory, "warning", 1, Some("warning"), "error", Credit::Shift)]
-#[case::stylecategory_warning_up_floor_error(Source::StyleCategory, "warning", 1, Some("error"), "error", Credit::Floor)]
+#[case::stylecategory_warning_level_floor_none(
+    Source::StyleCategory,
+    "warning",
+    0,
+    None,
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylecategory_warning_level_floor_off(
+    Source::StyleCategory,
+    "warning",
+    0,
+    Some("off"),
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylecategory_warning_level_floor_suggestion(
+    Source::StyleCategory,
+    "warning",
+    0,
+    Some("suggestion"),
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylecategory_warning_level_floor_warning(
+    Source::StyleCategory,
+    "warning",
+    0,
+    Some("warning"),
+    "warning",
+    Credit::Inherited
+)]
+#[case::stylecategory_warning_level_floor_error(
+    Source::StyleCategory,
+    "warning",
+    0,
+    Some("error"),
+    "error",
+    Credit::Floor
+)]
+#[case::stylecategory_warning_up_floor_none(
+    Source::StyleCategory,
+    "warning",
+    1,
+    None,
+    "error",
+    Credit::Shift
+)]
+#[case::stylecategory_warning_up_floor_off(
+    Source::StyleCategory,
+    "warning",
+    1,
+    Some("off"),
+    "error",
+    Credit::Shift
+)]
+#[case::stylecategory_warning_up_floor_suggestion(
+    Source::StyleCategory,
+    "warning",
+    1,
+    Some("suggestion"),
+    "error",
+    Credit::Shift
+)]
+#[case::stylecategory_warning_up_floor_warning(
+    Source::StyleCategory,
+    "warning",
+    1,
+    Some("warning"),
+    "error",
+    Credit::Shift
+)]
+#[case::stylecategory_warning_up_floor_error(
+    Source::StyleCategory,
+    "warning",
+    1,
+    Some("error"),
+    "error",
+    Credit::Floor
+)]
 #[case::stylecategory_error_down_floor_none(Source::StyleCategory, "error", -1, None, "warning", Credit::Shift)]
 #[case::stylecategory_error_down_floor_off(Source::StyleCategory, "error", -1, Some("off"), "warning", Credit::Shift)]
 #[case::stylecategory_error_down_floor_suggestion(Source::StyleCategory, "error", -1, Some("suggestion"), "warning", Credit::Shift)]
 #[case::stylecategory_error_down_floor_warning(Source::StyleCategory, "error", -1, Some("warning"), "warning", Credit::Shift)]
 #[case::stylecategory_error_down_floor_error(Source::StyleCategory, "error", -1, Some("error"), "error", Credit::Floor)]
-#[case::stylecategory_error_level_floor_none(Source::StyleCategory, "error", 0, None, "error", Credit::Inherited)]
-#[case::stylecategory_error_level_floor_off(Source::StyleCategory, "error", 0, Some("off"), "error", Credit::Inherited)]
-#[case::stylecategory_error_level_floor_suggestion(Source::StyleCategory, "error", 0, Some("suggestion"), "error", Credit::Inherited)]
-#[case::stylecategory_error_level_floor_warning(Source::StyleCategory, "error", 0, Some("warning"), "error", Credit::Inherited)]
-#[case::stylecategory_error_level_floor_error(Source::StyleCategory, "error", 0, Some("error"), "error", Credit::Inherited)]
-#[case::stylecategory_error_up_floor_none(Source::StyleCategory, "error", 1, None, "error", Credit::Inherited)]
-#[case::stylecategory_error_up_floor_off(Source::StyleCategory, "error", 1, Some("off"), "error", Credit::Inherited)]
-#[case::stylecategory_error_up_floor_suggestion(Source::StyleCategory, "error", 1, Some("suggestion"), "error", Credit::Inherited)]
-#[case::stylecategory_error_up_floor_warning(Source::StyleCategory, "error", 1, Some("warning"), "error", Credit::Inherited)]
-#[case::stylecategory_error_up_floor_error(Source::StyleCategory, "error", 1, Some("error"), "error", Credit::Inherited)]
+#[case::stylecategory_error_level_floor_none(
+    Source::StyleCategory,
+    "error",
+    0,
+    None,
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_level_floor_off(
+    Source::StyleCategory,
+    "error",
+    0,
+    Some("off"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_level_floor_suggestion(
+    Source::StyleCategory,
+    "error",
+    0,
+    Some("suggestion"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_level_floor_warning(
+    Source::StyleCategory,
+    "error",
+    0,
+    Some("warning"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_level_floor_error(
+    Source::StyleCategory,
+    "error",
+    0,
+    Some("error"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_up_floor_none(
+    Source::StyleCategory,
+    "error",
+    1,
+    None,
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_up_floor_off(
+    Source::StyleCategory,
+    "error",
+    1,
+    Some("off"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_up_floor_suggestion(
+    Source::StyleCategory,
+    "error",
+    1,
+    Some("suggestion"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_up_floor_warning(
+    Source::StyleCategory,
+    "error",
+    1,
+    Some("warning"),
+    "error",
+    Credit::Inherited
+)]
+#[case::stylecategory_error_up_floor_error(
+    Source::StyleCategory,
+    "error",
+    1,
+    Some("error"),
+    "error",
+    Credit::Inherited
+)]
 #[case::definition_suggestion_down_floor_none(Source::Definition, "suggestion", -1, None, "suggestion", Credit::Nothing)]
 #[case::definition_suggestion_down_floor_off(Source::Definition, "suggestion", -1, Some("off"), "suggestion", Credit::Nothing)]
 #[case::definition_suggestion_down_floor_suggestion(Source::Definition, "suggestion", -1, Some("suggestion"), "suggestion", Credit::Nothing)]
 #[case::definition_suggestion_down_floor_warning(Source::Definition, "suggestion", -1, Some("warning"), "suggestion", Credit::Nothing)]
 #[case::definition_suggestion_down_floor_error(Source::Definition, "suggestion", -1, Some("error"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_level_floor_none(Source::Definition, "suggestion", 0, None, "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_level_floor_off(Source::Definition, "suggestion", 0, Some("off"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_level_floor_suggestion(Source::Definition, "suggestion", 0, Some("suggestion"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_level_floor_warning(Source::Definition, "suggestion", 0, Some("warning"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_level_floor_error(Source::Definition, "suggestion", 0, Some("error"), "suggestion", Credit::Nothing)]
-#[case::definition_suggestion_up_floor_none(Source::Definition, "suggestion", 1, None, "warning", Credit::Shift)]
-#[case::definition_suggestion_up_floor_off(Source::Definition, "suggestion", 1, Some("off"), "warning", Credit::Shift)]
-#[case::definition_suggestion_up_floor_suggestion(Source::Definition, "suggestion", 1, Some("suggestion"), "warning", Credit::Shift)]
-#[case::definition_suggestion_up_floor_warning(Source::Definition, "suggestion", 1, Some("warning"), "warning", Credit::Shift)]
-#[case::definition_suggestion_up_floor_error(Source::Definition, "suggestion", 1, Some("error"), "warning", Credit::Shift)]
+#[case::definition_suggestion_level_floor_none(
+    Source::Definition,
+    "suggestion",
+    0,
+    None,
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_off(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("off"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_suggestion(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("suggestion"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_warning(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("warning"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_level_floor_error(
+    Source::Definition,
+    "suggestion",
+    0,
+    Some("error"),
+    "suggestion",
+    Credit::Nothing
+)]
+#[case::definition_suggestion_up_floor_none(
+    Source::Definition,
+    "suggestion",
+    1,
+    None,
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_off(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("off"),
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_suggestion(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("suggestion"),
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_warning(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("warning"),
+    "warning",
+    Credit::Shift
+)]
+#[case::definition_suggestion_up_floor_error(
+    Source::Definition,
+    "suggestion",
+    1,
+    Some("error"),
+    "warning",
+    Credit::Shift
+)]
 #[case::definition_warning_down_floor_none(Source::Definition, "warning", -1, None, "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_off(Source::Definition, "warning", -1, Some("off"), "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_suggestion(Source::Definition, "warning", -1, Some("suggestion"), "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_warning(Source::Definition, "warning", -1, Some("warning"), "suggestion", Credit::Shift)]
 #[case::definition_warning_down_floor_error(Source::Definition, "warning", -1, Some("error"), "suggestion", Credit::Shift)]
-#[case::definition_warning_level_floor_none(Source::Definition, "warning", 0, None, "warning", Credit::Nothing)]
-#[case::definition_warning_level_floor_off(Source::Definition, "warning", 0, Some("off"), "warning", Credit::Nothing)]
-#[case::definition_warning_level_floor_suggestion(Source::Definition, "warning", 0, Some("suggestion"), "warning", Credit::Nothing)]
-#[case::definition_warning_level_floor_warning(Source::Definition, "warning", 0, Some("warning"), "warning", Credit::Nothing)]
-#[case::definition_warning_level_floor_error(Source::Definition, "warning", 0, Some("error"), "warning", Credit::Nothing)]
-#[case::definition_warning_up_floor_none(Source::Definition, "warning", 1, None, "error", Credit::Shift)]
-#[case::definition_warning_up_floor_off(Source::Definition, "warning", 1, Some("off"), "error", Credit::Shift)]
-#[case::definition_warning_up_floor_suggestion(Source::Definition, "warning", 1, Some("suggestion"), "error", Credit::Shift)]
-#[case::definition_warning_up_floor_warning(Source::Definition, "warning", 1, Some("warning"), "error", Credit::Shift)]
-#[case::definition_warning_up_floor_error(Source::Definition, "warning", 1, Some("error"), "error", Credit::Shift)]
+#[case::definition_warning_level_floor_none(
+    Source::Definition,
+    "warning",
+    0,
+    None,
+    "warning",
+    Credit::Nothing
+)]
+#[case::definition_warning_level_floor_off(
+    Source::Definition,
+    "warning",
+    0,
+    Some("off"),
+    "warning",
+    Credit::Nothing
+)]
+#[case::definition_warning_level_floor_suggestion(
+    Source::Definition,
+    "warning",
+    0,
+    Some("suggestion"),
+    "warning",
+    Credit::Nothing
+)]
+#[case::definition_warning_level_floor_warning(
+    Source::Definition,
+    "warning",
+    0,
+    Some("warning"),
+    "warning",
+    Credit::Nothing
+)]
+#[case::definition_warning_level_floor_error(
+    Source::Definition,
+    "warning",
+    0,
+    Some("error"),
+    "warning",
+    Credit::Nothing
+)]
+#[case::definition_warning_up_floor_none(
+    Source::Definition,
+    "warning",
+    1,
+    None,
+    "error",
+    Credit::Shift
+)]
+#[case::definition_warning_up_floor_off(
+    Source::Definition,
+    "warning",
+    1,
+    Some("off"),
+    "error",
+    Credit::Shift
+)]
+#[case::definition_warning_up_floor_suggestion(
+    Source::Definition,
+    "warning",
+    1,
+    Some("suggestion"),
+    "error",
+    Credit::Shift
+)]
+#[case::definition_warning_up_floor_warning(
+    Source::Definition,
+    "warning",
+    1,
+    Some("warning"),
+    "error",
+    Credit::Shift
+)]
+#[case::definition_warning_up_floor_error(
+    Source::Definition,
+    "warning",
+    1,
+    Some("error"),
+    "error",
+    Credit::Shift
+)]
 #[case::definition_error_down_floor_none(Source::Definition, "error", -1, None, "warning", Credit::Shift)]
 #[case::definition_error_down_floor_off(Source::Definition, "error", -1, Some("off"), "warning", Credit::Shift)]
 #[case::definition_error_down_floor_suggestion(Source::Definition, "error", -1, Some("suggestion"), "warning", Credit::Shift)]
 #[case::definition_error_down_floor_warning(Source::Definition, "error", -1, Some("warning"), "warning", Credit::Shift)]
 #[case::definition_error_down_floor_error(Source::Definition, "error", -1, Some("error"), "warning", Credit::Shift)]
-#[case::definition_error_level_floor_none(Source::Definition, "error", 0, None, "error", Credit::Nothing)]
-#[case::definition_error_level_floor_off(Source::Definition, "error", 0, Some("off"), "error", Credit::Nothing)]
-#[case::definition_error_level_floor_suggestion(Source::Definition, "error", 0, Some("suggestion"), "error", Credit::Nothing)]
-#[case::definition_error_level_floor_warning(Source::Definition, "error", 0, Some("warning"), "error", Credit::Nothing)]
-#[case::definition_error_level_floor_error(Source::Definition, "error", 0, Some("error"), "error", Credit::Nothing)]
-#[case::definition_error_up_floor_none(Source::Definition, "error", 1, None, "error", Credit::Nothing)]
-#[case::definition_error_up_floor_off(Source::Definition, "error", 1, Some("off"), "error", Credit::Nothing)]
-#[case::definition_error_up_floor_suggestion(Source::Definition, "error", 1, Some("suggestion"), "error", Credit::Nothing)]
-#[case::definition_error_up_floor_warning(Source::Definition, "error", 1, Some("warning"), "error", Credit::Nothing)]
-#[case::definition_error_up_floor_error(Source::Definition, "error", 1, Some("error"), "error", Credit::Nothing)]
-#[case::config_rule_up_floor_error(Source::ConfigRule, "suggestion", 1, Some("error"), "suggestion", Credit::Entry)]
-#[case::config_rule_off_up_floor_error(Source::ConfigRule, "off", 1, Some("error"), "off", Credit::Entry)]
-#[case::config_category_up(Source::ConfigCategory, "suggestion", 1, None, "suggestion", Credit::Entry)]
+#[case::definition_error_level_floor_none(
+    Source::Definition,
+    "error",
+    0,
+    None,
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_level_floor_off(
+    Source::Definition,
+    "error",
+    0,
+    Some("off"),
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_level_floor_suggestion(
+    Source::Definition,
+    "error",
+    0,
+    Some("suggestion"),
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_level_floor_warning(
+    Source::Definition,
+    "error",
+    0,
+    Some("warning"),
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_level_floor_error(
+    Source::Definition,
+    "error",
+    0,
+    Some("error"),
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_up_floor_none(
+    Source::Definition,
+    "error",
+    1,
+    None,
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_up_floor_off(
+    Source::Definition,
+    "error",
+    1,
+    Some("off"),
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_up_floor_suggestion(
+    Source::Definition,
+    "error",
+    1,
+    Some("suggestion"),
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_up_floor_warning(
+    Source::Definition,
+    "error",
+    1,
+    Some("warning"),
+    "error",
+    Credit::Nothing
+)]
+#[case::definition_error_up_floor_error(
+    Source::Definition,
+    "error",
+    1,
+    Some("error"),
+    "error",
+    Credit::Nothing
+)]
+#[case::config_rule_up_floor_error(
+    Source::ConfigRule,
+    "suggestion",
+    1,
+    Some("error"),
+    "suggestion",
+    Credit::Entry
+)]
+#[case::config_rule_off_up_floor_error(
+    Source::ConfigRule,
+    "off",
+    1,
+    Some("error"),
+    "off",
+    Credit::Entry
+)]
+#[case::config_category_up(
+    Source::ConfigCategory,
+    "suggestion",
+    1,
+    None,
+    "suggestion",
+    Credit::Entry
+)]
 #[case::config_category_down(Source::ConfigCategory, "error", -1, None, "error", Credit::Entry)]
-#[case::config_category_up_floor_warning(Source::ConfigCategory, "suggestion", 1, Some("warning"), "warning", Credit::Floor)]
+#[case::config_category_up_floor_warning(
+    Source::ConfigCategory,
+    "suggestion",
+    1,
+    Some("warning"),
+    "warning",
+    Credit::Floor
+)]
 fn every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
     #[case] source: Source,
     #[case] level: &str,
