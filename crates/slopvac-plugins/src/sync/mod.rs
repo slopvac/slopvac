@@ -81,6 +81,7 @@ use crate::lock::{
     LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
     outdated as lock_outdated,
 };
+use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
 use crate::oci::{
@@ -249,29 +250,6 @@ pub fn verified_signer<'p>(
         Err(e) => return Err(e),
     };
     Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
-}
-
-/// The `kind` field of a plugin manifest.
-#[derive(serde::Deserialize)]
-struct DeclaredKind {
-    kind: Option<String>,
-}
-
-/// The kind that the manifest of plugin `id` declares, or the refusal that says why it gives none.
-/// The TOML error is not kept: it can quote the manifest. The UTF-8 error is kept, because it
-/// holds offsets only.
-fn declared_kind(id: &PackId, manifest: Option<&[u8]>) -> Result<String, SyncError> {
-    let no_kind = |reason| SyncError::ManifestNoKind {
-        id: id.clone(),
-        reason,
-    };
-    let bytes = manifest.ok_or_else(|| no_kind(NoKind::Missing))?;
-    let text = std::str::from_utf8(bytes).map_err(|source| SyncError::ManifestNotUtf8 {
-        id: id.clone(),
-        source,
-    })?;
-    let declared: DeclaredKind = toml::from_str(text).map_err(|_| no_kind(NoKind::NotToml))?;
-    declared.kind.ok_or_else(|| no_kind(NoKind::NotNamed))
 }
 
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
@@ -846,7 +824,7 @@ impl<'a> Syncer<'a> {
     /// it before it publishes or records a tree, so no Python environment is built either. A
     /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too.
     fn check_manifest_kind(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
-        if declared_kind(&pack.id, manifest)? == pack.kind.as_str() {
+        if ManifestHead::parse(&pack.id, manifest)?.kind() == pack.kind.as_str() {
             Ok(())
         } else {
             Err(SyncError::ManifestMismatch {
