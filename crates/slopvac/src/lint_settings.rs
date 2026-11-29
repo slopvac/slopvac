@@ -862,11 +862,8 @@ pub(crate) fn severity_shift(resolved: &Resolved) -> i64 {
         .unwrap_or(0)
 }
 
-/// The category's `minimum_severity`, read by every key that names the category.
-pub(crate) fn category_floor<'r>(
-    resolved: &'r Resolved,
-    category: &CategoryKey<'r>,
-) -> Option<&'r str> {
+/// The paths of the category's `minimum_severity`, one for each key that names the category.
+fn floor_paths<'k>(category: &CategoryKey<'k>) -> Vec<Vec<&'k str>> {
     let mut paths = vec![(
         category.qualified,
         vec!["categories", category.qualified, "minimum_severity"],
@@ -874,7 +871,25 @@ pub(crate) fn category_floor<'r>(
     if let Some(bare) = category.bare {
         paths.push((bare, vec!["categories", bare, "minimum_severity"]));
     }
-    resolved.get_by_any(&by_rank(paths)).and_then(Json::as_str)
+    by_rank(paths)
+}
+
+/// The category's `minimum_severity`, read by every key that names the category.
+pub(crate) fn category_floor<'r>(
+    resolved: &'r Resolved,
+    category: &CategoryKey<'r>,
+) -> Option<&'r str> {
+    resolved
+        .get_by_any(&floor_paths(category))
+        .and_then(Json::as_str)
+}
+
+/// The layer and location that set the category's `minimum_severity`.
+pub(crate) fn floor_source<'r>(
+    resolved: &'r Resolved,
+    category: &CategoryKey<'r>,
+) -> Option<&'r ConfigSource> {
+    resolved.source_by_any(&floor_paths(category))
 }
 
 /// The config keys that name one category: its qualified key, and the bare key when no other
@@ -893,8 +908,20 @@ pub(crate) struct LayeredLevel {
     pub(crate) level: Option<Level>,
     /// The entry that won, with its layer and location.
     pub(crate) named: ResolvedLevel,
-    /// Whether the profile's `severity_shift` moved the level.
-    pub(crate) shifted: bool,
+    /// What decided the final level.
+    pub(crate) decided: Decided,
+}
+
+/// What decided the final level of a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decided {
+    /// The entry that won: its level stands, or the floor gives the same level.
+    Entry,
+    /// The profile's `severity_shift`: the floored level differs from the floored level
+    /// without the shift.
+    Shift,
+    /// The category's `minimum_severity`: it raised the level, and the shift changed nothing.
+    Floor,
 }
 
 /// The level that the layers give `rule`, or `None` when no layer names it or its category.
@@ -930,25 +957,24 @@ pub(crate) fn layered_level(
     let keys = by_rank(keys);
     let named = resolved.level_by_any_unfloored(&keys, &categories)?;
     let inherited = is_inherited(named.source.layer);
-    let mut moved = false;
-    let level = engine_level(named.level).map(|l| {
-        let l = if inherited {
-            let to = shifted(l, shift);
-            moved = to != l;
-            to
+    let by_category = named.from == LevelFrom::Category;
+    let floor_of = |l: Level| if by_category { floored(l, floor) } else { l };
+    let outcome = engine_level(named.level).map(|base| {
+        let moved = if inherited { shifted(base, shift) } else { base };
+        let level = floor_of(moved);
+        let decided = if level != floor_of(base) {
+            Decided::Shift
+        } else if level != moved {
+            Decided::Floor
         } else {
-            l
+            Decided::Entry
         };
-        if named.from == LevelFrom::Category {
-            floored(l, floor)
-        } else {
-            l
-        }
+        (level, decided)
     });
     Some(LayeredLevel {
-        level,
+        level: outcome.map(|(level, _)| level),
         named,
-        shifted: moved,
+        decided: outcome.map_or(Decided::Entry, |(_, decided)| decided),
     })
 }
 

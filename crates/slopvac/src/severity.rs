@@ -17,7 +17,7 @@ use slopvac_rules::LoadedRule;
 
 use crate::errors::CliError;
 use crate::lint_messages::LintOptionError;
-use crate::lint_settings;
+use crate::lint_settings::{self, Decided};
 use crate::redact;
 use crate::rule_catalog::Catalog;
 
@@ -256,10 +256,13 @@ impl Severities {
         if let Some(layered) = layered
             && let Some(level) = layered.level
         {
-            let from = if layered.shifted {
-                self.shift_from()
-            } else {
-                Some(describe(&layered.named.source))
+            let entry = || Some(describe(&layered.named.source));
+            let from = match layered.decided {
+                Decided::Shift => self.shift_from(),
+                Decided::Floor => lint_settings::floor_source(&self.resolved, &key)
+                    .map(describe)
+                    .or_else(entry),
+                Decided::Entry => entry(),
             };
             return Effective {
                 level: lint_settings::level_word(level).to_owned(),
