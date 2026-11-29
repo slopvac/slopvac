@@ -127,7 +127,6 @@ docs-site:
   - 'schemas/**'
   # The site reads the plugin protocol code tables from this generated file.
   - 'docs/reference/plugin-protocol-codes.json'
-  - 'packages/slopvac-lint/src/slopvac/rules/**'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'
