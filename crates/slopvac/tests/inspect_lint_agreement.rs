@@ -319,13 +319,23 @@ fn the_shift_is_named_when_it_decides_the_level(#[values("rules", "explain")] cm
     );
 }
 
+const ERROR_FLOOR: &str = "\n[categories.prose-craft]\nminimum_severity = \"error\"\n";
+
+// The floor is named when it decides the level: it undoes the shift, or it gives the level
+// that the shift would have given.
 #[rstest]
-fn the_floor_is_named_when_it_undoes_the_shift(#[values("rules", "explain")] cmd: &str) {
-    let dir = legacy_with(-1, WARNING_FLOOR);
+#[case::it_undoes_the_shift(-1, WARNING_FLOOR)]
+#[case::the_shift_lands_on_it(1, ERROR_FLOOR)]
+fn the_floor_is_named_when_it_decides_the_level(
+    #[case] shift: i64,
+    #[case] floor: &str,
+    #[values("rules", "explain")] cmd: &str,
+) {
+    let dir = legacy_with(shift, floor);
     let from = severity_from(dir.path(), cmd).expect("a severity_from");
     assert!(!from.contains("severity_shift"), "{cmd}: {from}");
     assert!(
-        from.ends_with(&place_of(WARNING_FLOOR, "minimum_severity")),
+        from.ends_with(&place_of(floor, "minimum_severity")),
         "{cmd}: {from}"
     );
 }
