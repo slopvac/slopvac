@@ -11,6 +11,21 @@ use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
 use crate::sign::SignError;
 
+/// Why the extracted manifest of a plugin gives no kind to check against the lock. None of these
+/// carries the manifest's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NoKind {
+    /// The tree has no manifest at its root.
+    Missing,
+    /// The manifest is not UTF-8, so it is not TOML.
+    NotUtf8,
+    /// The manifest is not TOML, or its `kind` is not a string.
+    NotToml,
+    /// The manifest names no `kind`.
+    NotNamed,
+}
+
 /// Why a cached file of a plugin could not be read. The cache holds the file, so none of these is
 /// a missing file; a missing file is absence, and sync fetches it again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +198,15 @@ pub enum SyncError {
         /// Pack id.
         id: PackId,
     },
+    /// The extracted manifest gives no kind, so it cannot match the lock. The code is
+    /// `plugin-manifest-mismatch`, as for a manifest of another kind.
+    #[error("{}", messages::manifest_no_kind(id))]
+    ManifestNoKind {
+        /// Pack id.
+        id: PackId,
+        /// Why the manifest gives no kind.
+        reason: NoKind,
+    },
     /// Safe extraction refused the archive, or a file operation failed.
     #[error("{}", messages::plugin_cause(id, source))]
     Extract {
@@ -237,7 +261,9 @@ impl SyncError {
             Self::LockMismatch(_) => "lock-mismatch",
             Self::CacheTampered { .. } => "cache-tampered",
             Self::CacheUnreadable { .. } => "plugin-store-unreadable",
-            Self::ManifestMismatch { .. } => "plugin-manifest-mismatch",
+            Self::ManifestMismatch { .. } | Self::ManifestNoKind { .. } => {
+                "plugin-manifest-mismatch"
+            }
             Self::DigestMismatch { .. } => "digest-mismatch",
             // A credential helper refused while fetching a signature blob is a
             // login problem, not a bad signature.
