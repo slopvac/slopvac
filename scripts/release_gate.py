@@ -31,7 +31,7 @@ from urllib.parse import urlparse
 
 # The tag forms come from the release workflows' own parser, so the two cannot drift.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_provenance import tag_kind  # noqa: E402
+from release_provenance import tag_kind
 
 PASS, FAIL, INCOMPLETE = "pass", "fail", "incomplete"
 _CONFIG = Path(__file__).with_name("release-gate.toml")
@@ -244,18 +244,22 @@ def _run_kind(tag: str | None) -> str | None:
 
 
 def _pending_rows(path: Path) -> list[tuple[str, str]]:
-    """The (id, owner) pairs of the pending list. Raises ValueError when unusable."""
+    """The (id, owner) pairs of the pending list.
+
+    Raises ValueError when the file cannot be read or parsed, and TypeError when an
+    entry has the wrong shape.
+    """
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise ValueError(f"{path.name} unusable: {err}") from err
     rows = data.get("row", [])
     if not isinstance(rows, list):
-        raise ValueError(f"{path.name}: `row` must be an array of tables")
+        raise TypeError(f"{path.name}: `row` must be an array of tables")
     pairs = []
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
-            raise ValueError(f"{path.name}: row {index} is not a table")
+            raise TypeError(f"{path.name}: row {index} is not a table")
         row_id, owner = row.get("id"), row.get("owner")
         if not isinstance(row_id, str) or not row_id:
             raise ValueError(f"{path.name}: row {index} lacks a string `id`")
@@ -281,7 +285,7 @@ def check_compat_pending(path: Path, tag: str | None) -> Result:
         )
     try:
         pairs = _pending_rows(path)
-    except ValueError as err:
+    except (TypeError, ValueError) as err:
         return Result(result_id, title, INCOMPLETE, str(err))
     listing = ", ".join(f"{row_id} ({owner})" for row_id, owner in pairs)
     pending = f"{len(pairs)} pending: {listing}" if pairs else "none pending"
