@@ -1348,6 +1348,55 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
+    /// A manifest whose id or version differs from the lock entry stops `plugins trust` with
+    /// `plugin-manifest-mismatch`, a message that names the field, and nothing is recorded.
+    #[rstest::rstest]
+    #[case::id("id = \"fmt\"", "id = \"other\"", "id")]
+    #[case::version("version = \"1.0.0\"", "version = \"1.1.0\"", "version")]
+    fn trust_of_a_code_plugin_whose_manifest_differs_from_the_lock_reports_plugin_manifest_mismatch(
+        #[case] from: &str,
+        #[case] to: &str,
+        #[case] field: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\
+             [provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\nhooks = []\n\
+             features = { required = [], optional = [] }\n"
+                .replacen(from, to, 1),
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            format!(
+                "error[plugin-manifest-mismatch]: plugin `fmt`: the installed manifest has \
+                 another {field} than the lock\n"
+            )
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
     /// A manifest over 1 MiB stops `plugins trust` before it parses anything. The command reports
     /// its own code, the debug log names `plugin-too-large`, and nothing is recorded.
     #[test]
@@ -1440,13 +1489,13 @@ mod conformance {
     #[test]
     fn trust_of_a_planted_registry_plugin_without_a_valid_signature_exits_2() {
         use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
-        use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
+        use slopvac_plugins::sync::MEDIA_PACK_LAYER;
         let sandbox = Sandbox::new();
         let archive = plugin_targz(PLUGIN_MANIFEST);
         let manifest = Manifest {
             schema_version: 2,
             media_type: Some(MEDIA_MANIFEST.to_owned()),
-            artifact_type: Some(ARTIFACT_TYPE_PACK.to_owned()),
+            artifact_type: Some(signed_fixture::CODE_TYPE.to_owned()),
             config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
             layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive)],
             subject: None,
@@ -1494,7 +1543,7 @@ mod conformance {
     fn trust_of_a_registry_plugin_with_a_swapped_signature_file_exits_2_and_changes_nothing() {
         use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
         use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
-        use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
+        use slopvac_plugins::sync::MEDIA_PACK_LAYER;
         let sandbox = Sandbox::new();
         let archive = plugin_targz(PLUGIN_MANIFEST);
         let statement = b"{}".to_vec();
@@ -1502,7 +1551,7 @@ mod conformance {
         let manifest = Manifest {
             schema_version: 2,
             media_type: Some(MEDIA_MANIFEST.to_owned()),
-            artifact_type: Some(ARTIFACT_TYPE_PACK.to_owned()),
+            artifact_type: Some(signed_fixture::CODE_TYPE.to_owned()),
             config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
             layers: vec![
                 Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive),
@@ -1558,7 +1607,8 @@ mod conformance {
     /// `fmt` signed by `key` on `registry.example/acme`, with its manifest, layer, statement and
     /// signature in the cache and its lock entry. The tree is not installed.
     fn cache_signed_fmt(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fixture::Published {
-        let p = signed_fixture::publish(
+        let p = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
             key,
             "acme",
             "fmt",
@@ -1621,7 +1671,15 @@ mod conformance {
             ("bin/fmt", b""),
             ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
         ];
-        let p = signed_fixture::publish(key, "acme", "fmt", "1.0.0", SIGNED_NOT_BEFORE, &files);
+        let p = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &files,
+        );
         let mut manifest: Manifest = serde_json::from_slice(&p.manifest).unwrap();
         let store = plugin_store(sandbox);
         let blobs = store.join("blobs");
@@ -2077,7 +2135,8 @@ mod conformance {
             SIGNED_REGISTRY,
         );
 
-        let p = signed_fixture::publish(
+        let p = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
             &key,
             "acme",
             "fmt",
@@ -2313,7 +2372,8 @@ mod conformance {
             ("bin/fmt", b""),
             ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
         ];
-        let p = signed_fixture::publish_claiming(
+        let p = signed_fixture::publish_claiming_as(
+            signed_fixture::CODE_TYPE,
             signer,
             claimed,
             namespace,
