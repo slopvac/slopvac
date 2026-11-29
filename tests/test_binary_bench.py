@@ -207,6 +207,14 @@ def test_a_target_the_shim_cannot_start_is_a_launcher_error(tmp_path, contents, 
         bb.measure(target, {"name": "t", "args": []}, runs=1, warmup=0)
 
 
+@linux_only
+def test_a_target_path_that_is_not_utf8_is_a_launcher_error(tmp_path):
+    # The shim echoes the path in its diagnostic, as raw bytes.
+    target = Path(os.fsdecode(os.fsencode(tmp_path) + b"/missing-\xff"))
+    with pytest.raises(bb.LauncherError, match="cannot start"):
+        bb.measure(target, {"name": "t", "args": []}, runs=1, warmup=0)
+
+
 def test_a_target_that_exits_127_is_recorded_as_exit_127():
     shell = Path(shutil.which("sh"))
     scenario = {"name": "exit 127", "args": ["-c", "exit 127"]}
