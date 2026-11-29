@@ -24,13 +24,19 @@ use slopvac_model::{
 };
 use slopvac_sanitize::line;
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::redact;
 use crate::rule_catalog::Catalog;
+use crate::severity::messages::SeverityMessage;
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
+
+mod messages;
+use messages::{EngineMessage, InputPhrase};
+pub use messages::{message_entries, phrase_entries};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
@@ -207,19 +213,53 @@ impl Run {
         }
     }
 
+    /// Record an input that no reader handles.
+    fn skip_unsupported(&mut self, shown: &str, reason: &str) {
+        let unsupported = EngineMessage::InputUnsupported {
+            shown: shown.to_owned(),
+            reason: reason.to_owned(),
+        };
+        self.skip(
+            unsupported.code(),
+            shown,
+            slopvac_messages::render(&unsupported),
+        );
+    }
+
+    /// Record an input that is not UTF-8.
+    fn skip_not_utf8(&mut self, shown: &str) {
+        let sentence = EngineMessage::InputNotUtf8 {
+            shown: shown.to_owned(),
+        };
+        let refusal = IoMessage::InputNotUtf8 {
+            detail: slopvac_messages::render(&sentence),
+        };
+        self.skip(refusal.code(), shown, refusal.text());
+    }
+
+    /// Record an input that cannot be read, with the sentence that says why.
+    fn skip_unreadable(&mut self, shown: &str, sentence: String) {
+        let refusal = IoMessage::InputUnreadable { detail: sentence };
+        self.skip(refusal.code(), shown, refusal.text());
+    }
+
     /// Record a file the engine could not lint: not checked, so the run exits 2.
     fn skip_engine_error(&mut self, shown: &str, err: &EngineError) {
         // `EngineError` is `#[non_exhaustive]`, so a new variant lands in `lint-failed` until
         // it gets a code of its own.
         // Every refused budget has this code. The `budget` and `limit` keys say which one.
-        let message = format!("{shown}: {}", err.raw_message());
+        let failed = EngineMessage::LintFailed {
+            shown: shown.to_owned(),
+            detail: err.raw_message(),
+        };
+        let message = slopvac_messages::render(&failed);
         match err.budget() {
             Some((budget, limit)) => self.skip_with_data(
                 shown,
                 message,
                 NoticeData::context_budget_exceeded(budget, limit as u64, shown),
             ),
-            None => self.skip("lint-failed", shown, message),
+            None => self.skip(failed.code(), shown, message),
         }
     }
 }
@@ -238,7 +278,7 @@ fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> 
         FileKind::Toml => Ok(Kind::Comments(Language::Toml)),
         FileKind::Source(name) => Language::from_name(name)
             .map(|language| Kind::Comments(language.refine(file_name)))
-            .ok_or("this language has no engine parser yet"),
+            .ok_or(InputPhrase::NoParser.as_static()),
     }
 }
 
@@ -258,7 +298,7 @@ fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {
         // Stdin has no file name, so no dialect is refined.
         return Language::from_name(&plan.language)
             .map(Kind::Comments)
-            .ok_or("this language has no engine parser yet");
+            .ok_or(InputPhrase::NoParser.as_static());
     }
     match plan.language.as_str() {
         // Plain text is read as Markdown, as 2.x reads it.
@@ -266,7 +306,7 @@ fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {
         "mdx" => Ok(Kind::Mdx),
         "rst" => Ok(Kind::Rst),
         "html" => Ok(Kind::Html),
-        _ => Err("this language has no engine parser yet"),
+        _ => Err(InputPhrase::NoParser.as_static()),
     }
 }
 
@@ -313,7 +353,6 @@ fn describe_rejected(
     root: &Path,
     esc: &dyn Fn(&str) -> String,
 ) -> String {
-    use std::fmt::Write as _;
     rejected
         .diagnostics
         .iter()
@@ -323,12 +362,24 @@ fn describe_rejected(
             let mut text = if i == 0 {
                 String::new()
             } else {
-                format!("error[{}]: ", d.code.as_str())
+                // The separator is layout: the template holds no edge space.
+                let mut lead = slopvac_messages::render(&SeverityMessage::LaterCode {
+                    code: d.code.as_str().to_owned(),
+                });
+                lead.push(' ');
+                lead
             };
             text.push_str(&esc(&redact_quoted(&d.message, root)));
-            let _ = write!(text, "\n --> {}:{line}:{column}", esc(&rejected.file));
+            text.push_str("\n ");
+            text.push_str(&slopvac_messages::render(&SeverityMessage::Location {
+                file: esc(&rejected.file),
+                line,
+                column,
+            }));
             if let Some(help) = &d.help {
-                text.push_str("\nhelp: ");
+                text.push('\n');
+                text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+                text.push(' ');
                 text.push_str(&esc(&redact_quoted(help, root)));
             }
             text
@@ -357,7 +408,10 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
         }
     };
     if err.is_legacy() {
-        message.push_str("\nhelp: run `slopvac migrate` to convert it");
+        message.push('\n');
+        message.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+        message.push(' ');
+        message.push_str(&slopvac_config::help_migrate());
     }
     message
 }
@@ -396,11 +450,10 @@ fn budget_data(err: &ConfigError) -> Option<NoticeData> {
 /// The refusal of a `--config` file that does not exist, with the path as given, relative to
 /// `root` when it is absolute.
 pub(crate) fn config_not_found(given: &Path, root: &Path) -> CliError {
-    let shown = redact::shown_path(given, root);
-    CliError::escaping(
-        "config-not-found",
-        &format!("--config {shown}: no such file"),
-    )
+    let refusal = SeverityMessage::ConfigNotFound {
+        shown: redact::shown_path(given, root),
+    };
+    CliError::escaping(refusal.code(), &slopvac_messages::render(&refusal))
 }
 
 /// The outcome of a run that could not start because of `error`: no documents, and a notice
@@ -624,12 +677,32 @@ fn validate_configs(
 fn failure_notice(error: &CliError) -> Notice {
     // The notice keeps the raw text when the error text was escaped for stderr.
     let notice_message = error.report_message.as_deref().unwrap_or(&error.message);
+    // The fallbacks are out of reach for an error from `CliError::new`, but the constructor
+    // accepts an empty message, so they stay. The code is the registered `lint-failed` code.
+    let fallback_code = EngineMessage::LintFailed {
+        shown: String::new(),
+        detail: String::new(),
+    }
+    .code();
     let notice = Notice {
-        code: KebabName::new(error.code)
-            .unwrap_or_else(|_| KebabName::new("lint-failed").expect("lint-failed is kebab-case")),
+        code: KebabName::new(error.code).unwrap_or_else(|_| {
+            #[expect(
+                clippy::expect_used,
+                reason = "the registry rejects a code that is not kebab-case, so `lint-failed` is"
+            )]
+            let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
+            code
+        }),
         level: NoticeLevel::Warning,
-        message: NonEmptyString::new(notice_message.to_owned())
-            .unwrap_or_else(|_| NonEmptyString::new("lint failed").expect("not empty")),
+        message: NonEmptyString::new(notice_message.to_owned()).unwrap_or_else(|_| {
+            #[expect(
+                clippy::expect_used,
+                reason = "a registered text template is never empty, so its text is not"
+            )]
+            let text = NonEmptyString::new(InputPhrase::FailureNoticeFallback.as_static())
+                .expect("the fallback phrase is not empty");
+            text
+        }),
         path: None,
         data: serde_json::Map::new(),
     };
@@ -699,26 +772,28 @@ fn unique_identities(items: &mut [Item]) {
 /// A discovery failure as one line, with paths in the form every other message uses.
 fn discover_message(err: &DiscoverError, root: &Path) -> String {
     let shown = |path: &Path| redact::shown_path(path, root);
-    match err {
-        DiscoverError::NoSuchTarget(target) => {
-            format!("{}: not found", shown(Path::new(target)))
-        }
+    let message = match err {
+        DiscoverError::NoSuchTarget(target) => EngineMessage::DiscoverNotFound {
+            path: shown(Path::new(target)),
+        },
         DiscoverError::UnsupportedSource { path, message } => {
-            format!("{}: {message}", shown(path))
+            EngineMessage::DiscoverSourceUnsupported {
+                path: shown(path),
+                reason: message.clone(),
+            }
         }
         DiscoverError::TooManyAlternatives { pattern, limit } => {
-            format!(
-                "glob {} expands to more than {limit} alternatives",
-                shown(Path::new(pattern))
-            )
+            EngineMessage::DiscoverGlobTooMany {
+                pattern: shown(Path::new(pattern)),
+                limit: *limit,
+            }
         }
-        DiscoverError::InvalidGlob { pattern, .. } => {
-            format!("invalid glob {}", shown(Path::new(pattern)))
-        }
-        DiscoverError::Walk { path, .. } => {
-            format!("{}: cannot walk the directory", shown(path))
-        }
-    }
+        DiscoverError::InvalidGlob { pattern, .. } => EngineMessage::DiscoverGlobInvalid {
+            pattern: shown(Path::new(pattern)),
+        },
+        DiscoverError::Walk { path, .. } => EngineMessage::DiscoverWalkFailed { path: shown(path) },
+    };
+    slopvac_messages::render(&message)
 }
 
 fn collect_stdin(
@@ -742,8 +817,8 @@ fn collect_stdin(
             dir: None,
             path: None,
         }),
-        (Err(why), _) => run.skip("input-unsupported", shown, format!("{shown}: {why}")),
-        (_, Err(_)) => run.skip("input-not-utf8", shown, format!("{shown}: not valid UTF-8")),
+        (Err(why), _) => run.skip_unsupported(shown, why),
+        (_, Err(_)) => run.skip_not_utf8(shown),
     }
     Ok(())
 }
@@ -759,15 +834,25 @@ fn read_document(path: &Path, shown: &str, run: &mut Run) -> Option<Vec<u8>> {
     ) {
         Ok(bytes) => Some(bytes),
         Err(e) if e.input_kind() == Some(slopvac_fs::InputKind::TooLarge) => {
+            // The sentence is the one of standard input, which has the same wording.
             run.skip(
-                "document-too-large",
+                slopvac_config::Code::DocumentTooLarge.as_str(),
                 shown,
-                format!("{shown}: larger than the 64 MiB document limit"),
+                IoMessage::StdinDocumentTooLarge {
+                    shown: shown.to_owned(),
+                }
+                .text(),
             );
             None
         }
         Err(_) => {
-            run.skip("input-unreadable", shown, format!("{shown}: cannot read"));
+            run.skip_unreadable(
+                shown,
+                IoMessage::StdinNotReadable {
+                    shown: shown.to_owned(),
+                }
+                .text(),
+            );
             None
         }
     }
@@ -794,11 +879,7 @@ fn collect_targets(
         ) {
             Ok(found) => found,
             Err(err) => {
-                run.skip(
-                    "input-unreadable",
-                    &shown_target,
-                    discover_message(&err, &request.root),
-                );
+                run.skip_unreadable(&shown_target, discover_message(&err, &request.root));
                 continue;
             }
         };
@@ -806,11 +887,7 @@ fn collect_targets(
         after_discovery::run();
         for skipped in found.skipped {
             let shown = redact::shown_path(&skipped.path, &request.root);
-            run.skip(
-                "input-unsupported",
-                &shown,
-                format!("{shown}: {}", skipped.reason),
-            );
+            run.skip_unsupported(&shown, &skipped.reason);
         }
         for file in found.files {
             let resolved = std::fs::canonicalize(&file.path).ok();
@@ -830,7 +907,7 @@ fn collect_targets(
             let kind = match kind_of_path(&file.kind, &file.path) {
                 Ok(kind) => kind,
                 Err(why) => {
-                    run.skip("input-unsupported", &shown, format!("{shown}: {why}"));
+                    run.skip_unsupported(&shown, why);
                     continue;
                 }
             };
@@ -838,11 +915,7 @@ fn collect_targets(
                 continue;
             };
             let Ok(text) = String::from_utf8(bytes) else {
-                run.skip(
-                    "input-not-utf8",
-                    &shown,
-                    format!("{shown}: not valid UTF-8"),
-                );
+                run.skip_not_utf8(&shown);
                 continue;
             };
             items.push(Item {
@@ -961,20 +1034,45 @@ pub(crate) fn block_errors(shown: &str, text: &str, blocks: &DocumentBlocks) -> 
             // The limit refusal says only how many entries fit, so its message is safe to
             // show. Every other message may quote a value of the document.
             let limit = slopvac_config::directives::is_over_cap(d).then_some(&d.message);
-            let raw_limit = limit.map_or_else(String::new, |m| format!(": {m}"));
-            let escaped_limit =
-                limit.map_or_else(String::new, |m| format!(": {}", slopvac_sanitize::line(m)));
             BlockError {
                 code: d.code.as_str(),
-                raw: format!("{shown}:{line}:{column}: {pointer}{raw_limit}"),
-                escaped: format!(
-                    "{}:{line}:{column}: {}{escaped_limit}",
-                    slopvac_sanitize::line(shown),
-                    slopvac_sanitize::line(&pointer)
+                raw: block_message(shown, line, column, &pointer, limit.map(String::as_str)),
+                escaped: block_message(
+                    &slopvac_sanitize::line(shown),
+                    line,
+                    column,
+                    &slopvac_sanitize::line(&pointer),
+                    limit.map(|m| slopvac_sanitize::line(m)).as_deref(),
                 ),
             }
         })
         .collect()
+}
+
+/// The text of one problem in a `slopvac:` block. `limit` is the message of a cap refusal.
+fn block_message(
+    shown: &str,
+    line: usize,
+    column: usize,
+    pointer: &str,
+    limit: Option<&str>,
+) -> String {
+    let (shown, pointer) = (shown.to_owned(), pointer.to_owned());
+    match limit {
+        Some(limit) => slopvac_messages::render(&EngineMessage::BlockErrorLimit {
+            shown,
+            line,
+            column,
+            pointer,
+            limit: limit.to_owned(),
+        }),
+        None => slopvac_messages::render(&EngineMessage::BlockError {
+            shown,
+            line,
+            column,
+            pointer,
+        }),
+    }
 }
 
 /// The `slopvac:` block and the inline directives of the item, read under the project's front
@@ -1464,14 +1562,17 @@ fn lint_items(
                 // Part of the check did not run, so the result cannot establish a pass.
                 // The notice keeps raw text for the report formats. The error reaches stderr, so
                 // it gets the project root redacted and the whole text escaped once.
-                let raw = format!(
-                    "{}: {}: {}",
-                    document.path,
-                    notice.code.as_str(),
-                    notice.message
-                );
+                let heading = EngineMessage::CheckIncomplete {
+                    path: document.path.to_string(),
+                    notice: notice.code.as_str().to_owned(),
+                };
+                // The notice message follows the heading, after a space, and is never an
+                // argument: it can quote the document.
+                let mut raw = slopvac_messages::render(&heading);
+                raw.push(' ');
+                raw.push_str(&notice.message.to_string());
                 run.incomplete.push(CliError::new(
-                    "check-incomplete",
+                    heading.code(),
                     line(&redact::redact_root(&raw, &request.root)),
                 ));
             }
@@ -2077,5 +2178,35 @@ mod fix_tests {
             notice.message.as_str(),
             "a.md: not fixed: the project root was replaced while it was opened"
         );
+    }
+}
+
+#[cfg(test)]
+mod input_phrase_tests {
+    use super::*;
+
+    /// A discovered source language with no engine parser is not reachable from the command
+    /// line, because discovery and the engine share one list. The sentence is the one main
+    /// holds at `kind_of_file`.
+    #[test]
+    fn a_language_without_a_parser_is_refused_with_its_sentence() {
+        assert_eq!(
+            kind_of_file(&FileKind::Source("nonesuch"), "a.nonesuch").err(),
+            Some("this language has no engine parser yet")
+        );
+    }
+
+    #[test]
+    fn a_failure_notice_with_an_empty_message_reads_lint_failed() {
+        let notice = failure_notice(&CliError::new("input-unreadable", ""));
+        assert_eq!(notice.message.to_string(), "lint failed");
+        assert_eq!(notice.code.to_string(), "input-unreadable");
+    }
+
+    #[test]
+    fn a_failure_notice_with_a_code_that_is_not_kebab_case_takes_the_lint_failed_code() {
+        let notice = failure_notice(&CliError::new("Not Kebab", "refused"));
+        assert_eq!(notice.code.to_string(), "lint-failed");
+        assert_eq!(notice.message.to_string(), "refused");
     }
 }

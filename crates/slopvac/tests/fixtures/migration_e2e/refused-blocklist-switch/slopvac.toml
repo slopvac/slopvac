@@ -1,0 +1,7 @@
+# A word blocklist and a profile switch for the docs.
+[vocabulary]
+path = "deploy.toml"
+
+[[overrides]]
+files = ["docs/**"]
+profile = "strict"
