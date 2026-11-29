@@ -2562,7 +2562,8 @@ mod conformance {
     fn a_pinned_signed_trusted_code_plugin_rule_reports_in_lint() {
         let sandbox = Sandbox::new();
         let key = signed_fixture::Key::primary();
-        let published = signed_fixture::publish(
+        let published = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
             &key,
             "acme",
             "rulecode",
