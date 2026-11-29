@@ -56,38 +56,6 @@ fn entries(dir: &std::path::Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-#[test]
-fn a_fixable_finding_is_written_and_the_report_describes_the_fixed_file() -> TestResult {
-    let dir = project(FIXABLE)?;
-    slopvac(dir.path())?
-        .args(["lint", "--fix", "a.md"])
-        .assert()
-        // The error finding on "leverage" is gone with the word, so the gate now passes.
-        .code(0)
-        .stdout(predicate::str::contains("first-person-plural"))
-        .stdout(predicate::str::contains("approved-word-substitution").not())
-        .stdout(predicate::str::contains("slop-lexicon").not());
-    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXED);
-    assert_eq!(entries(dir.path())?, ["a.md"], "no temporary file is left");
-    Ok(())
-}
-
-#[test]
-fn a_gate_that_still_fails_after_the_fix_exits_1() -> TestResult {
-    // "robust" is a slop word with no substitution, so it stays and keeps the gate failed.
-    let dir = project("# Title\n\nWe leverage a robust parser.\n")?;
-    slopvac(dir.path())?
-        .args(["lint", "--fix", "a.md"])
-        .assert()
-        .code(1)
-        .stdout(predicate::str::contains("robust"));
-    assert_eq!(
-        fs::read_to_string(dir.path().join("a.md"))?,
-        "# Title\n\nWe use a robust parser.\n"
-    );
-    Ok(())
-}
-
 #[rstest]
 #[case::nothing_to_fix(FIXED)]
 #[case::finding_without_a_replacement("# Title\n\nWe wrote the parser in a week.\n")]
@@ -291,4 +259,44 @@ fn each_refused_budget_is_named_in_the_notice_data(
         "{message}"
     );
     Ok(())
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: opt:lint:--fix
+        #[test]
+        fn a_fixable_finding_is_written_and_the_report_describes_the_fixed_file() -> TestResult {
+            let dir = project(FIXABLE)?;
+            slopvac(dir.path())?
+                .args(["lint", "--fix", "a.md"])
+                .assert()
+                // The error finding on "leverage" is gone with the word, so the gate now passes.
+                .code(0)
+                .stdout(predicate::str::contains("first-person-plural"))
+                .stdout(predicate::str::contains("approved-word-substitution").not())
+                .stdout(predicate::str::contains("slop-lexicon").not());
+            assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXED);
+            assert_eq!(entries(dir.path())?, ["a.md"], "no temporary file is left");
+            Ok(())
+        }
+
+        /// Compat: behavior:fix-safe-substitutions
+        #[test]
+        fn a_gate_that_still_fails_after_the_fix_exits_1() -> TestResult {
+            // "robust" is a slop word with no substitution, so it stays and keeps the gate failed.
+            let dir = project("# Title\n\nWe leverage a robust parser.\n")?;
+            slopvac(dir.path())?
+                .args(["lint", "--fix", "a.md"])
+                .assert()
+                .code(1)
+                .stdout(predicate::str::contains("robust"));
+            assert_eq!(
+                fs::read_to_string(dir.path().join("a.md"))?,
+                "# Title\n\nWe use a robust parser.\n"
+            );
+            Ok(())
+        }
+    }
 }

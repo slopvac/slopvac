@@ -345,6 +345,14 @@ jobs:
           REQUIRE_AST_GREP: "1"
         run: uv run --locked --extra dev python -m pytest -q tests/test_no_hand_json_allow_list.py
 
+      # The user-text-literal rule's file globs: `ast-grep test` cannot check them. Same
+      # reason as above: this job has ast-grep, so a missing binary is a failure here.
+      - name: User-text-literal coverage tests
+        if: github.event_name != 'push'
+        env:
+          REQUIRE_AST_GREP: "1"
+        run: uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py
+
       # The fuzz crate is outside the workspace (cargo-fuzz needs nightly), so build it
       # here to keep the target compiling.
       - name: Check the fuzz targets

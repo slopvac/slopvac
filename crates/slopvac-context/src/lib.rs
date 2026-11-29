@@ -18,6 +18,7 @@ mod schema;
 mod structural;
 mod tag;
 mod view;
+mod wire;
 mod work;
 
 use messages::ContextMessage;
@@ -38,7 +39,7 @@ pub use genre::{
     GenreResult, GenreSource, GenreSpec, NoBudget, Profile, Reason, ResolveOptions, RuleLevel,
     Scalar, Signal, SignalKind, parse_genres,
 };
-pub use messages::message_entries;
+pub use messages::{GenreSchemaError, message_entries};
 pub use mixed::mixed_types_entry;
 pub use pattern::{BudgetStop, Pattern, PatternBudget, normalize_path};
 pub use reference::reference_pages;
@@ -49,6 +50,7 @@ pub use view::{
     BlockKind, BlockView, DocumentView, OwnedBlock, PlainDocument, SentenceView, sentence_budget,
     split_sentences, split_sentences_within,
 };
+pub use wire::genre_schema;
 #[cfg(feature = "work-counters")]
 #[doc(hidden)]
 pub use work::{

@@ -115,19 +115,6 @@ fn a_flagged_comment_on_stdin_fails_the_run() {
 }
 
 #[test]
-fn invalid_utf8_names_stdin_and_the_first_bad_byte() {
-    // "abc" is three valid bytes, so the first bad byte sits at offset 3.
-    stdin_lint(&[])
-        .write_stdin(&b"abc\xff text.\n"[..])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[input-not-utf8]: <stdin>: not valid UTF-8 (byte 3)",
-        ))
-        .stdout(predicate::str::is_empty());
-}
-
-#[test]
 fn truncated_multibyte_sequence_is_rejected() {
     // U+00E9 is C3 A9; the lone lead byte at offset 1 is incomplete.
     stdin_lint(&[])
@@ -226,4 +213,24 @@ fn bad_options_fail_before_stdin_is_read() {
         .code(2)
         .stderr(predicate::str::contains("--fix is not supported"))
         .stderr(predicate::str::contains("UTF-8").not());
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: behavior:stdin-invalid-utf8
+        #[test]
+        fn invalid_utf8_names_stdin_and_the_first_bad_byte() {
+            // "abc" is three valid bytes, so the first bad byte sits at offset 3.
+            stdin_lint(&[])
+                .write_stdin(&b"abc\xff text.\n"[..])
+                .assert()
+                .code(2)
+                .stderr(predicate::str::starts_with(
+                    "error[input-not-utf8]: <stdin>: not valid UTF-8 (byte 3)",
+                ))
+                .stdout(predicate::str::is_empty());
+        }
+    }
 }

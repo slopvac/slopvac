@@ -10,7 +10,7 @@ use crate::diag::{Code, Diagnostic, closest};
 use crate::messages::{ConfigPhrase, ConfigText};
 use crate::tree::{Entry, Node, Value};
 use crate::version::SUPPORTED;
-use slopvac_model::{RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace};
+use slopvac_model::{RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace, is_slug};
 
 /// The shape a value must have.
 #[derive(Debug, Clone)]
@@ -161,22 +161,16 @@ fn strings() -> Shape {
     list(Shape::NonEmptyStr)
 }
 
-fn is_pack_id(s: &str) -> bool {
-    let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-fn is_ref(s: &str) -> bool {
+pub(crate) fn is_ref(s: &str) -> bool {
     match s.split_once(':') {
-        Some((pack, name)) => is_pack_id(pack) && is_pack_id(name),
-        None => is_pack_id(s),
+        Some((pack, name)) => is_slug(pack) && is_slug(name),
+        None => is_slug(s),
     }
 }
 
-fn is_rule_key(s: &str) -> bool {
+pub(crate) fn is_rule_key(s: &str) -> bool {
     let name = match s.split_once(':') {
-        Some((pack, name)) if is_pack_id(pack) => name,
+        Some((pack, name)) if is_slug(pack) => name,
         Some(_) => return false,
         None => s,
     };
@@ -188,13 +182,13 @@ fn is_rule_key(s: &str) -> bool {
 fn pack_id() -> Shape {
     Shape::Pattern {
         name: ConfigPhrase::NounPackId.as_static(),
-        check: is_pack_id,
+        check: is_slug,
     }
 }
 
 /// The built-in plugin is compiled into the binary, so no config entry may name it.
 fn is_plugin_id(s: &str) -> bool {
-    is_pack_id(s) && s != RESERVED_ID
+    is_slug(s) && s != RESERVED_ID
 }
 
 fn plugin_id() -> Shape {
@@ -206,7 +200,7 @@ fn plugin_id() -> Shape {
 
 /// No extra index may take a reserved namespace: `slopvac` names the signed first-party index.
 fn is_index_name(s: &str) -> bool {
-    is_pack_id(s) && !is_reserved_namespace(s)
+    is_slug(s) && !is_reserved_namespace(s)
 }
 
 /// The JSON Schema pattern that [`is_ref`] implements.
@@ -599,10 +593,16 @@ pub fn config_shape() -> Shape {
 pub(crate) const REL_PATH_PATTERN: &str =
     r"^(?![/\\])(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S])))";
 
+/// Whether `s` has at least [`MIN_STRING`] characters. Only that many are counted, so a long
+/// string costs nothing extra. This is the one length check for a string that may not be empty.
+pub(crate) fn has_min_length(s: &str) -> bool {
+    s.chars().take(MIN_STRING).count() >= MIN_STRING
+}
+
 fn is_rel_path(s: &str) -> bool {
     let drive = s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && s.as_bytes().get(1) == Some(&b':');
-    s.chars().take(MIN_STRING).count() >= MIN_STRING
+    has_min_length(s)
         && !s.starts_with(['/', '\\'])
         && !drive
         && !s.contains('\\')
@@ -782,7 +782,7 @@ fn child(path: &[String], seg: &str) -> Vec<String> {
 fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
     match shape {
         Shape::NonEmptyStr => match &node.value {
-            Value::Str(s) if s.chars().take(MIN_STRING).count() < MIN_STRING => {
+            Value::Str(s) if !has_min_length(s) => {
                 ctx.value_error(
                     node,
                     path,
