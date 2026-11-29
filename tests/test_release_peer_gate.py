@@ -532,6 +532,67 @@ def test_a_dispatch_is_refused_when_a_second_push_run_appears_while_it_waits():
         check(api, Clock(push_again))
 
 
+# --- a dispatch stays pinned to the push run it first anchored on ---------------------
+
+PINNED = r"push run of publish-pypi.yml .* changed or is gone"
+
+
+def test_a_dispatch_whose_anchor_push_run_stays_the_same_is_accepted():
+    api = FakeActions([run(status="in_progress", conclusion=None)])
+    api.jobs[101] = [gate(None, "in_progress")]
+    dispatch(api, [own_run(600)])
+
+    def finish(polls: int) -> None:
+        if polls == 2:
+            api.jobs[101] = [gate("success")]
+
+    clock = Clock(finish)
+    check(api, clock)
+    assert len(clock.sleeps) == 2
+
+
+def test_a_dispatch_is_refused_when_its_anchor_push_run_is_replaced_between_polls():
+    # The count stays at one, and the replacing run has the same creation time, so only
+    # the id tells the two runs apart.
+    api = FakeActions([run(status="in_progress", conclusion=None)])
+    api.jobs[101] = [gate(None, "in_progress")]
+    dispatch(api, [own_run(600)])
+
+    def replace(polls: int) -> None:
+        if polls == 2:
+            api.own_runs = [own_run(601)]
+            api.jobs[101] = [gate("success")]
+
+    with pytest.raises(ValueError, match=PINNED):
+        check(api, Clock(replace))
+
+
+def test_a_dispatch_is_refused_when_its_anchor_push_run_disappears_between_polls():
+    api = FakeActions([run(status="in_progress", conclusion=None)])
+    api.jobs[101] = [gate(None, "in_progress")]
+    dispatch(api, [own_run(600)])
+
+    def delete(polls: int) -> None:
+        if polls == 2:
+            api.own_runs = []
+            api.jobs[101] = [gate("success")]
+
+    with pytest.raises(ValueError, match=PINNED):
+        check(api, Clock(delete))
+
+
+def test_a_dispatch_is_refused_when_its_anchor_push_run_is_replaced_at_the_last_read():
+    api = FakeActions([run()], {101: [gate()]})
+    dispatch(api, [own_run(600)])
+
+    def replace(url: str) -> None:
+        if "/jobs" in url:
+            api.own_runs = [own_run(601)]
+
+    api.on_call = replace
+    assert re.search(PINNED, outcome(api))
+
+
 @pytest.mark.parametrize("event", ["schedule", "pull_request", "release", None])
 def test_a_run_started_by_another_event_is_refused(event):
     api = FakeActions([run()], {101: [gate()]})
