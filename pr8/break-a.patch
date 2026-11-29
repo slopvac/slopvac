@@ -1,0 +1,13 @@
+diff --git a/ast-grep/rules/user-text-literal.yml b/ast-grep/rules/user-text-literal.yml
+index 5a65f8b2da..2bd1c7eb1d 100644
+--- a/ast-grep/rules/user-text-literal.yml
++++ b/ast-grep/rules/user-text-literal.yml
+@@ -40,8 +40,6 @@ ignores:
+   # TEMPORARY: slopvac-8l4.21.37
+   - crates/slopvac-context/src/declared.rs
+   # TEMPORARY: slopvac-8l4.21.38
+-  - crates/slopvac-rules/src/ext.rs
+-  # TEMPORARY: slopvac-8l4.21.38
+   - crates/slopvac-rules/src/model.rs
+   # TEMPORARY: slopvac-8l4.21.38
+   - crates/slopvac-pcre2/src/ffi.rs

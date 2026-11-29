@@ -1,0 +1,50 @@
+diff --git a/ast-grep/rules/user-text-literal.yml b/ast-grep/rules/user-text-literal.yml
+index 5a65f8b2da..9535db8f67 100644
+--- a/ast-grep/rules/user-text-literal.yml
++++ b/ast-grep/rules/user-text-literal.yml
+@@ -9,7 +9,44 @@ note: >-
+ # The rule covers the sources of every crate. A file that cannot migrate yet sits in `ignores`
+ # under a TEMPORARY comment that names its bead; delete the entry when the bead lands.
+ files:
+-  - "crates/*/src/**"
++  - crates/slopvac/src/report/**
++  - crates/slopvac-agents/src/**
++  - crates/slopvac-config/src/**
++  - crates/slopvac-diagrams/src/**
++  - crates/slopvac-engine/src/**
++  - crates/slopvac-model/src/**
++  - crates/slopvac-messages/src/**
++  - crates/slopvac-report/src/**
++  - crates/slopvac-lsp/src/**
++  - crates/slopvac-update/src/**
++  - crates/slopvac-parse/src/**
++  - crates/slopvac-plugins/src/**
++  - crates/slopvac-pos/src/**
++  - crates/slopvac-sanitize/src/**
++  - crates/slopvac-styles/src/**
++  - crates/slopvac-terms/src/**
++  - crates/slopvac-text/src/**
++  - crates/slopvac-migrate/src/**
++  - crates/slopvac/src/cli.rs
++  - crates/slopvac/src/cli_messages.rs
++  - crates/slopvac/src/errors.rs
++  - crates/slopvac/src/output.rs
++  - crates/slopvac/src/stdin.rs
++  - crates/slopvac/src/init/mod.rs
++  - crates/slopvac/src/generate.rs
++  - crates/slopvac/src/summary.rs
++  - crates/slopvac/src/update_notice.rs
++  - crates/slopvac/src/redact.rs
++  - crates/slopvac/src/run.rs
++  - crates/slopvac/src/doctor/**
++  - crates/slopvac/src/severity.rs
++  - crates/slopvac/src/lint_terms.rs
++  - crates/slopvac/src/plugin_loader.rs
++  - crates/slopvac/src/inspect.rs
++  - crates/slopvac/src/rule_catalog.rs
++  - crates/slopvac/src/engine.rs
++  - crates/slopvac/src/owners.rs
++  - crates/slopvac/src/lint_settings.rs
+ ignores:
+   # The form field labels go to GitHub issue forms, and open PR #798 edits the file.
+   - crates/slopvac/src/report/fields.rs
