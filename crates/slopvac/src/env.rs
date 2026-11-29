@@ -7,7 +7,7 @@ use std::io::IsTerminal;
 pub trait Env {
     /// The value of a variable, or `None` when unset or not Unicode.
     fn var(&self, name: &str) -> Option<String>;
-    /// The value of a variable as the operating system holds it, so a value that is not Unicode
+    /// The value of a variable as the operating system holds it, so a value of invalid UTF-8
     /// shows. `None` when unset.
     fn var_os(&self, name: &str) -> Option<std::ffi::OsString> {
         self.var(name).map(Into::into)

@@ -543,7 +543,7 @@ fn utc_now() -> String {
 /// revocation cache there. `slopvac plugins` and a lint run's load of synced plugins read the
 /// same keys and the same pins. The third value is `SLOPVAC_TRUST`. Every command that builds the
 /// plugin runner or loads synced plugins reads it here, as the operating system holds it, so a
-/// value that is not Unicode counts as set. It is parsed only when a code plugin needs a trust
+/// value of invalid UTF-8 counts as set. It is parsed only when a code plugin needs a trust
 /// answer.
 ///
 /// # Errors

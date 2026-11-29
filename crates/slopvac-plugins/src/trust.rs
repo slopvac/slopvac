@@ -1192,8 +1192,8 @@ impl TrustEnv {
         }
     }
 
-    /// The value of the variable as the operating system holds it. A byte sequence that is not
-    /// Unicode becomes U+FFFD, which no content hash holds, so the entry that has it is not a
+    /// The value of the variable as the operating system holds it. A byte sequence of invalid
+    /// UTF-8 becomes U+FFFD, which no content hash holds, so the entry that has it is not a
     /// hash and its position is reported like any other bad entry.
     #[must_use]
     pub fn from_os(raw: &std::ffi::OsStr) -> Self {

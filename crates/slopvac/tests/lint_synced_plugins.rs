@@ -1150,7 +1150,7 @@ fn a_bad_slopvac_trust_entry_stops_plugins_trust_with_trust_env_invalid_and_show
     assert_no_byte_of_the_bad_entry(&stderr, "stderr");
 }
 
-/// A `SLOPVAC_TRUST` value that is set and is not Unicode: a valid hash, then an entry whose
+/// A `SLOPVAC_TRUST` value that is set and holds invalid UTF-8: a valid hash, then an entry whose
 /// last byte is not UTF-8.
 fn non_unicode_trust() -> std::ffi::OsString {
     use std::os::unix::ffi::OsStringExt;
@@ -1160,7 +1160,7 @@ fn non_unicode_trust() -> std::ffi::OsString {
     std::ffi::OsString::from_vec(bytes)
 }
 
-/// A value that is set but not Unicode is malformed, not unset: `plugins status` with a code
+/// A set value of invalid UTF-8 is malformed and counts as set: `plugins status` with a code
 /// plugin locked exits 2 with `trust-env-invalid`, names the entry by its position and shows no
 /// byte of it.
 #[test]
