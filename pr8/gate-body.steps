@@ -1,0 +1,3 @@
+sha-config: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-steps/slopvac.toml /home/sjors/personal/dev/slopvac-wt/pr8-green2/slopvac.toml
+sha-body: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/body.md
+gate-body: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps && /home/sjors/personal/dev/slopvac-wt/pr8-green2/target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-steps/slopvac.toml pr8/body.md
