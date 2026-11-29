@@ -47,12 +47,39 @@ mod accuracy {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../evals")
     }
 
+    const CATEGORY_EXTENSIONS: [&str; 4] = ["json", "yaml", "yml", "toml"];
+
+    fn is_category_file(path: &Path) -> bool {
+        let extension = path.extension().and_then(|e| e.to_str());
+        path.components().count() == 1
+            && extension.is_some_and(|e| CATEGORY_EXTENSIONS.contains(&e))
+    }
+
+    /// The category files git tracks directly inside `dir`, in file-name order. An untracked
+    /// file in the rule directory is never loaded, so a record cannot include a rule that the
+    /// recorded commit lacks.
+    fn tracked_category_files(dir: &Path) -> Vec<PathBuf> {
+        let mut files = tracked_files(dir, ".");
+        files.retain(|p| is_category_file(p));
+        files.sort();
+        files
+    }
+
     fn core_engine() -> Engine {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../slopvac-rules/tests/fixtures/core-v3");
-        let set = RuleSet::load_dir(
+        let sources: Vec<(PathBuf, String)> = tracked_category_files(&dir)
+            .into_iter()
+            .map(|f| {
+                let path = dir.join(f);
+                let text = read(&path);
+                (path, text)
+            })
+            .collect();
+        assert!(!sources.is_empty(), "no tracked core rule files");
+        let set = RuleSet::from_sources(
             &PackId::new("core").unwrap(),
-            &dir,
+            sources,
             &CompileOptions::default(),
         )
         .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
@@ -365,9 +392,15 @@ mod accuracy {
             "{} rate(s) rest on too few cases or adjudicated positives and were not gated",
             result.uncertain.len()
         );
+        let new_rules = result.new_rules.join(", ");
+        eprintln!(
+            "{} rule(s) are not in the baseline: {new_rules}",
+            result.new_rules.len()
+        );
         assert!(
             result.regressions.is_empty(),
-            "{} regression(s) against the baseline recorded at {}:\n{}",
+            "{} regression(s) against the baseline recorded at {}:\n{}\n\
+             {} rule(s) are not in the baseline: {new_rules}",
             result.regressions.len(),
             baseline.commit,
             result
@@ -375,7 +408,8 @@ mod accuracy {
                 .iter()
                 .map(stats::Regression::describe)
                 .collect::<Vec<_>>()
-                .join("\n")
+                .join("\n"),
+            result.new_rules.len(),
         );
     }
 
@@ -398,6 +432,31 @@ mod accuracy {
         assert_eq!(
             tracked_files(repo.path(), "labels"),
             [PathBuf::from("labels/tracked.jsonl")]
+        );
+    }
+
+    /// A rule file that git does not track is not loaded, so the recorded commit and the
+    /// recorded counts agree. Only category files directly in the directory count.
+    #[test]
+    fn an_untracked_rule_file_is_not_loaded() {
+        let repo = tempfile::tempdir().unwrap();
+        let run = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo.path())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        run(&["init", "-q"]);
+        std::fs::create_dir(repo.path().join("nested")).unwrap();
+        for name in ["a.json", "stray.json", "notes.txt", "nested/inner.json"] {
+            std::fs::write(repo.path().join(name), "{}\n").unwrap();
+        }
+        run(&["add", "a.json", "notes.txt", "nested/inner.json"]);
+        assert_eq!(
+            tracked_category_files(repo.path()),
+            [PathBuf::from("a.json")]
         );
     }
 }

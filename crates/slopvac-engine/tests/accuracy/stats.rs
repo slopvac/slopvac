@@ -200,6 +200,7 @@ fn compare_counts(
     was: Counts,
     now: Option<Counts>,
     positives: u64,
+    stored: bool,
     out: &mut Comparison,
 ) {
     let was_rate = was.rate();
@@ -226,7 +227,7 @@ fn compare_counts(
     let Some((low, high)) = wilson(now.hits, now.n) else {
         return;
     };
-    out.gated += 1;
+    out.gated += usize::from(stored);
     let worse = if metric.direction() > 0 {
         high < was_rate
     } else {
@@ -245,9 +246,10 @@ fn compare_counts(
 
 /// Compare a run with a baseline. `positives` maps a rule to its adjudicated true positives.
 ///
-/// A rule the baseline never saw has a baseline of zero human findings and zero false
-/// positives on controls. A rule or metric the baseline measured and the run does not is a
-/// regression.
+/// As in `gate.py`, a rule with no stored false-positive rate (absent from the baseline, or
+/// present without that metric) is held to zero false positives on its clean controls. A
+/// rate made up this way is gated but does not count as a stored comparison. A rule or
+/// metric the baseline measured and the run does not is a regression.
 pub(super) fn compare(
     baseline: &Scorecard,
     now: &Scorecard,
@@ -257,14 +259,18 @@ pub(super) fn compare(
     let rules: BTreeSet<&String> = baseline.rules.keys().chain(now.rules.keys()).collect();
     for rule in rules {
         let current = now.rules.get(rule);
-        // Only what the baseline stores is compared: a rule it never saw has no rate to hold
-        // the run to, so it is listed, not gated. Its human-text count is the exception: the
-        // baseline's word count makes an absent rule a measured zero.
         let stored = baseline.rules.get(rule);
         if stored.is_none() {
             out.new_rules.push(rule.clone());
         }
-        let was = stored.cloned().unwrap_or_default();
+        let mut was = stored.cloned().unwrap_or_default();
+        let control_stored = was.control_fpr.is_some_and(|c| c.n > 0);
+        if !control_stored {
+            was.control_fpr = current
+                .and_then(|c| c.control_fpr)
+                .filter(|c| c.n > 0)
+                .map(|c| Counts { hits: 0, n: c.n });
+        }
         let pos = positives.get(rule).copied().unwrap_or(0);
         for (metric, was_counts, now_counts) in [
             (
@@ -284,7 +290,8 @@ pub(super) fn compare(
             ),
         ] {
             if let Some(was_counts) = was_counts.filter(|w| w.n > 0) {
-                compare_counts(rule, metric, was_counts, now_counts, pos, &mut out);
+                let held = metric != Metric::ControlFpr || control_stored;
+                compare_counts(rule, metric, was_counts, now_counts, pos, held, &mut out);
             }
         }
         if baseline.human_words > 0 && now.human_words > 0 {
@@ -803,6 +810,26 @@ mod tests {
         let now = scorecard(1000, &[("core:a.b", gained)]);
         let result = compare(&base, &now, &BTreeMap::new());
         assert_eq!(regressed(&result), [("core:a.b", Metric::ControlFpr)]);
+    }
+
+    /// The zero false-positive fallback is gated, but it is not a rate the baseline stores,
+    /// so it cannot satisfy the guard that something stored was compared.
+    #[test]
+    fn a_made_up_control_rate_does_not_count_as_a_stored_comparison() {
+        let base = scorecard(1000, &[("core:a.b", card(Some(counts(9, 9)), 0))]);
+        let now = RuleCard {
+            recall: Some(counts(9, 9)),
+            control_fpr: Some(counts(0, 20)),
+            ..RuleCard::default()
+        };
+        let result = compare(
+            &base,
+            &scorecard(1000, &[("core:a.b", now)]),
+            &BTreeMap::new(),
+        );
+        assert_eq!(result.regressions.len(), 0);
+        assert_eq!(result.gated, 0);
+        assert_eq!(check_gated(&result), Err(Unusable::NothingGated));
     }
 
     #[test]
