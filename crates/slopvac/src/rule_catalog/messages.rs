@@ -23,7 +23,7 @@ impl From<RuleCatalogError> for CliError {
     }
 }
 
-/// The entries of [`RuleCatalogError`], for the registry.
+/// The entries of `RuleCatalogError`, for the registry.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     <RuleCatalogError as Catalog>::entries()

@@ -262,7 +262,7 @@ impl InspectMessage {
     }
 }
 
-/// The entries of [`InspectMessage`], for the registry.
+/// The entries of `InspectMessage`, for the registry.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     <InspectMessage as Catalog>::entries()
