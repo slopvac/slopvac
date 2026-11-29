@@ -179,7 +179,7 @@ struct SpellingSlot {
 /// validation, the effective-severity commands and the engine all read the same catalogue,
 /// and every engine of a run shares its sets. An engine whose documents use another locale or
 /// other `terms.allow` words gets that spelling rule in place of the default one
-/// ([`Catalog::sets_for`]).
+/// (`Catalog::sets_for`).
 #[derive(Debug)]
 pub struct Catalog {
     sets: Vec<Arc<RuleSet>>,
