@@ -176,7 +176,7 @@ mod tests {
     #[case::no_plugin(&[], false)]
     #[case::a_plugin_the_lock_does_not_hold(&["missing"], false)]
     fn a_trust_answer_is_needed_for_a_code_plugin_only(#[case] ids: &[&str], #[case] needed: bool) {
-        let ids: Vec<PackId> = ids.iter().map(|id| id.parse().unwrap()).collect();
+        let ids: Vec<PackId> = ids.iter().map(|id| PackId::new(*id).unwrap()).collect();
 
         assert_eq!(needs_trust_answer(&ids, &lock()), needed);
     }
