@@ -6,20 +6,25 @@
 //! E8), so no record in the store sets that hash. One pass hashes the tree and keeps the
 //! manifest bytes it read, and the load parses only those bytes: a tree that hashes to anything
 //! else is a refusal before any parse.
+//!
+//! It also answers the trust question that a lint run's load of synced plugins asks for each
+//! code plugin, from the same trust store.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use slopvac_messages::Catalog as _;
 use slopvac_packs::{
-    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, load_code_plugin,
+    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
+    TrustQueryError, TrustSubject, load_code_plugin,
 };
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
-use slopvac_plugins::lock::{LockedPack, SourceKind};
+use slopvac_plugins::lock::LockedPack;
+use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError, verified_signer};
-use slopvac_plugins::trust::VerifiedPlugin;
+use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{LoadError, PluginLoader};
 
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
@@ -121,25 +126,18 @@ impl<'a> InstalledPlugins<'a> {
         }
     }
 
-    /// The directory sync left for `locked` and the tree hash the lock pins for it. A path
-    /// source that sync used in place has the hash in the lock; any other source has it derived
-    /// from the lock and the cached archive.
+    /// The directory sync left for `locked` and the tree hash the lock pins for it, as the
+    /// synced load resolves them ([`Store::installed_tree`]).
     fn synced_tree(&self, locked: &LockedPack) -> Result<(PathBuf, TreeHash), LoadRefusal> {
         let id = locked.id.to_string();
-        if let SourceKind::Path(rel) = locked.source.kind() {
-            let dir = self.project_root.join(rel);
-            if dir.is_dir() {
-                let pinned = TreeHash::parse(locked.digest.as_str())
-                    .map_err(|_| SyncedError::Tampered { id })?;
-                return Ok((dir, pinned));
-            }
-        }
         // STUB(slopvac-8l4.9.28): no executable set is configured yet, so sync and the loader
         // both use the empty one.
-        match self
-            .store
-            .verified_tree(locked, &HashSet::new(), Limits::default())
-        {
+        match self.store.installed_tree(
+            &self.project_root,
+            locked,
+            &HashSet::new(),
+            Limits::default(),
+        ) {
             Ok(Some(tree)) => Ok((tree.dir, tree.hash)),
             Ok(None) => Err(SyncedError::NotInstalled { id }.into()),
             Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }.into()),
@@ -202,6 +200,63 @@ impl<'a> InstalledPlugins<'a> {
     }
 }
 
+/// The trust state of each code plugin that a lint run loads, as `plugins trust` recorded it.
+/// The answer comes from the same trust store, revocation cache and launch context as
+/// `plugins status` reads, built from what the load verified, so the tree is not read again.
+pub(crate) struct RecordedTrust {
+    trust_dir: PathBuf,
+    revocations: Revocations,
+}
+
+impl RecordedTrust {
+    /// The trust store in `state_dir` and the revocation cache `revocations`.
+    pub(crate) fn new(state_dir: &Path, revocations: Revocations) -> Self {
+        Self {
+            trust_dir: state_dir.to_path_buf(),
+            revocations,
+        }
+    }
+}
+
+impl TrustQuery for RecordedTrust {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+        // The key that the load's pin check verified, as `plugins trust` takes it.
+        if let Some(key) = subject.signer {
+            context = context.with_key_fingerprint(key.fingerprint());
+        }
+        // A plugin whose files break the code plugin contract has no launch to hash, so
+        // `plugins trust` cannot have recorded it.
+        let Ok((plugin, spec)) = load_code_plugin(
+            subject.locked,
+            subject.root,
+            Some(subject.manifest_bytes),
+            &context,
+        ) else {
+            return Ok(Trust::Untrusted);
+        };
+        let gate = TrustGate::new(
+            TrustStore::open(&self.trust_dir),
+            Vec::new(),
+            vec![plugin.clone()],
+        )
+        .with_revocation_cache(self.revocations.clone());
+        match gate.state(&plugin, &spec) {
+            Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
+            // A record holds no path, so a record of this plugin's name does not tell a moved
+            // tree from a changed one: a hash with no record is untrusted (threat model,
+            // section 5.4, TM-82). A revoked plugin, and a launch that can never be trusted,
+            // are not trusted either.
+            Ok((_, TrustState::Untrusted { .. } | TrustState::Revoked))
+            | Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
+            Err(error) => {
+                tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
+                Err(TrustQueryError::StoreUnreadable)
+            }
+        }
+    }
+}
+
 impl PluginLoader for InstalledPlugins<'_> {
     /// The command withholds the text of a refusal, so the cause is logged here, as a code and a
     /// plugin id only.
@@ -230,6 +285,12 @@ impl PluginLoader for InstalledPlugins<'_> {
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
 mod signed_fixture;
 
+/// The cases every trust answer gives alike, shared with the packs test suite.
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#[path = "../../slopvac-packs/tests/trust_conformance/mod.rs"]
+mod trust_conformance;
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -248,6 +309,90 @@ mod tests {
     use slopvac_plugins::lock::read_project_lock;
     use slopvac_plugins::oci::Digest;
     use slopvac_plugins::sign::PinScope;
+
+    /// A [`RecordedTrust`] that owns its state directory and its revocation cache, as
+    /// `trust_inputs` builds them for a run.
+    struct OwnedTrust {
+        _dir: tempfile::TempDir,
+        state: PathBuf,
+        revocations: Revocations,
+    }
+
+    impl OwnedTrust {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let state = dir.path().join("state");
+            fs::create_dir_all(&state).unwrap();
+            let (_, revocations) = crate::run::trust_inputs(&state, dir.path()).unwrap();
+            Self {
+                _dir: dir,
+                state,
+                revocations,
+            }
+        }
+
+        /// Record trust for `subject` through the gate, for the plugin and the launch that the
+        /// load builds and the key that signed it, as `plugins trust` records it.
+        fn record(&self, subject: &TrustSubject<'_>) {
+            let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+            if let Some(key) = subject.signer {
+                context = context.with_key_fingerprint(key.fingerprint());
+            }
+            let (plugin, spec) = load_code_plugin(
+                subject.locked,
+                subject.root,
+                Some(subject.manifest_bytes),
+                &context,
+            )
+            .unwrap();
+            TrustGate::new(
+                TrustStore::open(&self.state),
+                Vec::new(),
+                vec![plugin.clone()],
+            )
+            .with_revocation_cache(self.revocations.clone())
+            .record_trust(&plugin, &spec, "2026-11-29T00:00:00Z")
+            .unwrap();
+        }
+    }
+
+    impl TrustQuery for OwnedTrust {
+        fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+            RecordedTrust::new(&self.state, self.revocations.clone()).trust(subject)
+        }
+    }
+
+    /// The trust store that `RecordedTrust` reads, filled by the shared cases.
+    struct RecordedStore;
+
+    impl trust_conformance::TrustStore for RecordedStore {
+        fn trusting(&self, trusted: &[TrustSubject<'_>]) -> Box<dyn TrustQuery> {
+            let owned = OwnedTrust::new();
+            for subject in trusted {
+                owned.record(subject);
+            }
+            Box::new(owned)
+        }
+
+        fn failing(&self) -> Box<dyn TrustQuery> {
+            let owned = OwnedTrust::new();
+            fs::write(owned.state.join("trust.json"), "not json").unwrap();
+            Box::new(owned)
+        }
+    }
+
+    /// The trust answer a lint run reads agrees with every other trust answer.
+    #[rstest]
+    #[case::trusted(trust_conformance::trusted)]
+    #[case::untrusted(trust_conformance::untrusted)]
+    #[case::another_root(trust_conformance::another_root)]
+    #[case::signer(trust_conformance::signer)]
+    #[case::store_error(trust_conformance::store_error)]
+    fn recorded_trust_answers_the_shared_trust_cases(
+        #[case] case: fn(&dyn trust_conformance::TrustStore),
+    ) {
+        case(&RecordedStore);
+    }
 
     /// The tree hash of the fixture below (`bin/fmt` empty, `PLUGIN_TOML` as the manifest),
     /// worked out by hand from the hash format in the threat model and not by the code under

@@ -2,8 +2,8 @@
 //! built in, so the id `terms` is free for a user plugin (the contract reserves only `core` and
 //! the `slopvac` namespace).
 //!
-//! The CLI does not load synced plugins yet, so these tests do not load a plugin that ships a
-//! `terms.casing` rule. That collision check needs the loader and belongs to slopvac-8l4.9.100.
+//! `slopvac lint` loads the plugins that the config lists, so its test syncs a plugin `terms`
+//! first. That plugin ships no rule, so no rule collision arises here.
 
 use std::fs;
 
@@ -44,10 +44,65 @@ fn project_with_plugins_entry_terms() -> tempfile::TempDir {
     dir
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a helper of the tests: a panic is a failed test"
+)]
+/// [`project_with_plugins_entry_terms`] with the plugin `terms` locked and synced into a plugin
+/// store of the test's own, so a lint run loads it. The plugin provides nothing.
+fn project_with_synced_plugin_terms() -> (tempfile::TempDir, tempfile::TempDir) {
+    use std::io::Write as _;
+    let dir = project_with_plugins_entry_terms();
+    let manifest = "schema_version = 3\nid = \"terms\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+                    kind = \"data\"\n\n[provides]\n";
+    let mut tar = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(manifest.len() as u64);
+    header.set_mode(0o644);
+    tar.append_data(&mut header, "slopvac-plugin.toml", manifest.as_bytes())
+        .expect("tar entry");
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar.into_inner().expect("tar")).expect("gzip");
+    let archive = gz.finish().expect("gzip");
+    fs::create_dir_all(dir.path().join("plugins")).expect("plugins dir");
+    fs::write(dir.path().join("plugins/terms.tar.gz"), &archive).expect("archive");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[[plugins]]\nid = \"terms\"\nsource = \"plugins/terms.tar.gz\"\n",
+    )
+    .expect("config");
+    fs::create_dir_all(dir.path().join(".slopvac")).expect("lock dir");
+    fs::write(
+        dir.path().join(".slopvac/plugins.lock"),
+        format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"terms\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"plugins/terms.tar.gz\"\ndigest = \"{}\"\n",
+            slopvac_plugins::oci::Digest::of(&archive)
+        ),
+    )
+    .expect("lock");
+    let home = tempfile::tempdir().expect("home");
+    isolated(slopvac(dir.path()), home.path())
+        .args(["--offline", "plugins", "sync"])
+        .assert()
+        .success();
+    (dir, home)
+}
+
+/// `cmd` with the per-user directories under `home`.
+fn isolated(cmd: Command, home: &std::path::Path) -> Command {
+    cmd.env("HOME", home)
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env_remove("CI")
+}
+
 #[test]
 fn a_plugins_entry_named_terms_validates_and_lints_without_a_reserved_id_refusal() {
-    let dir = project_with_plugins_entry_terms();
-    let assert = slopvac(dir.path())
+    let (dir, home) = project_with_synced_plugin_terms();
+    let assert = isolated(slopvac(dir.path()), home.path())
         .args(["lint", "doc.md"])
         .assert()
         .code(0);

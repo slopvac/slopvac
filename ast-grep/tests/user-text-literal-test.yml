@@ -62,6 +62,13 @@ valid:
         fn f() { println!("some test output"); }
     }
 invalid:
+  # No `evidence` exemption lives in the rule: the context files that build tag evidence sit in
+  # `ignores`. These three cases are structural controls. Outside those files, an `evidence:`
+  # initializer of any type, such as the `Evidence` struct of `slopvac-styles`, and the closure
+  # of `sentence_tags` stay flagged.
+  - 'fn f(n: usize) -> Suggestion { Suggestion { style: s, evidence: Evidence { file: f, text: format!("found {} problems", n) } } }'
+  - 'fn f() { Tag { kind: k, evidence: format!("declared by genre `{g}`").into() }; }'
+  - 'fn f() { sentence_tags(doc, "requirement", 0.8, |s| Ok(Some(format!("requirement: marker `{w}`"))), sink); }'
   - 'fn f() { println!("cannot read the file"); }'
   - 'fn f() { eprintln!("warning: {} is stale", name); }'
   - 'fn f() { write!(out, "found {} problems", n)?; }'

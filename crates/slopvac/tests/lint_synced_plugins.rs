@@ -1,0 +1,857 @@
+//! `slopvac lint` with the plugins the project config lists, through the installed binary. Each
+//! plugin is synced into the plugin store first, as a user would, and the lint run then loads it
+//! from the lock and the store (config.md, section 1.3.1; plugins.md, section 2).
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::fmt::Write as _;
+use std::fs;
+use std::io::Write as _;
+use std::path::PathBuf;
+
+use assert_cmd::Command;
+use rstest::rstest;
+use serde_json::Value;
+
+/// A word no core rule matches, so a finding on it comes from the plugin.
+const WORD: &str = "zorbleflux";
+
+/// A category file with one rule that matches [`WORD`].
+fn category() -> String {
+    format!(
+        r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
+    )
+}
+
+/// A data plugin for [`Sandbox::install_data`]: its id, its `provides` table and its files.
+type DataPlugin<'a> = (&'a str, &'a str, &'a [(&'a str, String)]);
+
+/// Append formatted text to `out`.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a `String` cannot fail"
+)]
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = out.write_fmt(args);
+}
+
+/// A project directory and per-user directories that belong to one test.
+struct Sandbox {
+    dir: tempfile::TempDir,
+}
+
+impl Sandbox {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("project/.slopvac")).unwrap();
+        fs::create_dir_all(dir.path().join("project/dist")).unwrap();
+        Self { dir }
+    }
+
+    fn project(&self) -> PathBuf {
+        self.dir.path().join("project")
+    }
+
+    fn home(&self) -> PathBuf {
+        self.dir.path().join("home")
+    }
+
+    fn slopvac(&self) -> Command {
+        self.slopvac_with_data(&self.home().join("data"))
+    }
+
+    /// As [`Sandbox::slopvac`], with `data` as the data directory, which holds the plugin store.
+    fn slopvac_with_data(&self, data: &std::path::Path) -> Command {
+        let home = self.home();
+        let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+        cmd.current_dir(self.project())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", data)
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("NO_COLOR", "1");
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_CACHE_DIR",
+            "SLOPVAC_TRUST",
+            "CI",
+            "FORCE_COLOR",
+            "CLICOLOR_FORCE",
+        ] {
+            cmd.env_remove(var);
+        }
+        cmd
+    }
+
+    /// Put plugin `acme` 1.0.0 of `kind` with `files` in the project as `dist/acme.tar.gz`, list
+    /// it in the config and the lock, sync it into the store, and write `doc.md`, which holds
+    /// [`WORD`]. A code plugin declares no hooks.
+    fn install(&self, kind: &str, provides: &str, files: &[(&str, String)]) {
+        self.install_with(kind, "1.0.0", provides, "[]", files);
+    }
+
+    /// As [`Sandbox::install`], at `version`, and for a code plugin with the hooks `hooks`.
+    fn install_with(
+        &self,
+        kind: &str,
+        version: &str,
+        provides: &str,
+        hooks: &str,
+        files: &[(&str, String)],
+    ) {
+        let digest = self.archive("acme", kind, version, provides, hooks, files);
+        self.lock_and_sync(&[("acme", kind, version, digest)]);
+    }
+
+    /// Put data plugins, each `(id, provides, files)` at 1.0.0, in the project as
+    /// `dist/<id>.tar.gz`, list them in that order in the config and the lock, sync them, and
+    /// write `doc.md`, which holds [`WORD`].
+    fn install_data(&self, plugins: &[DataPlugin<'_>]) {
+        let entries: Vec<_> = plugins
+            .iter()
+            .map(|(id, provides, files)| {
+                let digest = self.archive(id, "data", "1.0.0", provides, "[]", files);
+                (*id, "data", "1.0.0", digest)
+            })
+            .collect();
+        self.lock_and_sync(&entries);
+    }
+
+    /// Write plugin `id` with `files` as `dist/<id>.tar.gz` and return the archive's digest.
+    fn archive(
+        &self,
+        id: &str,
+        kind: &str,
+        version: &str,
+        provides: &str,
+        hooks: &str,
+        files: &[(&str, String)],
+    ) -> String {
+        let plugin = if kind == "code" {
+            format!(
+                "\n[plugin]\ncommand = \"bin/{id}\"\nnetwork = false\nhooks = {hooks}\n\
+                 features = {{ required = [], optional = [] }}\n"
+            )
+        } else {
+            String::new()
+        };
+        let manifest = format!(
+            "schema_version = 3\nid = \"{id}\"\nversion = \"{version}\"\nslopvac_api = 1\n\
+             kind = \"{kind}\"\n\n[provides]\n{provides}\n{plugin}"
+        );
+        let mut all = vec![("slopvac-plugin.toml", manifest)];
+        all.extend(files.iter().cloned());
+        let archive = targz(&all);
+        fs::write(self.project().join(format!("dist/{id}.tar.gz")), &archive).unwrap();
+        slopvac_plugins::oci::Digest::of(&archive).to_string()
+    }
+
+    /// List each `(id, kind, version, digest)` archive plugin in that order in the config and
+    /// the lock, sync them into the store, and write `doc.md`, which holds [`WORD`].
+    fn lock_and_sync(&self, entries: &[(&str, &str, &str, String)]) {
+        let mut config = String::from("schema_version = 3\n");
+        let mut lock = String::from("schema_version = 3\n");
+        for (id, kind, version, digest) in entries {
+            push_fmt(
+                &mut config,
+                format_args!("\n[[plugins]]\nid = \"{id}\"\nsource = \"dist/{id}.tar.gz\"\n"),
+            );
+            push_fmt(
+                &mut lock,
+                format_args!(
+                    "\n[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\n\
+                     version = \"{version}\"\nslopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\n\
+                     digest = \"{digest}\"\n"
+                ),
+            );
+        }
+        fs::write(self.project().join("slopvac.toml"), config).unwrap();
+        fs::write(self.project().join(".slopvac/plugins.lock"), lock).unwrap();
+        self.slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        fs::write(
+            self.project().join("doc.md"),
+            format!("# Title\n\nA {WORD} here.\n"),
+        )
+        .unwrap();
+    }
+
+    /// Put data plugin `acme` with `files` in the project as the directory `plugins/acme`, lock
+    /// it by its tree hash, list it in the config, sync it (which uses it in place), and write
+    /// `doc.md`, which holds [`WORD`].
+    fn install_dir(&self, files: &[(&str, String)]) {
+        let dir = self.project().join("plugins/acme");
+        let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n"
+            .to_owned();
+        for (name, text) in std::iter::once(&("slopvac-plugin.toml", manifest)).chain(files) {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        fs::write(
+            self.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
+        )
+        .unwrap();
+        fs::write(
+            self.project().join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+                 digest = \"{digest}\"\n"
+            ),
+        )
+        .unwrap();
+        self.slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        fs::write(
+            self.project().join("doc.md"),
+            format!("# Title\n\nA {WORD} here.\n"),
+        )
+        .unwrap();
+    }
+
+    /// `slopvac lint --format json doc.md`: the exit code, the report and stderr.
+    fn lint(&self) -> (Option<i32>, Value, String) {
+        self.lint_with_data(&self.home().join("data"))
+    }
+
+    /// As [`Sandbox::lint`], with `data` as the data directory.
+    fn lint_with_data(&self, data: &std::path::Path) -> (Option<i32>, Value, String) {
+        let out = self
+            .slopvac_with_data(data)
+            .args(["lint", "--format", "json", "doc.md"])
+            .output()
+            .expect("run");
+        let report = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        (
+            out.status.code(),
+            report,
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    }
+}
+
+/// Assert that `out` names no absolute path (policies.md, section 1.7): neither the plugin
+/// store, nor the test's temporary directory, nor any word that starts with `/` at the start
+/// of a line or after a space and is not under the project root.
+fn assert_no_absolute_path(sandbox: &Sandbox, out: &str) {
+    let store = sandbox.home().join("data/slopvac");
+    let temp = sandbox.dir.path().to_path_buf();
+    for root in [store, temp] {
+        let canonical = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        for path in [root, canonical] {
+            let text = path.to_str().unwrap();
+            assert!(!out.contains(text), "names {text}: {out}");
+        }
+    }
+    let project = fs::canonicalize(sandbox.project()).unwrap();
+    let project = [sandbox.project(), project];
+    for line in out.lines() {
+        for word in line.split(' ') {
+            let word = word.trim_start_matches(['`', '\'', '"', '(']);
+            if word.starts_with('/') {
+                assert!(
+                    project
+                        .iter()
+                        .any(|root| word.starts_with(root.to_str().unwrap())),
+                    "names the absolute path {word}: {out}"
+                );
+            }
+        }
+    }
+}
+
+/// A category file `id` with one rule `rule` that matches [`WORD`].
+fn category_with(id: &str, rule: &str) -> String {
+    format!(
+        r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{{"id":"{rule}","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
+    )
+}
+
+/// A `.tar.gz` of `files`.
+fn targz(files: &[(&str, String)]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for (name, text) in files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(text.len() as u64);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, name, text.as_bytes()).unwrap();
+    }
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar.into_inner().unwrap()).unwrap();
+    gz.finish().unwrap()
+}
+
+/// The rule id of every finding in `report`.
+fn rule_ids(report: &Value) -> Vec<String> {
+    report["documents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+        .filter_map(|f| f["rule_id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// A listed data plugin's rule takes part in the run: its finding carries the qualified id
+/// `<plugin>:<category>.<rule>` (plugins.md, section 2).
+#[test]
+fn a_synced_data_plugin_rule_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// A code plugin that `plugins trust` has not trusted loads none of its data files: its rule
+/// file adds no rule, and the run exits 2 with `plugin-untrusted` (config.md, section 1.3.1).
+#[test]
+fn an_untrusted_code_plugin_contributes_no_rule_and_lint_exits_2_with_plugin_untrusted() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// Once `plugins trust` records the installed code plugin, its rule file loads and its rule
+/// reports, so the trust that a lint run reads is the trust that the command records.
+#[test]
+fn a_trusted_code_plugin_rule_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// A plugin tagger may not emit a context tag that a genre of the run declares, here the
+/// `security` context of the built-in `security` genre. The plugin does not load, and the run
+/// exits 2 with `plugin-not-loaded`.
+#[test]
+fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "taggers = [\"taggers/t.yaml\"]",
+        &[(
+            "taggers/t.yaml",
+            "schema_version: 3\nid: acme-t\ntag: security\nmatch:\n  - pattern: 'a'\n".to_owned(),
+        )],
+    );
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
+}
+
+/// A directory plugin that `plugins sync` uses in place loads from that directory: its rule
+/// reports (plugins.md, section 3).
+#[test]
+fn an_in_place_directory_plugin_rule_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// The load hashes an in-place directory again, so a file edited after the lock makes the run
+/// exit 2 with `plugin-tampered`, and the plugin adds no rule.
+#[test]
+fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    fs::write(
+        sandbox.project().join("plugins/acme/categories/c.json"),
+        category_with("c", "edited"),
+    )
+    .unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-tampered]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &report.to_string());
+}
+
+/// A synced plugin whose installed manifest has another version than its lock entry is refused
+/// by the load's manifest check (policies.md, section 3.5, `plugin-manifest-mismatch`). Sync
+/// checks only the kind, so a tree whose manifest says 1.1.0 installs under a lock entry for
+/// 1.0.0, and the lint load refuses it: the run exits 2, and stderr is the one refusal line,
+/// which names the plugin and the field.
+#[test]
+fn a_manifest_version_other_than_the_lock_exits_2_with_plugin_manifest_mismatch() {
+    let sandbox = Sandbox::new();
+    let digest = sandbox.archive(
+        "acme",
+        "data",
+        "1.1.0",
+        "categories = [\"categories/c.json\"]",
+        "[]",
+        &[("categories/c.json", category())],
+    );
+    sandbox.lock_and_sync(&[("acme", "data", "1.0.0", digest)]);
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error[plugin-manifest-mismatch]: plugin `acme`: the installed manifest has another \
+         version than the lock\n"
+    );
+}
+
+/// A plugin that the lock pins but whose tree the store no longer holds is not installed: the
+/// run exits 2 with `plugin-not-installed`, and the refusal names no absolute path, though the
+/// store sits outside the project (policies.md, section 1.7).
+#[test]
+fn a_locked_plugin_without_its_store_tree_is_not_installed_and_names_no_absolute_path() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    // The store's trees are read-only, so they are moved aside rather than removed.
+    let store = sandbox.home().join("data/slopvac");
+    fs::rename(store.join("trees"), store.join("trees-aside")).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-not-installed]: "),
+        "{stderr}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &report.to_string());
+}
+
+/// Set the permission bits of `path` to `mode`.
+fn chmod(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// An in-place directory plugin that the run cannot read is not taken for one that sync never
+/// installed: whether the directory itself or the directory that holds it is unreadable, the
+/// run exits 2 with `plugin-store-unreadable`, the plugin adds no rule, and the refusal names
+/// no absolute path (policies.md, section 1.7).
+#[rstest]
+#[case::the_directory("plugins/acme")]
+#[case::its_parent("plugins")]
+fn an_unreadable_in_place_directory_plugin_exits_2_with_plugin_store_unreadable(
+    #[case] locked: &str,
+) {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    let locked = sandbox.project().join(locked);
+    chmod(&locked, 0o000);
+
+    let (code, report, stderr) = sandbox.lint();
+    chmod(&locked, 0o755);
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-store-unreadable]: "),
+        "{stderr}"
+    );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &report.to_string());
+}
+
+/// The files under `dir`, at any depth.
+fn files_under(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(files_under(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// A cache entry of an installed plugin that the run cannot read, the cached archive or a file
+/// of the store tree, makes the run exit 2 with `plugin-store-unreadable`. The cause names a
+/// path in the plugin store, outside the project, and the refusal names none
+/// (policies.md, section 1.7).
+#[rstest]
+#[case::the_cached_archive(true)]
+#[case::a_file_of_the_store_tree(false)]
+fn an_unreadable_cache_entry_exits_2_with_plugin_store_unreadable_and_names_no_absolute_path(
+    #[case] archive: bool,
+) {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    let bytes = fs::read(sandbox.project().join("dist/acme.tar.gz")).unwrap();
+    let store = sandbox.home().join("data/slopvac");
+    let entry = files_under(&store)
+        .into_iter()
+        .find(|path| {
+            if archive {
+                fs::read(path).is_ok_and(|b| b == bytes)
+            } else {
+                path.starts_with(store.join("trees")) && path.ends_with("categories/c.json")
+            }
+        })
+        .expect("the store holds the entry");
+    chmod(&entry, 0o000);
+
+    let (code, report, stderr) = sandbox.lint();
+    chmod(&entry, 0o444);
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-store-unreadable]: "),
+        "{stderr}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &report.to_string());
+}
+
+/// An untrusted code plugin that provides no data file, only a provider hook, is not used by
+/// lint: the run reports nothing about it, and its exit code and stderr are those of the same
+/// run with no plugin listed (plugin-protocol.md, section 1; plugins.md, section 3).
+#[test]
+fn an_untrusted_provider_only_code_plugin_leaves_the_lint_result_unchanged() {
+    let sandbox = Sandbox::new();
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        "",
+        "[{ kind = \"provider\", id = \"review\" }]",
+        &[("bin/acme", String::new())],
+    );
+    let (listed_code, _, listed_stderr) = sandbox.lint();
+    fs::write(
+        sandbox.project().join("slopvac.toml"),
+        "schema_version = 3\n",
+    )
+    .unwrap();
+
+    let (unlisted_code, _, unlisted_stderr) = sandbox.lint();
+
+    assert_eq!(
+        (listed_code, listed_stderr),
+        (unlisted_code, unlisted_stderr)
+    );
+}
+
+/// A plugin rule whose local id is a core rule's, here the term-casing rule `terms.casing`, is
+/// refused: the run exits 2 with `plugin-rule-id-collision`, and nothing from the plugin loads.
+#[test]
+fn a_plugin_rule_with_the_core_term_casing_id_is_refused() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/terms.json\"]",
+        &[("categories/terms.json", category_with("terms", "casing"))],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-rule-id-collision]: "),
+        "{stderr}"
+    );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// A clash with a core-pack rule and a clash with a built-in rule outside the core pack are one
+/// class, so the refusal names the lowest qualified id of the two. Plugin `zeta`, listed first,
+/// takes the core-pack id `ai-residue.chat-leakage`, and plugin `alpha` takes the term-casing
+/// id `terms.casing`. `alpha:terms.casing` sorts before `zeta:ai-residue.chat-leakage`, so the
+/// run exits 2 naming `alpha` and `terms.casing`.
+#[test]
+fn a_built_in_clash_and_a_core_pack_clash_name_the_lowest_qualified_id() {
+    let sandbox = Sandbox::new();
+    sandbox.install_data(&[
+        (
+            "zeta",
+            "categories = [\"categories/ai-residue.json\"]",
+            &[(
+                "categories/ai-residue.json",
+                category_with("ai-residue", "chat-leakage"),
+            )],
+        ),
+        (
+            "alpha",
+            "categories = [\"categories/terms.json\"]",
+            &[("categories/terms.json", category_with("terms", "casing"))],
+        ),
+    ]);
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with(
+            "error[plugin-rule-id-collision]: plugin `alpha` is refused: its rule `terms.casing` "
+        ),
+        "{stderr}"
+    );
+}
+
+/// A plugin category may share the bare id `terms` with the core's, and a rule in it whose id
+/// no core rule has loads and reports.
+#[test]
+fn a_plugin_rule_in_a_terms_category_with_its_own_id_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/terms.json\"]",
+        &[("categories/terms.json", category_with("terms", "spelling"))],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report)
+            .iter()
+            .any(|id| id == "acme:terms.spelling"),
+        "no acme:terms.spelling finding: {report}\n{stderr}"
+    );
+}
+
+/// An update needs new trust: a code plugin trusted at 1.0.0 and then updated to 1.1.0 has a
+/// new tree, which the content-addressed store keeps at another root, so no record covers it.
+/// The run exits 2 with `plugin-untrusted`, and the plugin adds no rule. A record holds no
+/// path, so slopvac cannot tell a moved tree from a new one (threat-model.md, section 5.4).
+/// Packs' ruling (2026-11-29T08:03:37Z) and contract's confirmation on `slopvac-8l4.9.100`
+/// settle that an updated plugin reports `plugin-untrusted` at load, not `plugin-hash-mismatch`.
+#[test]
+fn a_code_plugin_updated_after_trust_needs_new_trust_and_exits_2_with_plugin_untrusted() {
+    let sandbox = Sandbox::new();
+    let files = [
+        ("categories/c.json", category()),
+        ("bin/acme", String::new()),
+    ];
+    let provides = "categories = [\"categories/c.json\"]";
+    sandbox.install_with("code", "1.0.0", provides, "[]", &files);
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    sandbox.install_with("code", "1.1.0", provides, "[]", &files);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// Trust covers one installation: the same trusted tree with the plugin store moved to another
+/// data directory is a tree that no record covers, so the run exits 2 with `plugin-untrusted`,
+/// never `plugin-hash-mismatch` (threat model, section 5.4, TM-82).
+#[test]
+fn a_trusted_code_plugin_in_a_moved_plugin_store_exits_2_with_plugin_untrusted() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    let moved = sandbox.home().join("moved-data");
+    fs::rename(sandbox.home().join("data"), &moved).unwrap();
+
+    let (code, report, stderr) = sandbox.lint_with_data(&moved);
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// An untrusted code plugin that provides only `prime` snippets gives lint nothing to read, so
+/// the run's exit code and stderr are those of the same run with no plugin listed, and nothing
+/// from the plugin is reported. That holds for a `prime` entry that a load could not expand
+/// (nine nested `{` are over the glob limit of eight), for one glob that matches more files
+/// than a load may read (257, over the limit of 256), and for 257 entries that each list one
+/// file, because lint expands no `prime` entry and counts none, whether it is listed or matched
+/// by a glob.
+#[rstest]
+#[case::one_file(vec!["prime/n0.md".to_owned()], 1)]
+#[case::a_star_glob(vec!["prime/*.md".to_owned()], 2)]
+#[case::a_glob_a_load_refuses(vec!["prime/{{{{{{{{{n0.md".to_owned()], 1)]
+#[case::more_files_than_a_load_reads(vec!["prime/*.md".to_owned()], 257)]
+#[case::more_files_listed_than_a_load_reads(listed_notes(257), 257)]
+fn an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged(
+    #[case] entries: Vec<String>,
+    #[case] notes: usize,
+) {
+    let sandbox = Sandbox::new();
+    let mut files: Vec<(String, String)> = (0..notes)
+        .map(|n| (format!("prime/n{n}.md"), "A note.\n".to_owned()))
+        .collect();
+    files.push(("bin/acme".to_owned(), String::new()));
+    let files: Vec<(&str, String)> = files.iter().map(|(p, t)| (p.as_str(), t.clone())).collect();
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        &format!("prime = [{}]", toml_strings(entries)),
+        "[]",
+        &files,
+    );
+    let (listed_code, report, listed_stderr) = sandbox.lint();
+    fs::write(
+        sandbox.project().join("slopvac.toml"),
+        "schema_version = 3\n",
+    )
+    .unwrap();
+
+    let (unlisted_code, _, unlisted_stderr) = sandbox.lint();
+
+    assert_eq!(
+        (listed_code, listed_stderr),
+        (unlisted_code, unlisted_stderr)
+    );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// `prime/n0.md` to `prime/n{count - 1}.md`, one entry each.
+fn listed_notes(count: usize) -> Vec<String> {
+    (0..count).map(|n| format!("prime/n{n}.md")).collect()
+}
+
+/// The items of a TOML array of strings. The entries hold no quote or backslash.
+fn toml_strings(entries: Vec<String>) -> String {
+    entries
+        .into_iter()
+        .map(|entry| format!("\"{entry}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// An untrusted code plugin that provides one file of any kind lint reads, which is every kind
+/// but `prime`, is refused: the run exits 2 with `plugin-untrusted`, and nothing from the
+/// plugin is reported. The trust check runs before any of those files is parsed, so each
+/// file holds only a placeholder.
+#[rstest]
+#[case::categories("categories", "categories/c.json")]
+#[case::styles("styles", "styles/s.toml")]
+#[case::genres("genres", "genres/g.yaml")]
+#[case::terms("terms", "terms/t.toml")]
+#[case::taggers("taggers", "taggers/t.yaml")]
+#[case::configs("configs", "configs/c.toml")]
+#[case::blocklists("blocklists", "blocklists/b.yml")]
+fn an_untrusted_code_plugin_that_provides_a_file_lint_reads_exits_2_with_plugin_untrusted(
+    #[case] kind: &str,
+    #[case] file: &str,
+) {
+    let sandbox = Sandbox::new();
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        &format!("{kind} = [\"{file}\"]"),
+        "[]",
+        &[
+            (file, "placeholder\n".to_owned()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}

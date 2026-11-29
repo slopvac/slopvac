@@ -69,6 +69,9 @@ rust:
   - 'ast-grep/**'
   - 'sgconfig.yml'
   - 'scripts/ci/check_no_hand_json.py'
+  # The coverage test of the user-text-literal rule needs ast-grep, which only the Rust
+  # static job has, so a change to it must select that job.
+  - 'tests/test_user_text_literal_files.py'
   - 'docs/reference/error-codes.lock'
   # Generated from the plugin host's code table. `slopvac-schemas check` compares it.
   - 'docs/reference/plugin-protocol-codes.json'
