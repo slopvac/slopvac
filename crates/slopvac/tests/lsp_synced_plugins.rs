@@ -354,7 +354,7 @@ fn a_synced_plugin_rule_reaches_the_language_server_as_it_reaches_lint() {
     session.finish();
 }
 
-/// Saving a config that now lists a synced plugin loads the plugin, and its rule reports on the
+/// A config saved with a synced plugin in its list loads the plugin, and its rule reports on the
 /// open document.
 #[test]
 fn a_config_that_starts_listing_a_plugin_brings_its_rule_to_the_open_document() {
@@ -379,7 +379,7 @@ fn a_config_that_starts_listing_a_plugin_brings_its_rule_to_the_open_document() 
 }
 
 /// A config that lists a plugin the lock lacks leaves the open document unchecked. Once the lock
-/// gains the entry and the server sees the lock change, the plugin loads and its rule reports.
+/// gains the entry and the watch reports the lock change, the plugin loads and its rule reports.
 #[test]
 fn a_lock_change_loads_the_plugins_again() {
     let sandbox = Sandbox::new();
