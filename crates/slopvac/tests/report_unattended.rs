@@ -477,7 +477,7 @@ fn a_project_that_leaves_reporting_on_does_not_refuse() {
     let w = World::candidate();
     let config = "schema_version = 3\n\n[guidance]\nreport = \"ask\"\n";
     std::fs::write(w.work.path().join("slopvac.toml"), config).unwrap();
-    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+    assert_eq!(w.file("crash on empty input").map_err(|e| e.code), Ok(0));
 }
 
 #[test]
@@ -523,7 +523,10 @@ fn an_answer_that_does_not_decode_names_its_position_and_none_of_its_text() {
     let args = w.args("crash on empty input", &["--unattended"]);
     let err = refused(w.run_on(&args, &gh).0);
     assert_eq!(err.code, "report-search-failed", "{err}");
-    assert!(err.message.contains("data error at line 1, column"), "{err}");
+    assert!(
+        err.message.contains("data error at line 1, column"),
+        "{err}"
+    );
     assert!(!err.message.contains("SECRETVALUE"), "{err}");
     assert_eq!(w.record(), before);
 }

@@ -641,10 +641,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("pid");
         // A background process that holds standard output, then `gh` itself hangs.
-        let body = format!(
-            "sleep 60 &\necho $! > '{}'\nsleep 60",
-            pid_file.display()
-        );
+        let body = format!("sleep 60 &\necho $! > '{}'\nsleep 60", pid_file.display());
         let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
         let started = Instant::now();
         assert_eq!(gh.search("x"), Err(GhError::Failed(None)));
