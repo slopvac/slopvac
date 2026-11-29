@@ -13,7 +13,9 @@
  *
  * If the child cannot redirect its output or exec PROGRAM, it sends errno
  * back through a close-on-exec pipe, and the shim exits 2 with a message on
- * stderr. Exit 0 means the line on stdout describes PROGRAM's own run.
+ * stderr. When the pipe closes with no report, either the exec succeeded or
+ * the child died before it could report, for example from a signal; the shim
+ * then exits 0 and prints the child's wait status and usage as they are.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -68,6 +70,7 @@ int main(int argc, char **argv) {
         report_errno(setup[1]);
     }
     close(setup[1]);
+    /* EOF: the exec succeeded, or the child died before it could report. */
     int child_errno;
     ssize_t got;
     do {

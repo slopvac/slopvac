@@ -15,6 +15,7 @@ import json
 import math
 import os
 import platform
+import re
 import statistics
 import subprocess
 import sys
@@ -27,6 +28,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = ROOT / "scripts/perf/binary-scenarios.toml"
 LAUNCHER_SOURCE = ROOT / "scripts/perf/maxrss.c"
+# The shim's one stdout line: elapsed nanoseconds, wait status, raw ru_maxrss.
+RECORD = re.compile(rb"(\d+) (\d+) (\d+)\n")
 SCHEMA = 1
 WARMUP = 3
 RUNS = 20
@@ -120,20 +123,16 @@ def run_launched(
     """Run once through the shim, which times the command from fork to wait4."""
     try:
         out = subprocess.run(  # noqa: S603 - command is built from the scenario file
-            [str(launcher), *command],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
+            [str(launcher), *command], capture_output=True, env=env, check=False
         )
     except OSError as error:
         raise LauncherError(f"cannot start the measuring shim: {error}") from error
-    fields = out.stdout.split()
-    if out.returncode != 0 or len(fields) != 3:
-        raise LauncherError(
-            f"measuring shim exited {out.returncode}: {out.stderr.strip()}"
-        )
-    elapsed_ns, status, raw = (int(field) for field in fields)
+    record = RECORD.fullmatch(out.stdout)
+    if out.returncode != 0 or record is None:
+        # The shim's stderr can echo a path that is not valid UTF-8.
+        diagnostic = out.stderr.decode("utf-8", errors="replace").strip()
+        raise LauncherError(f"measuring shim exited {out.returncode}: {diagnostic}")
+    elapsed_ns, status, raw = (int(field) for field in record.groups())
     return elapsed_ns / 1_000_000, os.waitstatus_to_exitcode(status), rss_kb(raw)
 
 
