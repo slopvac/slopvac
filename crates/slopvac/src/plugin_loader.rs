@@ -218,8 +218,6 @@ pub(crate) struct RecordedTrust<'a> {
     policy: &'a KeyPolicy,
     revocations: Revocations,
     trusted_env: TrustEnv,
-    /// Set when a trust answer was asked for while `SLOPVAC_TRUST` held a bad entry.
-    env_refused: std::sync::atomic::AtomicBool,
 }
 
 impl<'a> RecordedTrust<'a> {
@@ -239,29 +237,15 @@ impl<'a> RecordedTrust<'a> {
             policy,
             revocations,
             trusted_env,
-            env_refused: std::sync::atomic::AtomicBool::new(false),
-        }
-    }
-
-    /// The refusal of `SLOPVAC_TRUST`, when a trust answer was asked for while it held a bad
-    /// entry. The query itself can only report that the store gave no answer, so the caller
-    /// reads the cause here when the load fails.
-    pub(crate) fn refused_env(&self) -> Option<TrustError> {
-        if self.env_refused.load(std::sync::atomic::Ordering::Relaxed) {
-            self.trusted_env.hashes().err()
-        } else {
-            None
         }
     }
 }
 
 impl TrustQuery for RecordedTrust<'_> {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
-        // A bad `SLOPVAC_TRUST` voids the variable, and a code plugin needs the answer, so the
-        // load stops before any file of it loads.
+        // The lint run asked for the variable before it loaded, so a bad entry stopped it there.
+        // This is the answer for a caller that did not, which gets no answer.
         let Ok(trusted_env) = self.trusted_env.hashes() else {
-            self.env_refused
-                .store(true, std::sync::atomic::Ordering::Relaxed);
             return Err(TrustQueryError::StoreUnreadable);
         };
         let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);

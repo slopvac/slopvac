@@ -258,13 +258,22 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// Fail with `trust-env-invalid` when `SLOPVAC_TRUST` holds an entry that is not a content
-    /// hash. A command that loads or starts a code plugin, and `status`, ask first.
-    fn require_trust_env(&self) -> Result<(), RunError> {
+    /// The hashes that `SLOPVAC_TRUST` names, or the failure `trust-env-invalid` when it holds an
+    /// entry that is not a content hash.
+    fn trusted_hashes(&self) -> Result<&[Digest], RunError> {
         self.trusted_env
             .hashes()
-            .map(|_| ())
             .map_err(|e| store_failed(&self.dirs.project_root, &e))
+    }
+
+    /// Fail with `trust-env-invalid` when `SLOPVAC_TRUST` holds an entry that is not a content
+    /// hash. A command that loads or starts a code plugin asks before it loads anything, so the
+    /// failure comes before any failure of the install.
+    ///
+    /// # Errors
+    /// `trust-env-invalid`, with the position of the first bad entry.
+    pub fn require_trust_env(&self) -> Result<(), RunError> {
+        self.trusted_hashes().map(|_| ())
     }
 
     /// The loader of code plugin files.
@@ -317,16 +326,12 @@ impl<'a> Runner<'a> {
     /// The reason, as one sentence, when the plugin needs an environment that is not there.
     fn prepared(
         &self,
+        env: &[Digest],
         vp: &VerifiedPlugin,
         mut spec: PluginSpec,
         code: &'static str,
     ) -> Result<(TrustGate, PluginSpec), String> {
-        let env = self
-            .trusted_env
-            .hashes()
-            .map_err(|_| withheld(code))?
-            .to_vec();
-        let mut gate = TrustGate::new(self.trust_store(), env, vec![vp.clone()])
+        let mut gate = TrustGate::new(self.trust_store(), env.to_vec(), vec![vp.clone()])
             .with_revocation_cache(self.revocations.clone());
         // From the manifest bytes the loader's hash pass read, never from the disk again.
         let managed =
@@ -379,9 +384,9 @@ impl<'a> Runner<'a> {
         cfg: &HostConfig,
     ) -> Result<Plugin, RunError> {
         const SPAWN_FAILED: &str = "plugin-spawn-failed";
-        self.require_trust_env()?;
+        let env = self.trusted_hashes()?;
         let (gate, spec) = self
-            .prepared(vp, spec, SPAWN_FAILED)
+            .prepared(env, vp, spec, SPAWN_FAILED)
             .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
         Plugin::start(&spec, cfg, &gate).map_err(|e| {
             let code = e.error.slopvac_code();
@@ -664,7 +669,7 @@ fn revoked(runner: &Runner<'_>, pack: &LockedPack, list: &crate::revoke::Revocat
 const TRUST_UNKNOWN: &str = "plugins-part-trust-unknown";
 const TRUST_INPUTS: &str = "plugins-trust-inputs-failed";
 
-fn trust_part(runner: &Runner<'_>, pack: &LockedPack) -> CliText {
+fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
     let id = pack.id.clone();
     let Some(loader) = runner.loader else {
         return CliText::PartTrustUnknown {
@@ -676,7 +681,7 @@ fn trust_part(runner: &Runner<'_>, pack: &LockedPack) -> CliText {
         .map_err(|_| withheld(TRUST_UNKNOWN))
         .and_then(|(vp, spec)| {
             runner
-                .prepared(&vp, spec, TRUST_UNKNOWN)
+                .prepared(env, &vp, spec, TRUST_UNKNOWN)
                 .map(|(gate, spec)| (gate, vp, spec))
         })
         .and_then(|(gate, vp, spec)| {
@@ -733,15 +738,14 @@ fn join(parts: &[CliText]) -> String {
 
 fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let lock = read_lock(runner, false)?;
-    let statuses = statuses(runner, &lock)?;
     // A trust state is reported for each code plugin, so a bad `SLOPVAC_TRUST` stops the report
-    // before it prints a line.
-    if statuses
-        .iter()
-        .any(|s| lock.get(&s.id).is_some_and(|p| p.kind == PackKind::Code))
-    {
-        runner.require_trust_env()?;
-    }
+    // before the install is read and before it prints a line.
+    let env: &[Digest] = if lock.packs().iter().any(|p| p.kind == PackKind::Code) {
+        runner.trusted_hashes()?
+    } else {
+        &[]
+    };
+    let statuses = statuses(runner, &lock)?;
     let current = runner
         .revocations
         .cached()
@@ -757,7 +761,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             parts.push(CliText::PartRevoked);
         }
         if pack.kind == PackKind::Code {
-            parts.push(trust_part(runner, pack));
+            parts.push(trust_part(runner, env, pack));
         }
         match &s.python {
             PythonState::NotChecked => {}
@@ -965,7 +969,7 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
     let pack = &runner.locked_code(id)?;
-    runner.require_trust_env()?;
+    let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
         detail: line(&detail),
@@ -1029,7 +1033,9 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
         _ => refused(withheld(TRUST_INPUTS)),
     })?;
     let signer = verify_cached()?;
-    let (gate, spec) = runner.prepared(&vp, spec, TRUST_INPUTS).map_err(refused)?;
+    let (gate, spec) = runner
+        .prepared(env, &vp, spec, TRUST_INPUTS)
+        .map_err(refused)?;
     let (_, state) = gate
         .state(&vp, &spec)
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
