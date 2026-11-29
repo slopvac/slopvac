@@ -61,16 +61,16 @@ Contract's replacements (a) to (f) come from its ruling on this bead. Each old t
 
 ## Checks
 
-The branch for review is `8l4.21/8l4.21.6.10-ast-grep-widen-v3`, head `1402ec8c05`. It carries the history of `8l4.21/8l4.21.6.10-ast-grep-widen-v2` with reworded commit messages, and every commit has the same tree as its counterpart there. `git diff 5636aca6ee 1402ec8c05` is empty. The checks below ran on pace (x86_64) at the `-v2` head `5636aca6ee`, in a clean worktree with a fresh target. `git status --porcelain` was empty before and after. Some reds and one break ran at earlier commits with the same trees:
+The branch for review is `8l4.21/8l4.21.6.10-ast-grep-widen-v3`, head `c662ba6bb4`. It carries the history of `8l4.21/8l4.21.6.10-ast-grep-widen-v2` with reworded commit messages, and every commit has the same tree as its counterpart there. `git diff 0e31fb05c9 c662ba6bb4` is empty. The checks below ran on pace (x86_64) at the `-v2` head `0e31fb05c9`, in a clean worktree with a fresh target. `git status --porcelain` was empty before and after. Some reds and one break ran at earlier commits with the same trees:
 
 | `-v3` commit | `-v2` commit | Where the check ran |
 |---|---|---|
 | `2c9b873292` | `2c9b873292` | `050fe7689b` |
 | `9ccb7566a3` | `ac5336baf8` | `b4f4a14e18` |
 | `b2bc82d6e9` | `f318629f8a` | `f318629f8a` |
-| `1402ec8c05` | `5636aca6ee` | `5636aca6ee` |
+| `c662ba6bb4` | `0e31fb05c9` | `0e31fb05c9` |
 
-The chain log is `pr8-chain8-5636aca6`.
+The chain log is `pr8-chain9-0e31fb05`.
 
 | Check | Exit code |
 |---|---|
@@ -91,7 +91,7 @@ The chain log is `pr8-chain8-5636aca6`.
 
 Of the root `pytest` skips, 238 come from `tests/contract/test_rule_conversion.py`, because the Python bindings for PCRE2 are not installed on pace.
 
-The head contains main `9c66526a19`, so a merge against main needs no new tree. A `git merge-tree` of the head against the head `3f9f234c2e` of the open pull request #833, which also edits `docs/engineering.md`, gives no conflict. Open pull request #810 conflicts with main itself in `docs/engineering.md` and `cause.rs`, so a merge-tree against it says nothing about this change.
+The head contains main `9c66526a19`, so a merge against main needs no new tree. A `git merge-tree` of the head against the head `3f9f234c2e` of the open branch `feat/report-unattended-rc`, which also edits `docs/engineering.md`, gives no conflict. The open branch `plugins/9.88-safe-errors` conflicts with main itself in `docs/engineering.md` and `cause.rs`, so a merge-tree against it says nothing about this change.
 
 The prose gate ran with `--config` on the root `slopvac.toml` (SHA-256 `46b11a1ab167233edd80c4f880f285eceeb23f737821a2b294eb279eec19f219`, equal in both worktrees). `docs/engineering.md` has SHA-256 `9aec01d3008c743b3a87ce507ebd8c203248e476d28c5a96f225624a06810861` here and `1375ca780d816889d0c427db7e0818c8f9aca0e75178bea38115d19fedda011d` on main. Both runs report 387 findings, 0 errors and 93 warnings, so the edits add no warning. The `frontmatter-spans` row keeps its long-sentence warning, which `slopvac-8l4.13.105` tracks.
 
@@ -100,12 +100,12 @@ The prose gate ran with `--config` on the root `slopvac.toml` (SHA-256 `46b11a1a
 - Red, at the first test-only commit `2c9b873292`: the three cases for `slopvac-comments`, `slopvac-fs` and a new crate fail with `AssertionError: assert [] == [...]`. The fourth case passes, and the run exits 1.
 - Red for the evidence files and the `slopvac-styles` shape, at `f318629f8a` with the earlier rule (log `pr8-red3-f318629f`): 6 pytest cases fail. Two exact-file cases fail with `AssertionError` because `declared.rs` and `sentence.rs` are not ignored yet. The `slopvac-styles` case fails with `assert [] == [...]`, because the `evidence:` exemption hides the literal. Three evidence-files cases fail on the `assert` in `without_ignores`, since the two ignore entries do not exist yet. `ast-grep test` reports 3 `Missing` cases.
 - The near-name and report-fields controls pass against the earlier rule, as controls should. They get their red from the planted widening in the breaks table.
-- Red for the exact evidence guard, at `5636aca6ee` with the earlier guard put back by `pr8/red4-old-guard.patch` (log `pr8-red5-5636aca6`). The patch restores the shape that accepts any `format!` under an `evidence:` initializer or a `sentence_tags` call and compares start offsets only. The 6 new planted cases fail with `AssertionError`, and 23 cases pass. The 6 are: a `format!` in a call in the evidence value, the help call that starts at the evidence `format!`, a `format!` in another `sentence_tags` argument, and the printed, bound and inner-closure cases.
+- Red for the exact evidence guard, at `0e31fb05c9` with the earlier guard put back by `pr8/red4-old-guard.patch` (log `pr8-red6-0e31fb05`). The patch restores the shape that accepts any `format!` under an `evidence:` initializer or a `sentence_tags` call and compares start offsets only. The 6 new planted cases fail with `AssertionError`, and 23 cases pass. The 6 are: a `format!` in a call in the evidence value, the help call that starts at the evidence `format!`, a `format!` in another `sentence_tags` argument, and the printed, bound and inner-closure cases.
 - Green, in the same log after `git apply -R`: 29 passed, exit 0. In the chain log, the three pytest files pass with 486 tests, exit 0.
 
 ### Planted breaks
 
-Each was applied with `git apply`, reverted with `git apply -R`, and left `git status --porcelain` empty. All ran at `5636aca6ee` except the `files` break. The log is `pr8-brk8-5636aca6`.
+Each was applied with `git apply`, reverted with `git apply -R`, and left `git status --porcelain` empty. All ran at `0e31fb05c9` except the `files` break. The log is `pr8-brk9-0e31fb05`.
 
 | Break | Result |
 |---|---|

@@ -1,0 +1,8 @@
+status-before: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && git rev-parse HEAD && git status --porcelain
+red-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps10/pr8/red4-old-guard.patch
+pytest-red: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -o addopts= -q -rA -p no:warnings tests/test_user_text_literal_files.py
+red-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps10/pr8/red4-old-guard.patch
+red-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && git status --porcelain
+pytest-green: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -o addopts= -q -rA -p no:warnings tests/test_user_text_literal_files.py
+astgrep-test: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && ast-grep test
+status-after: cd /home/sjors/personal/dev/slopvac-wt/pr8-red6 && git status --porcelain
