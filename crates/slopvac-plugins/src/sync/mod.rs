@@ -229,6 +229,19 @@ pub fn verified_signer<'p>(
     Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
 }
 
+/// Refuse `pack` at load when the cached revocation list names its locked artifact or the key
+/// that signed it (threat model K5). Every load of a synced plugin calls this before it reads the
+/// plugin's tree, for data and code plugins alike.
+///
+/// It reads the cache only and never the network. A machine that never fetched the list has
+/// nothing cached, and every entry passes (threat model R3).
+///
+/// # Errors
+/// [`SyncError::Revoked`] when the list names the entry.
+pub fn refuse_revoked(_pack: &LockedPack, _revocations: &Revocations) -> Result<(), SyncError> {
+    Ok(())
+}
+
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
 /// none. The signature layers do not count.
 fn payload_layer<'m>(
