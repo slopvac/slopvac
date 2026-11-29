@@ -1,5 +1,5 @@
-//! The messages of the CLI's input and output layer: the general error codes and the text of
-//! `--stdin` and `--out`.
+//! The messages of the CLI's input and output layer: the general error codes, the text of
+//! `--stdin` and `--out`, and the fixed phrases of the command tree.
 //!
 //! [`IoMessage`] holds the codes that many commands share, each with the detail of its site, which
 //! never holds document text or an absolute path outside the project root. It also holds the
@@ -23,10 +23,6 @@ pub(crate) enum IoMessage {
         detail: String,
     },
     /// A 2.x option that 3.0 removed.
-    #[expect(
-        dead_code,
-        reason = "registered here; the `init` and `run` messages slice constructs it"
-    )]
     #[code("removed-option")]
     #[message("{detail}")]
     RemovedOption {
@@ -168,6 +164,39 @@ pub(crate) enum IoMessage {
         /// The exit status, in the system's words.
         status: String,
     },
+    /// `lint` got no path and no `--stdin`.
+    #[code("no-input")]
+    #[message("pass paths or use --stdin")]
+    NoInput,
+    /// The language server stopped with an error.
+    #[code("lsp-failed")]
+    #[message("{detail}")]
+    LspFailed {
+        /// The server's own reason.
+        detail: String,
+    },
+    /// Writing a command's output to standard output failed.
+    #[code("cli-run-output-failed")]
+    #[text("cannot write output: {kind}")]
+    RunOutputFailed {
+        /// The kind of the I/O error, in the system's words.
+        kind: String,
+    },
+    /// Writing the man pages failed.
+    #[code("cli-man-write-failed")]
+    #[text("cannot write man pages: {kind}")]
+    ManWriteFailed {
+        /// The kind of the I/O error, in the system's words.
+        kind: String,
+    },
+    /// The arguments of `slopvac report` do not parse. The text names the kind of the parse
+    /// failure and never what the user typed, because the arguments may hold a secret.
+    #[code("cli-usage-report-invalid")]
+    #[text("invalid arguments for `slopvac report` ({kind}). Run `slopvac report --help`.")]
+    UsageReportInvalid {
+        /// The name of the parse failure kind.
+        kind: String,
+    },
 }
 
 impl IoMessage {
@@ -223,6 +252,24 @@ impl IoMessage {
         .into_error()
     }
 
+    /// A `removed-option` error whose detail is `pointer`, the text of a [`CliPhrase`].
+    pub(crate) fn removed_option(pointer: &str) -> CliError {
+        Self::RemovedOption {
+            detail: pointer.to_owned(),
+        }
+        .into_error()
+    }
+
+    /// The `no-input` error.
+    pub(crate) fn no_input() -> CliError {
+        Self::NoInput.into_error()
+    }
+
+    /// An `lsp-failed` error whose detail is the server's own reason.
+    pub(crate) fn lsp_failed(detail: String) -> CliError {
+        Self::LspFailed { detail }.into_error()
+    }
+
     /// The `document-too-large` error of standard input. The code is the one `slopvac-config`
     /// owns.
     pub(crate) fn stdin_too_large(shown: &str) -> CliError {
@@ -239,4 +286,212 @@ impl IoMessage {
 /// Entries of [`IoMessage`], for the registry.
 pub(crate) fn entries() -> &'static [Entry] {
     <IoMessage as Catalog>::entries()
+}
+
+/// Fixed phrases of the command tree: the help of each command and option, and the pointers
+/// for removed 2.x options. Each reads as a `&'static str`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
+pub(crate) enum CliPhrase {
+    /// Command help for `cli-reference`.
+    #[code("cli-help-cli-reference-about")]
+    #[text("Print the Markdown CLI reference.")]
+    HelpCliReferenceAbout,
+    /// Help for `--color`.
+    #[code("cli-help-color")]
+    #[text("Colour output. NO_COLOR is honoured.")]
+    HelpColor,
+    /// Command help for `completions`.
+    #[code("cli-help-completions-about")]
+    #[text("Print a shell completion script.")]
+    HelpCompletionsAbout,
+    /// Help for `--config`.
+    #[code("cli-help-config")]
+    #[text("Use this slopvac.toml instead of the nearest one.")]
+    HelpConfig,
+    /// Command help for `doctor`.
+    #[code("cli-help-doctor-about")]
+    #[text("Check the binary, configuration and plugin health.")]
+    HelpDoctorAbout,
+    /// Command help for `explain`.
+    #[code("cli-help-explain-about")]
+    #[text("Explain a rule.")]
+    HelpExplainAbout,
+    /// Help for the `explain` rule argument.
+    #[code("cli-help-explain-rule")]
+    #[text("Qualified rule ID.")]
+    HelpExplainRule,
+    /// Command help for `init`.
+    #[code("cli-help-init-about")]
+    #[text("Write a commented slopvac.toml and set up agent steering.")]
+    HelpInitAbout,
+    /// Help for `init --force`.
+    #[code("cli-help-init-force")]
+    #[text("Overwrite an existing config file.")]
+    HelpInitForce,
+    /// Help for `init --harness`.
+    #[code("cli-help-init-harness")]
+    #[text("Set up steering for this harness. Repeatable. Default: agents.")]
+    HelpInitHarness,
+    /// Help for `init --no-skills`.
+    #[code("cli-help-init-no-skills")]
+    #[text("Write the steering blocks but no slopvac-prose skill.")]
+    HelpInitNoSkills,
+    /// Help for `init --path`.
+    #[code("cli-help-init-path")]
+    #[text("Config file to write.")]
+    HelpInitPath,
+    /// Help for `init --skip-agents`.
+    #[code("cli-help-init-skip-agents")]
+    #[text("Write the config only: no steering block and no skill.")]
+    HelpInitSkipAgents,
+    /// Command help for `lint`.
+    #[code("cli-help-lint-about")]
+    #[text("Lint prose and source comments. Bare paths run this command.")]
+    HelpLintAbout,
+    /// Help for `lint --category`.
+    #[code("cli-help-lint-category")]
+    #[text("Run only these categories. Repeatable.")]
+    HelpLintCategory,
+    /// Help for `lint --diff-base`.
+    #[code("cli-help-lint-diff-base")]
+    #[text("Scope findings to lines added in REV...HEAD.")]
+    HelpLintDiffBase,
+    /// Help for `lint --diff-working-tree`.
+    #[code("cli-help-lint-diff-working-tree")]
+    #[text("Scope findings to staged, unstaged and untracked changes.")]
+    HelpLintDiffWorkingTree,
+    /// Help for `lint --disable`.
+    #[code("cli-help-lint-disable")]
+    #[text("Disable a category or a qualified rule ID. Repeatable.")]
+    HelpLintDisable,
+    /// Help for `lint --explain-config`.
+    #[code("cli-help-lint-explain-config")]
+    #[text("Print each resolved setting with its source, then exit. Takes --format text or json.")]
+    HelpLintExplainConfig,
+    /// Help for `lint --fix`.
+    #[code("cli-help-lint-fix")]
+    #[text("Apply safe replacements.")]
+    HelpLintFix,
+    /// Help for `lint --format`.
+    #[code("cli-help-lint-format")]
+    #[text("Report format.")]
+    HelpLintFormat,
+    /// Help for `lint --language`.
+    #[code("cli-help-lint-language")]
+    #[text("Name the parser for standard input.")]
+    HelpLintLanguage,
+    /// Help for `lint --locale`.
+    #[code("cli-help-lint-locale")]
+    #[text("Spelling target: en-US, en-GB, or und to disable.")]
+    HelpLintLocale,
+    /// Help for `lint --max-per-100-words`.
+    #[code("cli-help-lint-max-per-100-words")]
+    #[text("Fail above this severity-weighted density.")]
+    HelpLintMaxPer100Words,
+    /// Help for `lint --min-score`.
+    #[code("cli-help-lint-min-score")]
+    #[text("Fail below this 0-100 score.")]
+    HelpLintMinScore,
+    /// Help for `lint --mode`.
+    #[code("cli-help-lint-mode")]
+    #[text("Input surface.")]
+    HelpLintMode,
+    /// Help for `lint --open`.
+    #[code("cli-help-lint-open")]
+    #[text("Open the HTML report in a browser.")]
+    HelpLintOpen,
+    /// Help for `lint --out`.
+    #[code("cli-help-lint-out")]
+    #[text("Write the report here instead of standard output.")]
+    HelpLintOut,
+    /// Help for `lint --stdin`.
+    #[code("cli-help-lint-stdin")]
+    #[text("Lint one document from standard input.")]
+    HelpLintStdin,
+    /// Help for the `lint` paths.
+    #[code("cli-help-lint-targets")]
+    #[text("Files or directories to lint.")]
+    HelpLintTargets,
+    /// Help for `lint --verbose`.
+    #[code("cli-help-lint-verbose")]
+    #[text("Show categories with no findings.")]
+    HelpLintVerbose,
+    /// Command help for `man`.
+    #[code("cli-help-man-about")]
+    #[text("Write man pages.")]
+    HelpManAbout,
+    /// Help for `man --out-dir`.
+    #[code("cli-help-man-out-dir")]
+    #[text("Write one page per command into this directory. Default: print the main page.")]
+    HelpManOutDir,
+    /// Help for `--no-color`.
+    #[code("cli-help-no-color")]
+    #[text("Alias for --color never.")]
+    HelpNoColor,
+    /// Help for `--offline`.
+    #[code("cli-help-offline")]
+    #[text("Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off.")]
+    HelpOffline,
+    /// Command help for `onboard`.
+    #[code("cli-help-onboard-about")]
+    #[text("Print the agent onboarding text.")]
+    HelpOnboardAbout,
+    /// Help for `--format` of `explain`, `rules` and `doctor`.
+    #[code("cli-help-output-format")]
+    #[text("Output format.")]
+    HelpOutputFormat,
+    /// Command help for `reference`.
+    #[code("cli-help-reference-about")]
+    #[text("Generate or check the rules reference.")]
+    HelpReferenceAbout,
+    /// Command help for the root command.
+    #[code("cli-help-root-about")]
+    #[text("Lint prose for AI-generated text patterns.")]
+    HelpRootAbout,
+    /// Long command help for the root command.
+    #[code("cli-help-root-long-about")]
+    #[text("Lint prose and source comments. `slopvac PATH...` lints, as does `slopvac lint PATH...`.\n\n\
+         Exit codes: 0 pass, 1 a gate failed, 2 the run was incomplete or the invocation was invalid.")]
+    HelpRootLongAbout,
+    /// Command help for `rules`.
+    #[code("cli-help-rules-about")]
+    #[text("List rules.")]
+    HelpRulesAbout,
+    /// Help for `rules --category`.
+    #[code("cli-help-rules-category")]
+    #[text("Only this category. Repeatable.")]
+    HelpRulesCategory,
+    /// Help for `rules --genre`.
+    #[code("cli-help-rules-genre")]
+    #[text("Only rules in categories recommended for this genre.")]
+    HelpRulesGenre,
+    /// Help for `rules --include-excluded`.
+    #[code("cli-help-rules-include-excluded")]
+    #[text("With --genre, keep rules whose applies_to excludes the genre.")]
+    HelpRulesIncludeExcluded,
+    /// Help for `rules --kind`.
+    #[code("cli-help-rules-kind")]
+    #[text("Only this match kind.")]
+    HelpRulesKind,
+    /// The pointer for the removed `--comments` option.
+    #[code("cli-removed-comments")]
+    #[text("--comments is removed in 3.0. Use --mode code-comments.")]
+    RemovedComments,
+    /// The pointer for the removed `--no-vale` option.
+    #[code("cli-removed-no-vale")]
+    #[text("--no-vale is removed in 3.0. Vale is gone.")]
+    RemovedNoVale,
+    /// The pointer for the removed `--profile` option.
+    #[code("cli-removed-profile")]
+    #[text("--profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile.")]
+    RemovedProfile,
+    /// The pointer for the removed `--rules-dir` option.
+    #[code("cli-removed-rules-dir")]
+    #[text("--rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry.")]
+    RemovedRulesDir,
+}
+
+/// Entries of [`CliPhrase`], for the registry.
+pub(crate) fn phrase_entries() -> &'static [Entry] {
+    <CliPhrase as Catalog>::entries()
 }
