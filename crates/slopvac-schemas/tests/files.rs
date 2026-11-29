@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::Path;
 
+use slopvac_cli::messages::{CodeList, code_list};
 use slopvac_plugins::{ProtocolCodes, protocol_codes};
 use slopvac_schemas::{ARTIFACTS, check, write};
 
@@ -21,7 +22,7 @@ fn scratch() -> tempfile::TempDir {
 fn check_passes_on_the_files_write_produced() {
     let root = scratch();
     let written = write(root.path()).unwrap();
-    assert_eq!(written.len(), ARTIFACTS.len() + 1);
+    assert_eq!(written.len(), ARTIFACTS.len() + 2);
     assert_eq!(check(root.path()).unwrap(), []);
 }
 
@@ -100,4 +101,70 @@ fn check_reports_an_edited_reference_file_with_a_diff_of_the_edit() {
 fn the_committed_reference_file_and_schema_match_the_host_table() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert_eq!(check(&repo).unwrap(), []);
+}
+
+const ERROR_CODES_FILE: &str = "docs/reference/error-codes.json";
+const ERROR_CODES_SCHEMA: &str = "error-codes.schema.json";
+
+#[test]
+fn write_stores_the_registry_code_list_as_the_error_codes_file() {
+    let root = scratch();
+    let written = write(root.path()).unwrap();
+    assert!(
+        written
+            .iter()
+            .any(|g| g.dir == "docs/reference" && g.file == "error-codes.json"),
+        "write produced no {ERROR_CODES_FILE}"
+    );
+    let text = fs::read_to_string(root.path().join(ERROR_CODES_FILE)).unwrap();
+    assert!(text.ends_with("}\n"), "{text}");
+    let parsed: CodeList = serde_json::from_str(&text).unwrap();
+    assert_eq!(parsed, code_list());
+}
+
+#[test]
+fn the_error_codes_file_validates_against_its_generated_schema() {
+    assert!(
+        ARTIFACTS.iter().any(|a| a.file == ERROR_CODES_SCHEMA),
+        "{ERROR_CODES_SCHEMA} is not in ARTIFACTS"
+    );
+    let root = scratch();
+    write(root.path()).unwrap();
+    let schema: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(root.path().join("schemas/v3").join(ERROR_CODES_SCHEMA)).unwrap(),
+    )
+    .unwrap();
+    let file: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.path().join(ERROR_CODES_FILE)).unwrap())
+            .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    assert!(validator.is_valid(&file));
+    let mut extra = file.clone();
+    extra["codes"][0]["surprise"] = true.into();
+    assert!(!validator.is_valid(&extra));
+}
+
+#[test]
+fn check_reports_an_edited_error_codes_file_with_a_diff_of_the_edit() {
+    let root = scratch();
+    write(root.path()).unwrap();
+    let path = root.path().join(ERROR_CODES_FILE);
+    assert!(path.exists(), "write produced no {ERROR_CODES_FILE}");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("\"sync-fetch\"", "\"sync-fetched\"")).unwrap();
+    let drift = check(root.path()).unwrap();
+    assert_eq!(drift.len(), 1);
+    assert_eq!(drift[0].file, "error-codes.json");
+    assert!(
+        drift[0]
+            .diff
+            .contains("a/docs/reference/error-codes.json"),
+        "{}",
+        drift[0].diff
+    );
+    assert!(
+        drift[0].diff.contains("+      \"code\": \"sync-fetch\","),
+        "{}",
+        drift[0].diff
+    );
 }

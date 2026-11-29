@@ -5,7 +5,9 @@
 //! placeholders), compare it with `docs/reference/error-codes.lock`, and the reference
 //! example writes it to the docs site.
 
-use slopvac_messages::Entry;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use slopvac_messages::{Entry, Kind};
 
 /// A catalog's name and a function that returns its entries.
 pub type Registered = (&'static str, fn() -> &'static [Entry]);
@@ -101,6 +103,8 @@ fn lint_settings_entries() -> &'static [Entry] {
 pub struct Retired {
     /// The retired code.
     pub code: &'static str,
+    /// The kind the code had, as the lock records it.
+    pub kind: Kind,
     /// Why it went away and what replaces it.
     pub note: &'static str,
 }
@@ -109,70 +113,87 @@ pub struct Retired {
 pub static RETIRED: &[Retired] = &[
     Retired {
         code: "config-invalid-toml",
+        kind: Kind::Error,
         note: "Merged into config-parse.",
     },
     Retired {
         code: "review-same-model",
+        kind: Kind::Error,
         note: "A reviewer on the author's model no longer stops a review. See review-model-same.",
     },
     Retired {
         code: "migrate-comment-switch-blocks",
+        kind: Kind::Text,
         note: "migrate --preserve-behavior folds each profile switch into the override block that selects the profile, so it writes no switch block.",
     },
     Retired {
         code: "migrate-note-added-switch-blocks",
+        kind: Kind::Text,
         note: "Replaced by migrate-note-merged-switch.",
     },
     Retired {
         code: "plugins-sync-opening",
+        kind: Kind::Text,
         note: "Sync extracts from a verified private copy of the archive and opens no file by path at that step, so the text has no use.",
     },
     Retired {
         code: "plugin-category-id-collision",
+        kind: Kind::Error,
         note: "A plugin category may share a bare id with a core category, because the engine keys categories by plugin and id. A shared rule id is still refused with plugin-rule-id-collision.",
     },
     Retired {
         code: "config-explain-front-matter",
+        kind: Kind::Text,
         note: "Front matter takes part in resolution, so the explain output has no such line.",
     },
     Retired {
         code: "update-policy-too-large",
+        kind: Kind::Error,
         note: "The command preflight reads the config through the config layer. An oversized config reports config-too-large.",
     },
     Retired {
         code: "update-policy-at-path",
+        kind: Kind::Text,
         note: "The command preflight reads the config through the config layer, which words its own read failures under config-io.",
     },
     Retired {
         code: "update-policy-not-regular",
+        kind: Kind::Text,
         note: "The command preflight reads the config through the config layer, which words its own read failures under config-io.",
     },
     Retired {
         code: "update-policy-unreadable",
+        kind: Kind::Text,
         note: "The command preflight reads the config through the config layer, which words its own read failures under config-io.",
     },
     Retired {
         code: "config-unreadable",
+        kind: Kind::Error,
         note: "The command preflight reads the config through the config layer. A config that cannot be read reports config-io.",
     },
     Retired {
         code: "plugins-trust-namespace-bound",
+        kind: Kind::Text,
         note: "Replaced by the error code namespace-bound, which names the registry host.",
     },
     Retired {
         code: "plugins-trust-not-pinned",
+        kind: Kind::Text,
         note: "Replaced by the error code namespace-not-pinned, which names the registry host.",
     },
     Retired {
         code: "plugins-trust-rotation-refused",
+        kind: Kind::Text,
         note: "Replaced by the error codes rotation-invalid and rotation-rollback.",
     },
     Retired {
         code: "plugins-trust-revoked",
+        kind: Kind::Text,
         note: "Replaced by the error code rotation-key-revoked.",
     },
     Retired {
         code: "plugins-trust-revoked-key",
+        kind: Kind::Text,
         note: "Replaced by the error code rotation-key-revoked.",
     },
 ];
@@ -183,6 +204,59 @@ pub fn catalogs() -> Vec<(&'static str, &'static [Entry])> {
     ALL.iter()
         .map(|&(name, entries)| (name, entries()))
         .collect()
+}
+
+/// The kind of a code in the generated code list. Text ids are not codes, so they have no kind
+/// here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum CodeKind {
+    /// A failure reported with its code.
+    Error,
+    /// A note to the user that is not a failure.
+    Notice,
+}
+
+/// Every error and notice code of the registry and every retired one, as the generated file
+/// `docs/reference/error-codes.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct CodeList {
+    /// One row per code, sorted by code.
+    pub codes: Vec<CodeRow>,
+}
+
+/// One code of the generated code list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct CodeRow {
+    /// The stable code.
+    pub code: String,
+    /// Whether the code is an error or a notice.
+    pub kind: CodeKind,
+    /// The name of the catalog in [`ALL`] that registers the code. Absent for a retired code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
+    /// The enum that defines the code, from the `Enum::Variant` key of its entry. Absent for a
+    /// retired code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The one-line summary of the entry. Absent for a retired code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// Whether the code is retired: it no longer occurs, and it is never reused.
+    pub retired: bool,
+}
+
+/// The code list of the registry: every error and notice code in [`ALL`] and every retired
+/// error or notice code in [`RETIRED`], sorted by code.
+#[must_use]
+pub fn code_list() -> CodeList {
+    // STUB(slopvac-8l4.2.65): the red tests run against an empty list; the generator replaces it.
+    CodeList { codes: Vec::new() }
 }
 
 /// Check the lock file against the registry and the retired list; return one problem per
