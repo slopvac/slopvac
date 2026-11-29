@@ -236,7 +236,7 @@ impl Severities {
 
     /// The effective severity of `rule`: the level that lint applies.
     ///
-    /// The level comes from the calculation lint uses ([`lint_settings::layered_level`]). The
+    /// The level comes from the calculation lint uses (`lint_settings::layered_level`). The
     /// profile's `severity_shift` moves a level that a style, the genre chain or the rule
     /// definition gives, and a `rules` or `categories` entry in a config file sets the level
     /// outright.
