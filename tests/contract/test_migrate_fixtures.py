@@ -1,10 +1,10 @@
 """Fail when slopvac-migrate's 2.x mapping data drifts from the contract.
 
 `crates/slopvac-migrate` bundles the rename table, the `core:legacy-<profile>` styles,
-the 2.x rule catalogue and the `--preserve-behavior` vectors. Each is generated from
-`docs/contract/compat/profiles/`, the 2.x ruleset, the rule converter and
-`tests/contract/preserve_expansion.py`. This test fails until the files are regenerated
-with `crates/slopvac-migrate/tests/fixtures/generate.py`.
+the 2.x rule catalogue, the 2.x review checklist and the `--preserve-behavior` vectors. Each
+is generated from `docs/contract/compat/profiles/`, the 2.x ruleset and CLI, the rule
+converter and `tests/contract/preserve_expansion.py`. This test fails until the files are
+regenerated with `crates/slopvac-migrate/tests/fixtures/generate.py`.
 
 The other tests run the generator on a copy of the generated files (`--out`), so they
 never touch the crate.
@@ -30,6 +30,7 @@ OUTPUTS = (
     "data/legacy/legacy-relaxed.toml",
     "tests/fixtures/preserve/refused-blocklist.json",
     "tests/fixtures/preserve/vectors.json",
+    "tests/fixtures/preserve/checklist-2x.json",
 )
 
 
@@ -74,10 +75,27 @@ def _make_missing(root: Path) -> None:
     (root / "data/legacy/catalogue.toml").unlink()
 
 
+CHECKLIST = "tests/fixtures/preserve/checklist-2x.json"
+
+
+def _make_checklist_stale(root: Path) -> None:
+    path = root / CHECKLIST
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+
+def _make_checklist_missing(root: Path) -> None:
+    (root / CHECKLIST).unlink()
+
+
 @pytest.mark.parametrize(
     ("damage", "name"),
-    [(_make_stale, "data/renames.toml"), (_make_missing, "data/legacy/catalogue.toml")],
-    ids=["stale", "missing"],
+    [
+        (_make_stale, "data/renames.toml"),
+        (_make_missing, "data/legacy/catalogue.toml"),
+        (_make_checklist_stale, CHECKLIST),
+        (_make_checklist_missing, CHECKLIST),
+    ],
+    ids=["stale", "missing", "checklist-stale", "checklist-missing"],
 )
 def test_check_names_the_file_and_changes_nothing(
     copy: Path, damage, name: str
@@ -93,7 +111,9 @@ def test_check_names_the_file_and_changes_nothing(
 
 
 @pytest.mark.parametrize(
-    "damage", [_make_stale, _make_missing], ids=["stale", "missing"]
+    "damage",
+    [_make_stale, _make_missing, _make_checklist_stale, _make_checklist_missing],
+    ids=["stale", "missing", "checklist-stale", "checklist-missing"],
 )
 def test_regenerating_makes_check_pass(copy: Path, damage) -> None:
     damage(copy)

@@ -9,9 +9,9 @@
 //!
 //! The model resolves each file under every genre of the core pack, with the core pack's real
 //! genre chains, because the engine gives every document a genre. 2.x had no genres, so no
-//! genre may change a 2.x level. Contract test M6 sits here too: the review checklist that each
-//! genre selects under each legacy style is the 2.x one.
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+//! genre may change a 2.x level. Contract test M6, the review checklist of each genre, runs
+//! the built binary, so it is in `crates/slopvac/tests/migrate_review_checklist.rs`.
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 use slopvac_config::{ConfigLayer, Inputs, PackFile, Presets, Resolved, Setting};
 use slopvac_migrate::{Options, RenameTable, migrate_config};
 use slopvac_packs::Packs;
-use slopvac_rules::RuleSet;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -297,91 +296,6 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
             }
         }
     }
-    assert!(
-        wrong.is_empty(),
-        "{} differences:\n{}",
-        wrong.len(),
-        wrong.join("\n")
-    );
-    Ok(())
-}
-
-/// The genres that the category of the 3.0 rule `id` is recommended for.
-fn recommended_for(packs: &Packs, id: &str) -> Vec<String> {
-    let category = id
-        .split_once(':')
-        .map_or(id, |(_, local)| local)
-        .split_once('.')
-        .map_or("", |(category, _)| category);
-    packs
-        .rule_sets()
-        .flat_map(RuleSet::categories)
-        .filter(|c| c.id().as_str() == category)
-        .flat_map(|c| c.recommended_for().iter().map(|g| g.as_str().to_owned()))
-        .collect()
-}
-
-/// Contract test M6: under each legacy style, the review checklist of each genre holds the
-/// judgement rules of the categories recommended for the genre that the 2.x tier of the
-/// profile keeps, as 2.x selected it.
-#[test]
-fn each_genre_selects_the_2x_review_checklist_under_each_legacy_style() -> Result<()> {
-    let renames = RenameTable::bundled();
-    let presets = LegacyStyles::bundled(&renames)?;
-    let catalogue = read_toml("data/legacy/catalogue.toml")?;
-    let rules = table(&catalogue, "rules", "catalogue.toml")?;
-    let inputs = Inputs {
-        presets: &presets,
-        front_matter: &[],
-        directives: &[],
-        cli: &[],
-        env: &[],
-    };
-    let mut wrong: Vec<String> = Vec::new();
-    let mut selected = 0;
-    for profile in ["strict", "normal", "relaxed"] {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("slopvac.toml");
-        fs::write(
-            &path,
-            format!(
-                "schema_version = 3\nprofile = \"{profile}\"\nstyles = [\"core:legacy-{profile}\"]\n"
-            ),
-        )?;
-        let config = slopvac_config::load(&path, &presets)?;
-        for genre in presets.genres() {
-            let resolved =
-                config.resolve_detecting(Path::new("doc.md"), &inputs, Some(genre.as_str()));
-            let mut want = BTreeSet::new();
-            let mut got = BTreeSet::new();
-            for (qid, info) in rules {
-                if info["kind"].as_str() != Some("judgement") {
-                    continue;
-                }
-                let Some(id) = renames.rule(qid) else {
-                    continue;
-                };
-                if !recommended_for(&presets.packs, &id).contains(&genre) {
-                    continue;
-                }
-                if info[profile].as_str() != Some("excluded") {
-                    want.insert(id.clone());
-                }
-                if resolved.level(&id, None).map(|l| l.level.as_str()) != Some("off") {
-                    got.insert(id);
-                }
-            }
-            selected += want.len();
-            if got != want {
-                wrong.push(format!(
-                    "{profile} {genre}: only 3.0 {:?}, only 2.x {:?}",
-                    got.difference(&want).collect::<Vec<_>>(),
-                    want.difference(&got).collect::<Vec<_>>()
-                ));
-            }
-        }
-    }
-    assert!(selected > 0, "no genre selects a judgement rule");
     assert!(
         wrong.is_empty(),
         "{} differences:\n{}",
