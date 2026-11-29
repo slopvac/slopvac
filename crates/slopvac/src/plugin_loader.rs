@@ -21,9 +21,9 @@ use slopvac_packs::{
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
+use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError};
-use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{LoadError, PluginLoader};
 
@@ -223,9 +223,9 @@ impl TrustQuery for RecordedTrust {
                     ..
                 },
             )) => Ok(Trust::Changed),
-            Ok((_, TrustState::Untrusted { .. } | TrustState::Revoked)) => Ok(Trust::Untrusted),
-            // A launch that can never be trusted is not trusted.
-            Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
+            // A revoked plugin, and a launch that can never be trusted, are not trusted.
+            Ok((_, TrustState::Untrusted { .. } | TrustState::Revoked))
+            | Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
             Err(error) => {
                 tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
                 Err(TrustQueryError::StoreUnreadable)
