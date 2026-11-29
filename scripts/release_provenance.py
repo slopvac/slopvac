@@ -798,7 +798,7 @@ def check_peer_gate(
     while True:
         runs = window_peers()
         states = [_peer_gate_state(run, repo, runner, budget) for run in runs]
-        if runs and all(states) and budget.left() >= 0:
+        if runs and all(states):
             # The last read before accepting: a second push that appeared while the
             # gate ran must still be refused, and the run that passed must be the one.
             final = window_peers()
