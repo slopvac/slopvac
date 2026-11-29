@@ -305,6 +305,32 @@ def test_a_run_created_a_second_before_the_window_does_not_count():
         check(api)
 
 
+def outcome(api) -> str:
+    """ "passed", or the reason the check refused, so a wrong refusal fails an assert."""
+    try:
+        check(api)
+    except ValueError as err:
+        return str(err)
+    return "passed"
+
+
+def test_a_rerun_of_this_run_keeps_the_window_it_was_created_in():
+    """A rerun keeps the run id and `created_at`; only `run_attempt` and
+    `run_started_at` change. The check must bind to `created_at`, so the peer run that
+    started with this push still counts hours into the rerun.
+    """
+    api = FakeActions([run()], {101: [gate("success")]})
+    api.earlier[101] = [[gate("failure")]]
+    api.own[int(OWN_RUN_ID)] = {
+        "id": int(OWN_RUN_ID),
+        "head_sha": SHA,
+        "created_at": iso(OWN_START),
+        "run_attempt": 2,
+        "run_started_at": iso(OWN_START + timedelta(hours=3)),
+    }
+    assert outcome(api) == "passed"
+
+
 def test_every_run_in_the_window_must_have_a_passed_gate():
     api = FakeActions([run(101), run(102)], {101: [gate()], 102: [gate("failure")]})
     with pytest.raises(ValueError, match="did not succeed"):
