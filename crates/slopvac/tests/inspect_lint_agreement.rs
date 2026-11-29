@@ -1,0 +1,173 @@
+//! `slopvac rules` and `slopvac explain` show the level that `slopvac lint` applies, and they
+//! accept the same `styles` names as lint.
+//!
+//! The expected levels come from `docs/contract/config.md`, section 1.2: `severity_shift`
+//! moves the levels that come from rule definitions, styles and the genre chain.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::fs;
+use std::path::Path;
+
+use assert_cmd::Command;
+use rstest::rstest;
+use serde_json::Value;
+
+const RULE: &str = "core:ste-practices.latin-abbreviation";
+const DOC: &str = "# Setup\n\nPick a short name, e.g. the file stem.\n";
+
+fn slopvac(dir: &Path) -> Command {
+    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+    ] {
+        cmd.env_remove(var);
+    }
+    cmd.env("NO_COLOR", "1");
+    cmd.current_dir(dir);
+    cmd
+}
+
+/// A project with `config` as its `slopvac.toml` and the document `doc.md`.
+fn project(config: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), config).expect("config");
+    fs::write(dir.path().join("doc.md"), DOC).expect("doc");
+    dir
+}
+
+fn json_stdout(dir: &Path, args: &[&str]) -> Value {
+    let out = slopvac(dir).args(args).output().expect("run");
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "{args:?}: not JSON ({e}); stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    })
+}
+
+/// The levels of the findings of `RULE` in `doc.md`.
+fn lint_levels(dir: &Path) -> Vec<String> {
+    let report = json_stdout(dir, &["lint", "--format", "json", "doc.md"]);
+    report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == RULE)
+        .map(|f| f["severity"].as_str().expect("severity").to_owned())
+        .collect()
+}
+
+fn rules_level(dir: &Path) -> String {
+    let v = json_stdout(
+        dir,
+        &["rules", "--category", "ste-practices", "--format", "json"],
+    );
+    let rule = v["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .find(|r| r["id"] == RULE)
+        .unwrap_or_else(|| panic!("rules lacks {RULE}: {v}"));
+    rule["effective_severity"]
+        .as_str()
+        .expect("effective_severity")
+        .to_owned()
+}
+
+fn explain_level(dir: &Path) -> String {
+    let v = json_stdout(dir, &["explain", RULE, "--format", "json"]);
+    v["effective_severity"]
+        .as_str()
+        .expect("effective_severity")
+        .to_owned()
+}
+
+/// A project that lists the google style, which sets the rule to `warning`, under `shift`.
+fn shifted_google(shift: i64) -> tempfile::TempDir {
+    project(&format!(
+        "schema_version = 3\nstyles = [\"google\"]\n\n[profile]\nname = \"normal\"\nseverity_shift = {shift}\n"
+    ))
+}
+
+// config.md 1.2: the shift moves a level that a style sets.
+#[rstest]
+#[case::up(1, "error")]
+#[case::down(-1, "suggestion")]
+fn lint_applies_the_shifted_style_level(#[case] shift: i64, #[case] expected: &str) {
+    let dir = shifted_google(shift);
+    assert_eq!(lint_levels(dir.path()), [expected], "lint");
+}
+
+#[rstest]
+#[case::up(1, "error")]
+#[case::down(-1, "suggestion")]
+fn rules_shows_the_shifted_style_level(#[case] shift: i64, #[case] expected: &str) {
+    let dir = shifted_google(shift);
+    assert_eq!(rules_level(dir.path()), expected, "rules --format json");
+}
+
+#[rstest]
+#[case::up(1, "error")]
+#[case::down(-1, "suggestion")]
+fn explain_shows_the_shifted_style_level(#[case] shift: i64, #[case] expected: &str) {
+    let dir = shifted_google(shift);
+    assert_eq!(explain_level(dir.path()), expected, "explain --format json");
+}
+
+/// The exit code and the `error[<code>]` code of a run, if it printed one.
+fn outcome(dir: &Path, args: &[&str]) -> (Option<i32>, Option<String>) {
+    let out = slopvac(dir).args(args).output().expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let code = stderr
+        .lines()
+        .find_map(|l| l.strip_prefix("error["))
+        .and_then(|rest| rest.split_once(']'))
+        .map(|(code, _)| code.to_owned());
+    // A clean lint run exits 0 or 1; only a refusal counts as a different outcome.
+    let exit = out.status.code().map(|c| if c == 1 { 0 } else { c });
+    (exit, code)
+}
+
+/// The arguments of a command that reads the `styles` list, run in the project.
+fn command(name: &str) -> Vec<&'static str> {
+    match name {
+        "lint" => vec!["lint", "--format", "json", "doc.md"],
+        "rules" => vec!["rules", "--format", "json"],
+        "explain" => vec!["explain", RULE, "--format", "json"],
+        other => panic!("no command {other}"),
+    }
+}
+
+const ACCEPTED: (Option<i32>, Option<&str>) = (Some(0), None);
+const UNKNOWN: (Option<i32>, Option<&str>) = (Some(2), Some("unknown-style"));
+
+// A style name is qualified by its plugin id (plugins.md, section 1), and the 2.x levels
+// ship as `core:legacy-<profile>` (hooks.md).
+#[rstest]
+#[case::bare_google("google", ACCEPTED)]
+#[case::qualified_google("core:google", ACCEPTED)]
+#[case::qualified_ste("core:ste", ACCEPTED)]
+#[case::legacy_normal("core:legacy-normal", ACCEPTED)]
+#[case::unknown("no-such-style", UNKNOWN)]
+fn every_command_accepts_and_refuses_the_same_style_names(
+    #[case] name: &str,
+    #[case] expected: (Option<i32>, Option<&str>),
+    #[values("lint", "rules", "explain")] cmd: &str,
+) {
+    let dir = project(&format!("schema_version = 3\nstyles = [\"{name}\"]\n"));
+    let (exit, code) = outcome(dir.path(), &command(cmd));
+    assert_eq!(
+        (exit, code.as_deref()),
+        expected,
+        "{cmd} with styles = [{name:?}]"
+    );
+}
