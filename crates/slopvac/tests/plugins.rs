@@ -2384,6 +2384,70 @@ mod conformance {
         );
     }
 
+    const RULECODE_MANIFEST: &str = "schema_version = 3\nid = \"rulecode\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"code\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n\n\
+        [plugin]\ncommand = \"bin/rulecode\"\nnetwork = false\nhooks = []\n\
+        features = { required = [], optional = [] }\n";
+
+    /// A code plugin signed by a key pinned for its namespace and trusted with `plugins trust`
+    /// loads in `lint`: the trust answer binds the key that signed it, as `plugins trust`
+    /// recorded it, and the plugin's rule reports.
+    #[test]
+    fn a_pinned_signed_trusted_code_plugin_rule_reports_in_lint() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let published = signed_fixture::publish(
+            &key,
+            "acme",
+            "rulecode",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("slopvac-plugin.toml", RULECODE_MANIFEST.as_bytes()),
+                ("bin/rulecode", b""),
+                ("categories/c.json", RULEPACK_CATEGORY.as_bytes()),
+            ],
+        );
+        published.cache_into(&plugin_store(&sandbox));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"rulecode\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/rulecode:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            published.digest, published.key_id
+        ));
+        pin_through_the_binary(&sandbox, &key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "rulecode"])
+            .assert()
+            .success();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"rulecode\"\n\
+                 source = \"oci://{SIGNED_REGISTRY}/acme/rulecode:1.0.0\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nA zorbleflux here.\n",
+        )
+        .unwrap();
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert!(
+            rules.iter().any(|rule| rule == "rulecode:c.hit"),
+            "{code:?} {rules:?}\n{stderr}"
+        );
+    }
+
     /// `fmt` signed by `key`, with `key` pinned through the binary and the tree installed by an
     /// offline sync: what a person holds before `plugins trust`.
     fn install_signed_fmt(

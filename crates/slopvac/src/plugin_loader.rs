@@ -306,6 +306,12 @@ impl PluginLoader for InstalledPlugins<'_> {
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
 mod signed_fixture;
 
+/// The cases every trust answer gives alike, shared with the packs test suite.
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#[path = "../../slopvac-packs/tests/trust_conformance/mod.rs"]
+mod trust_conformance;
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -324,6 +330,99 @@ mod tests {
     use slopvac_plugins::lock::read_project_lock;
     use slopvac_plugins::oci::Digest;
     use slopvac_plugins::sign::PinScope;
+
+    /// A [`RecordedTrust`] that owns its state and store directories, its keys and its
+    /// revocation cache, as `trust_inputs` builds them for a run.
+    struct OwnedTrust {
+        _dir: tempfile::TempDir,
+        state: PathBuf,
+        store: PathBuf,
+        policy: KeyPolicy,
+        revocations: Revocations,
+    }
+
+    impl OwnedTrust {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let state = dir.path().join("state");
+            let store = dir.path().join("store");
+            fs::create_dir_all(&state).unwrap();
+            fs::create_dir_all(&store).unwrap();
+            let (policy, revocations) = crate::run::trust_inputs(&state, dir.path()).unwrap();
+            Self {
+                _dir: dir,
+                state,
+                store,
+                policy,
+                revocations,
+            }
+        }
+
+        /// Record trust for `subject` through the gate, for the plugin and the launch that the
+        /// load builds, as `plugins trust` records it.
+        fn record(&self, subject: &TrustSubject<'_>) {
+            let context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+            let (plugin, spec) = load_code_plugin(
+                subject.locked,
+                subject.root,
+                Some(subject.manifest_bytes),
+                &context,
+            )
+            .unwrap();
+            TrustGate::new(
+                TrustStore::open(&self.state),
+                Vec::new(),
+                vec![plugin.clone()],
+            )
+            .with_revocation_cache(self.revocations.clone())
+            .record_trust(&plugin, &spec, "2026-11-29T00:00:00Z")
+            .unwrap();
+        }
+    }
+
+    impl TrustQuery for OwnedTrust {
+        fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+            RecordedTrust::new(
+                &self.state,
+                &self.store,
+                &self.policy,
+                self.revocations.clone(),
+            )
+            .trust(subject)
+        }
+    }
+
+    /// The trust store that `RecordedTrust` reads, filled by the shared cases.
+    struct RecordedStore;
+
+    impl trust_conformance::TrustStore for RecordedStore {
+        fn trusting(&self, trusted: &[TrustSubject<'_>]) -> Box<dyn TrustQuery> {
+            let owned = OwnedTrust::new();
+            for subject in trusted {
+                owned.record(subject);
+            }
+            Box::new(owned)
+        }
+
+        fn failing(&self) -> Box<dyn TrustQuery> {
+            let owned = OwnedTrust::new();
+            fs::write(owned.state.join("trust.json"), "not json").unwrap();
+            Box::new(owned)
+        }
+    }
+
+    /// The trust answer a lint run reads agrees with every other trust answer.
+    #[rstest]
+    #[case::trusted(trust_conformance::trusted)]
+    #[case::untrusted(trust_conformance::untrusted)]
+    #[case::changed(trust_conformance::changed)]
+    #[case::another_root(trust_conformance::another_root)]
+    #[case::store_error(trust_conformance::store_error)]
+    fn recorded_trust_answers_the_shared_trust_cases(
+        #[case] case: fn(&dyn trust_conformance::TrustStore),
+    ) {
+        case(&RecordedStore);
+    }
 
     /// The tree hash of the fixture below (`bin/fmt` empty, `PLUGIN_TOML` as the manifest),
     /// worked out by hand from the hash format in the threat model and not by the code under
