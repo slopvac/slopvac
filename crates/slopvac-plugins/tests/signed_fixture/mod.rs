@@ -17,7 +17,12 @@ use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_MANIFEST, Manifest};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, Statement,
 };
-use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
+use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+
+/// The `artifactType` of a data plugin, as the threat model gives it.
+pub(crate) const DATA_TYPE: &str = "application/vnd.slopvac.plugin.data.v1";
+/// The `artifactType` of a code plugin, as the threat model gives it.
+pub(crate) const CODE_TYPE: &str = "application/vnd.slopvac.plugin.code.v1";
 
 /// Test-only key 1, unencrypted.
 const PRIMARY_SECRET: &str = "untrusted comment: rsign encrypted secret key\nRWQAAEIyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcSmBZoUzk5QeROUkudieeZc7nGt0evMg2KDkVzViXMS5p26iDyQMrF4dZfQiksjUwa9hMA1yuN35jOIAQKIimPtv5bjRXTEY1wOfrE8MkYgXtjWcs/PtbNg/ZKoiEo+AYIRTPbrwI4k=\n";
@@ -86,7 +91,7 @@ pub(crate) fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
-/// Sign an artifact of plugin `id` at `version` in `namespace` with `key`.
+/// Sign a data plugin artifact of plugin `id` at `version` in `namespace` with `key`.
 pub(crate) fn publish(
     key: &Key,
     namespace: &str,
@@ -95,8 +100,30 @@ pub(crate) fn publish(
     not_before: &str,
     files: &[(&str, &[u8])],
 ) -> Published {
+    publish_as(DATA_TYPE, key, namespace, id, version, not_before, files)
+}
+
+/// As [`publish`], with `artifact_type` as the manifest's and the statement's `artifactType`.
+pub(crate) fn publish_as(
+    artifact_type: &str,
+    key: &Key,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
     let key_id = key.public().key_id();
-    publish_claiming(key, &key_id, namespace, id, version, not_before, files)
+    publish_claiming_as(
+        artifact_type,
+        key,
+        &key_id,
+        namespace,
+        id,
+        version,
+        not_before,
+        files,
+    )
 }
 
 /// As [`publish`], with a statement whose `keyId` is `key_id`, whatever key signs it.
@@ -109,11 +136,32 @@ pub(crate) fn publish_claiming(
     not_before: &str,
     files: &[(&str, &[u8])],
 ) -> Published {
+    publish_claiming_as(
+        DATA_TYPE, key, key_id, namespace, id, version, not_before, files,
+    )
+}
+
+/// As [`publish_claiming`], with `artifact_type` as the manifest's and the statement's
+/// `artifactType`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "test fixture: one argument per signed field"
+)]
+pub(crate) fn publish_claiming_as(
+    artifact_type: &str,
+    key: &Key,
+    key_id: &str,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
     let layer = targz(files);
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),
-        artifact_type: Some(ARTIFACT_TYPE_PACK.into()),
+        artifact_type: Some(artifact_type.into()),
         config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
         layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
         subject: None,

@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 use serde_json::Value as Json;
 use slopvac_config::frontmatter::{Policy, Read as FrontMatterRead};
 use slopvac_config::{
-    ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, Setting, describe,
+    ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, ResolvedLevel, Setting, describe,
 };
 use slopvac_config::{Inputs, PackFile, PresetFailure, Presets, UnknownRule, unknown_rules};
 use slopvac_context::GenreAssignment;
@@ -251,29 +251,21 @@ pub fn validate_located(
     config: &LoadedConfig,
     rules: &Catalog,
 ) -> Result<Vec<Notice>, Box<Located>> {
-    let listed = config.project_value(&["styles"]);
-    for name in listed
-        .iter()
-        .filter_map(Json::as_array)
-        .flatten()
-        .filter_map(Json::as_str)
-    {
-        if presets().style(name).is_none() {
-            return Err(Box::new(Located {
-                error: LintOptionError::UnknownStyle {
-                    name: format!("{name:?}"),
-                    shipped: shipped_styles(),
-                }
-                .into(),
-                // The `styles` setting that won is the one with the bad name.
-                source: config
-                    .files
-                    .iter()
-                    .flat_map(|file| file.settings.iter())
-                    .rfind(|setting| setting.path == ["styles"])
-                    .map(|setting| setting.source.clone()),
-            }));
-        }
+    if let Some(name) = unknown_style(config) {
+        return Err(Box::new(Located {
+            error: LintOptionError::UnknownStyle {
+                name: format!("{name:?}"),
+                shipped: shipped_styles(),
+            }
+            .into(),
+            // The `styles` setting that won is the one with the bad name.
+            source: config
+                .files
+                .iter()
+                .flat_map(|file| file.settings.iter())
+                .rfind(|setting| setting.path == ["styles"])
+                .map(|setting| setting.source.clone()),
+        }));
     }
     let mut unknown = Vec::new();
     for file in &config.files {
@@ -315,8 +307,21 @@ fn without_repeats(mut unknown: Vec<UnknownRule>) -> Vec<UnknownRule> {
     unknown
 }
 
+/// The first name in the project's `styles` list that names no shipped style. `lint`, `rules`
+/// and `explain` refuse the same names through it.
+pub(crate) fn unknown_style(config: &LoadedConfig) -> Option<String> {
+    config
+        .project_value(&["styles"])
+        .iter()
+        .filter_map(Json::as_array)
+        .flatten()
+        .filter_map(Json::as_str)
+        .find(|name| presets().style(name).is_none())
+        .map(str::to_owned)
+}
+
 /// The names of every style that ships, for the unknown-style message.
-fn shipped_styles() -> String {
+pub(crate) fn shipped_styles() -> String {
     BuiltinSource::names()
         .map(str::to_owned)
         .chain(LEGACY.iter().map(|(name, _)| format!("core:{name}")))
@@ -686,7 +691,8 @@ fn engine_level(level: ConfigLevel) -> Option<Level> {
     }
 }
 
-fn level_of(name: &str) -> Option<Level> {
+/// The level a config word names, or `None` for a word that names none.
+pub(crate) fn level_of(name: &str) -> Option<Level> {
     Some(match name {
         "error" => Level::On(Severity::Error),
         "warning" => Level::On(Severity::Warning),
@@ -713,16 +719,22 @@ fn rank(name: &str) -> Option<usize> {
     RANKS.iter().position(|r| *r == name)
 }
 
+/// The config word for `level`: `off`, `suggestion`, `warning` or `error`.
+pub(crate) fn level_word(level: Level) -> &'static str {
+    match level {
+        Level::Off => "off",
+        Level::On(Severity::Suggestion) => "suggestion",
+        Level::On(Severity::Warning) => "warning",
+        Level::On(Severity::Error) => "error",
+    }
+}
+
 /// Raise `level` to `floor`. `off` as the floor sets none.
 fn floored(level: Level, floor: Option<&str>) -> Level {
-    let (Level::On(severity), Some(floor)) = (level, floor) else {
+    let (Level::On(_), Some(floor)) = (level, floor) else {
         return level;
     };
-    let have = rank(match severity {
-        Severity::Suggestion => "suggestion",
-        Severity::Warning => "warning",
-        Severity::Error => "error",
-    });
+    let have = rank(level_word(level));
     match (have, rank(floor), level_of(floor)) {
         (Some(h), Some(f), Some(raised)) if f > 1 && h < f => raised,
         _ => level,
@@ -730,7 +742,7 @@ fn floored(level: Level, floor: Option<&str>) -> Level {
 }
 
 /// Move `level` along suggestion, warning, error by `shift`. `off` stays off.
-fn shifted(level: Level, shift: i64) -> Level {
+pub(crate) fn shifted(level: Level, shift: i64) -> Level {
     const RANKS: [Severity; 3] = [Severity::Suggestion, Severity::Warning, Severity::Error];
     let Level::On(severity) = level else {
         return level;
@@ -849,18 +861,140 @@ fn base_settings(
     settings.config_sources = sources;
     settings.genre_settings = resolved.genre_settings();
     apply_thresholds(&mut settings, profile, resolved, cli);
-    settings.severity_shift = resolved
+    settings.severity_shift = severity_shift(resolved);
+    Ok(settings)
+}
+
+/// The profile's `severity_shift`, or 0 when no layer sets one.
+pub(crate) fn severity_shift(resolved: &Resolved) -> i64 {
+    resolved
         .get(&["profile", "severity_shift"])
         .and_then(Json::as_i64)
-        .unwrap_or(0);
-    Ok(settings)
+        .unwrap_or(0)
+}
+
+/// The paths of the category's `minimum_severity`, one for each key that names the category.
+fn floor_paths<'k>(category: &CategoryKey<'k>) -> Vec<Vec<&'k str>> {
+    let mut paths = vec![(
+        category.qualified,
+        vec!["categories", category.qualified, "minimum_severity"],
+    )];
+    if let Some(bare) = category.bare {
+        paths.push((bare, vec!["categories", bare, "minimum_severity"]));
+    }
+    by_rank(paths)
+}
+
+/// The category's `minimum_severity`, read by every key that names the category.
+pub(crate) fn category_floor<'r>(
+    resolved: &'r Resolved,
+    category: &CategoryKey<'r>,
+) -> Option<&'r str> {
+    resolved
+        .get_by_any(&floor_paths(category))
+        .and_then(Json::as_str)
+}
+
+/// The layer and location that set the category's `minimum_severity`.
+pub(crate) fn floor_source<'r>(
+    resolved: &'r Resolved,
+    category: &CategoryKey<'r>,
+) -> Option<&'r ConfigSource> {
+    resolved.source_by_any(&floor_paths(category))
 }
 
 /// The config keys that name one category: its qualified key, and the bare key when no other
 /// plugin ships the same id.
-struct CategoryKey<'a> {
-    qualified: &'a str,
-    bare: Option<&'a str>,
+pub(crate) struct CategoryKey<'a> {
+    /// `<plugin>:<category>`.
+    pub(crate) qualified: &'a str,
+    /// The category id, when a bare key may name it.
+    pub(crate) bare: Option<&'a str>,
+}
+
+/// The level that a layer gives one rule, as lint applies it.
+pub(crate) struct LayeredLevel {
+    /// The level after the profile shift and the category floor. `None` when the layer's
+    /// level is one this build does not know, so the rule keeps the level of its definition.
+    pub(crate) level: Option<Level>,
+    /// The entry that won, with its layer and location.
+    pub(crate) named: ResolvedLevel,
+    /// What decided the final level.
+    pub(crate) decided: Decided,
+}
+
+/// What decided the final level of a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decided {
+    /// The entry that won: its level stands, or the floor gives the same level.
+    Entry,
+    /// The profile's `severity_shift`: the floored level differs from the floored level
+    /// without the shift.
+    Shift,
+    /// The category's `minimum_severity`: the shift changed nothing, and the floor raised the
+    /// level with the shift or without it.
+    Floor,
+}
+
+/// The level that the layers give `rule`, or `None` when no layer names it or its category.
+///
+/// `bare_rule` says whether the rule's local id may name it as a bare key. The order follows
+/// `docs/contract/config.md`, section 1.2: the level the layers pick, unfloored; then the
+/// profile's `severity_shift` when that level comes from a rule definition, a style or the
+/// genre chain; then the category's `minimum_severity` when a category entry set the level. A
+/// level that a config `rules` or `categories` entry sets is final, and the shift leaves it.
+pub(crate) fn layered_level(
+    resolved: &Resolved,
+    rule: &slopvac_rules::LoadedRule,
+    category: &CategoryKey<'_>,
+    bare_rule: bool,
+    shift: i64,
+    floor: Option<&str>,
+) -> Option<LayeredLevel> {
+    let id = rule.id();
+    // A judgement rule has no finding to grade: a category entry never sets its level, only
+    // a `rules` entry does (docs/contract/profiles.md).
+    let mut categories: Vec<(&str, &str)> = Vec::new();
+    if rule.kind() != MatchKind::Judgement {
+        categories.push((category.qualified, category.qualified));
+        if let Some(bare) = category.bare {
+            categories.push((bare, bare));
+        }
+    }
+    let categories = by_rank(categories);
+    let mut keys = vec![(id.as_str(), id.as_str())];
+    if bare_rule {
+        keys.push((id.local(), id.local()));
+    }
+    let keys = by_rank(keys);
+    let named = resolved.level_by_any_unfloored(&keys, &categories)?;
+    let inherited = is_inherited(named.source.layer);
+    let by_category = named.from == LevelFrom::Category;
+    let floor_of = |l: Level| if by_category { floored(l, floor) } else { l };
+    let outcome = engine_level(named.level).map(|base| {
+        let moved = if inherited {
+            shifted(base, shift)
+        } else {
+            base
+        };
+        let level = floor_of(moved);
+        let unshifted = floor_of(base);
+        // The shift decides when the floored level differs without it. Otherwise the floor
+        // decides when it raised the level, shifted or not.
+        let decided = if level != unshifted {
+            Decided::Shift
+        } else if level != moved || unshifted != base {
+            Decided::Floor
+        } else {
+            Decided::Entry
+        };
+        (level, decided)
+    });
+    Some(LayeredLevel {
+        level: outcome.map(|(level, _)| level),
+        named,
+        decided: outcome.map_or(Decided::Entry, |(_, decided)| decided),
+    })
 }
 
 /// What the layers say about the level of one rule.
@@ -885,23 +1019,10 @@ fn rule_level(
     shift: i64,
     floor: Option<&str>,
 ) -> RuleLevel {
-    let id = rule.id();
-    // A judgement rule has no finding to grade: a category entry never sets its level, only
-    // a `rules` entry does (docs/contract/profiles.md).
-    let mut categories: Vec<(&str, &str)> = Vec::new();
-    if rule.kind() != MatchKind::Judgement {
-        categories.push((category.qualified, category.qualified));
-        if let Some(bare) = category.bare {
-            categories.push((bare, bare));
-        }
-    }
-    let categories = by_rank(categories);
-    let mut keys = vec![(id.as_str(), id.as_str())];
-    if rules.rules_named(id.local()).len() == 1 {
-        keys.push((id.local(), id.local()));
-    }
-    let keys = by_rank(keys);
-    let Some(named) = resolved.level_by_any_unfloored(&keys, &categories) else {
+    let bare_rule = rules.rules_named(rule.id().local()).len() == 1;
+    let Some(LayeredLevel { level, named, .. }) =
+        layered_level(resolved, rule, category, bare_rule, shift, floor)
+    else {
         // No layer names the rule: the engine shifts its genre or definition level.
         return RuleLevel {
             level: None,
@@ -910,20 +1031,6 @@ fn rule_level(
         };
     };
     let by_config = named.from == LevelFrom::Rule && !is_inherited(named.source.layer);
-    // `severity_shift` moves levels that come from rule definitions, styles and the genre
-    // chain. A level that the config sets is final. A category floor holds after the shift.
-    let level = engine_level(named.level).map(|l| {
-        let l = if is_inherited(named.source.layer) {
-            shifted(l, shift)
-        } else {
-            l
-        };
-        if named.from == LevelFrom::Category {
-            floored(l, floor)
-        } else {
-            l
-        }
-    });
     RuleLevel {
         named_by_config: by_config && level.is_some(),
         level,
@@ -1007,10 +1114,7 @@ fn build_keyed(
     let mut settings = base_settings(resolved, detected, sources, cli, key)?;
     let mut origins = Vec::new();
 
-    let shift = resolved
-        .get(&["profile", "severity_shift"])
-        .and_then(Json::as_i64)
-        .unwrap_or(0);
+    let shift = severity_shift(resolved);
     let disabled = selected(rules, &cli.disable)?;
     let only = selected(rules, &cli.only_categories)?;
     let categories = rules
@@ -1044,26 +1148,18 @@ fn build_keyed(
                 .with_max_per_100_words(budget.and_then(Json::as_f64))
                 .with_budget_cleared(budget.is_some_and(Json::is_null)),
         );
-        let floor = resolved
-            .get_by_any(&field("minimum_severity"))
-            .and_then(Json::as_str);
+        let key = CategoryKey {
+            qualified: &qualified,
+            bare: bare_category.then_some(name),
+        };
+        let floor = category_floor(resolved, &key);
         for rule in category.rules() {
             let id = rule.id();
             let RuleLevel {
                 level,
                 named_by_config,
                 source,
-            } = rule_level(
-                rules,
-                resolved,
-                rule,
-                &CategoryKey {
-                    qualified: &qualified,
-                    bare: bare_category.then_some(name),
-                },
-                shift,
-                floor,
-            );
+            } = rule_level(rules, resolved, rule, &key, shift, floor);
             if let Some(level) = level {
                 settings.rule_levels.insert(id.clone(), level);
                 if let Some(source) = source {
