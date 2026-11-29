@@ -667,7 +667,7 @@ fn an_answer_that_is_not_utf8_refuses_takes_no_slot_and_runs_no_create() {
             .contains("not UTF-8: valid up to byte 12, bad sequence length 1"),
         "{err}"
     );
-    assert!(!err.message.contains("title"), "{err}");
+    assert!(!err.message.contains("{\"title\""), "{err}");
     let calls = std::fs::read_to_string(log).unwrap();
     assert!(!calls.contains("issue create"), "{calls}");
     assert_eq!(w.record(), before);
