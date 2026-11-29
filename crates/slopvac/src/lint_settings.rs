@@ -328,7 +328,7 @@ fn shipped_styles() -> String {
 /// `core:legacy-strict` or `core:legacy-relaxed`, or the vocabulary companion of one, such as
 /// `core:legacy-normal-vocabulary`. `slopvac migrate --preserve-behavior` writes them. Nothing
 /// applies them by default (docs/contract/profiles.md, section 1).
-fn legacy_name(listed: &str) -> Option<&'static Style> {
+pub(crate) fn legacy_name(listed: &str) -> Option<&'static Style> {
     let name = listed.strip_prefix("core:")?;
     LEGACY
         .iter()
@@ -397,6 +397,19 @@ impl Presets for ShippedPresets {
             .cloned()
             .collect();
         self.packs.check_styles(&ordinary)
+    }
+
+    fn genre_settings(&self, listed: &[String]) -> bool {
+        let ordinary: Vec<String> = listed
+            .iter()
+            .filter(|n| legacy_name(n).is_none())
+            .cloned()
+            .collect();
+        listed
+            .iter()
+            .filter_map(|n| legacy_name(n))
+            .all(|style| style.genre_settings)
+            && self.packs.genre_settings(&ordinary)
     }
 
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
@@ -823,6 +836,7 @@ fn base_settings(
         genre,
     );
     settings.config_sources = sources;
+    settings.genre_settings = resolved.genre_settings();
     apply_thresholds(&mut settings, profile, resolved, cli);
     settings.severity_shift = resolved
         .get(&["profile", "severity_shift"])

@@ -165,8 +165,14 @@ pub struct Settings {
     /// makes the run incomplete instead of joining the info notice.
     pub named_rules: BTreeSet<RuleId>,
     /// Levels the genre chain gives single rules. They sit below `rule_levels` and the
-    /// `categories` levels: explicit configuration beats a genre default.
+    /// `categories` levels: explicit configuration beats a genre default. A caller that fills
+    /// this map directly bypasses [`Settings::genre_settings`]: its levels apply either way.
     pub genre_levels: BTreeMap<RuleId, Level>,
+    /// Whether the genre chain gives rule levels: [`Settings::apply_genre_levels`] and the
+    /// levels of the genre each document gets under [`Settings::genre_assignments`]. `false`
+    /// when a listed style sets `genre_settings = false` (`docs/contract/config.md`, section
+    /// 1.1). A rule's `applies_to` and the contexts that a genre declares still apply.
+    pub genre_settings: bool,
     /// The profile's `severity_shift`. It moves the levels that come from the genre chain and
     /// from rule definitions along suggestion, warning, error. A level in `rule_levels` or in
     /// a category is final, and `off` stays off.
@@ -210,6 +216,7 @@ impl Settings {
             rule_levels: BTreeMap::new(),
             named_rules: BTreeSet::new(),
             genre_levels: BTreeMap::new(),
+            genre_settings: true,
             severity_shift: 0,
             categories: BTreeMap::new(),
             thresholds: Thresholds::default(),
@@ -221,8 +228,11 @@ impl Settings {
     /// Fill [`Settings::genre_levels`] from the levels that the settings' genre carries in
     /// `registry`. A level already there stays. Keys without a pack belong to the `core`
     /// pack. A genre the registry does not know adds nothing. A key that is no rule id is
-    /// an error.
+    /// an error. With [`Settings::genre_settings`] `false` it adds nothing.
     pub fn apply_genre_levels(&mut self, registry: &GenreRegistry) -> Result<(), IdError> {
+        if !self.genre_settings {
+            return Ok(());
+        }
         for (id, level) in genre_levels(registry, self.genre.id.as_str())? {
             self.genre_levels.entry(id).or_insert(level);
         }

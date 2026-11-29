@@ -16,6 +16,9 @@ Every output comes from one snapshot of its source, so the crate cannot drift fr
   2.x ruleset, each profile's per-rule defaults, from
   `docs/contract/compat/profiles/mapping.json`, and each category's own weight, from the
   2.x ruleset.
+- `tests/fixtures/preserve/checklist-2x.json`: the review checklist that 2.x selects for
+  each of its genres at each profile, as 2.x itself prints it for `slopvac rules --kind
+  judgement --genre <genre> --profile <profile> --format json`.
 - `tests/fixtures/preserve/refused-blocklist.json`: the word blocklist layouts that
   `--preserve-behavior` refuses, with the key each refusal names.
 - `tests/fixtures/preserve/vectors.json`: what `expand()` and `build_regions()` in
@@ -522,6 +525,55 @@ REFUSED_BLOCKLIST_LAYOUTS = {
 }
 
 
+def checklist_2x_json() -> str:
+    """The review checklist that 2.x selects for each of its genres at each profile.
+
+    Each entry is what 2.x prints for `slopvac rules --kind judgement --genre <genre>
+    --profile <profile> --format json` (`list_rules` in `slopvac/cli.py`), reduced to each
+    rule's `rule_id` and `tier`. The command keeps the rules of the categories whose
+    `recommended_for` names the genre. Its md form, the checklist an agent reads, drops a rule
+    whose tier is `Tier.EXCLUDED` at the profile, and the JSON form writes that tier as
+    `"tier": "excluded"` (`rule.tier_for(profile).value`). So the checklist is the entries
+    whose tier is not `excluded`.
+    """
+    import os
+    import tempfile
+
+    from click.testing import CliRunner
+    from slopvac.cli import main as cli_main
+    from slopvac.genres import GENRES
+
+    runner = CliRunner()
+    selection: dict[str, dict[str, list[dict[str, str]]]] = {}
+    cwd = os.getcwd()
+    # 2.x reads the nearest config for its locale rule. An empty directory has none, so the
+    # capture does not depend on where the generator runs.
+    with tempfile.TemporaryDirectory() as empty:
+        os.chdir(empty)
+        try:
+            for profile in PROFILES:
+                for genre in GENRES:
+                    args = ["rules", "--kind", "judgement", "--genre", genre.name]
+                    args += ["--profile", profile, "--format", "json"]
+                    result = runner.invoke(cli_main, args)
+                    if result.exit_code != 0:
+                        raise SystemExit(
+                            f"2.x `slopvac {' '.join(args)}` exited {result.exit_code}"
+                        )
+                    rules = json.loads(result.stdout)["rules"]
+                    selection.setdefault(profile, {})[genre.name] = sorted(
+                        ({"rule_id": r["rule_id"], "tier": r["tier"]} for r in rules),
+                        key=lambda r: r["rule_id"],
+                    )
+        finally:
+            os.chdir(cwd)
+    doc = {
+        "_doc": "The review checklist that 2.x selects for each of its genres at each profile: the rules that 2.x `slopvac rules --kind judgement --genre <genre> --profile <profile> --format json` lists, with each rule's tier. A rule whose tier is `excluded` is not on the checklist. Contract test M6 (docs/contract/profiles.md) reads this file.",
+        "selection": selection,
+    }
+    return json.dumps(doc, indent=1, sort_keys=True) + "\n"
+
+
 def refused_blocklist_json() -> str:
     doc = {
         "_doc": "Configs that `migrate --preserve-behavior` refuses with migrate-output-invalid, because the vocabulary companion style cannot keep the 2.x levels for them (docs/contract/profiles.md, section 4, limit). `at` is the key that the refusal names. tests/preserve.rs reads this list.",
@@ -790,6 +842,7 @@ def outputs() -> dict[str, str]:
     files = {
         "data/renames.toml": renames_toml(rules, categories, rule_less),
         "data/legacy/catalogue.toml": catalogue_toml(ruleset),
+        "tests/fixtures/preserve/checklist-2x.json": checklist_2x_json(),
         "tests/fixtures/preserve/refused-blocklist.json": refused_blocklist_json(),
         "tests/fixtures/preserve/vectors.json": vectors_json(
             ruleset, rules, categories

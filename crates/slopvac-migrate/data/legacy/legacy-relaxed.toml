@@ -6,6 +6,7 @@
 # Judgement rules always get an entry: their level is the review level of the tier.
 schema_version = 3
 description = "Category and rule levels that the 2.x relaxed profile set. `slopvac migrate` selects it."
+genre_settings = false
 
 [categories.ai-residue]
 severity = "error"
