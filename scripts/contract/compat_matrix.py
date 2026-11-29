@@ -13,10 +13,13 @@ The hand-written dispositions supply the disposition, note and owner per row.
 from __future__ import annotations
 
 import argparse
+import ast
+import importlib.util
 import json
 import sys
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
 import click
 import yaml
@@ -124,30 +127,131 @@ def source_rows() -> list[dict]:
     return click_rows() + action_rows() + hook_rows()
 
 
-from typing import NamedTuple
-
-
 class Tagged(NamedTuple):
+    """One tag on one test: the row it proves, the kind of test, and the test's name."""
+
     row: str
-    kind: str
+    kind: str  # "rust" or "python"
     test: str
     counts: bool
 
 
+# Rows proven by a pytest test, not a Rust one: the Action and the hook have no Rust code, and
+# the uvx install is a packaging behaviour.
+PYTHON_SOURCES = ("action.yml", ".pre-commit-hooks.yaml")
+PYTHON_ROWS = ("behavior:uvx-install",)
+_PYTHON_TEST_DIRS = ("tests", "packages/*/tests")
+
+
+def _load_rust_markers():
+    if "rust_markers" in sys.modules:
+        return sys.modules["rust_markers"]
+    spec = importlib.util.spec_from_file_location(
+        "rust_markers", Path(__file__).with_name("rust_markers.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["rust_markers"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _is_compat_mark(node: ast.AST) -> bool:
+    """True for a call of `pytest.mark.compat(...)`."""
+    func = node.func if isinstance(node, ast.Call) else None
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "compat"
+        and isinstance(func.value, ast.Attribute)
+        and func.value.attr == "mark"
+        and isinstance(func.value.value, ast.Name)
+        and func.value.value.id == "pytest"
+    )
+
+
+def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    rel = path.relative_to(root).as_posix()
+    tags: list[Tagged] = []
+    seen = 0
+
+    def visit(node: ast.AST, scope: tuple[str, ...]) -> None:
+        nonlocal seen
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                visit(child, (*scope, child.name))
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for deco in child.decorator_list:
+                    if not _is_compat_mark(deco):
+                        continue
+                    seen += 1
+                    rows = [
+                        a.value
+                        for a in deco.args
+                        if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                    ]
+                    if len(rows) != len(deco.args) or not rows or deco.keywords:
+                        raise ValueError(
+                            f"{rel}:{deco.lineno}: compat takes row ids as string arguments"
+                        )
+                    test = "::".join([rel, *scope, child.name])
+                    tags.extend(Tagged(row, "python", test, True) for row in rows)
+
+    visit(tree, ())
+    if seen != sum(1 for n in ast.walk(tree) if _is_compat_mark(n)):
+        raise ValueError(f"{rel}: pytest.mark.compat must decorate a test function")
+    return tags
+
+
 def python_tags(root: Path = ROOT) -> list[Tagged]:
-    return []
+    """Every `@pytest.mark.compat("<row id>", ...)` under the test directories, read by AST."""
+    paths = sorted({p for d in _PYTHON_TEST_DIRS for p in root.glob(f"{d}/**/*.py")})
+    return [tag for path in paths for tag in _python_file_tags(path, root)]
+
+
+def rust_tags(root: Path = ROOT) -> list[Tagged]:
+    """Every `/// Compat: <row id>` doc line under `crates/*/tests`."""
+    markers = _load_rust_markers()
+    prefix = "::".join(markers.COMPAT.module)
+    return [
+        Tagged(row, "rust", f"{m.path.relative_to(root).as_posix()}::{prefix}::{m.test}", m.counts)
+        for m in markers.markers(root, markers.COMPAT)
+        for row in m.ids
+    ]
 
 
 def collect_tags(root: Path = ROOT) -> list[Tagged]:
-    return []
+    return rust_tags(root) + python_tags(root)
+
+
+def _kind_for(row: dict) -> str:
+    python = row["source"] in PYTHON_SOURCES or row["id"] in PYTHON_ROWS
+    return "python" if python else "rust"
 
 
 def tag_problems(rows: list[dict], tags: list[Tagged]) -> list[str]:
-    return []
+    """Why a tag does not prove its row: unknown or non-preserve row, wrong kind, not counted."""
+    by_id = {r["id"]: r for r in rows}
+    problems: list[str] = []
+    for tag in tags:
+        row = by_id.get(tag.row)
+        if row is None:
+            problems.append(f"{tag.test}: unknown row {tag.row}")
+        elif row["disposition"] != "preserve":
+            problems.append(f"{tag.test}: {tag.row} is not a preserve row")
+        elif tag.kind != _kind_for(row):
+            problems.append(f"{tag.test}: {tag.row} needs a {_kind_for(row)} tag")
+        elif not tag.counts:
+            problems.append(f"{tag.test}: tag for {tag.row} does not count")
+    return problems
 
 
 def build(tags: list[Tagged] | None = None) -> list[dict]:
-    """Merge source rows and behaviour rows with their dispositions."""
+    """Merge source rows and behaviour rows with their dispositions and tagged tests."""
+    tags = collect_tags() if tags is None else tags
+    tests: dict[str, set[str]] = {}
+    for tag in tags:
+        if tag.counts:
+            tests.setdefault(tag.row, set()).add(tag.test)
     table = load_dispositions()
     rows = source_rows()
     for key, entry in table.items():
@@ -165,7 +269,13 @@ def build(tags: list[Tagged] | None = None) -> list[dict]:
         row["disposition"] = entry.get("disposition", "")
         row["note"] = entry.get("note", "")
         row["owner"] = entry.get("owner", "")
-        row["test"] = "pending" if row["disposition"] == "preserve" else "n/a"
+        if row["disposition"] != "preserve":
+            row["test"] = "n/a"
+        else:
+            row["test"] = sorted(tests[row["id"]]) if row["id"] in tests else "pending"
+    problems = tag_problems(rows, tags)
+    if problems:
+        raise ValueError("bad compat tags:\n" + "\n".join(problems))
     return sorted(rows, key=lambda r: r["id"])
 
 
@@ -182,6 +292,10 @@ def render_json(rows: list[dict]) -> str:
 
 def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _test_cell(test: str | list[str]) -> str:
+    return _cell(test if isinstance(test, str) else ", ".join(test))
 
 
 def render_md(rows: list[dict]) -> str:
@@ -202,7 +316,7 @@ def render_md(rows: list[dict]) -> str:
     ]
     for r in rows:
         lines.append(
-            f"| `{_cell(r['id'])}` | {r['disposition']} | {_cell(r['note'])} | {r['owner']} | {r['test']} |"
+            f"| `{_cell(r['id'])}` | {r['disposition']} | {_cell(r['note'])} | {r['owner']} | {_test_cell(r['test'])} |"
         )
     return "\n".join(lines) + "\n"
 
