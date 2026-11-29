@@ -1458,6 +1458,36 @@ mod conformance {
         );
     }
 
+    /// A plugin whose manifest names no kind stops `plugins sync` with `plugin-manifest-mismatch`
+    /// and a message that names the plugin.
+    #[test]
+    fn sync_of_a_plugin_whose_manifest_names_no_kind_names_the_plugin() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\n[provides]\n",
+        )
+        .unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[plugin-manifest-mismatch]: plugin `fmt`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock\n"
+        );
+    }
+
     /// A manifest over 1 MiB stops `plugins trust` before it parses anything. The command reports
     /// its own code, the debug log names `plugin-too-large`, and nothing is recorded.
     #[test]

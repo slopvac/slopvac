@@ -128,6 +128,7 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         }
         SyncError::OfflinePackMissing { .. }
         | SyncError::ManifestMismatch { .. }
+        | SyncError::ManifestNoKind { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
         | SyncError::LockMismatch(_) => e.to_string(),

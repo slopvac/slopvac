@@ -1618,6 +1618,7 @@ plugins-sync-layer-too-large text
 plugins-sync-layout text
 plugins-sync-line text
 plugins-sync-manifest-mismatch text
+plugins-sync-manifest-no-kind text
 plugins-sync-manifest-not-image text
 plugins-sync-manifest-parse text
 plugins-sync-not-plain-file text
