@@ -1,0 +1,13 @@
+diff --git a/ast-grep/rules/user-text-literal.yml b/ast-grep/rules/user-text-literal.yml
+index d95ad7e4c3..82cbd3b9ac 100644
+--- a/ast-grep/rules/user-text-literal.yml
++++ b/ast-grep/rules/user-text-literal.yml
+@@ -24,7 +24,7 @@ ignores:
+   # Text that only contributors see: the compile errors of the derive macro.
+   - crates/slopvac-messages-derive/**
+   # Text that only contributors see: the lock audit that the registry tests run.
+-  - crates/slopvac/src/messages.rs
++  - crates/slopvac/src/**
+   # Text that only contributors see: the output of the schema generator.
+   - crates/slopvac-schemas/src/main.rs
+   # Generated reference prose: the code that writes the genre pages is exempt with them.

@@ -1,0 +1,13 @@
+diff --git a/ast-grep/rules/user-text-literal.yml b/ast-grep/rules/user-text-literal.yml
+index d95ad7e4c3..f7ba6715a6 100644
+--- a/ast-grep/rules/user-text-literal.yml
++++ b/ast-grep/rules/user-text-literal.yml
+@@ -22,7 +22,7 @@ ignores:
+   # The `frontmatter-spans` exemption in docs/engineering.md: its callers wrap its errors.
+   - crates/frontmatter-spans/**
+   # Text that only contributors see: the compile errors of the derive macro.
+-  - crates/slopvac-messages-derive/**
++  - crates/slopvac-messages*/**
+   # Text that only contributors see: the lock audit that the registry tests run.
+   - crates/slopvac/src/messages.rs
+   # Text that only contributors see: the output of the schema generator.
