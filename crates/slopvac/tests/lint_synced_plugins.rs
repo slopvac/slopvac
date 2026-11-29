@@ -1243,3 +1243,125 @@ fn a_bad_slopvac_trust_entry_comes_before_the_install_check_of_lint() {
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
 }
+/// A code plugin that lint never reads needs no trust answer, so a bad entry of `SLOPVAC_TRUST`
+/// changes nothing: the exit code, the report and stderr equal those of the same run without
+/// the variable (plugins.md, section 3). One plugin provides only a provider hook, the other
+/// only `prime` snippets.
+#[rstest]
+#[case::provider_only("", "[{ kind = \"provider\", id = \"review\" }]", &["bin/acme"])]
+#[case::prime_only("prime = [\"prime/n0.md\"]", "[]", &["prime/n0.md", "bin/acme"])]
+fn a_bad_slopvac_trust_entry_leaves_lint_unchanged_for_a_code_plugin_lint_never_reads(
+    #[case] provides: &str,
+    #[case] hooks: &str,
+    #[case] names: &[&str],
+) {
+    let sandbox = Sandbox::new();
+    let files: Vec<(&str, String)> = names.iter().map(|n| (*n, "A note.\n".to_owned())).collect();
+    sandbox.install_with("code", "1.0.0", provides, hooks, &files);
+
+    let without = sandbox.lint();
+    let with = sandbox.lint_with_trust(Some(&trust_with_a_bad_second_entry()));
+
+    assert_eq!(with, without);
+}
+
+/// A listed data plugin that requires a code plugin with a category file loads that code
+/// plugin too, so the run needs its trust answer: a bad entry stops `lint` with
+/// `trust-env-invalid`, names the entry by its position and shows no byte of it.
+#[test]
+fn a_bad_slopvac_trust_entry_stops_lint_for_a_code_plugin_that_a_listed_data_plugin_requires() {
+    let sandbox = Sandbox::new();
+    let base = sandbox.archive(
+        "base",
+        "code",
+        "1.0.0",
+        "categories = [\"categories/c.json\"]",
+        "[]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/base", String::new()),
+        ],
+    );
+    let acme = sandbox.archive(
+        "acme",
+        "data",
+        "1.0.0",
+        "categories = [\"categories/c.json\"]\n\n[[requires]]\nid = \"base\"\nversion = \">=1\"",
+        "[]",
+        &[("categories/c.json", category())],
+    );
+    fs::write(
+        sandbox.project().join("slopvac.toml"),
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n",
+    )
+    .unwrap();
+    fs::write(
+        sandbox.project().join(".slopvac/plugins.lock"),
+        format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"dist/acme.tar.gz\"\n\
+             digest = \"{acme}\"\nrequires = [\"base\"]\n\n[[plugins]]\nid = \"base\"\n\
+             kind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"dist/base.tar.gz\"\ndigest = \"{base}\"\n"
+        ),
+    )
+    .unwrap();
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "sync"])
+        .assert()
+        .success();
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
+        .args(["lint", "--format", "json", "doc.md"])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
+    assert!(stderr.contains("entry 2 of SLOPVAC_TRUST"), "{stderr}");
+    assert_no_byte_of_the_bad_entry(&stdout, "stdout");
+    assert_no_byte_of_the_bad_entry(&stderr, "stderr");
+}
+
+/// The trust answer comes before any plugin file past the manifest is parsed: a trusted code
+/// plugin whose category file is not JSON, run with a bad entry, stops `lint` with
+/// `trust-env-invalid` and not with the failure of that file. Without the variable the same
+/// run fails on the file, so the file is what the order decides.
+#[test]
+fn a_bad_slopvac_trust_entry_comes_before_the_plugin_files_are_parsed_in_lint() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", "not json\n".to_owned()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    let (plain, _, plain_stderr) = sandbox.lint();
+    assert_eq!(plain, Some(2), "{plain_stderr}");
+    assert!(
+        !plain_stderr.starts_with("error[trust-env-invalid]: "),
+        "{plain_stderr}"
+    );
+
+    let (code, _, stderr) = sandbox.lint_with_trust(Some(&trust_with_a_bad_second_entry()));
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
+}
