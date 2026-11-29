@@ -39,6 +39,7 @@ A `slopvac:` comment in a document sets fields for that document, in the `direct
 **3.0 requirement.** A higher layer patches a lower one field by field.
 
 - A scalar replaces the lower value. This covers `profile` fields and `locale`.
+- When no layer sets `locale`, the locale is `en-US`, as in 2.x, and the value `und` turns the spelling check off.
 - A map merges by key. This covers `rules`, `categories`, `thresholds` and `terms`. A higher layer that names one key leaves the others alone.
 - A list replaces the lower list. This covers `exclude`, `styles`, `terms.allow`, `terms.files`, `terms.blocklists` and `files`. A project that wants the default `exclude` plus one pattern restates the defaults. This matches 2.x, where a user `exclude` replaced the default list (`Config.exclude`) and an override `locale.allow` replaced the project's.
 - An explicit threshold survives a profile change. The resolver picks the final profile across all layers. Then it applies each `thresholds` entry on top, layer by layer (`resolve_for`, which also does this in 2.x).
