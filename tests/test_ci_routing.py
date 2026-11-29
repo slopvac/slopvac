@@ -346,6 +346,11 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     assert evaluate_expr(prose["if"], {"inputs.docs": docs}) is True
 
 
+def test_the_generated_error_codes_file_routes_to_rust():
+    # `slopvac-schemas check` regenerates the file from the message registry in the Rust job.
+    assert in_class("rust", "docs/reference/error-codes.json")
+
+
 def test_the_generated_codes_file_routes_to_rust_and_the_docs_site():
     # `slopvac-schemas check` regenerates the file in the Rust job, and the site reads it.
     path = "docs/reference/plugin-protocol-codes.json"

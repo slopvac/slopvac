@@ -444,6 +444,7 @@ config-value-not-valid text
 config-value-out-of-range text
 config-version-newer text
 config-version-unsupported text
+context-budget-exceeded error
 context-data-invalid text
 context-file-too-large text
 context-file-unreadable text

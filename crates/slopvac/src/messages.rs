@@ -28,6 +28,7 @@ pub static ALL: &[Registered] = &[
     ("slopvac-engine-notices", slopvac_engine::notice_entries),
     ("slopvac-engine-refusals", slopvac_engine::refusal_entries),
     ("slopvac-model", slopvac_model::message_entries),
+    ("slopvac-model-errors", slopvac_model::error_entries),
     ("slopvac-model-phrases", slopvac_model::phrase_entries),
     ("report", slopvac_report::message_entries),
     ("slopvac-lsp", slopvac_lsp::message_entries),
@@ -255,8 +256,46 @@ pub struct CodeRow {
 /// error or notice code in [`RETIRED`], sorted by code.
 #[must_use]
 pub fn code_list() -> CodeList {
-    // STUB(slopvac-8l4.2.65): the red tests run against an empty list; the generator replaces it.
-    CodeList { codes: Vec::new() }
+    let live = catalogs().into_iter().flat_map(|(catalog, entries)| {
+        entries.iter().filter_map(move |entry| {
+            Some(CodeRow {
+                code: entry.code.to_owned(),
+                kind: code_kind(entry.kind)?,
+                catalog: Some(catalog.to_owned()),
+                source: Some(
+                    entry
+                        .key
+                        .split_once("::")
+                        .map_or(entry.key, |(source, _)| source)
+                        .to_owned(),
+                ),
+                summary: Some(entry.summary.to_owned()),
+                retired: false,
+            })
+        })
+    });
+    let retired = RETIRED.iter().filter_map(|r| {
+        Some(CodeRow {
+            code: r.code.to_owned(),
+            kind: code_kind(r.kind)?,
+            catalog: None,
+            source: None,
+            summary: None,
+            retired: true,
+        })
+    });
+    let mut codes: Vec<CodeRow> = live.chain(retired).collect();
+    codes.sort_by(|a, b| a.code.cmp(&b.code));
+    CodeList { codes }
+}
+
+/// The code-list kind of a registry kind. A text id is not a code.
+fn code_kind(kind: Kind) -> Option<CodeKind> {
+    match kind {
+        Kind::Error => Some(CodeKind::Error),
+        Kind::Notice => Some(CodeKind::Notice),
+        _ => None,
+    }
 }
 
 /// Check the lock file against the registry and the retired list; return one problem per
@@ -323,8 +362,14 @@ pub fn check_lock(lock: &str, catalogs: &[(&str, &[Entry])], retired: &[Retired]
         }
     }
     for r in retired {
-        if kind_of(r.code).is_none() {
-            problems.push(format!("retired `{}` is not in the lock", r.code));
+        match kind_of(r.code) {
+            None => problems.push(format!("retired `{}` is not in the lock", r.code)),
+            Some(kind) if kind != r.kind.name() => problems.push(format!(
+                "retired `{}` is locked as {kind} but listed as {} in RETIRED",
+                r.code,
+                r.kind.name()
+            )),
+            Some(_) => {}
         }
         if registered(r.code) {
             problems.push(format!(
