@@ -730,7 +730,13 @@ fn an_untrusted_prime_only_code_plugin_leaves_the_lint_result_unchanged(
         .collect();
     files.push(("bin/acme".to_owned(), String::new()));
     let files: Vec<(&str, String)> = files.iter().map(|(p, t)| (p.as_str(), t.clone())).collect();
-    sandbox.install_with("code", "1.0.0", &format!("prime = [\"{entry}\"]"), "[]", &files);
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        &format!("prime = [\"{entry}\"]"),
+        "[]",
+        &files,
+    );
     let (listed_code, report, listed_stderr) = sandbox.lint();
     fs::write(
         sandbox.project().join("slopvac.toml"),
