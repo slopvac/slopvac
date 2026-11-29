@@ -23,7 +23,7 @@ settings-invalid error
 
 The contract sentences are the ones from the same ruling, copied by script: `config.md` names `config-unknown-category`, and the lint-run bullet in `policies.md` names `settings-invalid`.
 
-`settings-invalid` marks a defect in slopvac. No command reaches it on a config that passed its checks, so one unit test pins its text for each step it names. `internal()` still has the same four callers and none passes config text.
+`settings-invalid` marks a defect in slopvac. No command reaches it on a config that passed its checks. One unit test pins its text for each step it names. `internal()` still has the same four callers and none passes config text.
 
 ## Checks
 
@@ -42,7 +42,7 @@ Ran on pace (x86_64) at `3bfa256e5b`, in a clean worktree with a fresh target.
 | `ast-grep test` | 0 |
 | `ast-grep scan` | 0 |
 
-Byte check: main's binary and this head's binary gave the same bytes in 9 of 9 scenarios. Five planted breaks, one per changed text, code or lock line, each failed an assertion.
+Byte check: main's binary and this head's binary gave the same bytes in 9 of 9 scenarios. Five planted breaks each failed an assertion. They changed the selection text, its quoting, the category text, the settings text and the lock.
 
 Prose gate on the two contract files, with the root `slopvac.toml`: 0 errors, and the warning counts equal main's (7 in `config.md`, 62 in `policies.md`).
 
