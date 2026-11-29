@@ -331,7 +331,7 @@ fn shipped_styles() -> String {
 /// `core:legacy-strict` or `core:legacy-relaxed`, or the vocabulary companion of one, such as
 /// `core:legacy-normal-vocabulary`. `slopvac migrate --preserve-behavior` writes them. Nothing
 /// applies them by default (docs/contract/profiles.md, section 1).
-fn legacy_name(listed: &str) -> Option<&'static Style> {
+pub(crate) fn legacy_name(listed: &str) -> Option<&'static Style> {
     let name = listed.strip_prefix("core:")?;
     LEGACY
         .iter()

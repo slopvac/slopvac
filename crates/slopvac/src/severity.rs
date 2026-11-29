@@ -156,7 +156,9 @@ impl Severities {
             .flatten()
             .filter_map(|v| v.as_str())
         {
-            if !BuiltinSource::names().any(|n| n == name) {
+            if !BuiltinSource::names().any(|n| n == name)
+                && lint_settings::legacy_name(name).is_none()
+            {
                 return Err(CliError::new(
                     "unknown-style",
                     format!(
