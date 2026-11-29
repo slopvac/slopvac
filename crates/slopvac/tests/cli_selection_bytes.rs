@@ -48,6 +48,9 @@ fn an_unknown_selection_is_a_usage_error_that_names_the_value(
     #[case] notice: &str,
 ) {
     let dir = tempfile::tempdir().expect("temp dir");
+    // A config in the project root stops discovery there, as in `engine_owners_messages.rs`, so
+    // a config in a parent of the temporary directory cannot change the result.
+    std::fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("config");
     std::fs::write(dir.path().join("doc.md"), "x\n").expect("document");
     let got = run(slopvac(dir.path()).args(args));
     assert_eq!(
