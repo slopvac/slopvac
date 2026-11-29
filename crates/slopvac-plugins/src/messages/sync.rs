@@ -117,6 +117,13 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-manifest-mismatch")]
     #[text("plugin `{id}`: the installed manifest has another kind than the lock")]
     ManifestMismatch { id: String },
+    /// The extracted manifest gives no kind. The failure carries the code
+    /// `plugin-manifest-mismatch`.
+    #[code("plugins-sync-manifest-no-kind")]
+    #[text(
+        "plugin `{id}`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock"
+    )]
+    ManifestNoKind { id: String },
     /// The cause of an unreadable cached file: the operating system refused the read.
     #[code("plugins-sync-cache-io")]
     #[text("{kind}")]
@@ -949,6 +956,14 @@ pub(crate) fn manifest_mismatch(id: &PackId) -> String {
     .to_string()
 }
 
+/// `plugin-manifest-mismatch` for an extracted manifest that gives no kind.
+pub(crate) fn manifest_no_kind(id: &PackId) -> String {
+    SyncText::ManifestNoKind {
+        id: esc(id.as_str()),
+    }
+    .to_string()
+}
+
 /// `cache-tampered`.
 pub(crate) fn cache_tampered(id: &PackId, path: &Path) -> String {
     SyncMessage::CacheTampered {
@@ -1758,6 +1773,10 @@ mod tests {
             (
                 SyncText::ManifestMismatch { id: s("a") },
                 "plugin `a`: the installed manifest has another kind than the lock",
+            ),
+            (
+                SyncText::ManifestNoKind { id: s("a") },
+                "plugin `a`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock",
             ),
             (SyncText::CacheIo { kind: s("k") }, "k"),
             (SyncText::CacheTooLarge { cap: 7 }, "over the 7 byte limit"),
