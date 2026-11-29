@@ -41,12 +41,12 @@ pub enum TreeState {
 /// builds one, from bytes it hashed while it wrote them. Dropping it removes the file, so a copy
 /// never outlives the sync that made it, on success or on error.
 #[derive(Debug)]
-pub(super) struct StagedArchive(NamedTempFile);
+pub(crate) struct StagedArchive(NamedTempFile);
 
 impl StagedArchive {
     /// The copy, positioned at its first byte, for extraction. It is read from its own handle,
     /// and no path is opened.
-    pub(super) fn reader(&self) -> &File {
+    pub(crate) fn reader(&self) -> &File {
         self.0.as_file()
     }
 }

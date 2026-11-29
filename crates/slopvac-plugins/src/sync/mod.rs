@@ -65,9 +65,10 @@ use std::time::Duration;
 
 use semver::{Version, VersionReq};
 
-use cache::{Accepted, StagedArchive};
+use cache::Accepted;
+pub(crate) use cache::StagedArchive;
 pub use cache::{Store, StoreLock, TreeState};
-pub use error::{CacheCause, NoKind, SyncError};
+pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
 pub use verified::VerifiedTree;
 
@@ -293,6 +294,34 @@ fn payload_layer<'m>(
         return Err(SyncPhrase::LayerTooLarge.as_static());
     }
     Ok(layer)
+}
+
+/// A private copy of the pack layer `layer` of plugin `id`: the cached blob when the store holds
+/// it, else the blob pulled from `reference` through the client that `client` gives, committed
+/// to the store under its digest and copied from there. Sync and `plugins update` both get the
+/// layer this way. The caller holds the store lock, and calls this only after the signature and
+/// revocation checks of the manifest that names `layer` have passed, so the store never holds a
+/// layer that no verified manifest names.
+pub(crate) fn cached_layer<'c>(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: impl FnOnce() -> Result<&'c Client, SyncError>,
+) -> Result<StagedArchive, SyncError> {
+    if let Some(staged) = store.blob(id, &layer.digest, layer.size)? {
+        return Ok(staged);
+    }
+    let client = client()?;
+    let mut tmp = store.blob_tempfile()?;
+    client
+        .pull_blob(reference, layer, tmp.as_file_mut())
+        .map_err(|source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        })?;
+    store.commit_blob(tmp, &layer.digest)?;
+    store.stage_written(id, &layer.digest, layer.size)
 }
 
 /// The cached files of an OCI entry and the signature gate over them, which sync and every load
@@ -822,6 +851,7 @@ impl<'a> Syncer<'a> {
         } else {
             Err(SyncError::ManifestMismatch {
                 id: pack.id.clone(),
+                field: "kind",
             })
         }
     }
@@ -1013,10 +1043,6 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why: why.to_owned(),
         };
-        let fetch = |source| SyncError::Fetch {
-            id: id.clone(),
-            source,
-        };
         let (reference, manifest, namespace) = self.gate().oci_manifest(pack, text, true)?;
 
         let key_id = self
@@ -1030,20 +1056,10 @@ impl<'a> Syncer<'a> {
         }
 
         let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
-        if let Some(staged) = self.store.blob(&pack.id, &layer.digest, layer.size)? {
-            return Ok(Acquired::Archive(staged));
-        }
-        let client = self.client(pack, SyncPhrase::WhatArchive.as_static())?;
-        let mut tmp = self.store.blob_tempfile()?;
-        client
-            .pull_blob(&reference, layer, tmp.as_file_mut())
-            .map_err(fetch)?;
-        self.store.commit_blob(tmp, &layer.digest)?;
-        Ok(Acquired::Archive(self.store.stage_written(
-            &pack.id,
-            &layer.digest,
-            layer.size,
-        )?))
+        cached_layer(self.store, id, &reference, layer, || {
+            self.client(pack, SyncPhrase::WhatArchive.as_static())
+        })
+        .map(Acquired::Archive)
     }
 
     fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {

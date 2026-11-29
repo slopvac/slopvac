@@ -14,7 +14,7 @@ use slopvac_messages::{Catalog, Entry};
 use slopvac_sanitize::line as esc;
 
 use crate::lock::{LockDiff, PackId};
-use crate::sync::CacheCause;
+use crate::sync::{CacheCause, FieldFault};
 
 /// The published error codes of sync, the lock and update.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
@@ -112,11 +112,34 @@ pub(crate) enum SyncText {
         path: String,
         cause: String,
     },
-    /// The extracted manifest declares another kind than the lock. The failure carries the
-    /// code `plugin-manifest-mismatch`.
+    /// The manifest of a plugin differs from what it is checked against in `field`. The
+    /// failure carries the code `plugin-manifest-mismatch`.
     #[code("plugins-sync-manifest-mismatch")]
-    #[text("plugin `{id}`: the installed manifest has another kind than the lock")]
-    ManifestMismatch { id: String },
+    #[text("plugin `{id}`: the manifest has another {field} than the lock")]
+    ManifestMismatch { id: String, field: String },
+    /// A field of the manifest of a new version cannot go in the lock. `reason` is a fixed
+    /// phrase of this catalog, never manifest text. The failure carries the code `sync-failed`.
+    #[code("plugins-sync-manifest-field")]
+    #[text("plugin `{id}`: the manifest's `{field}` cannot go in the lock: {reason}")]
+    ManifestField {
+        id: String,
+        field: String,
+        reason: String,
+    },
+    /// A new version targets an extension API that this slopvac does not implement. The
+    /// failure carries the code `plugin-api-unsupported`.
+    #[code("plugins-sync-api-unsupported")]
+    #[text(
+        "plugin `{id}`: version {version} targets extension API {api}, which this slopvac does not implement; the lock keeps {locked}"
+    )]
+    ApiUnsupported {
+        id: String,
+        version: String,
+        #[count]
+        api: u64,
+        #[count]
+        locked: u64,
+    },
     /// The extracted manifest gives no kind. The failure carries the code
     /// `plugin-manifest-mismatch`.
     #[code("plugins-sync-manifest-no-kind")]
@@ -948,10 +971,38 @@ pub(crate) fn cache_unreadable(id: &PackId, path: &Path, cause: &CacheCause) -> 
     .to_string()
 }
 
-/// `plugin-manifest-mismatch` for an extracted manifest of another kind than the lock.
-pub(crate) fn manifest_mismatch(id: &PackId) -> String {
+/// `plugin-manifest-mismatch` for a manifest that differs in `field`.
+pub(crate) fn manifest_mismatch(id: &PackId, field: &str) -> String {
     SyncText::ManifestMismatch {
         id: esc(id.as_str()),
+        field: field.to_owned(),
+    }
+    .to_string()
+}
+
+/// `sync-failed` for a manifest field that cannot go in the lock. The reason is a fixed phrase
+/// for `fault`, so no manifest text reaches the sentence.
+pub(crate) fn manifest_field(id: &PackId, field: &str, fault: FieldFault) -> String {
+    let reason = match fault {
+        FieldFault::ApiRange => api_range(crate::lock::MAX_API_VERSION),
+        FieldFault::TooMany => too_many_requires(crate::lock::MAX_REQUIRES),
+    };
+    SyncText::ManifestField {
+        id: esc(id.as_str()),
+        field: field.to_owned(),
+        reason,
+    }
+    .to_string()
+}
+
+/// `plugin-api-unsupported` for a new version whose extension API this slopvac does not
+/// implement.
+pub(crate) fn api_unsupported(id: &PackId, version: &impl Display, api: u64, locked: u64) -> String {
+    SyncText::ApiUnsupported {
+        id: esc(id.as_str()),
+        version: s(version),
+        api,
+        locked,
     }
     .to_string()
 }
@@ -1771,8 +1822,28 @@ mod tests {
                 "plugin `a`: cannot read the cached file /b/x: c",
             ),
             (
-                SyncText::ManifestMismatch { id: s("a") },
-                "plugin `a`: the installed manifest has another kind than the lock",
+                SyncText::ManifestMismatch {
+                    id: s("a"),
+                    field: s("kind"),
+                },
+                "plugin `a`: the manifest has another kind than the lock",
+            ),
+            (
+                SyncText::ManifestField {
+                    id: s("a"),
+                    field: s("requires"),
+                    reason: s("r"),
+                },
+                "plugin `a`: the manifest's `requires` cannot go in the lock: r",
+            ),
+            (
+                SyncText::ApiUnsupported {
+                    id: s("a"),
+                    version: s("2.0.0"),
+                    api: 2,
+                    locked: 1,
+                },
+                "plugin `a`: version 2.0.0 targets extension API 2, which this slopvac does not implement; the lock keeps 1",
             ),
             (
                 SyncText::ManifestNoKind { id: s("a") },

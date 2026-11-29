@@ -57,6 +57,7 @@ use std::time::{Duration, Instant};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
+use slopvac_model::ApiVersion;
 use thiserror::Error;
 
 use crate::apply::ApplyError;
@@ -74,7 +75,7 @@ use crate::sign::{
     Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, SignError, fetch_and_verify,
 };
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, MEDIA_PACK_LAYER, Network, SyncError,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, MEDIA_PACK_LAYER, Network, Store, SyncError,
     kind_of_artifact_type,
 };
 
@@ -181,6 +182,20 @@ pub struct PackUpdate {
     /// The newest stable version above the lock that the range excludes, when
     /// it is newer than what update chose. Changing the range is up to the user.
     pub outside_range: Option<Version>,
+    /// The `slopvac_api` of the old entry and of the new one, when the update changed it.
+    pub api_change: Option<(u64, u64)>,
+    /// What the update changed in `requires`, when it changed anything.
+    pub requires_change: Option<RequiresChange>,
+}
+
+/// The ids that the new version of a plugin requires and the old one did not, and the reverse.
+/// Each list is sorted, and at least one is not empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiresChange {
+    /// Ids that only the new version requires.
+    pub added: Vec<PackId>,
+    /// Ids that only the old version required.
+    pub removed: Vec<PackId>,
 }
 
 /// What update did, sorted by pack id.
@@ -214,27 +229,47 @@ type GuardWaitHook = Arc<dyn Fn() + Send + Sync>;
 
 /// Resolves newer pack versions and rewrites the lock.
 pub struct Updater<'a> {
+    store: &'a Store,
     network: Network<'a>,
     policy: &'a KeyPolicy,
     revocations: &'a Revocations,
     guard_timeout: Duration,
     listing_budget: u64,
     guard_wait_hook: Option<GuardWaitHook>,
+    host_api: u64,
 }
 
 impl<'a> Updater<'a> {
-    /// `policy` carries the keys; `revocations` says where the revocation list
-    /// comes from and is cached.
+    /// `store` is the plugin store, where update caches the verified pack layer of each new
+    /// version. `policy` carries the keys; `revocations` says where the revocation list comes
+    /// from and is cached.
     #[must_use]
-    pub fn new(network: Network<'a>, policy: &'a KeyPolicy, revocations: &'a Revocations) -> Self {
+    pub fn new(
+        store: &'a Store,
+        network: Network<'a>,
+        policy: &'a KeyPolicy,
+        revocations: &'a Revocations,
+    ) -> Self {
         Self {
+            store,
             network,
             policy,
             revocations,
             guard_timeout: GUARD_TIMEOUT,
             listing_budget: LISTING_BUDGET_BYTES,
             guard_wait_hook: None,
+            host_api: host_api(),
         }
+    }
+
+    /// Test seam: take `api` as the highest extension API this build implements, so a test can
+    /// update to a version that raises `slopvac_api`. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_host_api(mut self, api: u64) -> Self {
+        self.host_api = api;
+        self
     }
 
     /// Test seam: `hook` runs each time update finds the guard held and is
@@ -373,6 +408,8 @@ impl<'a> Updater<'a> {
                 locked: pack.version.clone(),
                 outcome,
                 outside_range,
+                api_change: None,
+                requires_change: None,
             });
         }
 
@@ -611,6 +648,11 @@ fn reference_of(pack: &LockedPack, text: &str) -> Result<Reference, SyncError> {
             source,
         }
     })
+}
+
+/// The highest extension API this build implements.
+fn host_api() -> u64 {
+    ApiVersion::SUPPORTED.into_iter().max().map_or(0, u64::from)
 }
 
 /// The plugin kind that the verified `artifact_type` names.
