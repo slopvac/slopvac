@@ -221,15 +221,22 @@ def test_exceptions_show_their_description_beside_the_name(
     assert "- figure-caption: A caption names its figure." in page
 
 
-def test_the_citation_note_and_references_reach_the_page(
-    sources: dict[str, Path],
-) -> None:
+def test_the_citation_references_reach_the_page(sources: dict[str, Path]) -> None:
     _run(sources)
     page = _read(sources, "rules/demo/no-foo.md")
-    assert "Checked &lt;by&gt; hand." in page
-    assert "<by>" not in page
     assert "STE reference: `9:1.2`" in page
     assert "Orwell reference: `Rule 3`" in page
+
+
+def test_the_citation_note_is_not_rendered_on_the_page(
+    sources: dict[str, Path],
+) -> None:
+    # The note is working prose for maintainers. It can quote the very phrases the rule
+    # flags, so on a page it would trip the gate that lints the generated pages.
+    _run(sources)
+    page = _read(sources, "rules/demo/no-foo.md")
+    assert "Checked" not in page
+    assert "&lt;by&gt;" not in page
 
 
 def test_the_category_page_lists_the_genres_it_suits(sources: dict[str, Path]) -> None:
