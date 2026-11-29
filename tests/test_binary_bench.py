@@ -222,6 +222,19 @@ def test_a_target_that_exits_127_is_recorded_as_exit_127():
     assert result == {"name": "exit 127", "status": "error", "exit_code": 127}
 
 
+@linux_only
+def test_a_shim_record_without_its_final_newline_is_a_launcher_error(
+    tmp_path, monkeypatch
+):
+    """The shim writes the record itself, so a record without its final newline was cut off."""
+    shim = tmp_path / "maxrss"
+    shim.write_text("#!/bin/sh\nprintf '123 0 4567'\n")
+    shim.chmod(0o755)
+    monkeypatch.setattr(bb, "build_launcher", lambda directory: shim)
+    with pytest.raises(bb.LauncherError):
+        bb.measure(TRUE, {"name": "true", "args": []}, runs=1, warmup=0)
+
+
 def test_enforce_fails_when_over_budget(tmp_path):
     budgets = tmp_path / "b.toml"
     budgets.write_text("binary_size_bytes = 1\n")
