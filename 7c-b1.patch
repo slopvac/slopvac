@@ -1,0 +1,13 @@
+diff --git a/crates/slopvac/src/cli_messages.rs b/crates/slopvac/src/cli_messages.rs
+index 107be7da7e..923b118f27 100644
+--- a/crates/slopvac/src/cli_messages.rs
++++ b/crates/slopvac/src/cli_messages.rs
+@@ -167,7 +167,7 @@ pub(crate) enum IoMessage {
+     /// A `--category` or `--disable` name that is no category and no rule. The text of a `usage`
+     /// error.
+     #[code("cli-selection-unknown")]
+-    #[text("unknown category or rule {name}; see `slopvac rules`")]
++    #[text("unknown category or rule {name}; see slopvac rules")]
+     SelectionUnknown {
+         /// The name as written, quoted.
+         name: String,

@@ -1,0 +1,13 @@
+diff --git a/crates/slopvac/src/lint_messages.rs b/crates/slopvac/src/lint_messages.rs
+index 742a73c6f5..6ba2bf629e 100644
+--- a/crates/slopvac/src/lint_messages.rs
++++ b/crates/slopvac/src/lint_messages.rs
+@@ -30,7 +30,7 @@ pub enum LintOptionError {
+     },
+     /// A `categories` key in a config layer names no category that any plugin ships.
+     #[code("config-unknown-category")]
+-    #[message("{location}: unknown category {category}; use a category from `slopvac rules`")]
++    #[message("{location}: unknown category {category}; pick a category from `slopvac rules`")]
+     UnknownCategory {
+         /// Where the key is, as the report shows the config file: `<layer> <file>:<line>:<column>`.
+         location: String,

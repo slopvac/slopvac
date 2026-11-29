@@ -1,0 +1,12 @@
+diff --git a/docs/reference/error-codes.lock b/docs/reference/error-codes.lock
+index 48a50aa557..34fc911521 100644
+--- a/docs/reference/error-codes.lock
++++ b/docs/reference/error-codes.lock
+@@ -2011,7 +2011,6 @@ self-update-failed error
+ self-update-long-about text
+ self-update-unmanaged error
+ self-update-up-to-date text
+-settings-invalid error
+ setup-io error
+ setup-partial-changed text
+ setup-picks-claude text

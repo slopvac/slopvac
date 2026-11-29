@@ -1,0 +1,13 @@
+diff --git a/crates/slopvac/src/lint_messages.rs b/crates/slopvac/src/lint_messages.rs
+index 742a73c6f5..f0f577f37e 100644
+--- a/crates/slopvac/src/lint_messages.rs
++++ b/crates/slopvac/src/lint_messages.rs
+@@ -131,7 +131,7 @@ pub enum LintSettingsText {
+     /// A value that the settings builder takes from a config that passed its checks was refused.
+     /// No such value can fail, so this code marks a defect in slopvac.
+     #[code("settings-invalid")]
+-    #[message("{what}: {detail}")]
++    #[message("{what} - {detail}")]
+     SettingsInvalid {
+         /// The step that failed, one of a fixed list of names.
+         what: String,

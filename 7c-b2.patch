@@ -1,0 +1,13 @@
+diff --git a/crates/slopvac/src/lint_settings.rs b/crates/slopvac/src/lint_settings.rs
+index 60d78d953a..f3ffc530ba 100644
+--- a/crates/slopvac/src/lint_settings.rs
++++ b/crates/slopvac/src/lint_settings.rs
+@@ -793,7 +793,7 @@ fn selected(rules: &Catalog, names: &[String]) -> Result<Vec<Selected>, CliError
+             out.push(Selected::Rule(id));
+         } else {
+             return Err(IoMessage::usage(&IoMessage::SelectionUnknown {
+-                name: format!("{name:?}"),
++                name: name.clone(),
+             }));
+         }
+     }

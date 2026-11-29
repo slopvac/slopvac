@@ -1,0 +1,8 @@
+head: git rev-parse HEAD
+status_before: git status --porcelain
+b1: git apply /home/sjors/personal/dev/slopvac/.git/runs/7c-b1.patch && cargo nextest run --locked -p slopvac --test cli_selection_bytes --test lint_refusal_escape --test messages_registry --lib --no-fail-fast; git apply -R /home/sjors/personal/dev/slopvac/.git/runs/7c-b1.patch; git status --porcelain
+b2: git apply /home/sjors/personal/dev/slopvac/.git/runs/7c-b2.patch && cargo nextest run --locked -p slopvac --test cli_selection_bytes --test lint_refusal_escape --test messages_registry --lib --no-fail-fast; git apply -R /home/sjors/personal/dev/slopvac/.git/runs/7c-b2.patch; git status --porcelain
+b3: git apply /home/sjors/personal/dev/slopvac/.git/runs/7c-b3.patch && cargo nextest run --locked -p slopvac --test cli_selection_bytes --test lint_refusal_escape --test messages_registry --lib --no-fail-fast; git apply -R /home/sjors/personal/dev/slopvac/.git/runs/7c-b3.patch; git status --porcelain
+b4: git apply /home/sjors/personal/dev/slopvac/.git/runs/7c-b4.patch && cargo nextest run --locked -p slopvac --test cli_selection_bytes --test lint_refusal_escape --test messages_registry --lib --no-fail-fast; git apply -R /home/sjors/personal/dev/slopvac/.git/runs/7c-b4.patch; git status --porcelain
+b5: git apply /home/sjors/personal/dev/slopvac/.git/runs/7c-b5.patch && cargo nextest run --locked -p slopvac --test cli_selection_bytes --test lint_refusal_escape --test messages_registry --lib --no-fail-fast; git apply -R /home/sjors/personal/dev/slopvac/.git/runs/7c-b5.patch; git status --porcelain
+status_after: git status --porcelain
