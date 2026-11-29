@@ -11,6 +11,21 @@ use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
 use crate::sign::SignError;
 
+/// Why the extracted manifest of a plugin gives no kind to check against the lock, for a
+/// manifest that is UTF-8 or absent. None of these carries the manifest's text: the TOML error is
+/// dropped, because it can quote the manifest. A manifest that is not UTF-8 is
+/// [`SyncError::ManifestNotUtf8`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NoKind {
+    /// The tree has no manifest at its root.
+    Missing,
+    /// The manifest is not TOML, or its `kind` is not a string.
+    NotToml,
+    /// The manifest names no `kind`.
+    NotNamed,
+}
+
 /// Why a cached file of a plugin could not be read. The cache holds the file, so none of these is
 /// a missing file; a missing file is absence, and sync fetches it again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +198,28 @@ pub enum SyncError {
         /// Pack id.
         id: PackId,
     },
+    /// The extracted manifest is missing, is not TOML or names no kind, so it cannot match the
+    /// lock. The code is `plugin-manifest-mismatch`, as for a manifest of another kind. It shares
+    /// its text with [`Self::ManifestNotUtf8`]; the two are split so that a source, when there is
+    /// one, sits in one field. This variant has none: the TOML error can quote the manifest.
+    #[error("{}", messages::manifest_no_kind(id))]
+    ManifestNoKind {
+        /// Pack id.
+        id: PackId,
+        /// Why the manifest gives no kind.
+        reason: NoKind,
+    },
+    /// The extracted manifest is not UTF-8, so it names no kind and cannot match the lock. The
+    /// code is `plugin-manifest-mismatch`. It shares its text with [`Self::ManifestNoKind`]; the
+    /// two are split so that the `Utf8Error`, which holds offsets only, is the one source field.
+    #[error("{}", messages::manifest_no_kind(id))]
+    ManifestNotUtf8 {
+        /// Pack id.
+        id: PackId,
+        /// Where the bytes stop being UTF-8.
+        #[source]
+        source: std::str::Utf8Error,
+    },
     /// Safe extraction refused the archive, or a file operation failed.
     #[error("{}", messages::plugin_cause(id, source))]
     Extract {
@@ -237,7 +274,9 @@ impl SyncError {
             Self::LockMismatch(_) => "lock-mismatch",
             Self::CacheTampered { .. } => "cache-tampered",
             Self::CacheUnreadable { .. } => "plugin-store-unreadable",
-            Self::ManifestMismatch { .. } => "plugin-manifest-mismatch",
+            Self::ManifestMismatch { .. }
+            | Self::ManifestNoKind { .. }
+            | Self::ManifestNotUtf8 { .. } => "plugin-manifest-mismatch",
             Self::DigestMismatch { .. } => "digest-mismatch",
             // A credential helper refused while fetching a signature blob is a
             // login problem, not a bad signature.
