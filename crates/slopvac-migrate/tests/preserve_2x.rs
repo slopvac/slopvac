@@ -16,9 +16,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use slopvac_config::{ConfigLayer, Inputs, PackFile, Presets, Setting};
+use slopvac_config::{ConfigLayer, Inputs, PackFile, Presets, Resolved, Setting};
 use slopvac_migrate::{Options, RenameTable, migrate_config};
 use slopvac_packs::Packs;
+use slopvac_rules::RuleSet;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -176,6 +177,54 @@ fn rule_category(renames: &RenameTable, qid: &str, judgement: bool) -> Result<Op
     Ok(Some(category))
 }
 
+/// Where `resolved` differs from the measured 2.x state of one file: the rule levels and the
+/// category budgets and weights of `base` with the file's own differences in `want`. Each line
+/// starts with `label`.
+fn differences(
+    resolved: &Resolved,
+    renames: &RenameTable,
+    catalogue: &toml::Table,
+    base: &Value,
+    want: &Value,
+    label: &str,
+) -> Result<Vec<String>> {
+    let judgement = |qid: &str| catalogue["rules"][qid]["kind"].as_str() == Some("judgement");
+    let mut wrong = Vec::new();
+    for (qid, level) in overlay(&base["levels"], &want["levels"])? {
+        let Some(id) = renames.rule(&qid) else {
+            continue;
+        };
+        let category = rule_category(renames, &qid, judgement(&qid))?;
+        let got = resolved
+            .level(&id, category.as_deref())
+            .map(|l| l.level.as_str());
+        if got != level.as_str() {
+            wrong.push(format!("{label} {qid}: {got:?}, 2.x {level}"));
+        }
+    }
+    for (cat, dials) in overlay(&base["dials"], &want["dials"])? {
+        if dials == json!("off") {
+            continue;
+        }
+        // A category that 3.0 removed has nothing to resolve.
+        let Some(id) = renames.category(&cat) else {
+            continue;
+        };
+        let budget = resolved.budget(&id);
+        // With no weight set, 3.0 scores at the category's own weight.
+        let weight = resolved
+            .get(&["categories", &id, "weight"])
+            .and_then(Value::as_f64)
+            .or_else(|| catalogue["weights"][&cat].as_float());
+        if budget != dials["budget"].as_f64() || weight != dials["weight"].as_f64() {
+            wrong.push(format!(
+                "{label} {cat}: budget {budget:?} weight {weight:?}, 2.x {dials}"
+            ));
+        }
+    }
+    Ok(wrong)
+}
+
 #[test]
 fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
     let vectors: Value = serde_json::from_str(&fs::read_to_string(
@@ -186,7 +235,6 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
     let presets = LegacyStyles::bundled(&renames)?;
     let genres = presets.genres();
     let catalogue = read_toml("data/legacy/catalogue.toml")?;
-    let judgement = |qid: &str| catalogue["rules"][qid]["kind"].as_str() == Some("judgement");
     let inputs = Inputs {
         presets: &presets,
         front_matter: &[],
@@ -239,41 +287,11 @@ fn every_migrated_config_resolves_to_the_measured_2x_levels() -> Result<()> {
                 .ok_or_else(|| format!("{name} {file}: no measured profile"))?;
             let base = &measured["base"][profile];
             for genre in &genres {
-                let resolved = config.resolve_detecting(Path::new(file), &inputs, Some(genre.as_str()));
-                for (qid, level) in overlay(&base["levels"], &want["levels"])? {
-                    let Some(id) = renames.rule(&qid) else {
-                        continue;
-                    };
-                    let category = rule_category(&renames, &qid, judgement(&qid))?;
-                    let got = resolved
-                        .level(&id, category.as_deref())
-                        .map(|l| l.level.as_str());
-                    if got != level.as_str() {
-                        wrong.push(format!(
-                            "{name} {file} ({genre}) {qid}: {got:?}, 2.x {level}"
-                        ));
-                    }
-                }
-                for (cat, dials) in overlay(&base["dials"], &want["dials"])? {
-                    if dials == json!("off") {
-                        continue;
-                    }
-                    // A category that 3.0 removed has nothing to resolve.
-                    let Some(id) = renames.category(&cat) else {
-                        continue;
-                    };
-                    let budget = resolved.budget(&id);
-                    // With no weight set, 3.0 scores at the category's own weight.
-                    let weight = resolved
-                        .get(&["categories", &id, "weight"])
-                        .and_then(Value::as_f64)
-                        .or_else(|| catalogue["weights"][&cat].as_float());
-                    if budget != dials["budget"].as_f64() || weight != dials["weight"].as_f64() {
-                        wrong.push(format!(
-                            "{name} {file} ({genre}) {cat}: budget {budget:?} weight {weight:?}, 2.x {dials}"
-                        ));
-                    }
-                }
+                let resolved =
+                    config.resolve_detecting(Path::new(file), &inputs, Some(genre.as_str()));
+                let label = format!("{name} {file} ({genre})");
+                let found = differences(&resolved, &renames, &catalogue, base, want, &label)?;
+                wrong.extend(found);
             }
         }
     }
@@ -295,7 +313,7 @@ fn recommended_for(packs: &Packs, id: &str) -> Vec<String> {
         .map_or("", |(category, _)| category);
     packs
         .rule_sets()
-        .flat_map(|set| set.categories())
+        .flat_map(RuleSet::categories)
         .filter(|c| c.id().as_str() == category)
         .flat_map(|c| c.recommended_for().iter().map(|g| g.as_str().to_owned()))
         .collect()
