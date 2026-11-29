@@ -118,9 +118,16 @@ def run_launched(
     launcher: Path, command: list[str], env: dict[str, str]
 ) -> tuple[float, int, int]:
     """Run once through the shim, which times the command from fork to wait4."""
-    out = subprocess.run(  # noqa: S603 - command is built from the scenario file
-        [str(launcher), *command], capture_output=True, text=True, env=env, check=False
-    )
+    try:
+        out = subprocess.run(  # noqa: S603 - command is built from the scenario file
+            [str(launcher), *command],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+    except OSError as error:
+        raise LauncherError(f"cannot start the measuring shim: {error}") from error
     fields = out.stdout.split()
     if out.returncode != 0 or len(fields) != 3:
         raise LauncherError(
