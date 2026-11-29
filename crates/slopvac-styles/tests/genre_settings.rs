@@ -1,0 +1,55 @@
+//! `genre_settings`: a core style can turn the genre layer off, and a plugin style cannot set
+//! the key (docs/contract/config.md, section 1.1).
+#![allow(clippy::panic, reason = "test code: a panic is a failed test")]
+
+use rstest::rstest;
+use slopvac_config::Presets;
+use slopvac_styles::{MapSource, Style, StyleError, StylePresets};
+
+const OFF: &str = "schema_version = 3\ngenre_settings = false\n";
+const ON: &str = "schema_version = 3\ngenre_settings = true\n";
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn a_core_style_can_turn_the_genre_layer_off() {
+    let style = Style::parse("legacy", OFF).unwrap_or_else(|e| panic!("{e}"));
+    assert!(!style.genre_settings);
+}
+
+#[rstest]
+#[case::genre_settings(OFF, "/genre_settings")]
+#[case::unknown_key("schema_version = 3\nfoo = false\n", "/foo")]
+fn a_plugin_style_that_sets_genre_settings_is_refused_as_an_unknown_key(
+    #[case] text: &str,
+    #[case] pointer: &str,
+) {
+    let Err(StyleError::Invalid { problems, .. }) = Style::parse_plugin("house", text) else {
+        panic!("the plugin style loaded");
+    };
+    assert_eq!(
+        problems,
+        [("config-unknown-key".to_owned(), pointer.to_owned())]
+    );
+}
+
+#[rstest]
+#[case::off_alone(&["legacy"], false)]
+#[case::a_later_style_cannot_turn_it_back_on(&["legacy", "later"], false)]
+#[case::an_earlier_style_does_not_turn_it_back_on(&["later", "legacy"], false)]
+#[case::on(&["later", "plain"], true)]
+fn any_listed_style_that_turns_the_genre_layer_off_turns_it_off(
+    #[case] listed: &[&str],
+    #[case] expected: bool,
+) {
+    let source = MapSource::new()
+        .with("legacy", OFF)
+        .with("later", ON)
+        .with("plain", "schema_version = 3\n");
+    assert_eq!(
+        StylePresets(source).genre_settings(&names(listed)),
+        expected
+    );
+}

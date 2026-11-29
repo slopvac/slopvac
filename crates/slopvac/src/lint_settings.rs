@@ -402,6 +402,19 @@ impl Presets for ShippedPresets {
         self.packs.check_styles(&ordinary)
     }
 
+    fn genre_settings(&self, listed: &[String]) -> bool {
+        let ordinary: Vec<String> = listed
+            .iter()
+            .filter(|n| legacy_name(n).is_none())
+            .cloned()
+            .collect();
+        listed
+            .iter()
+            .filter_map(|n| legacy_name(n))
+            .all(|style| style.genre_settings)
+            && self.packs.genre_settings(&ordinary)
+    }
+
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
         self.packs
             .genre_chain(name)

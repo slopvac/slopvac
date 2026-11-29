@@ -47,7 +47,7 @@ pub use resolve::{
     ConfigLevel, Contribution, Explained, GroupedKey, Inputs, LevelFrom, Resolved, ResolvedLevel,
     core_defaults, describe, render_explain,
 };
-pub use schema::{validate_config, validate_frontmatter, validate_style};
+pub use schema::{validate_config, validate_frontmatter, validate_plugin_style, validate_style};
 pub use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 pub use source::{Setting, bare_source, layer_name, located_source};
 pub use unknown_rule::{UnknownRule, unknown_rules};
@@ -61,6 +61,10 @@ pub const RULE_LEVELS: &[&str] = level::NAMES;
 /// The category density budget that clears a budget a lower layer set. This is the one source
 /// for the config and style readers and for the budget definition in the schemas.
 pub const BUDGET_NONE: &str = schema::BUDGET_NONE;
+
+/// The default of a style's `genre_settings`: the genre chain adds its settings. This is the
+/// one source for the style reader and for the `default` keyword of the style schema.
+pub const DEFAULT_GENRE_SETTINGS: bool = schema::DEFAULT_GENRE_SETTINGS;
 
 /// The least value of a density budget. It also bounds a count and a weight. The bound is
 /// inclusive: the value itself is accepted. This is the one source for the config and style

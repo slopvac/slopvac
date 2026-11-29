@@ -44,6 +44,14 @@ impl<S: StyleSource> Presets for StylePresets<S> {
         }
     }
 
+    /// `false` when a listed style that loads sets `genre_settings = false`. A style that does
+    /// not load sets nothing, as in [`Presets::style_layers`].
+    fn genre_settings(&self, listed: &[String]) -> bool {
+        !listed
+            .iter()
+            .any(|name| self.0.load(name).is_ok_and(|style| !style.genre_settings))
+    }
+
     fn genre_chain(&self, _name: &str) -> Vec<Vec<Setting>> {
         Vec::new()
     }

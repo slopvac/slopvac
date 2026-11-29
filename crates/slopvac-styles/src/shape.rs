@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use slopvac_config::flatten::{Origin, flatten};
 use slopvac_config::tree::parse_toml;
+use slopvac_config::tree::Node;
 use slopvac_config::{
-    Code, ConfigLayer, Diagnostic, Setting, SourceFile, render, validate_style, version,
+    Code, ConfigLayer, DEFAULT_GENRE_SETTINGS, Diagnostic, Setting, SourceFile, render,
+    validate_plugin_style, validate_style, version,
 };
 
 use crate::StyleError;
@@ -16,6 +18,10 @@ use crate::types::{CategoryPatch, Level, Terms};
 /// The file name shown in provenance for the style `name`.
 fn origin_name(name: &str) -> String {
     format!("preset:{name}")
+}
+
+const fn default_genre_settings() -> bool {
+    DEFAULT_GENRE_SETTINGS
 }
 
 /// A style preset as written in a data pack.
@@ -38,6 +44,11 @@ pub struct Style {
     /// Terms the style brings.
     #[serde(default)]
     pub terms: Terms,
+    /// Whether the genre chain adds its settings. `false` empties the genre layer for every
+    /// document while the style is listed (config.md, section 1.1). Only a core style may set
+    /// it: [`Style::parse_plugin`] refuses the key.
+    #[serde(default = "default_genre_settings")]
+    pub genre_settings: bool,
     /// The style's own settings as a config layer. Each value names `preset:<name>` and the
     /// line of its key.
     #[serde(skip)]
@@ -45,12 +56,31 @@ pub struct Style {
 }
 
 impl Style {
-    /// Parse and validate a style file. Unknown keys that do not start with `x-` are errors.
+    /// Parse and validate a style file that the core pack ships. Unknown keys that do not start
+    /// with `x-` are errors.
     ///
     /// # Errors
     /// [`StyleError::Parse`] for bad TOML and [`StyleError::Invalid`] for a file that breaks
     /// the schema, including a `schema_version` other than 3.
     pub fn parse(name: &str, text: &str) -> Result<Self, StyleError> {
+        Self::parse_with(name, text, validate_style)
+    }
+
+    /// Parse and validate a style file that a plugin ships. As [`Style::parse`], except that
+    /// `genre_settings` is a core-only key, so a plugin style that sets it is refused as a style
+    /// with an unknown key is.
+    ///
+    /// # Errors
+    /// As [`Style::parse`].
+    pub fn parse_plugin(name: &str, text: &str) -> Result<Self, StyleError> {
+        Self::parse_with(name, text, validate_plugin_style)
+    }
+
+    fn parse_with(
+        name: &str,
+        text: &str,
+        validate: fn(&Node, &str) -> Vec<Diagnostic>,
+    ) -> Result<Self, StyleError> {
         let file = origin_name(name);
         let root = parse_toml(text).map_err(|e| StyleError::Parse {
             style: name.to_owned(),
@@ -72,7 +102,7 @@ impl Style {
             .into_iter()
             .collect::<Vec<_>>();
         if diagnostics.is_empty() {
-            diagnostics = validate_style(&root, text);
+            diagnostics = validate(&root, text);
         }
         if !diagnostics.is_empty() {
             return Err(StyleError::Invalid {
@@ -96,7 +126,13 @@ impl Style {
                 file: &file,
                 text,
             },
-            &["schema_version", "description", "extends", "conflicts"],
+            &[
+                "schema_version",
+                "description",
+                "extends",
+                "conflicts",
+                "genre_settings",
+            ],
         );
         Ok(style)
     }
