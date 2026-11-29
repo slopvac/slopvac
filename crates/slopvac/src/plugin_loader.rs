@@ -225,8 +225,9 @@ impl RecordedTrust {
 
 impl TrustQuery for RecordedTrust {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
-        // The lint run asked for the variable before it loaded, so a bad entry stopped it there.
-        // This is the answer for a caller that did not, which gets no answer.
+        // `SLOPVAC_TRUST` is checked here, at the first trust answer that a load asks, after
+        // the install's integrity pass. A bad entry gives no answer, and the lint run reports
+        // that failure as `trust-env-invalid`.
         let Ok(trusted_env) = self.trusted_env.hashes() else {
             return Err(TrustQueryError::StoreUnreadable);
         };

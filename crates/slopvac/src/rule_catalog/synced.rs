@@ -2,13 +2,14 @@
 //! the project's lock and the plugin store (config.md, section 1.3.1). A run loads one plugin
 //! set, once, and every settings group shares its rule sets.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use slopvac_config::LoadedConfig;
 use slopvac_model::PackId;
-use slopvac_packs::{Limits, Packs, SyncedError};
-use slopvac_plugins::lock::{Lockfile, PackId as LockPackId, PackKind, read_project_lock};
+use slopvac_packs::{Limits, Packs, SyncedError, TrustQueryError};
+use slopvac_plugins::lock::read_project_lock;
 use slopvac_plugins::sync::Store;
+use slopvac_plugins::trust::TrustEnv;
 use slopvac_rules::RuleSet;
 
 use crate::errors::CliError;
@@ -67,8 +68,9 @@ impl RunPlugins {
     /// # Errors
     /// The refusal of the first plugin that does not load, under its own code, such as
     /// `plugin-not-locked`, `plugin-untrusted`, `plugin-hash-mismatch` or
-    /// `plugin-rule-id-collision`, and `plugin-not-loaded` for a refusal with no code of its
-    /// own. Each makes the run incomplete.
+    /// `plugin-rule-id-collision`, `trust-env-invalid` when a code plugin needs a trust answer
+    /// and `SLOPVAC_TRUST` holds an entry that is not a content hash, and `plugin-not-loaded`
+    /// for a refusal with no code of its own. Each makes the run incomplete.
     pub(crate) fn load(
         &self,
         reserved: &[String],
@@ -84,14 +86,9 @@ impl RunPlugins {
         // key a trust answer binds.
         let (policy, revocations, trusted_env) =
             crate::run::trust_inputs(&crate::env::SystemEnv, &dirs.state_dir, &self.root)?;
-        // A code plugin needs a trust answer, so a bad `SLOPVAC_TRUST` stops the run before the
-        // load reads any file of an install.
-        if needs_trust_answer(&self.ids, &lock) {
-            trusted_env
-                .hashes()
-                .map_err(|bad| crate::run::trust_env_error(&bad, &self.root))?;
-        }
-        let trust = RecordedTrust::new(&dirs.state_dir, revocations, trusted_env);
+        // The variable is checked where the load asks a trust answer, after the install's
+        // integrity pass, so a plugin that the load never asks about leaves the run unchanged.
+        let trust = RecordedTrust::new(&dirs.state_dir, revocations, trusted_env.clone());
         let store = Store::new(&dirs.cache_dir);
         let packs = Packs::with_synced_within(
             &self.ids,
@@ -104,82 +101,25 @@ impl RunPlugins {
             reserved,
             built_in,
         )
-        .map_err(refusal)?;
+        .map_err(|error| refusal(error, &trusted_env, &self.root))?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(packs.into_rule_sets().into_iter().skip(1).collect())
     }
 }
 
-/// Whether a plugin in `ids`, or a plugin that one requires, is locked as a code plugin. A
-/// plugin that the lock does not hold is left for the load to refuse.
-fn needs_trust_answer(ids: &[PackId], lock: &Lockfile) -> bool {
-    let mut seen = std::collections::HashSet::new();
-    let mut pending: Vec<LockPackId> = ids
-        .iter()
-        .filter_map(|id| slopvac_packs::to_lock_id(id).ok())
-        .collect();
-    while let Some(id) = pending.pop() {
-        if !seen.insert(id.to_string()) {
-            continue;
-        }
-        let Some(locked) = lock.get(&id) else {
-            continue;
-        };
-        if locked.kind == PackKind::Code {
-            return true;
-        }
-        pending.extend(locked.requires.iter().cloned());
+/// The refusal of a plugin load, under the code of its cause. A trust answer that the store
+/// did not give while `SLOPVAC_TRUST` holds a bad entry is reported as `trust-env-invalid`,
+/// by the entry's position only: [`RecordedTrust`] checks the variable before it reads the
+/// store, so the bad entry is the cause.
+fn refusal(error: SyncedError, trusted_env: &TrustEnv, root: &Path) -> CliError {
+    if let SyncedError::TrustUnchecked {
+        source: TrustQueryError::StoreUnreadable,
+        ..
+    } = error
+        && let Err(bad) = trusted_env.hashes()
+    {
+        return crate::run::trust_env_error(&bad, root);
     }
-    false
-}
-
-/// The refusal of a plugin load, under the code of its cause.
-fn refusal(error: SyncedError) -> CliError {
     let refusal = LoadRefusal::Synced(error);
     CliError::escaping(refusal.code(), &refusal.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use rstest::rstest;
-    use slopvac_plugins::oci::Digest;
-
-    use super::*;
-
-    /// A lock of `data-a` (data), `data-b` (data, requires `data-a`), `code-a` (code) and
-    /// `data-c` (data, requires `code-a`).
-    fn lock() -> Lockfile {
-        let digest = Digest::of(b"x");
-        let entry = |id: &str, kind: &str, requires: &str| {
-            format!(
-                "[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\nversion = \"1.0.0\"\n\
-                 slopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\ndigest = \"{digest}\"\n\
-                 requires = [{requires}]\n\n"
-            )
-        };
-        let text = format!(
-            "schema_version = 3\n\n{}{}{}{}",
-            entry("data-a", "data", ""),
-            entry("data-b", "data", "\"data-a\""),
-            entry("code-a", "code", ""),
-            entry("data-c", "data", "\"code-a\""),
-        );
-        Lockfile::parse(&text).expect("a valid lock")
-    }
-
-    /// Only a listed or required code plugin needs a trust answer. A plugin that the lock does
-    /// not hold is left for the load to refuse.
-    #[rstest]
-    #[case::a_listed_code_plugin(&["code-a"], true)]
-    #[case::a_listed_data_plugin(&["data-a"], false)]
-    #[case::data_that_requires_data(&["data-b"], false)]
-    #[case::data_that_requires_code(&["data-c"], true)]
-    #[case::a_code_plugin_among_data_plugins(&["data-a", "data-b", "code-a"], true)]
-    #[case::no_plugin(&[], false)]
-    #[case::a_plugin_the_lock_does_not_hold(&["missing"], false)]
-    fn a_trust_answer_is_needed_for_a_code_plugin_only(#[case] ids: &[&str], #[case] needed: bool) {
-        let ids: Vec<PackId> = ids.iter().map(|id| PackId::new(*id).unwrap()).collect();
-
-        assert_eq!(needs_trust_answer(&ids, &lock()), needed);
-    }
 }

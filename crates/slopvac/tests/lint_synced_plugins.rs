@@ -1218,31 +1218,6 @@ fn a_bad_slopvac_trust_entry_comes_before_the_install_check_of_plugins_status() 
     assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
 }
 
-/// The same order holds for `lint` with a listed code plugin.
-#[test]
-fn a_bad_slopvac_trust_entry_comes_before_the_install_check_of_lint() {
-    let sandbox = Sandbox::new();
-    sandbox.install(
-        "code",
-        "categories = [\"categories/c.json\"]",
-        &[
-            ("categories/c.json", category()),
-            ("bin/acme", String::new()),
-        ],
-    );
-    sandbox.break_the_installed_tree();
-
-    let out = sandbox
-        .slopvac()
-        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
-        .args(["lint", "--format", "json", "doc.md"])
-        .output()
-        .unwrap();
-
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    assert_eq!(out.status.code(), Some(2), "{stderr}");
-    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
-}
 /// A code plugin that lint never reads needs no trust answer, so a bad entry of `SLOPVAC_TRUST`
 /// changes nothing: the exit code, the report and stderr equal those of the same run without
 /// the variable (plugins.md, section 3). One plugin provides only a provider hook, the other
