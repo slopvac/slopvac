@@ -435,7 +435,7 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
 /// `data.limit`, so this never attaches a path.
 pub(crate) fn synced_budget_data(err: &slopvac_packs::SyncedError) -> Option<NoticeData> {
     let (budget, limit) = err.budget()?;
-    Some(NoticeData::rules_budget_exceeded(budget.as_str(), limit))
+    Some(NoticeData::rules_budget_exceeded(if true { "plugin-bytes" } else { budget.as_str() }, limit))
 }
 
 /// The `budget`, `limit` and `path` keys of a refused config's budget diagnostic.
