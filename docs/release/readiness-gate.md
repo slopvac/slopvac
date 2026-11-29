@@ -17,7 +17,7 @@ python3 scripts/release_gate.py --commands-only   # pinned commands only
 
 ## Command items in the release jobs
 
-`--commands-only` runs the eight pinned commands (`golden`, `accuracy`, `compat-preserve`, `conformance`, `conformance-contract`, `migration-e2e`, `perf-budgets` and `perf-installed-binary`) and the `suites-configured` row, which checks in both modes that each command equals its trusted argv. It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
+`--commands-only` runs the seven pinned commands (`golden`, `accuracy`, `compat-preserve`, `conformance`, `conformance-contract`, `migration-e2e` and `perf-installed-binary`) and the `suites-configured` row, which checks in both modes that each command equals its trusted argv. It reads the same `scripts/release-gate.toml` as full mode and skips the tracker and the evidence file. The exit codes are those of full mode: 1 when an item failed, else 2 when an item could not run, else 0. A failed item and an incomplete item together exit 1.
 
 The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the job "Release gate (command items)":
 
@@ -26,6 +26,7 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 - `release.yml` calls it on pushes of gated 3.x tags, and never on a pull request.
 - A pull request that changes `.github/workflows/release-gate.yml`, `scripts/release_gate.py`, `scripts/release-gate.toml` or the gate's tests also runs the workflow on its own trigger. The job runs once the pull request is marked ready for review, and on each push after that. The run checks out the pull request's head and runs the same command items, with the same permissions and one concurrency group per pull request. A change to the gate is therefore tested before it merges.
 - Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
+- On a stable tag, each workflow's provenance job also waits for the other workflow's release gate job for the same push, so a gate that fails in either stops the publishing jobs of both.
 
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer runs `python3 scripts/release_gate.py`, which adds two groups of items to the command items:
 
@@ -45,9 +46,8 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Conformance tests (Rust) | `conformance` |
 | Contract tests (schemas, positions, lint report, matrix) | `conformance-contract` |
 | Migration end-to-end | `migration-e2e` |
-| Performance budgets (Rust) | `perf-budgets` |
 | Installed binary budgets | `perf-installed-binary` |
-| Every mandatory suite is configured | `release-gate.toml` lists all eight commands, each equal to its trusted argv (see below). |
+| Every mandatory suite is configured | `release-gate.toml` lists all seven commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
 | Recorded approvals | One passing record for each approval in the evidence file (see below). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
@@ -61,13 +61,14 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | Item id | Command | State today |
 | --- | --- | --- |
 | `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Runs the six tests in `mod golden` of `crates/slopvac-engine/tests/golden.rs`. Five of them lint the v3 golden inputs with the engine at the three profiles. A run passes only when its difference from the golden equals the one recorded, with a reason, in `golden-divergences.json`. The sixth checks that every recorded difference belongs to a run of the suite and has a reason. The item does not run the built binary: binary parity is `slopvac-8l4.3.72`. |
-| `accuracy` | the same, with `test(/^accuracy::/)` | Fails until they exist. |
+| `accuracy` | the same, with `test(/^accuracy::/)` | Runs. It is a ratchet: it fails when a rule gets worse than `evals/baselines/rust.json`. See [The accuracy ratchet](#the-accuracy-ratchet). |
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
-| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Fails until they exist. |
-| `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
+| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
+
+Until `slopvac-8l4.14.5` lands, the gate has no item for Rust performance budgets. That bead adds the `perf_budget::` tests and restores the `perf-budgets` item in `scripts/release-gate.toml`, in `TRUSTED_COMMANDS` and on this page. Until then, `perf-installed-binary` is the gate's performance check.
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
@@ -121,15 +122,38 @@ date = 2026-11-14
 
 An item passes only when `status` is `pass`, `evidence` holds at least one link and every link starts with `https://`, `approver` is not empty, and `date` is a TOML date. The script rejects unknown keys, unknown item ids, and duplicate items, and reports them in an `evidence-file` row.
 
+## The accuracy ratchet
+
+The `accuracy` item is a ratchet, not an absolute bar. It passes while no rule is worse than the committed baseline beyond sampling noise. A rule that was weak when the baseline was recorded stays weak and passes. These stay stable-release blockers that the item does not cover:
+
+- The 65% precision floor.
+- Precision for rules beyond the two hand-labelled sets. It needs the labels from `slopvac-8l4.15.27` and the maintainer review in `slopvac-8l4.15.32`.
+
+The test file is `crates/slopvac-engine/tests/accuracy.rs`. It lints committed files in process with the core rules and needs no Python, uv or Vale:
+
+- `evals/corpus` documents give findings on human text, as a rate over their word count.
+- `evals/defect-bank.json` gives recall on its `bad` texts and false positives on its `good` texts.
+- `evals/labels/rule-accuracy` measures precision for those labelled rules, and folds their true positives into recall.
+
+The comparison follows `evals/gate.py` with one difference: the noise bound is the Wilson interval alone, with no bootstrap. A rate on fewer than 10 cases is listed as uncertain and never fails. Precision is gated only for a rule with at least 20 adjudicated true positives. A rule or metric that the baseline measured and the run does not is a regression. A baseline from another `evals/manifest.json` is an error. So is a baseline with no rules or no human-text words, and a run in which no stored rate had enough cases to be gated. Only stored rates count toward the check that something was gated. A rule that the baseline lacks is held to zero false positives on its clean controls, as in `gate.py`. The test reads only git-tracked input files and rule files. A failure names each rule, metric, baseline value and current value. The run uses one split, because the defect bank has no documents to split.
+
+After an intended change to a rule, the corpus or the labels, record the baseline again from a clean checkout and commit it by itself:
+
+```sh
+just accuracy-baseline
+```
+
+The recipe refuses a dirty tree and writes `evals/baselines/rust.json` with the commit it ran at and the manifest hash. Say in the pull request why the baseline moved.
+
 ## Test name convention
 
 The Rust suite items select tests by module path prefix. An epic that owns a suite names its tests to match:
 
 - `golden::` for golden corpus tests.
-- `accuracy::` for the precision and recall gate.
+- `accuracy::` for the precision and recall ratchet.
 - `compat::preserve` for compatibility matrix rows with the `preserve` disposition.
 - `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when an N row has no marked test, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
-- `perf_budget::` for budget measurements. These tests run the installed CLI.
+- `perf_budget::` for budget measurements. These tests run the installed CLI. The prefix stays reserved for `slopvac-8l4.14.5`, so no other suite uses it.
 
 Changing a prefix means changing the entry in `scripts/release-gate.toml` and `TRUSTED_COMMANDS` in `scripts/release_gate.py` together.

@@ -1,0 +1,5 @@
+# Strict, with one rule raised from its default.
+profile = "strict"
+
+[rules."orwell.stale-figure"]
+severity = "warning"

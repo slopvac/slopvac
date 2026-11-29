@@ -2803,7 +2803,8 @@ mod unix_only {
         let before = listing(&target);
         fs::rename(s.dir("runs"), s.dir("runs-real")).unwrap();
         std::os::unix::fs::symlink(s.dir("outside"), s.dir("runs")).unwrap();
-        assert!(p.shutdown().clean());
+        let report = p.shutdown();
+        assert!(report.clean(), "shutdown was not clean: {report:?}");
         assert_eq!(listing(&target), before, "the link's target");
         assert_eq!(
             fs::read_dir(s.dir("runs-real"))

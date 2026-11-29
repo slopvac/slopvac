@@ -125,6 +125,15 @@ pub enum LoadError {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
         id: PackId,
     },
+    /// The installed manifest differs from the lock entry in `field`: `id`, `version` or
+    /// `kind`. The code is `plugin-manifest-mismatch`.
+    #[error("{}", render(&CliText::LoadManifestMismatch { id: line(id.as_str()), field: (*field).to_owned() }))]
+    ManifestMismatch {
+        /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
+        id: PackId,
+        /// The field that differs.
+        field: &'static str,
+    },
     /// The signature check of the load refused the entry: its signing key has no pin for its
     /// registry host and namespace, the pair pins another key, or its cached signature is
     /// missing or does not verify. The refusal keeps its code. Its text shows only where it
@@ -146,6 +155,15 @@ impl LoadError {
         Self::StoreUnreadable { id: id.clone() }
     }
 
+    /// The installed manifest of plugin `id` differs from its lock entry in `field`.
+    #[must_use]
+    pub fn manifest_mismatch(id: &PackId, field: &'static str) -> Self {
+        Self::ManifestMismatch {
+            id: id.clone(),
+            field,
+        }
+    }
+
     /// A load that the signature check refused with `e`. A failure that is not a signature
     /// refusal is [`Self::Refused`], whose detail is withheld.
     #[must_use]
@@ -165,6 +183,7 @@ impl LoadError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::StoreUnreadable { .. } => Some("plugin-store-unreadable"),
+            Self::ManifestMismatch { .. } => Some("plugin-manifest-mismatch"),
             Self::KeyRefused { refusal } => Some(refusal.code()),
             Self::Refused => None,
         }
@@ -1028,6 +1047,15 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
             source: Reported::new(
                 "plugin-store-unreadable",
                 render(&CliText::LoadStoreUnreadable { id: line(id) }),
+            ),
+        },
+        LoadError::ManifestMismatch { field, .. } => RunError::Failed {
+            source: Reported::new(
+                "plugin-manifest-mismatch",
+                render(&CliText::LoadManifestMismatch {
+                    id: line(id),
+                    field: field.to_owned(),
+                }),
             ),
         },
         _ => refused(withheld(TRUST_INPUTS)),

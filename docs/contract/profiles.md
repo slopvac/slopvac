@@ -57,7 +57,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
 1. The highest layer that names the rule or its category wins. The layers are the style layer, the project config, and then each matching override block in file order.
 2. Within one layer, a `rules` entry beats a `categories` entry.
 3. A `rules` entry at `off` holds against every `categories` entry. Only a `rules` entry in a higher layer revives the rule.
-4. A winning category level rises to the merged `minimum_severity` of the category. `off` sets no floor.
+4. A winning category level rises to the merged `minimum_severity` of the category. `off` sets no floor. A category level of `off` stays `off` under any floor, whichever layer set the level or the floor, so a floor never turns a category back on.
 5. A rule that no layer names reports at the level of its definition.
 
 2.x resolved the same cases in a different order. A profile category level did not apply to an advisory rule, but an authored category level did. A profile per-rule default beat an authored category level. The expansion in section 4 closes those gaps. The resolver needs no tier.

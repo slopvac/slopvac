@@ -926,6 +926,20 @@ pub fn phrase_entries() -> &'static [Entry] {
     MigratePhrase::entries()
 }
 
+/// The `migrate-io-failed` entry for a caller outside this crate: its code and its text, as
+/// `{place}: {reason}`.
+///
+/// `place` names where the operation failed. The text is not escaped, so the caller escapes it at
+/// output.
+#[must_use]
+pub fn io_failed(place: &str, reason: &str) -> (&'static str, String) {
+    let message = MigrateMessage::IoFailed {
+        path: place.to_owned(),
+        reason: reason.to_owned(),
+    };
+    (message.code(), slopvac_messages::render(&message))
+}
+
 /// `path` with the reason a check refused it, as one `path: reason` message.
 pub(crate) fn path_reason(path: &str, reason: &str) -> String {
     MigrateText::PathReason {

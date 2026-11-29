@@ -173,16 +173,17 @@ impl Catalog {
 
     /// Load the core and term-casing rules, then the rules of the synced plugins in `plugins`.
     /// A plugin tagger may not emit a tag in `reserved`, the context tags that the run's
-    /// genres declare.
+    /// genres declare, and a plugin rule may not take the local id of a built-in rule, the
+    /// term-casing rules included.
     ///
     /// # Errors
     /// As [`Catalog::load`], and the refusal of a plugin that does not load, under its own
     /// code.
     pub(crate) fn load_with(plugins: &RunPlugins, reserved: &[String]) -> Result<Self, CliError> {
         let mut catalog = Self::load()?;
-        catalog
-            .sets
-            .extend(plugins.load(reserved)?.into_iter().map(Arc::new));
+        let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
+        let synced = plugins.load(reserved, &built_in)?;
+        catalog.sets.extend(synced.into_iter().map(Arc::new));
         Ok(catalog)
     }
 

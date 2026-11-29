@@ -127,6 +127,9 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
             cache_unreadable(id, Path::new(&under(path, root)), cause)
         }
         SyncError::OfflinePackMissing { .. }
+        | SyncError::ManifestMismatch { .. }
+        | SyncError::ManifestNoKind { .. }
+        | SyncError::ManifestNotUtf8 { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
         | SyncError::LockMismatch(_) => e.to_string(),

@@ -71,23 +71,6 @@ fn a_file_is_linted_with_its_finding_in_place(
 }
 
 #[rstest]
-#[case::text("text", "We leverage the data.\n", "1:4")]
-#[case::html("html", "<p>We leverage the data.</p>\n", "1:7")]
-fn stdin_is_linted_with_its_finding_in_place(
-    #[case] language: &str,
-    #[case] text: &str,
-    #[case] place: &str,
-) {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let cmd = slopvac(dir.path())
-        .args(["lint", "--stdin", "--language", language])
-        .stdin(text);
-    let (out, err) = run(cmd, 1);
-    assert!(out.contains(&format!("{place} {SLOP}")), "{out}");
-    assert!(!err.contains("input-unsupported"), "{err}");
-}
-
-#[rstest]
 // Read as HTML, the word inside the code span or the fence would be prose and a slop error.
 #[case::inline_code_in_a_file(&["notes.txt"], "We use `leverage` here.\n")]
 #[case::fence_in_a_file(&["notes.txt"], "```\nWe leverage it.\n```\n")]
@@ -305,4 +288,28 @@ fn a_report_page_carries_the_notice_code_and_message(#[case] format: &str) -> st
     assert_eq!(out.matches(NOTICE).count(), 1, "{out}");
     assert_eq!(out.matches(MESSAGE).count(), 1, "{out}");
     Ok(())
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: behavior:stdin-language, opt:lint:--language
+        #[rstest]
+        #[case::text("text", "We leverage the data.\n", "1:4")]
+        #[case::html("html", "<p>We leverage the data.</p>\n", "1:7")]
+        fn stdin_is_linted_with_its_finding_in_place(
+            #[case] language: &str,
+            #[case] text: &str,
+            #[case] place: &str,
+        ) {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let cmd = slopvac(dir.path())
+                .args(["lint", "--stdin", "--language", language])
+                .stdin(text);
+            let (out, err) = run(cmd, 1);
+            assert!(out.contains(&format!("{place} {SLOP}")), "{out}");
+            assert!(!err.contains("input-unsupported"), "{err}");
+        }
+    }
 }
