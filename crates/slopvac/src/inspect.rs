@@ -8,6 +8,8 @@ use std::fmt::Write as _;
 
 use clap::ArgMatches;
 use serde::Serialize;
+use slopvac_engine::{allow_directive, disable_directive, enable_directive};
+use slopvac_messages::Catalog as _;
 use slopvac_model::GenreId;
 use slopvac_report::RenderOptions;
 use slopvac_rules::{Example, LoadedCategory, LoadedRule, Match, MatchKind};
@@ -15,15 +17,16 @@ use slopvac_rules::{Example, LoadedCategory, LoadedRule, Match, MatchKind};
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::exit;
+use crate::inspect::messages::InspectMessage;
 use crate::inspect_output::{ExplainOutput, RuleOutput, RulesOutput};
 use crate::lint_settings::category_of;
 use crate::rule_catalog::Catalog;
 use crate::severity::{Effective, Severities};
 
-/// Generated catalogue prose is not written to the lint profile, so Markdown output
-/// wraps it in these directives, as 2.x did.
-const DISABLE: &str = "<!-- slopvac-disable -->";
-const ENABLE: &str = "<!-- slopvac-enable -->";
+mod messages;
+
+/// The entries of the inspection messages, for the registry.
+pub use messages::message_entries;
 
 /// The `--kind` values and the match kinds they select.
 pub const KINDS: [(&str, MatchKind); 8] = [
@@ -99,7 +102,12 @@ impl Filter {
             .get_one::<String>("genre")
             .map(|g| {
                 GenreId::new(g.clone()).map_err(|_| {
-                    CliError::new("usage", format!("--genre {g:?} is not a genre id."))
+                    let detail = InspectMessage::GenreInvalid {
+                        genre: format!("{g:?}"),
+                    }
+                    .text();
+                    let entry = IoMessage::Usage { detail };
+                    CliError::new(entry.code(), entry.text())
                 })
             })
             .transpose()?;
@@ -203,7 +211,12 @@ fn emit(out: &mut dyn std::io::Write, text: &str) -> Result<u8, CliError> {
 }
 
 fn output_failed(kind: std::io::ErrorKind) -> CliError {
-    CliError::new("output-failed", format!("cannot write output: {kind}"))
+    let detail = InspectMessage::OutputFailed {
+        kind: kind.to_string(),
+    }
+    .text();
+    let entry = IoMessage::OutputFailed { detail };
+    CliError::new(entry.code(), entry.text())
 }
 
 fn rules_text(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> String {
@@ -246,12 +259,11 @@ fn rules_text(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> St
         .map(|(c, _)| c.id())
         .collect::<std::collections::BTreeSet<_>>()
         .len();
-    let _ = writeln!(
-        out,
-        "{} rule(s) in {} category(ies)",
-        rows.len(),
-        categories
-    );
+    let summary = InspectMessage::RulesSummary {
+        rules: rows.len(),
+        categories,
+    };
+    let _ = writeln!(out, "{}", summary.text());
     out
 }
 
@@ -279,11 +291,14 @@ fn rules_json(
 }
 
 fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> String {
-    let mut out = format!(
-        "# Slopvac rules\n\nThis list has {} {}, with the severities your config gives them.\n",
-        picked.len(),
-        if picked.len() == 1 { "rule" } else { "rules" },
-    );
+    let intro = if picked.len() == 1 {
+        InspectMessage::MdCountOne
+    } else {
+        InspectMessage::MdCount {
+            count: picked.len(),
+        }
+    };
+    let mut out = format!("{}\n\n{}\n", InspectMessage::MdTitle.text(), intro.text());
     let mut body = Vec::new();
     let mut last: Option<&str> = None;
     for (category, rule) in picked {
@@ -294,15 +309,15 @@ fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> Stri
                 .map(GenreId::as_str)
                 .collect();
             let genres = if genres.is_empty() {
-                "no genre".to_owned()
+                InspectMessage::MdNoGenre.text()
             } else {
                 genres.join(", ")
             };
-            body.push(format!(
-                "## {} (`{}`), recommended for: {genres}",
-                category.title(),
-                category.id()
-            ));
+            let heading = InspectMessage::MdCategoryHeading {
+                category: category.id().to_string(),
+                genres,
+            };
+            body.push(format!("## {} {}", category.title(), heading.text()));
             body.push(String::new());
             last = Some(category.id().as_str());
         }
@@ -311,7 +326,13 @@ fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> Stri
     }
     if !body.is_empty() {
         body.pop();
-        let _ = write!(out, "\n{DISABLE}\n{}\n{ENABLE}\n", body.join("\n"));
+        let _ = write!(
+            out,
+            "\n{}\n{}\n{}\n",
+            disable_directive(),
+            body.join("\n"),
+            enable_directive()
+        );
     }
     out
 }
@@ -336,21 +357,28 @@ fn fenced(text: &str) -> Vec<String> {
 }
 
 fn example_lines(number: usize, example: &Example) -> Vec<String> {
-    let mut lines = vec![format!("- Example {number}, `bad`:"), String::new()];
+    let label = InspectMessage::MdExample { number };
+    let mut lines = vec![label.text(), String::new()];
     lines.extend(fenced(&example.bad));
     lines.push(String::new());
     match example.good.as_deref() {
-        None => lines.push("  `good`: none.".into()),
+        None => lines.push(format!("  {}", InspectMessage::MdGoodNone.text())),
         Some(g) if g.trim().is_empty() => {
-            lines.push("  `good`: empty, so the fix deletes the text.".into());
+            lines.push(format!("  {}", InspectMessage::MdGoodEmpty.text()));
         }
         Some(g) => {
-            lines.extend(["  `good`:".to_owned(), String::new()]);
+            lines.extend([
+                format!("  {}", InspectMessage::MdGood.text()),
+                String::new(),
+            ]);
             lines.extend(fenced(g));
         }
     }
     if let Some(note) = &example.note {
-        lines.extend([String::new(), format!("  Note: {}", clean(note))]);
+        lines.extend([
+            String::new(),
+            format!("  {}", InspectMessage::MdNote.then(&clean(note))),
+        ]);
     }
     lines
 }
@@ -362,12 +390,16 @@ fn effective(sev: &Severities, rule: &LoadedRule) -> Effective {
 
 fn severity_line(eff: &Effective) -> String {
     match (&eff.from, eff.changed()) {
-        (Some(from), true) => format!(
-            "- Severity: `{}`; configured: `{}` ({from})",
-            eff.shipped, eff.level
-        ),
-        _ => format!("- Severity: `{}`", eff.level),
+        (Some(from), true) => InspectMessage::MdSeverityConfigured {
+            shipped: eff.shipped.clone(),
+            level: eff.level.clone(),
+            from: from.clone(),
+        },
+        _ => InspectMessage::MdSeverity {
+            level: eff.level.clone(),
+        },
     }
+    .text()
 }
 
 fn question_of(rule: &LoadedRule) -> Option<&str> {
@@ -381,14 +413,18 @@ fn source_line(rule: &LoadedRule) -> String {
     let c = &rule.rule().citation;
     let mut parts = vec![clean(c.source.as_str())];
     if let Some(v) = &c.ste_ref {
+        // `ste_ref` is the field name in the rule files, which is interface, not prose.
         parts.push(format!("ste_ref `{v}`"));
     }
     if let Some(v) = &c.orwell_ref {
+        // `orwell_ref` is the field name in the rule files, which is interface, not prose.
         parts.push(format!("orwell_ref `{v}`"));
     }
     if let Some(v) = &c.url {
+        // `url` is the field name in the rule files, which is interface, not prose.
         parts.push(format!("url <{v}>"));
     }
+    // The joiner is layout between the fields above.
     parts.join("; ")
 }
 
@@ -397,44 +433,50 @@ fn rule_block(rule: &LoadedRule, sev: &Severities) -> Vec<String> {
     let mut lines = vec![
         format!("### `{}`: {}", rule.id(), clean(r.name.as_str())),
         String::new(),
-        format!("- Category: `{}`", rule.category()),
-        format!("- Scope: `{}`", word(&r.scope)),
-        format!("- Kind: `{}`", kind_name(rule.kind())),
+        InspectMessage::MdCategory {
+            category: rule.category().to_string(),
+        }
+        .text(),
+        InspectMessage::MdScope {
+            scope: word(&r.scope),
+        }
+        .text(),
+        InspectMessage::MdKind {
+            kind: kind_name(rule.kind()).to_owned(),
+        }
+        .text(),
         severity_line(&effective(sev, rule)),
     ];
-    match question_of(rule) {
-        Some(q) => lines.push(format!("- Question: {}", clean(q))),
-        None => lines.push(format!(
-            "- Message: {}",
-            clean(&message_text(r.message.as_str()))
-        )),
-    }
+    let described = match question_of(rule) {
+        Some(q) => InspectMessage::MdQuestion.then(&clean(q)),
+        None => InspectMessage::MdMessage.then(&clean(&message_text(r.message.as_str()))),
+    };
+    lines.push(described);
     if let Some(fix) = &r.fix {
-        lines.push(format!("- Fix: {}", clean(fix)));
+        lines.push(InspectMessage::MdFix.then(&clean(fix)));
     }
     for (i, example) in r.examples().iter().enumerate() {
         lines.extend(example_lines(i + 1, example));
     }
     if let Some(exceptions) = &r.exceptions {
         let names: Vec<_> = exceptions.iter().map(|e| format!("`{}`", e.name)).collect();
-        lines.push(format!("- Exceptions: {}", names.join(", ")));
+        lines.push(InspectMessage::MdExceptions.then(&names.join(", ")));
     }
-    lines.push(format!("- Source: {}", source_line(rule)));
+    lines.push(InspectMessage::MdSource.then(&source_line(rule)));
     if let Some(note) = &r.citation.note {
-        lines.push(format!("- Source note: {}", clean(note)));
+        lines.push(InspectMessage::MdSourceNote.then(&clean(note)));
     }
     if let Some(url) = url_of(rule) {
-        lines.push(format!("- Page: <{url}>"));
+        lines.push(InspectMessage::MdPage { url }.text());
     }
     lines
 }
 
 fn suppression(rule: &LoadedRule) -> Option<String> {
     let first = rule.rule().exceptions.as_ref()?.iter().next()?;
-    Some(format!(
-        "<!-- slopvac-allow: rule={} reason={} -->",
-        rule.id(),
-        first.name
+    Some(allow_directive(
+        &rule.id().to_string(),
+        &first.name.to_string(),
     ))
 }
 
@@ -460,15 +502,12 @@ fn explain_in(
         .ok()
         .and_then(|rid| set.get(&rid));
     let Some(rule) = found else {
-        let hint = if id.contains(':') {
-            ""
+        let sentence = if id.contains(':') {
+            InspectMessage::RuleUnknown { id: id.clone() }
         } else {
-            " Rule IDs carry a plugin prefix in 3.0, such as `core:ste-words.spelling`; `slopvac migrate` rewrites 2.x IDs."
+            InspectMessage::RuleUnknownHint { id: id.clone() }
         };
-        return Err(CliError::new(
-            "unknown-rule",
-            format!("unknown rule: {id}.{hint}"),
-        ));
+        return Err(InspectMessage::unknown_rule(&sentence));
     };
     let text = match format_of(m) {
         "json" => {
@@ -476,8 +515,10 @@ fn explain_in(
             ExplainOutput::new(entry, suppression(rule)).render()
         }
         "md" => format!(
-            "{DISABLE}\n{}\n{ENABLE}\n",
-            rule_block(rule, sev).join("\n")
+            "{}\n{}\n{}\n",
+            disable_directive(),
+            rule_block(rule, sev).join("\n"),
+            enable_directive()
         ),
         _ => explain_text(rule, sev),
     };
@@ -489,19 +530,19 @@ fn explain_text(rule: &LoadedRule, sev: &Severities) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{} -- {}", rule.id(), clean(r.name.as_str()));
     let eff = effective(sev, rule);
-    let _ = writeln!(
-        out,
-        "kind: {}   severity: {}   scope: {}",
-        kind_name(rule.kind()),
-        eff.level,
-        word(&r.scope)
-    );
+    let facts = InspectMessage::ExplainFacts {
+        kind: kind_name(rule.kind()).to_owned(),
+        severity: eff.level.clone(),
+        scope: word(&r.scope),
+    };
+    let _ = writeln!(out, "{}", facts.text());
     if let (Some(from), true) = (&eff.from, eff.changed()) {
-        let _ = writeln!(
-            out,
-            "configured: {} ({from}); it ships as {}",
-            eff.level, eff.shipped
-        );
+        let configured = InspectMessage::ExplainConfigured {
+            level: eff.level.clone(),
+            from: from.clone(),
+            shipped: eff.shipped.clone(),
+        };
+        let _ = writeln!(out, "{}", configured.text());
     }
     let _ = writeln!(out, "\n{}", message_text(r.message.as_str()));
     if let Some(fix) = &r.fix
@@ -509,17 +550,14 @@ fn explain_text(rule: &LoadedRule, sev: &Severities) -> String {
             .to_lowercase()
             .contains(&fix.trim_end_matches('.').to_lowercase())
     {
-        let _ = writeln!(out, "\nFix: {fix}");
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainFix.then(fix));
     }
     if let Some(q) = question_of(rule) {
-        let _ = writeln!(out, "\nDecide by asking: {q}");
-        let _ = writeln!(
-            out,
-            "Lint never reports this rule; `slopvac prime review` applies it."
-        );
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainQuestion.then(q));
+        let _ = writeln!(out, "{}", InspectMessage::ExplainJudgement.text());
     }
     if let Some(exceptions) = &r.exceptions {
-        let _ = writeln!(out, "\nNamed exceptions (a suppression must cite one):");
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainExceptions.text());
         for e in exceptions {
             let _ = writeln!(out, "  - {}", e.name);
         }
@@ -528,7 +566,7 @@ fn explain_text(rule: &LoadedRule, sev: &Severities) -> String {
         }
     }
     if !r.examples().is_empty() {
-        let _ = writeln!(out, "\nExamples");
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainExamples.text());
         for e in r.examples() {
             let _ = writeln!(out, "  - {}", e.bad);
             if let Some(good) = e.good.as_deref().filter(|g| !g.is_empty()) {
@@ -539,12 +577,13 @@ fn explain_text(rule: &LoadedRule, sev: &Severities) -> String {
             }
         }
     }
-    let _ = writeln!(out, "\nSource: {}", source_line(rule));
+    let source = InspectMessage::ExplainSource.then(&source_line(rule));
+    let _ = writeln!(out, "\n{source}");
     if let Some(note) = &r.citation.note {
         let _ = writeln!(out, "  {note}");
     }
     if let Some(url) = url_of(rule) {
-        let _ = writeln!(out, "Page: {url}");
+        let _ = writeln!(out, "{}", InspectMessage::ExplainPage.then(&url));
     }
     out
 }

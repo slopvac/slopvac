@@ -551,6 +551,7 @@ def runs(expression: str, context: dict) -> bool:
 def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
     workflows = pull_request_workflows()
     assert set(workflows) == {
+        "release-gate.yml",
         "release.yml",
         "test.yml",
         "wheels.yml",
@@ -566,6 +567,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
 
 
 ROOT_JOBS = [
+    ("release-gate.yml", "release-gate"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
     ("test.yml", "quick-lint"),

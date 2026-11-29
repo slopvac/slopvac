@@ -321,9 +321,32 @@ def _guard(result_id: str, title: str, fn: Callable[[], Result]) -> Result:
         return Result(result_id, title, INCOMPLETE, str(err))
 
 
+def _command_results(config: dict, runner: Runner) -> list[Result]:
+    """Run the pinned commands; check_suites_configured reports the rest."""
+    return [
+        check_command(runner, entry)
+        for entry in config.get("command", [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("id"), str)
+        and entry.get("id") in TRUSTED_COMMANDS
+        and _pin_problem(entry["id"], entry.get("run")) is None
+    ]
+
+
 def run_gate(
-    config: dict, runner: Runner = run_process, evidence: Path = _EVIDENCE
+    config: dict,
+    runner: Runner = run_process,
+    evidence: Path = _EVIDENCE,
+    *,
+    commands_only: bool = False,
 ) -> list[Result]:
+    """Run every item, or with `commands_only` just the pinned commands.
+
+    Command-only mode skips the tracker queries and the evidence file. It still
+    checks that every mandatory suite is configured with its pinned argv.
+    """
+    if commands_only:
+        return [check_suites_configured(config), *_command_results(config, runner)]
     beads = config.get("beads", {})
     label = beads.get("release_label", "release:3.0.0")
     allowed = set(beads.get("allowed_open", []))
@@ -341,15 +364,7 @@ def run_gate(
         ),
         check_suites_configured(config),
     ]
-    # Only pinned commands run; check_suites_configured reports the rest.
-    results += [
-        check_command(runner, entry)
-        for entry in config.get("command", [])
-        if isinstance(entry, dict)
-        and isinstance(entry.get("id"), str)
-        and entry.get("id") in TRUSTED_COMMANDS
-        and _pin_problem(entry["id"], entry.get("run")) is None
-    ]
+    results += _command_results(config, runner)
     return results + check_evidence(evidence)
 
 
@@ -375,9 +390,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--json", action="store_true", help="print JSON instead of a table"
     )
+    parser.add_argument(
+        "--commands-only",
+        action="store_true",
+        help="run only the pinned commands; skip the tracker and evidence items",
+    )
     args = parser.parse_args(argv)
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
-    results = run_gate(config, run_process, args.evidence)
+    results = run_gate(
+        config, run_process, args.evidence, commands_only=args.commands_only
+    )
     if args.json:
         print(json.dumps([asdict(r) for r in results], indent=2))
     else:

@@ -1,0 +1,117 @@
+# The release gate's command items, run on Linux before a release workflow signs, uploads
+# or publishes anything. publish-pypi.yml and release.yml call it as the job
+# `release-gate`, and every job that publishes, signs, uploads, attests, hosts or
+# announces depends on that job.
+#
+# Read-only on purpose: `contents: read`, no secrets, no environment, and no cache
+# writes (a dispatch run on a branch could otherwise save one). The tracker and
+# approval items of scripts/release_gate.py need the bead database and the evidence
+# file and run before a tag is promoted, so this job passes `--commands-only`.
+# Exit 1 (an item failed) and exit 2 (an item could not run) both fail the job.
+name: Release gate
+
+on:
+  workflow_call:
+  # A change to the gate runs it on a hosted runner before it merges. The paths are the
+  # gate's own files; every other pull request skips this workflow.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths:
+      - .github/workflows/release-gate.yml
+      - scripts/release_gate.py
+      - scripts/release-gate.toml
+      - tests/test_release_gate.py
+      - tests/test_release_gate_workflow.py
+
+permissions: {}
+
+# One run per pull request: a new push cancels the older run. A release run keys on its
+# own run id and is never cancelled.
+concurrency:
+  group: release-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release-gate:
+    name: Release gate (command items)
+    # A draft pull request runs nothing; marking it ready starts the run (see wheels.yml).
+    # A release call has no pull request, so this is true there.
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      # tests/contract/test_policies_section4_rows.py runs `cargo nextest list` and checks
+      # each marked test against it, and tests/contract/test_release_gate_refuses_a_failing_row.py
+      # runs the gate's nextest command. Without this they skip when nextest is missing.
+      # The other SLOPVAC_REQUIRE_* variables of test.yml's `test` job guard tests the
+      # gate's commands do not run: the Action and fork-review binary tests, cargo-delta
+      # and the release signing tests.
+      SLOPVAC_REQUIRE_NEXTEST: "1"
+    steps:
+      # A pull request checks out its head commit; a release call checks out the caller's
+      # commit (`github.sha` is the caller's in a reusable workflow).
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-gate
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      # No cache upload: the default `auto` saves on dispatch runs of any branch, and CI
+      # saves caches only from pushes to main. publish-pypi.yml's archives job does the same.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+
+      # tests/contract/test_golden_v3.py requires the Vale version that the golden pin
+      # records, and the hosted image has none. Same script and PATH step as test.yml's
+      # `test` job, without its download cache, which would be saved on a branch dispatch.
+      - name: Install Vale
+        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin"
+      - name: Add Vale to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # The `golden::` items run the RST adapter. With SLOPVAC_RST_LIVE set, its tests fail
+      # instead of skipping when docutils is missing. Same step as test.yml's Rust job.
+      - name: Install the pinned docutils for the RST tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rst-venv"
+          "$RUNNER_TEMP/rst-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip
+          "$RUNNER_TEMP/rst-venv/bin/python" crates/slopvac-engine/tests/fixtures/rst/generate.py --check
+          echo "$RUNNER_TEMP/rst-venv/bin" >> "$GITHUB_PATH"
+          echo "SLOPVAC_RST_LIVE=1" >> "$GITHUB_ENV"
+
+      # The N1 network-sandbox test (crates/slopvac/tests/network_sandbox.rs) needs an
+      # unprivileged user and network namespace. Ubuntu 24.04 restricts them through
+      # AppArmor, so lift the restriction for this job and prove a namespace can be
+      # created before the gate runs. The same step is in test.yml.
+      - name: Allow unprivileged user namespaces for the network-sandbox test
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare --user --map-root-user --net true
+
+      # The `perf-installed-binary` item measures this binary.
+      - name: Build the release binary
+        run: cargo build --release --locked -p slopvac
+
+      # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
+      # item finds the dev dependencies.
+      - name: Run the release gate (command items)
+        run: uv run --locked --extra dev python scripts/release_gate.py --commands-only
