@@ -1472,6 +1472,7 @@ fn the_core_pack_counts_toward_the_run_budget() {
         &KeyPolicy::default(),
         small(|l| l.run_rules = 1),
         &[],
+        &[],
     )
     .unwrap_err();
 

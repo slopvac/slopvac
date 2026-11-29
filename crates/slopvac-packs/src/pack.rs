@@ -586,6 +586,17 @@ impl Packs {
         limits: Limits,
         reserved: &[String],
     ) -> Result<Self, PackError> {
+        Self::new_checked(packs, limits, reserved, &[])
+    }
+
+    /// Like [`Packs::new_within`], with the rules of `built_in`, the sets the caller ships beside
+    /// the core pack, counted as the core's in the one rule id check.
+    pub(crate) fn new_checked(
+        packs: Vec<LoadedPack>,
+        limits: Limits,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+    ) -> Result<Self, PackError> {
         let mut budget = Budget::new(limits);
         for pack in &packs {
             budget
@@ -593,7 +604,7 @@ impl Packs {
                 .map_err(|e| e.in_plugin(&pack.manifest.id))?;
         }
         check_taggers(&packs, reserved)?;
-        check_rule_ids(&packs, &[])?;
+        check_rule_ids(&packs, built_in)?;
         let mut genres = Registry::new();
         let mut styles = Registry::new();
         for pack in &packs {
@@ -627,16 +638,6 @@ impl Packs {
             vec![LoadedPack::load(&crate::core_source(), Source::Core)?],
             &[],
         )
-    }
-
-    /// Refuse a plugin whose rule has the local id of a rule in `built_in`, the rule sets a
-    /// caller ships beside the core pack, such as the term-casing rules. Those ids count as the
-    /// core's, so the check and its refusal are the ones [`Packs::new`] applies to the core.
-    ///
-    /// # Errors
-    /// [`PackError::RuleIdCollision`] for the lowest colliding qualified id.
-    pub fn check_extra_sets(&self, built_in: &[&RuleSet]) -> Result<(), PackError> {
-        check_rule_ids(&self.loaded, built_in)
     }
 
     /// The loaded packs, in load order.
