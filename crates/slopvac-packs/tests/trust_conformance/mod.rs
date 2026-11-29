@@ -62,20 +62,25 @@ impl Installs {
         }
     }
 
-    /// The installation at root `root`, with the hash measured from its files.
+    /// The installation at root `root`, with the hash measured from its files, and no signer.
     fn at(&self, root: usize) -> TrustSubject<'_> {
+        self.signed(root, None)
+    }
+
+    /// The installation at root `root`, signed with the test key.
+    fn signed_at(&self, root: usize) -> TrustSubject<'_> {
+        self.signed(root, Some(&self.key))
+    }
+
+    fn signed<'s>(&'s self, root: usize, signer: Option<&'s PublicKey>) -> TrustSubject<'s> {
         TrustSubject::new(
             &self.locked,
             Path::new(&self.roots[root]),
             &self.hashes[root],
             MANIFEST.as_bytes(),
             &self.manifest,
+            signer,
         )
-    }
-
-    /// The installation at root `root`, signed with the test key.
-    fn signed_at(&self, root: usize) -> TrustSubject<'_> {
-        self.at(root).with_signer(Some(&self.key))
     }
 }
 
