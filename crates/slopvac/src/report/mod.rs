@@ -315,9 +315,13 @@ pub fn run(
         armed.vet(deps, &report)?;
     }
     let url = github::prefilled_url(&category, &report);
-    let mut preview = report.preview();
-    preview.push_str("\n---\n");
-    write_all(out, preview.as_bytes())?;
+    // An unattended run has no preview: nobody reads it, and the body file stays as it was
+    // until the slot of the rate limit is taken.
+    if armed.is_none() {
+        let mut preview = report.preview();
+        preview.push_str("\n---\n");
+        write_all(out, preview.as_bytes())?;
+    }
     for warning in &report.warnings {
         let line = say(&ReportText::Warning {
             text: warning.clone(),
@@ -325,7 +329,9 @@ pub fn run(
         write_all(err_out, format!("{line}\n").as_bytes())?;
     }
 
-    if let Some(path) = body_file {
+    if armed.is_none()
+        && let Some(path) = body_file
+    {
         write_body(path, &report.body)?;
         let line = phrase(ReportPhrase::BodyWritten);
         write_all(out, format!("{line}\n").as_bytes())?;
@@ -337,10 +343,12 @@ pub fn run(
                 reason: phrase(ReportPhrase::BodyFileNotUtf8),
             })
         })?;
-        let heading = say(&ReportText::GhCommand);
-        write_all(out, format!("{heading}\n{line}\n").as_bytes())?;
+        if armed.is_none() {
+            let heading = say(&ReportText::GhCommand);
+            write_all(out, format!("{heading}\n{line}\n").as_bytes())?;
+        }
         if run_gh {
-            create_with_gh(deps, &report.title, path, out, armed.as_ref())?;
+            create_with_gh(deps, &report, path, out, armed.as_ref())?;
         }
     } else {
         write_all(out, footer(&url, category.labels).as_bytes())?;
@@ -360,19 +368,23 @@ fn check_gh(deps: &Deps<'_>) -> Result<(), CliError> {
 }
 
 /// Run `gh issue create` after the preview. An attended run checks `gh` and its login first.
-/// An unattended run did that before the preview, and takes its slot of the rate limit now.
+/// An unattended run did that before, takes its slot of the rate limit now, and only then writes
+/// the body file, so a run that loses the last slot writes nothing.
 fn create_with_gh(
     deps: &Deps<'_>,
-    title: &str,
+    report: &issue::Report,
     body_file: &Path,
     out: &mut dyn std::io::Write,
     armed: Option<&unattended::Armed>,
 ) -> Result<(), CliError> {
     match armed {
-        Some(armed) => armed.charge(deps)?,
+        Some(armed) => {
+            armed.charge(deps)?;
+            write_body(body_file, &report.body)?;
+        }
         None => check_gh(deps)?,
     }
-    let created = deps.gh.create(title, body_file).map_err(|e| {
+    let created = deps.gh.create(&report.title, body_file).map_err(|e| {
         CliError::from(ReportError::GhFailed {
             reason: match e {
                 gh::GhError::Failed(Some(code)) => say(&ReportText::GhExit {
