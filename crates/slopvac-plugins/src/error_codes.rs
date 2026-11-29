@@ -369,6 +369,7 @@ mod tests {
         title: "10. Error codes",
         prefix: "generated",
         label: "section 10",
+        indents: &[""],
     };
 
     fn scan(doc: &str) -> Result<Scan, String> {

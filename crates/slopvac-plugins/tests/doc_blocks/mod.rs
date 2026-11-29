@@ -25,6 +25,9 @@ pub struct Section {
     pub prefix: &'static str,
     /// How the section is named in an error.
     pub label: &'static str,
+    /// The indents a marker and its rows may carry: none, and two spaces for a table inside a
+    /// list item.
+    pub indents: &'static [&'static str],
 }
 
 /// What one pass over the document finds: each block with its text, and the table rows of the
@@ -176,4 +179,12 @@ pub fn block_in(doc: &str, section: &Section, name: &str) -> Result<String, Stri
             usize::from(first.is_some()) + usize::from(second.is_some())
         )),
     }
+}
+
+/// The code in the first cell of each row of the one table in block `name`, after its header
+/// and separator rows.
+pub fn codes_in(doc: &str, section: &Section, name: &str) -> Result<Vec<String>, String> {
+    // STUB(slopvac-8l4.2.65): the red tests run against no rows; the reader replaces it.
+    let _ = (doc, section, name);
+    Ok(Vec::new())
 }
