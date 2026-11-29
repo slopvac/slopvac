@@ -183,7 +183,7 @@ struct SpellingSlot {
 #[derive(Debug)]
 pub struct Catalog {
     sets: Vec<Arc<RuleSet>>,
-    spelling: Option<SpellingSlot>,
+    spelling: Option<Box<SpellingSlot>>,
 }
 
 impl Catalog {
@@ -204,11 +204,11 @@ impl Catalog {
         ];
         let spelling = spelling.map(|set| {
             sets.push(Arc::new(set));
-            SpellingSlot {
+            Box::new(SpellingSlot {
                 at: sets.len() - 1,
                 choice,
                 built: Mutex::new(HashMap::new()),
-            }
+            })
         });
         Ok(Self { sets, spelling })
     }

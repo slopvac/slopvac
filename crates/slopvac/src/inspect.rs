@@ -705,7 +705,12 @@ mod tests {
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let mut out = Vec::new();
-        rules_in(&catalog, &Severities::unconfigured(), m, &mut out)?;
+        rules_in(
+            &catalog,
+            &Levels::from(Severities::unconfigured()),
+            m,
+            &mut out,
+        )?;
         Ok(String::from_utf8(out).unwrap())
     }
 
