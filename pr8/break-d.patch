@@ -1,0 +1,27 @@
+diff --git a/ast-grep/rules/user-text-literal.yml b/ast-grep/rules/user-text-literal.yml
+index 28e5dace7a..be6979615a 100644
+--- a/ast-grep/rules/user-text-literal.yml
++++ b/ast-grep/rules/user-text-literal.yml
+@@ -128,22 +128,6 @@ rule:
+             regex: cfg\(test\)
+             stopBy: neighbor
+           stopBy: end
+-      # The `evidence` of a context tag is exempt while no output shows it. An output that
+-      # shows it must take its text from the registry and must not show the matched text.
+-      # The text is built in an `evidence:` field, or in the closure that `sentence_tags`
+-      # turns into evidence.
+-      - inside:
+-          kind: field_initializer
+-          has:
+-            field: field
+-            regex: ^evidence$
+-          stopBy: end
+-      - inside:
+-          kind: call_expression
+-          has:
+-            field: function
+-            regex: ^sentence_tags$
+-          stopBy: end
+ # A literal message: a string, `concat!` or `format!`, alone or wrapped in a reference, a
+ # pair of parentheses, `.to_string()`, `.to_owned()`, `.into()` or `String::from`.
+ utils:

@@ -1,0 +1,19 @@
+status-before: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && git rev-parse HEAD && git status --porcelain
+markdownlint: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && npx --yes markdownlint-cli2@0.18.1
+fmt: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && cargo fmt --all --check
+clippy: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+nextest: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && cargo nextest run --workspace --no-fail-fast
+doctest: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && cargo test --doc --workspace --locked
+rustdoc: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items --locked
+prek: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && prek run --all-files
+taplo: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && taplo fmt --check
+astgrep-test: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && ast-grep test
+astgrep-scan: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && ast-grep scan
+astgrep-scan-rule: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && ast-grep scan --filter user-text-literal
+pytest-green: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py tests/test_no_hand_json_allow_list.py
+build-slopvac: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && cargo build -p slopvac --locked
+sha-config: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-green4/slopvac.toml /home/sjors/personal/dev/slopvac-wt/pr8-main2/slopvac.toml
+sha-docs: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-green4/docs/engineering.md /home/sjors/personal/dev/slopvac-wt/pr8-main2/docs/engineering.md
+gate-head: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && ./target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-green4/slopvac.toml docs/engineering.md
+gate-main: cd /home/sjors/personal/dev/slopvac-wt/pr8-main2 && /home/sjors/personal/dev/slopvac-wt/pr8-green4/target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-main2/slopvac.toml docs/engineering.md
+status-after: cd /home/sjors/personal/dev/slopvac-wt/pr8-green4 && git status --porcelain

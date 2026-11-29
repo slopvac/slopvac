@@ -1,0 +1,14 @@
+status-before: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git rev-parse HEAD && git status --porcelain
+a-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-a2.patch
+a-scan: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && ast-grep scan
+a-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-a2.patch
+a-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git status --porcelain
+c-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-c.patch
+c-pytest: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py
+c-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-c.patch
+c-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git status --porcelain
+d-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-d.patch
+d-scan: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && ast-grep scan
+d-test: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && ast-grep test
+d-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps/pr8/break-d.patch
+d-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk && git status --porcelain
