@@ -214,6 +214,32 @@ pub struct Provides {
     pub blocklists: Vec<PackPath>,
 }
 
+impl Provides {
+    /// Whether a synced data load must ask for trust before it reads these files: true when
+    /// any kind but `prime` lists a file, because the load reads every kind except `prime`
+    /// snippets.
+    #[must_use]
+    pub fn needs_data_trust(&self) -> bool {
+        // Every field is named and none is skipped by a rest pattern, so a new kind of file
+        // breaks the build here until someone decides whether the load reads it.
+        let Self {
+            categories,
+            styles,
+            genres,
+            terms,
+            taggers,
+            configs,
+            prime: _,
+            blocklists,
+        } = self;
+        [
+            categories, styles, genres, terms, taggers, configs, blocklists,
+        ]
+        .iter()
+        .any(|files| !files.is_empty())
+    }
+}
+
 /// A pack this pack needs.
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = x_extensions)]

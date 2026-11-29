@@ -404,7 +404,8 @@ impl LoadedPack {
     }
 }
 
-/// The number of files a `provides` table lists.
+/// The number of files a `provides` table lists for a data load: every kind but `prime`, which
+/// the load does not read.
 fn file_count(p: &Provides) -> usize {
     [
         &p.categories,
@@ -413,7 +414,6 @@ fn file_count(p: &Provides) -> usize {
         &p.terms,
         &p.taggers,
         &p.configs,
-        &p.prime,
         &p.blocklists,
     ]
     .into_iter()
@@ -500,7 +500,10 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
 /// the plugin and the rule it names are the same for any reordering of the same loaded entries,
 /// whether the entries are plugins or the categories inside them. A plugin loaded twice counts
 /// as two entries. Nothing from the plugin loads.
-fn check_rule_ids(packs: &[LoadedPack]) -> Result<(), PackError> {
+///
+/// `built_in` holds rule sets that the caller ships beside the core pack, such as the
+/// term-casing rules. Their ids count as the core's.
+fn check_rule_ids(packs: &[LoadedPack], built_in: &[&RuleSet]) -> Result<(), PackError> {
     // Each rule of each plugin or core, with the id of the plugin that supplies it.
     let rules_of = |pack: &LoadedPack| -> Vec<(String, slopvac_model::RuleId)> {
         pack.rules
@@ -510,6 +513,11 @@ fn check_rule_ids(packs: &[LoadedPack]) -> Result<(), PackError> {
             .map(|r| (pack.manifest.id.to_string(), r.id().clone()))
             .collect()
     };
+    let built_in_rules = built_in
+        .iter()
+        .flat_map(|set| set.categories().iter())
+        .flat_map(slopvac_rules::LoadedCategory::rules)
+        .map(|r| r.id().local().to_owned());
     let refusal = |(plugin, id): &(String, slopvac_model::RuleId)| PackError::RuleIdCollision {
         plugin: plugin.clone(),
         rule: id.local().to_owned(),
@@ -521,6 +529,7 @@ fn check_rule_ids(packs: &[LoadedPack]) -> Result<(), PackError> {
         .filter(|p| p.origin == Source::Core)
         .flat_map(rules_of)
         .map(|(_, id)| id.local().to_owned())
+        .chain(built_in_rules)
         .collect();
     let core_clash = packs
         .iter()
@@ -577,6 +586,17 @@ impl Packs {
         limits: Limits,
         reserved: &[String],
     ) -> Result<Self, PackError> {
+        Self::new_checked(packs, limits, reserved, &[])
+    }
+
+    /// Like [`Packs::new_within`], with the rules of `built_in`, the sets the caller ships beside
+    /// the core pack, counted as the core's in the one rule id check.
+    pub(crate) fn new_checked(
+        packs: Vec<LoadedPack>,
+        limits: Limits,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+    ) -> Result<Self, PackError> {
         let mut budget = Budget::new(limits);
         for pack in &packs {
             budget
@@ -584,7 +604,7 @@ impl Packs {
                 .map_err(|e| e.in_plugin(&pack.manifest.id))?;
         }
         check_taggers(&packs, reserved)?;
-        check_rule_ids(&packs)?;
+        check_rule_ids(&packs, built_in)?;
         let mut genres = Registry::new();
         let mut styles = Registry::new();
         for pack in &packs {
