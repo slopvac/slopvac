@@ -512,3 +512,74 @@ def test_tags_of_the_right_kind_have_no_problems():
 )
 def test_a_tag_that_does_not_fit_is_reported(tag, message):
     assert compat.tag_problems(_ROWS, [tag]) == [message]
+
+
+# --- the second review round ------------------------------------------------------------------
+
+_NO_DISCOVERY = "the crate sets autotests = false, so the reader cannot tell which files are test targets"
+
+_BOTH = (
+    "mod conformance {\n    /// Conformance: N1\n\n    #[test]\n    fn t() {}\n}\n\n"
+    "mod compat {\n    mod preserve {\n        /// Compat: opt:a\n\n        #[test]\n        fn t() {}\n    }\n}\n"
+)
+
+
+def test_a_blank_line_after_a_tag_counts_for_conformance_and_not_for_compat(tmp_path):
+    _write(tmp_path, {"crates/demo/tests/demo.rs": _BOTH})
+    conformance = rust_markers.markers(tmp_path, rust_markers.CONFORMANCE)
+    preserve = rust_markers.markers(tmp_path, COMPAT)
+    assert ([m.counts for m in conformance], [m.counts for m in preserve]) == ([True], [False])
+
+
+def test_a_crate_that_turns_off_test_discovery_refuses_its_tags(tmp_path):
+    manifest = '[package]\nname = "demo"\nautotests = false\n'
+    _write(tmp_path, {"crates/demo/Cargo.toml": manifest, "crates/demo/tests/demo.rs": _NESTED})
+    found = rust_markers.markers(tmp_path, COMPAT)
+    assert [(m.counts, m.why) for m in found] == [(False, _NO_DISCOVERY)]
+
+
+def test_a_mark_in_a_test_class_with_an_init_is_an_error(tmp_path):
+    source = (
+        "import pytest\n\nclass TestX:\n    def __init__(self):\n        pass\n\n"
+        f"    {_MARK}\n    def test_m(self):\n        pass\n"
+    )
+    with pytest.raises(ValueError, match=r"tests/test_demo\.py:7"):
+        _python(tmp_path, source)
+
+
+def test_a_module_inside_preserve_is_listed(tmp_path):
+    _write(tmp_path, {"crates/demo/tests/demo.rs": _preserve("mod inner {\n    #[test]\n    fn x() {}\n}")})
+    assert compat.nested_rust_modules(tmp_path) == ["crates/demo/tests/demo.rs:3 inner"]
+
+
+def test_a_nested_module_is_a_problem():
+    problems = compat.tag_problems(_ROWS, [], [], ["crates/demo/tests/demo.rs:3 inner"])
+    assert problems == [
+        "crates/demo/tests/demo.rs:3 inner: a module inside mod compat { mod preserve { … } } "
+        "hides its tests from the tag check"
+    ]
+
+
+def test_build_stops_on_a_module_inside_preserve(tmp_path):
+    _tree_with_tags(tmp_path)
+    _write(tmp_path, {"crates/demo/tests/more.rs": _preserve("mod inner {\n    #[test]\n    fn x() {}\n}")})
+    with pytest.raises(ValueError, match=r"crates/demo/tests/more\.rs:3 inner"):
+        compat.build(root=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ['#[case("[")]', "#[case('[')]", '#[case("a\\"[")]'],
+    ids=["string", "char", "escaped-quote"],
+)
+def test_a_bracket_inside_a_literal_does_not_end_the_attribute_block(tmp_path, case):
+    body = f"/// Compat: opt:a\n#[rstest]\n{case}\nfn t(#[case] s: &str) {{}}"
+    assert [m.counts for m in _rust(tmp_path, _preserve(body))] == [True]
+
+
+@pytest.mark.parametrize("entry", ["packages/*/tests", "tests?", "tests[0]", "missing"])
+def test_a_testpaths_entry_that_is_not_a_plain_directory_is_an_error(tmp_path, entry):
+    pyproject = f'[tool.pytest.ini_options]\ntestpaths = ["{entry}"]\n'
+    _write(tmp_path, {"pyproject.toml": pyproject, "tests/test_demo.py": "def test_a():\n    pass\n"})
+    with pytest.raises(ValueError, match="testpaths"):
+        compat.python_tags(tmp_path)

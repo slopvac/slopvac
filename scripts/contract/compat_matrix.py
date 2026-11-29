@@ -257,6 +257,10 @@ def untagged_rust_tests(root: Path = ROOT) -> list[str]:
     ]
 
 
+def nested_rust_modules(root: Path = ROOT) -> list[str]:  # STUB(red run)
+    return []
+
+
 def load_pending(path: Path = PENDING) -> list[dict]:
     """The entries of pending.toml. A file that holds only its comment header lists none."""
     return tomllib.loads(path.read_text(encoding="utf-8")).get("row", [])
@@ -285,7 +289,9 @@ def _kind_for(row: dict) -> str:
     return "python" if python else "rust"
 
 
-def tag_problems(rows: list[dict], tags: list[Tagged], untagged: Sequence[str] = ()) -> list[str]:
+def tag_problems(
+    rows: list[dict], tags: list[Tagged], untagged: Sequence[str] = (), nested: Sequence[str] = ()
+) -> list[str]:
     """Why a tag does not prove its row, and which runnable tests carry no tag at all."""
     by_id = {r["id"]: r for r in rows}
     problems: list[str] = []
