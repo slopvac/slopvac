@@ -52,7 +52,21 @@ Contract's replacements (a) to (f) come from its ruling on this bead. Each old t
 
 ## Checks
 
-Ran on pace (x86_64) at `ecff7f8936`, in a clean worktree with a fresh target. `git status --porcelain` was empty before and after.
+Ran on pace (x86_64) at `a1147bf420`, in a clean worktree with a fresh target. `git status --porcelain` was empty before and after.
+
+The branch was rebuilt with reworded commit messages and byte-identical trees. The logs cite the earlier commits, whose trees equal the commits here:
+
+| Commit here | Commit in the logs |
+|---|---|
+| `2c9b873292` | `050fe7689b` |
+| `ac5336baf8` | `b4f4a14e18` |
+| `e4036ebeeb` | `7244a15644` |
+| `7109cd4475` | `40ae315a07` |
+| `0404b0c596` | `af7dfb927a` |
+| `47194c35d5` | `f94c3687d9` |
+| `bd61fd0dcb` | `27285e6bd6` |
+| `554ae7c138` | `e1282c8ce7` |
+| `a1147bf420` | `ecff7f8936` |
 
 | Check | Exit code |
 |---|---|
@@ -75,8 +89,8 @@ The prose gate ran with `--config` on the root `slopvac.toml` (SHA-256 `46b11a1a
 
 ### Test red and green
 
-- Red, at the first test-only commit `050fe7689b`: the three cases for `slopvac-comments`, `slopvac-fs` and a new crate fail with `AssertionError: assert [] == [...]`. The fourth case passes, and the run exits 1.
-- Red for the boundary cases, at `f94c3687d9` with the earlier rule: the evidence cases for `declared.rs` and `builtin/sentence.rs` fail, and the run exits 1.
+- Red, at the first test-only commit `2c9b873292`: the three cases for `slopvac-comments`, `slopvac-fs` and a new crate fail with `AssertionError: assert [] == [...]`. The fourth case passes, and the run exits 1.
+- Red for the boundary cases, at `47194c35d5` with the earlier rule: the evidence cases for `declared.rs` and `builtin/sentence.rs` fail, and the run exits 1.
 - Green, at the head: the pytest files pass, exit 0.
 
 ### Planted breaks
@@ -86,6 +100,6 @@ Each was applied with `git apply`, reverted with `git apply -R`, and left `git s
 | Break | Result |
 |---|---|
 | Remove the `slopvac-rules/src/ext.rs` ignore, at the head | `ast-grep scan` exits 1 with 3 errors, all in `ext.rs` (lines 34, 93 and 99). |
-| Revert `files` to the old per-file list, at `b4f4a14e18` (the `files` list has not changed since) | The three coverage cases fail with `AssertionError`, exit 1. |
+| Revert `files` to the old per-file list, at `ac5336baf8` (the `files` list has not changed since) | The three coverage cases fail with `AssertionError`, exit 1. |
 | Widen `slopvac/src/messages.rs` to `slopvac/src/**`, at the head | The case `permanent-exact-file` fails with `AssertionError`, exit 1. |
 | Remove the evidence scoping, at the head | `ast-grep scan` exits 1 with 5 errors: `declared.rs:88` and `builtin/sentence.rs` lines 86, 94, 235 and 240. `ast-grep test` fails with 2 noisy cases. |
