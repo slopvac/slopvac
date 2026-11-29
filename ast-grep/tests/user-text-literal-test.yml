@@ -63,8 +63,9 @@ valid:
     }
 invalid:
   # No `evidence` exemption lives in the rule: the context files that build tag evidence sit in
-  # `ignores`, and a rule that skipped every `evidence:` initializer would also skip a
-  # user-facing one, such as the `Evidence` that `Suggestion::describe` shows.
+  # `ignores`. These three cases are structural controls. Outside those files, an `evidence:`
+  # initializer of any type, such as the `Evidence` struct of `slopvac-styles`, and the closure
+  # of `sentence_tags` stay flagged.
   - 'fn f(n: usize) -> Suggestion { Suggestion { style: s, evidence: Evidence { file: f, text: format!("found {} problems", n) } } }'
   - 'fn f() { Tag { kind: k, evidence: format!("declared by genre `{g}`").into() }; }'
   - 'fn f() { sentence_tags(doc, "requirement", 0.8, |s| Ok(Some(format!("requirement: marker `{w}`"))), sink); }'
