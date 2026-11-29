@@ -56,6 +56,10 @@ class Marked:
     on_linux: bool = True
 
     @property
+    def why(self) -> str:  # STUB(red run): the real reason follows in the next commit
+        return ""
+
+    @property
     def counts(self) -> bool:
         return self.inside and self.runnable and self.on_linux
 

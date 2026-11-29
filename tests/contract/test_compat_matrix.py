@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import re
 import sys
-import tomllib
 from pathlib import Path
 from types import ModuleType
 
@@ -71,17 +70,59 @@ def test_non_preserve_rows_are_not_applicable(rows):
 
 
 def test_every_tag_names_a_known_preserve_row_of_the_right_kind(rows):
-    assert compat.tag_problems(rows, compat.collect_tags(ROOT)) == []
+    assert compat.tag_problems(rows, compat.collect_tags(ROOT), compat.untagged_rust_tests(ROOT)) == []
 
 
 def test_the_pending_rows_are_the_rows_of_pending_toml(rows):
-    pending = {r["id"]: r["owner"] for r in rows if r["test"] == "pending"}
-    entries = tomllib.loads(compat.PENDING.read_text(encoding="utf-8"))["row"]
-    listed = [e["id"] for e in entries]
-    assert len(listed) == len(set(listed)), "pending.toml repeats a row"
-    assert listed == sorted(listed), "pending.toml is not sorted by id"
-    assert set(listed) == set(pending)
-    assert {e["id"]: e["owner"] for e in entries} == pending
+    assert compat.pending_problems(rows, compat.load_pending()) == []
+
+
+_PENDING_ROWS = [
+    {"id": "opt:a", "disposition": "preserve", "owner": "slopvac-8l4.1", "test": "pending"},
+    {"id": "opt:b", "disposition": "preserve", "owner": "slopvac-8l4.2", "test": ["x.rs::t"]},
+    {"id": "opt:c", "disposition": "remove", "owner": "slopvac-8l4.3", "test": "n/a"},
+]
+_ENTRY_A = {"id": "opt:a", "owner": "slopvac-8l4.1"}
+
+
+def test_a_pending_file_that_holds_only_its_header_is_an_empty_list(tmp_path):
+    path = tmp_path / "pending.toml"
+    path.write_text("# Preserve rows with no tagged test yet.\n#\n# Delete an entry once its row has one.\n", encoding="utf-8")
+    assert compat.load_pending(path) == []
+
+
+def test_an_empty_pending_list_is_valid_when_no_row_is_pending():
+    tagged = [r for r in _PENDING_ROWS if r["test"] != "pending"]
+    assert compat.pending_problems(tagged, []) == []
+
+
+@pytest.mark.parametrize(
+    ("entries", "problems"),
+    [
+        ([], ["opt:a is pending but not listed in pending.toml"]),
+        (
+            [_ENTRY_A, {"id": "opt:b", "owner": "slopvac-8l4.2"}],
+            ["opt:b is listed in pending.toml but is not pending"],
+        ),
+        (
+            [{"id": "opt:a", "owner": "slopvac-8l4.9"}],
+            ["opt:a: pending.toml owner slopvac-8l4.9 differs from the matrix owner slopvac-8l4.1"],
+        ),
+        ([_ENTRY_A, _ENTRY_A], ["opt:a is listed twice in pending.toml"]),
+    ],
+    ids=["missing", "stale", "owner", "duplicate"],
+)
+def test_a_pending_list_that_differs_from_the_matrix_is_reported(entries, problems):
+    assert compat.pending_problems(_PENDING_ROWS, entries) == problems
+
+
+def test_a_pending_list_out_of_order_is_reported():
+    rows = [
+        {"id": "opt:a", "disposition": "preserve", "owner": "slopvac-8l4.1", "test": "pending"},
+        {"id": "opt:d", "disposition": "preserve", "owner": "slopvac-8l4.4", "test": "pending"},
+    ]
+    entries = [{"id": "opt:d", "owner": "slopvac-8l4.4"}, _ENTRY_A]
+    assert compat.pending_problems(rows, entries) == ["pending.toml is not sorted by id"]
 
 
 def test_a_tagged_row_lists_its_tests_and_an_untagged_row_reads_pending():
@@ -121,11 +162,22 @@ def test_a_row_with_tests_renders_them_in_the_markdown_cell():
 COMPAT = rust_markers.COMPAT
 
 
-def _rust(tmp_path: Path, source: str):
-    tests = tmp_path / "crates/demo/tests"
-    tests.mkdir(parents=True)
-    (tests / "demo.rs").write_text(source, encoding="utf-8")
-    return rust_markers.markers(tmp_path, COMPAT)
+def _write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def _rust(tmp_path: Path, source: str, spec=COMPAT):
+    _write(tmp_path, {"crates/demo/tests/demo.rs": source})
+    return rust_markers.markers(tmp_path, spec)
+
+
+def _preserve(body: str) -> str:
+    """`body`, given at column 0, placed inside `mod compat { mod preserve { ... } }`."""
+    inner = "".join(f"        {line}\n" if line else "\n" for line in body.splitlines())
+    return f"mod compat {{\n    mod preserve {{\n{inner}    }}\n}}\n"
 
 
 def _summary(found) -> list[tuple]:
@@ -190,13 +242,129 @@ def test_one_line_can_name_two_rows_and_a_row_can_hold_a_space(tmp_path):
     assert [m.ids for m in _rust(tmp_path, source)] == [("behavior:setup-root", "cmd:rules list")]
 
 
+# --- which item a tag documents ---------------------------------------------------------------
+
+_NOT_A_TEST = "the tag is not on a test function"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "/// Compat: opt:a\nconst LIMIT: u32 = 1;\n\n#[test]\nfn t() {}",
+        "/// Compat: opt:a\nstruct Fixture;\n\n#[test]\nfn t() {}",
+        "/// Compat: opt:a\n\n#[test]\nfn t() {}",
+    ],
+    ids=["const", "struct", "blank-line"],
+)
+def test_a_tag_that_is_not_on_a_test_function_is_an_error_not_a_skip(tmp_path, body):
+    found = _rust(tmp_path, _preserve(body))
+    assert [(m.counts, m.why) for m in found] == [(False, _NOT_A_TEST)]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "#[ignore]\n/// Compat: opt:a\n#[test]\nfn t() {}",
+        '#[cfg(target_os = "macos")]\n/// Compat: opt:a\n#[test]\nfn t() {}',
+    ],
+    ids=["ignore-above-the-tag", "cfg-above-the-tag"],
+)
+def test_an_attribute_above_the_tag_still_applies_to_the_test(tmp_path, body):
+    assert [m.counts for m in _rust(tmp_path, _preserve(body))] == [False]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "/// Compat: opt:a\n/// More about the test.\n#[test]\nfn t() {}",
+        "/// Compat: opt:a\n#[rstest]\n#[case::a(\n    1\n)]\nfn t(#[case] n: u32) {}",
+        "#[test]\n/// Compat: opt:a\nfn t() {}",
+        "/// Compat: opt:a\n// a plain comment\n#[test]\nfn t() {}",
+    ],
+    ids=["second-doc-line", "multi-line-attribute", "attribute-above-the-tag", "plain-comment"],
+)
+def test_a_tag_in_a_block_of_docs_and_attributes_counts(tmp_path, body):
+    assert [m.counts for m in _rust(tmp_path, _preserve(body))] == [True]
+
+
+@pytest.mark.parametrize("tag", ["/// Compat:", "/// Compat: , ,"], ids=["empty", "commas"])
+def test_a_tag_with_no_row_id_is_reported_at_its_line(tmp_path, tag):
+    _write(tmp_path, {"crates/demo/tests/demo.rs": _preserve(f"{tag}\n#[test]\nfn t() {{}}")})
+    problems = compat.tag_problems(_ROWS, compat.collect_tags(tmp_path))
+    assert problems == ["crates/demo/tests/demo.rs:3: the tag names no row id"]
+
+
+def test_a_tag_that_cannot_count_is_reported_at_its_file_and_line(tmp_path):
+    source = _preserve("/// Compat: opt:a\nconst LIMIT: u32 = 1;")
+    _write(tmp_path, {"crates/demo/tests/demo.rs": source})
+    assert compat.tag_problems(_ROWS, compat.collect_tags(tmp_path)) == [
+        "crates/demo/tests/demo.rs:3: tag for opt:a does not count: the tag is not on a test function"
+    ]
+
+
+# --- which files are test targets -------------------------------------------------------------
+
+_SUBDIR = "the file is not a top-level crates/<crate>/tests/<name>.rs test target"
+_NO_HARNESS = "the test target has no harness, so nextest cannot select its tests by name"
+
+
+def test_a_tag_in_a_subdirectory_of_tests_does_not_count(tmp_path):
+    _write(tmp_path, {"crates/demo/tests/sub/a.rs": _NESTED})
+    found = rust_markers.markers(tmp_path, COMPAT)
+    assert [(m.counts, m.why) for m in found] == [(False, _SUBDIR)]
+
+
+def test_a_tag_in_a_target_without_a_harness_does_not_count(tmp_path):
+    manifest = '[package]\nname = "demo"\n\n[[test]]\nname = "demo"\nharness = false\n'
+    _write(tmp_path, {"crates/demo/Cargo.toml": manifest, "crates/demo/tests/demo.rs": _NESTED})
+    found = rust_markers.markers(tmp_path, COMPAT)
+    assert [(m.counts, m.why) for m in found] == [(False, _NO_HARNESS)]
+
+
+def test_a_harness_free_target_does_not_affect_another_target(tmp_path):
+    manifest = '[package]\nname = "demo"\n\n[[test]]\nname = "other"\nharness = false\n'
+    _write(tmp_path, {"crates/demo/Cargo.toml": manifest, "crates/demo/tests/demo.rs": _NESTED})
+    assert [m.counts for m in rust_markers.markers(tmp_path, COMPAT)] == [True]
+
+
+def test_a_conformance_marker_in_a_subdirectory_keeps_counting(tmp_path):
+    source = "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"
+    _write(tmp_path, {"crates/demo/tests/sub/a.rs": source})
+    found = rust_markers.markers(tmp_path, rust_markers.CONFORMANCE)
+    assert [m.counts for m in found] == [True]
+
+
+# --- a test without a tag ---------------------------------------------------------------------
+
+
+def _untagged_source() -> str:
+    body = (
+        "/// Compat: opt:a\n#[test]\nfn tagged() {}\n\n"
+        "#[test]\nfn untagged() {}\n\n"
+        "#[test]\n#[ignore]\nfn skipped() {}\n\n"
+        "fn helper() {}"
+    )
+    return _preserve(body) + "\n#[test]\nfn outside() {}\n"
+
+
+def test_a_runnable_test_in_the_module_with_no_tag_is_listed(tmp_path):
+    _write(tmp_path, {"crates/demo/tests/demo.rs": _untagged_source()})
+    assert compat.untagged_rust_tests(tmp_path) == ["crates/demo/tests/demo.rs:8 untagged"]
+
+
+def test_an_untagged_test_is_a_problem():
+    problems = compat.tag_problems(_ROWS, [], ["crates/demo/tests/demo.rs:8 untagged"])
+    assert problems == ["crates/demo/tests/demo.rs:8 untagged: the test has no `/// Compat:` tag"]
+
+
 # --- the Python tag reader --------------------------------------------------------------------
 
 
-def _python(tmp_path: Path, source: str):
-    tests = tmp_path / "tests"
-    tests.mkdir()
-    (tests / "test_demo.py").write_text(source, encoding="utf-8")
+_PYPROJECT = '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+
+
+def _python(tmp_path: Path, source: str, name: str = "test_demo.py"):
+    _write(tmp_path, {"pyproject.toml": _PYPROJECT, f"tests/{name}": source})
     return compat.python_tags(tmp_path)
 
 
@@ -225,6 +393,81 @@ def test_a_python_marker_that_is_not_on_a_function_is_an_error(tmp_path):
     source = 'import pytest\n\npytestmark = pytest.mark.compat("hook:slopvac")\n'
     with pytest.raises(ValueError, match="test_demo.py"):
         _python(tmp_path, source)
+
+
+_MARK = '@pytest.mark.compat("hook:slopvac")'
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "where"),
+    [
+        ("helper.py", f"import pytest\n\n{_MARK}\ndef test_a():\n    pass\n", r"tests/helper\.py:3"),
+        ("test_demo.py", f"import pytest\n\n{_MARK}\ndef check_it():\n    pass\n", r"tests/test_demo\.py:3"),
+        (
+            "test_demo.py",
+            f"import pytest\n\nclass Helper:\n    {_MARK}\n    def test_m(self):\n        pass\n",
+            r"tests/test_demo\.py:4",
+        ),
+        (
+            "test_demo.py",
+            f"import pytest\n\nclass TestX:\n    {_MARK}\n    def helper(self):\n        pass\n",
+            r"tests/test_demo\.py:4",
+        ),
+    ],
+    ids=["file-name", "function-name", "class-name", "method-name"],
+)
+def test_a_mark_that_pytest_would_not_collect_is_an_error(tmp_path, name, source, where):
+    with pytest.raises(ValueError, match=where):
+        _python(tmp_path, source, name)
+
+
+def test_a_file_that_ends_in_test_py_is_collected(tmp_path):
+    source = f"import pytest\n\n{_MARK}\ndef test_a():\n    pass\n"
+    assert [t.test for t in _python(tmp_path, source, "demo_test.py")] == ["tests/demo_test.py::test_a"]
+
+
+def test_only_the_testpaths_of_pyproject_are_read(tmp_path):
+    source = f"import pytest\n\n{_MARK}\ndef test_a():\n    pass\n"
+    _write(
+        tmp_path,
+        {
+            "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["packages/a/tests"]\n',
+            "packages/a/tests/test_in.py": source,
+            "packages/b/tests/test_out.py": source,
+            "tests/test_out.py": source,
+        },
+    )
+    assert [t.test for t in compat.python_tags(tmp_path)] == ["packages/a/tests/test_in.py::test_a"]
+
+
+# --- build, from files ------------------------------------------------------------------------
+
+
+def _tree_with_tags(tmp_path: Path) -> None:
+    mark = '@pytest.mark.compat("action:input:annotate")'
+    _write(
+        tmp_path,
+        {
+            "pyproject.toml": _PYPROJECT,
+            "crates/demo/tests/preserve.rs": _preserve("/// Compat: opt:lint:--category\n#[test]\nfn one() {}"),
+            "tests/test_action.py": f"import pytest\n\n{mark}\ndef test_annotate():\n    pass\n",
+        },
+    )
+
+
+def test_build_reads_the_rust_and_python_tags_of_a_tree(tmp_path):
+    _tree_with_tags(tmp_path)
+    built = {r["id"]: r["test"] for r in compat.build(root=tmp_path)}
+    assert built["opt:lint:--category"] == ["crates/demo/tests/preserve.rs::compat::preserve::one"]
+    assert built["action:input:annotate"] == ["tests/test_action.py::test_annotate"]
+    assert built["opt:lint:--format"] == "pending"
+
+
+def test_build_stops_on_a_test_that_has_no_tag(tmp_path):
+    _tree_with_tags(tmp_path)
+    _write(tmp_path, {"crates/demo/tests/more.rs": _preserve("#[test]\nfn bare() {}")})
+    with pytest.raises(ValueError, match=r"crates/demo/tests/more\.rs:4 bare"):
+        compat.build(root=tmp_path)
 
 
 # --- which tags fit which rows ----------------------------------------------------------------

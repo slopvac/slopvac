@@ -223,12 +223,24 @@ def collect_tags(root: Path = ROOT) -> list[Tagged]:
     return rust_tags(root) + python_tags(root)
 
 
+def untagged_rust_tests(root: Path = ROOT) -> list[str]:  # STUB(red run)
+    return []
+
+
+def load_pending(path: Path = PENDING) -> list[dict]:  # STUB(red run): the old inline read
+    return tomllib.loads(path.read_text(encoding="utf-8"))["row"]
+
+
+def pending_problems(rows: list[dict], entries: list[dict]) -> list[str]:  # STUB(red run)
+    return []
+
+
 def _kind_for(row: dict) -> str:
     python = row["source"] in PYTHON_SOURCES or row["id"] in PYTHON_ROWS
     return "python" if python else "rust"
 
 
-def tag_problems(rows: list[dict], tags: list[Tagged]) -> list[str]:
+def tag_problems(rows: list[dict], tags: list[Tagged], untagged: list[str] = ()) -> list[str]:
     """Why a tag does not prove its row: unknown or non-preserve row, wrong kind, not counted."""
     by_id = {r["id"]: r for r in rows}
     problems: list[str] = []
@@ -245,7 +257,7 @@ def tag_problems(rows: list[dict], tags: list[Tagged]) -> list[str]:
     return problems
 
 
-def build(tags: list[Tagged] | None = None) -> list[dict]:
+def build(tags: list[Tagged] | None = None, root: Path = ROOT) -> list[dict]:
     """Merge source rows and behaviour rows with their dispositions and tagged tests."""
     tags = collect_tags() if tags is None else tags
     tests: dict[str, set[str]] = {}
