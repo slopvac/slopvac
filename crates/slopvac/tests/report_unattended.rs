@@ -16,12 +16,13 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use rstest::rstest;
 use slopvac_cli::cli;
 use slopvac_cli::env::MapEnv;
 use slopvac_cli::errors::CliError;
-use slopvac_cli::report::gh::{Found, Gh, GhError};
+use slopvac_cli::report::gh::{Found, Gh, GhError, SystemGh};
 use slopvac_cli::report::github::Opener;
 use slopvac_cli::report::unattended::Channel;
 use slopvac_cli::report::{Deps, run};
@@ -128,8 +129,6 @@ struct World {
     offline: bool,
     /// The clock of the run, in Unix seconds.
     clock: Rc<Cell<u64>>,
-    /// The configuration did not resolve.
-    config_failure: Option<CliError>,
 }
 
 impl World {
@@ -143,7 +142,6 @@ impl World {
             channel: Channel::Candidate,
             offline: false,
             clock: Rc::new(Cell::new(NOW)),
-            config_failure: None,
         };
         w.seed("on", &[]);
         w
@@ -202,6 +200,11 @@ impl World {
 
     /// The result of a run and what it wrote to standard output.
     fn run_capture(&self, args: &[String]) -> (Result<u8, CliError>, String) {
+        self.run_on(args, &self.gh)
+    }
+
+    /// Like `run_capture`, with this `gh` in place of the fake.
+    fn run_on(&self, args: &[String], gh: &dyn Gh) -> (Result<u8, CliError>, String) {
         let state = self.state.path().display().to_string();
         let mut vars: Vec<(&str, &str)> = vec![("XDG_STATE_HOME", &state)];
         vars.extend(self.vars.iter().copied());
@@ -222,9 +225,9 @@ impl World {
                 offline: self.offline,
                 cwd: self.work.path().to_path_buf(),
                 opener: &NoBrowser,
-                gh: &self.gh,
+                gh,
                 channel: self.channel,
-                config_failure: self.config_failure.clone(),
+                config_failure: None,
                 clock: &|| Some(self.clock.get()),
             },
             &mut out,
@@ -455,23 +458,9 @@ fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
     assert_eq!(w.record(), before);
 }
 
-#[test]
-fn a_config_that_does_not_resolve_stops_an_unattended_run_with_its_own_error() {
-    let mut w = World::candidate();
-    w.config_failure = Some(CliError::new(
-        "config-invalid",
-        "slopvac.toml does not parse",
-    ));
-    let before = w.record();
-    let err = w.refusal();
-    assert_eq!(err.code, "config-invalid", "{err}");
-    assert_eq!(w.gh.calls(), 0);
-    assert_eq!(w.record(), before);
-}
-
 /// The project config, read from the working directory of the run.
 #[rstest]
-#[case::off("[guidance]\nreport = \"off\"\n")]
+#[case::off("schema_version = 3\n\n[guidance]\nreport = \"off\"\n")]
 #[case::unreadable("[guidance\n")]
 fn a_project_that_turns_reporting_off_refuses(#[case] config: &str) {
     let w = World::candidate();
@@ -480,6 +469,78 @@ fn a_project_that_turns_reporting_off_refuses(#[case] config: &str) {
     let err = w.refusal();
     assert_eq!(err.code, "report-project-off", "{err}");
     assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn a_project_that_leaves_reporting_on_does_not_refuse() {
+    let w = World::candidate();
+    let config = "schema_version = 3\n\n[guidance]\nreport = \"ask\"\n";
+    std::fs::write(w.work.path().join("slopvac.toml"), config).unwrap();
+    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+}
+
+#[test]
+fn a_body_file_that_cannot_be_written_takes_no_slot_and_files_nothing() {
+    let w = World::candidate();
+    let before = w.record();
+    let mut args = w.args("crash on empty input", &["--unattended"]);
+    let at = args.iter().position(|a| a == "--body-file").unwrap();
+    args[at + 1] = w
+        .work
+        .path()
+        .join("missing-directory")
+        .join("body.md")
+        .display()
+        .to_string();
+    let err = refused(w.run(&args));
+    assert_eq!(err.code, "report-body-file", "{err}");
+    assert!(w.gh.created.borrow().is_empty());
+    assert_eq!(w.record(), before);
+}
+
+/// A `gh` on disk that logs its calls and answers a search with `printf` arguments `reply`.
+fn script_gh(dir: &Path, reply: &str) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let log = dir.join("calls.log");
+    let script = dir.join("gh");
+    let text = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = auth ]; then exit 0; fi\nif [ \"$2\" = list ]; then {reply}; exit 0; fi\necho {ISSUE_URL}\n",
+        log.display()
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (script, log)
+}
+
+#[test]
+fn an_answer_that_does_not_decode_names_its_position_and_none_of_its_text() {
+    let w = World::candidate();
+    let dir = tempfile::tempdir().unwrap();
+    let (script, _) = script_gh(dir.path(), r#"echo '["SECRETVALUE"]'"#);
+    let gh = SystemGh::at(script, Duration::from_secs(10));
+    let before = w.record();
+    let args = w.args("crash on empty input", &["--unattended"]);
+    let err = refused(w.run_on(&args, &gh).0);
+    assert_eq!(err.code, "report-search-failed", "{err}");
+    assert!(err.message.contains("data error at line 1, column"), "{err}");
+    assert!(!err.message.contains("SECRETVALUE"), "{err}");
+    assert_eq!(w.record(), before);
+}
+
+#[test]
+fn an_answer_that_is_not_utf8_refuses_takes_no_slot_and_runs_no_create() {
+    let w = World::candidate();
+    let dir = tempfile::tempdir().unwrap();
+    // The byte 0xFF inside a title: a lossy conversion would turn this into a valid list.
+    let (script, log) = script_gh(dir.path(), r#"printf '[{"title":"a\377","url":"u"}]'"#);
+    let gh = SystemGh::at(script, Duration::from_secs(10));
+    let before = w.record();
+    let args = w.args("crash on empty input", &["--unattended"]);
+    let err = refused(w.run_on(&args, &gh).0);
+    assert_eq!(err.code, "report-search-failed", "{err}");
+    let calls = std::fs::read_to_string(log).unwrap();
+    assert!(!calls.contains("issue create"), "{calls}");
     assert_eq!(w.record(), before);
 }
 

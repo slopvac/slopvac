@@ -316,6 +316,23 @@ impl From<StateProblem> for ClaimError {
     }
 }
 
+/// The clock of a run: the time in Unix seconds, or `None` before 1970.
+pub(super) type Clock<'a> = dyn Fn() -> Option<u64> + 'a;
+
+/// A slot of the rate limit that holds the guard lock until it is recorded. Dropping it records
+/// nothing and releases the lock.
+pub(super) struct Reservation {
+    locked: Locked,
+    record: Record,
+}
+
+impl Reservation {
+    /// Write the slot into the record.
+    pub(super) fn record(self) -> Result<(), StateProblem> {
+        self.locked.commit(&self.record)
+    }
+}
+
 /// The record in one state directory.
 pub(super) struct Store {
     dir: PathBuf,
@@ -388,11 +405,13 @@ impl Store {
         }))
     }
 
-    /// Take one slot of the rate limit at `now`: under the guard lock, drop the entries that no
-    /// longer count, refuse at [`UNATTENDED_LIMIT`], and record `now`. Nothing is written on a
-    /// refusal.
-    pub(super) fn claim(&self, now: u64) -> Result<(), ClaimError> {
+    /// Reserve one slot of the rate limit, under the guard lock: read the clock, drop the
+    /// entries that no longer count, and refuse at [`UNATTENDED_LIMIT`]. The caller records the
+    /// slot with `Reservation::record` once nothing else can stop the filing. Nothing is
+    /// written before that, and a refusal writes nothing.
+    pub(super) fn reserve(&self, clock: &Clock<'_>) -> Result<Reservation, ClaimError> {
         let locked = self.lock_and_read()?;
+        let now = clock().ok_or(StateProblem::Clock)?;
         let record = locked.record()?.ok_or(ClaimError::NoConsent)?;
         if record.consent != Consent::On {
             return Err(ClaimError::NoConsent);
@@ -407,11 +426,13 @@ impl Store {
             return Err(ClaimError::Limited);
         }
         unattended.push(now);
-        locked.commit(&Record {
-            unattended,
-            ..record
-        })?;
-        Ok(())
+        Ok(Reservation {
+            locked,
+            record: Record {
+                unattended,
+                ..record
+            },
+        })
     }
 
     /// Record `consent` at `now`, keeping the `unattended` entries of the current record.
@@ -466,5 +487,54 @@ impl Store {
             .open(self.dir.join(LOCK_FILE))?;
         file.lock()?;
         Ok(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn the_slot_reads_the_clock_while_it_holds_the_guard_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(dir.path().join(RECORD_FILE), record).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let lock_path = dir.path().join(LOCK_FILE);
+        let held = Cell::new(None);
+        let clock = || {
+            // A second open of the guard file cannot lock it while the claim holds it.
+            let probe = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&lock_path)
+                .unwrap();
+            held.set(Some(probe.try_lock().is_err()));
+            Some(100)
+        };
+        store.reserve(&clock).unwrap().record().unwrap();
+        assert_eq!(
+            held.get(),
+            Some(true),
+            "the clock was read without the guard lock"
+        );
+        let written = std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap();
+        assert!(written.contains("\"unattended\":[100]"), "{written}");
+    }
+
+    #[test]
+    fn a_reservation_that_is_dropped_records_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(dir.path().join(RECORD_FILE), record).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        drop(store.reserve(&|| Some(100)).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap(),
+            record
+        );
     }
 }

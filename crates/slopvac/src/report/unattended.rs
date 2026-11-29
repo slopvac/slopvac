@@ -10,7 +10,7 @@ use slopvac_messages::Catalog as _;
 use slopvac_update::messages::UpdateMessage;
 
 use super::Deps;
-use super::consent::{ClaimError, StateProblem, Store, UNATTENDED_LIMIT, in_ci};
+use super::consent::{ClaimError, Reservation, StateProblem, Store, UNATTENDED_LIMIT, in_ci};
 use super::gh::GhError;
 use super::issue::Report;
 use super::messages::{ReportError, ReportPhrase, ReportText, phrase, say};
@@ -127,8 +127,9 @@ impl Armed {
                     GhError::Failed(Some(code)) => say(&ReportText::GhExit {
                         code: code.to_string(),
                     }),
-                    GhError::Unreadable | GhError::Undecodable(_) => {
-                        phrase(ReportPhrase::GhFailedUnreadable)
+                    GhError::Unreadable => phrase(ReportPhrase::GhFailedUnreadable),
+                    GhError::Undecodable(cause) => {
+                        format!("{} ({cause})", phrase(ReportPhrase::GhFailedUnreadable))
                     }
                     GhError::Missing => phrase(ReportPhrase::GhMissingShort),
                     GhError::NotLoggedIn => phrase(ReportPhrase::GhNotLoggedInShort),
@@ -146,14 +147,14 @@ impl Armed {
         }
     }
 
-    /// Take one slot of the rate limit, just before `gh issue create`, at the time of the
-    /// claim. A create that fails afterwards still keeps its slot.
+    /// Reserve one slot of the rate limit, just before `gh issue create`, at the time of the
+    /// claim. The slot is written by `Reservation::record`, after the body file is in place,
+    /// so a refusal before the create takes none. A create that fails afterwards keeps its slot.
     ///
     /// # Errors
     /// `report-rate-limited` when another run took the last slot, or `report-state-failed`.
-    pub(super) fn charge(&self, deps: &Deps<'_>) -> Result<(), CliError> {
-        let now = (deps.clock)().ok_or(StateProblem::Clock)?;
-        self.store.claim(now).map_err(|e| match e {
+    pub(super) fn reserve(&self, deps: &Deps<'_>) -> Result<Reservation, CliError> {
+        self.store.reserve(deps.clock).map_err(|e| match e {
             ClaimError::Limited => ReportError::RateLimited.into(),
             ClaimError::NoConsent => ReportError::ConsentMissing.into(),
             ClaimError::Problem(problem) => problem.into(),
@@ -163,8 +164,81 @@ impl Armed {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::path::Path;
+
     use super::*;
+    use crate::env::MapEnv;
+    use crate::preflight::{Mode, Preflight};
+    use crate::report::gh::{Found, Gh};
+    use crate::report::github::Opener;
     use rstest::rstest;
+
+    /// A `gh` that counts what it was asked to do.
+    #[derive(Default)]
+    struct CountingGh(Cell<usize>);
+
+    impl Gh for CountingGh {
+        fn check(&self) -> Result<(), GhError> {
+            self.0.set(self.0.get() + 1);
+            Ok(())
+        }
+
+        fn create(&self, _: &str, _: &Path) -> Result<String, GhError> {
+            self.0.set(self.0.get() + 1);
+            Ok(String::new())
+        }
+
+        fn search(&self, _: &str) -> Result<Vec<Found>, GhError> {
+            self.0.set(self.0.get() + 1);
+            Ok(Vec::new())
+        }
+    }
+
+    struct NoBrowser;
+
+    impl Opener for NoBrowser {
+        fn open(&self, _: &str) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_config_that_does_not_resolve_ends_a_candidate_run_with_its_own_error() {
+        let work = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        std::fs::write(work.path().join("slopvac.toml"), "[guidance\n").unwrap();
+        let record_dir = state.path().join("slopvac");
+        std::fs::create_dir_all(&record_dir).unwrap();
+        let record = record_dir.join("reporting.json");
+        let on = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(&record, on).unwrap();
+        // The failure the binary holds: the real resolution of the real file.
+        let failure = Preflight::run(Mode::Tolerant, work.path(), None)
+            .unresolved(work.path())
+            .expect("the configuration does not resolve");
+        let state_dir = state.path().display().to_string();
+        let env = MapEnv::new(&[("XDG_STATE_HOME", state_dir.as_str())], false);
+        let gh = CountingGh::default();
+        let deps = Deps {
+            env: &env,
+            // The binary reports offline mode while the configuration does not resolve.
+            offline: true,
+            cwd: work.path().to_path_buf(),
+            opener: &NoBrowser,
+            gh: &gh,
+            channel: Channel::Candidate,
+            config_failure: Some(failure.clone()),
+            clock: &|| Some(1_800_000_000),
+        };
+        let Err(err) = gate(&deps) else {
+            panic!("the run was not refused");
+        };
+        assert_eq!(err, failure);
+        assert!(!err.code.starts_with("report-"), "{err}");
+        assert_eq!(gh.0.get(), 0);
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), on);
+    }
 
     #[rstest]
     #[case::rc("3.0.0-rc.1", Channel::Candidate)]
