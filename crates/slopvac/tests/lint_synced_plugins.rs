@@ -7,6 +7,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -23,6 +24,18 @@ fn category() -> String {
     format!(
         r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
     )
+}
+
+/// A data plugin for [`Sandbox::install_data`]: its id, its `provides` table and its files.
+type DataPlugin<'a> = (&'a str, &'a str, &'a [(&'a str, String)]);
+
+/// Append formatted text to `out`.
+#[expect(
+    clippy::let_underscore_must_use,
+    reason = "writing to a `String` cannot fail"
+)]
+fn push_fmt(out: &mut String, args: std::fmt::Arguments<'_>) {
+    let _ = out.write_fmt(args);
 }
 
 /// A project directory and per-user directories that belong to one test.
@@ -99,7 +112,7 @@ impl Sandbox {
     /// Put data plugins, each `(id, provides, files)` at 1.0.0, in the project as
     /// `dist/<id>.tar.gz`, list them in that order in the config and the lock, sync them, and
     /// write `doc.md`, which holds [`WORD`].
-    fn install_data(&self, plugins: &[(&str, &str, &[(&str, String)])]) {
+    fn install_data(&self, plugins: &[DataPlugin<'_>]) {
         let entries: Vec<_> = plugins
             .iter()
             .map(|(id, provides, files)| {
@@ -145,14 +158,18 @@ impl Sandbox {
         let mut config = String::from("schema_version = 3\n");
         let mut lock = String::from("schema_version = 3\n");
         for (id, kind, version, digest) in entries {
-            config.push_str(&format!(
-                "\n[[plugins]]\nid = \"{id}\"\nsource = \"dist/{id}.tar.gz\"\n"
-            ));
-            lock.push_str(&format!(
-                "\n[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\n\
-                 version = \"{version}\"\nslopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\n\
-                 digest = \"{digest}\"\n"
-            ));
+            push_fmt(
+                &mut config,
+                format_args!("\n[[plugins]]\nid = \"{id}\"\nsource = \"dist/{id}.tar.gz\"\n"),
+            );
+            push_fmt(
+                &mut lock,
+                format_args!(
+                    "\n[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\n\
+                     version = \"{version}\"\nslopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\n\
+                     digest = \"{digest}\"\n"
+                ),
+            );
         }
         fs::write(self.project().join("slopvac.toml"), config).unwrap();
         fs::write(self.project().join(".slopvac/plugins.lock"), lock).unwrap();
