@@ -2989,7 +2989,10 @@ mod unix_only {
             return;
         }
         let s = Scratch::new("u-fill-failure-child");
-        let big: String = (0..32_768_u32).map(|i| format!("{i:08x}")).collect();
+        let big = (0..32_768_u32)
+            .map(|i| format!("{i:08x}"))
+            .collect::<Vec<_>>()
+            .concat();
         let vp = install(&s, "1.0.0", &big);
         let mut spec = spawn_spec(&vp);
         spec.args.push(s.dir("pid").display().to_string());
