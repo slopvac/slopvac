@@ -62,8 +62,8 @@ pub const RULE_LEVELS: &[&str] = level::NAMES;
 /// for the config and style readers and for the budget definition in the schemas.
 pub const BUDGET_NONE: &str = schema::BUDGET_NONE;
 
-/// The default of a style's `genre_settings`: the genre chain adds its settings. This is the
-/// one source for the style reader and for the `default` keyword of the style schema.
+/// The default of a style's `genre_settings`: the genre chain adds its settings. The style
+/// reader and the `default` keyword of the style schema both read this constant.
 pub const DEFAULT_GENRE_SETTINGS: bool = schema::DEFAULT_GENRE_SETTINGS;
 
 /// The least value of a density budget. It also bounds a count and a weight. The bound is

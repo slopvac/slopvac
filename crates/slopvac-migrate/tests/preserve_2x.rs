@@ -122,7 +122,9 @@ impl Presets for LegacyStyles {
     }
 
     fn genre_settings(&self, listed: &[String]) -> bool {
-        !listed.iter().any(|name| self.genre_layer_off.contains(name))
+        !listed
+            .iter()
+            .any(|name| self.genre_layer_off.contains(name))
     }
 
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
@@ -348,7 +350,8 @@ fn each_genre_selects_the_2x_review_checklist_under_each_legacy_style() -> Resul
         )?;
         let config = slopvac_config::load(&path, &presets)?;
         for genre in presets.genres() {
-            let resolved = config.resolve_detecting(Path::new("doc.md"), &inputs, Some(genre.as_str()));
+            let resolved =
+                config.resolve_detecting(Path::new("doc.md"), &inputs, Some(genre.as_str()));
             let mut want = BTreeSet::new();
             let mut got = BTreeSet::new();
             for (qid, info) in rules {

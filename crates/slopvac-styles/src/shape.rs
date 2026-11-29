@@ -44,8 +44,8 @@ pub struct Style {
     #[serde(default)]
     pub terms: Terms,
     /// Whether the genre chain adds its settings. `false` empties the genre layer for every
-    /// document while the style is listed (config.md, section 1.1). Only a core style may set
-    /// it: [`Style::parse_plugin`] refuses the key.
+    /// document while a config lists the style (config.md, section 1.1). Only a core style may
+    /// set it: [`Style::parse_plugin`] refuses the key.
     #[serde(default = "default_genre_settings")]
     pub genre_settings: bool,
     /// The style's own settings as a config layer. Each value names `preset:<name>` and the
@@ -66,8 +66,8 @@ impl Style {
     }
 
     /// Parse and validate a style file that a plugin ships. As [`Style::parse`], except that
-    /// `genre_settings` is a core-only key, so a plugin style that sets it is refused as a style
-    /// with an unknown key is.
+    /// `genre_settings` is a core-only key, so a plugin style that sets it fails as a style with
+    /// an unknown key fails.
     ///
     /// # Errors
     /// As [`Style::parse`].
