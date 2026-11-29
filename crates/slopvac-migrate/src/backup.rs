@@ -1110,6 +1110,15 @@ impl Store {
             _ => Ok(()),
         }
     }
+
+    /// Remove the record directory when it is empty, through the cache directory handle.
+    /// Best effort, as for the project side ([`remove_made`]): a directory that stays is no
+    /// error, because the restore is complete. It can hold the records of other projects, so
+    /// this never removes a directory that is not empty.
+    fn remove_empty_dir(&self) {
+        // Removes only an empty directory.
+        let _ = self.dir.remove_dir(RECORD_DIR);
+    }
 }
 fn open_root(root: &Path) -> Result<(Dir, Id), Error> {
     let dir = Dir::open_ambient_dir(root, ambient_authority()).map_err(|e| Error::io(root, e))?;
@@ -1567,7 +1576,8 @@ fn decide(dir: &Dir, record: &Record, force: bool) -> Result<Vec<Step>, Error> {
 /// is. A file is deleted only if it is the migration's own.
 ///
 /// Afterwards the backup directory is removed, then `migrate-backup` and `.slopvac` if that
-/// run created them and they are empty now. A `.slopvac` that existed before stays.
+/// run created them and they are empty now. A `.slopvac` that existed before stays. Then the
+/// record is deleted, and the record directory in `state` too when it holds no other record.
 pub fn restore(root: &Path, state: &Path, force: bool) -> Result<Restored, Error> {
     restore_hooked(root, state, force, &mut |_| Ok(()))
 }
@@ -1604,6 +1614,7 @@ pub fn restore_hooked(
     }
     clean_up(&dir, &verified, hook)?;
     store.remove()?;
+    store.remove_empty_dir();
     Ok(out)
 }
 
