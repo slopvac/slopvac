@@ -839,6 +839,7 @@ fn base_settings(
         genre,
     );
     settings.config_sources = sources;
+    settings.genre_settings = resolved.genre_settings();
     apply_thresholds(&mut settings, profile, resolved, cli);
     settings.severity_shift = resolved
         .get(&["profile", "severity_shift"])

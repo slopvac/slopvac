@@ -143,6 +143,8 @@ impl GroupedKey {
 pub struct Resolved {
     entries: BTreeMap<Vec<String>, Vec<Contribution>>,
     scopes: usize,
+    /// Whether a listed style turned the genre layer off.
+    genre_layer_off: bool,
 }
 
 fn is_sticky(path: &[String]) -> bool {
@@ -150,6 +152,13 @@ fn is_sticky(path: &[String]) -> bool {
 }
 
 impl Resolved {
+    /// Whether the genre chain adds its settings. `false` when a listed style sets
+    /// `genre_settings = false` (config.md, section 1.1), whichever genre the document has.
+    #[must_use]
+    pub const fn genre_settings(&self) -> bool {
+        !self.genre_layer_off
+    }
+
     fn apply(&mut self, setting: Setting, scope: usize) {
         let clears_budget = matches!(
             setting.path.as_slice(),
@@ -616,6 +625,7 @@ impl LoadedConfig {
         for settings in inputs.presets.style_layers(&listed) {
             out.apply_all(settings);
         }
+        out.genre_layer_off = !inputs.presets.genre_settings(&listed);
 
         // The genre can come from any layer above the genre layer, so pick the winner first.
         let genre_blocks = matching
@@ -630,7 +640,7 @@ impl LoadedConfig {
             .and_then(|s| s.value.as_str())
             .or(detected);
         if let Some(name) = genre
-            && inputs.presets.genre_settings(&listed)
+            && out.genre_settings()
         {
             for layer in inputs.presets.genre_chain(name) {
                 out.apply_all(layer);

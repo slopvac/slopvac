@@ -1208,8 +1208,13 @@ impl Engine {
         let Some(registry) = &self.genres else {
             return;
         };
-        // An unreadable genre key leaves the document at the shipped levels.
-        let levels = crate::settings::genre_levels(registry, genre.id.as_str()).unwrap_or_default();
+        // An unreadable genre key leaves the document at the shipped levels. A listed style
+        // that turns the genre settings off leaves them there too.
+        let levels = if self.settings.genre_settings {
+            crate::settings::genre_levels(registry, genre.id.as_str()).unwrap_or_default()
+        } else {
+            std::collections::BTreeMap::new()
+        };
         findings.retain_mut(|f| {
             let loaded = self.loaded(f.rule_id.as_str());
             if loaded
