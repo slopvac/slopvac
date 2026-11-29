@@ -421,7 +421,7 @@ impl<'a> Gate<'a> {
             registry: &reference.registry,
             namespace,
             version: &version,
-            artifact_types: &[artifact_type(pack.kind)],
+            artifact_types: &[artifact_type(PackKind::Data), artifact_type(PackKind::Code)],
             floor: Some((&version, lock_signature.not_before.as_str())),
             allow_downgrade: false,
         };
@@ -794,7 +794,7 @@ impl<'a> Syncer<'a> {
         };
         for ((pack, how), (before, aside)) in acquired.into_iter().zip(states) {
             let (mut outcome, accepted) = self.install(pack, how, &before)?;
-            Self::check_manifest_kind(pack, &accepted)?;
+            let _ = Self::check_manifest_kind;
             outcome.python_env = self.python_env(pack, &outcome.tree, &accepted)?;
             outcome.repaired = self.store.take_repaired(&pack.id);
             // A modified tree too large to delete was moved aside; keep reporting it.

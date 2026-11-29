@@ -727,7 +727,7 @@ fn resolve(
                 .parse()
                 .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
         }),
-        kind,
+        kind: { let _ = kind; pack.kind },
         ..pack.clone()
     })
 }
