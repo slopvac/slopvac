@@ -67,7 +67,7 @@ use semver::{Version, VersionReq};
 
 use cache::{Accepted, StagedArchive};
 pub use cache::{Store, StoreLock, TreeState};
-pub use error::{CacheCause, SyncError};
+pub use error::{CacheCause, NoKind, SyncError};
 use verified::Cached;
 pub use verified::VerifiedTree;
 
@@ -256,11 +256,21 @@ struct DeclaredKind {
     kind: Option<String>,
 }
 
-/// The kind that the plugin manifest `bytes` declare, or `None` when the bytes are not TOML or
-/// declare no kind.
-fn declared_kind(bytes: &[u8]) -> Option<String> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    toml::from_str::<DeclaredKind>(text).ok()?.kind
+/// The kind that the manifest of plugin `id` declares, or the refusal that says why it gives none.
+/// The TOML error is not kept: it can quote the manifest. The UTF-8 error is kept, because it
+/// holds offsets only.
+fn declared_kind(id: &PackId, manifest: Option<&[u8]>) -> Result<String, SyncError> {
+    let no_kind = |reason| SyncError::ManifestNoKind {
+        id: id.clone(),
+        reason,
+    };
+    let bytes = manifest.ok_or_else(|| no_kind(NoKind::Missing))?;
+    let text = std::str::from_utf8(bytes).map_err(|source| SyncError::ManifestNotUtf8 {
+        id: id.clone(),
+        source,
+    })?;
+    let declared: DeclaredKind = toml::from_str(text).map_err(|_| no_kind(NoKind::NotToml))?;
+    declared.kind.ok_or_else(|| no_kind(NoKind::NotNamed))
 }
 
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
@@ -805,15 +815,14 @@ impl<'a> Syncer<'a> {
 
     /// The kind that the accepted manifest declares must be the locked kind. The install checks
     /// it before it publishes or records a tree, so no Python environment is built either. A
-    /// tree without a manifest, or a manifest whose kind cannot be read, is left to the readers
-    /// that refuse it.
+    /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too.
     fn check_manifest_kind(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
-        let declared = manifest.and_then(declared_kind);
-        match declared {
-            Some(kind) if kind != pack.kind.as_str() => Err(SyncError::ManifestMismatch {
+        if declared_kind(&pack.id, manifest)? == pack.kind.as_str() {
+            Ok(())
+        } else {
+            Err(SyncError::ManifestMismatch {
                 id: pack.id.clone(),
-            }),
-            _ => Ok(()),
+            })
         }
     }
 
