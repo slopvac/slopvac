@@ -27,8 +27,6 @@ use slopvac_plugins::sync::{Store, SyncError, verified_signer};
 use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
 use slopvac_plugins::{LoadError, PluginLoader};
 
-use crate::errors::CliError;
-
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
 /// hash, so it is the same on every machine: the system directories only.
 const PLUGIN_PATH: &str = "/usr/bin:/bin";
