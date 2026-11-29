@@ -25,6 +25,7 @@ use slopvac_config::{
 use slopvac_config::{Inputs, PackFile, PresetFailure, Presets, UnknownRule, unknown_rules};
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
+use slopvac_messages::Catalog as _;
 use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreId, GenreResult, GenreSource, KebabName,
     NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
@@ -33,6 +34,7 @@ use slopvac_packs::Packs;
 use slopvac_rules::MatchKind;
 use slopvac_styles::{BuiltinSource, Style};
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::lint_messages::{LintOptionError, LintSettingsText};
 use crate::rule_catalog::Catalog;
@@ -166,12 +168,13 @@ fn check_names(
             [head, key, ..] if head == "categories" => match category_of(rules, key) {
                 Ok(Some(_)) => {}
                 Ok(None) => {
+                    let unknown = LintOptionError::UnknownCategory {
+                        location: describe(&redacted(&setting.source, root)),
+                        category: format!("{key:?}"),
+                    };
                     return Err(located(CliError::escaping(
-                        "config-unknown-category",
-                        &format!(
-                            "{}: unknown category {key:?}; use a category from `slopvac rules`",
-                            describe(&redacted(&setting.source, root))
-                        ),
+                        unknown.code(),
+                        &slopvac_messages::render(&unknown),
                     )));
                 }
                 Err(ambiguous) => return Err(located(ambiguous.into())),
@@ -764,7 +767,11 @@ fn apply_thresholds(settings: &mut Settings, profile: &str, resolved: &Resolved,
 }
 
 fn internal(what: &str, err: impl std::fmt::Display) -> CliError {
-    CliError::new("settings-invalid", format!("{what}: {err}"))
+    let text = LintSettingsText::SettingsInvalid {
+        what: what.to_owned(),
+        detail: err.to_string(),
+    };
+    CliError::new(text.code(), slopvac_messages::render(&text))
 }
 
 /// What a `--category` or `--disable` name selects, with the plugin resolved.
@@ -785,10 +792,9 @@ fn selected(rules: &Catalog, names: &[String]) -> Result<Vec<Selected>, CliError
         } else if let Some(id) = rule_id_of(rules, name)? {
             out.push(Selected::Rule(id));
         } else {
-            return Err(CliError::new(
-                "usage",
-                format!("unknown category or rule {name:?}; see `slopvac rules`"),
-            ));
+            return Err(IoMessage::usage(&IoMessage::SelectionUnknown {
+                name: format!("{name:?}"),
+            }));
         }
     }
     Ok(out)
