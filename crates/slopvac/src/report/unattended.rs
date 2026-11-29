@@ -40,7 +40,8 @@ impl Channel {
     }
 }
 
-/// What the checks before the report is built found: the record and the time of the run.
+/// What the checks before the report is built found: the record, and the time the checks ran,
+/// which the rate-limit check counts from. The slot takes the time of its own claim.
 pub(super) struct Armed {
     store: Store,
     now: u64,
@@ -140,13 +141,14 @@ impl Armed {
         }
     }
 
-    /// Take one slot of the rate limit, just before `gh issue create`. A create that fails
-    /// afterwards still keeps its slot.
+    /// Take one slot of the rate limit, just before `gh issue create`, at the time of the
+    /// claim. A create that fails afterwards still keeps its slot.
     ///
     /// # Errors
     /// `report-rate-limited` when another run took the last slot, or `report-state-failed`.
-    pub(super) fn charge(&self) -> Result<(), CliError> {
-        self.store.claim(self.now).map_err(|e| match e {
+    pub(super) fn charge(&self, deps: &Deps<'_>) -> Result<(), CliError> {
+        let now = (deps.clock)().ok_or(StateProblem::Clock)?;
+        self.store.claim(now).map_err(|e| match e {
             ClaimError::Limited => ReportError::RateLimited.into(),
             ClaimError::NoConsent => ReportError::ConsentMissing.into(),
             ClaimError::Problem(problem) => problem.into(),
