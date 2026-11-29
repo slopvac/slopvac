@@ -121,7 +121,9 @@ impl Armed {
                     GhError::Failed(Some(code)) => say(&ReportText::GhExit {
                         code: code.to_string(),
                     }),
-                    GhError::Unreadable => phrase(ReportPhrase::GhFailedUnreadable),
+                    GhError::Unreadable | GhError::Undecodable(_) => {
+                        phrase(ReportPhrase::GhFailedUnreadable)
+                    }
                     GhError::Missing => phrase(ReportPhrase::GhMissingShort),
                     GhError::NotLoggedIn => phrase(ReportPhrase::GhNotLoggedInShort),
                     GhError::Failed(None) => phrase(ReportPhrase::GhTimedOut),
