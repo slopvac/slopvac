@@ -40,7 +40,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 
 | Item id | Command | State today |
 | --- | --- | --- |
-| `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Fails until Rust tests with that prefix exist. |
+| `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Runs the six tests in `mod golden` of `crates/slopvac-engine/tests/golden.rs`. Five of them lint the v3 golden inputs with the engine at the three profiles. A run passes only when its difference from the golden equals the one recorded, with a reason, in `golden-divergences.json`. The sixth checks that every recorded difference belongs to a run of the suite and has a reason. The item does not run the built binary: binary parity is `slopvac-8l4.3.72`. |
 | `accuracy` | the same, with `test(/^accuracy::/)` | Fails until they exist. |
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Fails until they exist. The matrix marks preserve rows `pending`. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
