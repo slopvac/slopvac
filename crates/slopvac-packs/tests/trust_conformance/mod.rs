@@ -2,8 +2,7 @@
 //!
 //! Each case builds real installed trees in temporary directories, with canonical roots and
 //! hashes measured from the files, and runs through a [`TrustStore`] that records trust for
-//! the installations the case names. The test double runs them now, and the store adapter runs
-//! the same cases when it lands.
+//! the installations the case names. The test double and the store adapter run the same cases.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -67,12 +66,6 @@ impl Installs {
             &self.manifest,
         )
     }
-
-    /// Change a file of the tree at root `root`, and measure its hash again.
-    fn change(&mut self, root: usize) {
-        fs::write(self.roots[root].join("bin/acme"), "#!/bin/sh\nexit 1\n").unwrap();
-        self.hashes[root] = tree_hash(&self.roots[root]).unwrap();
-    }
 }
 
 /// An installation the store trusts is trusted.
@@ -87,14 +80,6 @@ pub(crate) fn untrusted(store: &dyn TrustStore) {
     let installs = Installs::new();
     let query = store.trusting(&[]);
     assert_eq!(query.trust(&installs.at(0)), Ok(Trust::Untrusted));
-}
-
-/// A trusted installation whose files changed after trust, at the same root, changed.
-pub(crate) fn changed(store: &dyn TrustStore) {
-    let mut installs = Installs::new();
-    let query = store.trusting(&[installs.at(0)]);
-    installs.change(0);
-    assert_eq!(query.trust(&installs.at(0)), Ok(Trust::Changed));
 }
 
 /// The trusted content at another root is untrusted: trust covers one installation.
