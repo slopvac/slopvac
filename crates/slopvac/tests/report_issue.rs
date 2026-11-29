@@ -151,6 +151,7 @@ impl World {
             m,
             &Deps {
                 config_failure: None,
+                project_reports: true,
                 env: &self.env,
                 offline: self.offline,
                 cwd: self.cwd.clone(),
