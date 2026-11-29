@@ -109,10 +109,42 @@ impl Sandbox {
         .unwrap();
     }
 
-    /// `slopvac lint --format json doc.md`: the exit code, the report and stderr.
-    fn lint(&self) -> (Option<i32>, Value, String) {
+    /// The content hash that `plugins trust acme` records for the installed plugin, with the
+    /// record removed again, so the plugin is untrusted and only the hash remains.
+    fn trust_hash_of_acme(&self) -> String {
         let out = self
             .slopvac()
+            .args(["--offline", "plugins", "trust", "acme"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(out).unwrap();
+        let hash = text
+            .split_whitespace()
+            .find(|w| w.starts_with("sha256:"))
+            .unwrap_or_else(|| panic!("no content hash in {text:?}"))
+            .to_owned();
+        self.slopvac()
+            .args(["--offline", "plugins", "untrust", "acme"])
+            .assert()
+            .success();
+        hash
+    }
+
+    /// `slopvac lint --format json doc.md`: the exit code, the report and stderr.
+    fn lint(&self) -> (Option<i32>, Value, String) {
+        self.lint_with_trust(None)
+    }
+
+    /// [`Self::lint`] with `SLOPVAC_TRUST` set to `trust`, when given.
+    fn lint_with_trust(&self, trust: Option<&str>) -> (Option<i32>, Value, String) {
+        let mut cmd = self.slopvac();
+        if let Some(trust) = trust {
+            cmd.env("SLOPVAC_TRUST", trust);
+        }
+        let out = cmd
             .args(["lint", "--format", "json", "doc.md"])
             .output()
             .expect("run");
@@ -239,4 +271,110 @@ fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
+}
+
+/// An untrusted code plugin whose content hash `SLOPVAC_TRUST` names loads, and its rule
+/// reports. `CI` is unset, so the variable applies outside CI too (policies.md, section 1.4).
+#[test]
+fn a_code_plugin_named_in_slopvac_trust_loads_and_its_rule_reports() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    let hash = sandbox.trust_hash_of_acme();
+
+    let (code, report, stderr) = sandbox.lint_with_trust(Some(&hash));
+
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// `plugins status` reports a code plugin that `SLOPVAC_TRUST` names as trusted by it.
+#[test]
+fn plugins_status_reports_a_plugin_named_in_slopvac_trust_as_trusted_by_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    let hash = sandbox.trust_hash_of_acme();
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", &hash)
+        .args(["--offline", "plugins", "status"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("acme 1.0.0 (code): ") && l.ends_with("; trusted by SLOPVAC_TRUST")),
+        "{text}"
+    );
+}
+
+/// A token that is not a content hash stops `lint` with exit 2 and names the token.
+#[test]
+fn a_malformed_slopvac_trust_token_stops_lint_with_exit_2() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, _, stderr) = sandbox.lint_with_trust(Some("acme"));
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains("`acme` in SLOPVAC_TRUST is not a sha256 content hash"),
+        "{stderr}"
+    );
+}
+
+/// The same token stops `plugins status` with exit 2.
+#[test]
+fn a_malformed_slopvac_trust_token_stops_plugins_status_with_exit_2() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", "acme")
+        .args(["--offline", "plugins", "status"])
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("`acme` in SLOPVAC_TRUST is not a sha256 content hash"),
+        "{stderr}"
+    );
 }
