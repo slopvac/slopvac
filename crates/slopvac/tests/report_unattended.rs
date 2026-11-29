@@ -458,7 +458,10 @@ fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
 #[test]
 fn a_config_that_does_not_resolve_stops_an_unattended_run_with_its_own_error() {
     let mut w = World::candidate();
-    w.config_failure = Some(CliError::new("config-invalid", "slopvac.toml does not parse"));
+    w.config_failure = Some(CliError::new(
+        "config-invalid",
+        "slopvac.toml does not parse",
+    ));
     let before = w.record();
     let err = w.refusal();
     assert_eq!(err.code, "config-invalid", "{err}");
@@ -710,8 +713,7 @@ mod binary {
         let work = tempfile::tempdir().unwrap();
         let body = work.path().join("b.md");
         let (code, stderr) = finish(
-            slopvac(bin_dir.path(), state.path(), work.path())
-                .args(report_args(&body, &["--yes"])),
+            slopvac(bin_dir.path(), state.path(), work.path()).args(report_args(&body, &["--yes"])),
         );
         assert_eq!(code, Some(0), "{stderr}");
         let calls = std::fs::read_to_string(log).unwrap();
@@ -759,12 +761,12 @@ mod binary {
         let body = work.path().join("b.md");
         let sample = work.path().join("s.txt");
         std::fs::write(&sample, "text").unwrap();
-        let (code, stderr) = finish(
-            slopvac(bin_dir.path(), state.path(), work.path()).args(report_args(
+        let (code, stderr) = finish(slopvac(bin_dir.path(), state.path(), work.path()).args(
+            report_args(
                 &body,
                 &["--unattended", "--include-text", sample.to_str().unwrap()],
-            )),
-        );
+            ),
+        ));
         assert_eq!(code, Some(2), "{stderr}");
         assert!(stderr.contains("error[usage]"), "{stderr}");
     }

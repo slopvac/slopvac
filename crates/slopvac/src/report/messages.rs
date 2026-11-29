@@ -328,6 +328,17 @@ pub enum ReportText {
         /// The exit status, as digits.
         code: String,
     },
+    /// The answer of `gh issue list` did not decode: the kind of failure and where it is.
+    #[code("cli-report-decode-failure")]
+    #[text("{category} error at line {line}, column {column}")]
+    DecodeFailure {
+        /// The kind of failure: `io`, `syntax`, `data` or `end of input`.
+        category: String,
+        /// The line of the failure, as digits.
+        line: String,
+        /// The column of the failure, as digits.
+        column: String,
+    },
     /// A `--field` id the category does not have.
     #[code("cli-report-invalid-unknown-field")]
     #[text("unknown field id for `{category}`; its fields are: {known}")]
