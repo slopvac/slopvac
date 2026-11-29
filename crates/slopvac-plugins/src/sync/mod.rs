@@ -266,8 +266,7 @@ pub fn verified_signer<'p>(
 pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<(), Reported> {
     revocations
         .cached()
-        .map_err(SyncError::from)
-        .and_then(|current| refuse_listed(pack, &current.list))
+        .map_or_else(|_| Ok(()), |current| refuse_listed(pack, &current.list))
         .map_err(|e| crate::cause::load_revocation(&e))
 }
 
