@@ -173,7 +173,9 @@ mod conformance {
     #[rstest::rstest]
     #[case::status(&["--offline", "plugins", "status"])]
     #[case::sync(&["--offline", "plugins", "sync"])]
-    fn a_version_1_store_with_a_pin_is_a_damaged_store_that_stops_the_command(#[case] args: &[&str]) {
+    fn a_version_1_store_with_a_pin_is_a_damaged_store_that_stops_the_command(
+        #[case] args: &[&str],
+    ) {
         let sandbox = Sandbox::new();
         let before = write_version_1_pin(&sandbox);
         let out = sandbox.slopvac().args(args).assert().code(2);
@@ -230,7 +232,8 @@ mod conformance {
                 ),
             ),
             Damage::UnknownField => {
-                "{\"schema_version\":2,\"records\":[],\"pins\":[],\"LEAKME-SECRET-123\":1}".to_owned()
+                "{\"schema_version\":2,\"records\":[],\"pins\":[],\"LEAKME-SECRET-123\":1}"
+                    .to_owned()
             }
             Damage::PinKey => store("", &pin_json("ghcr.io", "LEAKME-SECRET-123")),
             Damage::RecordHash => store(
@@ -1861,7 +1864,10 @@ mod conformance {
 
     /// A data plugin `style` signed by `key` in namespace `acme`, cached in the sandbox's plugin
     /// store the way an earlier online sync leaves it, and locked with its signature.
-    fn cache_signed_style(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fixture::Published {
+    fn cache_signed_style(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
         let p = signed_fixture::publish(
             key,
             "acme",
@@ -1984,7 +1990,12 @@ mod conformance {
     }
 
     /// Pin the key `b64` with fingerprint `fingerprint` for `acme` on `registry` through the binary.
-    fn pin_text_through_the_binary(sandbox: &Sandbox, b64: &str, fingerprint: &str, registry: &str) {
+    fn pin_text_through_the_binary(
+        sandbox: &Sandbox,
+        b64: &str,
+        fingerprint: &str,
+        registry: &str,
+    ) {
         let file = sandbox.dir.path().join(format!("acme-{registry}.pub"));
         fs::write(&file, format!("untrusted comment: test key\n{b64}\n")).unwrap();
         sandbox
@@ -1998,7 +2009,13 @@ mod conformance {
 
     /// Pin the key `b64` with fingerprint `fingerprint` for `namespace` on `registry` through the
     /// binary.
-    fn pin_text_in(sandbox: &Sandbox, namespace: &str, b64: &str, fingerprint: &str, registry: &str) {
+    fn pin_text_in(
+        sandbox: &Sandbox,
+        namespace: &str,
+        b64: &str,
+        fingerprint: &str,
+        registry: &str,
+    ) {
         let file = sandbox
             .dir
             .path()
@@ -2163,7 +2180,10 @@ mod conformance {
 
     /// `fmt` signed by `key`, with `key` pinned through the binary and the tree installed by an
     /// offline sync: what a person holds before `plugins trust`.
-    fn install_signed_fmt(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fixture::Published {
+    fn install_signed_fmt(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
         pin_through_the_binary(sandbox, key);
         let published = cache_signed_fmt(sandbox, key);
         sandbox
