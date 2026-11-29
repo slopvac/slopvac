@@ -67,3 +67,21 @@ fn a_style_whose_parent_is_missing_leaves_the_genre_layer_on() {
     assert_eq!(presets.style_layers(&listed), Vec::<Vec<Setting>>::new());
     assert!(presets.genre_settings(&listed));
 }
+
+/// A parent's `genre_settings = false` counts only when the config lists the parent too. A
+/// child that extends it keeps the default, so listing only the child leaves the layer on.
+#[rstest]
+#[case::only_the_child(&["child"], true)]
+#[case::the_child_and_the_parent(&["child", "parent"], false)]
+fn a_parent_turns_the_genre_layer_off_only_when_it_is_listed(
+    #[case] listed: &[&str],
+    #[case] expected: bool,
+) {
+    let source = MapSource::new()
+        .with("parent", OFF)
+        .with("child", "schema_version = 3\nextends = [\"parent\"]\n");
+    assert_eq!(
+        StylePresets(source).genre_settings(&names(listed)),
+        expected
+    );
+}
