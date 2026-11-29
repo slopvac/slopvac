@@ -134,7 +134,11 @@ fn rules_shows_the_shifted_style_level(
     #[case] expected: &str,
 ) {
     let dir = shifted(style, shift);
-    assert_eq!(rules_level(dir.path(), rule), expected, "rules --format json");
+    assert_eq!(
+        rules_level(dir.path(), rule),
+        expected,
+        "rules --format json"
+    );
 }
 
 #[rstest]
@@ -148,7 +152,11 @@ fn explain_shows_the_shifted_style_level(
     #[case] expected: &str,
 ) {
     let dir = shifted(style, shift);
-    assert_eq!(explain_level(dir.path(), rule), expected, "explain --format json");
+    assert_eq!(
+        explain_level(dir.path(), rule),
+        expected,
+        "explain --format json"
+    );
 }
 
 /// The exit code and the `error[<code>]` code of a run, if it printed one.
@@ -198,4 +206,25 @@ fn every_command_accepts_and_refuses_the_same_style_names(
         expected,
         "{cmd} with styles = [{name:?}]"
     );
+}
+
+/// The `unknown-style` refusal of every command names the `core:legacy-<profile>` styles among
+/// the styles that ship (docs/hooks.md lists `core:legacy-strict`).
+#[rstest]
+fn every_refusal_lists_the_legacy_styles(#[values("lint", "rules", "explain")] cmd: &str) {
+    let dir = project("schema_version = 3\nstyles = [\"no-such-style\"]\n");
+    let out = slopvac(dir.path()).args(command(cmd)).output().expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let shipped = stderr
+        .split_once("the styles that ship are: ")
+        .and_then(|(_, rest)| rest.lines().next())
+        .map(|list| list.trim_end().trim_end_matches('.'))
+        .unwrap_or_else(|| panic!("{cmd}: no list of shipped styles: {stderr}"));
+    let names: Vec<&str> = shipped.split(", ").collect();
+    for legacy in ["core:legacy-strict", "core:legacy-normal", "core:legacy-relaxed"] {
+        assert!(
+            names.contains(&legacy),
+            "{cmd} lists {names:?}, without {legacy}"
+        );
+    }
 }
