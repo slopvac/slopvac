@@ -195,6 +195,8 @@ It applies the rules above with these differences:
 - It has one split. Defect-bank entries are single texts, and the seeded documents are not committed.
 - Recall counts each `bad` text in the bank and each adjudicated true positive. A rule must fire anywhere in a bank text, or within one line of a label.
 - A false positive is a rule that fires on a `good` text.
+- Only rates the baseline stores are compared. `gate.py` invents a zero false-positive baseline for a rule the baseline lacks. The Rust test lists such a rule and gates only its human-text count. At least one stored rate with 10 or more cases must be gated, or the test fails.
+- It reads only files that git tracks in `corpus` and `labels/rule-accuracy`, so a stray file cannot change a count.
 - Precision is gated for a rule with at least 20 adjudicated true positives, which is one rule.
 
 ```sh

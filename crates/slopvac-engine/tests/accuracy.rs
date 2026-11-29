@@ -33,8 +33,8 @@ mod accuracy {
     use slopvac_model::PackId;
     use slopvac_rules::{CompileOptions, RuleSet};
     use stats::{
-        Counts, RecordContext, Scorecard, check_gated, check_inputs, check_manifest,
-        check_record_allowed, check_recordable, compare, recording_requested,
+        Counts, RecordContext, Scorecard, check_baseline, check_gated, check_inputs,
+        check_manifest, check_record_allowed, check_recordable, compare, recording_requested,
     };
 
     use crate::common::settings;
@@ -128,6 +128,24 @@ mod accuracy {
             .collect()
     }
 
+    /// The files git tracks under `pathspec`, relative to `cwd`. Untracked files never reach
+    /// the run, so a stray file cannot change a count under an unchanged commit. The record
+    /// path and the compare path read this same set.
+    fn tracked_files(cwd: &Path, pathspec: &str) -> Vec<PathBuf> {
+        let out = std::process::Command::new("git")
+            .args(["ls-files", "-z", "--", pathspec])
+            .current_dir(cwd)
+            .output()
+            .unwrap_or_else(|e| panic!("git ls-files: {e}"));
+        assert!(out.status.success(), "git ls-files {pathspec} failed");
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    }
+
     fn fires(found: &Found, rule: &str, lo: usize, hi: usize) -> bool {
         found
             .iter()
@@ -143,13 +161,10 @@ mod accuracy {
         card: &mut Scorecard,
     ) -> BTreeMap<String, u64> {
         let mut positives: BTreeMap<String, u64> = BTreeMap::new();
-        let mut label_files: Vec<PathBuf> = std::fs::read_dir(dir.join("labels/rule-accuracy"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
-            .collect();
+        let mut label_files = tracked_files(dir, "labels/rule-accuracy");
+        label_files.retain(|p| p.extension().is_some_and(|e| e == "jsonl"));
         label_files.sort();
-        for file in label_files {
+        for file in label_files.iter().map(|f| dir.join(f)) {
             for line in read(&file).lines().filter(|l| !l.is_empty()) {
                 let mut row: LabelRow = serde_json::from_str(line)
                     .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
@@ -197,6 +212,16 @@ mod accuracy {
             .iter()
             .filter(|d| d["committed"] == true)
             .collect();
+        let tracked: std::collections::BTreeSet<PathBuf> =
+            tracked_files(&dir, "corpus").into_iter().collect();
+        for d in &docs {
+            let path = PathBuf::from(d["path"].as_str().unwrap());
+            assert!(
+                tracked.contains(&path),
+                "{} is in the manifest but git does not track it",
+                path.display()
+            );
+        }
         let texts: Vec<(String, String)> = docs
             .iter()
             .map(|d| {
@@ -326,6 +351,9 @@ mod accuracy {
                 m.baseline, m.current
             );
         }
+        if let Err(why) = check_baseline(&baseline.card) {
+            panic!("the baseline is unusable: {}", why.describe());
+        }
         if let Err(why) = check_inputs(run.documents, run.bank_entries, &run.card) {
             panic!("the run is unusable: {}", why.describe());
         }
@@ -348,6 +376,28 @@ mod accuracy {
                 .map(stats::Regression::describe)
                 .collect::<Vec<_>>()
                 .join("\n")
+        );
+    }
+
+    #[test]
+    fn only_git_tracked_files_are_listed() {
+        let repo = tempfile::tempdir().unwrap();
+        let run = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo.path())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        run(&["init", "-q"]);
+        std::fs::create_dir(repo.path().join("labels")).unwrap();
+        std::fs::write(repo.path().join("labels/tracked.jsonl"), "{}\n").unwrap();
+        std::fs::write(repo.path().join("labels/stray.jsonl"), "{}\n").unwrap();
+        run(&["add", "labels/tracked.jsonl"]);
+        assert_eq!(
+            tracked_files(repo.path(), "labels"),
+            [PathBuf::from("labels/tracked.jsonl")]
         );
     }
 }

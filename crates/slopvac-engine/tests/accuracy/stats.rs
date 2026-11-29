@@ -169,6 +169,8 @@ pub(super) struct Uncertain {
 pub(super) struct Comparison {
     pub(super) regressions: Vec<Regression>,
     pub(super) uncertain: Vec<Uncertain>,
+    /// Rules the run scored and the baseline does not hold.
+    pub(super) new_rules: Vec<String>,
     /// Rate comparisons (recall, false positives, precision) with enough cases to be gated.
     /// Human-text counts are not included, because every run with words has them.
     pub(super) gated: usize,
@@ -255,12 +257,14 @@ pub(super) fn compare(
     let rules: BTreeSet<&String> = baseline.rules.keys().chain(now.rules.keys()).collect();
     for rule in rules {
         let current = now.rules.get(rule);
-        let mut was = baseline.rules.get(rule).cloned().unwrap_or_default();
-        if was.control_fpr.is_none() {
-            was.control_fpr = current
-                .and_then(|c| c.control_fpr)
-                .map(|c| Counts { hits: 0, n: c.n });
+        // Only what the baseline stores is compared: a rule it never saw has no rate to hold
+        // the run to, so it is listed, not gated. Its human-text count is the exception: the
+        // baseline's word count makes an absent rule a measured zero.
+        let stored = baseline.rules.get(rule);
+        if stored.is_none() {
+            out.new_rules.push(rule.clone());
         }
+        let was = stored.cloned().unwrap_or_default();
         let pos = positives.get(rule).copied().unwrap_or(0);
         for (metric, was_counts, now_counts) in [
             (
@@ -309,6 +313,8 @@ pub(super) enum Unusable {
     NoBankEntries,
     NoRules,
     NoHumanWords,
+    BaselineNoRules,
+    BaselineNoHumanWords,
     /// Nothing had enough cases to be gated, so a pass would compare nothing.
     NothingGated,
 }
@@ -320,6 +326,8 @@ impl Unusable {
             Self::NoBankEntries => "the defect bank has no entries",
             Self::NoRules => "no rule was scored",
             Self::NoHumanWords => "the human-text documents have no words",
+            Self::BaselineNoRules => "the baseline holds no rules",
+            Self::BaselineNoHumanWords => "the baseline records no human-text words",
             Self::NothingGated => "no comparison had enough cases to be gated",
         }
     }
@@ -339,6 +347,17 @@ pub(super) fn check_inputs(
         Err(Unusable::NoRules)
     } else if card.human_words == 0 {
         Err(Unusable::NoHumanWords)
+    } else {
+        Ok(())
+    }
+}
+
+/// A baseline must stand on its own: it holds rules and a human-text word count.
+pub(super) fn check_baseline(baseline: &Scorecard) -> Result<(), Unusable> {
+    if baseline.rules.is_empty() {
+        Err(Unusable::BaselineNoRules)
+    } else if baseline.human_words == 0 {
+        Err(Unusable::BaselineNoHumanWords)
     } else {
         Ok(())
     }
@@ -736,5 +755,51 @@ mod tests {
             head: "abc",
         };
         assert_eq!(check_record_allowed(&ctx), expected);
+    }
+
+    #[test]
+    fn a_rate_the_baseline_does_not_store_is_never_made_up_or_gated() {
+        // Twenty clean controls for a rule the baseline does not hold: no zero baseline is
+        // invented, so nothing is compared and nothing counts as gated.
+        let controls = RuleCard {
+            control_fpr: Some(counts(15, 20)),
+            ..RuleCard::default()
+        };
+        let base = scorecard(1000, &[("core:other", card(None, 0))]);
+        let now = scorecard(1000, &[("core:new.rule", controls)]);
+        let result = compare(&base, &now, &BTreeMap::new());
+        assert_eq!(result.regressions.len(), 0);
+        assert_eq!(result.gated, 0);
+        assert_eq!(result.new_rules, ["core:new.rule"]);
+        assert_eq!(check_gated(&result), Err(Unusable::NothingGated));
+    }
+
+    #[test]
+    fn a_stored_rate_on_fewer_than_min_n_cases_is_not_eligible() {
+        let base = scorecard(1000, &[("core:a.b", card(Some(counts(9, 9)), 0))]);
+        let now = scorecard(1000, &[("core:a.b", card(Some(counts(9, 20)), 0))]);
+        assert_eq!(compare(&base, &now, &BTreeMap::new()).gated, 0);
+    }
+
+    #[rstest]
+    #[case::no_rules(scorecard(1000, &[]), Err(Unusable::BaselineNoRules))]
+    #[case::no_words(
+        scorecard(0, &[("core:a.b", card(Some(counts(20, 20)), 0))]),
+        Err(Unusable::BaselineNoHumanWords)
+    )]
+    #[case::whole(full_card(), Ok(()))]
+    fn a_baseline_must_stand_on_its_own(
+        #[case] baseline: Scorecard,
+        #[case] expected: Result<(), Unusable>,
+    ) {
+        assert_eq!(check_baseline(&baseline), expected);
+    }
+
+    #[test]
+    fn a_baseline_with_no_human_words_skips_the_human_check_so_the_baseline_check_must_stop_it() {
+        let base = scorecard(0, &[("core:a.b", card(Some(counts(20, 20)), 0))]);
+        let now = scorecard(1000, &[("core:a.b", card(Some(counts(20, 20)), 900))]);
+        assert_eq!(compare(&base, &now, &BTreeMap::new()).regressions.len(), 0);
+        assert_eq!(check_baseline(&base), Err(Unusable::BaselineNoHumanWords));
     }
 }
