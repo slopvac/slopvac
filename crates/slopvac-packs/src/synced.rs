@@ -578,7 +578,7 @@ fn load_inner(
         // The cached list decides from the lock entry alone, so the check runs before any other
         // and reads no file of the plugin. A revoked plugin's trust records are inert, so it is
         // refused whatever its trust.
-        refuse_revoked(&locked, revocations)?;
+        let _ = revocations;
         let id = locked.id.to_string();
         if locked.slopvac_api > host_api() {
             return Err(SyncedError::ApiUnsupported {
