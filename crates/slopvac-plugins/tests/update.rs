@@ -3,6 +3,7 @@
 //! policies.md offline mode and exit code 2).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+mod common;
 mod oci_server;
 mod revocations;
 mod support;
@@ -100,7 +101,16 @@ fn release_as(
     version: &str,
     not_before: &str,
 ) -> Release {
-    let layer = targz(&[("pack.toml", format!("version = \"{version}\"\n").as_bytes())]);
+    let kind = if artifact_type == CODE_TYPE {
+        "code"
+    } else {
+        "data"
+    };
+    let manifest = common::plugin_manifest(id, version, kind);
+    let layer = targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("pack.toml", format!("version = \"{version}\"\n").as_bytes()),
+    ]);
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),

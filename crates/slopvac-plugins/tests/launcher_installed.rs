@@ -103,7 +103,9 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn git_source_syncs_through_the_current_executable() {
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
     let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
         ("pack.toml", b"id = \"style\"\n"),
         ("rules/a.yml", b"rule: a\n"),
     ];
