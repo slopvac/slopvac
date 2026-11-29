@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use slopvac_messages::Catalog as _;
 use slopvac_packs::{
     CodePluginContext, CodePluginError, SyncedError, TooLargePart, load_code_plugin,
 };
@@ -24,6 +25,9 @@ use slopvac_plugins::{LoadError, PluginLoader};
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
 /// hash, so it is the same on every machine: the system directories only.
 const PLUGIN_PATH: &str = "/usr/bin:/bin";
+
+pub(crate) mod messages;
+use messages::PluginLoadMessage;
 
 /// Why a plugin did not load. Each cause renders catalog text and has a stable code.
 #[derive(Debug, thiserror::Error)]
@@ -40,7 +44,10 @@ impl LoadRefusal {
     /// The stable code of the text of this refusal.
     pub(crate) fn code(&self) -> &'static str {
         match self {
-            Self::Synced(e) => e.code().unwrap_or("plugin-not-loaded"),
+            // The code is the catalog's, so the literal is not written twice.
+            Self::Synced(e) => e
+                .code()
+                .unwrap_or_else(|| PluginLoadMessage::NotLoaded.code()),
             Self::Code(e) => e.code(),
         }
     }

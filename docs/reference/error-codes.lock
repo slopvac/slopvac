@@ -149,6 +149,11 @@ cli-report-warning text
 cli-report-write-failed text
 cli-report-yes-help text
 cli-rule-level-invalid text
+cli-severity-help text
+cli-severity-later-code text
+cli-severity-location text
+cli-severity-shift-from text
+cli-severity-unknown-style text
 cli-stdin-document-too-large text
 cli-stdin-fix-unsupported text
 cli-stdin-language-invalid text
@@ -157,6 +162,17 @@ cli-stdin-not-readable text
 cli-stdin-not-utf8 text
 cli-stdin-option-unsupported text
 cli-stdin-path-given text
+cli-terms-blocklist-uncompilable text
+cli-terms-entry-numbered text
+cli-terms-entry-unnumbered text
+cli-terms-load-blocklist text
+cli-terms-load-terms-file text
+cli-terms-malformed text
+cli-terms-no-schema-version text
+cli-terms-not-readable text
+cli-terms-schema-version-unsupported text
+cli-terms-too-large text
+cli-terms-unknown-key text
 command-not-wired error
 comment-rule-named-not-run notice
 comment-rules-not-run notice
@@ -259,6 +275,7 @@ config-list-too-long text
 config-list-too-short text
 config-missing-key error
 config-no-schema-version text
+config-not-found error
 config-noun-index-name text
 config-noun-pack-id text
 config-noun-plugin-id text
@@ -511,6 +528,7 @@ engine-tag-build-budget text
 engine-tag-limit text
 engine-tag-lookup-budget text
 engine-terms-error text
+engine-unavailable error
 engine-vocabulary-match text
 engine-walk-error text
 explain-config-format-unsupported error
@@ -827,6 +845,7 @@ plugin-loader-not-code text
 plugin-manifest-mismatch error
 plugin-not-code error
 plugin-not-installed error
+plugin-not-loaded error
 plugin-not-locked error
 plugin-output-invalid error
 plugin-protocol-violation error
@@ -1773,6 +1792,9 @@ review-model-missing error
 review-model-reported-mismatch notice
 review-model-same notice
 review-model-unchecked notice
+review-payload-item-missing text
+review-payload-line-zero text
+review-payload-role-unknown text
 review-provider-item-failed text
 review-provider-items-failed text
 review-provider-missing error
@@ -1933,6 +1955,7 @@ terms-import-skipped text
 terms-import-summary text
 terms-import-words-array text
 terms-import-words-quote text
+terms-invalid error
 terms-list-about text
 terms-min-help text
 terms-mode-exact text

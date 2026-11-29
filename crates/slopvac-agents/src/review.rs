@@ -5,6 +5,7 @@
 //! during lint or offline, and receives only the text the review type needs.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -12,7 +13,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use slopvac_messages::Catalog;
-use slopvac_model::{Notice, NoticeLevel, SchemaVersion};
+use slopvac_model::{ItemLocation, ItemRole, Notice, NoticeLevel, SchemaVersion};
 use slopvac_plugins::hooks::{CompleteItem, CompleteRequest, ProviderTask};
 use slopvac_update::messages::UpdateMessage;
 
@@ -237,8 +238,7 @@ pub fn compare_models(author: Option<&str>, reviewer: &str) -> ModelCheck {
 pub struct PayloadItem {
     /// What the text is: `changed`, `added`, `dropped`, `original_document` or
     /// `revised_document`.
-    #[schemars(extend("type" = "string", "enum" = ["changed", "added", "dropped", "original_document", "revised_document"]))]
-    pub role: &'static str,
+    pub role: ItemRole,
     /// Line of `text` in its document: the revision, except for `dropped` and
     /// `original_document`, which sit in the original.
     #[schemars(range(min = 1))]
@@ -281,9 +281,9 @@ pub fn payload(kind: ReviewType, report: &Report, original: &str, revised: &str)
                 .iter()
                 .map(|c| PayloadItem {
                     role: if c.change == "added" {
-                        "added"
+                        ItemRole::Added
                     } else {
-                        "changed"
+                        ItemRole::Changed
                     },
                     line: c.line,
                     text: c.text.clone(),
@@ -291,7 +291,7 @@ pub fn payload(kind: ReviewType, report: &Report, original: &str, revised: &str)
                 })
                 .collect();
             items.extend(report.dropped.iter().map(|d| PayloadItem {
-                role: "dropped",
+                role: ItemRole::Dropped,
                 line: d.line,
                 text: d.text.clone(),
                 original: None,
@@ -305,13 +305,13 @@ pub fn payload(kind: ReviewType, report: &Report, original: &str, revised: &str)
             kind: "document",
             items: vec![
                 PayloadItem {
-                    role: "original_document",
+                    role: ItemRole::OriginalDocument,
                     line: 1,
                     text: original.to_owned(),
                     original: None,
                 },
                 PayloadItem {
-                    role: "revised_document",
+                    role: ItemRole::RevisedDocument,
                     line: 1,
                     text: revised.to_owned(),
                     original: None,
@@ -503,14 +503,16 @@ pub fn not_a_provider() -> AgentsError {
 /// The items a provider receives for `payload`: each payload item's text in an item of its
 /// own, and the sentence before a change in a context item right after it. Each item carries a
 /// fixed instruction, so no document text reaches the instructions.
-#[must_use]
-pub fn provider_items(payload: &Payload) -> Vec<SentItem> {
+///
+/// # Errors
+/// A payload item has a role this build does not know. That is a coding mistake.
+pub fn provider_items(payload: &Payload) -> Result<Vec<SentItem>, AgentsError> {
     let mut items = Vec::new();
     for (index, item) in payload.items.iter().enumerate() {
         let position = index + 1;
         items.push(SentItem {
             id: position.to_string(),
-            instruction: instruction(item.role, item.original.is_some()).as_static(),
+            instruction: instruction(item.role, item.original.is_some())?.as_static(),
             text: item.text.clone(),
             item: index,
             context: false,
@@ -525,7 +527,7 @@ pub fn provider_items(payload: &Payload) -> Vec<SentItem> {
             });
         }
     }
-    items
+    Ok(items)
 }
 
 /// The `provider/complete` request for `items`, or `None` when nothing would be sent: a type
@@ -552,17 +554,30 @@ pub fn provider_request(
     Some(CompleteRequest::new(task, model.map(str::to_owned), sent))
 }
 
-/// The instruction for a payload item of `role`. The roles are the closed set that
-/// [`payload`] builds.
-fn instruction(role: &str, with_original: bool) -> AgentsPhrase {
-    match (role, with_original) {
-        ("changed", true) => AgentsPhrase::InstructionChangedWithOriginal,
-        ("changed", false) => AgentsPhrase::InstructionChanged,
-        ("added", _) => AgentsPhrase::InstructionAdded,
-        ("dropped", _) => AgentsPhrase::InstructionDropped,
-        ("original_document", _) => AgentsPhrase::InstructionOriginalDocument,
-        _ => AgentsPhrase::InstructionRevisedDocument,
-    }
+/// The instruction for a payload item of `role`.
+///
+/// # Errors
+/// The role is one this build does not know. `ItemRole` is `#[non_exhaustive]`, so the compiler
+/// cannot prove the match complete. No caller can build such a role, so this is a coding
+/// mistake and never a silent default.
+fn instruction(role: ItemRole, with_original: bool) -> Result<AgentsPhrase, AgentsError> {
+    Ok(match (role, with_original) {
+        (ItemRole::Changed, true) => AgentsPhrase::InstructionChangedWithOriginal,
+        (ItemRole::Changed, false) => AgentsPhrase::InstructionChanged,
+        (ItemRole::Added, _) => AgentsPhrase::InstructionAdded,
+        (ItemRole::Dropped, _) => AgentsPhrase::InstructionDropped,
+        (ItemRole::OriginalDocument, _) => AgentsPhrase::InstructionOriginalDocument,
+        (ItemRole::RevisedDocument, _) => AgentsPhrase::InstructionRevisedDocument,
+        (_, _) => return Err(payload_invalid(AgentsPhrase::PayloadItemRoleUnknown)),
+    })
+}
+
+/// The error for a payload that breaks an invariant of this crate.
+fn payload_invalid(reason: AgentsPhrase) -> AgentsError {
+    AgentsError::coded(&AgentsMessage::NoticeInvalid {
+        notice_code: "review-payload".to_owned(),
+        reason: reason.as_static().to_owned(),
+    })
 }
 
 /// Everything about the environment that review depends on.
@@ -785,7 +800,7 @@ pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stop
         _ => None,
     };
     let request = if uses_provider {
-        provider_request(review_type, &provider_items(&payload), call_model)
+        provider_request(review_type, &provider_items(&payload)?, call_model)
     } else {
         None
     };
@@ -867,25 +882,22 @@ struct Sources {
     reviewer: &'static str,
 }
 
-/// Where a payload item sits, as a notice names it under `items`.
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct ItemLocation {
-    /// The payload item's role.
-    role: &'static str,
-    /// The payload item's line.
-    line: usize,
-}
-
 /// The `{role, line}` locations of payload items, for a notice's `items` key.
+///
+/// # Errors
+/// An index names no payload item, or an item sits at line 0. A payload line is one-based, so
+/// both are coding mistakes. No item is dropped.
 fn item_locations(payload: &Payload, indexes: &[usize]) -> Result<serde_json::Value, AgentsError> {
-    let locations: Vec<ItemLocation> = indexes
-        .iter()
-        .filter_map(|&i| payload.items.get(i))
-        .map(|item| ItemLocation {
-            role: item.role,
-            line: item.line,
-        })
-        .collect();
+    let mut locations = Vec::with_capacity(indexes.len());
+    for &index in indexes {
+        let item = payload
+            .items
+            .get(index)
+            .ok_or_else(|| payload_invalid(AgentsPhrase::PayloadItemMissing))?;
+        let line = NonZeroUsize::new(item.line)
+            .ok_or_else(|| payload_invalid(AgentsPhrase::PayloadItemLineZero))?;
+        locations.push(ItemLocation::new(item.role, line));
+    }
     serde_json::to_value(locations).map_err(|e| {
         AgentsError::usage_from(
             AgentsText::ReviewJsonFailed {
@@ -1034,7 +1046,7 @@ fn call_provider(
         .as_deref()
         .ok_or_else(|| AgentsError::coded(&AgentsMessage::ModelMissing))?;
     let model_source = sources.reviewer;
-    let items = provider_items(&plan.payload);
+    let items = provider_items(&plan.payload)?;
     let reply = provider.review(&ProviderRequest {
         task: call.task.as_str(),
         model,
@@ -1195,7 +1207,7 @@ fn assemble_report(payload: &Payload, answered: &[(&SentItem, &str, &str)]) -> S
             let item = payload.items.get(sent.item)?;
             let heading = AgentsText::ReportItem {
                 position: sent.item + 1,
-                role: item.role.to_owned(),
+                role: item.role.as_str().to_owned(),
                 line: item.line,
             }
             .to_string();

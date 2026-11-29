@@ -2181,3 +2181,185 @@ pointer = "/$defs/ExplainOutput/allOf/1/properties/suppression"
 kind = "property-removed"
 reason = "Generated schema: `RuleBody` folded into each definition that used it. Same accepted set (8l4.12.88 equivalence review)."
 approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/7/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of context-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/8/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/9/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-unknown-rule. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/10/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-same. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/11/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-reported-mismatch. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/7/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of context-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/8/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/9/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-unknown-rule. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/10/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-same. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/11/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-reported-mismatch. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/7/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of context-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/8/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/9/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-unknown-rule. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/10/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-same. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/11/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-reported-mismatch. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/7/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of context-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/8/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/9/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-unknown-rule. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/10/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-same. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/11/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-reported-mismatch. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/7/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of context-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/8/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-budget-exceeded. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/9/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of config-unknown-rule. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/10/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-same. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/11/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of review-model-reported-mismatch. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the documented data keys of `context-budget-exceeded`, `config-budget-exceeded`, `config-unknown-rule`, `review-model-same` and `review-model-reported-mismatch`. The keys and their values are unchanged, so the condition narrows only what slopvac already writes."
+approved_by = "contract owner (slopvac-8l4.2)"
