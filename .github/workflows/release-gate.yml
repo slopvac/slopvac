@@ -12,6 +12,13 @@ name: Release gate
 
 on:
   workflow_call:
+    inputs:
+      # The caller's tag. The gate checks the pending compatibility rows against it: a
+      # stable tag fails while any is pending, an rc tag only lists them.
+      tag:
+        description: "The tag this release run is for: rc/vX.Y.Z-rc.N or vX.Y.Z"
+        required: true
+        type: string
   # A change to the gate runs it on a hosted runner before it merges. The paths are the
   # gate's own files; every other pull request skips this workflow.
   pull_request:
@@ -112,6 +119,9 @@ jobs:
         run: cargo build --release --locked -p slopvac
 
       # `uv run` puts the dev environment first on PATH, so the gate's `python3 -m pytest`
-      # item finds the dev dependencies.
+      # item finds the dev dependencies. A release call passes its tag; the pull request
+      # run has none, so the expansion adds no `--tag` there.
       - name: Run the release gate (command items)
-        run: uv run --locked --extra dev python scripts/release_gate.py --commands-only
+        env:
+          GATE_TAG: ${{ inputs.tag }}
+        run: uv run --locked --extra dev python scripts/release_gate.py --commands-only ${GATE_TAG:+--tag "$GATE_TAG"}
