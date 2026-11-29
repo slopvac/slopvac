@@ -26,6 +26,7 @@ COMPAT = ROOT / "docs" / "contract" / "compat"
 DISPOSITIONS = COMPAT / "dispositions.toml"
 MATRIX_JSON = COMPAT / "matrix.json"
 MATRIX_MD = COMPAT / "matrix.md"
+PENDING = COMPAT / "pending.toml"
 
 VALID_DISPOSITIONS = ("preserve", "migrate", "remove")
 SOURCE_PREFIXES = ("cmd:", "opt:", "action:input:", "action:output:", "hook:")
@@ -123,7 +124,29 @@ def source_rows() -> list[dict]:
     return click_rows() + action_rows() + hook_rows()
 
 
-def build() -> list[dict]:
+from typing import NamedTuple
+
+
+class Tagged(NamedTuple):
+    row: str
+    kind: str
+    test: str
+    counts: bool
+
+
+def python_tags(root: Path = ROOT) -> list[Tagged]:
+    return []
+
+
+def collect_tags(root: Path = ROOT) -> list[Tagged]:
+    return []
+
+
+def tag_problems(rows: list[dict], tags: list[Tagged]) -> list[str]:
+    return []
+
+
+def build(tags: list[Tagged] | None = None) -> list[dict]:
     """Merge source rows and behaviour rows with their dispositions."""
     table = load_dispositions()
     rows = source_rows()
