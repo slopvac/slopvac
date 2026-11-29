@@ -40,6 +40,8 @@ files:
   - crates/slopvac/src/severity.rs
   - crates/slopvac/src/lint_terms.rs
   - crates/slopvac/src/plugin_loader.rs
+  - crates/slopvac/src/inspect.rs
+  - crates/slopvac/src/rule_catalog.rs
 ignores:
   # The form field labels go to GitHub issue forms, and open PR #798 edits the file.
   - crates/slopvac/src/report/fields.rs
