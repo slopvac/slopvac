@@ -8,7 +8,8 @@
 //! charge, but not before the integrity pass reads the files from disk.
 //! A plugin the lock lacks, a tree that is absent or differs from its digest, an extension API
 //! this build does not implement, a code plugin without trust and a `requires` loop each stop
-//! the run.
+//! the run. So does a plugin that the cached revocation list names, and a cached list that
+//! cannot be used.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -21,9 +22,10 @@ use slopvac_plugins::extract::{
     ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
 };
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
+use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
-use slopvac_plugins::{PluginError, RunError};
+use slopvac_plugins::{PluginError, Reported, RunError};
 use slopvac_rules::RuleSet;
 
 use crate::messages::PackMessage;
@@ -153,6 +155,12 @@ pub enum SyncedError {
         #[source]
         source: TrustQueryError,
     },
+    /// The cached revocation list names the plugin's locked artifact or the key that signed it
+    /// (`plugin-revoked`), or the cached list does not verify or cannot be read
+    /// (`revocation-cache-invalid`). None of its files load, for data and code plugins alike,
+    /// and the run exits 2. The text names no path.
+    #[error(transparent)]
+    Revoked(Reported),
 }
 
 /// The trust state of a code plugin's installed tree, as the caller's trust store records it.
@@ -165,6 +173,8 @@ pub enum Trust {
     Untrusted,
     /// Trust is recorded for this plugin at another tree hash: its files changed after trust.
     Changed,
+    /// The revocation list names this plugin, so its trust records are inert.
+    Revoked,
 }
 
 /// Why a trust store gave no answer. It carries no path, because the store's own errors can
@@ -279,6 +289,7 @@ impl SyncedError {
             }
             // A store that cannot answer reports the code of a trust store failure.
             Self::TrustUnchecked { .. } => RunError::setup_failed(String::new()).code(),
+            Self::Revoked(refusal) => slopvac_messages::Catalog::code(refusal),
         })
     }
 }
@@ -373,7 +384,11 @@ fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), Synced
 /// with only hooks or `prime` snippets: the load uses nothing of it, and its hooks are checked
 /// for trust when they start (plugin-protocol.md, section 1). Run after [`check_manifest`], so
 /// the manifest kind agrees with the lock kind.
-fn check_trust(subject: &TrustSubject<'_>, trust: &dyn TrustQuery) -> Result<(), SyncedError> {
+fn check_trust(
+    subject: &TrustSubject<'_>,
+    trust: &dyn TrustQuery,
+    revocations: &Revocations,
+) -> Result<(), SyncedError> {
     if subject.locked.kind == LockKind::Data || !subject.manifest.provides.needs_data_trust() {
         return Ok(());
     }
@@ -382,8 +397,22 @@ fn check_trust(subject: &TrustSubject<'_>, trust: &dyn TrustQuery) -> Result<(),
         Ok(Trust::Trusted) => Ok(()),
         Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
         Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
+        // The store read a list that a refresh cached after the load's own check, so the list
+        // check runs again and gives the refusal. If the list no longer names the plugin, the
+        // plugin stays untrusted, because the store found its records inert.
+        Ok(Trust::Revoked) => match refuse_revoked(subject.locked, revocations) {
+            Err(refusal) => Err(refusal),
+            Ok(()) => Err(SyncedError::Untrusted { id }),
+        },
         Err(source) => Err(SyncedError::TrustUnchecked { id, source }),
     }
+}
+
+/// Refuse `locked` when the cached revocation list names its artifact or signing key, or when
+/// the cached list cannot be used. The check reads the cache only and never fetches, so with
+/// no list cached the plugin loads (threat model R3).
+fn refuse_revoked(locked: &LockedPack, revocations: &Revocations) -> Result<(), SyncedError> {
+    slopvac_plugins::sync::refuse_revoked(locked, revocations).map_err(SyncedError::Revoked)
 }
 
 /// Check that each plugin the manifest requires is loaded already, at a satisfying version.
@@ -418,10 +447,14 @@ fn check_requirements(pack: &LoadedPack, loaded: &[LoadedPack]) -> Result<(), Sy
 /// [`Packs::with_synced`].
 ///
 /// A signed entry loads only while `policy` pins its signing key for the registry host and
-/// namespace of its source. The load checks each plugin before it reads a file of the plugin.
+/// namespace of its source. A plugin whose locked artifact or signing key the list cached in
+/// `revocations` names does not load. The load reads that cache only and never fetches. The
+/// load checks each plugin before it reads a file of the plugin.
 ///
 /// # Errors
-/// [`SyncedError`]: a plugin the lock does not pin ([`SyncedError::NotLocked`]), a signing key
+/// [`SyncedError`]: a plugin the cached revocation list names, or a cached list that does not
+/// verify or cannot be read ([`SyncedError::Revoked`]), a plugin the lock does not pin
+/// ([`SyncedError::NotLocked`]), a signing key
 /// with no pin in `policy` for the entry ([`SyncedError::Signature`]), a tree that is
 /// absent or differs from its digest, an unsupported extension API, a manifest that disagrees
 /// with the lock, a code plugin that `trust` does not trust ([`SyncedError::Untrusted`]),
@@ -435,6 +468,7 @@ pub fn load_synced(
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
+    revocations: &Revocations,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     load_synced_within(
         requested,
@@ -443,6 +477,7 @@ pub fn load_synced(
         store,
         trust,
         policy,
+        revocations,
         &mut Budget::default(),
     )
 }
@@ -459,6 +494,10 @@ pub fn load_synced(
 /// # Errors
 /// As [`load_synced`], [`SyncedError::TooLarge`] for a tree over that limit, and
 /// [`PackError::Budget`] (wrapped in [`SyncedError::Pack`]) when a budget is crossed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a load takes its lock, root, store, trust, keys, revocations and budget apart"
+)]
 pub fn load_synced_within(
     requested: &[PackId],
     lock: &Lockfile,
@@ -466,6 +505,7 @@ pub fn load_synced_within(
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
+    revocations: &Revocations,
     budget: &mut Budget,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     load_inner(
@@ -475,6 +515,7 @@ pub fn load_synced_within(
         store,
         trust,
         policy,
+        revocations,
         budget,
         #[cfg(feature = "test-support")]
         None,
@@ -491,7 +532,7 @@ pub fn load_synced_within(
 #[doc(hidden)]
 #[expect(
     clippy::too_many_arguments,
-    reason = "a load takes its lock, root, store, trust, keys and budget apart"
+    reason = "a load takes its lock, root, store, trust, keys, revocations and budget apart"
 )]
 pub fn load_synced_observed(
     requested: &[PackId],
@@ -500,6 +541,7 @@ pub fn load_synced_observed(
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
+    revocations: &Revocations,
     budget: &mut Budget,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<Vec<LoadedPack>, SyncedError> {
@@ -510,18 +552,15 @@ pub fn load_synced_observed(
         store,
         trust,
         policy,
+        revocations,
         budget,
         Some(after_hash),
     )
 }
 
-// The test seam adds the eighth argument.
-#[cfg_attr(
-    feature = "test-support",
-    expect(
-        clippy::too_many_arguments,
-        reason = "a load takes its lock, root, store, trust, keys and budget apart"
-    )
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a load takes its lock, root, store, trust, keys, revocations and budget apart"
 )]
 fn load_inner(
     requested: &[PackId],
@@ -530,11 +569,16 @@ fn load_inner(
     store: &Store,
     trust: &dyn TrustQuery,
     policy: &KeyPolicy,
+    revocations: &Revocations,
     budget: &mut Budget,
     #[cfg(feature = "test-support")] mut after_hash: Option<HashObserver<'_>>,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     let mut loaded: Vec<LoadedPack> = Vec::new();
     for locked in dependency_order(requested, lock)? {
+        // The cached list decides from the lock entry alone, so the check runs before any other
+        // and reads no file of the plugin. A revoked plugin's trust records are inert, so it is
+        // refused whatever its trust.
+        refuse_revoked(&locked, revocations)?;
         let id = locked.id.to_string();
         if locked.slopvac_api > host_api() {
             return Err(SyncedError::ApiUnsupported {
@@ -646,6 +690,7 @@ fn load_inner(
             check_trust(
                 &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),
                 trust,
+                revocations,
             )
         })?;
         check_requirements(&pack, &loaded)?;
@@ -664,6 +709,10 @@ impl Packs {
     /// emits a tag in `reserved`, the context tags the project's config declares, arriving as
     /// `SyncedError::Pack(PackError::Artifact { .. })`. That refusal has no stable code:
     /// [`PackError::code`] returns `None`. A caller with no such contexts passes `&[]`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys, revocations and reserved tags apart"
+    )]
     pub fn with_synced(
         requested: &[PackId],
         lock: &Lockfile,
@@ -671,6 +720,7 @@ impl Packs {
         store: &Store,
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
+        revocations: &Revocations,
         reserved: &[String],
     ) -> Result<Self, SyncedError> {
         Self::with_synced_within(
@@ -680,6 +730,7 @@ impl Packs {
             store,
             trust,
             policy,
+            revocations,
             Limits::default(),
             reserved,
             &[],
@@ -696,7 +747,7 @@ impl Packs {
     /// As [`Packs::with_synced`].
     #[expect(
         clippy::too_many_arguments,
-        reason = "a load takes its lock, root, store, trust, keys, budget and built-in rules apart"
+        reason = "a load takes its lock, root, store, trust, keys, revocations, budget and built-in rules apart"
     )]
     pub fn with_synced_within(
         requested: &[PackId],
@@ -705,6 +756,7 @@ impl Packs {
         store: &Store,
         trust: &dyn TrustQuery,
         policy: &KeyPolicy,
+        revocations: &Revocations,
         limits: Limits,
         reserved: &[String],
         built_in: &[&RuleSet],
@@ -722,6 +774,7 @@ impl Packs {
             store,
             trust,
             policy,
+            revocations,
             &mut budget,
         )?);
         Ok(Self::new_checked(packs, limits, reserved, built_in)?)
