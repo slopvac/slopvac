@@ -73,7 +73,8 @@ jobs:
       # A stable tag starts publish-pypi.yml and release.yml, and each runs its own
       # release gate. This step makes each wait for the other's gate job, so a gate
       # that fails in either workflow stops both. It reads Actions runs with the
-      # workflow token and fails closed.
+      # workflow token and fails closed. Only peer runs created with this run count, so
+      # an older push of the same tag and commit cannot approve a new one.
       - name: Check the peer release gate
         id: peer
         if: >-
@@ -84,9 +85,11 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           PEER: ${{ inputs.peer-workflow }}
+          RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 scripts/release_provenance.py check-peer-gate "$TAG" --repo "$REPO" --sha "$SHA" --workflow "$PEER"
+          python3 scripts/release_provenance.py check-peer-gate "$TAG" \
+            --repo "$REPO" --sha "$SHA" --workflow "$PEER" --run-id "$RUN_ID"
 
       # GitHub returns bypass_actors only to a token that can administer the
       # repository, which GITHUB_TOKEN cannot. The release App's installation token

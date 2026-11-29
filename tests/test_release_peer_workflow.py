@@ -8,12 +8,20 @@ and the two waits must not wait on each other.
 
 from __future__ import annotations
 
+import re
 import shlex
+from copy import deepcopy
 
 import pytest
 
-from tests.test_release_gate_workflow import ancestors, load, needs_of
-from tests.workflow_expr import evaluate
+from tests.test_release_gate_workflow import (
+    RELEASE_OUTPUTS,
+    STABLE_OUTPUTS,
+    ancestors,
+    load,
+    needs_of,
+)
+from tests.workflow_expr import evaluate, run_jobs
 
 PROVENANCE = "release-provenance.yml"
 PEER_COMMAND = [
@@ -27,6 +35,8 @@ PEER_COMMAND = [
     "$SHA",
     "--workflow",
     "$PEER",
+    "--run-id",
+    "$RUN_ID",
 ]
 # The check waits up to about two hours (tests/test_release_peer_gate.py), so the job
 # that runs it needs a longer timeout than the default ten minutes.
@@ -63,12 +73,14 @@ def test_the_reusable_workflow_takes_an_optional_peer_workflow_input():
 
 def test_the_peer_step_runs_the_command_with_the_runs_own_tag_commit_and_peer():
     step = peer_step()
-    assert shlex.split(step["run"]) == PEER_COMMAND
+    # The command may wrap over lines with a trailing backslash.
+    assert shlex.split(step["run"].replace("\\\n", " ")) == PEER_COMMAND
     assert step["env"] == {
         "TAG": "${{ github.ref_name }}",
         "REPO": "${{ github.repository }}",
         "SHA": "${{ github.sha }}",
         "PEER": "${{ inputs.peer-workflow }}",
+        "RUN_ID": "${{ github.run_id }}",
         "GH_TOKEN": "${{ github.token }}",
     }
 
@@ -120,20 +132,42 @@ def test_the_peer_step_runs_only_for_a_stable_tag_that_names_a_peer(context, run
     assert evaluate(peer_step()["if"], context) is runs
 
 
+def bare(condition: str) -> str:
+    return re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", " ".join(condition.split()))[1]
+
+
+def runs_after(step: dict, context: dict, job_status: str) -> bool:
+    """Whether Actions runs ``step`` when the job's status so far is ``job_status``.
+
+    A step whose `if:` names no status function runs as `success() && (<if>)`, so it
+    never runs once an earlier step failed or the run was cancelled.
+    """
+    return evaluate(f"success() && ({bare(step['if'])})", context, status=job_status)
+
+
 @pytest.mark.parametrize(
-    ("outcome", "fails"),
-    [("skipped", True), ("failure", True), ("cancelled", True), ("success", False)],
+    ("outcome", "job_status", "refuses"),
+    [
+        # A skipped required check leaves the job green, so the refusal must fail it.
+        ("skipped", "success", True),
+        ("success", "success", False),
+        # A failed or cancelled check already fails the job, and the refusal stays idle.
+        ("failure", "failure", False),
+        ("cancelled", "cancelled", False),
+    ],
 )
-def test_a_skipped_or_failed_peer_step_fails_the_job_when_a_peer_was_required(
-    outcome, fails
+def test_a_skipped_peer_check_is_refused_and_a_failed_one_fails_the_job_itself(
+    outcome, job_status, refuses
 ):
     context = {
         "inputs.require-candidate": True,
         "inputs.peer-workflow": "release.yml",
         "steps.peer.outcome": outcome,
     }
-    assert evaluate(refusal_step()["if"], context) is fails
+    assert runs_after(refusal_step(), context, job_status) is refuses
     assert refusal_step()["run"].rstrip().endswith("exit 1")
+    # The peer step itself fails the job when its command exits non-zero.
+    assert "continue-on-error" not in peer_step()
 
 
 def test_no_peer_wanted_means_no_refusal():
@@ -142,7 +176,32 @@ def test_no_peer_wanted_means_no_refusal():
         "inputs.peer-workflow": "",
         "steps.peer.outcome": "skipped",
     }
-    assert evaluate(refusal_step()["if"], context) is False
+    assert runs_after(refusal_step(), context, "success") is False
+
+
+@pytest.mark.parametrize(
+    ("workflow", "outputs", "provenance", "stopped"),
+    [
+        ("publish-pypi.yml", STABLE_OUTPUTS, "provenance", {"publish"}),
+        (
+            "release.yml",
+            RELEASE_OUTPUTS,
+            "custom-release-provenance",
+            {"sign", "host", "announce"},
+        ),
+    ],
+    ids=["pypi", "release"],
+)
+def test_a_failed_provenance_job_stops_the_jobs_that_publish(
+    workflow, outputs, provenance, stopped
+):
+    jobs = deepcopy(load(workflow)["jobs"])
+    for job in jobs.values():
+        if "fromJson" in str(job.get("if", "")):
+            job["if"] = "${{ true }}"
+    assert stopped <= run_jobs(jobs, {}, outputs)
+    after = run_jobs(jobs, {}, outputs, fail=frozenset({provenance}))
+    assert stopped.isdisjoint(after)
 
 
 def test_the_peer_step_has_an_id_for_the_refusal_to_read():
