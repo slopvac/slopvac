@@ -15,6 +15,7 @@
 mod common;
 mod oci_server;
 mod revocations;
+mod signed_fixture;
 mod support;
 
 use std::fs;
@@ -27,7 +28,7 @@ use slopvac_plugins::PluginError;
 use slopvac_plugins::extract::{Limits, tree_hash};
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::lock::Lockfile;
-use slopvac_plugins::oci::{Anonymous, Client};
+use slopvac_plugins::oci::{Anonymous, Client, Digest};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::KeyPolicy;
 use slopvac_plugins::sync::{Change, Network, Store, SyncError, SyncReport, Syncer, status};
@@ -452,6 +453,91 @@ const PY_FILES: &[(&str, &[u8])] = &[
         b"lock-version = \"1.0\"\ncreated-by = \"test\"\n",
     ),
 ];
+
+/// Where the tree of a plugin under test comes from.
+#[derive(Clone, Copy, Debug)]
+enum Source {
+    /// An archive in the project, `dist/py.tar.gz`.
+    Archive,
+    /// A commit of a git repository.
+    Git,
+}
+
+/// A manifest that is missing, is not UTF-8, is not TOML or names no kind cannot match the locked
+/// kind. Sync refuses the plugin before it publishes or records the tree, from an archive and
+/// from git alike, so no environment is built, though the lock names a Python code plugin.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::missing(None)]
+#[case::not_utf8(Some(
+    &b"# \xff\nschema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+       kind = \"code\"\n"[..]
+))]
+#[case::not_toml(Some(&b"kind = \"code\"\nthis line is not toml\n"[..]))]
+#[case::no_kind(Some(
+    &b"schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n"[..]
+))]
+fn a_manifest_that_names_no_kind_is_refused_before_the_tree_is_published(
+    #[case] manifest: Option<&[u8]>,
+    #[values(Source::Archive, Source::Git)] source: Source,
+) {
+    use common::fake_uv::{Fake, fake_uv};
+    use slopvac_plugins::pyenv::EnvStore;
+    use slopvac_plugins::sync::PythonBuild;
+
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("plugin.py", b"print('plugin')\n"),
+        (
+            "pylock.toml",
+            b"lock-version = \"1.0\"\ncreated-by = \"test\"\n",
+        ),
+    ];
+    if let Some(manifest) = manifest {
+        files.push(("slopvac-plugin.toml", manifest));
+    }
+    let env = Env::new();
+    let remote = Remote::with_files(&files, &[]);
+    let (locked_source, digest) = match source {
+        Source::Archive => {
+            let archive = signed_fixture::targz(&files);
+            fs::create_dir_all(env.project.path().join("dist")).unwrap();
+            fs::write(env.project.path().join("dist/py.tar.gz"), &archive).unwrap();
+            ("dist/py.tar.gz".to_owned(), Digest::of(&archive).to_string())
+        }
+        Source::Git => (
+            format!("git+{LOCKED_HOST}repo@{}", remote.commit),
+            expected_digest(&files),
+        ),
+    };
+    let lock = Lockfile::parse(&format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
+         slopvac_api = 1\nsource = \"{locked_source}\"\ndigest = \"{digest}\"\n",
+    ))
+    .unwrap();
+    let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+    let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+    let build = PythonBuild {
+        envs: &envs,
+        uv: &uv,
+        python_install_dir: Path::new("/nonexistent/uv-python"),
+    };
+
+    let result = env.sync_in(&env.store(), &remote, &lock, Some(build));
+
+    let err = result.as_ref().err();
+    assert_eq!(err.map(SyncError::code), Some("plugin-manifest-mismatch"));
+    assert_eq!(
+        err.map(ToString::to_string).as_deref(),
+        Some("plugin `py`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock")
+    );
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+    assert!(
+        !env.data.path().join("envs").exists(),
+        "an environment directory was made"
+    );
+}
 
 /// A stored git tree whose manifest changes after the pass that checked it is still synced from
 /// the manifest that was checked.
