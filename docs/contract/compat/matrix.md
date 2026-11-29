@@ -50,7 +50,7 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `behavior:inspection-formats` | preserve | rules and explain emit text, json and md. | slopvac-8l4.12.11 | pending |
 | `behavior:lint-json-schema` | preserve | The JSON report moves from schema version 1 to 3. | slopvac-8l4.2.2 | crates/slopvac/tests/report.rs::compat::preserve::json_validates_against_the_published_schema |
 | `behavior:locale-overrides` | preserve | Locale from the flag, config and front matter. | slopvac-8l4.3.12 | pending |
-| `behavior:onboard-output` | preserve | onboard prints the agent onboarding text. | slopvac-8l4.12.10 | pending |
+| `behavior:onboard-output` | preserve | onboard prints the agent onboarding text. | slopvac-8l4.12.10 | crates/slopvac/tests/onboard.rs::compat::preserve::onboard_prints_the_agent_onboarding_text |
 | `behavior:prime-topics` | preserve | prime write, review and report keep their text contract; new topics join. | slopvac-8l4.11.1 | pending |
 | `behavior:reference-check` | preserve | reference --check exits non-zero when the file is stale. | slopvac-8l4.12.10 | pending |
 | `behavior:reference-write` | preserve | reference --write regenerates the rules reference. | slopvac-8l4.12.10 | pending |
@@ -78,7 +78,7 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `cmd:explain` | preserve | Rule explanation. | slopvac-8l4.12.11 | crates/slopvac/tests/inspect.rs::compat::preserve::explain_text_shows_the_rule_in_full |
 | `cmd:init` | preserve | Writes 3.0 config templates. | slopvac-8l4.12.8 | crates/slopvac/tests/init.rs::compat::preserve::init_writes_a_config_that_slopvac_validate_accepts |
 | `cmd:lint` | preserve | Core command; bare paths keep linting. | slopvac-8l4.12.1 | pending |
-| `cmd:onboard` | preserve | Stays. | slopvac-8l4.12.10 | pending |
+| `cmd:onboard` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/onboard.rs::compat::preserve::onboard_exits_0_and_writes_nothing_to_stderr |
 | `cmd:prime` | preserve | Progressive disclosure; same entry point. | slopvac-8l4.11.1 | crates/slopvac/tests/owners.rs::compat::preserve::prime_prints_the_base_guide_and_topics |
 | `cmd:reference` | preserve | Stays. | slopvac-8l4.12.10 | pending |
 | `cmd:root` | preserve | `slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`. | slopvac-8l4.12.1 | pending |

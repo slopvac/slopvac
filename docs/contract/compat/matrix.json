@@ -487,7 +487,9 @@
       "disposition": "preserve",
       "note": "onboard prints the agent onboarding text.",
       "owner": "slopvac-8l4.12.10",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/onboard.rs::compat::preserve::onboard_prints_the_agent_onboarding_text"
+      ]
     },
     {
       "id": "behavior:prime-topics",
@@ -779,7 +781,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.12.10",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/onboard.rs::compat::preserve::onboard_exits_0_and_writes_nothing_to_stderr"
+      ]
     },
     {
       "id": "cmd:prime",

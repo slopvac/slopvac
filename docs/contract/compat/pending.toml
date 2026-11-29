@@ -146,10 +146,6 @@ id = "behavior:locale-overrides"
 owner = "slopvac-8l4.3.12"
 
 [[row]]
-id = "behavior:onboard-output"
-owner = "slopvac-8l4.12.10"
-
-[[row]]
 id = "behavior:prime-topics"
 owner = "slopvac-8l4.11.1"
 
@@ -192,10 +188,6 @@ owner = "slopvac-8l4.13.2"
 [[row]]
 id = "cmd:lint"
 owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "cmd:onboard"
-owner = "slopvac-8l4.12.10"
 
 [[row]]
 id = "cmd:reference"
