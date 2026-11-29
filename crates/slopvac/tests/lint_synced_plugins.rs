@@ -66,18 +66,31 @@ impl Sandbox {
         cmd
     }
 
-    /// Put plugin `acme` of `kind` with `files` in the project as `dist/acme.tar.gz`, list it in
-    /// the config and the lock, sync it into the store, and write `doc.md`, which holds [`WORD`].
+    /// Put plugin `acme` 1.0.0 of `kind` with `files` in the project as `dist/acme.tar.gz`, list
+    /// it in the config and the lock, sync it into the store, and write `doc.md`, which holds
+    /// [`WORD`]. A code plugin declares no hooks.
     fn install(&self, kind: &str, provides: &str, files: &[(&str, String)]) {
+        self.install_with(kind, "1.0.0", provides, "[]", files);
+    }
+
+    /// As [`Sandbox::install`], at `version`, and for a code plugin with the hooks `hooks`.
+    fn install_with(
+        &self,
+        kind: &str,
+        version: &str,
+        provides: &str,
+        hooks: &str,
+        files: &[(&str, String)],
+    ) {
         let mut manifest = format!(
-            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+            "schema_version = 3\nid = \"acme\"\nversion = \"{version}\"\nslopvac_api = 1\n\
              kind = \"{kind}\"\n\n[provides]\n{provides}\n"
         );
         if kind == "code" {
-            manifest.push_str(
-                "\n[plugin]\ncommand = \"bin/acme\"\nnetwork = false\nhooks = []\n\
-                 features = { required = [], optional = [] }\n",
-            );
+            manifest.push_str(&format!(
+                "\n[plugin]\ncommand = \"bin/acme\"\nnetwork = false\nhooks = {hooks}\n\
+                 features = {{ required = [], optional = [] }}\n"
+            ));
         }
         let mut all = vec![("slopvac-plugin.toml", manifest)];
         all.extend(files.iter().cloned());
@@ -93,7 +106,46 @@ impl Sandbox {
             self.project().join(".slopvac/plugins.lock"),
             format!(
                 "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"{kind}\"\n\
-                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"dist/acme.tar.gz\"\n\
+                 version = \"{version}\"\nslopvac_api = 1\nsource = \"dist/acme.tar.gz\"\n\
+                 digest = \"{digest}\"\n"
+            ),
+        )
+        .unwrap();
+        self.slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        fs::write(
+            self.project().join("doc.md"),
+            format!("# Title\n\nA {WORD} here.\n"),
+        )
+        .unwrap();
+    }
+
+    /// Put data plugin `acme` with `files` in the project as the directory `plugins/acme`, lock
+    /// it by its tree hash, list it in the config, sync it (which uses it in place), and write
+    /// `doc.md`, which holds [`WORD`].
+    fn install_dir(&self, files: &[(&str, String)]) {
+        let dir = self.project().join("plugins/acme");
+        let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n"
+            .to_owned();
+        for (name, text) in std::iter::once(&("slopvac-plugin.toml", manifest)).chain(files) {
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
+        fs::write(
+            self.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
+        )
+        .unwrap();
+        fs::write(
+            self.project().join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
                  digest = \"{digest}\"\n"
             ),
         )
@@ -123,6 +175,13 @@ impl Sandbox {
             String::from_utf8(out.stderr).unwrap(),
         )
     }
+}
+
+/// A category file `id` with one rule `rule` that matches [`WORD`].
+fn category_with(id: &str, rule: &str) -> String {
+    format!(
+        r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{{"id":"{rule}","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}]}}"#
+    )
 }
 
 /// A `.tar.gz` of `files`.
@@ -239,4 +298,136 @@ fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
+}
+
+/// A directory plugin that `plugins sync` uses in place loads from that directory: its rule
+/// reports (plugins.md, section 3).
+#[test]
+fn an_in_place_directory_plugin_rule_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// The load hashes an in-place directory again, so a file edited after the lock makes the run
+/// exit 2 with `plugin-tampered`, and the plugin adds no rule.
+#[test]
+fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    fs::write(
+        sandbox.project().join("plugins/acme/categories/c.json"),
+        category_with("c", "edited"),
+    )
+    .unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-tampered]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// An untrusted code plugin that provides no data file, only a provider hook, is not used by
+/// lint: the run reports nothing about it, and its exit code and stderr are those of the same
+/// run with no plugin listed (plugin-protocol.md, section 1; plugins.md, section 3).
+#[test]
+fn an_untrusted_provider_only_code_plugin_leaves_the_lint_result_unchanged() {
+    let sandbox = Sandbox::new();
+    sandbox.install_with(
+        "code",
+        "1.0.0",
+        "",
+        "[{ kind = \"provider\", id = \"review\" }]",
+        &[("bin/acme", String::new())],
+    );
+    let (listed_code, _, listed_stderr) = sandbox.lint();
+    fs::write(sandbox.project().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+
+    let (unlisted_code, _, unlisted_stderr) = sandbox.lint();
+
+    assert_eq!(
+        (listed_code, listed_stderr),
+        (unlisted_code, unlisted_stderr)
+    );
+}
+
+/// A plugin rule whose local id is a core rule's, here the term-casing rule `terms.casing`, is
+/// refused: the run exits 2 with `plugin-rule-id-collision`, and nothing from the plugin loads.
+#[test]
+fn a_plugin_rule_with_the_core_term_casing_id_is_refused() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/terms.json\"]",
+        &[("categories/terms.json", category_with("terms", "casing"))],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-rule-id-collision]: "),
+        "{stderr}"
+    );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// A plugin category may share the bare id `terms` with the core's, and a rule in it whose id
+/// no core rule has loads and reports.
+#[test]
+fn a_plugin_rule_in_a_terms_category_with_its_own_id_reports_its_finding() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/terms.json\"]",
+        &[("categories/terms.json", category_with("terms", "spelling"))],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:terms.spelling"),
+        "no acme:terms.spelling finding: {report}\n{stderr}"
+    );
+}
+
+/// A code plugin trusted at 1.0.0 and then updated to 1.1.0 has changed since trust: the run
+/// exits 2 with `plugin-hash-mismatch`, and the plugin adds no rule.
+#[test]
+fn a_code_plugin_updated_after_trust_exits_2_with_plugin_hash_mismatch() {
+    let sandbox = Sandbox::new();
+    let files = [
+        ("categories/c.json", category()),
+        ("bin/acme", String::new()),
+    ];
+    let provides = "categories = [\"categories/c.json\"]";
+    sandbox.install_with("code", "1.0.0", provides, "[]", &files);
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    sandbox.install_with("code", "1.1.0", provides, "[]", &files);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-hash-mismatch]: "), "{stderr}");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
 }
