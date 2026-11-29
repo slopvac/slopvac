@@ -14,7 +14,6 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use semver::Version;
-use slopvac_rules::RuleSet;
 use slopvac_model::{ApiVersion, PackId};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::extract::tree_hash_capturing_files_observed;
@@ -25,6 +24,7 @@ use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind
 use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
 use slopvac_plugins::{PluginError, RunError};
+use slopvac_rules::RuleSet;
 
 use crate::messages::PackMessage;
 use crate::source::MemorySource;
