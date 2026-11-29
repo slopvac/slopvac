@@ -795,6 +795,7 @@ REQUIRED_SUITES = {
     ("test.yml", "rust", "Test"),
     ("test.yml", "rust", "Doctests"),
     ("test.yml", "rust-static", "No-hand-json checker tests"),
+    ("test.yml", "rust-static", "User-text-literal coverage tests"),
     ("docs-site.yml", "build", "Test the generator"),
 }
 
