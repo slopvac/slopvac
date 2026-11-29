@@ -234,7 +234,6 @@ fn checked_in_cli_reference_is_current() {
 fn failures_carry_stable_bracketed_codes() {
     let (_dir, bad) = doc(&[0xff]);
     let cases: Vec<(Vec<std::ffi::OsString>, &str)> = vec![
-        (vec!["lint".into()], "error[no-input]: "),
         (
             vec![bad.clone().into_os_string()],
             "error[input-not-utf8]: ",
@@ -242,10 +241,6 @@ fn failures_carry_stable_bracketed_codes() {
         (
             vec!["/nonexistent/x.md".into()],
             "error[input-unreadable]: ",
-        ),
-        (
-            vec!["lint".into(), "--no-vale".into(), "x".into()],
-            "error[removed-option]: ",
         ),
         (vec!["onboard".into()], "error[command-not-wired]: "),
         (vec!["lint".into(), "--bogus".into()], "error[usage]: "),

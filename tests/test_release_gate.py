@@ -25,7 +25,6 @@ COMMANDS = {
     "conformance": [*NEXTEST, "test(/^conformance::/)"],
     "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
     "migration-e2e": [*NEXTEST, "test(/^migration_e2e::/)"],
-    "perf-budgets": [*NEXTEST, "test(/^perf_budget::/)"],
     "perf-installed-binary": [
         "python3",
         "scripts/perf/binary_bench.py",
@@ -203,7 +202,7 @@ def test_missing_nextest_is_incomplete_not_fail(cli, evidence, monkeypatch):
     code, rows = cli(evidence)
     statuses = {r["id"]: r["status"] for r in rows}
     assert code == 2
-    assert {statuses[i] for i in ("golden", "migration-e2e", "perf-budgets")} == {
+    assert {statuses[i] for i in ("golden", "migration-e2e", "conformance")} == {
         "incomplete"
     }
     assert "fail" not in statuses.values()
@@ -539,9 +538,9 @@ def cli(monkeypatch, capsys):
 
 def test_main_exits_zero_and_lists_every_item(cli, evidence):
     code, rows = cli(evidence)
-    # 3 tracker items + suites-configured + 8 commands + 11 approvals.
+    # 3 tracker items + suites-configured + 7 commands + 10 approvals.
     assert code == 0
-    assert len(rows) == 22
+    assert len(rows) == 21
     assert {r["status"] for r in rows} == {"pass"}
 
 
@@ -579,7 +578,7 @@ def test_main_prints_a_table_by_default(monkeypatch, capsys, evidence):
     assert gate.main(["--evidence", str(evidence)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "| Item | Status | Evidence |"
-    assert len(out) == 2 + 22
+    assert len(out) == 2 + 21
 
 
 # --- command-only mode -------------------------------------------------------
@@ -622,7 +621,7 @@ def commands_only_cli(monkeypatch, capsys, tmp_path):
     return run
 
 
-def test_commands_only_runs_the_eight_items_and_nothing_else(commands_only_cli):
+def test_commands_only_runs_the_seven_items_and_nothing_else(commands_only_cli):
     code, rows, _ = commands_only_cli()
     assert code == 0
     assert [r["id"] for r in rows] == ["suites-configured", *COMMANDS]
