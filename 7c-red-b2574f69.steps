@@ -1,0 +1,5 @@
+head: git rev-parse HEAD
+status_before: git status --porcelain
+nextest: cargo nextest run --locked -p slopvac --test cli_selection_bytes --no-fail-fast
+unit: cargo nextest run --locked -p slopvac --lib an_internal_failure_names --no-fail-fast
+status_after: git status --porcelain
