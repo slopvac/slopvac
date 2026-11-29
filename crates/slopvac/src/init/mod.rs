@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use clap::ArgMatches;
 use slopvac_agents::{harness, setup};
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::{exit, redact};
 
@@ -148,7 +149,7 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     if m.contains_id("profile")
         && let Some(message) = crate::cli::removed_message("profile")
     {
-        return Err(CliError::new("removed-option", message));
+        return Err(IoMessage::removed_option(message));
     }
     let path = m
         .get_one::<PathBuf>("path")

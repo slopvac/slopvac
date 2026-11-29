@@ -15,9 +15,11 @@ use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 use crate::errors::CliError;
 
 mod messages;
+mod synced;
 
 use messages::RuleCatalogError;
 pub use messages::message_entries;
+pub(crate) use synced::RunPlugins;
 
 const FILES: [(&str, &str); 26] = [
     (
@@ -143,7 +145,8 @@ pub fn core() -> Result<RuleSet, CliError> {
     })
 }
 
-/// Every rule set a run knows: the core rules and the term-casing rules. Config validation,
+/// Every rule set a run knows: the core rules, the term-casing rules and the rules of the
+/// synced plugins the run's config lists. Config validation,
 /// the effective-severity commands and the engine all read the same catalogue, and every
 /// engine of a run shares its sets.
 #[derive(Debug)]
@@ -166,6 +169,22 @@ impl Catalog {
                 Arc::new(crate::lint_terms::casing_rule_set()?),
             ],
         })
+    }
+
+    /// Load the core and term-casing rules, then the rules of the synced plugins in `plugins`.
+    /// A plugin tagger may not emit a tag in `reserved`, the context tags that the run's
+    /// genres declare, and a plugin rule may not take the local id of a built-in rule, the
+    /// term-casing rules included.
+    ///
+    /// # Errors
+    /// As [`Catalog::load`], and the refusal of a plugin that does not load, under its own
+    /// code.
+    pub(crate) fn load_with(plugins: &RunPlugins, reserved: &[String]) -> Result<Self, CliError> {
+        let mut catalog = Self::load()?;
+        let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
+        let synced = plugins.load(reserved, &built_in)?;
+        catalog.sets.extend(synced.into_iter().map(Arc::new));
+        Ok(catalog)
     }
 
     /// A catalogue over `sets`, the first being the core rules.

@@ -212,7 +212,9 @@ fn run_at(
     Syncer::new(&store, network, policy, env.project.path(), &revs).sync(lock)
 }
 
+/// The files of the data plugin `style` 1.2.0 that the OCI and archive entries lock.
 const FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", b"schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 1\nkind = \"data\"\n"),
     ("pack.toml", b"id = \"style\"\n"),
     ("rules/a.yml", b"rule: a\n"),
 ];
@@ -248,6 +250,46 @@ fn sync_installs_exactly_the_locked_pack() {
         server.count(&format!("/v2/acme/style/manifests/{}", p.digest)),
         1
     );
+}
+
+/// The lock entry of [`oci_entry`] with `kind` in place of `data`.
+fn oci_entry_of_kind(kind: &str, registry: &str, p: &Published) -> String {
+    oci_entry("style", registry, &p.digest, &p.key_id)
+        .replace("kind = \"data\"", &format!("kind = \"{kind}\""))
+}
+
+/// Sync asks for the artifact type of the kind that the lock records: a code plugin installs
+/// from an artifact of the code type.
+#[test]
+fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
+    let key = Key::primary();
+    let manifest = common::plugin_manifest("style", "1.2.0", "code");
+    let p = signed_fixture::publish_as(
+        signed_fixture::CODE_TYPE,
+        &key,
+        "acme",
+        "style",
+        "1.2.0",
+        NOT_BEFORE,
+        &[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("rules/a.yml", b"rule: a\n"),
+        ],
+    );
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let c = client();
+    let report = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &lock_text(&[oci_entry_of_kind("code", &server.registry(), &p)]),
+    )
+    .unwrap();
+
+    assert_eq!(report.packs.len(), 1);
+    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(env.trees(), vec![report.packs[0].tree.clone()]);
 }
 
 #[test]
@@ -700,6 +742,31 @@ fn path_archive_entry(digest: &str) -> String {
     )
 }
 
+/// An archive whose manifest declares another kind than the lock is refused before its tree
+/// reaches the store: no tree and no record are left.
+#[test]
+fn a_path_archive_whose_manifest_has_another_kind_than_the_lock_publishes_nothing() {
+    let env = Env::new();
+    let archive = targz(&[(
+        "slopvac-plugin.toml",
+        common::plugin_manifest("style", "1.2.0", "code").as_bytes(),
+    )]);
+    fs::create_dir_all(env.project.path().join("dist")).unwrap();
+    fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
+    let lock = lock_text(&[path_archive_entry(&Digest::of(&archive).to_string())]);
+
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+
+    assert!(
+        matches!(&err, SyncError::ManifestMismatch { .. }),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+}
+
 #[test]
 fn a_path_archive_is_installed_by_its_digest_and_cached_for_offline_use() {
     let env = Env::new();
@@ -761,6 +828,8 @@ fn status_reports_a_recorded_tree_the_walk_refuses_as_refused_and_not_tampered()
 fn status_keeps_the_capture_limit_of_a_recorded_tree() {
     let env = Env::new();
     let (lock, tree) = recorded_archive(&env);
+    // The installed manifest is read-only; a new file of the same name replaces it.
+    fs::remove_file(tree.join("slopvac-plugin.toml")).unwrap();
     fs::write(tree.join("slopvac-plugin.toml"), vec![b'x'; (1 << 20) + 1]).unwrap();
 
     let err = status(&env.store(), env.project.path(), &lock).unwrap_err();
@@ -811,6 +880,11 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
     let env = Env::new();
     let dir = env.project.path().join("packs/local");
     fs::create_dir_all(dir.join("rules")).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("local", "0.0.1", "data"),
+    )
+    .unwrap();
     fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
     fs::write(dir.join("rules/a.yml"), b"rule: a\n").unwrap();
     let hash = slopvac_plugins::extract::tree_hash(&dir).unwrap();
@@ -906,9 +980,17 @@ fn archive_entry(id: &str, url: &str, digest: &str) -> String {
     )
 }
 
-/// Write `files` as `dist/<name>.tar.gz` in the project and return its lock entry.
+/// Write `files` as `dist/<name>.tar.gz` in the project and return its lock entry. When `files`
+/// hold no manifest, the archive gets the manifest of the data plugin `id` 1.2.0 that the entry
+/// locks.
 fn local_archive(env: &Env, id: &str, files: &[(&str, &[u8])]) -> String {
-    let bytes = targz(files);
+    let manifest = common::plugin_manifest(id, "1.2.0", "data");
+    let mut all: Vec<(&str, &[u8])> = Vec::new();
+    if !files.iter().any(|(name, _)| *name == "slopvac-plugin.toml") {
+        all.push(("slopvac-plugin.toml", manifest.as_bytes()));
+    }
+    all.extend_from_slice(files);
+    let bytes = targz(&all);
     fs::create_dir_all(env.project.path().join("dist")).unwrap();
     fs::write(env.project.path().join(format!("dist/{id}.tar.gz")), &bytes).unwrap();
     archive_entry(
@@ -1641,6 +1723,116 @@ mod python {
         ("pylock.toml", EMPTY_LOCK),
     ];
 
+    /// An artifact whose signed type names another kind than the lock fails at verification:
+    /// nothing is extracted and no environment is built, even for a Python code plugin.
+    #[rstest]
+    #[case::locked_data_signed_code("data", signed_fixture::CODE_TYPE)]
+    #[case::locked_code_signed_data("code", signed_fixture::DATA_TYPE)]
+    fn an_artifact_whose_type_names_another_kind_than_the_lock_builds_no_environment(
+        #[case] kind: &str,
+        #[case] artifact_type: &str,
+    ) {
+        let key = Key::primary();
+        let files: Vec<(&str, &[u8])> = PLUGIN_FILES
+            .iter()
+            .map(|(name, text)| (*name, text.as_bytes()))
+            .collect();
+        let p = signed_fixture::publish_as(
+            artifact_type,
+            &key,
+            "acme",
+            "style",
+            "1.2.0",
+            NOT_BEFORE,
+            &files,
+        );
+        let server = registry(&[&p]);
+        let env = Env::new();
+        let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+        let envs_dir = env.data.path().join("envs");
+        let envs = EnvStore::open(&envs_dir, env.project.path());
+        let (store, revs) = (env.store(), env.revocations(NOW));
+        let pol = policy(&server.registry(), "acme", &[&key]);
+        let lock = lock_text(&[oci_entry_of_kind(kind, &server.registry(), &p)]);
+        let c = client();
+        let build = PythonBuild {
+            envs: &envs,
+            uv: &uv,
+            python_install_dir: Path::new("/nonexistent/uv-python"),
+        };
+
+        let syncer = Syncer::new(&store, Network::Online(&c), &pol, env.project.path(), &revs);
+        let err = syncer.with_python(build).sync(&lock).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                SyncError::Sign {
+                    source: SignError::Mismatch(_),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert_eq!(err.code(), "signature-invalid");
+        assert_eq!(err.exit_code(), 2);
+        assert_eq!(
+            err.to_string(),
+            "plugin `style`: signature check failed: the signed statement does not match the \
+             manifest: the artifact type differs"
+        );
+        env.assert_no_trees();
+        assert!(!envs_dir.exists(), "an environment directory was made");
+        assert_eq!(
+            fs::read_to_string(env.data.path().join("uv-bin/uv.log")).unwrap_or_default(),
+            "",
+            "uv ran"
+        );
+    }
+
+    /// A tree whose manifest declares another kind than the lock is refused after extraction
+    /// with `plugin-manifest-mismatch`, and no environment is built.
+    #[rstest]
+    #[case::locked_data_declares_code("data", PLUGIN_MANIFEST.to_owned())]
+    #[case::locked_code_declares_data(
+        "code",
+        PLUGIN_MANIFEST.replace("kind = \"code\"", "kind = \"data\"")
+    )]
+    fn a_manifest_of_another_kind_than_the_lock_is_refused_before_any_environment(
+        #[case] locked: &str,
+        #[case] manifest: String,
+    ) {
+        let mut t = Setup::python(&[
+            ("slopvac-plugin.toml", manifest.as_str()),
+            ("plugin.py", "print('plugin')\n"),
+            ("pylock.toml", EMPTY_LOCK),
+        ]);
+        t.lock = Lockfile::parse(
+            &t.lock
+                .to_toml()
+                .replace("kind = \"code\"", &format!("kind = \"{locked}\"")),
+        )
+        .unwrap();
+
+        let err = t.sync(Network::Offline, true).unwrap_err();
+
+        assert!(
+            matches!(&err, SyncError::ManifestMismatch { .. }),
+            "{err:?}"
+        );
+        assert_eq!(err.code(), "plugin-manifest-mismatch");
+        assert_eq!(err.exit_code(), 2);
+        assert_eq!(
+            err.to_string(),
+            "plugin `py`: the installed manifest has another kind than the lock"
+        );
+        assert!(
+            !t.env.data.path().join("envs").exists(),
+            "an environment directory was made"
+        );
+        assert_eq!(t.uv_log(), "", "uv ran");
+    }
+
     #[test]
     fn sync_and_status_find_a_manifest_under_the_name_the_contract_gives() {
         // The literal file name from docs/contract/plugins.md, not the reader's constant.
@@ -1710,7 +1902,14 @@ mod python {
     #[test]
     fn sync_builds_no_environment_for_a_pack_that_is_not_a_python_plugin() {
         let data_manifest = "schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n";
-        let t = Setup::python(&[("slopvac-plugin.toml", data_manifest)]);
+        let mut t = Setup::python(&[("slopvac-plugin.toml", data_manifest)]);
+        // The lock records the kind that the manifest declares.
+        t.lock = Lockfile::parse(
+            &t.lock
+                .to_toml()
+                .replace("kind = \"code\"", "kind = \"data\""),
+        )
+        .unwrap();
         let report = t.sync(Network::Offline, true).unwrap();
         assert_eq!(report.packs[0].python_env, None);
         assert_eq!(t.uv_log(), "");
@@ -2603,12 +2802,13 @@ mod cache_reads {
     #[test]
     fn an_archive_swapped_after_its_digest_check_is_not_what_sync_installs() {
         let env = Env::new();
+        let manifest = crate::common::plugin_manifest("a", "1.0.0", "data");
         let good = targz(&[
-            ("slopvac-plugin.toml", b"id = \"a\"\n"),
+            ("slopvac-plugin.toml", manifest.as_bytes()),
             ("a.txt", b"honest"),
         ]);
         let evil = targz(&[
-            ("slopvac-plugin.toml", b"id = \"a\"\n"),
+            ("slopvac-plugin.toml", manifest.as_bytes()),
             ("evil.txt", b"evil"),
         ]);
         fs::create_dir_all(env.project.path().join("dist")).unwrap();
@@ -2662,9 +2862,13 @@ mod cache_reads {
         }
     }
 
-    /// A path-source plugin `id` whose archive is `files`, written to `dist/<id>.tar.gz`.
+    /// A path-source data plugin `id` 1.0.0 whose archive is its manifest and `files`, written
+    /// to `dist/<id>.tar.gz`.
     fn archive_entry(env: &Env, id: &str, files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
-        let archive = targz(files);
+        let manifest = crate::common::plugin_manifest(id, "1.0.0", "data");
+        let mut all: Vec<(&str, &[u8])> = vec![("slopvac-plugin.toml", manifest.as_bytes())];
+        all.extend_from_slice(files);
+        let archive = targz(&all);
         fs::create_dir_all(env.project.path().join("dist")).unwrap();
         fs::write(
             env.project.path().join(format!("dist/{id}.tar.gz")),
@@ -2752,14 +2956,7 @@ mod cache_reads {
     #[test]
     fn a_pack_swapped_after_its_check_leaves_no_tree_of_the_packs_before_it() {
         let env = Env::new();
-        let (b, b_archive) = archive_entry(
-            &env,
-            "b",
-            &[
-                ("slopvac-plugin.toml", b"id = \"b\"\n"),
-                ("b.txt", b"honest"),
-            ],
-        );
+        let (b, b_archive) = archive_entry(&env, "b", &[("b.txt", b"honest")]);
         let revs = env.revocations(NOW);
         let pol = KeyPolicy::default();
         // `b` is installed and cached; `a` is new in the second run.
@@ -2772,16 +2969,10 @@ mod cache_reads {
         )
         .sync(&lock_text(std::slice::from_ref(&b)))
         .unwrap();
-        let (a, a_archive) = archive_entry(
-            &env,
-            "a",
-            &[
-                ("slopvac-plugin.toml", b"id = \"a\"\n"),
-                ("a.txt", b"honest"),
-            ],
-        );
+        let (a, a_archive) = archive_entry(&env, "a", &[("a.txt", b"honest")]);
+        let b_manifest = crate::common::plugin_manifest("b", "1.0.0", "data");
         let evil = targz(&[
-            ("slopvac-plugin.toml", b"id = \"b\"\n"),
+            ("slopvac-plugin.toml", b_manifest.as_bytes()),
             ("evil.txt", b"evil"),
         ]);
         let target = env
@@ -2865,14 +3056,7 @@ mod cache_reads {
 
     /// A path-source plugin that a first sync installed, and its lock.
     fn installed_archive(env: &Env, id: &str) -> (Lockfile, Vec<u8>) {
-        let (entry, archive) = archive_entry(
-            env,
-            id,
-            &[
-                ("slopvac-plugin.toml", format!("id = \"{id}\"\n").as_bytes()),
-                ("a.txt", b"honest"),
-            ],
-        );
+        let (entry, archive) = archive_entry(env, id, &[("a.txt", b"honest")]);
         let lock = lock_text(&[entry]);
         let revs = env.revocations(NOW);
         let pol = KeyPolicy::default();

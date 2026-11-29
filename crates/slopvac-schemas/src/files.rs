@@ -44,6 +44,17 @@ pub struct Drift {
 /// Generate every artifact in [`ARTIFACTS`] in memory, then the data file under
 /// `docs/reference` that the docs site reads.
 pub fn generate() -> Result<Vec<Generated>> {
+    generate_after(slopvac_context::genre_schema)
+}
+
+/// [`generate`], with the genre schema builder handed in so a test can make it fail.
+fn generate_after<S>(
+    genre: impl FnOnce() -> std::result::Result<S, slopvac_context::GenreSchemaError>,
+) -> Result<Vec<Generated>> {
+    genre().map_err(|source| Error::Build {
+        file: "genre.schema.json",
+        source: Box::new(source),
+    })?;
     let mut files = generate_from(ARTIFACTS)?;
     files.push(Generated {
         dir: REFERENCE_DIR,
@@ -140,7 +151,15 @@ fn build(
 
 /// Write every generated file under `root/schemas/v3`.
 pub fn write(root: &Path) -> Result<Vec<Generated>> {
-    let generated = generate()?;
+    write_after(root, slopvac_context::genre_schema)
+}
+
+/// [`write()`], with the genre schema builder handed in so a test can make it fail.
+fn write_after<S>(
+    root: &Path,
+    genre: impl FnOnce() -> std::result::Result<S, slopvac_context::GenreSchemaError>,
+) -> Result<Vec<Generated>> {
+    let generated = generate_after(genre)?;
     for file in &generated {
         let path = generated_path(root, file);
         if let Some(parent) = path.parent() {
@@ -183,4 +202,61 @@ pub fn check(root: &Path) -> Result<Vec<Drift>> {
 
 fn generated_path(root: &Path, file: &Generated) -> PathBuf {
     root.join(file.dir).join(file.file)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod tests {
+    use std::error::Error as _;
+
+    use super::*;
+
+    /// The cause that the builder's error must carry: a JSON error with a known message.
+    fn cause() -> serde_json::Error {
+        serde_json::from_str::<Value>("{").unwrap_err()
+    }
+
+    fn cause_text() -> String {
+        cause().to_string()
+    }
+
+    /// A builder whose conversion failed with [`cause`].
+    fn failing() -> std::result::Result<(), slopvac_context::GenreSchemaError> {
+        Err(slopvac_context::GenreSchemaError::InvalidConfigDefinition {
+            name: "Ref".into(),
+            source: cause(),
+        })
+    }
+
+    #[test]
+    fn a_failed_genre_builder_is_a_build_error_that_carries_its_cause_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = write_after(dir.path(), failing).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::Build {
+                    file: "genre.schema.json",
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        let schema_error = err
+            .source()
+            .and_then(|source| source.downcast_ref::<slopvac_context::GenreSchemaError>())
+            .expect("Error::Build keeps the schema error as its source");
+        assert!(
+            matches!(
+                schema_error,
+                slopvac_context::GenreSchemaError::InvalidConfigDefinition { name, .. } if name == "Ref"
+            ),
+            "{schema_error:?}"
+        );
+        let cause = schema_error
+            .source()
+            .expect("the schema error keeps the conversion cause");
+        assert_eq!(cause.to_string(), cause_text());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 }

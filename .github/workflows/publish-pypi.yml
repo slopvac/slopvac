@@ -305,6 +305,10 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/release-provenance.yml
+    with:
+      # A gate that fails in the cargo-dist workflow stops this upload too.
+      peer-workflow: release.yml
+      own-workflow: publish-pypi.yml
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 

@@ -23,7 +23,7 @@ use slopvac_packs::{
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::Lockfile;
-use slopvac_plugins::sign::KeyPolicy;
+use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::Store;
 use slopvac_rules::PackBudget;
 
@@ -31,13 +31,18 @@ const MIB: usize = 1024 * 1024;
 
 mod trust_conformance;
 
-/// A trust store double: the installation recorded as trusted for each plugin id, as its root
-/// and tree hash. Trust covers one installation, so a plugin with no record at this root is
-/// untrusted, and one recorded at this root with another hash changed after trust. A failing
-/// store answers nothing.
+/// A trust store double: the installation recorded as trusted for each plugin id, as its root,
+/// the fingerprint of the key that signed it and its tree hash. Trust covers one installation
+/// and one signer, so a plugin with no record at this root and signer is untrusted, and one
+/// recorded there with another hash changed after trust. A failing store answers nothing.
 struct Recorded {
-    records: Vec<(String, PathBuf, TreeHash)>,
+    records: Vec<(String, PathBuf, Option<String>, TreeHash)>,
     fails: bool,
+}
+
+/// The fingerprint of the key that signed `subject`, if any.
+fn signer_of(subject: &TrustSubject<'_>) -> Option<String> {
+    subject.signer.map(PublicKey::fingerprint)
 }
 
 impl Recorded {
@@ -50,7 +55,7 @@ impl Recorded {
 
     fn trusting(id: &str, root: &Path, tree: TreeHash) -> Self {
         Self {
-            records: vec![(id.to_owned(), root.to_owned(), tree)],
+            records: vec![(id.to_owned(), root.to_owned(), None, tree)],
             fails: false,
         }
     }
@@ -69,10 +74,11 @@ impl TrustQuery for Recorded {
             return Err(TrustQueryError::StoreUnreadable);
         }
         let id = subject.locked.id.as_str();
+        let signer = signer_of(subject);
         let record = self
             .records
             .iter()
-            .find(|(known, root, _)| known == id && root == subject.root);
+            .find(|(known, root, key, _)| known == id && root == subject.root && *key == signer);
         Ok(match record {
             None => Trust::Untrusted,
             Some((.., tree)) if tree == subject.tree => Trust::Trusted,
@@ -89,7 +95,14 @@ impl trust_conformance::TrustStore for RecordedStore {
         Box::new(Recorded {
             records: trusted
                 .iter()
-                .map(|s| (s.locked.id.to_string(), s.root.to_owned(), s.tree.clone()))
+                .map(|s| {
+                    (
+                        s.locked.id.to_string(),
+                        s.root.to_owned(),
+                        signer_of(s),
+                        s.tree.clone(),
+                    )
+                })
                 .collect(),
             fails: false,
         })
@@ -103,8 +116,8 @@ impl trust_conformance::TrustStore for RecordedStore {
 #[rstest]
 #[case::trusted(trust_conformance::trusted)]
 #[case::untrusted(trust_conformance::untrusted)]
-#[case::changed(trust_conformance::changed)]
 #[case::another_root(trust_conformance::another_root)]
+#[case::signer(trust_conformance::signer)]
 #[case::store_error(trust_conformance::store_error)]
 fn the_recorded_double_answers_the_shared_trust_cases(
     #[case] case: fn(&dyn trust_conformance::TrustStore),
@@ -319,6 +332,7 @@ impl World {
         load_synced(
             &ids(requested),
             &self.lock(),
+            self.tmp.path(),
             &self.store(),
             trust,
             &KeyPolicy::default(),
@@ -425,6 +439,7 @@ fn a_data_plugin_loads_the_rule_file_its_hash_covered_not_the_one_on_disk() {
     let packs = slopvac_packs::load_synced_observed(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -597,6 +612,7 @@ fn a_pack_in_the_store_but_not_in_the_lock_is_not_loaded() {
     let err = load_synced(
         &ids(&["acme"]),
         &lock,
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -771,6 +787,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
     let refused = load_synced_within(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -779,6 +796,7 @@ fn a_manifest_kind_that_differs_from_its_lock_entry_charges_nothing_to_the_run_b
     let loaded = load_synced_within(
         &ids(&["next"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -839,6 +857,7 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &untrusted_record(trust, &root),
         &KeyPolicy::default(),
@@ -885,6 +904,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
     let refused = load_synced_within(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &record,
         &KeyPolicy::default(),
@@ -893,6 +913,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
     let loaded = load_synced_within(
         &ids(&["next"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &record,
         &KeyPolicy::default(),
@@ -913,6 +934,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
     let sets = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &record,
         &KeyPolicy::default(),
@@ -973,6 +995,7 @@ fn the_trust_query_sees_the_manifest_bytes_the_hash_covered_not_the_ones_on_disk
     slopvac_packs::load_synced_observed(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &seen,
         &KeyPolicy::default(),
@@ -1003,6 +1026,7 @@ fn a_trust_store_that_cannot_answer_stops_the_load_before_any_file_compiles() {
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &Recorded::failing(),
         &KeyPolicy::default(),
@@ -1031,6 +1055,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
     let refused = load_synced_within(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &failing,
         &KeyPolicy::default(),
@@ -1039,6 +1064,7 @@ fn a_trust_store_that_cannot_answer_charges_nothing_to_the_run_budget(
     let loaded = load_synced_within(
         &ids(&["next"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         &failing,
         &KeyPolicy::default(),
@@ -1100,6 +1126,7 @@ fn a_data_plugin_loads_with_no_trust_recorded() {
     let sets = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1146,6 +1173,7 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
     let packs = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1177,6 +1205,7 @@ fn a_synced_tagger_over_the_pattern_cap_is_refused() {
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1199,6 +1228,7 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
     let packs = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1228,6 +1258,7 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
     let packs = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1256,6 +1287,7 @@ fn a_bare_genre_name_only_a_synced_pack_defines_resolves() {
     let packs = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1336,6 +1368,7 @@ fn run_error(w: &World, limits: Limits) -> PackError {
     match load_synced_within(
         &ids(&["top"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1433,10 +1466,12 @@ fn the_core_pack_counts_toward_the_run_budget() {
     let err = Packs::with_synced_within(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
         small(|l| l.run_rules = 1),
+        &[],
         &[],
     )
     .unwrap_err();
@@ -1467,6 +1502,7 @@ fn registering_packs_applies_the_same_budgets_as_loading_them(
     let packs = load_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1667,6 +1703,7 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
     let sets = Packs::with_synced(
         &ids(&["top"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1695,6 +1732,7 @@ fn a_synced_tagger_that_takes_a_core_tagger_id_is_refused() {
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1717,6 +1755,7 @@ fn a_synced_tagger_that_emits_a_core_tag_is_refused() {
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1819,6 +1858,7 @@ fn a_synced_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
     let synced = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1910,6 +1950,7 @@ fn a_plugin_style_of_exactly_one_mebibyte_loads() {
     let loaded = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1935,6 +1976,7 @@ fn a_plugin_style_over_one_mebibyte_is_refused_as_too_large(
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1966,6 +2008,7 @@ fn a_one_and_a_half_mebibyte_category_still_loads() {
     let loaded = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -1989,6 +2032,7 @@ fn an_oversized_category_that_is_not_utf8_is_refused_as_too_large() {
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2014,6 +2058,7 @@ fn two_plugins_that_share_a_bare_rule_id_both_load() {
     let packs = Packs::with_synced(
         &ids(&["top"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2063,6 +2108,7 @@ fn a_plugin_rule_with_a_core_rule_id_is_refused_with_its_own_code() {
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2106,6 +2152,7 @@ fn a_plugin_category_that_shares_an_id_with_a_core_category_loads_beside_it() {
     let packs = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2177,6 +2224,7 @@ fn a_plugin_with_a_category_only_clash_and_a_rule_clash_is_refused_for_the_rule_
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2207,6 +2255,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
     let mut loaded = load_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2216,6 +2265,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
         load_synced(
             &ids(&["acme"]),
             &w.lock(),
+            w.tmp.path(),
             &w.store(),
             NO_TRUST,
             &KeyPolicy::default(),
@@ -2226,6 +2276,7 @@ fn a_core_clash_is_reported_before_a_repeated_plugin_listed_ahead_of_it() {
         load_synced(
             &ids(&["other"]),
             &w.lock(),
+            w.tmp.path(),
             &w.store(),
             NO_TRUST,
             &KeyPolicy::default(),
@@ -2288,6 +2339,7 @@ fn two_core_clashes_in_one_plugin_name_the_lowest_rule_in_either_order(#[case] l
     let err = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2339,6 +2391,7 @@ fn core_clashes_across_plugins_name_the_lowest_qualified_id_in_any_order(#[case]
             load_synced(
                 &ids(&[name]),
                 &w.lock(),
+                w.tmp.path(),
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
@@ -2376,6 +2429,7 @@ fn duplicate_ids_name_the_lowest_qualified_id_in_any_order(#[case] order: &[&'st
             load_synced(
                 &ids(&[name]),
                 &w.lock(),
+                w.tmp.path(),
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
@@ -2420,6 +2474,7 @@ fn core_clashes_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
             load_synced(
                 &ids(&[name]),
                 &w.lock(),
+                w.tmp.path(),
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
@@ -2456,6 +2511,7 @@ fn duplicates_of_a_prefix_plugin_pair_follow_byte_order_of_the_whole_id(
             load_synced(
                 &ids(&[name]),
                 &w.lock(),
+                w.tmp.path(),
                 &w.store(),
                 NO_TRUST,
                 &KeyPolicy::default(),
@@ -2483,6 +2539,7 @@ fn the_same_qualified_rule_id_supplied_twice_is_refused() {
     let mut loaded = load_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2492,6 +2549,7 @@ fn the_same_qualified_rule_id_supplied_twice_is_refused() {
         load_synced(
             &ids(&["acme"]),
             &w.lock(),
+            w.tmp.path(),
             &w.store(),
             NO_TRUST,
             &KeyPolicy::default(),
@@ -2513,6 +2571,7 @@ fn a_plugin_listed_before_the_core_is_still_checked_against_the_core_ids() {
     let mut loaded = load_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2568,6 +2627,7 @@ fn a_rule_with_4097_tokens_is_refused_with_the_rule_entries_budget() {
     let err = load_synced(
         &ids(&["acme"]),
         &w.lock(),
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2733,6 +2793,7 @@ fn a_forged_record_and_a_swapped_tree_do_not_load_a_data_plugin() {
     let err = load_synced(
         &ids(&["acme"]),
         &lock,
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
@@ -2813,6 +2874,7 @@ fn a_signed_data_plugin_whose_source_does_not_parse_keeps_the_kind_of_the_failur
     let err = load_synced(
         &ids(&["rulepack"]),
         &lock,
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &pinned(&[KEY_A]),
@@ -2849,6 +2911,7 @@ fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pin
     let result = load_synced(
         &ids(&["rulepack"]),
         &lock,
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &pinned(&[KEY_A]),
@@ -2931,6 +2994,7 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
     let result = load_synced(
         &ids(&["rulepack"]),
         &lock,
+        w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &pinned_in(pins),

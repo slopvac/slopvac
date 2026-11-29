@@ -594,4 +594,4 @@ def test_a_publishing_run_requires_the_public_key_before_anything_is_built():
 
 
 def test_the_stable_provenance_call_keeps_the_default_candidate_requirement():
-    assert "with" not in JOBS["provenance"]
+    assert "require-candidate" not in JOBS["provenance"].get("with", {})

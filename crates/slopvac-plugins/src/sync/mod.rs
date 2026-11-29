@@ -67,17 +67,18 @@ use semver::{Version, VersionReq};
 
 use cache::{Accepted, StagedArchive};
 pub use cache::{Store, StoreLock, TreeState};
-pub use error::{CacheCause, SyncError};
+pub use error::{CacheCause, NoKind, SyncError};
 use verified::Cached;
 pub use verified::VerifiedTree;
 
 use crate::extract::{
-    ExtractError, Limits, StagedTree, TreeHash, extract_targz, tree_hash_capturing,
+    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
     verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, PackId, ResolvedPack, SourceKind, diff, outdated as lock_outdated,
+    LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
+    outdated as lock_outdated,
 };
 use crate::messages::cli::Reported;
 use crate::messages::sync::{self as messages, SyncPhrase};
@@ -93,9 +94,29 @@ use crate::sign::{
     signature_layers, verify,
 };
 
-/// `artifactType` of a pack artifact. Provisional: the contract names the
-/// field but not yet its value (`slopvac-8l4.9.5`).
-pub const ARTIFACT_TYPE_PACK: &str = "application/vnd.slopvac.pack.v1";
+/// `artifactType` of a data plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_DATA: &str = "application/vnd.slopvac.plugin.data.v1";
+/// `artifactType` of a code plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_CODE: &str = "application/vnd.slopvac.plugin.code.v1";
+
+/// The `artifactType` that names `kind`.
+#[must_use]
+pub fn artifact_type(kind: PackKind) -> &'static str {
+    match kind {
+        PackKind::Data => ARTIFACT_TYPE_DATA,
+        PackKind::Code => ARTIFACT_TYPE_CODE,
+    }
+}
+
+/// The plugin kind that `artifact_type` names, or `None` for a type that names no kind.
+#[must_use]
+pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
+    match artifact_type {
+        ARTIFACT_TYPE_DATA => Some(PackKind::Data),
+        ARTIFACT_TYPE_CODE => Some(PackKind::Code),
+        _ => None,
+    }
+}
 /// Media type of the layer that holds the pack as a `.tar.gz`.
 pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
 const MAX_MINISIG_BYTES: u64 = 4 * 1024;
@@ -276,6 +297,29 @@ fn refuse_listed_artifact(pack: &LockedPack, revoked: &RevocationList) -> Result
     Ok(())
 }
 
+/// The `kind` field of a plugin manifest.
+#[derive(serde::Deserialize)]
+struct DeclaredKind {
+    kind: Option<String>,
+}
+
+/// The kind that the manifest of plugin `id` declares, or the refusal that says why it gives none.
+/// The TOML error is not kept: it can quote the manifest. The UTF-8 error is kept, because it
+/// holds offsets only.
+fn declared_kind(id: &PackId, manifest: Option<&[u8]>) -> Result<String, SyncError> {
+    let no_kind = |reason| SyncError::ManifestNoKind {
+        id: id.clone(),
+        reason,
+    };
+    let bytes = manifest.ok_or_else(|| no_kind(NoKind::Missing))?;
+    let text = std::str::from_utf8(bytes).map_err(|source| SyncError::ManifestNotUtf8 {
+        id: id.clone(),
+        source,
+    })?;
+    let declared: DeclaredKind = toml::from_str(text).map_err(|_| no_kind(NoKind::NotToml))?;
+    declared.kind.ok_or_else(|| no_kind(NoKind::NotNamed))
+}
+
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
 /// none. The signature layers do not count.
 fn payload_layer<'m>(
@@ -427,12 +471,14 @@ impl<'a> Gate<'a> {
         let minisig_text = String::from_utf8(minisig_bytes)
             .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
         let version = pack.version.to_string();
+        // The signed type carries the kind, so an artifact of another kind than the lock fails
+        // here, before anything is extracted.
         let expect = Expectation {
             id: id.as_str(),
             registry: &reference.registry,
             namespace,
             version: &version,
-            artifact_type: ARTIFACT_TYPE_PACK,
+            artifact_types: &[artifact_type(pack.kind)],
             floor: Some((&version, lock_signature.not_before.as_str())),
             allow_downgrade: false,
         };
@@ -809,6 +855,19 @@ impl<'a> Syncer<'a> {
         Ok(report)
     }
 
+    /// The kind that the accepted manifest declares must be the locked kind. The install checks
+    /// it before it publishes or records a tree, so no Python environment is built either. A
+    /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too.
+    fn check_manifest_kind(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
+        if declared_kind(&pack.id, manifest)? == pack.kind.as_str() {
+            Ok(())
+        } else {
+            Err(SyncError::ManifestMismatch {
+                id: pack.id.clone(),
+            })
+        }
+    }
+
     fn python_env(
         &self,
         pack: &LockedPack,
@@ -865,6 +924,7 @@ impl<'a> Syncer<'a> {
         };
         let archive = match how {
             Acquired::InPlace(dir, manifest) => {
+                Self::check_manifest_kind(pack, manifest.as_deref())?;
                 let hash = Self::locked_tree_hash(pack)?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
@@ -872,6 +932,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Stored(dir, manifest) => {
+                Self::check_manifest_kind(pack, manifest.as_deref())?;
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(pack)?;
@@ -882,6 +943,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Staged(staged, accepted) => {
+                Self::check_manifest_kind(pack, accepted.manifest.as_deref())?;
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
@@ -899,8 +961,14 @@ impl<'a> Syncer<'a> {
         // The copy was verified when acquisition made it. It is extracted from its own handle, and
         // dropped (removed) when this function returns.
         let exec = self.executables.get(&pack.id).cloned().unwrap_or_default();
-        let done = extract_targz(archive.reader(), &self.store.trees(), &exec, self.limits)
-            .map_err(extract)?;
+        let done = extract_targz_accepting(
+            archive.reader(),
+            &self.store.trees(),
+            &exec,
+            self.limits,
+            |manifest| Self::check_manifest_kind(pack, manifest),
+        )
+        .map_err(extract)??;
         drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
@@ -1185,23 +1253,7 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why,
         };
-        let mut path = self.project_root.to_path_buf();
-        for part in rel.split('/') {
-            path.push(part);
-            let meta =
-                fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
-            if meta.file_type().is_symlink() {
-                return Err(source(messages::path_link(rel)));
-            }
-        }
-        // Defence in depth after the segment walk: the resolved path must stay inside
-        // the project root, whatever the platform makes of the segments.
-        let inside = fs::canonicalize(self.project_root)
-            .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
-            .map_err(|e| source(messages::path_io(rel, &e)))?;
-        if !inside {
-            return Err(source(messages::path_outside(rel)));
-        }
+        let path = confined_path(self.project_root, id, rel)?;
         let mismatch = |actual: &str| SyncError::DigestMismatch {
             id: id.clone(),
             expected: pack.digest.to_string(),
@@ -1486,4 +1538,33 @@ pub fn available_versions(
     versions.sort();
     versions.dedup();
     Ok(versions)
+}
+
+/// The project path `rel` of plugin `id` under `project_root`. No segment may be a symbolic
+/// link, and the resolved path must stay inside the root.
+///
+/// # Errors
+/// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
+fn confined_path(project_root: &Path, id: &PackId, rel: &str) -> Result<PathBuf, SyncError> {
+    let source = |why: String| SyncError::Source {
+        id: id.clone(),
+        why,
+    };
+    let mut path = project_root.to_path_buf();
+    for part in rel.split('/') {
+        path.push(part);
+        let meta = fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
+        if meta.file_type().is_symlink() {
+            return Err(source(messages::path_link(rel)));
+        }
+    }
+    // Defence in depth after the segment walk: the resolved path must stay inside
+    // the project root, whatever the platform makes of the segments.
+    let inside = fs::canonicalize(project_root)
+        .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
+        .map_err(|e| source(messages::path_io(rel, &e)))?;
+    if !inside {
+        return Err(source(messages::path_outside(rel)));
+    }
+    Ok(path)
 }
