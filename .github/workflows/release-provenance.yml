@@ -76,7 +76,9 @@ jobs:
       # workflow token and fails closed.
       - name: Check the peer release gate
         id: peer
-        if: ${{ inputs.require-candidate && inputs.peer-workflow != '' && github.ref_type == 'tag' }}
+        if: >-
+          ${{ inputs.require-candidate && inputs.peer-workflow != '' &&
+          github.ref_type == 'tag' }}
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
@@ -123,7 +125,9 @@ jobs:
       # The steps above skip on a branch. A caller that required the candidate
       # check must not pass on a skip, so fail closed.
       - name: Fail when a required peer gate check did not pass
-        if: ${{ inputs.require-candidate && inputs.peer-workflow != '' && steps.peer.outcome != 'success' }}
+        if: >-
+          ${{ inputs.require-candidate && inputs.peer-workflow != '' &&
+          steps.peer.outcome != 'success' }}
         run: |
           echo "::error::The peer release gate was required but did not pass on a tag."
           exit 1

@@ -516,7 +516,10 @@ def test_the_candidate_requirement_defaults_on_for_every_caller(provenance):
 
 def test_the_release_workflow_requires_a_candidate_except_on_pull_requests(workflow):
     call = workflow["jobs"]["custom-release-provenance"]
-    assert call["with"] == {"require-candidate": "${{ !github.event.pull_request }}"}
+    assert call["with"] == {
+        "require-candidate": "${{ !github.event.pull_request }}",
+        "peer-workflow": "publish-pypi.yml",
+    }
 
 
 def test_the_provenance_workflow_has_no_write_permission(provenance):
