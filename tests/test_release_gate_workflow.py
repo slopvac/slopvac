@@ -479,6 +479,7 @@ GATE_COMMAND = [
 GATE_RUN = shlex.join(GATE_COMMAND) + ' ${GATE_TAG:+--tag "$GATE_TAG"}'
 GATE_STEP_ENV = {"GATE_TAG": "${{ inputs.tag }}"}
 
+
 def gate_run_step(docs: dict[str, dict]) -> dict:
     steps = [
         s for s in gate_job(docs)["steps"] if "release_gate.py" in s.get("run", "")
@@ -639,6 +640,4 @@ def test_no_workflow_points_the_gate_at_another_pending_list_or_config():
         if "release_gate.py" in step.get("run", "")
     ]
     assert runs
-    assert [
-        name for name, run in runs if re.search(r"--(pending|config)\b", run)
-    ] == []
+    assert [name for name, run in runs if re.search(r"--(pending|config)\b", run)] == []
