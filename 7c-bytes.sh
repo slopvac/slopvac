@@ -14,8 +14,10 @@ scen() {
     d=$T/$name-$which
     mkdir -p "$d"
     printf 'x\n' > "$d/doc.md"
-    printf 'schema_version = 3\n\n[categories]\nnope = "off"\n' > "$d/slopvac.toml"
+    printf 'schema_version = 3\n\n[categories]\nnope = "off"\n' > "$d/cfg.toml"
+    printf 'schema_version = 3\n\n[categories]\n"core:nope" = "off"\n' > "$d/qual.toml"
     printf 'schema_version = 3\n\n[categories]\n"a\\"b" = "off"\n' > "$d/quote.toml"
+    case $name in proj-*) cp "$d/cfg.toml" "$d/slopvac.toml" ;; esac
     (cd "$d" && env -i HOME="$d" PATH="$PATH" NO_COLOR=1 SLOPVAC_NO_UPDATE_CHECK=1 "$bin" "$@" > out 2> err; echo $? > rc)
   done
   ha=$(cat "$T/$name-A/out" "$T/$name-A/err" "$T/$name-A/rc" | sha256sum | cut -c1-16)
@@ -29,8 +31,9 @@ scen category lint --category nope doc.md
 scen disable lint --disable nope doc.md
 scen qualified lint --category core:nope doc.md
 scen quote lint --disable 'a"b' doc.md
-scen cfg-category lint doc.md
-scen cfg-category-explicit lint --config slopvac.toml doc.md
-scen cfg-category-quote lint --config quote.toml doc.md
+scen known lint --category core:orwell doc.md
+scen cfg-category lint --config cfg.toml doc.md
+scen cfg-qualified lint --config qual.toml doc.md
+scen cfg-quote lint --config quote.toml doc.md
+scen proj-category lint doc.md
 echo "scenarios=$n differ=$bad"
-rm -rf "$T"
