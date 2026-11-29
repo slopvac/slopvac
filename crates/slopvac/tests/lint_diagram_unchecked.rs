@@ -332,20 +332,6 @@ fn sarif_carries_the_entry_as_a_warning_of_an_unsuccessful_run() {
     assert_eq!(run.code, 2, "{}", run.stderr);
 }
 
-/// The JSON bodies of the LSP frames in `output`.
-fn lsp_bodies(output: &str) -> Vec<Value> {
-    let mut bodies = Vec::new();
-    let mut rest = output;
-    while let Some(at) = rest.find("Content-Length: ") {
-        let after = &rest[at + "Content-Length: ".len()..];
-        let (length, tail) = after.split_once("\r\n\r\n").expect("a frame header");
-        let length: usize = length.trim().parse().expect("a length");
-        bodies.push(serde_json::from_str(&tail[..length]).expect("a JSON body"));
-        rest = &tail[length..];
-    }
-    bodies
-}
-
 /// D12: the language server shows the entry as a Warning diagnostic, not as Information. The
 /// buffer sits in the project, so the project config applies to it.
 #[test]
@@ -374,7 +360,7 @@ fn the_language_server_shows_the_entry_as_a_warning() {
     let run = slopvac(&root, &["lsp"], Some(&input));
     assert_eq!(run.code, 0, "{}", run.stderr);
     // The last diagnostics the server published for the buffer are what the editor shows.
-    let published = lsp_bodies(&run.stdout)
+    let published = support::lsp_bodies(&run.stdout)
         .into_iter()
         .rfind(|b| b["method"] == "textDocument/publishDiagnostics" && b["params"]["uri"] == uri)
         .unwrap_or_else(|| panic!("no diagnostics for {uri}: {}", run.stdout));
