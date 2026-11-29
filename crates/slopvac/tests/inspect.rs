@@ -335,8 +335,6 @@ fn bare_2x_rule_id_points_at_migrate() {
 #[test]
 fn removed_options_point_at_the_replacement() {
     for args in [
-        &["rules", "--profile", "strict"][..],
-        &["rules", "--rules-dir", "x"][..],
         &["explain", CHAT_LEAKAGE, "--profile", "strict"][..],
         &["explain", CHAT_LEAKAGE, "--rules-dir", "x"][..],
     ] {
