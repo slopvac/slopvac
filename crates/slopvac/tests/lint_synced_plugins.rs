@@ -150,7 +150,8 @@ impl Sandbox {
             }
             None
         }
-        let tree = find(&self.dir.path().join("home/cache")).expect("an installed tree");
+        let tree = find(&self.dir.path().join("home/data")).expect("an installed tree");
+        fs::set_permissions(&tree, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink("slopvac-plugin.toml", tree.join("link")).unwrap();
     }
 
