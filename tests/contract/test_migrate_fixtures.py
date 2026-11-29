@@ -76,10 +76,27 @@ def _make_missing(root: Path) -> None:
     (root / "data/legacy/catalogue.toml").unlink()
 
 
+E2E = "tests/fixtures/preserve/migration-e2e.json"
+
+
+def _make_e2e_stale(root: Path) -> None:
+    path = root / E2E
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+
+def _make_e2e_missing(root: Path) -> None:
+    (root / E2E).unlink()
+
+
 @pytest.mark.parametrize(
     ("damage", "name"),
-    [(_make_stale, "data/renames.toml"), (_make_missing, "data/legacy/catalogue.toml")],
-    ids=["stale", "missing"],
+    [
+        (_make_stale, "data/renames.toml"),
+        (_make_missing, "data/legacy/catalogue.toml"),
+        (_make_e2e_stale, E2E),
+        (_make_e2e_missing, E2E),
+    ],
+    ids=["stale", "missing", "e2e-stale", "e2e-missing"],
 )
 def test_check_names_the_file_and_changes_nothing(
     copy: Path, damage, name: str
@@ -95,7 +112,9 @@ def test_check_names_the_file_and_changes_nothing(
 
 
 @pytest.mark.parametrize(
-    "damage", [_make_stale, _make_missing], ids=["stale", "missing"]
+    "damage",
+    [_make_stale, _make_missing, _make_e2e_stale, _make_e2e_missing],
+    ids=["stale", "missing", "e2e-stale", "e2e-missing"],
 )
 def test_regenerating_makes_check_pass(copy: Path, damage) -> None:
     damage(copy)

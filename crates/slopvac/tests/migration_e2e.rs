@@ -30,6 +30,11 @@ mod migration_e2e {
 
     /// The backup directory that `migrate --write` creates, which holds a timestamp.
     const BACKUP: &str = ".slopvac";
+    /// The subtree below [`BACKUP`] that holds the backup of one write.
+    const BACKUP_TREE: &str = ".slopvac/migrate-backup";
+
+    /// The fixtures that `migration-e2e.json` measures: the cases of the level test.
+    const MEASURED: &[&str] = &["blocklist-guard", "directives-steering", "pyproject"];
 
     /// One rule in one document whose 3.0 level after `migrate --preserve-behavior` differs from
     /// the level 2.x measured. Each entry is an rc.1 blocker that its bead tracks. The test fails
@@ -306,6 +311,89 @@ mod migration_e2e {
             collect(self.path(), self.path(), &mut out)?;
             Ok(out)
         }
+
+        /// Every entry of the project root and of the cache root, empty directories included.
+        fn roots(&self) -> TestResult<Roots> {
+            Ok(Roots {
+                project: entries(self.path())?,
+                cache: entries(self.cache.path())?,
+            })
+        }
+    }
+
+    /// One entry of a tree: a directory, or a file and its bytes.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Entry {
+        Dir,
+        File(Vec<u8>),
+    }
+
+    /// The two roots that `migrate` writes to: the project, and the per-user cache directory
+    /// (`SLOPVAC_CACHE_DIR`) that holds the restore record.
+    struct Roots {
+        project: BTreeMap<String, Entry>,
+        cache: BTreeMap<String, Entry>,
+    }
+
+    impl Roots {
+        /// Each path, in either root, whose entry differs between `self` and `other`.
+        fn diff(&self, other: &Self) -> Vec<String> {
+            let mut out = diff(&self.project, &other.project, |_| true)
+                .into_iter()
+                .map(|path| format!("project: {path}"))
+                .collect::<Vec<_>>();
+            out.extend(
+                diff(&self.cache, &other.cache, |_| true)
+                    .into_iter()
+                    .map(|path| format!("cache: {path}")),
+            );
+            out
+        }
+    }
+
+    /// Each path that `keep` accepts whose entry differs between `a` and `b`.
+    fn diff(
+        a: &BTreeMap<String, Entry>,
+        b: &BTreeMap<String, Entry>,
+        keep: impl Fn(&str) -> bool,
+    ) -> Vec<String> {
+        a.keys()
+            .chain(b.keys())
+            .filter(|path| keep(path) && a.get(*path) != b.get(*path))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// Whether `path` lies outside the backup that `migrate --write` makes.
+    fn outside_backup(path: &str) -> bool {
+        path != BACKUP && path != BACKUP_TREE && !path.starts_with(&format!("{BACKUP_TREE}/"))
+    }
+
+    /// Every entry below `root`, keyed by its path relative to `root`.
+    fn entries(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
+        let mut out = BTreeMap::new();
+        walk(root, root, &mut out)?;
+        Ok(out)
+    }
+
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Entry>) -> TestResult {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let rel = path
+                .strip_prefix(root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if entry.file_type()?.is_dir() {
+                out.insert(rel, Entry::Dir);
+                walk(root, &path, out)?;
+            } else {
+                out.insert(rel, Entry::File(fs::read(&path)?));
+            }
+        }
+        Ok(())
     }
 
     fn collect(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> TestResult {
@@ -415,6 +503,7 @@ mod migration_e2e {
     fn preserve_keeps_the_2x_level_of_every_rule_in_each_document(
         #[case] name: &str,
     ) -> TestResult {
+        assert!(MEASURED.contains(&name), "{name} is not in MEASURED");
         let data = measured()?;
         let fixture = data["fixtures"][name]
             .as_object()
@@ -426,6 +515,7 @@ mod migration_e2e {
         let paths: Vec<&str> = files.keys().map(String::as_str).collect();
         let got = levels_3x(&project, &paths)?;
         let mut found: Vec<Mismatch> = Vec::new();
+        let mut revived: Vec<String> = Vec::new();
         for (file, measured) in files {
             let want: BTreeMap<String, String> = measured["levels"]
                 .as_object()
@@ -447,6 +537,20 @@ mod migration_e2e {
                     });
                 }
             }
+            // A rule that 3.0 removed (docs/contract/compat/removed-rules.toml) has no 3.0 id,
+            // so 3.0 reports it at no level, under any plugin.
+            let removed = measured["removed"]
+                .as_object()
+                .ok_or("no measured removed rules")?;
+            for legacy in removed.keys() {
+                for (id, level) in have {
+                    if id.split_once(':').map_or(id.as_str(), |(_, bare)| bare) == legacy {
+                        revived.push(format!(
+                            "{file}: removed rule {legacy} reports as {id} at {level}"
+                        ));
+                    }
+                }
+            }
         }
 
         let known: Vec<Mismatch> = KNOWN_GAPS
@@ -465,18 +569,98 @@ mod migration_e2e {
             .map(|gap| format!("{} ({})", Mismatch::from(gap).describe(), gap.bead))
             .collect();
         assert!(
-            new.is_empty() && changed.is_empty(),
+            new.is_empty() && changed.is_empty() && revived.is_empty(),
             "{name}: levels that differ from 2.x and are not in KNOWN_GAPS:\n{}\n\
              KNOWN_GAPS entries that no longer hold as listed; remove the entry if its gap is \
-             fixed, or update it if the 3.0 level changed:\n{}",
+             fixed, or update it if the 3.0 level changed:\n{}\n\
+             rules that 3.0 removed but reports at a level:\n{}",
             new.join("\n"),
             changed.join("\n"),
+            revived.join("\n"),
         );
         Ok(())
     }
 
-    /// `migrate --restore` after `migrate --write` gives back every file byte for byte, and
-    /// removes the files the write created.
+    /// The ids of the 2.x rules that 3.0 removed, from their source of truth.
+    fn removed_rules() -> TestResult<BTreeSet<String>> {
+        let path = manifest_dir().join("../../docs/contract/compat/removed-rules.toml");
+        let doc: toml::Table = fs::read_to_string(path)?.parse()?;
+        doc.get("rules")
+            .and_then(toml::Value::as_array)
+            .ok_or("removed-rules.toml has no `rules` list")?
+            .iter()
+            .map(|rule| {
+                Ok(rule
+                    .get("id")
+                    .and_then(toml::Value::as_str)
+                    .ok_or("a removed rule has no id")?
+                    .to_owned())
+            })
+            .collect()
+    }
+
+    /// `migration-e2e.json` measures exactly the [`MEASURED`] fixtures, each with documents,
+    /// each document with levels and with the 2.x level of every removed rule. Every
+    /// `KNOWN_GAPS` entry names a measured fixture and one of its documents, so a misspelt
+    /// entry cannot drop out of every case unseen.
+    #[test]
+    fn known_gaps_and_measurements_name_measured_documents() -> TestResult {
+        let data = measured()?;
+        let fixtures = data["fixtures"].as_object().ok_or("no measured fixtures")?;
+        let removed = removed_rules()?;
+        let mut problems: Vec<String> = Vec::new();
+        let names: BTreeSet<&str> = fixtures.keys().map(String::as_str).collect();
+        if names != MEASURED.iter().copied().collect() {
+            problems.push(format!(
+                "measured fixtures {names:?}, MEASURED {MEASURED:?}"
+            ));
+        }
+        for (name, fixture) in fixtures {
+            let files = fixture["files"].as_object();
+            if files.is_none_or(serde_json::Map::is_empty) {
+                problems.push(format!("{name}: no measured documents"));
+            }
+            for (document, measured) in files.into_iter().flatten() {
+                if measured["levels"]
+                    .as_object()
+                    .is_none_or(serde_json::Map::is_empty)
+                {
+                    problems.push(format!("{name}: {document}: no measured levels"));
+                }
+                let have: Option<BTreeSet<String>> = measured["removed"]
+                    .as_object()
+                    .map(|map| map.keys().cloned().collect());
+                if have.as_ref() != Some(&removed) {
+                    problems.push(format!(
+                        "{name}: {document}: removed rules {have:?}, removed-rules.toml {removed:?}"
+                    ));
+                }
+            }
+        }
+        for gap in KNOWN_GAPS {
+            if !MEASURED.contains(&gap.fixture) {
+                problems.push(format!(
+                    "KNOWN_GAPS ({}): {} is not a measured fixture",
+                    gap.bead, gap.fixture
+                ));
+            } else if fixtures
+                .get(gap.fixture)
+                .and_then(|fixture| fixture["files"].get(gap.document))
+                .is_none()
+            {
+                problems.push(format!(
+                    "KNOWN_GAPS ({}): {} has no measured document {}",
+                    gap.bead, gap.fixture, gap.document
+                ));
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+        Ok(())
+    }
+
+    /// `migrate --restore` after `migrate --write` gives back the project root and the cache
+    /// root entry for entry and byte for byte: it removes the files and directories the write
+    /// created, the backup and its record included.
     #[rstest]
     #[case::repo_config("repo-config", Mode::Plain)]
     #[case::blocklist_guard("blocklist-guard", Mode::Preserve)]
@@ -487,20 +671,15 @@ mod migration_e2e {
         #[case] mode: Mode,
     ) -> TestResult {
         let project = Project::of(name)?;
-        let before = project.files()?;
+        let before = project.roots()?;
         expect_success(&project.migrate(mode.args())?, name);
-        assert_ne!(
-            project.files()?,
-            before,
-            "{name}: the write changed nothing"
+        let written = project.roots()?;
+        assert!(
+            !diff(&before.project, &written.project, outside_backup).is_empty(),
+            "{name}: the write changed nothing outside its backup"
         );
         expect_success(&project.migrate(&["--restore"])?, name);
-        let after = project.files()?;
-        let differ: Vec<&String> = before
-            .keys()
-            .chain(after.keys())
-            .filter(|path| before.get(*path) != after.get(*path))
-            .collect();
+        let differ = before.diff(&project.roots()?);
         assert!(
             differ.is_empty(),
             "{name}: changed by the round trip: {differ:?}"
@@ -509,7 +688,8 @@ mod migration_e2e {
     }
 
     /// A layout that `migrate --preserve-behavior` cannot keep stops with exit 2 and its code,
-    /// and leaves every file as it was, with no backup.
+    /// and leaves the project root and the cache root as they were: no file, directory, backup
+    /// or record.
     #[rstest]
     // A word blocklist with a profile switch in an override (docs/contract/profiles.md, section 4).
     #[case::blocklist_with_a_profile_switch("refused-blocklist-switch", "migrate-output-invalid")]
@@ -520,7 +700,7 @@ mod migration_e2e {
         #[case] code: &str,
     ) -> TestResult {
         let project = Project::of(name)?;
-        let before = project.files()?;
+        let before = project.roots()?;
         let out = project.migrate(Mode::Preserve.args())?;
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{name}: {stderr}");
@@ -528,7 +708,8 @@ mod migration_e2e {
             stderr.contains(&format!("error[{code}]")),
             "{name}: {stderr}"
         );
-        assert_eq!(project.files()?, before, "{name}: the refusal wrote");
+        let differ = before.diff(&project.roots()?);
+        assert!(differ.is_empty(), "{name}: the refusal wrote: {differ:?}");
         Ok(())
     }
 }
