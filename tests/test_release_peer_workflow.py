@@ -85,6 +85,15 @@ def test_the_peer_step_runs_the_command_with_the_runs_own_tag_commit_and_peer():
     }
 
 
+def test_the_check_binds_to_the_run_that_called_the_workflow():
+    """In a called workflow `github.run_id` is the caller's run id.
+
+    That is the publish-pypi.yml or release.yml run this check must bind to, so the
+    peer runs it accepts are the ones created with this push.
+    """
+    assert peer_step()["env"]["RUN_ID"] == "${{ github.run_id }}"
+
+
 def test_the_peer_step_swallows_nothing():
     step = peer_step()
     assert "continue-on-error" not in step
