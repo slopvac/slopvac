@@ -4,7 +4,7 @@
 //!
 //! The test lives in this crate because it has the schema files and `jsonschema` at hand. It
 //! drives `slopvac-engine` through its public API, not the binary, because `lint` refuses a
-//! named diagram file as `input-unsupported` before the engine sees it.
+//! named diagram file as `input-unsupported` before the file reaches the engine.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;

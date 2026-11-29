@@ -215,8 +215,8 @@ fn a_drawio_fence_is_a_code_block_and_the_run_passes() {
 }
 
 /// D6: an MDX file and Markdown on stdin get the same entry; stdin shows as `<stdin>`. The
-/// stdin run starts in a directory with no config on its path and names the project config,
-/// so only that config applies.
+/// stdin run starts in a directory that has no `slopvac.toml` on its path and names the
+/// project config, so only that config applies.
 #[rstest]
 #[case::mdx_file(false, "a.mdx")]
 #[case::markdown_on_stdin(true, "<stdin>")]
