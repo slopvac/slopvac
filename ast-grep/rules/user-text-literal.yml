@@ -29,6 +29,14 @@ ignores:
   - crates/slopvac-schemas/src/main.rs
   # Generated reference prose: the code that writes the genre pages is exempt with them.
   - crates/slopvac-context/src/reference.rs
+  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, and holds no
+  # other user text today. A test fails when it holds any. The bead scopes the exemption to
+  # the evidence value and removes this entry.
+  - crates/slopvac-context/src/declared.rs
+  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, and holds no
+  # other user text today. A test fails when it holds any. The bead scopes the exemption to
+  # the evidence value and removes this entry.
+  - crates/slopvac-context/src/builtin/sentence.rs
   # TEMPORARY: slopvac-8l4.21.37
   - crates/slopvac-context/src/genre.rs
   # TEMPORARY: slopvac-8l4.21.37
@@ -119,31 +127,13 @@ rule:
                           - kind: block_comment
                 - matches: cli-message
   not:
-    any:
-      # A `cfg(test)` module.
-      - inside:
-          kind: mod_item
-          follows:
-            kind: attribute_item
-            regex: cfg\(test\)
-            stopBy: neighbor
-          stopBy: end
-      # The `evidence` of a context tag is exempt while no output shows it. An output that
-      # shows it must take its text from the registry and must not show the matched text.
-      # The text is built in an `evidence:` field, or in the closure that `sentence_tags`
-      # turns into evidence.
-      - inside:
-          kind: field_initializer
-          has:
-            field: field
-            regex: ^evidence$
-          stopBy: end
-      - inside:
-          kind: call_expression
-          has:
-            field: function
-            regex: ^sentence_tags$
-          stopBy: end
+    inside:
+      kind: mod_item
+      follows:
+        kind: attribute_item
+        regex: cfg\(test\)
+        stopBy: neighbor
+      stopBy: end
 # A literal message: a string, `concat!` or `format!`, alone or wrapped in a reference, a
 # pair of parentheses, `.to_string()`, `.to_owned()`, `.into()` or `String::from`.
 utils:

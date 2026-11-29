@@ -902,20 +902,20 @@ snapshots:
       style: secondary
       start: 32
       end: 50
-  "fn f() { Tag { kind: k, label: format!(\"declared by genre `{g}`\").into() }; }":
+  "fn f() { Tag { kind: k, evidence: format!(\"declared by genre `{g}`\").into() }; }":
     labels:
     - source: format!("declared by genre `{g}`")
       style: primary
-      start: 31
-      end: 65
+      start: 34
+      end: 68
     - source: format
       style: secondary
-      start: 31
-      end: 37
+      start: 34
+      end: 40
     - source: "\"declared by genre `{g}`\""
       style: secondary
-      start: 39
-      end: 64
+      start: 42
+      end: 67
   "fn f() { crate::errors::CliError::new(\"usage\", \"pass paths\"); }":
     labels:
     - source: crate::errors::CliError::new("usage", "pass paths")
@@ -974,34 +974,6 @@ snapshots:
       style: secondary
       start: 25
       end: 41
-  "fn f() { let s = format!(\"declared by genre `{g}`\"); }":
-    labels:
-    - source: format!("declared by genre `{g}`")
-      style: primary
-      start: 17
-      end: 51
-    - source: format
-      style: secondary
-      start: 17
-      end: 23
-    - source: "\"declared by genre `{g}`\""
-      style: secondary
-      start: 25
-      end: 50
-  "fn f() { other_call(doc, \"requirement\", 0.8, |s| Ok(Some(format!(\"requirement: marker `{w}`\"))), sink); }":
-    labels:
-    - source: "format!(\"requirement: marker `{w}`\")"
-      style: primary
-      start: 57
-      end: 93
-    - source: format
-      style: secondary
-      start: 57
-      end: 63
-    - source: "\"requirement: marker `{w}`\""
-      style: secondary
-      start: 65
-      end: 92
   "fn f() { println!(\"cannot read the file\"); }":
     labels:
     - source: println!("cannot read the file")
@@ -1016,6 +988,20 @@ snapshots:
       style: secondary
       start: 18
       end: 40
+  "fn f() { sentence_tags(doc, \"requirement\", 0.8, |s| Ok(Some(format!(\"requirement: marker `{w}`\"))), sink); }":
+    labels:
+    - source: "format!(\"requirement: marker `{w}`\")"
+      style: primary
+      start: 60
+      end: 96
+    - source: format
+      style: secondary
+      start: 60
+      end: 66
+    - source: "\"requirement: marker `{w}`\""
+      style: secondary
+      start: 68
+      end: 95
   "fn f() { write!(out, \" two words \")?; }":
     labels:
     - source: write!(out, " two words ")
@@ -1044,6 +1030,20 @@ snapshots:
       style: secondary
       start: 21
       end: 40
+  "fn f(n: usize) -> Suggestion { Suggestion { style: s, evidence: Evidence { file: f, text: format!(\"found {} problems\", n) } } }":
+    labels:
+    - source: format!("found {} problems", n)
+      style: primary
+      start: 90
+      end: 121
+    - source: format
+      style: secondary
+      start: 90
+      end: 96
+    - source: "\"found {} problems\""
+      style: secondary
+      start: 98
+      end: 117
   "impl CliError {\n    fn f() -> Self { Self::new(\"usage\", \"pass paths\") }\n}\n":
     labels:
     - source: Self::new("usage", "pass paths")
