@@ -403,16 +403,14 @@ fn subject(source: Source, level: &str) -> (Option<&'static str>, &'static str) 
         (Source::StyleCategory, "suggestion") => {
             (Some("legacy-normal"), "core:ste-punctuation.semicolon-used")
         }
-        (Source::StyleCategory, "warning") => {
+        // A project config entry starts from the same rule, under the same style.
+        (Source::StyleCategory, "warning") | (Source::ConfigRule | Source::ConfigCategory, _) => {
             (Some("legacy-normal"), "core:prose-craft.acronym-periods")
         }
         (Source::StyleCategory, "error") => (Some("legacy-normal"), "core:orwell.not-un"),
         (Source::Definition, "suggestion") => (None, "core:ste-practices.omitted-conjunction-that"),
         (Source::Definition, "warning") => (None, "core:prose-craft.acronym-periods"),
         (Source::Definition, "error") => (None, "core:prose-craft.conflict-markers"),
-        (Source::ConfigRule | Source::ConfigCategory, _) => {
-            (Some("legacy-normal"), "core:prose-craft.acronym-periods")
-        }
         other => panic!("no subject for {other:?}"),
     }
 }
