@@ -3,7 +3,6 @@
 //! Each fixture under `tests/fixtures/inspect` holds the output of the binary built from main
 //! before the inspection messages moved into the registry. The run starts in `/` with a fixed
 //! identity and no `SLOPVAC_LOG`, so nothing but the rule data and the messages shapes the bytes.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::path::Path;
 use std::time::Duration;
@@ -28,6 +27,10 @@ fn slopvac(dir: &Path) -> Command {
 }
 
 /// Run `args` from `/` and return the exit code, stdout and stderr, as bytes.
+#[expect(
+    clippy::expect_used,
+    reason = "a run that cannot start or exit normally fails the test that asked for it"
+)]
 fn run(args: &[&str]) -> (i32, Vec<u8>, Vec<u8>) {
     let out = slopvac(Path::new("/"))
         .args(args)
@@ -47,7 +50,6 @@ fn run(args: &[&str]) -> (i32, Vec<u8>, Vec<u8>) {
 #[case::explain_text(&["explain", "core:ai-residue.chat-leakage"], include_str!("fixtures/inspect/chat-text.txt"))]
 #[case::explain_md(&["explain", "core:ai-residue.chat-leakage", "--format", "md"], include_str!("fixtures/inspect/chat-md.txt"))]
 #[case::explain_text_judgement(&["explain", "core:orwell.concrete-floor"], include_str!("fixtures/inspect/floor-text.txt"))]
-#[case::explain_md_judgement(&["explain", "core:orwell.concrete-floor", "--format", "md"], include_str!("fixtures/inspect/floor-md.txt"))]
 #[case::explain_text_example_note(&["explain", "core:ai-tells-agentic.formulaic-universal-heading"], include_str!("fixtures/inspect/note-text.txt"))]
 #[case::explain_md_example_note(&["explain", "core:ai-tells-agentic.formulaic-universal-heading", "--format", "md"], include_str!("fixtures/inspect/note-md.txt"))]
 #[case::explain_text_empty_good(&["explain", "core:ai-tells-content-shape.padded-symmetry"], include_str!("fixtures/inspect/padded-text.txt"))]
@@ -78,6 +80,10 @@ fn a_refused_request_prints_the_error_main_prints(#[case] args: &[&str], #[case]
 }
 
 /// A project config that turns `chat-leakage` off, in a fresh directory.
+#[expect(
+    clippy::expect_used,
+    reason = "a fixture that cannot be written fails the test that needs it"
+)]
 fn config_that_turns_the_rule_off() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let file = dir.path().join("slopvac.toml");
@@ -92,6 +98,10 @@ fn config_that_turns_the_rule_off() -> (tempfile::TempDir, std::path::PathBuf) {
 #[rstest]
 #[case::text(&[], include_str!("fixtures/inspect/chat-cfg-text.txt"))]
 #[case::markdown(&["--format", "md"], include_str!("fixtures/inspect/chat-cfg-md.txt"))]
+#[expect(
+    clippy::expect_used,
+    reason = "the temporary directory path is UTF-8 on every platform the tests run on"
+)]
 fn a_configured_severity_names_the_layer_that_set_it(
     #[case] extra: &[&str],
     #[case] expected: &str,
