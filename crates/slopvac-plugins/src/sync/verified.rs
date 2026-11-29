@@ -75,8 +75,8 @@ impl Store {
     /// The tree a load reads for `pack` and the hash it must have. A path source that names a
     /// directory under `project_root` is the tree sync used in place, with the hash the lock pins;
     /// every other source is the store tree of [`Store::verified_tree`]. A path that does not
-    /// exist, or that names something other than a directory, goes to the store: a path that cannot
-    /// be read is a refusal, never a missing install.
+    /// exist, or that names something other than a directory, goes to the store. Any other failure
+    /// to read the path is a refusal, never a missing install.
     ///
     /// Returns `None` when the store has no tree for the pack.
     ///
