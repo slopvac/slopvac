@@ -368,11 +368,12 @@ fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), Synced
 }
 
 /// Refuse a code plugin unless `trust` trusts the installation `subject`. A data plugin needs
-/// no answer, and nor does a code plugin that provides no file: a load uses nothing of it, and
-/// its hooks are checked for trust when they start (plugin-protocol.md, section 1). Run after
-/// [`check_manifest`], so the manifest kind agrees with the lock kind.
+/// no answer, and nor does a code plugin that provides no file this load reads, such as one
+/// with only hooks or `prime` snippets: the load uses nothing of it, and its hooks are checked
+/// for trust when they start (plugin-protocol.md, section 1). Run after [`check_manifest`], so
+/// the manifest kind agrees with the lock kind.
 fn check_trust(subject: &TrustSubject<'_>, trust: &dyn TrustQuery) -> Result<(), SyncedError> {
-    if subject.locked.kind == LockKind::Data || subject.manifest.provides.is_empty() {
+    if subject.locked.kind == LockKind::Data || !subject.manifest.provides.needs_data_trust() {
         return Ok(());
     }
     let id = subject.locked.id.to_string();
