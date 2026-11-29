@@ -8,8 +8,8 @@ This pull request carries the fix for `slopvac-i3q2`: the `frontmatter-spans` ro
 The `user-text-literal` rule now covers `crates/*/src/**`, so a new crate needs no edit to the rule. The message-registry migration of the CLI is complete with this change, apart from the files that the ignore list names.
 
 - **Rule:** `files` is `crates/*/src/**`, and every earlier ignore stays. The scan found 85 findings in files that the old list did not cover. Each of them is now either exempt or ignored under a bead.
-- **Test:** `tests/test_user_text_literal_files.py` copies the real rule into a scratch tree and runs `ast-grep scan`. `ast-grep test` cannot check the `files` and `ignores` globs, because it runs on snippets. CI runs the test next to the no-hand-json checker tests.
-- **Docs:** `docs/engineering.md` names each exemption instead of counting them, and the `frontmatter-spans` row says what the code does today. These six replacements are contract's text, applied byte for byte from its ruling by a script that checks each old text occurs once.
+- **Test:** `tests/test_user_text_literal_files.py` copies the real rule into a scratch tree and runs `ast-grep scan`. `ast-grep test` cannot check the `files` and `ignores` globs, because it runs on snippets. CI runs the test next to the checker tests for the JSON rule.
+- **Docs:** `docs/engineering.md` names each exemption instead of counting them, and the `frontmatter-spans` row says what the code does. These six replacements are contract's text, applied byte for byte from its ruling by a script that checks each old text occurs once.
 
 ### Ignores
 
@@ -34,7 +34,7 @@ Temporary, each removed by its bead:
 
 ### Contract's edits to `docs/engineering.md`
 
-These are contract's replacements (a) to (f), taken from its ruling on this bead. Each old text occurred once before, and each new text occurs once after.
+Contract's replacements (a) to (f) come from its ruling on this bead. Each old text occurred once before, and each new text occurs once after.
 
 - (a) The registry bullet says "These exemptions apply" and no longer counts them.
 - (b) Generated reference pages: the code that writes them is exempt too, such as `slopvac-context/src/reference.rs`.
