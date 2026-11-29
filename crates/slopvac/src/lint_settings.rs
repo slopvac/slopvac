@@ -865,7 +865,7 @@ pub(crate) fn severity_shift(resolved: &Resolved) -> i64 {
 /// The category's `minimum_severity`, read by every key that names the category.
 pub(crate) fn category_floor<'r>(
     resolved: &'r Resolved,
-    category: &CategoryKey<'_>,
+    category: &CategoryKey<'r>,
 ) -> Option<&'r str> {
     let mut paths = vec![(
         category.qualified,
