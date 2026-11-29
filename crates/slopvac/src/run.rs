@@ -439,6 +439,8 @@ fn plugins(
     env: &dyn Env,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    // Refusals that need no store come first, so a damaged store cannot hide them.
+    slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
@@ -513,7 +515,16 @@ pub(crate) fn with_plugin_runner<T>(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
     );
-    let policy = sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    let mut policy =
+        sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    // Each pin binds one registry host and namespace, so a pin never verifies an artifact
+    // from another host. A store whose pins cannot be read stops the command.
+    policy.pinned = slopvac_plugins::trust::TrustStore::open(&dirs_state)
+        .pinned_map()
+        .map_err(|e| {
+            let e = slopvac_plugins::RunError::trust_store(&root, &e);
+            CliError::new(e.code(), e.to_string())
+        })?;
     let source = oci::Reference::parse(revoke::DEFAULT_SOURCE)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     let revocations = revoke::Revocations::with_compiled_root(&dirs_state, source, &now)

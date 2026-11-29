@@ -57,7 +57,7 @@ impl Key {
         PublicKey::from_base64(&self.pk.to_base64()).unwrap()
     }
 
-    fn sign(&self, bytes: &[u8]) -> String {
+    pub(crate) fn sign(&self, bytes: &[u8]) -> String {
         minisign::sign(Some(&self.pk), &self.sk, Cursor::new(bytes), None, None)
             .unwrap()
             .to_string()
@@ -95,6 +95,20 @@ pub(crate) fn publish(
     not_before: &str,
     files: &[(&str, &[u8])],
 ) -> Published {
+    let key_id = key.public().key_id();
+    publish_claiming(key, &key_id, namespace, id, version, not_before, files)
+}
+
+/// As [`publish`], with a statement whose `keyId` is `key_id`, whatever key signs it.
+pub(crate) fn publish_claiming(
+    key: &Key,
+    key_id: &str,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
     let layer = targz(files);
     let mut manifest = Manifest {
         schema_version: 2,
@@ -108,7 +122,7 @@ pub(crate) fn publish(
             (ANNOTATION_VERSION.to_owned(), version.to_owned()),
         ]),
     };
-    let key_id = key.public().key_id();
+    let key_id = key_id.to_owned();
     let statement = Statement::for_manifest(namespace, id, version, &key_id, not_before, &manifest)
         .canonical_bytes();
     let minisig = key.sign(&statement);
@@ -136,6 +150,36 @@ pub(crate) fn publish(
 }
 
 impl Published {
+    /// This artifact with the statement and signature layers of `other` in place of its own:
+    /// a signature that verifies for the key that made it, over a statement that lists the
+    /// layers of `other`. The blobs of both signature layers are kept, so every cached file
+    /// matches its name.
+    pub(crate) fn signed_as(&self, other: &Self) -> Self {
+        let mut manifest: Manifest = serde_json::from_slice(&self.manifest).unwrap();
+        let theirs: Manifest = serde_json::from_slice(&other.manifest).unwrap();
+        let mut blobs = self.blobs.clone();
+        for layer in &mut manifest.layers {
+            if layer.media_type != MEDIA_STATEMENT && layer.media_type != MEDIA_MINISIG {
+                continue;
+            }
+            let swap = theirs
+                .layers
+                .iter()
+                .find(|t| t.media_type == layer.media_type)
+                .unwrap();
+            let key = swap.digest.to_string();
+            blobs.insert(key.clone(), other.blobs[&key].clone());
+            *layer = swap.clone();
+        }
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        Self {
+            digest: Digest::of(&manifest_bytes).to_string(),
+            key_id: other.key_id.clone(),
+            manifest: manifest_bytes,
+            blobs,
+        }
+    }
+
     /// Write the manifest and every blob into the store at `root`, under their digests.
     pub(crate) fn cache_into(&self, root: &Path) {
         let blobs = root.join("blobs");

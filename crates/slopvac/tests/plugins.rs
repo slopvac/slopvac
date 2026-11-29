@@ -6,6 +6,9 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
+mod signed_fixture;
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
@@ -115,6 +118,219 @@ mod conformance {
             .stdout(predicate::str::starts_with("style 1.0.0: in place\n"));
     }
 
+    /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
+    fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
+        sandbox.dir.path().join("home/state/slopvac/trust.json")
+    }
+
+    /// A version 2 trust store whose one key pin names no registry host.
+    fn write_hostless_pin(sandbox: &Sandbox) -> String {
+        let key = minisign::KeyPair::generate_unencrypted_keypair()
+            .unwrap()
+            .pk
+            .to_base64();
+        let fingerprint = slopvac_plugins::sign::PublicKey::from_base64(&key)
+            .unwrap()
+            .fingerprint();
+        let text = format!(
+            "{{\"schema_version\":2,\"records\":[],\"pins\":[{{\"namespace\":\"acme\",\"fingerprint\":\"{fingerprint}\",\"key\":\"{key}\",\"pinned_at\":\"2026-11-01T00:00:00Z\"}}]}}"
+        );
+        let file = trust_file(sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, &text).unwrap();
+        text
+    }
+
+    /// Every `plugins` command builds its key policy from the trust store's pins, so a store whose
+    /// pins cannot be read stops the command, and is never read as a store without pins.
+    #[rstest::rstest]
+    #[case::status(&["--offline", "plugins", "status"])]
+    #[case::sync(&["--offline", "plugins", "sync"])]
+    fn k23_a_pin_without_a_registry_host_is_a_damaged_store_that_stops_the_command(
+        #[case] args: &[&str],
+    ) {
+        let sandbox = Sandbox::new();
+        let before = write_hostless_pin(&sandbox);
+        let out = sandbox.slopvac().args(args).assert().code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[plugins-store-failed]: the trust store <external>/trust.json is damaged: a key pin names no registry host\n"
+        );
+        assert_eq!(fs::read_to_string(trust_file(&sandbox)).unwrap(), before);
+    }
+
+    /// The store of [`write_hostless_pin`] as version 1, the form before pins named a host.
+    fn write_version_1_pin(sandbox: &Sandbox) -> String {
+        let text =
+            write_hostless_pin(sandbox).replacen("\"schema_version\":2", "\"schema_version\":1", 1);
+        fs::write(trust_file(sandbox), &text).unwrap();
+        text
+    }
+
+    /// A version 1 store with a key pin is a damaged store that stops the command: nothing is
+    /// migrated, and the file is kept as it is.
+    #[rstest::rstest]
+    #[case::status(&["--offline", "plugins", "status"])]
+    #[case::sync(&["--offline", "plugins", "sync"])]
+    fn a_version_1_store_with_a_pin_is_a_damaged_store_that_stops_the_command(
+        #[case] args: &[&str],
+    ) {
+        let sandbox = Sandbox::new();
+        let before = write_version_1_pin(&sandbox);
+        let out = sandbox.slopvac().args(args).assert().code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[plugins-store-failed]: the trust store <external>/trust.json is damaged: unsupported schema_version\n"
+        );
+        assert_eq!(fs::read_to_string(trust_file(&sandbox)).unwrap(), before);
+    }
+
+    /// A version 2 pin of a fresh key on `registry`, as `plugins pin` writes it.
+    fn pin_json(registry: &str, key: &str) -> String {
+        format!(
+            "{{\"registry\":\"{registry}\",\"namespace\":\"acme\",\"fingerprint\":\"LEAKME-SECRET-123\",\"key\":\"{key}\",\"pinned_at\":\"2026-11-01T00:00:00Z\"}}"
+        )
+    }
+
+    fn fresh_key() -> String {
+        minisign::KeyPair::generate_unencrypted_keypair()
+            .unwrap()
+            .pk
+            .to_base64()
+    }
+
+    /// A kind of damage to a trust store that is not a parse failure.
+    #[derive(Debug, Clone, Copy)]
+    enum Damage {
+        OverCap,
+        PinDuplicate,
+        UnknownField,
+        PinKey,
+        RecordHash,
+    }
+
+    /// A damaged store of each kind. Where the kind has a field of its own, that field holds the
+    /// secret-looking marker that the test looks for in the output.
+    fn damaged_store(kind: Damage) -> String {
+        let store = |records: &str, pins: &str| {
+            format!("{{\"schema_version\":2,\"records\":[{records}],\"pins\":[{pins}]}}")
+        };
+        match kind {
+            Damage::OverCap => format!(
+                "{}{}",
+                store("", &pin_json("ghcr.io", &fresh_key())),
+                " ".repeat(8 << 20)
+            ),
+            Damage::PinDuplicate => store(
+                "",
+                &format!(
+                    "{},{}",
+                    pin_json("ghcr.io", &fresh_key()),
+                    pin_json("ghcr.io:443", &fresh_key())
+                ),
+            ),
+            Damage::UnknownField => {
+                "{\"schema_version\":2,\"records\":[],\"pins\":[],\"LEAKME-SECRET-123\":1}"
+                    .to_owned()
+            }
+            Damage::PinKey => store("", &pin_json("ghcr.io", "LEAKME-SECRET-123")),
+            Damage::RecordHash => store(
+                "{\"hash\":\"sha256:LEAKME-SECRET-123\",\"name\":\"fmt\",\"version\":null,\"source\":\"test\",\
+                 \"key_fingerprint\":null,\"declaration\":{\"network\":false,\"hooks\":[],\
+                 \"required_features\":[],\"optional_features\":[]},\"recorded_at\":\"2026-11-01T00:00:00Z\"}",
+                "",
+            ),
+        }
+    }
+
+    /// The command names each kind of damage other than a parse failure with its fixed catalog
+    /// phrase, and no part of the file reaches the output. The command leaves the file as it is.
+    /// The two tests above cover a schema version that this build does not read and a pin with no
+    /// registry host.
+    #[rstest::rstest]
+    #[case::over_cap(Damage::OverCap, &["status"], "larger than 8 MiB")]
+    #[case::pin_duplicate(
+        Damage::PinDuplicate,
+        &["status"],
+        "two key pins name the same registry host and namespace"
+    )]
+    #[case::unknown_field(Damage::UnknownField, &["status"], "it does not hold a valid trust store")]
+    #[case::pin_key(
+        Damage::PinKey,
+        &["status"],
+        "a key pin holds a key that is not a minisign public key"
+    )]
+    #[case::record_hash(
+        Damage::RecordHash,
+        &["untrust", "fmt"],
+        "a trust record holds a hash that is not a content hash"
+    )]
+    fn a_damaged_store_is_named_with_its_fixed_phrase_and_quotes_nothing(
+        #[case] kind: Damage,
+        #[case] command: &[&str],
+        #[case] phrase: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let before = damaged_store(kind);
+        let file = trust_file(&sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, &before).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins"])
+            .args(command)
+            .assert()
+            .code(2);
+
+        let (stdout, stderr) = (
+            String::from_utf8(out.get_output().stdout.clone()).unwrap(),
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+        );
+        assert_eq!(
+            stderr,
+            format!(
+                "error[plugins-store-failed]: the trust store <external>/trust.json is damaged: {phrase}\n"
+            )
+        );
+        for part in ["LEAKME", "SECRET", "-123"] {
+            assert!(
+                !stdout.contains(part) && !stderr.contains(part),
+                "{stdout}{stderr}"
+            );
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    }
+
+    /// `pin` and `rotate` refuse a reserved namespace before the trust store is read, so a damaged
+    /// store does not hide the refusal.
+    #[rstest::rstest]
+    #[case::pin_core(&["plugins", "pin", "core", &"a".repeat(64), "--key", "missing.pub"], "core")]
+    #[case::rotate_slopvac(
+        &["plugins", "rotate", "slopvac", &"a".repeat(64), "--statement", "m", "--old-signature", "m", "--new-signature", "m"],
+        "slopvac"
+    )]
+    fn a_reserved_namespace_is_refused_before_a_damaged_store_is_read(
+        #[case] args: &[&str],
+        #[case] namespace: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let file = trust_file(&sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "{not json").unwrap();
+        let out = sandbox.slopvac().args(args).assert().code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error[namespace-reserved]: namespace `{namespace}` is reserved; no key can be pinned for it\n"
+            )
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{not json");
+    }
+
     /// The plugin store is the per-user data directory (doctor.md, "Directories"), never the cache.
     #[test]
     fn sync_writes_the_plugin_store_to_the_data_directory_and_not_the_cache() {
@@ -207,13 +423,15 @@ mod conformance {
     /// request, the revocation fetch included, reaches it. It answers nothing.
     struct NetworkTally {
         port: u16,
+        listener: Arc<TcpListener>,
         seen: Arc<AtomicUsize>,
         stop: Arc<AtomicBool>,
+        worker: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
     }
 
     impl NetworkTally {
         fn start() -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let listener = Arc::new(TcpListener::bind("127.0.0.1:0").expect("bind"));
             listener.set_nonblocking(true).unwrap();
             let port = listener.local_addr().unwrap().port();
             let (seen, stop) = (
@@ -221,7 +439,9 @@ mod conformance {
                 Arc::new(AtomicBool::new(false)),
             );
             let (count, done) = (Arc::clone(&seen), Arc::clone(&stop));
-            std::thread::spawn(move || {
+            let accepting = Arc::clone(&listener);
+            let worker = std::thread::spawn(move || {
+                let listener = accepting;
                 while !done.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok(_) => {
@@ -231,10 +451,27 @@ mod conformance {
                     }
                 }
             });
-            Self { port, seen, stop }
+            Self {
+                port,
+                listener,
+                seen,
+                stop,
+                worker: std::sync::Mutex::new(Some(worker)),
+            }
         }
 
+        /// Every connection opened so far. Call it after the child exits. It stops the background
+        /// thread and joins it, so a connection that thread accepted is in the count, and then
+        /// accepts every connection still waiting in the listen queue. A later call drains the
+        /// queue again.
         fn requests(&self) -> usize {
+            self.stop.store(true, Ordering::Release);
+            if let Some(worker) = self.worker.lock().unwrap().take() {
+                worker.join().unwrap();
+            }
+            while self.listener.accept().is_ok() {
+                self.seen.fetch_add(1, Ordering::AcqRel);
+            }
             self.seen.load(Ordering::Acquire)
         }
 
@@ -261,6 +498,82 @@ mod conformance {
         fn drop(&mut self) {
             self.stop.store(true, Ordering::Release);
         }
+    }
+
+    /// `rotate` through the binary with a signature file over its 4 KiB cap, online, with stdin
+    /// closed and every request routed to the tally: it exits 2 with the `rotation-invalid` refusal
+    /// that names the file, opens no connection, and keeps the pin.
+    #[test]
+    fn rotate_with_a_signature_file_over_its_cap_exits_2_names_the_file_and_opens_no_connection() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let file = sandbox.dir.path().join("acme.pub");
+        fs::write(
+            &file,
+            format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        )
+        .unwrap();
+        let fp = key.public().fingerprint();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "pin", "acme", &fp, "--key"])
+            .arg(&file)
+            .assert()
+            .success();
+        let new = signed_fixture::Key::secondary();
+        let (old_pk, new_pk) = (key.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_pk.to_base64(),
+            new_pk.key_id(),
+            old_pk.key_id()
+        );
+        let dir = sandbox.dir.path();
+        fs::write(dir.join("rotation.json"), &statement).unwrap();
+        fs::write(dir.join("old.minisig"), vec![b'x'; 4097]).unwrap();
+        fs::write(dir.join("new.minisig"), new.sign(statement.as_bytes())).unwrap();
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        let rotated = cmd
+            .args(["plugins", "rotate", "acme", &new_pk.fingerprint()])
+            .arg("--statement")
+            .arg(dir.join("rotation.json"))
+            .arg("--old-signature")
+            .arg(dir.join("old.minisig"))
+            .arg("--new-signature")
+            .arg(dir.join("new.minisig"))
+            .write_stdin(Vec::<u8>::new())
+            .timeout(std::time::Duration::from_secs(20))
+            .assert()
+            .code(2);
+        assert_eq!(
+            String::from_utf8(rotated.get_output().stderr.clone()).unwrap(),
+            "error[rotation-invalid]: rotation refused: <external>/old.minisig cannot be read or holds more than 4 KiB\n"
+        );
+        assert_eq!(tally.requests(), 0, "rotate opened a connection");
+        let pins = slopvac_plugins::trust::TrustStore::open(trust_file(&sandbox).parent().unwrap())
+            .pinned_map()
+            .unwrap();
+        let pinned: Vec<(String, String, Vec<String>)> = pins
+            .iter()
+            .map(|(scope, keys)| {
+                (
+                    scope.registry().to_owned(),
+                    scope.namespace().to_owned(),
+                    keys.iter()
+                        .map(slopvac_plugins::sign::PublicKey::fingerprint)
+                        .collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            pinned,
+            [("ghcr.io".to_owned(), "acme".to_owned(), vec![fp])]
+        );
     }
 
     /// Sticky offline: the extended file turns it on, the project turns it off, and the run opens no
@@ -785,8 +1098,6 @@ mod conformance {
 
     #[rstest::rstest]
     #[case::search(&["search", "style"])]
-    #[case::pin(&["pin", "acme", "abc"])]
-    #[case::rotate(&["rotate", "acme"])]
     #[case::new(&["new", "style"])]
     #[case::publish(&["publish"])]
     fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
@@ -1161,12 +1472,18 @@ mod conformance {
         fs::create_dir_all(store.join("refs")).unwrap();
         fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
 
-        sandbox
+        let out = sandbox
             .slopvac()
             .args(["--offline", "plugins", "trust", "fmt"])
             .assert()
             .code(2)
             .stderr(predicate::str::starts_with("error[signature-invalid]: "));
+        // No key is pinned for the entry, and the missing signature still reports as the cached
+        // signature check reports it.
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name paths outside the project\n"
+        );
         assert_eq!(trust_records(&sandbox), 0);
     }
 
@@ -1215,7 +1532,7 @@ mod conformance {
         fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
         let before = cached_files(&blobs);
 
-        sandbox
+        let out = sandbox
             .slopvac()
             .args(["--offline", "plugins", "trust", "fmt"])
             .assert()
@@ -1224,7 +1541,148 @@ mod conformance {
                 "error[plugins-trust-inputs-failed]: ",
             ));
 
+        // No key is pinned for the entry, and the swapped file still reports as a swapped file.
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            format!(
+                "error[plugins-trust-inputs-failed]: cannot load `fmt` to record trust: plugin `fmt`: \
+                 digest mismatch: the lock pins {}, the content is {}\n",
+                Digest::of(&statement),
+                Digest::of(b"swapped")
+            )
+        );
         assert_eq!(cached_files(&blobs), before, "trust changed the cache");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// `fmt` signed by `key` on `registry.example/acme`, with its manifest, layer, statement and
+    /// signature in the cache and its lock entry. The tree is not installed.
+    fn cache_signed_fmt(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fixture::Published {
+        let p = signed_fixture::publish(
+            key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("bin/fmt", b""),
+                ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+            ],
+        );
+        p.cache_into(&plugin_store(sandbox));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest, p.key_id
+        ));
+        p
+    }
+
+    /// A tree that sync never installed is the input `trust` cannot load, also when the signing key
+    /// has no pin and the cached signature files are intact: the missing tree is reported, not the
+    /// key.
+    #[test]
+    fn trust_of_an_unpinned_signed_plugin_with_no_installed_tree_reports_the_missing_tree() {
+        let sandbox = Sandbox::new();
+        cache_signed_fmt(&sandbox, &signed_fixture::Key::primary());
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[plugins-trust-inputs-failed]: cannot load `fmt` to record trust: \
+             plugins-trust-inputs-failed: details are withheld because they can name paths outside \
+             the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// How [`cache_fmt_signed_wrongly`] breaks the signature of `fmt`.
+    #[derive(Debug, Clone, Copy)]
+    enum BadSignature {
+        /// The manifest has no statement and no signature layer.
+        Missing,
+        /// The signature layer holds a signature by the same key over other bytes.
+        Wrong,
+    }
+
+    /// `fmt` from `registry.example/acme`, cached with its tree installed and every blob matching
+    /// its digest, and with a signature that is broken as `how` says. The lock records `key` as
+    /// the signer.
+    fn cache_fmt_signed_wrongly(sandbox: &Sandbox, key: &signed_fixture::Key, how: BadSignature) {
+        use slopvac_plugins::oci::{Descriptor, Digest, Manifest};
+        use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
+        let files: [(&str, &[u8]); 2] = [
+            ("bin/fmt", b""),
+            ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+        ];
+        let p = signed_fixture::publish(key, "acme", "fmt", "1.0.0", SIGNED_NOT_BEFORE, &files);
+        let mut manifest: Manifest = serde_json::from_slice(&p.manifest).unwrap();
+        let store = plugin_store(sandbox);
+        let blobs = store.join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        for (digest, bytes) in &p.blobs {
+            fs::write(blobs.join(digest.split_once(':').unwrap().1), bytes).unwrap();
+        }
+        match how {
+            BadSignature::Missing => manifest
+                .layers
+                .retain(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG),
+            BadSignature::Wrong => {
+                let other = key.sign(b"other bytes");
+                for layer in &mut manifest.layers {
+                    if layer.media_type == MEDIA_MINISIG {
+                        *layer = Descriptor::for_bytes(MEDIA_MINISIG, other.as_bytes());
+                    }
+                }
+                fs::write(blobs.join(Digest::of(other.as_bytes()).hex()), &other).unwrap();
+            }
+        }
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let digest = Digest::of(&manifest_bytes);
+        fs::write(blobs.join(digest.hex()), &manifest_bytes).unwrap();
+        let archive = signed_fixture::targz(&files);
+        let done = extract_plugin(&archive, &store.join("trees"));
+        fs::create_dir_all(store.join("refs")).unwrap();
+        fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            key.public().key_id()
+        ));
+    }
+
+    /// With the signing key pinned, every blob matching its name and the tree installed, only the
+    /// signature check stands between the cache and a trust record. A signature that is missing or
+    /// does not verify is refused, and nothing is recorded.
+    #[rstest::rstest]
+    #[case::missing(BadSignature::Missing)]
+    #[case::wrong(BadSignature::Wrong)]
+    fn trust_with_the_key_pinned_refuses_a_cached_signature_that_does_not_verify(
+        #[case] how: BadSignature,
+    ) {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        pin_through_the_binary(&sandbox, &key);
+        cache_fmt_signed_wrongly(&sandbox, &key, how);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
         assert_eq!(trust_records(&sandbox), 0);
     }
 
@@ -1397,5 +1855,721 @@ mod conformance {
             .code(2)
             .stderr(predicate::str::starts_with("error[digest-mismatch]: "));
         assert_eq!(lock_bytes(&sandbox), before);
+    }
+
+    // ---- A pin that `plugins pin` writes is the key a signed `plugins sync` verifies with ----
+
+    const SIGNED_NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
+    const SIGNED_REGISTRY: &str = "registry.example";
+
+    /// A data plugin `style` signed by `key` in namespace `acme`, cached in the sandbox's plugin
+    /// store the way an earlier online sync leaves it, and locked with its signature.
+    fn cache_signed_style(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
+        let p = signed_fixture::publish(
+            key,
+            "acme",
+            "style",
+            "1.2.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("pack.toml", b"id = \"style\"\n"),
+                ("rules/a.yml", b"rule: a\n"),
+            ],
+        );
+        p.cache_into(&sandbox.dir.path().join("home/data/slopvac"));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/style:1.2.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest, p.key_id
+        ));
+        p
+    }
+
+    /// The hash of the tree in the pack layer that the manifest of `published` names, worked out
+    /// from the layer bytes and not from the store.
+    fn locked_tree(published: &signed_fixture::Published) -> slopvac_plugins::extract::TreeHash {
+        let manifest: serde_json::Value = serde_json::from_slice(&published.manifest).unwrap();
+        let layer = manifest["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["mediaType"] == "application/vnd.slopvac.pack.layer.v1.tar+gzip")
+            .and_then(|l| l["digest"].as_str())
+            .unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        extract_plugin(&published.blobs[layer], scratch.path()).hash
+    }
+
+    /// Pin `key` for `acme` on [`SIGNED_REGISTRY`] through the binary.
+    fn pin_through_the_binary(sandbox: &Sandbox, key: &signed_fixture::Key) {
+        pin_for_namespace(sandbox, key, "acme");
+    }
+
+    /// Pin `key` for `namespace` on the signed registry, through the binary.
+    fn pin_for_namespace(sandbox: &Sandbox, key: &signed_fixture::Key, namespace: &str) {
+        let file = sandbox.dir.path().join(format!("{namespace}.pub"));
+        fs::write(
+            &file,
+            format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "pin", namespace])
+            .arg(key.public().fingerprint())
+            .arg("--key")
+            .arg(&file)
+            .args(["--registry", SIGNED_REGISTRY])
+            .assert()
+            .success();
+    }
+
+    fn stderr_code(out: &assert_cmd::assert::Assert) -> String {
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        stderr
+            .strip_prefix("error[")
+            .and_then(|rest| rest.split_once(']'))
+            .map(|(code, _)| code.to_owned())
+            .expect("stderr starts with an error code")
+    }
+
+    #[test]
+    fn a_key_pinned_with_plugins_pin_verifies_a_signed_sync() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let published = cache_signed_style(&sandbox, &key);
+        let before = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+        assert_eq!(
+            stderr_code(&before),
+            "signature-invalid",
+            "no pin, no verification"
+        );
+        pin_through_the_binary(&sandbox, &key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        assert!(
+            sandbox.dir.path().join("home/data/slopvac/trees").is_dir(),
+            "sync installed the plugin"
+        );
+        // The one installed tree is the tree of the pack layer that the locked manifest names, and
+        // it holds the files that the signed artifact carries, byte for byte. Trees are named
+        // relative to the store, so a failure shows no temporary path.
+        let trees_dir = plugin_store(&sandbox).join("trees");
+        let expected = format!("tree-{}", locked_tree(&published).hex());
+        let trees: Vec<String> = fs::read_dir(&trees_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("tree-"))
+            .collect();
+        assert_eq!(trees, std::slice::from_ref(&expected));
+        assert_eq!(
+            snapshot(&trees_dir.join(&expected)),
+            std::collections::BTreeMap::from([
+                (
+                    "pack.toml".to_owned(),
+                    Entry::File(b"id = \"style\"\n".to_vec())
+                ),
+                ("rules".to_owned(), Entry::Dir),
+                ("rules/a.yml".to_owned(), Entry::File(b"rule: a\n".to_vec())),
+            ])
+        );
+    }
+
+    /// Pin the key `b64` with fingerprint `fingerprint` for `acme` on `registry` through the binary.
+    fn pin_text_through_the_binary(
+        sandbox: &Sandbox,
+        b64: &str,
+        fingerprint: &str,
+        registry: &str,
+    ) {
+        let file = sandbox.dir.path().join(format!("acme-{registry}.pub"));
+        fs::write(&file, format!("untrusted comment: test key\n{b64}\n")).unwrap();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "pin", "acme", fingerprint, "--key"])
+            .arg(&file)
+            .args(["--registry", registry])
+            .assert()
+            .success();
+    }
+
+    /// Pin the key `b64` with fingerprint `fingerprint` for `namespace` on `registry` through the
+    /// binary.
+    fn pin_text_in(
+        sandbox: &Sandbox,
+        namespace: &str,
+        b64: &str,
+        fingerprint: &str,
+        registry: &str,
+    ) {
+        let file = sandbox
+            .dir
+            .path()
+            .join(format!("{namespace}-{registry}.pub"));
+        fs::write(&file, format!("untrusted comment: test key\n{b64}\n")).unwrap();
+        sandbox
+            .slopvac()
+            .args([
+                "--offline",
+                "plugins",
+                "pin",
+                namespace,
+                fingerprint,
+                "--key",
+            ])
+            .arg(&file)
+            .args(["--registry", registry])
+            .assert()
+            .success();
+    }
+
+    /// Two pairs pin keys that share one minisign key id, and the key of the other pair is pinned
+    /// first: on another registry, or on the same registry in a namespace that sorts before
+    /// `acme`, so a lookup by registry alone would find it first. `plugins trust` of a signed code
+    /// plugin from [`SIGNED_REGISTRY`] records, in the trust store itself, the fingerprint of the
+    /// key that its own registry and namespace pin.
+    #[rstest::rstest]
+    #[case::another_registry("ghcr.io", "acme")]
+    #[case::another_namespace_on_the_same_registry(SIGNED_REGISTRY, "able")]
+    fn trust_records_the_fingerprint_of_the_key_pinned_on_the_plugins_own_registry(
+        #[case] twin_registry: &str,
+        #[case] twin_namespace: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let scoped = key.public();
+        let twin = {
+            let mut bytes = minisign::PublicKey::from_base64(&scoped.to_base64())
+                .unwrap()
+                .to_bytes();
+            let last = bytes.len() - 1;
+            bytes[last] ^= 0x01;
+            minisign::PublicKey::from_bytes(&bytes).unwrap().to_base64()
+        };
+        let twin_pk = slopvac_plugins::sign::PublicKey::from_base64(&twin).unwrap();
+        assert_eq!(twin_pk.key_id(), scoped.key_id());
+        assert_ne!(twin_pk.fingerprint(), scoped.fingerprint());
+        pin_text_in(
+            &sandbox,
+            twin_namespace,
+            &twin,
+            &twin_pk.fingerprint(),
+            twin_registry,
+        );
+        pin_text_through_the_binary(
+            &sandbox,
+            &scoped.to_base64(),
+            &scoped.fingerprint(),
+            SIGNED_REGISTRY,
+        );
+
+        let p = signed_fixture::publish(
+            &key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("bin/fmt", b""),
+                ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+            ],
+        );
+        p.cache_into(&plugin_store(&sandbox));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest, p.key_id
+        ));
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .success();
+
+        let records =
+            slopvac_plugins::trust::TrustStore::open(sandbox.dir.path().join("home/state/slopvac"))
+                .records()
+                .unwrap();
+        let recorded: Vec<(&str, Option<&str>)> = records
+            .iter()
+            .map(|r| (r.name.as_str(), r.key_fingerprint.as_deref()))
+            .collect();
+        assert_eq!(recorded, [("fmt", Some(scoped.fingerprint().as_str()))]);
+    }
+
+    /// K16: once a rotation replaces the pin, the cached entry that the old key signed no longer
+    /// verifies, and sync refuses it with `signature-invalid`.
+    #[test]
+    fn k16_after_a_rotation_sync_refuses_the_entry_the_old_key_signed() {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        cache_signed_style(&sandbox, &old);
+        pin_through_the_binary(&sandbox, &old);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+
+        rotate_acme(&sandbox, &old, &new);
+
+        let after = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+        assert_eq!(stderr_code(&after), "signature-invalid");
+    }
+
+    /// Replace the pin of `old` for `acme` on [`SIGNED_REGISTRY`] with `new`, by the rotation that
+    /// `plugins rotate` accepts, recorded in the sandbox's trust store. The binary takes its
+    /// revocation list from the compiled root only, so this hands the store an empty list itself.
+    fn rotate_acme(sandbox: &Sandbox, old: &signed_fixture::Key, new: &signed_fixture::Key) {
+        use slopvac_plugins::revoke::RevocationList;
+        use slopvac_plugins::sign::{PinScope, RotationProof};
+        use slopvac_plugins::trust::TrustStore;
+
+        let (old_pk, new_pk) = (old.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_pk.to_base64(),
+            new_pk.key_id(),
+            old_pk.key_id()
+        );
+        let (old_sig, new_sig) = (
+            old.sign(statement.as_bytes()),
+            new.sign(statement.as_bytes()),
+        );
+        TrustStore::open(sandbox.dir.path().join("home/state/slopvac"))
+            .rotate_key(
+                &PinScope::new(SIGNED_REGISTRY, "acme"),
+                &RotationProof {
+                    statement: statement.as_bytes(),
+                    old_signature: &old_sig,
+                    new_signature: &new_sig,
+                    new_key: &new_pk,
+                },
+                &RevocationList::default(),
+                "2026-11-14T00:00:00Z",
+            )
+            .unwrap();
+    }
+
+    /// `fmt` signed by `key`, with `key` pinned through the binary and the tree installed by an
+    /// offline sync: what a person holds before `plugins trust`.
+    fn install_signed_fmt(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
+        pin_through_the_binary(sandbox, key);
+        let published = cache_signed_fmt(sandbox, key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        published
+    }
+
+    /// The pair holds a pin, or holds none.
+    #[derive(Debug, Clone, Copy)]
+    enum Pin {
+        Present,
+        Absent,
+    }
+
+    /// With the tree installed, a cached statement or signature file that is gone while the
+    /// manifest still names it is what the load refuses, whether the pair has a pin or not:
+    /// `trust` reports that refusal, with its code, and records nothing.
+    #[rstest::rstest]
+    #[case::pinned_signature(Pin::Present, slopvac_plugins::sign::MEDIA_MINISIG)]
+    #[case::pinned_statement(Pin::Present, slopvac_plugins::sign::MEDIA_STATEMENT)]
+    #[case::unpinned_signature(Pin::Absent, slopvac_plugins::sign::MEDIA_MINISIG)]
+    #[case::unpinned_statement(Pin::Absent, slopvac_plugins::sign::MEDIA_STATEMENT)]
+    fn trust_reports_the_loads_refusal_for_a_cached_signature_file_that_is_gone(
+        #[case] pin: Pin,
+        #[case] gone: &str,
+    ) {
+        use slopvac_plugins::oci::Manifest;
+        let sandbox = Sandbox::new();
+        let published = install_signed_fmt(&sandbox, &signed_fixture::Key::primary());
+        if let Pin::Absent = pin {
+            // The store held only the pin, so without the file the pair has no pin.
+            fs::remove_file(trust_file(&sandbox)).unwrap();
+        }
+        let manifest: Manifest = serde_json::from_slice(&published.manifest).unwrap();
+        let layer = manifest
+            .layers
+            .iter()
+            .find(|l| l.media_type == gone)
+            .unwrap();
+        fs::remove_file(
+            plugin_store(&sandbox)
+                .join("blobs")
+                .join(layer.digest.hex()),
+        )
+        .unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// After a rotation the pair pins only the new key, and the installed tree is the one the old
+    /// key signed. `trust` reports the load's refusal with its code and its next step, to update.
+    #[test]
+    fn trust_after_a_rotation_reports_the_loads_refusal_with_the_update_hint() {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        install_signed_fmt(&sandbox, &old);
+        rotate_acme(&sandbox, &old, &new);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            format!(
+                "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not \
+                 pinned for namespace `acme`, which pins another key; run `slopvac plugins update` \
+                 for a release that key signs\n",
+                old.public().key_id()
+            )
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// The pair pins `pinned`, and the lock names it, but the cached statement claims the key id
+    /// `claimed` in the namespace `namespace`, and no key the policy holds for that namespace has
+    /// that id. The tree is installed and every blob matches its name. Sync would refuse the
+    /// entry, so the cache is filled the way a planted one is.
+    fn cache_fmt_claiming(
+        sandbox: &Sandbox,
+        pinned: &signed_fixture::Key,
+        claimed: &str,
+        namespace: &str,
+    ) {
+        pin_through_the_binary(sandbox, pinned);
+        cache_fmt_planted(
+            sandbox,
+            pinned,
+            claimed,
+            namespace,
+            "acme",
+            &pinned.public().key_id(),
+        );
+    }
+
+    /// The cache holds `fmt` the way [`cache_fmt_claiming`] leaves it, signed by `signer`, with a
+    /// statement that claims `claimed` in `namespace`, and a lock entry in `lock_namespace` that
+    /// names the key id `lock_key_id`. The caller pins what the case needs.
+    fn cache_fmt_planted(
+        sandbox: &Sandbox,
+        signer: &signed_fixture::Key,
+        claimed: &str,
+        namespace: &str,
+        lock_namespace: &str,
+        lock_key_id: &str,
+    ) {
+        let files: [(&str, &[u8]); 2] = [
+            ("bin/fmt", b""),
+            ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+        ];
+        let p = signed_fixture::publish_claiming(
+            signer,
+            claimed,
+            namespace,
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &files,
+        );
+        let store = plugin_store(sandbox);
+        p.cache_into(&store);
+        let done = extract_plugin(&signed_fixture::targz(&files), &store.join("trees"));
+        fs::create_dir_all(store.join("refs")).unwrap();
+        fs::write(
+            store.join("refs").join(p.digest.split_once(':').unwrap().1),
+            done.hash.hex(),
+        )
+        .unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/{lock_namespace}/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{lock_key_id}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest,
+        ));
+    }
+
+    /// A key id that the cached statement claims, and that is not 16 uppercase hex digits, is not
+    /// shown: `trust` reports the refusal with the withheld sentence, and stderr holds no control
+    /// byte.
+    #[rstest::rstest]
+    #[case::terminal_control("\u{1b}[31m0123456789AB")]
+    #[case::malformed_printable("not-a-key-id")]
+    #[case::sixteen_bytes_with_a_control("\u{1b}123456789ABCDEF")]
+    #[case::sixteen_bytes_with_a_non_hex_digit("0123456789ABCDEG")]
+    #[case::sixteen_bytes_of_lowercase_hex("0123456789abcdef")]
+    fn trust_withholds_a_claimed_key_id_that_is_not_a_key_id(#[case] claimed: &str) {
+        let sandbox = Sandbox::new();
+        cache_fmt_claiming(&sandbox, &signed_fixture::Key::secondary(), claimed, "acme");
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = out.get_output().stderr.clone();
+        assert_eq!(
+            String::from_utf8(stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert!(
+            stderr
+                .iter()
+                .all(|&b| (b >= 0x20 || b == b'\n') && b != 0x7f),
+            "stderr holds a control byte: {stderr:?}"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A cached statement that claims another namespace than the lock entry's, with a well-formed
+    /// key id, never gets that namespace into the message. A key id that the entry's own pair pins
+    /// is not a key replacement, so the refusal is withheld. Any other key id is a key other than
+    /// the one the entry's namespace pins, so the message gives that reason for the entry's own
+    /// namespace, also when another namespace pins that key.
+    #[rstest::rstest]
+    #[case::the_key_the_pair_pins(
+        signed_fixture::Key::secondary().public().key_id(),
+        None,
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+         paths outside the project\n".to_owned()
+    )]
+    #[case::another_key(
+        signed_fixture::Key::primary().public().key_id(),
+        None,
+        format!(
+            "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
+             for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
+             release that key signs\n",
+            signed_fixture::Key::primary().public().key_id()
+        )
+    )]
+    #[case::another_key_pinned_for_a_third_namespace(
+        signed_fixture::Key::primary().public().key_id(),
+        Some("third"),
+        format!(
+            "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
+             for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
+             release that key signs\n",
+            signed_fixture::Key::primary().public().key_id()
+        )
+    )]
+    fn trust_never_names_a_namespace_that_only_the_statement_claims(
+        #[case] claimed: String,
+        #[case] pinned_for: Option<&str>,
+        #[case] expected: String,
+    ) {
+        let sandbox = Sandbox::new();
+        cache_fmt_claiming(
+            &sandbox,
+            &signed_fixture::Key::secondary(),
+            &claimed,
+            "elsewhere",
+        );
+        if let Some(namespace) = pinned_for {
+            pin_for_namespace(&sandbox, &signed_fixture::Key::primary(), namespace);
+        }
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(stderr, expected);
+        assert!(!stderr.contains("elsewhere"), "{stderr}");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// The first-party namespace takes no user pin: its pair holds only the compiled key. A cached
+    /// statement that names another namespace and claims another well-formed key id is therefore not
+    /// a key replacement, and `trust` withholds the refusal. The text neither names the statement's
+    /// namespace nor says that `slopvac` pins another key. The same holds when the statement names
+    /// `slopvac` itself.
+    #[rstest::rstest]
+    #[case::another_namespace("elsewhere")]
+    #[case::the_same_namespace("slopvac")]
+    fn trust_does_not_say_the_first_party_namespace_pins_another_key(#[case] statement_ns: &str) {
+        let sandbox = Sandbox::new();
+        let compiled = slopvac_plugins::sign::KeyPolicy::compiled()
+            .unwrap()
+            .first_party[0]
+            .key_id();
+        let signer = signed_fixture::Key::secondary();
+        cache_fmt_planted(
+            &sandbox,
+            &signer,
+            &signer.public().key_id(),
+            statement_ns,
+            "slopvac",
+            &compiled,
+        );
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert!(!stderr.contains("elsewhere"), "{stderr}");
+        assert!(!stderr.contains("pins another key"), "{stderr}");
+        assert!(!stderr.contains("plugins update"), "{stderr}");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A lock entry in the first-party namespace that names a well-formed key id other than the
+    /// compiled key is refused before any cached file is read. The pair has no user pin, so `trust`
+    /// withholds the refusal and does not say that `slopvac` pins another key.
+    #[test]
+    fn trust_withholds_a_first_party_lock_entry_that_names_another_key() {
+        let sandbox = Sandbox::new();
+        let signer = signed_fixture::Key::secondary();
+        let named = signer.public().key_id();
+        cache_fmt_planted(&sandbox, &signer, &named, "slopvac", "slopvac", &named);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert!(!stderr.contains("pins another key"), "{stderr}");
+        assert!(!stderr.contains("plugins update"), "{stderr}");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// K22: `pin` and `rotate` run online with stdin closed and every request routed to a tally
+    /// that answers nothing. Each finishes within the deadline with its own result, prompts for
+    /// nothing, and opens no connection.
+    #[test]
+    fn k22_pin_and_rotate_finish_with_stdin_closed_and_open_no_connection() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let file = sandbox.dir.path().join("acme.pub");
+        fs::write(
+            &file,
+            format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        )
+        .unwrap();
+        // A rotation from the pinned key to another that passes every check of its files, so
+        // rotate gets as far as the revocation list, which this machine never fetched.
+        let new = signed_fixture::Key::secondary();
+        let (old_pk, new_pk) = (key.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_pk.to_base64(),
+            new_pk.key_id(),
+            old_pk.key_id()
+        );
+        let dir = sandbox.dir.path();
+        fs::write(dir.join("rotation.json"), &statement).unwrap();
+        fs::write(dir.join("old.minisig"), key.sign(statement.as_bytes())).unwrap();
+        fs::write(dir.join("new.minisig"), new.sign(statement.as_bytes())).unwrap();
+        let tally = NetworkTally::start();
+        let run = |args: Vec<std::ffi::OsString>| {
+            let mut cmd = sandbox.slopvac();
+            tally.route(&mut cmd);
+            cmd.args(["plugins"])
+                .args(args)
+                .write_stdin(Vec::<u8>::new())
+                .timeout(std::time::Duration::from_secs(20))
+                .assert()
+        };
+        let fp = key.public().fingerprint();
+        run(vec![
+            "pin".into(),
+            "acme".into(),
+            fp.clone().into(),
+            "--key".into(),
+            file.into(),
+        ])
+        .success()
+        .stdout(format!("pinned key {fp} for namespace `acme` on ghcr.io\n"));
+        assert_eq!(tally.requests(), 0, "pin opened a connection");
+        let rotated = run(vec![
+            "rotate".into(),
+            "acme".into(),
+            new_pk.fingerprint().into(),
+            "--statement".into(),
+            dir.join("rotation.json").into(),
+            "--old-signature".into(),
+            dir.join("old.minisig").into(),
+            "--new-signature".into(),
+            dir.join("new.minisig").into(),
+        ])
+        .code(2);
+        assert_eq!(stderr_code(&rotated), "rotation-revocations-missing");
+        assert_eq!(
+            String::from_utf8(rotated.get_output().stderr.clone()).unwrap(),
+            "error[rotation-revocations-missing]: rotation refused: no revocation list has been fetched, so a revoked key cannot be ruled out; run `slopvac plugins sync` online\n"
+        );
+        assert_eq!(tally.requests(), 0, "pin or rotate opened a connection");
     }
 }
