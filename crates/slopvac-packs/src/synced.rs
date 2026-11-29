@@ -21,7 +21,7 @@ use slopvac_plugins::extract::{
     ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
 };
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
-use slopvac_plugins::sign::{KeyPolicy, RESERVED_ID};
+use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
 use slopvac_plugins::{PluginError, RunError};
 
@@ -191,11 +191,14 @@ pub struct TrustSubject<'a> {
     pub manifest_bytes: &'a [u8],
     /// The manifest, parsed from `manifest_bytes`.
     pub manifest: &'a Manifest,
+    /// The key that the load's pin check verified the entry's signature with, or `None` for an
+    /// entry that is not signed. Trust binds it, as `plugins trust` records it.
+    pub signer: Option<&'a PublicKey>,
 }
 
 impl<'a> TrustSubject<'a> {
     /// The installation of `locked` at `root`, verified against `tree`, with the captured
-    /// `manifest_bytes` and the `manifest` parsed from them.
+    /// `manifest_bytes` and the `manifest` parsed from them, and no signer.
     #[must_use]
     pub const fn new(
         locked: &'a LockedPack,
@@ -210,7 +213,14 @@ impl<'a> TrustSubject<'a> {
             tree,
             manifest_bytes,
             manifest,
+            signer: None,
         }
+    }
+
+    /// The same installation, signed with `signer`.
+    #[must_use]
+    pub const fn with_signer(self, signer: Option<&'a PublicKey>) -> Self {
+        Self { signer, ..self }
     }
 }
 
@@ -524,8 +534,8 @@ fn load_inner(
         }
         // The pin of the signing key decides whether the entry loads. The check runs before the
         // load reads a file.
-        match slopvac_plugins::sync::verified_signer(&locked, store, policy) {
-            Ok(_) => {}
+        let signer = match slopvac_plugins::sync::verified_signer(&locked, store, policy) {
+            Ok(signer) => signer,
             // Sync parses the source before it fetches anything, so it installed nothing.
             Err(SyncError::Fetch { source, .. }) => {
                 return Err(SyncedError::SourceUnparsed {
@@ -550,7 +560,7 @@ fn load_inner(
                     source: Box::new(source),
                 });
             }
-        }
+        };
         // The hash comes from the lock and the cached archive, or from the lock alone for a
         // directory that sync used in place, never from a store record, and the tree must hash
         // to it before any file is read (threat model E8).
@@ -624,7 +634,8 @@ fn load_inner(
         let pack = LoadedPack::load_checked(&source, origin, budget, |m| {
             check_manifest(&locked, m)?;
             check_trust(
-                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m),
+                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m)
+                    .with_signer(signer),
                 trust,
             )
         })?;

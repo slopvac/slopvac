@@ -201,42 +201,29 @@ impl<'a> InstalledPlugins<'a> {
 }
 
 /// The trust state of each code plugin that a lint run loads, as `plugins trust` recorded it.
-/// The answer comes from the same trust store, revocation cache, keys and launch context as
+/// The answer comes from the same trust store, revocation cache and launch context as
 /// `plugins status` reads, built from what the load verified, so the tree is not read again.
-pub(crate) struct RecordedTrust<'a> {
+pub(crate) struct RecordedTrust {
     trust_dir: PathBuf,
-    plugins: Store,
-    policy: &'a KeyPolicy,
     revocations: Revocations,
 }
 
-impl<'a> RecordedTrust<'a> {
-    /// The trust store in `state_dir`, the plugin store at `store_dir`, the keys of `policy` and
-    /// the revocation cache `revocations`.
-    pub(crate) fn new(
-        state_dir: &Path,
-        store_dir: &Path,
-        policy: &'a KeyPolicy,
-        revocations: Revocations,
-    ) -> Self {
+impl RecordedTrust {
+    /// The trust store in `state_dir` and the revocation cache `revocations`.
+    pub(crate) fn new(state_dir: &Path, revocations: Revocations) -> Self {
         Self {
             trust_dir: state_dir.to_path_buf(),
-            plugins: Store::new(store_dir),
-            policy,
             revocations,
         }
     }
 }
 
-impl TrustQuery for RecordedTrust<'_> {
+impl TrustQuery for RecordedTrust {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
         let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
-        // The key that the load's pin check verified, as `plugins trust` takes it. The load ran
-        // the same check before it asked, so a failure here is a store that changed under it.
-        match verified_signer(subject.locked, &self.plugins, self.policy) {
-            Ok(Some(key)) => context = context.with_key_fingerprint(key.fingerprint()),
-            Ok(None) => {}
-            Err(_) => return Err(TrustQueryError::StoreUnreadable),
+        // The key that the load's pin check verified, as `plugins trust` takes it.
+        if let Some(key) = subject.signer {
+            context = context.with_key_fingerprint(key.fingerprint());
         }
         // A plugin whose files break the code plugin contract has no launch to hash, so
         // `plugins trust` cannot have recorded it.
@@ -319,13 +306,11 @@ mod tests {
     use slopvac_plugins::oci::Digest;
     use slopvac_plugins::sign::PinScope;
 
-    /// A [`RecordedTrust`] that owns its state and store directories, its keys and its
-    /// revocation cache, as `trust_inputs` builds them for a run.
+    /// A [`RecordedTrust`] that owns its state directory and its revocation cache, as
+    /// `trust_inputs` builds them for a run.
     struct OwnedTrust {
         _dir: tempfile::TempDir,
         state: PathBuf,
-        store: PathBuf,
-        policy: KeyPolicy,
         revocations: Revocations,
     }
 
@@ -333,23 +318,22 @@ mod tests {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
             let state = dir.path().join("state");
-            let store = dir.path().join("store");
             fs::create_dir_all(&state).unwrap();
-            fs::create_dir_all(&store).unwrap();
-            let (policy, revocations) = crate::run::trust_inputs(&state, dir.path()).unwrap();
+            let (_, revocations) = crate::run::trust_inputs(&state, dir.path()).unwrap();
             Self {
                 _dir: dir,
                 state,
-                store,
-                policy,
                 revocations,
             }
         }
 
         /// Record trust for `subject` through the gate, for the plugin and the launch that the
-        /// load builds, as `plugins trust` records it.
+        /// load builds and the key that signed it, as `plugins trust` records it.
         fn record(&self, subject: &TrustSubject<'_>) {
-            let context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+            let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
+            if let Some(key) = subject.signer {
+                context = context.with_key_fingerprint(key.fingerprint());
+            }
             let (plugin, spec) = load_code_plugin(
                 subject.locked,
                 subject.root,
@@ -370,13 +354,7 @@ mod tests {
 
     impl TrustQuery for OwnedTrust {
         fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
-            RecordedTrust::new(
-                &self.state,
-                &self.store,
-                &self.policy,
-                self.revocations.clone(),
-            )
-            .trust(subject)
+            RecordedTrust::new(&self.state, self.revocations.clone()).trust(subject)
         }
     }
 
@@ -404,6 +382,7 @@ mod tests {
     #[case::trusted(trust_conformance::trusted)]
     #[case::untrusted(trust_conformance::untrusted)]
     #[case::another_root(trust_conformance::another_root)]
+    #[case::signer(trust_conformance::signer)]
     #[case::store_error(trust_conformance::store_error)]
     fn recorded_trust_answers_the_shared_trust_cases(
         #[case] case: fn(&dyn trust_conformance::TrustStore),
