@@ -60,10 +60,8 @@ fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
 
 /// Commands whose implementation another crate has not exposed yet.
 // STUB(slopvac-8l4.12.13): replace each placeholder with the owner's `command()`.
-pub const PLACEHOLDERS: [(&str, &str); 2] = [
-    ("onboard", CliPhrase::HelpOnboardAbout.as_static()),
-    ("reference", CliPhrase::HelpReferenceAbout.as_static()),
-];
+pub const PLACEHOLDERS: [(&str, &str); 1] =
+    [("reference", CliPhrase::HelpReferenceAbout.as_static())];
 
 fn placeholder(name: &'static str, about: &'static str) -> Command {
     Command::new(name).about(about).arg(
@@ -393,6 +391,7 @@ pub fn command() -> Command {
                 .about(CliPhrase::HelpCliReferenceAbout.as_static())
                 .hide(true),
         );
+    cmd = cmd.subcommand(crate::onboard::command());
     for (name, about) in PLACEHOLDERS {
         cmd = cmd.subcommand(placeholder(name, about));
     }

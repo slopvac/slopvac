@@ -389,6 +389,7 @@ fn dispatch(
             out,
             generate::markdown_reference(&cli::command()).as_bytes(),
         ),
+        Some(("onboard", _)) => write_stdout(out, crate::onboard::output().as_bytes()),
         Some((name, _)) => Err(not_wired(name)),
         None => {
             let mut cmd = cli::command();

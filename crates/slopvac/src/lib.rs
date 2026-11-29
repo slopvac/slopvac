@@ -29,6 +29,7 @@ mod lsp_project;
 pub mod messages;
 mod migrate_lint;
 pub mod offline;
+mod onboard;
 pub mod output;
 pub mod owners;
 mod plugin_loader;
