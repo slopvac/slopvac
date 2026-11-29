@@ -93,7 +93,14 @@ impl RunPlugins {
             &store,
             &trust,
             &policy,
-            &revocations,
+            &slopvac_plugins::revoke::Revocations::new(
+                self.root.join("no-revocation-list-9132"),
+                Vec::new(),
+                slopvac_plugins::oci::Reference::parse(slopvac_plugins::revoke::DEFAULT_SOURCE)
+                    .expect("the default source parses"),
+                "2026-11-29T00:00:00Z",
+            )
+            .expect("the clock parses"),
             Limits::default(),
             reserved,
             built_in,
