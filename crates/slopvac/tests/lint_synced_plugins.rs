@@ -426,3 +426,55 @@ fn a_bad_slopvac_trust_entry_leaves_lint_with_no_listed_plugin_unchanged() {
     assert_eq!(without, Some(0));
     assert_eq!(with, without, "{stderr}");
 }
+
+/// A data plugin needs no trust answer, so a bad entry changes nothing for a run that lists only
+/// data plugins: its rule still reports and the exit code is the one it has without the variable.
+#[test]
+fn a_bad_slopvac_trust_entry_leaves_lint_with_only_data_plugins_unchanged() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (without, _, _) = sandbox.lint();
+    let (with, report, stderr) = sandbox.lint_with_trust(Some(&trust_with_a_bad_second_entry()));
+
+    assert_eq!(with, without, "{stderr}");
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{stderr}"
+    );
+}
+
+/// A `plugins` subcommand that loads and starts no code plugin needs no trust answer, so a bad
+/// entry changes neither its exit code nor its output, even with a code plugin in the lock.
+#[rstest::rstest]
+#[case::list(&["--offline", "plugins", "list"])]
+#[case::sync(&["--offline", "plugins", "sync"])]
+fn a_bad_slopvac_trust_entry_leaves_a_plugins_command_that_needs_no_trust_unchanged(
+    #[case] args: &[&str],
+) {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let without = sandbox.slopvac().args(args).output().unwrap();
+    let with = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
+        .args(args)
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8(with.stderr.clone()).unwrap();
+    assert_eq!(with.status.code(), without.status.code(), "{stderr}");
+    assert_eq!(with.stdout, without.stdout, "{stderr}");
+}
