@@ -368,8 +368,9 @@ fn check_gh(deps: &Deps<'_>) -> Result<(), CliError> {
 }
 
 /// Run `gh issue create` after the preview. An attended run checks `gh` and its login first.
-/// An unattended run did that before, takes its slot of the rate limit now, and only then writes
-/// the body file, so a run that loses the last slot writes nothing.
+/// An unattended run did that before. It reserves its slot of the rate limit now, writes the
+/// body file, and only then records the slot. A run that loses the last slot, or cannot write the
+/// body file, takes no slot and writes nothing.
 fn create_with_gh(
     deps: &Deps<'_>,
     report: &issue::Report,
@@ -379,8 +380,9 @@ fn create_with_gh(
 ) -> Result<(), CliError> {
     match armed {
         Some(armed) => {
-            armed.charge(deps)?;
+            let reservation = armed.reserve(deps)?;
             write_body(body_file, &report.body)?;
+            reservation.record()?;
         }
         None => check_gh(deps)?,
     }
