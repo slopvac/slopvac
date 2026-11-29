@@ -2789,7 +2789,10 @@ mod conformance {
             old.key_id
         )]);
         let policy = KeyPolicy {
-            pinned: BTreeMap::from([("acme".to_owned(), vec![key.public()])]),
+            pinned: BTreeMap::from([(
+                PinScope::new(&server.registry(), "acme"),
+                vec![key.public()],
+            )]),
             ..KeyPolicy::default()
         };
 

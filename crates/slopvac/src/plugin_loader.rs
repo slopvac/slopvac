@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use slopvac_messages::Catalog as _;
 use slopvac_packs::{
     CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, load_code_plugin,
 };
