@@ -1,0 +1,17 @@
+status-before: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git rev-parse HEAD && git status --porcelain
+a-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-a3.patch
+a-scan: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && ast-grep scan
+a-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-a3.patch
+a-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git status --porcelain
+c-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-c3.patch
+c-pytest: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -o addopts= -q -rsx -p no:warnings tests/test_user_text_literal_files.py
+c-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-c3.patch
+c-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git status --porcelain
+d-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-d4.patch
+d-scan: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && ast-grep scan
+d-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-d4.patch
+d-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git status --porcelain
+e-apply: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-e3.patch
+e-pytest: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -o addopts= -q -rsx -p no:warnings tests/test_user_text_literal_files.py
+e-revert: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git apply -R /home/sjors/personal/dev/slopvac-wt/pr8-steps12/pr8/break-e3.patch
+e-status: cd /home/sjors/personal/dev/slopvac-wt/pr8-brk10 && git status --porcelain

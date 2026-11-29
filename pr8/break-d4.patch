@@ -1,0 +1,19 @@
+diff --git a/ast-grep/rules/user-text-literal.yml b/ast-grep/rules/user-text-literal.yml
+index ee1b1ab316..af9e932f74 100644
+--- a/ast-grep/rules/user-text-literal.yml
++++ b/ast-grep/rules/user-text-literal.yml
+@@ -29,14 +29,6 @@ ignores:
+   - crates/slopvac-schemas/src/main.rs
+   # Generated reference prose: the code that writes the genre pages is exempt with them.
+   - crates/slopvac-context/src/reference.rs
+-  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, so the whole
+-  # file is exempt. Gap: until that bead lands, nothing stops new user text from entering this
+-  # file. The bead scopes the exemption to the evidence value and removes this entry.
+-  - crates/slopvac-context/src/declared.rs
+-  # TEMPORARY: slopvac-8l4.21.37. The file builds the `evidence` of context tags, so the whole
+-  # file is exempt. Gap: until that bead lands, nothing stops new user text from entering this
+-  # file. The bead scopes the exemption to the evidence value and removes this entry.
+-  - crates/slopvac-context/src/builtin/sentence.rs
+   # TEMPORARY: slopvac-8l4.21.37
+   - crates/slopvac-context/src/genre.rs
+   # TEMPORARY: slopvac-8l4.21.37
