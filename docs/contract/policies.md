@@ -144,7 +144,7 @@ Owners: `slopvac-8l4.12.6`, `slopvac-8l4.9.6`, `slopvac-8l4.11.3`.
 
 - The plugin host refuses to load a code plugin until its content hash is trusted. A hash change revokes trust.
 - `slopvac plugins trust` records trust. `sync`, `update`, and flags such as `--yes` never record it.
-- CI has one explicit exception: the `SLOPVAC_TRUST` environment variable, which `slopvac-8l4.9.4` defines. A person writes it into the CI configuration, and it names what to trust. It is configuration, not a prompt, and no tool sets it on its own.
+- One exception exists, for CI: the `SLOPVAC_TRUST` environment variable, which `slopvac-8l4.9.4` defines. A person writes it into the CI configuration, and it names the hashes to trust. It is configuration, not a prompt, and no tool sets it on its own. Slopvac reads it in every command and does not check whether `CI` is set, because any process can set `CI`, so that check would protect nothing.
 - OCI artifacts carry minisign signatures as manifest layers. Slopvac verifies the signature before extraction, and a missing or invalid signature makes `sync` fail with exit 2.
 - Release archives verify against the release signature (`self update`).
 - The binary compiles in two keys. The release key signs release archives and the revocation list, and it is the revocation root. The plugins key signs first-party plugins in the `slopvac` namespace and the first-party plugin index. The release key can revoke the plugins key ([plugins.md](plugins.md), section 10).
