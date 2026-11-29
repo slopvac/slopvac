@@ -478,7 +478,7 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
   - `input-not-utf8`: the bytes are not valid UTF-8.
   - `input-unsupported`: no reader handles this input kind. This includes a whole input that the user names in a format slopvac does not read, such as EPUB or PDF. Slopvac has no separate code for binary inputs.
 - Diagrams:
-  - A fenced block whose info string is `mermaid`, `plantuml` or `puml`, in any case, is a diagram. A block with any other info string, `drawio` included, is a code block.
+  - A fenced block is a diagram when the first word of its info string is `mermaid`, `plantuml` or `puml`, in any case. A fence with the info string `mermaid title=x` is a diagram too. A block with any other first word, `drawio` included, is a code block.
   - A `.dio` file is a draw.io file, the same as `.drawio`.
   - When no diagram rule runs on a document, each diagram fence in it adds one `diagram-unchecked` entry to `unchecked`, and the run exits 2. This holds for every diagram type, because slopvac does not extract a diagram that no rule reads.
   - `lint` does not read a standalone diagram file. A diagram file that the user names is `input-unsupported`, and the run exits 2. A directory walk skips diagram files and reports nothing, as it does for every format slopvac does not read.
