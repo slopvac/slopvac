@@ -18,7 +18,8 @@ use rstest::rstest;
 use serde_json::Value;
 
 const RULE: &str = "core:ste-practices.latin-abbreviation";
-const DOC: &str = "# Setup\n\nPick a short name, e.g. the file stem. We read one config file.\n";
+const DOC: &str = "# Setup\n\nPick a short name, e.g. the file stem. We read one config file. \
+    Merge together the two lists.\n";
 
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
@@ -235,4 +236,107 @@ fn every_refusal_lists_the_legacy_styles(#[values("lint", "rules", "explain")] c
             "{cmd} lists {names:?}, without {legacy}"
         );
     }
+}
+
+/// A rule that `core:legacy-normal` reaches only through its category: `prose-craft` is a
+/// `warning` category there, and the rule has no entry of its own.
+const CATEGORY_RULE: &str = "core:prose-craft.redundancy";
+
+/// A project that lists `core:legacy-normal` under `shift`, with `extra` after the profile.
+fn legacy_with(shift: i64, extra: &str) -> tempfile::TempDir {
+    project(&format!(
+        "schema_version = 3\nstyles = [\"core:legacy-normal\"]\n\n[profile]\nname = \"normal\"\nseverity_shift = {shift}\n{extra}"
+    ))
+}
+
+const WARNING_FLOOR: &str = "\n[categories.prose-craft]\nminimum_severity = \"warning\"\n";
+const SUGGESTION_ENTRY: &str = "\n[categories.prose-craft]\nseverity = \"suggestion\"\n";
+const RULE_ENTRY: &str = "\n[rules]\n\"core:prose-craft.redundancy\" = \"suggestion\"\n";
+
+// config.md 1.2: the shift moves the inherited category level, the category floor holds
+// after the shift, and a level that a `categories` entry sets is final.
+#[rstest]
+#[case::up_over_the_floor(1, WARNING_FLOOR, "error")]
+#[case::down_to_the_floor(-1, WARNING_FLOOR, "warning")]
+#[case::a_category_entry_is_final(1, SUGGESTION_ENTRY, "suggestion")]
+fn every_command_shows_the_shifted_category_level_under_its_floor(
+    #[case] shift: i64,
+    #[case] extra: &str,
+    #[case] expected: &str,
+    #[values("lint", "rules", "explain")] cmd: &str,
+) {
+    let dir = legacy_with(shift, extra);
+    let level = match cmd {
+        "lint" => {
+            let levels = lint_levels(dir.path(), CATEGORY_RULE);
+            assert_eq!(levels.len(), 1, "lint finds the rule once: {levels:?}");
+            levels[0].clone()
+        }
+        "rules" => rules_level(dir.path(), CATEGORY_RULE),
+        _ => explain_level(dir.path(), CATEGORY_RULE),
+    };
+    assert_eq!(level, expected, "{cmd}");
+}
+
+/// The `severity_from` of `CATEGORY_RULE` that `cmd` prints in JSON.
+fn severity_from(dir: &Path, cmd: &str) -> Option<String> {
+    let entry = if cmd == "rules" {
+        let args = ["rules", "--category", "prose-craft", "--format", "json"];
+        let v = json_stdout(dir, &args);
+        v["rules"]
+            .as_array()
+            .expect("rules")
+            .iter()
+            .find(|r| r["id"] == CATEGORY_RULE)
+            .cloned()
+            .unwrap_or_else(|| panic!("rules lacks {CATEGORY_RULE}: {v}"))
+    } else {
+        json_stdout(dir, &["explain", CATEGORY_RULE, "--format", "json"])
+    };
+    entry["severity_from"].as_str().map(str::to_owned)
+}
+
+/// The `:<line>:<column>` that names the line of `slopvac.toml` that starts with `key`.
+fn place_of(extra: &str, key: &str) -> String {
+    let config = format!(
+        "schema_version = 3\nstyles = [\"core:legacy-normal\"]\n\n[profile]\nname = \"normal\"\nseverity_shift = 0\n{extra}"
+    );
+    let line = config
+        .lines()
+        .position(|l| l.starts_with(key))
+        .unwrap_or_else(|| panic!("no line starts with {key}"));
+    format!(":{}:1", line + 1)
+}
+
+// The shift is named as the source only when it decided the level.
+#[rstest]
+fn the_shift_is_named_when_it_decides_the_level(#[values("rules", "explain")] cmd: &str) {
+    let dir = legacy_with(1, "");
+    let from = severity_from(dir.path(), cmd).expect("a severity_from");
+    assert!(
+        from.starts_with("profile severity_shift from "),
+        "{cmd}: {from}"
+    );
+}
+
+#[rstest]
+fn the_floor_is_named_when_it_undoes_the_shift(#[values("rules", "explain")] cmd: &str) {
+    let dir = legacy_with(-1, WARNING_FLOOR);
+    let from = severity_from(dir.path(), cmd).expect("a severity_from");
+    assert!(!from.contains("severity_shift"), "{cmd}: {from}");
+    assert!(
+        from.ends_with(&place_of(WARNING_FLOOR, "minimum_severity")),
+        "{cmd}: {from}"
+    );
+}
+
+#[rstest]
+fn a_rules_entry_is_named_as_the_source(#[values("rules", "explain")] cmd: &str) {
+    let dir = legacy_with(1, RULE_ENTRY);
+    let from = severity_from(dir.path(), cmd).expect("a severity_from");
+    assert!(!from.contains("severity_shift"), "{cmd}: {from}");
+    assert!(
+        from.ends_with(&place_of(RULE_ENTRY, "\"core:prose-craft.redundancy\"")),
+        "{cmd}: {from}"
+    );
 }
