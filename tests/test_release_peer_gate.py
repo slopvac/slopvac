@@ -346,10 +346,10 @@ def test_a_peer_run_created_nine_minutes_after_the_anchor_counts():
     check(FakeActions([late], {101: [gate()]}))
 
 
-def outcome(api) -> str:
+def outcome(api, clock: Clock | None = None) -> str:
     """ "passed", or the reason the check refused, so a wrong refusal fails an assert."""
     try:
-        check(api)
+        check(api, clock)
     except ValueError as err:
         return str(err)
     return "passed"
@@ -372,21 +372,29 @@ def test_a_rerun_of_this_run_keeps_the_window_it_was_created_in():
 
 # --- two pushes of one tag and commit are refused -----------------------------------
 
-TWO_PUSHES = r"two pushes.*wait and push the tag again"
+
+def two_pushes(workflow: str, first: int, second: int) -> str:
+    return (
+        f"two push runs of {TAG} at {SHA} within 10 minutes ({workflow}): runs "
+        f"{first} and {second}; the tag rulesets should prevent this, and this check "
+        "cannot pass while both runs exist"
+    )
+
+
+OWN_TWO = two_pushes(OWN_WORKFLOW, 555, 556)
+PEER_TWO = two_pushes(PEER, 101, 102)
 
 
 def test_two_peer_runs_in_the_window_are_refused():
     api = FakeActions([run(101), run(102)], {101: [gate()], 102: [gate()]})
-    with pytest.raises(ValueError, match=TWO_PUSHES):
-        check(api)
+    assert outcome(api) == PEER_TWO
 
 
 def test_a_second_run_of_this_workflow_in_the_window_is_refused():
     second = own_run(556, created_at=iso(OWN_START + timedelta(seconds=30)))
     api = FakeActions([run()], {101: [gate()]})
     api.own_runs = [own_run(), second]
-    with pytest.raises(ValueError, match=TWO_PUSHES):
-        check(api)
+    assert outcome(api) == OWN_TWO
 
 
 def test_an_old_green_peer_run_with_a_second_own_run_in_the_window_is_refused():
@@ -395,8 +403,7 @@ def test_an_old_green_peer_run_with_a_second_own_run_in_the_window_is_refused():
     second = own_run(556, created_at=iso(OWN_START - timedelta(seconds=60)))
     api = FakeActions([old_peer], {101: [gate()]})
     api.own_runs = [own_run(), second]
-    with pytest.raises(ValueError, match=TWO_PUSHES):
-        check(api)
+    assert outcome(api) == OWN_TWO
 
 
 def test_a_second_own_run_outside_the_window_is_ignored():
@@ -424,8 +431,7 @@ def test_a_second_own_run_that_appears_during_the_wait_is_refused():
             )
             api.jobs[101] = [gate("success")]
 
-    with pytest.raises(ValueError, match=TWO_PUSHES):
-        check(api, Clock(push_again))
+    assert outcome(api, Clock(push_again)) == OWN_TWO
 
 
 def test_a_second_peer_run_that_appears_during_the_wait_is_refused():
@@ -438,8 +444,7 @@ def test_a_second_peer_run_that_appears_during_the_wait_is_refused():
             api.jobs[101] = [gate("success")]
             api.jobs[102] = [gate("success")]
 
-    with pytest.raises(ValueError, match=TWO_PUSHES):
-        check(api, Clock(push_again))
+    assert outcome(api, Clock(push_again)) == PEER_TWO
 
 
 def test_a_second_own_run_that_appears_only_at_the_last_read_is_refused():
@@ -455,7 +460,7 @@ def test_a_second_own_run_that_appears_only_at_the_last_read_is_refused():
             )
 
     api.on_call = push_again
-    assert re.search(TWO_PUSHES, outcome(api))
+    assert outcome(api) == OWN_TWO
 
 
 def test_a_second_peer_run_that_appears_only_at_the_last_read_is_refused():
@@ -466,12 +471,12 @@ def test_a_second_peer_run_that_appears_only_at_the_last_read_is_refused():
             api.runs.append(run(102, created_at=iso(OWN_START + timedelta(seconds=90))))
 
     api.on_call = push_again
-    assert re.search(TWO_PUSHES, outcome(api))
+    assert outcome(api) == PEER_TWO
 
 
 def test_a_peer_run_that_changes_at_the_last_read_tells_the_maintainer_to_rerun_the_job():
     """A rerun keeps the run id and creation time, so rerunning the provenance job is the
-    advice that works. Pushing the tag again is not: a stable tag cannot be pushed twice."""
+    advice that works."""
     api = FakeActions([run()], {101: [gate()], 102: [gate()]})
 
     def swap(url: str) -> None:
@@ -479,12 +484,10 @@ def test_a_peer_run_that_changes_at_the_last_read_tells_the_maintainer_to_rerun_
             api.runs = [run(102)]
 
     api.on_call = swap
-    message = outcome(api)
-    assert re.search(
-        r"changed while the check ran; rerun the provenance job of publish-pypi\.yml",
-        message,
+    assert outcome(api) == (
+        f"the push runs of {PEER} for {TAG} at {SHA} changed while the check ran; "
+        f"rerun the provenance job of {OWN_WORKFLOW}"
     )
-    assert "push the tag" not in message
 
 
 # --- a manual dispatch anchors on the push it publishes ------------------------------
