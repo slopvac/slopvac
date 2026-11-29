@@ -68,6 +68,10 @@ pub const BUDGET_NONE: &str = schema::BUDGET_NONE;
 /// reader and the `default` keyword of the style schema both read this constant.
 pub const DEFAULT_GENRE_SETTINGS: bool = schema::DEFAULT_GENRE_SETTINGS;
 
+/// The spelling target when no layer sets `locale`: `en-US`. The engine's default locale and
+/// the `default` keyword of the `Locale` definition in the schemas both read this constant.
+pub const DEFAULT_LOCALE: &str = schema::DEFAULT_LOCALE;
+
 /// The least value of a density budget. It also bounds a count and a weight. The bound is
 /// inclusive: the value itself is accepted. This is the one source for the config and style
 /// readers and for the `minimum` keyword of the schemas.

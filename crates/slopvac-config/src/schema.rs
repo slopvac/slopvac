@@ -307,6 +307,8 @@ pub(crate) const LEVELS: &[&str] = crate::level::NAMES;
 pub(crate) const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
 /// The spelling targets.
 pub(crate) const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
+/// The spelling target when no layer sets `locale`.
+pub(crate) const DEFAULT_LOCALE: &str = "en-US";
 /// The input surfaces.
 pub(crate) const MODES: &[&str] = &["prose", "code-comments"];
 /// The detail levels of the rendered `prime` topics.
@@ -1318,3 +1320,11 @@ pub fn validate_directive(node: &Node, text: &str) -> Vec<Diagnostic> {
 
 #[cfg(test)]
 mod patterns;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_default_locale_is_a_locale() {
+        assert!(super::LOCALES.contains(&super::DEFAULT_LOCALE));
+    }
+}
