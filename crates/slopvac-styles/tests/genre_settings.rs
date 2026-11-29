@@ -3,7 +3,7 @@
 #![allow(clippy::panic, reason = "test code: a panic is a failed test")]
 
 use rstest::rstest;
-use slopvac_config::Presets;
+use slopvac_config::{Presets, Setting};
 use slopvac_styles::{MapSource, Style, StyleError, StylePresets};
 
 const OFF: &str = "schema_version = 3\ngenre_settings = false\n";
@@ -64,6 +64,6 @@ fn a_style_whose_parent_is_missing_leaves_the_genre_layer_on() {
     );
     let presets = StylePresets(source);
     let listed = names(&["legacy"]);
-    assert!(presets.style_layers(&listed).is_empty());
+    assert_eq!(presets.style_layers(&listed), Vec::<Vec<Setting>>::new());
     assert!(presets.genre_settings(&listed));
 }
