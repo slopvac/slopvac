@@ -250,7 +250,7 @@ def _pending_rows(path: Path) -> list[tuple[str, str]]:
     entry has the wrong shape.
     """
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise ValueError(f"{path.name} unusable: {err}") from err
     rows = data.get("row", [])
