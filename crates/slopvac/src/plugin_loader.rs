@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 
 use slopvac_messages::Catalog as _;
 use slopvac_packs::{
-    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust,
-    TrustQuery, TrustQueryError, TrustSubject, load_code_plugin,
+    CodePluginContext, CodePluginError, SourceCause, SyncedError, TooLargePart, Trust, TrustQuery,
+    TrustQueryError, TrustSubject, load_code_plugin,
 };
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;

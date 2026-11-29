@@ -2264,7 +2264,11 @@ mod conformance {
             .flat_map(|d| d["findings"].as_array().into_iter().flatten())
             .filter_map(|f| f["rule_id"].as_str().map(str::to_owned))
             .collect();
-        (out.status.code(), rules, String::from_utf8(out.stderr).unwrap())
+        (
+            out.status.code(),
+            rules,
+            String::from_utf8(out.stderr).unwrap(),
+        )
     }
 
     /// The lockfile bytes and every entry of the plugin store, to show that a run left them as
@@ -2282,7 +2286,9 @@ mod conformance {
         let mut store: serde_json::Value =
             serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert!(
-            store["pins"].as_array().is_some_and(|pins| !pins.is_empty()),
+            store["pins"]
+                .as_array()
+                .is_some_and(|pins| !pins.is_empty()),
             "the store holds the pin: {store}"
         );
         store["pins"] = serde_json::Value::Array(Vec::new());
@@ -2320,8 +2326,15 @@ mod conformance {
 
         assert_eq!(code, Some(2), "{stderr}");
         assert!(stderr.starts_with("error[signature-invalid]: "), "{stderr}");
-        assert!(!rules.iter().any(|rule| rule.starts_with("rulepack:")), "{rules:?}");
-        assert_eq!(lock_and_store(&sandbox), before, "lint changed the lock or store");
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("rulepack:")),
+            "{rules:?}"
+        );
+        assert_eq!(
+            lock_and_store(&sandbox),
+            before,
+            "lint changed the lock or store"
+        );
     }
 
     /// How a lock edit changes the signature table of an installed entry.
@@ -2356,9 +2369,19 @@ mod conformance {
         let (code, rules, stderr) = lint_doc(&sandbox);
 
         assert_eq!(code, Some(2), "{stderr}");
-        assert!(stderr.starts_with(&format!("error[{refusal}]: ")), "{stderr}");
-        assert!(!rules.iter().any(|rule| rule.starts_with("rulepack:")), "{rules:?}");
-        assert_eq!(lock_and_store(&sandbox), before, "lint changed the lock or store");
+        assert!(
+            stderr.starts_with(&format!("error[{refusal}]: ")),
+            "{stderr}"
+        );
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("rulepack:")),
+            "{rules:?}"
+        );
+        assert_eq!(
+            lock_and_store(&sandbox),
+            before,
+            "lint changed the lock or store"
+        );
     }
 
     /// `fmt` signed by `key`, with `key` pinned through the binary and the tree installed by an
