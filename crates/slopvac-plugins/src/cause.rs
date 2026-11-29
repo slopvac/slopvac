@@ -115,6 +115,16 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
     Reported::new(e.code(), text)
 }
 
+/// A refusal of the load-time revocation check: the list names the plugin, or the cached list
+/// cannot be used. Neither names a path, so it needs no root.
+pub(crate) fn load_revocation(e: &SyncError) -> Reported {
+    match e {
+        SyncError::Revocation(inner) => revocation(inner),
+        SyncError::Revoked { .. } => Reported::new(e.code(), e.to_string()),
+        _ => Reported::new(e.code(), withheld(e.code())),
+    }
+}
+
 /// A sync or status failure.
 pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
     let text = match e {

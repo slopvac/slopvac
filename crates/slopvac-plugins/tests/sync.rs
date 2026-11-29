@@ -34,8 +34,8 @@ use slopvac_plugins::oci::{
 use slopvac_plugins::revoke::{RevocationError, RevocationNotice, Revocations};
 use slopvac_plugins::sign::{KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, PinScope, SignError};
 use slopvac_plugins::sync::{
-    Change, Network, PackState, Store, SyncError, Syncer, available_versions, check_lock, status,
-    update_notices,
+    Change, Network, PackState, Store, SyncError, Syncer, available_versions, check_lock,
+    refuse_revoked, status, update_notices,
 };
 
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
@@ -1256,6 +1256,116 @@ fn a_list_that_names_other_artifacts_installs_normally() {
     .unwrap();
     assert_eq!(report.packs[0].change, Change::Installed);
     assert_eq!(report.notices, vec![]);
+}
+/// What the cached revocation list holds for the locked entry, in the load-time table below.
+#[derive(Clone, Copy)]
+enum Cached {
+    /// A list that names the locked manifest digest.
+    Digest,
+    /// A list that names the key id the lock records for the signature.
+    Key,
+    /// A list that names another digest and another key.
+    Neither,
+    /// No list: one that names both is served, but none was ever fetched.
+    Nothing,
+    /// A list that no root key of the check signed.
+    Unverified,
+    /// A list in a file that cannot be read.
+    Unreadable,
+}
+
+// A load reads only the cached list. It refuses an entry whose locked artifact or signing key
+// the list names, for data and code plugins alike, loads every entry when no list was ever
+// fetched (threat model R3), and stops on a damaged cache with its code alone, because the
+// cache's detail names the state directory (policies section 1.7).
+#[rstest]
+#[case::data_named_by_digest("data", Cached::Digest)]
+#[case::data_named_by_key("data", Cached::Key)]
+#[case::data_named_by_neither("data", Cached::Neither)]
+#[case::data_with_no_cached_list("data", Cached::Nothing)]
+#[case::data_with_an_unverified_list("data", Cached::Unverified)]
+#[case::data_with_an_unreadable_list("data", Cached::Unreadable)]
+#[case::code_named_by_digest("code", Cached::Digest)]
+#[case::code_named_by_key("code", Cached::Key)]
+#[case::code_named_by_neither("code", Cached::Neither)]
+#[case::code_with_no_cached_list("code", Cached::Nothing)]
+#[case::code_with_an_unverified_list("code", Cached::Unverified)]
+#[case::code_with_an_unreadable_list("code", Cached::Unreadable)]
+fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cached: Cached) {
+    use std::os::unix::fs::PermissionsExt;
+
+    use slopvac_messages::Catalog as _;
+
+    let key = Key::primary();
+    let p = publish(&key, "acme", FILES);
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let state = env.data.path().join("state");
+    let other = Digest::of(b"other").to_string();
+    match cached {
+        Cached::Digest => env.revoke(&[], &[&p.digest]),
+        Cached::Key => env.revoke(&[&p.key_id], &[]),
+        Cached::Nothing => env.revoke(&[&p.key_id], &[&p.digest]),
+        Cached::Neither | Cached::Unverified | Cached::Unreadable => {
+            env.revoke(&["0000000000000000"], &[&other]);
+        }
+    }
+    let fetching = env.revocations(NOW);
+    if !matches!(cached, Cached::Nothing) {
+        fetching.refresh(&client()).unwrap();
+    }
+    let revocations = match cached {
+        Cached::Unverified => Revocations::new(
+            state.clone(),
+            vec![Root::new().public()],
+            env.list.source(),
+            NOW,
+        )
+        .unwrap(),
+        _ => fetching,
+    };
+    if matches!(cached, Cached::Unreadable) {
+        let file = revocations.cache_file();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(&file).is_ok() {
+            return; // running as root: mode 000 does not stop the read
+        }
+    }
+    let fetched = env.list.server.requests().len();
+    let entry = oci_entry("style", &server.registry(), &p.digest, &p.key_id)
+        .replace("kind = \"data\"", &format!("kind = \"{kind}\""));
+    let lock = lock_text(&[entry]);
+
+    let result = refuse_revoked(&lock.packs()[0], &revocations);
+
+    let revoked = |what: String| format!("plugin `style`: {what} is on the revocation list");
+    let expected = match cached {
+        Cached::Digest => Some(("plugin-revoked", revoked(format!("artifact {}", p.digest)))),
+        Cached::Key => Some((
+            "plugin-revoked",
+            revoked(format!("publisher key {}", p.key_id)),
+        )),
+        Cached::Unverified | Cached::Unreadable => Some((
+            "revocation-cache-invalid",
+            "revocation-cache-invalid".to_owned(),
+        )),
+        Cached::Neither | Cached::Nothing => None,
+    };
+    match expected {
+        Some((code, text)) => {
+            let err = result.unwrap_err();
+            let shown = err.to_string();
+            assert_eq!(err.code(), code, "{shown}");
+            // A damaged cache names no path: not the state directory, and no absolute one.
+            assert!(!shown.contains(state.to_string_lossy().as_ref()), "{shown}");
+            assert!(!shown.starts_with('/') && !shown.contains(" /"), "{shown}");
+            assert_eq!(shown, text);
+        }
+        None => result.unwrap(),
+    }
+    // The check fetched neither the list nor the plugin.
+    assert_eq!(env.list.server.requests().len(), fetched);
+    assert_eq!(server.requests().len(), 0);
 }
 
 #[test]
