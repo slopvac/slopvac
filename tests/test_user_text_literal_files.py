@@ -201,7 +201,8 @@ EVIDENCE_FILES = [
     "crates/slopvac-context/src/builtin/sentence.rs",
 ]
 
-# The five expressions that build the evidence of a context tag today, as (file, 1-based line).
+# The five expressions that build the evidence of a context tag at this commit, as (file,
+# 1-based line).
 EVIDENCE_SITES = [
     ("crates/slopvac-context/src/builtin/sentence.rs", 86),
     ("crates/slopvac-context/src/builtin/sentence.rs", 94),
@@ -213,7 +214,7 @@ EVIDENCE_SITES = [
 # The exact expressions that build the evidence of a context tag. Each relation names the
 # parent it needs, so a `format!` nested anywhere else does not match:
 # - a `format!` that is the value of the `evidence:` field of a `Tag { ... }` struct
-#   expression, alone or as the receiver of `.into()`;
+#   expression, alone or as the receiver of `.into()`.
 # - a `format!` that the evidence closure, the fourth argument of `sentence_tags`, returns.
 #   The closure returns `Ok(...)` through a `return` whose nearest closure or function is that
 #   closure, or as the last expression of its body. The `format!` sits in it as
