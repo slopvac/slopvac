@@ -1008,6 +1008,7 @@ fn with_typed_data(
             notice_code: code,
             reason: e.to_string(),
         })
+        .with_source(e)
     })
 }
 
@@ -1241,4 +1242,30 @@ fn assemble_report(payload: &Payload, answered: &[(&SentItem, &str, &str)]) -> S
         AgentsText::ReportUntrusted,
         blocks.join("\n\n")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Notice data that does not fit is refused as an invalid notice, and the refusal keeps
+    /// the shape error as its source.
+    #[test]
+    fn a_shape_error_is_the_source_of_the_invalid_notice() -> Result<(), AgentsError> {
+        let bare = notice(
+            NoticeLevel::Warning,
+            &AgentsMessage::ModelSame {
+                reviewer: "\"gpt-5\"".to_owned(),
+            },
+        )?;
+        let shape = NoticeError::DataShape("review-model-same".to_owned());
+        let refused = with_typed_data(bare, Err(shape.clone()))
+            .err()
+            .ok_or_else(|| AgentsError::usage("the data was accepted"))?;
+        assert_eq!(refused.code(), "agents-notice-invalid");
+        let source =
+            std::error::Error::source(&refused).and_then(|s| s.downcast_ref::<NoticeError>());
+        assert_eq!(source, Some(&shape));
+        Ok(())
+    }
 }

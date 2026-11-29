@@ -1914,13 +1914,14 @@ mod skip_tests {
         assert_eq!(data["limit"], limit);
         assert_eq!(data["path"], "docs/a.md");
         // The error the run returns carries the same detail as the notice.
+        let bare = Notice {
+            data: serde_json::Map::new(),
+            ..run.notices[0].clone()
+        };
+        let carried = run.incomplete[0].notice_with_data(bare).data;
         assert_eq!(
-            run.incomplete[0].data,
-            Some(Box::new(NoticeData::context_budget_exceeded(
-                budget,
-                limit,
-                "docs/a.md"
-            )))
+            serde_json::Value::Object(carried),
+            serde_json::json!({"budget": budget, "limit": limit, "path": "docs/a.md"})
         );
     }
 

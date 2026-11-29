@@ -48,23 +48,28 @@ impl CliError {
         self
     }
 
-    /// Attach the machine-readable detail of this error. The caller passes the data of this
-    /// error's own code, so the report notice can carry it.
+    /// Attach the machine-readable detail of this error. The error takes the code of `data`,
+    /// so its code and its data always agree.
     #[must_use]
     pub fn with_data(mut self, data: slopvac_model::NoticeData) -> Self {
+        self.code = data.code();
         self.data = Some(Box::new(data));
         self
     }
 
-    /// The report notice of this error: `notice` with this error's data, when it has data for
-    /// the notice's code.
+    /// The report notice of this error: `notice` with this error's data, when it has data.
+    /// The notice then takes its code from the data, so it never holds a shape that its code
+    /// does not declare.
     pub(crate) fn notice_with_data(&self, notice: slopvac_model::Notice) -> slopvac_model::Notice {
-        match &self.data {
-            // `Notice::with` refuses data of another code; the notice then carries none, so it
-            // never holds a shape its code does not declare.
-            Some(data) => notice.clone().with((**data).clone()).unwrap_or(notice),
-            None => notice,
-        }
+        let Some(data) = &self.data else {
+            return notice;
+        };
+        let path = notice.path;
+        let message = slopvac_model::NoticeMessage::new(notice.code, notice.message);
+        let mut notice =
+            slopvac_model::Notice::from_catalog_data(notice.level, message, (**data).clone());
+        notice.path = path;
+        notice
     }
 }
 
@@ -92,5 +97,31 @@ mod tests {
     fn message_credentials_are_stripped() {
         let e = CliError::new("x", "GET https://u:p@host/a failed");
         assert_eq!(e.message, "GET https://host/a failed");
+    }
+
+    /// An error built with another code takes the code of its data, and so does its notice,
+    /// which carries the data's keys.
+    #[test]
+    fn an_error_and_its_notice_take_the_code_of_the_data() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let error = CliError::new("lint-failed", "docs/a.md: too many tags").with_data(
+            slopvac_model::NoticeData::context_budget_exceeded("tags", 9, "docs/a.md"),
+        );
+        assert_eq!(error.code, "context-budget-exceeded");
+        let bare = slopvac_model::Notice {
+            code: slopvac_model::KebabName::new("lint-failed")?,
+            level: slopvac_model::NoticeLevel::Warning,
+            message: slopvac_model::NonEmptyString::new("docs/a.md: too many tags")?,
+            path: Some("docs/a.md".to_owned()),
+            data: serde_json::Map::new(),
+        };
+        let notice = error.notice_with_data(bare);
+        assert_eq!(notice.code.as_str(), "context-budget-exceeded");
+        assert_eq!(notice.path.as_deref(), Some("docs/a.md"));
+        assert_eq!(
+            serde_json::Value::Object(notice.data),
+            serde_json::json!({"budget": "tags", "limit": 9, "path": "docs/a.md"})
+        );
+        Ok(())
     }
 }
