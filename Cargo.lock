@@ -2407,6 +2407,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "clap_mangen",
+ "crossbeam-channel",
  "flate2",
  "insta",
  "jsonschema",
