@@ -87,50 +87,6 @@ fn lint_doc(opener: &FakeOpener, args: &[&str]) -> Command {
 }
 
 #[test]
-fn open_with_out_opens_the_written_file() {
-    let opener = FakeOpener::new(0);
-    let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("report.html");
-    lint_doc(&opener, &["--open", "--out"])
-        .arg(&target)
-        .assert()
-        .code(0)
-        .stdout(format!("report: {}\n", target.display()));
-    assert!(target.is_file());
-    assert_eq!(
-        opener.calls(),
-        [target.canonicalize().unwrap().display().to_string()]
-    );
-}
-
-#[test]
-fn open_without_out_writes_an_html_page_to_a_temporary_file_and_opens_it() {
-    let opener = FakeOpener::new(0);
-    let out = lint_doc(&opener, &["--open"])
-        .assert()
-        .code(0)
-        .get_output()
-        .stdout
-        .clone();
-    let text = String::from_utf8(out).unwrap();
-    let path = PathBuf::from(text.strip_prefix("report: ").unwrap().trim_end());
-    assert!(
-        path.file_name()
-            .unwrap()
-            .to_string_lossy()
-            .ends_with(".html"),
-        "{path:?}"
-    );
-    let page = fs::read_to_string(&path).unwrap();
-    assert!(page.to_ascii_lowercase().starts_with("<!doctype html>"));
-    assert_eq!(
-        opener.calls(),
-        [path.canonicalize().unwrap().display().to_string()]
-    );
-    fs::remove_file(&path).unwrap();
-}
-
-#[test]
 fn out_alone_never_opens_anything() {
     let opener = FakeOpener::new(0);
     let dir = tempfile::tempdir().unwrap();
@@ -247,4 +203,56 @@ fn a_report_path_that_starts_with_a_dash_reaches_the_opener_as_an_absolute_path(
         arg.canonicalize().unwrap(),
         work.path().canonicalize().unwrap().join("-f")
     );
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: behavior:report-out-open
+        #[test]
+        fn open_with_out_opens_the_written_file() {
+            let opener = FakeOpener::new(0);
+            let dir = tempfile::tempdir().unwrap();
+            let target = dir.path().join("report.html");
+            lint_doc(&opener, &["--open", "--out"])
+                .arg(&target)
+                .assert()
+                .code(0)
+                .stdout(format!("report: {}\n", target.display()));
+            assert!(target.is_file());
+            assert_eq!(
+                opener.calls(),
+                [target.canonicalize().unwrap().display().to_string()]
+            );
+        }
+
+        /// Compat: opt:lint:--open
+        #[test]
+        fn open_without_out_writes_an_html_page_to_a_temporary_file_and_opens_it() {
+            let opener = FakeOpener::new(0);
+            let out = lint_doc(&opener, &["--open"])
+                .assert()
+                .code(0)
+                .get_output()
+                .stdout
+                .clone();
+            let text = String::from_utf8(out).unwrap();
+            let path = PathBuf::from(text.strip_prefix("report: ").unwrap().trim_end());
+            assert!(
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .ends_with(".html"),
+                "{path:?}"
+            );
+            let page = fs::read_to_string(&path).unwrap();
+            assert!(page.to_ascii_lowercase().starts_with("<!doctype html>"));
+            assert_eq!(
+                opener.calls(),
+                [path.canonicalize().unwrap().display().to_string()]
+            );
+            fs::remove_file(&path).unwrap();
+        }
+    }
 }
