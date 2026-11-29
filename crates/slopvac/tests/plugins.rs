@@ -2178,6 +2178,189 @@ mod conformance {
             .unwrap();
     }
 
+    // ---- `lint` loads a signed entry only while its signing key is pinned (TM-84, TM-85) ----
+
+    const RULEPACK_MANIFEST: &str = "schema_version = 3\nid = \"rulepack\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n";
+    /// One rule, `rulepack:c.hit`, on a word that no core rule matches.
+    const RULEPACK_CATEGORY: &str = r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"tokens","tokens":["zorbleflux"]},"citation":{"source":"s"}}]}"#;
+
+    /// The lock entry of `rulepack` as `published`, with a signature table naming `key_id`, or
+    /// with none.
+    fn rulepack_lock(published: &signed_fixture::Published, key_id: Option<&str>) -> String {
+        let signature = key_id.map_or_else(String::new, |key_id| {
+            format!(
+                "\n[plugins.signature]\nkey_id = \"{key_id}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n"
+            )
+        });
+        format!(
+            "\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/rulepack:1.0.0\"\ndigest = \"{}\"\n{signature}",
+            published.digest
+        )
+    }
+
+    /// `rulepack` signed by `key` in namespace `acme`, with `key` pinned through the binary and
+    /// the tree installed by an offline sync. The config lists the plugin, `doc.md` holds the word
+    /// its rule matches, and a lint run reports that rule.
+    fn install_signed_rulepack(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
+        let published = signed_fixture::publish(
+            key,
+            "acme",
+            "rulepack",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("slopvac-plugin.toml", RULEPACK_MANIFEST.as_bytes()),
+                ("categories/c.json", RULEPACK_CATEGORY.as_bytes()),
+            ],
+        );
+        published.cache_into(&sandbox.dir.path().join("home/data/slopvac"));
+        sandbox.write_lock(&rulepack_lock(&published, Some(&published.key_id)));
+        pin_through_the_binary(sandbox, key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"rulepack\"\n\
+                 source = \"oci://{SIGNED_REGISTRY}/acme/rulepack:1.0.0\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nA zorbleflux here.\n",
+        )
+        .unwrap();
+        let (code, rules, stderr) = lint_doc(sandbox);
+        assert!(
+            rules.iter().any(|rule| rule == "rulepack:c.hit"),
+            "with its key pinned, the plugin's rule reports: {code:?} {rules:?}\n{stderr}"
+        );
+        published
+    }
+
+    /// `slopvac lint --format json doc.md`: the exit code, the rule id of each finding, and
+    /// stderr.
+    fn lint_doc(sandbox: &Sandbox) -> (Option<i32>, Vec<String>, String) {
+        let out = sandbox
+            .slopvac()
+            .args(["lint", "--format", "json", "doc.md"])
+            .output()
+            .unwrap();
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+        let rules = report["documents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+            .filter_map(|f| f["rule_id"].as_str().map(str::to_owned))
+            .collect();
+        (out.status.code(), rules, String::from_utf8(out.stderr).unwrap())
+    }
+
+    /// The lockfile bytes and every entry of the plugin store, to show that a run left them as
+    /// it found them.
+    fn lock_and_store(sandbox: &Sandbox) -> (Vec<u8>, std::collections::BTreeMap<String, Entry>) {
+        (
+            lock_bytes(sandbox),
+            snapshot(&sandbox.dir.path().join("home/data/slopvac")),
+        )
+    }
+
+    /// Take every pin out of the sandbox's trust store, as a user who edits the store does.
+    fn remove_pins(sandbox: &Sandbox) {
+        let file = sandbox.dir.path().join("home/state/slopvac/trust.json");
+        let mut store: serde_json::Value =
+            serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert!(
+            store["pins"].as_array().is_some_and(|pins| !pins.is_empty()),
+            "the store holds the pin: {store}"
+        );
+        store["pins"] = serde_json::Value::Array(Vec::new());
+        fs::write(&file, serde_json::to_vec(&store).unwrap()).unwrap();
+    }
+
+    /// How the key that signed an installed entry stops being pinned.
+    #[derive(Debug, Clone, Copy)]
+    enum Unpinned {
+        Removed,
+        Rotated,
+    }
+
+    /// TM-84: a data plugin synced under a pinned key loads in `lint` only while that key is
+    /// pinned. Once the user removes the pin, or `plugins rotate` replaces it, the run refuses the
+    /// entry with `signature-invalid` and exits 2, and the plugin adds no rule. The run leaves the
+    /// lockfile and the plugin store as it found them.
+    #[rstest::rstest]
+    #[case::pin_removed(Unpinned::Removed)]
+    #[case::pin_rotated(Unpinned::Rotated)]
+    fn tm84_lint_refuses_an_entry_whose_signing_key_is_no_longer_pinned(#[case] how: Unpinned) {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        install_signed_rulepack(&sandbox, &old);
+        match how {
+            Unpinned::Removed => remove_pins(&sandbox),
+            Unpinned::Rotated => rotate_acme(&sandbox, &old, &new),
+        }
+        let before = lock_and_store(&sandbox);
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with("error[signature-invalid]: "), "{stderr}");
+        assert!(!rules.iter().any(|rule| rule.starts_with("rulepack:")), "{rules:?}");
+        assert_eq!(lock_and_store(&sandbox), before, "lint changed the lock or store");
+    }
+
+    /// How a lock edit changes the signature table of an installed entry.
+    #[derive(Debug, Clone, Copy)]
+    enum SignatureEdit {
+        Deleted,
+        KeyIdOfAnotherKey,
+    }
+
+    /// TM-85: with its signing key still pinned, an entry whose lock drops its `signature` loads
+    /// in `lint` as `sync-unsigned`, and one whose `key_id` names another key as
+    /// `signature-invalid`. Each run exits 2, the plugin adds no rule, and the run leaves the
+    /// lockfile and the plugin store as it found them.
+    #[rstest::rstest]
+    #[case::signature_deleted(SignatureEdit::Deleted, "sync-unsigned")]
+    #[case::key_id_changed(SignatureEdit::KeyIdOfAnotherKey, "signature-invalid")]
+    fn tm85_lint_refuses_an_entry_whose_lock_drops_or_swaps_its_signature(
+        #[case] edit: SignatureEdit,
+        #[case] refusal: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        let key_id = match edit {
+            SignatureEdit::Deleted => None,
+            SignatureEdit::KeyIdOfAnotherKey => {
+                Some(signed_fixture::Key::secondary().public().key_id())
+            }
+        };
+        sandbox.write_lock(&rulepack_lock(&published, key_id.as_deref()));
+        let before = lock_and_store(&sandbox);
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with(&format!("error[{refusal}]: ")), "{stderr}");
+        assert!(!rules.iter().any(|rule| rule.starts_with("rulepack:")), "{rules:?}");
+        assert_eq!(lock_and_store(&sandbox), before, "lint changed the lock or store");
+    }
+
     /// `fmt` signed by `key`, with `key` pinned through the binary and the tree installed by an
     /// offline sync: what a person holds before `plugins trust`.
     fn install_signed_fmt(
