@@ -270,6 +270,65 @@ fn release_key_rejects_an_archive_signed_by_another_key() {
     assert_eq!(content(&fx.exe), b"old binary");
 }
 
+/// All entries directly beside `exe`, sorted.
+fn sibling_entries(exe: &Path) -> Vec<std::ffi::OsString> {
+    let mut names: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Serves a bad signature that would still pass the release-identity checks (the trusted
+/// comment's name and version), so only the hash check can catch it. Returns the bytes the
+/// server serves as the archive, and the `.minisig` text served beside it.
+type BadSignature = fn(&minisign::KeyPair) -> (Vec<u8>, String);
+
+/// TM-32, case one: a signature the release key made over the honest archive, with a different
+/// archive served under it. The trusted comment is genuine; only the served bytes are not what
+/// it covers.
+fn signature_over_different_bytes(keys: &minisign::KeyPair) -> (Vec<u8>, String) {
+    let sig = sign(keys, &archive(b"new binary"));
+    (archive(b"evil binary"), sig)
+}
+
+/// TM-32, case two: the exact archive the signature covers, with its last byte flipped. The
+/// signature is genuine for the untampered bytes; only the one changed byte is wrong.
+fn right_archive_one_tampered_byte(keys: &minisign::KeyPair) -> (Vec<u8>, String) {
+    let signed = archive(b"new binary");
+    let sig = sign(keys, &signed);
+    let mut served = signed;
+    let last = served.len() - 1;
+    served[last] ^= 0x01;
+    (served, sig)
+}
+
+/// TM-32 (`docs/contract/threat-model.md`): a release archive with a bad signature leaves
+/// `self update` failing closed on the verification code, the installed binary byte for byte as
+/// it was, and no temporary or backup file beside it (only the ever-present update lock, which
+/// every attempt leaves whether it succeeds or fails).
+#[rstest::rstest]
+#[case::signature_over_different_bytes(signature_over_different_bytes)]
+#[case::right_archive_one_tampered_byte(right_archive_one_tampered_byte)]
+fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: BadSignature) {
+    let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let fx = installed();
+    let before = sibling_entries(&fx.exe);
+    let (served, sig) = build(&keys);
+    let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
+    let rt = runtime(&fx, signed_server(&served, &sig), Box::new(verifier));
+
+    let err = update(&rt).unwrap_err();
+
+    assert_eq!(err.code, "update-verification-failed");
+    assert_eq!(content(&fx.exe), b"old binary");
+    let mut expected = before;
+    expected.push(std::ffi::OsString::from("slopvac.update.lock"));
+    expected.sort();
+    assert_eq!(sibling_entries(&fx.exe), expected);
+}
+
 #[test]
 fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
     const LINUX: &str = "x86_64-unknown-linux-gnu";
