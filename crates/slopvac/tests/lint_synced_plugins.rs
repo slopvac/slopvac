@@ -436,6 +436,34 @@ fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
     assert_no_absolute_path(&sandbox, &report.to_string());
 }
 
+/// A synced plugin whose installed manifest has another version than its lock entry is refused
+/// by the load's manifest check (policies.md, section 3.5, `plugin-manifest-mismatch`). Sync
+/// checks only the kind, so a tree whose manifest says 1.1.0 installs under a lock entry for
+/// 1.0.0, and the lint load refuses it: the run exits 2, and stderr is the one refusal line,
+/// which names the plugin and the field.
+#[test]
+fn a_manifest_version_other_than_the_lock_exits_2_with_plugin_manifest_mismatch() {
+    let sandbox = Sandbox::new();
+    let digest = sandbox.archive(
+        "acme",
+        "data",
+        "1.1.0",
+        "categories = [\"categories/c.json\"]",
+        "[]",
+        &[("categories/c.json", category())],
+    );
+    sandbox.lock_and_sync(&[("acme", "data", "1.0.0", digest)]);
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert_eq!(
+        stderr,
+        "error[plugin-manifest-mismatch]: plugin `acme`: the installed manifest has another \
+         version than the lock\n"
+    );
+}
+
 /// A plugin that the lock pins but whose tree the store no longer holds is not installed: the
 /// run exits 2 with `plugin-not-installed`, and the refusal names no absolute path, though the
 /// store sits outside the project (policies.md, section 1.7).
