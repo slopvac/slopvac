@@ -219,6 +219,24 @@
       "minimum": 0,
       "type": "number"
     },
+    "DiagramUncheckedNoticeData": {
+      "description": "The diagram that no diagram rule read.",
+      "properties": {
+        "kind": {
+          "description": "The diagram's format, with the same values as `extract-unsupported`'s `kind`.",
+          "type": "string"
+        },
+        "line": {
+          "description": "One-based line of the opening fence. Absent for a diagram file.",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
     "Document": {
       "additionalProperties": false,
       "description": "The whole result for one linted file.",
@@ -965,6 +983,25 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/ModelMismatchNoticeData"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "diagram-unchecked"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/DiagramUncheckedNoticeData"
               }
             }
           }
