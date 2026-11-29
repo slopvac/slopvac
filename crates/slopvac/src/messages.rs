@@ -238,7 +238,7 @@ pub struct CodeRow {
     pub code: String,
     /// Whether the code is an error or a notice.
     pub kind: CodeKind,
-    /// The name of the catalog in [`ALL`] that registers the code. Absent for a retired code.
+    /// The name of the registry catalog that registers the code. Absent for a retired code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog: Option<String>,
     /// The enum that defines the code, from the `Enum::Variant` key of its entry. Absent for a
