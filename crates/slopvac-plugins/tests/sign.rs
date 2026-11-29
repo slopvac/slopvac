@@ -162,7 +162,7 @@ fn expect() -> Expectation<'static> {
         registry: REG,
         namespace: NS,
         version: "1.2.0",
-        artifact_type: ART,
+        artifact_types: &[ART],
         floor: None,
         allow_downgrade: false,
     }
@@ -470,7 +470,7 @@ fn the_requested_id_version_and_type_must_match_the_signed_ones() {
             ..expect()
         },
         Expectation {
-            artifact_type: "application/vnd.slopvac.revocations.v1",
+            artifact_types: &["application/vnd.slopvac.revocations.v1"],
             ..expect()
         },
     ] {
@@ -479,6 +479,19 @@ fn the_requested_id_version_and_type_must_match_the_signed_ones() {
             "{e:?}"
         );
     }
+}
+
+/// A request may accept more than one type: the signed type must be one of them.
+#[rstest]
+#[case::the_first_of_two(&[ART, "application/vnd.slopvac.revocations.v1"])]
+#[case::the_second_of_two(&["application/vnd.slopvac.revocations.v1", ART])]
+fn a_signed_type_that_the_request_accepts_verifies(#[case] accepted: &'static [&'static str]) {
+    let key = Key::new();
+    let e = Expectation {
+        artifact_types: accepted,
+        ..expect()
+    };
+    assert_eq!(run(&good(&key), &policy(&[&key]), &e), Ok(()));
 }
 
 #[test]

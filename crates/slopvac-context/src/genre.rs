@@ -7,32 +7,30 @@ use std::fmt;
 use std::path::Path;
 
 use globset::{GlobBuilder, GlobMatcher};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
 use serde::de::{self, Visitor};
-use slopvac_config::{FilesError, FilesMatcher};
+use slopvac_config::{
+    BUDGET_MINIMUM, BUDGET_NONE, FilesError, FilesMatcher, RULE_LEVELS, has_min_length, is_ref,
+    is_rule_key,
+};
+use slopvac_model::is_slug;
 
 use crate::schema::{
-    Extensions, GENRE_SCHEMA_VERSION, check_schema_version, is_name, is_ref, is_rule_key, present,
+    DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
+    MIN_SIGNALS, check_schema_version, present, unit_variant,
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, normalize_path};
 
-/// The level a rule or category reports at (`RuleLevel` in `config.schema.json`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RuleLevel {
-    /// Report as an error.
-    Error,
-    /// Report as a warning.
-    Warning,
-    /// Report as a suggestion.
-    Suggestion,
-    /// Disable.
-    Off,
-}
+/// The level a rule or category reports at (`RuleLevel` in `config.schema.json`). It is the
+/// level that `slopvac-config` declares, so the genre reader and the config and style readers
+/// share one list of names.
+pub use slopvac_config::Level as RuleLevel;
 
-/// Strictness profile that a genre selects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// Strictness profile that the genre selects when no other layer sets one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[schemars(inline)]
 pub enum Profile {
     /// Strict.
     Strict,
@@ -64,22 +62,59 @@ pub enum Budget {
     None(NoBudget),
 }
 
-/// The string `none`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// The string `none`, spelled as `slopvac_config::BUDGET_NONE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoBudget {
     /// The only accepted string.
-    #[serde(rename = "none")]
     None,
+}
+
+impl<'de> Deserialize<'de> for NoBudget {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        unit_variant(d, "NoBudget", &[BUDGET_NONE], |name| {
+            (name == BUDGET_NONE).then_some(NoBudget::None)
+        })
+    }
+}
+
+/// Read a level. `Level` takes the plain name only, because `ConfigLevel::from_value` relies on
+/// that. A genre file has always taken the one-entry map form too, so this reads the name through
+/// `unit_variant` and `Level`'s own spellings.
+fn level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RuleLevel, D::Error> {
+    unit_variant(d, "RuleLevel", RULE_LEVELS, |name| {
+        RuleLevel::ALL.into_iter().find(|l| l.as_str() == name)
+    })
+}
+
+/// `deserialize_with` for an optional level: absent is `None`, and a present `null` is an error.
+fn present_level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<RuleLevel>, D::Error> {
+    level(d).map(Some)
+}
+
+/// `deserialize_with` for a map of levels.
+fn level_map<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, RuleLevel>, D::Error> {
+    struct Named(RuleLevel);
+
+    impl<'de> Deserialize<'de> for Named {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            level(d).map(Named)
+        }
+    }
+
+    let named = BTreeMap::<String, Named>::deserialize(d)?;
+    Ok(named.into_iter().map(|(k, Named(l))| (k, l)).collect())
 }
 
 /// The table form of `CategorySettings`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CategoryTable {
     /// Level of the category.
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "present_level")]
     pub severity: Option<RuleLevel>,
     /// Lowest level that inherited rules may report at.
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "present_level")]
     pub minimum_severity: Option<RuleLevel>,
     /// Density budget.
     #[serde(default, deserialize_with = "present")]
@@ -111,8 +146,7 @@ impl<'de> Deserialize<'de> for CategorySettings {
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<CategorySettings, E> {
-                RuleLevel::deserialize(de::value::StrDeserializer::new(v))
-                    .map(CategorySettings::Level)
+                level(de::value::StrDeserializer::new(v)).map(CategorySettings::Level)
             }
 
             fn visit_map<A: de::MapAccess<'de>>(
@@ -150,8 +184,7 @@ impl CategoryTable {
 }
 
 /// Which text a detection signal reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignalKind {
     /// A glob over the project-relative path.
     Path,
@@ -163,8 +196,48 @@ pub enum SignalKind {
     Text,
 }
 
+/// The spelling of every kind. The reader, the schema's list of kinds and its per-kind
+/// conditions all read [`SignalKind::as_str`], so a kind has one spelling.
+pub(crate) const SIGNAL_KIND_NAMES: [&str; 4] = [
+    SignalKind::Path.as_str(),
+    SignalKind::FrontMatter.as_str(),
+    SignalKind::Heading.as_str(),
+    SignalKind::Text.as_str(),
+];
+
 impl SignalKind {
-    fn as_str(self) -> &'static str {
+    /// Every kind, in the order of [`SIGNAL_KIND_NAMES`].
+    const ALL: [Self; 4] = [Self::Path, Self::FrontMatter, Self::Heading, Self::Text];
+}
+
+impl<'de> Deserialize<'de> for SignalKind {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        unit_variant(d, "SignalKind", &SIGNAL_KIND_NAMES, |name| {
+            Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+        })
+    }
+}
+
+impl JsonSchema for SignalKind {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "SignalKind".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "description": "Which text a detection signal reads.",
+            "enum": SIGNAL_KIND_NAMES,
+        })
+    }
+}
+
+impl SignalKind {
+    /// The kind as written in data files. This is the one spelling of each kind.
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Path => "path",
             Self::FrontMatter => "front-matter",
@@ -229,11 +302,11 @@ pub struct Signal {
 }
 
 fn default_weight() -> f64 {
-    1.0
+    f64::from(DEFAULT_WEIGHT)
 }
 
 fn default_min_score() -> f64 {
-    1.0
+    f64::from(DEFAULT_MIN_SCORE)
 }
 
 /// Signals that suggest the genre. A document scores the sum of the weights of the signals
@@ -284,7 +357,7 @@ pub struct GenreSpec {
     #[serde(default)]
     pub categories: BTreeMap<String, CategorySettings>,
     /// Level per rule name.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "level_map")]
     pub rules: BTreeMap<String, RuleLevel>,
     #[serde(flatten)]
     _extensions: Extensions,
@@ -305,7 +378,7 @@ impl GenreSpec {
             self.schema_version,
             GENRE_SCHEMA_VERSION,
         )?;
-        if !is_name(id) {
+        if !is_slug(id) {
             return Err(fail("id must be lowercase kebab-case".into()));
         }
         for (what, text) in [
@@ -313,7 +386,7 @@ impl GenreSpec {
             ("description", &self.description),
             ("surfaces", &self.surfaces),
         ] {
-            if text.as_deref().is_some_and(str::is_empty) {
+            if text.as_deref().is_some_and(|t| !has_min_length(t)) {
                 return Err(fail(format!("{what} needs at least one character")));
             }
         }
@@ -331,7 +404,7 @@ impl GenreSpec {
         }
         let mut tags = BTreeSet::new();
         for c in &self.contexts {
-            if !is_name(c) {
+            if !is_slug(c) {
                 return Err(fail(format!(
                     "`contexts` entry `{c}` is not a context tag (lowercase kebab-case)"
                 )));
@@ -365,7 +438,7 @@ impl Detect {
         if !above_zero(self.min_score) {
             return Err(fail("`min_score` must be greater than 0"));
         }
-        if self.signals.is_empty() {
+        if self.signals.len() < MIN_SIGNALS {
             return Err(fail("`detect.signals` needs at least one signal"));
         }
         for s in &self.signals {
@@ -388,7 +461,7 @@ impl Detect {
             if [&s.glob, &s.key, &s.pattern]
                 .into_iter()
                 .flatten()
-                .any(String::is_empty)
+                .any(|s| !has_min_length(s))
             {
                 return Err(fail("signal fields need at least one character"));
             }
@@ -397,39 +470,68 @@ impl Detect {
     }
 }
 
-/// A finite number of at least 0. NaN and infinity fail, as does anything below 0.
+/// A finite number of at least the budget minimum, which config and the schema share. NaN and
+/// infinity fail, as does anything below it.
 fn at_least_zero(n: f64) -> bool {
-    n.is_finite() && n >= 0.0
+    n.is_finite() && n >= f64::from(BUDGET_MINIMUM)
 }
 
-/// A finite number above 0 (`exclusiveMinimum: 0`).
+/// A finite number above the exclusive minimum (`exclusiveMinimum` in the schema).
 fn above_zero(n: f64) -> bool {
-    n.is_finite() && n > 0.0
+    n.is_finite() && n > f64::from(EXCLUSIVE_MINIMUM)
 }
+
+/// What one group of signal kinds takes. A kind needs one field and accepts that field and the
+/// ones in `takes`; any other field of the four is refused. The reader and the schema's
+/// per-kind conditions both read [`SIGNAL_RULES`].
+pub(crate) struct SignalRule {
+    /// The kinds this row covers.
+    pub(crate) kinds: &'static [SignalKind],
+    /// The field that the kind needs.
+    pub(crate) needs: &'static str,
+    /// Every field that the kind accepts, `needs` included.
+    pub(crate) takes: &'static [&'static str],
+}
+
+/// The fields that depend on the signal kind, in the order the schema lists them.
+pub(crate) const SIGNAL_FIELDS: [&str; 4] = ["glob", "key", "equals", "pattern"];
+
+/// The row of each signal kind.
+pub(crate) const SIGNAL_RULES: &[SignalRule] = &[
+    SignalRule {
+        kinds: &[SignalKind::Path],
+        needs: "glob",
+        takes: &["glob"],
+    },
+    SignalRule {
+        kinds: &[SignalKind::FrontMatter],
+        needs: "key",
+        takes: &["key", "equals"],
+    },
+    SignalRule {
+        kinds: &[SignalKind::Heading, SignalKind::Text],
+        needs: "pattern",
+        takes: &["pattern"],
+    },
+];
 
 impl Signal {
     /// Whether the field that the kind needs is set, and the first field it does not take.
     fn fields(&self) -> (bool, Option<&'static str>) {
         let set = [
-            ("glob", self.glob.is_some()),
-            ("key", self.key.is_some()),
-            ("equals", self.equals.is_some()),
-            ("pattern", self.pattern.is_some()),
+            self.glob.is_some(),
+            self.key.is_some(),
+            self.equals.is_some(),
+            self.pattern.is_some(),
         ];
-        let takes: &[&str] = match self.kind {
-            SignalKind::Path => &["glob"],
-            SignalKind::FrontMatter => &["key", "equals"],
-            SignalKind::Heading | SignalKind::Text => &["pattern"],
+        let Some(rule) = SIGNAL_RULES.iter().find(|r| r.kinds.contains(&self.kind)) else {
+            return (false, None);
         };
-        let required = match self.kind {
-            SignalKind::Path => "glob",
-            SignalKind::FrontMatter => "key",
-            SignalKind::Heading | SignalKind::Text => "pattern",
-        };
-        let has_required = set.iter().any(|(n, on)| *n == required && *on);
-        let stray = set
+        let fields: Vec<(&str, bool)> = SIGNAL_FIELDS.into_iter().zip(set).collect();
+        let has_required = fields.iter().any(|(n, on)| *n == rule.needs && *on);
+        let stray = fields
             .iter()
-            .find(|(n, on)| *on && !takes.contains(n))
+            .find(|(n, on)| *on && !rule.takes.contains(n))
             .map(|(n, _)| *n);
         (has_required, stray)
     }
@@ -549,7 +651,7 @@ impl GenreRegistry {
     /// references to it resolve. A registry built by [`GenreRegistry::new`] has no pack name until
     /// then, and no qualified reference resolves in it.
     pub fn in_pack(mut self, pack: &str) -> Result<Self, Error> {
-        if !is_name(pack) {
+        if !is_slug(pack) {
             return Err(Error::Parse(format!("`{pack}` is not a pack id")));
         }
         self.label = Some(pack.to_string());
@@ -603,7 +705,7 @@ impl GenreRegistry {
         let mut genres = Vec::with_capacity(specs.len());
         for (pack, spec) in specs {
             spec.validate()?;
-            if !is_name(&pack) {
+            if !is_slug(&pack) {
                 return Err(Error::Parse(format!("`{pack}` is not a pack id")));
             }
             if !seen.insert((pack.clone(), spec.id.clone())) {
@@ -659,7 +761,7 @@ impl GenreRegistry {
             .ok_or_else(|| Error::UnknownGenre(genre.to_string()))?
             .key
             .clone();
-        if let Some(t) = tags.iter().find(|t| !is_name(t)) {
+        if let Some(t) = tags.iter().find(|t| !is_slug(t)) {
             return Err(Error::Parse(format!(
                 "genre `{genre}`: `{t}` is not a context tag (lowercase kebab-case)"
             )));

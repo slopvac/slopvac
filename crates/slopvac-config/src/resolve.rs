@@ -335,6 +335,12 @@ impl Resolved {
         self.newest(paths.iter().cloned()).map(|c| &c.value)
     }
 
+    /// The layer and location of the value that [`Resolved::get_by_any`] returns for `paths`.
+    #[must_use]
+    pub fn source_by_any<'a>(&'a self, paths: &[Vec<&'a str>]) -> Option<&'a ConfigSource> {
+        self.newest(paths.iter().cloned()).map(|c| &c.source)
+    }
+
     fn floored(&self, mut level: ResolvedLevel, categories: &[&str]) -> ResolvedLevel {
         let floor = self
             .newest(

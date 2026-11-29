@@ -201,24 +201,6 @@ fn validator() -> jsonschema::Validator {
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[test]
-fn a_clean_project_reports_ok_with_the_documented_shape() {
-    let w = World::new();
-    let (code, doc) = w.json(&[], |_| {});
-    assert_eq!(code, 0);
-    assert_eq!(doc["schema_version"], 3);
-    assert_eq!(doc["ok"], true);
-    assert_eq!(doc["slopvac"]["version"], CURRENT);
-    assert_eq!(doc["slopvac"]["install_method"], "unknown");
-    assert_eq!(doc["platform"]["os"], std::env::consts::OS);
-    assert_eq!(doc["platform"]["arch"], std::env::consts::ARCH);
-    assert_eq!(doc["config"], json!({"ok": true, "sources": []}));
-    assert_eq!(doc["plugins"]["lockfile"]["status"], "absent");
-    assert_eq!(doc["plugins"]["items"], json!([]));
-    assert_eq!(doc["trust"]["status"], "absent");
-    assert_eq!(doc["offline"], json!({"effective": false, "sources": []}));
-}
-
-#[test]
 fn text_is_the_default_format_and_ends_with_the_verdict() {
     let w = World::new();
     w.doctor()
@@ -272,19 +254,6 @@ fn a_file_in_the_working_directory_is_shown_relative_to_it() {
     w.write("slopvac.toml", "schema_version = 3\n");
     let (_, doc) = w.json(&[], |_| {});
     assert_eq!(doc["config"]["sources"][0]["file"], "slopvac.toml");
-}
-
-#[test]
-fn the_config_option_names_one_file_and_skips_discovery() {
-    let w = World::new();
-    w.write("slopvac.toml", "{{{ not toml");
-    w.write("ci/other.toml", "schema_version = 3\n");
-    let (code, doc) = w.json(&["--config", "ci/other.toml"], |_| {});
-    assert_eq!(code, 0);
-    assert_eq!(
-        doc["config"]["sources"],
-        json!([{"layer": "explicit", "file": "ci/other.toml", "status": "ok", "error": null}])
-    );
 }
 
 #[test]
@@ -1373,4 +1342,43 @@ fn a_relative_xdg_value_falls_back_to_the_home_default(
     assert_eq!(got["exists"], true);
     assert_eq!(got["bytes"], 7);
     assert_eq!(got["path"], "<external>/slopvac");
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:doctor
+        #[test]
+        fn a_clean_project_reports_ok_with_the_documented_shape() {
+            let w = World::new();
+            let (code, doc) = w.json(&[], |_| {});
+            assert_eq!(code, 0);
+            assert_eq!(doc["schema_version"], 3);
+            assert_eq!(doc["ok"], true);
+            assert_eq!(doc["slopvac"]["version"], CURRENT);
+            assert_eq!(doc["slopvac"]["install_method"], "unknown");
+            assert_eq!(doc["platform"]["os"], std::env::consts::OS);
+            assert_eq!(doc["platform"]["arch"], std::env::consts::ARCH);
+            assert_eq!(doc["config"], json!({"ok": true, "sources": []}));
+            assert_eq!(doc["plugins"]["lockfile"]["status"], "absent");
+            assert_eq!(doc["plugins"]["items"], json!([]));
+            assert_eq!(doc["trust"]["status"], "absent");
+            assert_eq!(doc["offline"], json!({"effective": false, "sources": []}));
+        }
+
+        /// Compat: opt:doctor:--config
+        #[test]
+        fn the_config_option_names_one_file_and_skips_discovery() {
+            let w = World::new();
+            w.write("slopvac.toml", "{{{ not toml");
+            w.write("ci/other.toml", "schema_version = 3\n");
+            let (code, doc) = w.json(&["--config", "ci/other.toml"], |_| {});
+            assert_eq!(code, 0);
+            assert_eq!(
+                doc["config"]["sources"],
+                json!([{"layer": "explicit", "file": "ci/other.toml", "status": "ok", "error": null}])
+            );
+        }
+    }
 }

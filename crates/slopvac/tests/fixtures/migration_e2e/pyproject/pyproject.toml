@@ -1,0 +1,17 @@
+[project]
+name = "example"
+version = "0.1.0"
+
+# Relaxed for the project, strict for the API reference.
+[tool.slopvac]
+profile = "relaxed"
+
+[tool.slopvac.rules]
+"orwell.stale-figure" = "error"
+
+[[tool.slopvac.overrides]]
+files = ["docs/api/**"]
+profile = "strict"
+
+[tool.ruff]
+line-length = 100

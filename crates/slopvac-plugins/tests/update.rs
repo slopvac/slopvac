@@ -1,8 +1,14 @@
 //! `plugins update`: resolve within config ranges and write a new lock (bead
 //! 8l4.9.30; threat model K1-K3 rollback floor and key pins, K5 revocation;
 //! policies.md offline mode and exit code 2).
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
+mod common;
 mod oci_server;
 mod revocations;
 mod support;
@@ -19,22 +25,26 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
-use slopvac_plugins::lock::{Lockfile, PackId, SourceKind, Version, VersionReq, parse_version_req};
+use slopvac_plugins::lock::{
+    Lockfile, PackId, PackKind, SourceKind, Version, VersionReq, parse_version_req,
+};
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, Digest, MEDIA_MANIFEST, Manifest};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, PinScope,
     PublicKey, SignError, Statement,
 };
-use slopvac_plugins::sync::{
-    ARTIFACT_TYPE_PACK, Change, MEDIA_PACK_LAYER, Network, Store, SyncError, Syncer,
-};
+use slopvac_plugins::sync::{Change, MEDIA_PACK_LAYER, Network, Store, SyncError, Syncer};
 use slopvac_plugins::update::{GUARD_PATH, Outcome, UpdateError, UpdateReport, Updater};
 
 const FLOOR: &str = "2026-11-01T00:00:00Z";
 const LATER: &str = "2026-11-10T00:00:00Z";
 const EARLIER: &str = "2026-10-01T00:00:00Z";
 const NOW: &str = "2026-11-14T00:00:00Z";
+/// The `artifactType` of a data plugin, as the threat model gives it.
+const DATA_TYPE: &str = "application/vnd.slopvac.plugin.data.v1";
+/// The `artifactType` of a code plugin, as the threat model gives it.
+const CODE_TYPE: &str = "application/vnd.slopvac.plugin.code.v1";
 
 struct Key {
     pk: minisign::PublicKey,
@@ -85,11 +95,31 @@ struct Release {
 }
 
 fn release(key: &Key, id: &str, version: &str, not_before: &str) -> Release {
-    let layer = targz(&[("pack.toml", format!("version = \"{version}\"\n").as_bytes())]);
+    release_as(DATA_TYPE, key, id, version, not_before)
+}
+
+/// As [`release`], with `artifact_type` as the manifest's and the statement's `artifactType`.
+fn release_as(
+    artifact_type: &str,
+    key: &Key,
+    id: &str,
+    version: &str,
+    not_before: &str,
+) -> Release {
+    let kind = if artifact_type == CODE_TYPE {
+        "code"
+    } else {
+        "data"
+    };
+    let manifest = common::plugin_manifest(id, version, kind);
+    let layer = targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("pack.toml", format!("version = \"{version}\"\n").as_bytes()),
+    ]);
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),
-        artifact_type: Some(ARTIFACT_TYPE_PACK.into()),
+        artifact_type: Some(artifact_type.into()),
         config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
         layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
         subject: None,
@@ -358,6 +388,45 @@ fn an_in_range_update_writes_the_newest_version_to_the_lock() {
     assert_eq!(sig.not_before.as_str(), LATER);
     // Canonical text on disk.
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), lock.to_toml());
+}
+
+/// A new version whose signed type names another kind updates, and the lock records the kind
+/// that the verified type names.
+#[rstest::rstest]
+#[case::data_to_code("data", DATA_TYPE, CODE_TYPE, PackKind::Code)]
+#[case::code_to_data("code", CODE_TYPE, DATA_TYPE, PackKind::Data)]
+fn an_update_across_a_kind_change_records_the_new_kind(
+    #[case] old_kind: &str,
+    #[case] old_type: &str,
+    #[case] new_type: &str,
+    #[case] new_kind: PackKind,
+) {
+    let key = Key::new();
+    let v120 = release_as(old_type, &key, "style", "1.2.0", FLOOR);
+    let v130 = release_as(new_type, &key, "style", "1.3.0", LATER);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let reg = server.registry();
+    let env = Env::new();
+    env.write_lock(&[entry("style", &reg, &v120, true)
+        .replace("kind = \"data\"", &format!("kind = \"{old_kind}\""))]);
+    let c = client();
+
+    let report = env
+        .update(
+            Network::Online(&c),
+            &policy(&reg, &[&key]),
+            &ranges(&[("style", "^1.2")]),
+            &[],
+        )
+        .unwrap();
+
+    assert_eq!(report.exit_code(), 0);
+    assert!(report.wrote_lock);
+    let lock = env.lock();
+    let pack = lock.get(&pack_id("style")).unwrap();
+    assert_eq!(pack.version, version("1.3.0"));
+    assert_eq!(pack.digest.as_str(), v130.digest);
+    assert_eq!(pack.kind, new_kind);
 }
 
 #[test]
