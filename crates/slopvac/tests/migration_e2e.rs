@@ -62,9 +62,6 @@ mod migration_e2e {
     ///
     /// - `slopvac-8l4.12.72`: lint never runs the generated `ste-words.spelling` rule, so the
     ///   rule has no 3.0 level.
-    /// - `slopvac-8l4.16.55`: the built-in genre chain (layer 3) outranks the
-    ///   `core:legacy-<profile>` style (layer 2), so a genre file's rule level replaces the
-    ///   2.x level.
     const KNOWN_GAPS: &[KnownGap] = &[
         // `ste-words.spelling` has no 3.0 level: lint does not run the generated rule.
         gap(
@@ -123,54 +120,10 @@ mod migration_e2e {
             "off",
             None,
         ),
-        // The genre chain outranks the legacy style.
-        gap(
-            GENRE,
-            "directives-steering",
-            "AGENTS.md",
-            RULE_HISTORY,
-            "error",
-            Some("warning"),
-        ),
-        gap(
-            GENRE,
-            "directives-steering",
-            "AGENTS.md",
-            RULE_NEGATIVE,
-            "warning",
-            Some("off"),
-        ),
-        gap(
-            GENRE,
-            "directives-steering",
-            "docs/notes.md",
-            RULE_HISTORY,
-            "error",
-            Some("warning"),
-        ),
-        gap(
-            GENRE,
-            "pyproject",
-            "README.md",
-            RULE_HISTORY,
-            "off",
-            Some("warning"),
-        ),
-        gap(
-            GENRE,
-            "pyproject",
-            "docs/intro.md",
-            RULE_HISTORY,
-            "off",
-            Some("warning"),
-        ),
     ];
 
     const SPELLING: &str = "slopvac-8l4.12.72";
-    const GENRE: &str = "slopvac-8l4.16.55";
     const RULE_SPELLING: &str = "core:ste-words.spelling";
-    const RULE_HISTORY: &str = "core:docs-discipline.history-internal-reference";
-    const RULE_NEGATIVE: &str = "core:prose-craft.negative-requirement";
 
     const fn gap(
         bead: &'static str,
