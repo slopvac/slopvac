@@ -37,11 +37,20 @@ _CFG_START = re.compile(r"#!?\[cfg\(")
 # The only conditions the reader evaluates exactly. Each holds on Linux.
 _CFG_LINUX = re.compile(r'#!?\[cfg\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\]')
 _INDENT = "    "
+_LITERAL = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])'")
+_MODULE = re.compile(r"^(?P<indent>\s*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\w+)\s*[{;]")
 
 NOT_A_TEST = "the tag is not on a test function"
 NO_ID = "the tag names no row id"
 NOT_A_TARGET = "the file is not a top-level crates/<crate>/tests/<name>.rs test target"
 NO_HARNESS = "the test target has no harness, so nextest cannot select its tests by name"
+NO_DISCOVERY = "the crate sets autotests = false, so the reader cannot tell which files are test targets"
+
+
+def _net_close(line: str) -> tuple[int, str]:
+    """Closing minus opening brackets of a line, outside string and char literals, and the line."""
+    bare = _LITERAL.sub("", line)
+    return bare.count("]") - bare.count("["), bare
 
 
 @dataclass(frozen=True)
@@ -154,8 +163,8 @@ def _block_start(lines: list[str], i: int) -> int:
         if s.startswith("//"):
             k -= 1
             continue
-        net = s.count("]") - s.count("[")
-        if depth > 0 or s.startswith(("#[", "#![")) or (net > 0 and s.endswith("]")):
+        net, bare = _net_close(s)
+        if depth > 0 or s.startswith(("#[", "#![")) or (net > 0 and bare.endswith("]")):
             depth = max(depth + net, 0)
             k -= 1
             continue
@@ -173,7 +182,7 @@ def _block_end(lines: list[str], i: int) -> int:
             k += 1
             continue
         if depth > 0 or s.startswith(("#[", "#![")):
-            depth = max(depth + s.count("[") - s.count("]"), 0)
+            depth = max(depth - _net_close(s)[0], 0)
             k += 1
             continue
         break
@@ -196,7 +205,10 @@ def target_problem(root: Path, path: Path) -> str:
         return NOT_A_TARGET
     manifest = root / "crates" / parts[1] / "Cargo.toml"
     if manifest.exists():
-        for target in tomllib.loads(manifest.read_text(encoding="utf-8")).get("test", []):
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        if data.get("package", {}).get("autotests") is False:
+            return NO_DISCOVERY
+        for target in data.get("test", []):
             same_path = "path" in target and (manifest.parent / target["path"]).resolve() == path.resolve()
             if target.get("harness") is False and (target.get("name") == path.stem or same_path):
                 return NO_HARNESS
@@ -205,6 +217,23 @@ def target_problem(root: Path, path: Path) -> str:
 
 def _files(root: Path) -> list[Path]:
     return sorted(root.glob("crates/*/tests/**/*.rs"))
+
+
+def _lenient(lines, i, spans, scope_attrs, spec, where) -> Marked:
+    """The reader of a non-strict spec: the next `fn` below the tag, whatever lies between."""
+    for j in range(i + 1, len(lines)):
+        fn = _FN.match(lines[j])
+        if fn:
+            inside = (
+                spans is not None
+                and spans[-1][0] < j < spans[-1][1]
+                and fn["indent"] == _INDENT * len(spec.module)
+            )
+            attrs = "\n".join(lines[i + 1 : j])
+            runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
+            on_linux = admits_linux(scope_attrs + "\n" + attrs)
+            return Marked(line=j + 1, test=fn["name"], inside=inside, runnable=runnable, on_linux=on_linux, **where)
+    return Marked(line=i + 1, test="<no test follows>", inside=False, **where)
 
 
 def markers(root: Path, spec: TagSpec) -> list[Marked]:
@@ -222,6 +251,9 @@ def markers(root: Path, spec: TagSpec) -> list[Marked]:
                 continue
             ids = tuple(spec.id_pattern.findall(tag["rest"]))
             where = {"path": path, "ids": ids, "tag_line": i + 1, "module": spec.module_text}
+            if not spec.strict:
+                found.append(_lenient(lines, i, spans, scope_attrs, spec, where))
+                continue
             end = _block_end(lines, i)
             fn = _FN.match(lines[end]) if end < len(lines) else None
             if not fn:
@@ -272,4 +304,26 @@ def untagged_tests(root: Path, spec: TagSpec) -> list[tuple[Path, int, str]]:
             tagged = any(marker.match(line) for line in block)
             if runnable and admits_linux(scope_attrs + "\n" + attrs) and not tagged:
                 found.append((path, j + 1, fn["name"]))
+    return found
+
+
+def nested_modules(root: Path, spec: TagSpec) -> list[tuple[Path, int, str]]:
+    """Modules declared directly in the spec's innermost module, in files the gate can select.
+
+    The name filter selects by prefix, so it also selects tests in a child module. Those tests
+    are never at the module's own indent, so neither the tag check nor the untagged check sees
+    them.
+    """
+    found: list[tuple[Path, int, str]] = []
+    for path in _files(root):
+        if target_problem(root, path):
+            continue
+        lines = path.read_text(encoding="utf-8").split("\n")
+        spans = _module_spans(lines, spec.module)
+        if spans is None:
+            continue
+        for j in range(spans[-1][0] + 1, min(spans[-1][1], len(lines))):
+            child = _MODULE.match(lines[j])
+            if child and child["indent"] == _INDENT * len(spec.module):
+                found.append((path, j + 1, child["name"]))
     return found

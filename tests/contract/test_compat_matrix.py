@@ -70,7 +70,9 @@ def test_non_preserve_rows_are_not_applicable(rows):
 
 
 def test_every_tag_names_a_known_preserve_row_of_the_right_kind(rows):
-    assert compat.tag_problems(rows, compat.collect_tags(ROOT), compat.untagged_rust_tests(ROOT)) == []
+    tags = compat.collect_tags(ROOT)
+    problems = compat.tag_problems(rows, tags, compat.untagged_rust_tests(ROOT), compat.nested_rust_modules(ROOT))
+    assert problems == []
 
 
 def test_the_pending_rows_are_the_rows_of_pending_toml(rows):
@@ -290,14 +292,14 @@ def test_a_tag_in_a_block_of_docs_and_attributes_counts(tmp_path, body):
 @pytest.mark.parametrize("tag", ["/// Compat:", "/// Compat: , ,"], ids=["empty", "commas"])
 def test_a_tag_with_no_row_id_is_reported_at_its_line(tmp_path, tag):
     _write(tmp_path, {"crates/demo/tests/demo.rs": _preserve(f"{tag}\n#[test]\nfn t() {{}}")})
-    problems = compat.tag_problems(_ROWS, compat.collect_tags(tmp_path))
+    problems = compat.tag_problems(_ROWS, compat.rust_tags(tmp_path))
     assert problems == ["crates/demo/tests/demo.rs:3: the tag names no row id"]
 
 
 def test_a_tag_that_cannot_count_is_reported_at_its_file_and_line(tmp_path):
     source = _preserve("/// Compat: opt:a\nconst LIMIT: u32 = 1;")
     _write(tmp_path, {"crates/demo/tests/demo.rs": source})
-    assert compat.tag_problems(_ROWS, compat.collect_tags(tmp_path)) == [
+    assert compat.tag_problems(_ROWS, compat.rust_tags(tmp_path)) == [
         "crates/demo/tests/demo.rs:3: tag for opt:a does not count: the tag is not on a test function"
     ]
 

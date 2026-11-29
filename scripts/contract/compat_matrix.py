@@ -181,27 +181,33 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
     """The tags of one file. A mark that pytest would not collect is an error at its line."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     rel = path.relative_to(root).as_posix()
-    file_collected = any(fnmatch.fnmatch(path.name, pattern) for pattern in _PYTHON_FILES)
+    file_reason = "" if any(fnmatch.fnmatch(path.name, p) for p in _PYTHON_FILES) else (
+        "the file name must match test_*.py or *_test.py"
+    )
     tags: list[Tagged] = []
     seen = 0
 
-    def visit(node: ast.AST, scope: tuple[str, ...], collected: bool) -> None:
+    def visit(node: ast.AST, scope: tuple[str, ...], reason: str) -> None:
         nonlocal seen
         for child in ast.iter_child_nodes(node):
             if isinstance(child, ast.ClassDef):
-                visit(child, (*scope, child.name), collected and child.name.startswith("Test"))
+                own = reason
+                if not own and not child.name.startswith("Test"):
+                    own = "a class name must start with Test"
+                if not own and any(
+                    isinstance(n, ast.FunctionDef) and n.name in ("__init__", "__new__") for n in child.body
+                ):
+                    own = "pytest skips a class that defines __init__ or __new__"
+                visit(child, (*scope, child.name), own)
             elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in child.decorator_list:
                     if not _is_compat_mark(deco):
                         continue
                     seen += 1
                     where = f"{rel}:{deco.lineno}"
-                    if not (collected and child.name.startswith("test")):
-                        raise ValueError(
-                            f"{where}: pytest does not collect {child.name}: the file name must match "
-                            "test_*.py or *_test.py, a class name must start with Test and a "
-                            "function name with test"
-                        )
+                    why = reason or ("a function name must start with test" if not child.name.startswith("test") else "")
+                    if why:
+                        raise ValueError(f"{where}: pytest does not collect {child.name}: {why}")
                     rows = [
                         a.value
                         for a in deco.args
@@ -212,7 +218,7 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
                     test = "::".join([rel, *scope, child.name])
                     tags.extend(Tagged(row, "python", test, True, where) for row in rows)
 
-    visit(tree, (), file_collected)
+    visit(tree, (), file_reason)
     if seen != sum(1 for n in ast.walk(tree) if _is_compat_mark(n)):
         raise ValueError(f"{rel}: pytest.mark.compat must decorate a test function")
     return tags
@@ -221,7 +227,11 @@ def _python_file_tags(path: Path, root: Path) -> list[Tagged]:
 def pytest_testpaths(root: Path = ROOT) -> list[str]:
     """The `testpaths` of the root pytest config: the directories pytest collects from."""
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    return data["tool"]["pytest"]["ini_options"]["testpaths"]
+    paths = data["tool"]["pytest"]["ini_options"]["testpaths"]
+    for entry in paths:
+        if any(c in entry for c in "*?[") or not (root / entry).is_dir():
+            raise ValueError(f"pyproject.toml: testpaths entry {entry!r} must be a plain existing directory")
+    return paths
 
 
 def python_tags(root: Path = ROOT) -> list[Tagged]:
@@ -257,8 +267,13 @@ def untagged_rust_tests(root: Path = ROOT) -> list[str]:
     ]
 
 
-def nested_rust_modules(root: Path = ROOT) -> list[str]:  # STUB(red run)
-    return []
+def nested_rust_modules(root: Path = ROOT) -> list[str]:
+    """`path:line name` of each module declared directly in `mod compat { mod preserve { … } }`."""
+    markers = _load_rust_markers()
+    return [
+        f"{path.relative_to(root).as_posix()}:{line} {name}"
+        for path, line, name in markers.nested_modules(root, markers.COMPAT)
+    ]
 
 
 def load_pending(path: Path = PENDING) -> list[dict]:
@@ -310,6 +325,10 @@ def tag_problems(
             why = f": {tag.reason}" if tag.reason else ""
             problems.append(f"{label}: tag for {tag.row} does not count{why}")
     problems += [f"{item}: the test has no `/// Compat:` tag" for item in untagged]
+    problems += [
+        f"{item}: a module inside mod compat {{ mod preserve {{ … }} }} hides its tests from the tag check"
+        for item in nested
+    ]
     return problems
 
 
@@ -319,6 +338,7 @@ def build(tags: list[Tagged] | None = None, root: Path = ROOT) -> list[dict]:
     Without `tags`, the tags come from `root`, and a runnable test with no tag is an error.
     """
     untagged = untagged_rust_tests(root) if tags is None else []
+    nested = nested_rust_modules(root) if tags is None else []
     tags = collect_tags(root) if tags is None else tags
     tests: dict[str, set[str]] = {}
     for tag in tags:
@@ -345,7 +365,7 @@ def build(tags: list[Tagged] | None = None, root: Path = ROOT) -> list[dict]:
             row["test"] = "n/a"
         else:
             row["test"] = sorted(tests[row["id"]]) if row["id"] in tests else "pending"
-    problems = tag_problems(rows, tags, untagged)
+    problems = tag_problems(rows, tags, untagged, nested)
     if problems:
         raise ValueError("bad compat tags:\n" + "\n".join(problems))
     return sorted(rows, key=lambda r: r["id"])
