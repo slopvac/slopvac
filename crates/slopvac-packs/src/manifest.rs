@@ -215,10 +215,13 @@ pub struct Provides {
 }
 
 impl Provides {
-    /// Whether the plugin provides no file at all, as a code plugin that only offers hooks.
+    /// Whether a synced data load must ask for trust before it reads these files: true when
+    /// any kind but `prime` lists a file, because the load reads every kind except `prime`
+    /// snippets.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        // Every field is named, so a new kind of file must be counted here.
+    pub fn needs_data_trust(&self) -> bool {
+        // Every field is named and none is skipped by a rest pattern, so a new kind of file
+        // breaks the build here until someone decides whether the load reads it.
         let Self {
             categories,
             styles,
@@ -226,14 +229,12 @@ impl Provides {
             terms,
             taggers,
             configs,
-            prime,
+            prime: _,
             blocklists,
         } = self;
-        [
-            categories, styles, genres, terms, taggers, configs, prime, blocklists,
-        ]
-        .iter()
-        .all(|files| files.is_empty())
+        [categories, styles, genres, terms, taggers, configs, blocklists]
+            .iter()
+            .any(|files| !files.is_empty())
     }
 }
 
