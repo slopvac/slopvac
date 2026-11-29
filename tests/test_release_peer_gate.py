@@ -346,10 +346,10 @@ def test_a_peer_run_created_nine_minutes_after_the_anchor_counts():
     check(FakeActions([late], {101: [gate()]}))
 
 
-def outcome(api, clock: Clock | None = None) -> str:
+def outcome(api, clock: Clock | None = None, **kwargs) -> str:
     """ "passed", or the reason the check refused, so a wrong refusal fails an assert."""
     try:
-        check(api, clock)
+        check(api, clock, **kwargs)
     except ValueError as err:
         return str(err)
     return "passed"
@@ -765,6 +765,28 @@ def test_a_success_that_arrives_after_the_wait_cap_is_refused():
     api.on_call = lambda url: clock.advance(61) if "/jobs" in url else None
     with pytest.raises(ValueError, match="did not finish"):
         check(api, clock, wait_seconds=60)
+
+
+def test_a_final_read_that_runs_past_the_wait_cap_is_refused_as_late():
+    """The poll that saw the gate pass is inside the budget. The last read before the
+    check accepts starts inside it too, and its own call moves the clock past the cap.
+    No later call would notice, so the check itself must refuse."""
+    api = FakeActions([run()], {101: [gate()]})
+    clock = Clock()
+    peer_lists: list[str] = []
+
+    def slow_final_read(url: str) -> None:
+        if f"/workflows/{PEER}/runs" in url:
+            peer_lists.append(url)
+            # The poll read the list once, so the second read is the final one.
+            if len(peer_lists) == 2:
+                clock.advance(61)
+
+    api.on_call = slow_final_read
+    assert outcome(api, clock, wait_seconds=60) == (
+        f"the release gate of {PEER} did not finish within 60 seconds"
+    )
+    assert len(peer_lists) == 2
 
 
 def test_every_call_carries_a_timeout_that_shrinks_with_the_wait():
