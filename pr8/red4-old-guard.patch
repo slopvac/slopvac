@@ -1,0 +1,127 @@
+diff --git a/tests/test_user_text_literal_files.py b/tests/test_user_text_literal_files.py
+index 56653d613c..d3aaefb497 100644
+--- a/tests/test_user_text_literal_files.py
++++ b/tests/test_user_text_literal_files.py
+@@ -222,102 +222,19 @@ EVIDENCE_SHAPES = """id: evidence-shapes
+ language: rust
+ severity: error
+ message: evidence
+-utils:
+-  tag-evidence-field:
+-    kind: field_initializer
+-    has: {field: field, regex: '^evidence$'}
+-    inside:
+-      kind: field_initializer_list
+-      inside:
+-        kind: struct_expression
+-        field: body
+-        has: {field: name, regex: '^Tag$'}
+-  sentence-closure:
+-    kind: closure_expression
+-    nthChild:
+-      position: 4
+-      ofRule:
+-        not:
+-          any: [{kind: line_comment}, {kind: block_comment}]
+-    inside:
+-      kind: arguments
+-      inside:
+-        kind: call_expression
+-        field: arguments
+-        has: {field: function, kind: identifier, regex: '^sentence_tags$'}
+-  closure-result:
+-    kind: call_expression
+-    has: {field: function, kind: identifier, regex: '^Ok$'}
+-    any:
+-      - inside:
+-          kind: return_expression
+-          inside:
+-            kind: closure_expression
+-            matches: sentence-closure
+-            stopBy:
+-              any:
+-                - {kind: closure_expression}
+-                - {kind: function_item}
+-      - nthChild:
+-          position: 1
+-          reverse: true
+-          ofRule:
+-            not:
+-              any: [{kind: line_comment}, {kind: block_comment}]
+-        inside:
+-          kind: block
+-          inside:
+-            kind: closure_expression
+-            field: body
+-            matches: sentence-closure
+ rule:
+-  kind: macro_invocation
+-  has: {field: macro, kind: identifier, regex: '^format$'}
+-  any:
+-    - inside:
+-        field: value
+-        matches: tag-evidence-field
+-    - inside:
+-        kind: field_expression
+-        field: value
+-        has: {field: field, regex: '^into$'}
+-        inside:
+-          kind: call_expression
+-          field: function
+-          has: {field: arguments, regex: '^\\(\\s*\\)$'}
+-          inside:
+-            field: value
+-            matches: tag-evidence-field
+-    - inside:
+-        kind: arguments
+-        inside:
+-          kind: call_expression
+-          field: arguments
+-          has: {field: function, kind: identifier, regex: '^Some$'}
+-          inside:
+-            kind: arguments
+-            inside:
+-              kind: call_expression
+-              field: arguments
+-              matches: closure-result
+-    - inside:
+-        kind: closure_expression
+-        field: body
+-        inside:
+-          kind: arguments
+-          inside:
++  all:
++    - kind: macro_invocation
++    - has: {field: macro, regex: '^format$'}
++    - any:
++        - inside:
++            kind: field_initializer
++            has: {field: field, regex: '^evidence$'}
++            stopBy: end
++        - inside:
+             kind: call_expression
+-            field: arguments
+-            has:
+-              field: function
+-              kind: field_expression
+-              has: {field: field, regex: '^map$'}
+-            inside:
+-              kind: arguments
+-              inside:
+-                kind: call_expression
+-                field: arguments
+-                matches: closure-result
++            has: {field: function, regex: '^sentence_tags$'}
++            stopBy: end
+ """
+ 
+ 
+@@ -336,7 +253,7 @@ def real_evidence_files() -> dict[str, str]:
+ def span(finding: dict) -> tuple[str, int, int]:
+     """A finding's file and full byte range."""
+     offsets = finding["range"]["byteOffset"]
+-    return finding["file"], offsets["start"], offsets["end"]
++    return finding["file"], offsets["start"]
+ 
+ 
+ def evidence_scan(tmp_path: Path, files: dict[str, str]) -> tuple[list[dict], list[dict], list[dict]]:

@@ -1,0 +1,60 @@
+diff --git a/tests/test_user_text_literal_files.py b/tests/test_user_text_literal_files.py
+index 56653d613c..a04d0190d0 100644
+--- a/tests/test_user_text_literal_files.py
++++ b/tests/test_user_text_literal_files.py
+@@ -275,49 +275,13 @@ rule:
+   has: {field: macro, kind: identifier, regex: '^format$'}
+   any:
+     - inside:
+-        field: value
+-        matches: tag-evidence-field
++        kind: field_initializer
++        has: {field: field, regex: '^evidence$'}
++        stopBy: end
+     - inside:
+-        kind: field_expression
+-        field: value
+-        has: {field: field, regex: '^into$'}
+-        inside:
+-          kind: call_expression
+-          field: function
+-          has: {field: arguments, regex: '^\\(\\s*\\)$'}
+-          inside:
+-            field: value
+-            matches: tag-evidence-field
+-    - inside:
+-        kind: arguments
+-        inside:
+-          kind: call_expression
+-          field: arguments
+-          has: {field: function, kind: identifier, regex: '^Some$'}
+-          inside:
+-            kind: arguments
+-            inside:
+-              kind: call_expression
+-              field: arguments
+-              matches: closure-result
+-    - inside:
+-        kind: closure_expression
+-        field: body
+-        inside:
+-          kind: arguments
+-          inside:
+-            kind: call_expression
+-            field: arguments
+-            has:
+-              field: function
+-              kind: field_expression
+-              has: {field: field, regex: '^map$'}
+-            inside:
+-              kind: arguments
+-              inside:
+-                kind: call_expression
+-                field: arguments
+-                matches: closure-result
++        kind: call_expression
++        has: {field: function, regex: '^sentence_tags$'}
++        stopBy: end
+ """
+ 
+ 

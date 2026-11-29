@@ -1,0 +1,20 @@
+status-before: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && git rev-parse HEAD && git status --porcelain
+markdownlint: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && npx --yes markdownlint-cli2@0.18.1
+fmt: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && cargo fmt --all --check
+clippy: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+nextest: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && cargo nextest run --workspace --no-fail-fast
+doctest: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && cargo test --doc --workspace --locked
+rustdoc: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items --locked
+prek: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && prek run --all-files
+taplo: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && taplo fmt --check
+astgrep-test: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && ast-grep test
+astgrep-scan: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && ast-grep scan
+astgrep-scan-rule: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && ast-grep scan --filter user-text-literal
+pytest-green: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -o addopts= -q -rsx tests/test_user_text_literal_files.py tests/test_no_hand_json_allow_list.py tests/test_ci_routing.py
+build-slopvac: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && cargo build -p slopvac --locked
+sha-config: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-green7/slopvac.toml /home/sjors/personal/dev/slopvac-wt/pr8-main4/slopvac.toml
+sha-docs: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-green7/docs/engineering.md /home/sjors/personal/dev/slopvac-wt/pr8-main4/docs/engineering.md
+gate-head: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && ./target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-green7/slopvac.toml docs/engineering.md
+gate-main: cd /home/sjors/personal/dev/slopvac-wt/pr8-main4 && /home/sjors/personal/dev/slopvac-wt/pr8-green7/target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-main4/slopvac.toml docs/engineering.md
+pytest-root: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -o addopts= -q -rsx
+status-after: cd /home/sjors/personal/dev/slopvac-wt/pr8-green7 && git status --porcelain
