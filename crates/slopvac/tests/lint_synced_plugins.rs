@@ -330,31 +330,34 @@ fn plugins_status_reports_a_plugin_named_in_slopvac_trust_as_trusted_by_it() {
     );
 }
 
-/// A token that is not a content hash stops `lint` with exit 2 and names the token.
-#[test]
-fn a_malformed_slopvac_trust_token_stops_lint_with_exit_2() {
-    let sandbox = Sandbox::new();
-    sandbox.install(
-        "code",
-        "categories = [\"categories/c.json\"]",
-        &[
-            ("categories/c.json", category()),
-            ("bin/acme", String::new()),
-        ],
-    );
+/// An entry that looks like a secret: `sha256:` and 63 hex digits, one short of a content hash.
+const BAD_ENTRY_HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde";
 
-    let (code, _, stderr) = sandbox.lint_with_trust(Some("acme"));
-
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("`acme` in SLOPVAC_TRUST is not a sha256 content hash"),
-        "{stderr}"
-    );
+/// A `SLOPVAC_TRUST` value with a valid hash first and the bad entry second.
+fn trust_with_a_bad_second_entry() -> String {
+    let valid = slopvac_plugins::oci::Digest::of(b"another plugin");
+    format!("{valid}, sha256:{BAD_ENTRY_HEX}")
 }
 
-/// The same token stops `plugins status` with exit 2.
+/// Fail when `text` holds the bad entry, its hex digits, or any 8 characters of them.
+fn assert_no_byte_of_the_bad_entry(text: &str, stream: &str) {
+    assert!(
+        !text.contains(BAD_ENTRY_HEX),
+        "{stream} shows the entry: {text}"
+    );
+    for window in BAD_ENTRY_HEX.as_bytes().windows(8) {
+        let window = std::str::from_utf8(window).unwrap();
+        assert!(
+            !text.contains(window),
+            "{stream} shows `{window}` of the entry: {text}"
+        );
+    }
+}
+
+/// One bad entry of `SLOPVAC_TRUST` voids the variable: `lint` with a listed code plugin exits 2
+/// with `trust-env-invalid`, names the entry by its position and shows no byte of it.
 #[test]
-fn a_malformed_slopvac_trust_token_stops_plugins_status_with_exit_2() {
+fn a_bad_slopvac_trust_entry_stops_lint_with_trust_env_invalid_and_shows_none_of_it() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "code",
@@ -367,15 +370,59 @@ fn a_malformed_slopvac_trust_token_stops_plugins_status_with_exit_2() {
 
     let out = sandbox
         .slopvac()
-        .env("SLOPVAC_TRUST", "acme")
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
+        .args(["lint", "--format", "json", "doc.md"])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
+    assert!(stderr.contains("entry 2 of SLOPVAC_TRUST"), "{stderr}");
+    assert_no_byte_of_the_bad_entry(&stdout, "stdout");
+    assert_no_byte_of_the_bad_entry(&stderr, "stderr");
+}
+
+/// The same value stops `plugins status` with exit 2 and the same code.
+#[test]
+fn a_bad_slopvac_trust_entry_stops_plugins_status_with_trust_env_invalid_and_shows_none_of_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
         .args(["--offline", "plugins", "status"])
         .output()
         .unwrap();
 
+    let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.status.code(), Some(2), "{stderr}");
-    assert!(
-        stderr.contains("`acme` in SLOPVAC_TRUST is not a sha256 content hash"),
-        "{stderr}"
-    );
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
+    assert!(stderr.contains("entry 2 of SLOPVAC_TRUST"), "{stderr}");
+    assert_no_byte_of_the_bad_entry(&stdout, "stdout");
+    assert_no_byte_of_the_bad_entry(&stderr, "stderr");
+}
+
+/// A run that lists no plugin needs no trust answer, so a bad entry changes nothing: `lint`
+/// exits as it does without the variable.
+#[test]
+fn a_bad_slopvac_trust_entry_leaves_lint_with_no_listed_plugin_unchanged() {
+    let sandbox = Sandbox::new();
+    fs::write(sandbox.project().join("doc.md"), "# Title\n\nPlain text.\n").unwrap();
+
+    let (without, _, _) = sandbox.lint();
+    let (with, _, stderr) = sandbox.lint_with_trust(Some("acme"));
+
+    assert_eq!(without, Some(0));
+    assert_eq!(with, without, "{stderr}");
 }
