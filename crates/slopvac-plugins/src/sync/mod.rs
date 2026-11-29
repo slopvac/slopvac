@@ -879,6 +879,7 @@ impl<'a> Syncer<'a> {
             id: pack.id.clone(),
             source,
         };
+        self.store.record(&pack.digest, &Self::locked_tree_hash(pack)?)?;
         let archive = match how {
             Acquired::InPlace(dir, manifest) => {
                 Self::check_manifest_kind(pack, manifest.as_deref())?;
