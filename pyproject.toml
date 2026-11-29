@@ -31,6 +31,9 @@ testpaths = [
   "tests",
 ]
 addopts = "-q"
+markers = [
+  "compat(*row_ids): proves the named preserve rows of docs/contract/compat/matrix.md (the Python tag; Rust tests use `/// Compat:`)",
+]
 pythonpath = [".", "packages/slopvac-plugin/src"]
 
 [dependency-groups]

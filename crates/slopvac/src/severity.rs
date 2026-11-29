@@ -175,7 +175,9 @@ impl Severities {
             .flatten()
             .filter_map(|v| v.as_str())
         {
-            if !BuiltinSource::names().any(|n| n == name) {
+            if !BuiltinSource::names().any(|n| n == name)
+                && lint_settings::legacy_name(name).is_none()
+            {
                 // The code is the one `lint_messages` registers. The text has no file prefix, so
                 // it is its own entry. The name is debug-quoted and not escaped, as before:
                 // slopvac-8l4.21.26 tracks the fix.

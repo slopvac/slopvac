@@ -439,6 +439,8 @@ fn plugins(
     env: &dyn Env,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    // Refusals that need no store come first, so a damaged store cannot hide them.
+    slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
@@ -509,7 +511,7 @@ pub(crate) fn with_plugin_runner<T>(
         }
     }
     let now = utc_now();
-    let (policy, revocations) = trust_inputs(&dirs_state)?;
+    let (policy, revocations) = trust_inputs(&dirs_state, &root)?;
     let client = oci::Client::new(&root);
     let network = if offline {
         sync::Network::Offline
@@ -536,14 +538,17 @@ fn utc_now() -> String {
     )
 }
 
-/// The compiled keys and the revocation cache in `state_dir`, which every trust answer reads:
-/// `slopvac plugins` and a lint run's load of synced plugins alike.
+/// The compiled keys with the user's pins from the trust store in `state_dir`, and the
+/// revocation cache there. `slopvac plugins` and a lint run's load of synced plugins read the
+/// same keys and the same pins.
 ///
 /// # Errors
-/// `plugins-setup-failed` when the compiled keys or the revocation source do not parse, and the
-/// revocation cache's own code when it cannot be set up.
+/// `plugins-setup-failed` when the compiled keys or the revocation source do not parse, the
+/// trust store's code when its pins cannot be read, and the revocation cache's own code when it
+/// cannot be set up.
 pub(crate) fn trust_inputs(
     state_dir: &std::path::Path,
+    root: &std::path::Path,
 ) -> Result<
     (
         slopvac_plugins::sign::KeyPolicy,
@@ -552,7 +557,16 @@ pub(crate) fn trust_inputs(
     CliError,
 > {
     use slopvac_plugins::{oci, revoke, sign};
-    let policy = sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    let mut policy =
+        sign::KeyPolicy::compiled().map_err(|e| plugins_setup_failed(&e.to_string()))?;
+    // Each pin binds one registry host and namespace, so a pin never verifies an artifact
+    // from another host. A store whose pins cannot be read stops the command.
+    policy.pinned = slopvac_plugins::trust::TrustStore::open(state_dir)
+        .pinned_map()
+        .map_err(|e| {
+            let e = slopvac_plugins::RunError::trust_store(root, &e);
+            CliError::new(e.code(), e.to_string())
+        })?;
     let source = oci::Reference::parse(revoke::DEFAULT_SOURCE)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     let revocations = revoke::Revocations::with_compiled_root(state_dir, source, &utc_now())

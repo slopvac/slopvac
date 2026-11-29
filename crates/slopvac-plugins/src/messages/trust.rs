@@ -25,6 +25,14 @@ fn shown(path: &Path) -> String {
 /// The stable codes of the trust and revocation errors, one constant for each published code.
 pub(crate) mod codes {
     pub(crate) const NAMESPACE_RESERVED: &str = "namespace-reserved";
+    pub(crate) const KEY_INVALID: &str = "key-invalid";
+    pub(crate) const KEY_FINGERPRINT_MISMATCH: &str = "key-fingerprint-mismatch";
+    pub(crate) const NAMESPACE_BOUND: &str = "namespace-bound";
+    pub(crate) const NAMESPACE_NOT_PINNED: &str = "namespace-not-pinned";
+    pub(crate) const ROTATION_INVALID: &str = "rotation-invalid";
+    pub(crate) const ROTATION_ROLLBACK: &str = "rotation-rollback";
+    pub(crate) const ROTATION_KEY_REVOKED: &str = "rotation-key-revoked";
+    pub(crate) const ROTATION_REVOCATIONS_MISSING: &str = "rotation-revocations-missing";
     pub(crate) const LIST_INVALID: &str = "revocation-list-invalid";
     pub(crate) const LIST_UNAVAILABLE: &str = "revocation-list-unavailable";
     pub(crate) const LIST_EXPIRED: &str = "revocation-list-expired";
@@ -43,6 +51,61 @@ pub(crate) enum TrustMessage {
     #[code("namespace-reserved")]
     #[message("namespace `{namespace}` is reserved; no key can be pinned for it")]
     NamespaceReserved { namespace: String },
+    /// The file that `plugins pin --key` names cannot be read, holds more than 4 KiB, or holds
+    /// no minisign public key.
+    #[code("key-invalid")]
+    #[message("the key file {file} cannot be used: {why}")]
+    KeyInvalid {
+        #[display_path]
+        file: String,
+        why: String,
+    },
+    /// The key does not have the fingerprint that the command names: the `--key` file for
+    /// `plugins pin`, or the statement's `newKey` for `plugins rotate`. The message shows both
+    /// fingerprints.
+    #[code("key-fingerprint-mismatch")]
+    #[message(
+        "the key has fingerprint {actual}, not the fingerprint {expected} that the command names"
+    )]
+    KeyFingerprintMismatch { expected: String, actual: String },
+    /// The registry host and namespace already have another pinned key. Only `plugins rotate`
+    /// replaces it.
+    #[code("namespace-bound")]
+    #[message(
+        "namespace `{namespace}` on {registry} is already bound to key {existing}; only `slopvac plugins rotate` replaces it"
+    )]
+    NamespaceBound {
+        registry: String,
+        namespace: String,
+        existing: String,
+    },
+    /// `plugins rotate` named a registry host and namespace that have no pinned key.
+    #[code("namespace-not-pinned")]
+    #[message("namespace `{namespace}` on {registry} has no pinned key to rotate; pin one first")]
+    NamespaceNotPinned { registry: String, namespace: String },
+    /// The rotation statement or a signature file cannot be read or is over 4 KiB, the
+    /// statement is not the canonical rotation format, it names another namespace, its
+    /// `oldKeyId` is not the pinned key, its `newKeyId` is not the id of `newKey`, or a
+    /// signature does not verify.
+    #[code("rotation-invalid")]
+    #[message("rotation refused: {cause}")]
+    RotationInvalid { cause: String },
+    /// The rotation's `notBefore` is not later than the `notBefore` of the rotation that set
+    /// the pin.
+    #[code("rotation-rollback")]
+    #[message("rotation refused: {cause}")]
+    RotationRollback { cause: String },
+    /// The cached revocation list names the old key id or the new key id of the rotation.
+    #[code("rotation-key-revoked")]
+    #[message("rotation refused: the revocation list names key {key_id}")]
+    RotationKeyRevoked { key_id: String },
+    /// No revocation list was ever fetched on this machine, so slopvac cannot rule out a
+    /// revoked key. An online `plugins sync` fetches it.
+    #[code("rotation-revocations-missing")]
+    #[message(
+        "rotation refused: no revocation list has been fetched, so a revoked key cannot be ruled out; run `slopvac plugins sync` online"
+    )]
+    RotationRevocationsMissing,
     /// The revocation list, its signature or its artifact cannot be used. The detail is the
     /// sentence of the failure.
     #[code("revocation-list-invalid")]
@@ -113,12 +176,6 @@ pub(crate) enum TrustText {
         "`{token}` in SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag"
     )]
     NotAHash { token: String },
-    /// A namespace already has a different pinned key.
-    #[code("plugins-trust-namespace-bound")]
-    #[text(
-        "namespace `{namespace}` is already bound to key {existing}; a new key needs a rotation statement signed by the old key"
-    )]
-    NamespaceBound { namespace: String, existing: String },
     /// The program cannot be tied to the verified tree or the allowlist.
     #[code("plugins-trust-program-refused")]
     #[text("program refused: {why}")]
@@ -127,22 +184,21 @@ pub(crate) enum TrustText {
     #[code("plugins-trust-environment-refused")]
     #[text("environment refused: {why}")]
     EnvironmentRefused { why: String },
-    /// A rotation statement failed verification.
-    #[code("plugins-trust-rotation-refused")]
-    #[text("rotation refused: {cause}")]
-    RotationRefused { cause: String },
-    /// A rotation names a namespace that has no pinned key.
-    #[code("plugins-trust-not-pinned")]
-    #[text("namespace `{namespace}` has no pinned key to rotate; pin one first")]
-    NotPinned { namespace: String },
-    /// The revocation list names a key the operation needs.
-    #[code("plugins-trust-revoked")]
-    #[text("{what} is on the revocation list")]
-    Revoked { what: String },
-    /// A publisher key, named for the revocation list.
-    #[code("plugins-trust-revoked-key")]
-    #[text("key {id}")]
-    RevokedKey { id: String },
+    /// A rotation file that cannot be read or is over 4 KiB.
+    #[code("plugins-trust-rotation-file")]
+    #[text("{file} cannot be read or holds more than 4 KiB")]
+    RotationFile {
+        #[display_path]
+        file: String,
+    },
+    /// A rotation file that cannot be used for a reason the user can act on.
+    #[code("plugins-trust-rotation-file-unusable")]
+    #[text("{file} cannot be used: {why}")]
+    RotationFileUnusable {
+        #[display_path]
+        file: String,
+        why: String,
+    },
     /// A write would push the store past the size the reader accepts.
     #[code("plugins-trust-store-too-large")]
     #[text("the trust store would reach {bytes} bytes; the reader accepts at most 8 MiB")]
@@ -355,6 +411,43 @@ pub(crate) enum TrustPhrase {
     #[code("plugins-trust-phrase-store-schema")]
     #[text("unsupported schema_version")]
     StoreSchema,
+    /// A version 2 store with a key pin that names no registry host.
+    #[code("plugins-trust-phrase-store-pin-no-host")]
+    #[text("a key pin names no registry host")]
+    StorePinNoHost,
+    /// A store with two key pins for one pair of registry host and namespace.
+    #[code("plugins-trust-phrase-store-pin-duplicate")]
+    #[text("two key pins name the same registry host and namespace")]
+    StorePinDuplicate,
+    /// A store file that is not JSON or does not have the shape of a trust store.
+    #[code("plugins-trust-phrase-store-invalid")]
+    #[text("it does not hold a valid trust store")]
+    StoreInvalid,
+    /// A key pin whose key is not a minisign public key.
+    #[code("plugins-trust-phrase-store-pin-key")]
+    #[text("a key pin holds a key that is not a minisign public key")]
+    StorePinKey,
+    /// A trust record whose hash is not a content hash.
+    #[code("plugins-trust-phrase-store-record-hash")]
+    #[text("a trust record holds a hash that is not a content hash")]
+    StoreRecordHash,
+    /// A key file that cannot be opened or read.
+    #[code("plugins-trust-phrase-key-file-unreadable")]
+    #[text("the file cannot be read")]
+    KeyFileUnreadable,
+    /// A key file past its cap.
+    #[code("plugins-trust-phrase-key-file-over-cap")]
+    #[text("it holds more than 4 KiB")]
+    KeyFileOverCap,
+    /// A key file with no minisign public key in it.
+    #[code("plugins-trust-phrase-key-file-no-key")]
+    #[text("it holds no minisign public key")]
+    KeyFileNoKey,
+    /// A key or rotation file that is not a regular file: a FIFO, socket, device, directory or
+    /// a symbolic link.
+    #[code("plugins-trust-phrase-file-not-regular")]
+    #[text("it is not a regular file; save it to a regular file and pass that path")]
+    FileNotRegular,
     /// The operation of opening the store lock.
     #[code("plugins-trust-phrase-open-lock")]
     #[text("opening the trust lock")]
@@ -504,9 +597,25 @@ pub(crate) enum SignText {
     /// No pinned key has the key id of the statement.
     #[code("plugins-sign-key-not-pinned")]
     #[text(
-        "key {key_id} is not pinned for namespace `{namespace}`; pin it with `slopvac plugins trust --key <fingerprint>`"
+        "key {key_id} is not pinned for namespace `{namespace}`; pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
     )]
     KeyNotPinned { key_id: String, namespace: String },
+    /// As [`Self::KeyNotPinned`], for an artifact on a registry other than the default host.
+    #[code("plugins-sign-key-not-pinned-registry")]
+    #[text(
+        "key {key_id} is not pinned for namespace `{namespace}`; pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+    )]
+    KeyNotPinnedOn {
+        key_id: String,
+        namespace: String,
+        registry: String,
+    },
+    /// The policy pins another key for the pair of a lock entry, and not the entry's key id.
+    #[code("plugins-sign-key-replaced")]
+    #[text(
+        "key {key_id} is not pinned for namespace `{namespace}`, which pins another key; run `slopvac plugins update` for a release that key signs"
+    )]
+    KeyReplaced { key_id: String, namespace: String },
     /// The statement and the manifest disagree.
     #[code("plugins-sign-mismatch")]
     #[text("the signed statement does not match the manifest: {why}")]
@@ -600,6 +709,10 @@ pub(crate) enum SignPhrase {
     #[code("plugins-sign-phrase-not-before-form")]
     #[text("notBefore is not YYYY-MM-DDTHH:MM:SSZ")]
     NotBeforeForm,
+    /// A first-party entry is signed with a key other than the first-party key.
+    #[code("plugins-sign-phrase-not-first-party-key")]
+    #[text("the signature is not from the first-party key")]
+    NotFirstPartyKey,
     /// The statement version has build metadata.
     #[code("plugins-sign-phrase-build-metadata")]
     #[text("version carries build metadata")]
@@ -825,9 +938,9 @@ pub(crate) fn namespace_reserved(namespace: &str) -> String {
     .to_string()
 }
 
-pub(crate) fn store_damaged(path: &Path, why: &str) -> String {
+pub(crate) fn store_damaged(path: &str, why: &str) -> String {
     TrustText::StoreDamaged {
-        path: esc(&path.to_string_lossy()),
+        path: esc(path),
         why: esc(why),
     }
     .to_string()
@@ -850,10 +963,27 @@ pub(crate) fn not_a_hash(token: &str) -> String {
     TrustText::NotAHash { token: esc(token) }.to_string()
 }
 
-pub(crate) fn namespace_bound(namespace: &str, existing: &str) -> String {
-    TrustText::NamespaceBound {
+pub(crate) fn namespace_bound(registry: &str, namespace: &str, existing: &str) -> String {
+    TrustMessage::NamespaceBound {
+        registry: esc(registry),
         namespace: esc(namespace),
         existing: esc(existing),
+    }
+    .to_string()
+}
+
+pub(crate) fn key_invalid(file: &str, why: &str) -> String {
+    TrustMessage::KeyInvalid {
+        file: esc(file),
+        why: esc(why),
+    }
+    .to_string()
+}
+
+pub(crate) fn fingerprint_mismatch(expected: &str, actual: &str) -> String {
+    TrustMessage::KeyFingerprintMismatch {
+        expected: esc(expected),
+        actual: esc(actual),
     }
     .to_string()
 }
@@ -866,29 +996,56 @@ pub(crate) fn environment_refused(why: &str) -> String {
     TrustText::EnvironmentRefused { why: esc(why) }.to_string()
 }
 
-pub(crate) fn rotation_refused(cause: &str) -> String {
-    TrustText::RotationRefused {
-        cause: cause.to_owned(),
+/// The refusal of a rotation whose statement failed `cause`: a rollback has its own code.
+/// A rotation refused for a statement that cannot be one, with the cause's fixed text.
+pub(crate) fn rotation_statement_refused(cause: crate::sign::RotationCause) -> String {
+    TrustMessage::RotationInvalid {
+        cause: cause.to_string(),
     }
     .to_string()
 }
 
-pub(crate) fn not_pinned(namespace: &str) -> String {
-    TrustText::NotPinned {
-        namespace: namespace.to_owned(),
+pub(crate) fn rotation_refused(cause: &crate::sign::SignError) -> String {
+    let text = cause.to_string();
+    match cause {
+        crate::sign::SignError::Rollback(_) => TrustMessage::RotationRollback { cause: text },
+        _ => TrustMessage::RotationInvalid { cause: text },
     }
     .to_string()
 }
 
-pub(crate) fn revoked(what: &str) -> String {
-    TrustText::Revoked {
-        what: what.to_owned(),
+pub(crate) fn rotation_file(file: &str, cause: crate::trust::FileCause) -> String {
+    let cause = if cause.is_not_regular() {
+        TrustText::RotationFileUnusable {
+            file: esc(file),
+            why: TrustPhrase::FileNotRegular.as_static().to_owned(),
+        }
+    } else {
+        TrustText::RotationFile { file: esc(file) }
+    };
+    TrustMessage::RotationInvalid {
+        cause: cause.to_string(),
     }
     .to_string()
 }
 
-pub(crate) fn revoked_key(id: &str) -> String {
-    TrustText::RevokedKey { id: id.to_owned() }.to_string()
+pub(crate) fn not_pinned(registry: &str, namespace: &str) -> String {
+    TrustMessage::NamespaceNotPinned {
+        registry: esc(registry),
+        namespace: esc(namespace),
+    }
+    .to_string()
+}
+
+pub(crate) fn rotation_key_revoked(key_id: &str) -> String {
+    TrustMessage::RotationKeyRevoked {
+        key_id: esc(key_id),
+    }
+    .to_string()
+}
+
+pub(crate) fn rotation_revocations_missing() -> String {
+    TrustMessage::RotationRevocationsMissing.to_string()
 }
 
 pub(crate) fn store_too_large(bytes: usize) -> String {
@@ -1138,8 +1295,22 @@ pub(crate) fn sign_invalid_statement(why: &str) -> String {
     sign_invalid_statement_raw(&esc(why))
 }
 
-pub(crate) fn key_not_pinned(key_id: &str, namespace: &str) -> String {
-    SignText::KeyNotPinned {
+pub(crate) fn key_not_pinned(key_id: &str, namespace: &str, registry: &str) -> String {
+    let (key_id, namespace) = (esc(key_id), esc(namespace));
+    if registry == crate::sign::DEFAULT_REGISTRY {
+        SignText::KeyNotPinned { key_id, namespace }
+    } else {
+        SignText::KeyNotPinnedOn {
+            key_id,
+            namespace,
+            registry: esc(registry),
+        }
+    }
+    .to_string()
+}
+
+pub(crate) fn key_replaced(key_id: &str, namespace: &str) -> String {
+    SignText::KeyReplaced {
         key_id: esc(key_id),
         namespace: esc(namespace),
     }
@@ -1375,6 +1546,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table pins every published code and its text; splitting it would only move rows"
+    )]
     fn every_published_code_keeps_its_text_and_is_registered() {
         let messages: Vec<(TrustMessage, &str, &str)> = vec![
             (
@@ -1383,6 +1558,59 @@ mod tests {
                 },
                 "namespace-reserved",
                 "namespace `core` is reserved; no key can be pinned for it",
+            ),
+            (
+                TrustMessage::KeyInvalid {
+                    file: s("keys/acme.pub"),
+                    why: s("W"),
+                },
+                "key-invalid",
+                "the key file keys/acme.pub cannot be used: W",
+            ),
+            (
+                TrustMessage::KeyFingerprintMismatch {
+                    expected: s("E"),
+                    actual: s("A"),
+                },
+                "key-fingerprint-mismatch",
+                "the key has fingerprint A, not the fingerprint E that the command names",
+            ),
+            (
+                TrustMessage::NamespaceBound {
+                    registry: s("ghcr.io"),
+                    namespace: s("acme"),
+                    existing: s("F"),
+                },
+                "namespace-bound",
+                "namespace `acme` on ghcr.io is already bound to key F; only `slopvac plugins rotate` replaces it",
+            ),
+            (
+                TrustMessage::NamespaceNotPinned {
+                    registry: s("ghcr.io"),
+                    namespace: s("acme"),
+                },
+                "namespace-not-pinned",
+                "namespace `acme` on ghcr.io has no pinned key to rotate; pin one first",
+            ),
+            (
+                TrustMessage::RotationInvalid { cause: s("C") },
+                "rotation-invalid",
+                "rotation refused: C",
+            ),
+            (
+                TrustMessage::RotationRollback { cause: s("C") },
+                "rotation-rollback",
+                "rotation refused: C",
+            ),
+            (
+                TrustMessage::RotationKeyRevoked { key_id: s("K") },
+                "rotation-key-revoked",
+                "rotation refused: the revocation list names key K",
+            ),
+            (
+                TrustMessage::RotationRevocationsMissing,
+                "rotation-revocations-missing",
+                "rotation refused: no revocation list has been fetched, so a revoked key cannot be ruled out; run `slopvac plugins sync` online",
             ),
             (
                 TrustMessage::ListInvalid { detail: s("d") },
@@ -1446,6 +1674,14 @@ mod tests {
         }
         let constants = [
             codes::NAMESPACE_RESERVED,
+            codes::KEY_INVALID,
+            codes::KEY_FINGERPRINT_MISMATCH,
+            codes::NAMESPACE_BOUND,
+            codes::NAMESPACE_NOT_PINNED,
+            codes::ROTATION_INVALID,
+            codes::ROTATION_ROLLBACK,
+            codes::ROTATION_KEY_REVOKED,
+            codes::ROTATION_REVOCATIONS_MISSING,
             codes::LIST_INVALID,
             codes::LIST_UNAVAILABLE,
             codes::LIST_EXPIRED,
@@ -1488,13 +1724,6 @@ mod tests {
                 "`abc` in SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag",
             ),
             (
-                TrustText::NamespaceBound {
-                    namespace: s("acme"),
-                    existing: s("ff"),
-                },
-                "namespace `acme` is already bound to key ff; a new key needs a rotation statement signed by the old key",
-            ),
-            (
                 TrustText::ProgramRefused { why: s("w") },
                 "program refused: w",
             ),
@@ -1503,20 +1732,18 @@ mod tests {
                 "environment refused: w",
             ),
             (
-                TrustText::RotationRefused { cause: s("c") },
-                "rotation refused: c",
-            ),
-            (
-                TrustText::NotPinned {
-                    namespace: s("acme"),
+                TrustText::RotationFile {
+                    file: s("rot.json"),
                 },
-                "namespace `acme` has no pinned key to rotate; pin one first",
+                "rot.json cannot be read or holds more than 4 KiB",
             ),
             (
-                TrustText::Revoked { what: s("key A") },
-                "key A is on the revocation list",
+                TrustText::RotationFileUnusable {
+                    file: s("rot.json"),
+                    why: s("W"),
+                },
+                "rot.json cannot be used: W",
             ),
-            (TrustText::RevokedKey { id: s("A") }, "key A"),
             (
                 TrustText::StoreTooLarge { bytes: 9_000_000 },
                 "the trust store would reach 9000000 bytes; the reader accepts at most 8 MiB",
@@ -1687,6 +1914,33 @@ mod tests {
         let phrases = [
             (TrustPhrase::StoreOverCap, "larger than 8 MiB"),
             (TrustPhrase::StoreSchema, "unsupported schema_version"),
+            (
+                TrustPhrase::StorePinNoHost,
+                "a key pin names no registry host",
+            ),
+            (
+                TrustPhrase::StorePinDuplicate,
+                "two key pins name the same registry host and namespace",
+            ),
+            (
+                TrustPhrase::StoreInvalid,
+                "it does not hold a valid trust store",
+            ),
+            (
+                TrustPhrase::StorePinKey,
+                "a key pin holds a key that is not a minisign public key",
+            ),
+            (
+                TrustPhrase::StoreRecordHash,
+                "a trust record holds a hash that is not a content hash",
+            ),
+            (TrustPhrase::KeyFileUnreadable, "the file cannot be read"),
+            (TrustPhrase::KeyFileOverCap, "it holds more than 4 KiB"),
+            (TrustPhrase::KeyFileNoKey, "it holds no minisign public key"),
+            (
+                TrustPhrase::FileNotRegular,
+                "it is not a regular file; save it to a regular file and pass that path",
+            ),
             (TrustPhrase::OpenLock, "opening the trust lock"),
             (TrustPhrase::LockStore, "locking the trust store"),
             (TrustPhrase::TempStore, "creating a temporary store file"),
@@ -1765,7 +2019,22 @@ mod tests {
                     key_id: s("AB"),
                     namespace: s("acme"),
                 },
-                "key AB is not pinned for namespace `acme`; pin it with `slopvac plugins trust --key <fingerprint>`",
+                "key AB is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`",
+            ),
+            (
+                SignText::KeyNotPinnedOn {
+                    key_id: s("AB"),
+                    namespace: s("acme"),
+                    registry: s("registry.example"),
+                },
+                "key AB is not pinned for namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file> --registry registry.example`",
+            ),
+            (
+                SignText::KeyReplaced {
+                    key_id: s("AB"),
+                    namespace: s("acme"),
+                },
+                "key AB is not pinned for namespace `acme`, which pins another key; run `slopvac plugins update` for a release that key signs",
             ),
             (
                 SignText::Mismatch { why: s("w") },
@@ -1842,6 +2111,10 @@ mod tests {
             (
                 SignPhrase::NotBeforeForm,
                 "notBefore is not YYYY-MM-DDTHH:MM:SSZ",
+            ),
+            (
+                SignPhrase::NotFirstPartyKey,
+                "the signature is not from the first-party key",
             ),
             (SignPhrase::BuildMetadata, "version carries build metadata"),
             (

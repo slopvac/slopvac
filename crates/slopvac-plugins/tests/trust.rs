@@ -16,7 +16,7 @@ mod log_capture;
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use common::decl;
 use flate2::Compression;
@@ -25,9 +25,10 @@ use serde_json::json;
 use slopvac_plugins::extract::{Limits, TreeHash, evict, extract_targz};
 use slopvac_plugins::oci::Digest;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
+use slopvac_plugins::sign::{PinScope, PublicKey};
 use slopvac_plugins::trust::{
-    DeclSummary, Revocation, TrustError, TrustGate, TrustInputs, TrustKey, TrustRecord, TrustState,
-    TrustStore, VerifiedPlugin, is_forbidden_env_name, parse_trust_env, trust_hash,
+    DeclSummary, FileCause, Revocation, TrustError, TrustGate, TrustInputs, TrustKey, TrustRecord,
+    TrustState, TrustStore, VerifiedPlugin, is_forbidden_env_name, parse_trust_env, trust_hash,
 };
 use slopvac_plugins::{PluginDeclaration, PluginError, PluginSpec, SpawnGate};
 
@@ -1005,7 +1006,7 @@ fn a_damaged_store_fails_closed() {
         Err(TrustError::Corrupt { .. })
     ));
     assert!(matches!(g.check(&spec), Err(PluginError::Untrusted(_))));
-    let extra = json!({"schema_version": 1, "records": [], "pins": [], "extra": 1});
+    let extra = json!({"schema_version": 2, "records": [], "pins": [], "extra": 1});
     fs::write(s.dir("state/trust.json"), extra.to_string()).unwrap();
     assert!(matches!(
         TrustStore::open(s.dir("state")).records(),
@@ -1019,7 +1020,7 @@ fn an_unsupported_schema_version_is_rejected_and_the_file_is_kept() {
     let store = TrustStore::open(s.dir("state"));
     fs::create_dir_all(s.dir("state")).unwrap();
     let file = s.dir("state/trust.json");
-    let future = json!({"schema_version": 2, "records": [], "pins": []}).to_string();
+    let future = json!({"schema_version": 3, "records": [], "pins": []}).to_string();
     fs::write(&file, &future).unwrap();
     assert!(matches!(store.records(), Err(TrustError::Corrupt { .. })));
     assert!(matches!(
@@ -1031,6 +1032,52 @@ fn an_unsupported_schema_version_is_rejected_and_the_file_is_kept() {
         Err(TrustError::Corrupt { .. })
     ));
     assert_eq!(fs::read_to_string(&file).unwrap(), future);
+}
+
+/// A pin as a store written before pins had a registry host holds it.
+fn hostless_pin() -> serde_json::Value {
+    let key = new_key();
+    let fingerprint = slopvac_plugins::sign::PublicKey::from_base64(&key)
+        .unwrap()
+        .fingerprint();
+    json!({"namespace": "acme", "fingerprint": fingerprint, "key": key, "pinned_at": NOW})
+}
+
+/// The store never shipped as version 1, so a version 1 file is a damaged store: it is not
+/// read, not migrated and not rewritten.
+#[test]
+fn a_version_1_store_is_a_damaged_store_and_kept() {
+    let s = Scratch::new("v1");
+    let store = TrustStore::open(s.dir("state"));
+    fs::create_dir_all(s.dir("state")).unwrap();
+    let file = s.dir("state/trust.json");
+    let a = Digest::of(b"a").to_string();
+    let records = [serde_json::to_value(record(&a, "a")).unwrap()];
+    let old = json!({"schema_version": 1, "records": records}).to_string();
+    fs::write(&file, &old).unwrap();
+    assert!(matches!(store.records(), Err(TrustError::Corrupt { .. })));
+    assert!(matches!(
+        store.pinned_map(),
+        Err(TrustError::Corrupt { .. })
+    ));
+    assert!(matches!(
+        store.forget(&Digest::of(b"a")),
+        Err(TrustError::Corrupt { .. })
+    ));
+    assert_eq!(fs::read_to_string(&file).unwrap(), old);
+}
+
+#[test]
+fn a_version_2_pin_without_a_registry_is_a_damaged_store() {
+    let s = Scratch::new("v2-hostless");
+    let store = TrustStore::open(s.dir("state"));
+    fs::create_dir_all(s.dir("state")).unwrap();
+    let doc = json!({"schema_version": 2, "records": [], "pins": [hostless_pin()]});
+    fs::write(s.dir("state/trust.json"), doc.to_string()).unwrap();
+    assert!(matches!(
+        store.pinned_map(),
+        Err(TrustError::Corrupt { .. })
+    ));
 }
 
 #[test]
@@ -1050,7 +1097,7 @@ fn x_keys_are_ignored_at_every_depth_and_other_unknown_keys_still_fail() {
         rec.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
-        json!({"schema_version": 1, "x-top": [1], "records": [rec], "pins": []})
+        json!({"schema_version": 2, "x-top": [1], "records": [rec], "pins": []})
     };
     let store = TrustStore::open(s.dir("state"));
     fs::write(&file, doc(json!({})).to_string()).unwrap();
@@ -1127,30 +1174,367 @@ fn tm22_key_pins_bind_a_namespace_and_feed_the_verifier() {
         .unwrap()
         .pk
         .to_base64();
-    let pin = store.pin_key("acme", &a, NOW).unwrap();
+    let pin = store
+        .pin_key(
+            &PinScope::new("ghcr.io", "acme"),
+            &PublicKey::from_base64(&a).unwrap(),
+            NOW,
+        )
+        .unwrap();
     assert_eq!(pin.fingerprint.len(), 64);
     assert_eq!(
-        store.pin_key("acme", &a, NOW).unwrap(),
+        store
+            .pin_key(
+                &PinScope::new("ghcr.io", "acme"),
+                &PublicKey::from_base64(&a).unwrap(),
+                NOW
+            )
+            .unwrap(),
         pin,
         "pinning the same key again is a no-op"
     );
-    let err = store.pin_key("acme", &b, NOW).unwrap_err();
+    let err = store
+        .pin_key(
+            &PinScope::new("ghcr.io", "acme"),
+            &PublicKey::from_base64(&b).unwrap(),
+            NOW,
+        )
+        .unwrap_err();
     assert!(matches!(err, TrustError::NamespaceBound { .. }), "{err:?}");
-    assert!(store.pin_key("other", &b, NOW).is_ok());
-    let pinned = store.pinned_map().unwrap();
-    assert_eq!(
-        pinned.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["acme", "other"]
+    assert!(
+        store
+            .pin_key(
+                &PinScope::new("ghcr.io", "other"),
+                &PublicKey::from_base64(&b).unwrap(),
+                NOW
+            )
+            .is_ok()
     );
-    assert_eq!(pinned["acme"].len(), 1);
-    assert_eq!(pinned["acme"][0].fingerprint(), pin.fingerprint);
-    assert!(!pinned.contains_key("nobody"));
+    let pinned = store.pinned_map().unwrap();
+    let acme = PinScope::new("ghcr.io", "acme");
+    let other = PinScope::new("ghcr.io", "other");
+    assert_eq!(
+        pinned.keys().cloned().collect::<Vec<_>>(),
+        [acme.clone(), other.clone()]
+    );
+    assert_eq!(pinned[&acme].len(), 1);
+    assert_eq!(pinned[&acme][0].fingerprint(), pin.fingerprint);
+    assert!(!pinned.contains_key(&PinScope::new("ghcr.io", "nobody")));
     let policy = slopvac_plugins::sign::KeyPolicy {
         pinned,
         ..Default::default()
     };
-    assert_eq!(policy.pinned["other"].len(), 1);
-    assert!(store.pin_key("acme", "garbage", NOW).is_err());
+    assert_eq!(policy.pinned[&other].len(), 1);
+}
+
+fn new_key() -> String {
+    minisign::KeyPair::generate_unencrypted_keypair()
+        .unwrap()
+        .pk
+        .to_base64()
+}
+
+#[test]
+fn k14_one_namespace_takes_another_key_on_another_registry() {
+    let s = Scratch::new("pins-two-hosts");
+    let store = TrustStore::open(s.dir("state"));
+    let on_a = PinScope::new("registry-a.example", "acme");
+    let on_b = PinScope::new("registry-b.example", "acme");
+    let (a, b) = (new_key(), new_key());
+    store
+        .pin_key(&on_a, &PublicKey::from_base64(&a).unwrap(), NOW)
+        .unwrap();
+    let pin_b = store
+        .pin_key(&on_b, &PublicKey::from_base64(&b).unwrap(), NOW)
+        .unwrap();
+    assert_eq!(pin_b.key, b);
+    let err = store
+        .pin_key(&on_a, &PublicKey::from_base64(&b).unwrap(), NOW)
+        .unwrap_err();
+    assert!(matches!(err, TrustError::NamespaceBound { .. }), "{err:?}");
+    assert_eq!(err.code(), Some("namespace-bound"));
+}
+
+// ---- `plugins pin --key`: the key comes from a file and must have the named fingerprint ----
+
+const SHOWN: &str = "keys/acme.pub";
+
+/// A `minisign.pub` file for a new key, and the key's fingerprint.
+fn key_file(s: &Scratch) -> (PathBuf, String) {
+    let pk = minisign::KeyPair::generate_unencrypted_keypair()
+        .unwrap()
+        .pk;
+    let b64 = pk.to_base64();
+    let path = s.dir("acme.pub");
+    fs::write(
+        &path,
+        format!("untrusted comment: minisign public key\n{b64}\n"),
+    )
+    .unwrap();
+    (path, PublicKey::from_base64(&b64).unwrap().fingerprint())
+}
+
+/// A valid `minisign.pub` file of exactly `len` bytes, padded in its untrusted comment. Returns
+/// its path and the fingerprint of its key.
+fn padded_key_file(s: &Scratch, len: usize) -> (PathBuf, String) {
+    let b64 = minisign::KeyPair::generate_unencrypted_keypair()
+        .unwrap()
+        .pk
+        .to_base64();
+    let head = "untrusted comment: ";
+    let tail = format!("\n{b64}\n");
+    let text = format!("{head}{}{tail}", "p".repeat(len - head.len() - tail.len()));
+    assert_eq!(text.len(), len);
+    let path = s.dir("acme.pub");
+    fs::write(&path, text).unwrap();
+    (path, PublicKey::from_base64(&b64).unwrap().fingerprint())
+}
+
+#[test]
+fn k12_a_valid_key_file_over_4_kib_is_refused_for_its_size() {
+    let s = Scratch::new("pin-over-cap");
+    let store = TrustStore::open(s.dir("state"));
+    let (file, fingerprint) = padded_key_file(&s, 4097);
+    let err = store
+        .pin_key_file(
+            &PinScope::new("ghcr.io", "acme"),
+            &fingerprint,
+            &file,
+            SHOWN,
+            NOW,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), Some("key-invalid"), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains(SHOWN), "{text}");
+    let written = fs::read_to_string(&file).unwrap();
+    let key_line = written.lines().last().unwrap();
+    for quoted in ["untrusted comment", "pppp", key_line] {
+        assert!(!text.contains(quoted), "{text}");
+    }
+    match err {
+        TrustError::KeyInvalid { file, why, cause } => {
+            assert_eq!(file, SHOWN);
+            assert_eq!(why, "it holds more than 4 KiB");
+            assert_eq!(cause, FileCause::Read(slopvac_fs::InputKind::TooLarge));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!s.dir("state/trust.json").exists(), "nothing was written");
+}
+
+#[test]
+fn a_valid_key_file_of_exactly_4_kib_is_pinned() {
+    let s = Scratch::new("pin-at-cap");
+    let store = TrustStore::open(s.dir("state"));
+    let (file, fingerprint) = padded_key_file(&s, 4096);
+    let pin = store
+        .pin_key_file(
+            &PinScope::new("ghcr.io", "acme"),
+            &fingerprint,
+            &file,
+            SHOWN,
+            NOW,
+        )
+        .unwrap();
+    assert_eq!(pin.fingerprint, fingerprint);
+}
+
+#[cfg(unix)]
+fn inode(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).unwrap().ino()
+}
+
+#[test]
+#[cfg(unix)]
+fn k10_a_key_file_with_the_named_fingerprint_is_pinned_once() {
+    let s = Scratch::new("pin-file");
+    let store = TrustStore::open(s.dir("state"));
+    let (file, fingerprint) = key_file(&s);
+    let scope = PinScope::new("ghcr.io", "acme");
+    let pin = store
+        .pin_key_file(&scope, &fingerprint, &file, SHOWN, NOW)
+        .unwrap();
+    assert_eq!(
+        (pin.registry.as_str(), pin.namespace.as_str()),
+        ("ghcr.io", "acme")
+    );
+    assert_eq!(pin.fingerprint, fingerprint);
+    let pinned = store.pinned_map().unwrap();
+    assert_eq!(pinned[&scope][0].fingerprint(), fingerprint);
+
+    let trust = s.dir("state/trust.json");
+    let (bytes, ino) = (fs::read(&trust).unwrap(), inode(&trust));
+    store
+        .pin_key_file(&scope, &fingerprint, &file, SHOWN, NOW)
+        .unwrap();
+    assert_eq!(fs::read(&trust).unwrap(), bytes);
+    assert_eq!(inode(&trust), ino, "the second pin writes nothing");
+}
+
+#[test]
+fn k11_a_key_file_with_another_fingerprint_is_refused_with_both() {
+    let s = Scratch::new("pin-wrong-fp");
+    let store = TrustStore::open(s.dir("state"));
+    let (file, actual) = key_file(&s);
+    let named = "0".repeat(64);
+    let err = store
+        .pin_key_file(&PinScope::new("ghcr.io", "acme"), &named, &file, SHOWN, NOW)
+        .unwrap_err();
+    assert_eq!(err.code(), Some("key-fingerprint-mismatch"), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains(&named) && text.contains(&actual), "{text}");
+    match err {
+        TrustError::FingerprintMismatch {
+            expected,
+            actual: found,
+        } => assert_eq!((expected, found), (named, actual)),
+        other => panic!("{other:?}"),
+    }
+    assert!(!s.dir("state/trust.json").exists(), "nothing was written");
+}
+
+/// The refusal keeps the cause as a kind only: its `source()` is that kind, and neither the
+/// refusal, its `Debug` form nor any text in its chain quotes the file.
+#[rstest::rstest]
+#[case::missing(None, FileCause::Read(slopvac_fs::InputKind::NotFound))]
+#[case::no_key_line(Some(b"untrusted comment: LEAKME\n".to_vec()), FileCause::NoKey)]
+#[case::not_a_minisign_key(
+    Some(b"untrusted comment: x\nTEVBS01FTEVBS01FTEVBS01F\n".to_vec()),
+    FileCause::NoKey
+)]
+fn k12_a_key_file_that_cannot_be_used_is_refused_without_quoting_it(
+    #[case] content: Option<Vec<u8>>,
+    #[case] cause: FileCause,
+) {
+    let s = Scratch::new("pin-bad-file");
+    let store = TrustStore::open(s.dir("state"));
+    let file = s.dir("acme.pub");
+    if let Some(bytes) = &content {
+        fs::write(&file, bytes).unwrap();
+    }
+    let err = store
+        .pin_key_file(
+            &PinScope::new("ghcr.io", "acme"),
+            &"0".repeat(64),
+            &file,
+            SHOWN,
+            NOW,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), Some("key-invalid"), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains(SHOWN), "{text}");
+    let why = match cause {
+        FileCause::NoKey => "it holds no minisign public key",
+        _ => "the file cannot be read",
+    };
+    assert_eq!(text, format!("the key file {SHOWN} cannot be used: {why}"));
+    for quoted in ["LEAKME", "TEVBS01F", "####"] {
+        assert!(!text.contains(quoted), "{text}");
+    }
+    assert!(
+        matches!(&err, TrustError::KeyInvalid { cause: found, .. } if *found == cause),
+        "{err:?}"
+    );
+    let source = std::error::Error::source(&err).expect("the refusal keeps its cause");
+    assert_eq!(
+        source.downcast_ref::<FileCause>(),
+        Some(&cause),
+        "{source:?}"
+    );
+    let mut shown = vec![format!("{err:?}")];
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        shown.push(e.to_string());
+        shown.push(format!("{e:?}"));
+        next = e.source();
+    }
+    for s in &shown {
+        for quoted in ["LEAKME", "TEVBS01F"] {
+            assert!(!s.contains(quoted), "{s}");
+        }
+    }
+    assert!(!s.dir("state/trust.json").exists(), "nothing was written");
+}
+
+/// A store the reader refuses names itself as `<external>/trust.json` and gives a fixed reason.
+/// Neither its text nor any text in its `source()` chain holds the state directory or bytes of
+/// the file, which carry the marker `LEAKME`.
+#[rstest::rstest]
+#[case::version_1_with_pins(
+    json!({"schema_version": 1, "records": [], "pins": [
+        {"namespace": "acme", "fingerprint": "LEAKME", "key": "LEAKME", "pinned_at": NOW}
+    ]}).to_string(),
+    "unsupported schema_version"
+)]
+#[case::unknown_field(
+    json!({"schema_version": 2, "records": [], "pins": [], "LEAKME": 1}).to_string(),
+    "it does not hold a valid trust store"
+)]
+#[case::not_json("{\"LEAKME\"".to_owned(), "it does not hold a valid trust store")]
+#[case::pin_key_not_a_key(
+    json!({"schema_version": 2, "records": [], "pins": [
+        {"registry": "ghcr.io", "namespace": "acme", "fingerprint": "x", "key": "LEAKME",
+         "pinned_at": NOW}
+    ]}).to_string(),
+    "a key pin holds a key that is not a minisign public key"
+)]
+fn a_damaged_store_names_no_absolute_path_and_quotes_no_file_bytes(
+    #[case] raw: String,
+    #[case] why: &str,
+) {
+    let s = Scratch::new("damaged-redacted");
+    let state = s.dir("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("trust.json"), &raw).unwrap();
+    let err = TrustStore::open(state.clone()).pinned_map().unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        format!("the trust store <external>/trust.json is damaged: {why}")
+    );
+    let absolute = s.0.to_string_lossy().into_owned();
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        let text = e.to_string();
+        assert!(
+            !text.contains(&absolute) && !text.contains("LEAKME"),
+            "{text}"
+        );
+        next = e.source();
+    }
+    assert_eq!(fs::read_to_string(state.join("trust.json")).unwrap(), raw);
+}
+
+#[rstest::rstest]
+#[case::core("core")]
+#[case::first_party("slopvac")]
+fn k13_pin_refuses_a_reserved_namespace_before_it_reads_the_file(#[case] namespace: &str) {
+    let s = Scratch::new("pin-reserved");
+    let store = TrustStore::open(s.dir("state"));
+    let err = store
+        .pin_key_file(
+            &PinScope::new("ghcr.io", namespace),
+            &"0".repeat(64),
+            &s.dir("does-not-exist.pub"),
+            SHOWN,
+            NOW,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), Some("namespace-reserved"), "{err:?}");
+}
+
+#[test]
+fn the_pinned_map_keeps_each_pin_under_its_own_registry() {
+    let s = Scratch::new("pins-map-host");
+    let store = TrustStore::open(s.dir("state"));
+    let scope = PinScope::new("registry-b.example", "acme");
+    store
+        .pin_key(&scope, &PublicKey::from_base64(&new_key()).unwrap(), NOW)
+        .unwrap();
+    let pinned = store.pinned_map().unwrap();
+    assert_eq!(pinned.keys().cloned().collect::<Vec<_>>(), [scope]);
 }
 
 fn with_env(mut spec: PluginSpec, name: &str, value: &str) -> PluginSpec {
@@ -3166,7 +3550,13 @@ fn pin_key_refuses_reserved_and_first_party_namespaces_with_a_code() {
         .pk
         .to_base64();
     for ns in ["core", "slopvac"] {
-        let err = store.pin_key(ns, &key, NOW).unwrap_err();
+        let err = store
+            .pin_key(
+                &PinScope::new("ghcr.io", ns),
+                &PublicKey::from_base64(&key).unwrap(),
+                NOW,
+            )
+            .unwrap_err();
         assert!(
             matches!(&err, TrustError::ReservedNamespace { namespace } if namespace == ns),
             "{err:?}"
@@ -3188,7 +3578,13 @@ fn a_store_that_pins_a_reserved_namespace_is_refused_on_load() {
         .unwrap()
         .pk
         .to_base64();
-    store.pin_key("acme", &key, NOW).unwrap();
+    store
+        .pin_key(
+            &PinScope::new("ghcr.io", "acme"),
+            &PublicKey::from_base64(&key).unwrap(),
+            NOW,
+        )
+        .unwrap();
     let file = dir.join("trust.json");
     let text = fs::read_to_string(&file).unwrap();
     fs::write(&file, text.replace("\"acme\"", "\"core\"")).unwrap();
@@ -3197,4 +3593,51 @@ fn a_store_that_pins_a_reserved_namespace_is_refused_on_load() {
         matches!(&err, TrustError::ReservedNamespace { namespace } if namespace == "core"),
         "{err:?}"
     );
+}
+
+/// Run `f` on another thread and wait for it at most five seconds.
+#[cfg(unix)]
+fn within_deadline<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the call returned within the deadline")
+}
+
+#[cfg(unix)]
+fn fifo(path: &std::path::Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// A FIFO with no writer would block a read forever, so `pin` refuses it at once as a file
+/// that is not regular, and keeps the cause as a kind with no path.
+#[cfg(unix)]
+#[test]
+fn pin_refuses_a_fifo_key_file_without_waiting_for_a_writer() {
+    let s = Scratch::new("pin-fifo");
+    let file = s.dir("acme.pub");
+    fifo(&file);
+    let state = s.dir("state");
+    let err = within_deadline(move || {
+        TrustStore::open(state)
+            .pin_key_file(
+                &PinScope::new("ghcr.io", "acme"),
+                &"0".repeat(64),
+                &file,
+                SHOWN,
+                NOW,
+            )
+            .unwrap_err()
+    });
+    assert_eq!(err.code(), Some("key-invalid"), "{err:?}");
+    let source = std::error::Error::source(&err).expect("a typed source");
+    assert_eq!(source.to_string(), "not a regular file");
+    assert!(std::error::Error::source(source).is_none(), "{source:?}");
+    assert!(!format!("{source:?}").contains("acme.pub"), "{source:?}");
 }

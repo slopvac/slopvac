@@ -359,6 +359,8 @@ pub(crate) const DEFAULT_GUIDANCE_DEPTH: &str = "subagent";
 pub(crate) const DEFAULT_GUIDANCE_REPORT: &str = "ask";
 /// The default of `frontmatter.enabled`.
 pub(crate) const DEFAULT_FRONTMATTER_ENABLED: bool = true;
+/// The default of a style's `genre_settings`.
+pub(crate) const DEFAULT_GENRE_SETTINGS: bool = true;
 /// The default of `network.offline`.
 pub(crate) const DEFAULT_OFFLINE: bool = false;
 /// The default of `network.update_check`.
@@ -605,7 +607,7 @@ fn is_rel_path(s: &str) -> bool {
         && !s.split('/').any(|seg| seg == "..")
 }
 
-/// The shape of a style preset file.
+/// The shape of a style preset file that the core pack ships.
 #[must_use]
 pub fn style_shape() -> Shape {
     table(
@@ -632,6 +634,7 @@ pub fn style_shape() -> Shape {
             ),
             ("categories", keyed(category_settings())),
             ("rules", keyed(rule_level())),
+            ("genre_settings", Shape::Bool),
             (
                 "terms",
                 table(
@@ -651,6 +654,16 @@ pub fn style_shape() -> Shape {
         ],
         &["schema_version"],
     )
+}
+
+/// The shape of a style preset file that a plugin ships: the core shape without the core-only
+/// key `genre_settings`, which the checker then reports as an unknown key.
+fn plugin_style_shape() -> Shape {
+    let mut shape = style_shape();
+    if let Shape::Table(t) = &mut shape {
+        t.fields.retain(|(name, _)| *name != "genre_settings");
+    }
+    shape
 }
 
 /// The shape of the `slopvac:` block of a document's front matter.
@@ -1238,7 +1251,7 @@ pub fn validate_config(root: &Node, text: &str) -> Vec<Diagnostic> {
     ctx.out
 }
 
-/// Check a parsed style preset against the style schema.
+/// Check a parsed style preset that the core pack ships against the style schema.
 #[must_use]
 pub fn validate_style(root: &Node, text: &str) -> Vec<Diagnostic> {
     let mut ctx = Ctx {
@@ -1246,6 +1259,18 @@ pub fn validate_style(root: &Node, text: &str) -> Vec<Diagnostic> {
         out: Vec::new(),
     };
     check(&mut ctx, root, &style_shape(), &[]);
+    ctx.out
+}
+
+/// As [`validate_style`], for a style preset that a plugin ships. `genre_settings` is a
+/// core-only key, so a plugin style that sets it gets the error of an unknown key.
+#[must_use]
+pub fn validate_plugin_style(root: &Node, text: &str) -> Vec<Diagnostic> {
+    let mut ctx = Ctx {
+        text,
+        out: Vec::new(),
+    };
+    check(&mut ctx, root, &plugin_style_shape(), &[]);
     ctx.out
 }
 

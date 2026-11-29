@@ -526,10 +526,12 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
             return none("unreadable", Some(why));
         }
     };
-    let Ok(snapshot) = parse_store(text.as_bytes(), &path) else {
-        return none("unreadable", Some(Doctor::TrustDamaged));
-    };
     let invalid_pin = || none("unreadable", Some(Doctor::TrustInvalidPin));
+    let snapshot = match parse_store(text.as_bytes(), &path) {
+        Ok(snapshot) => snapshot,
+        Err(e) if e.is_invalid_pin_key() => return invalid_pin(),
+        Err(_) => return none("unreadable", Some(Doctor::TrustDamaged)),
+    };
     // Nothing stored is printed as it stands. The key must parse, the fingerprint is derived from
     // it (a stored one must agree), and the namespace must look like a pack id, so a hand-edited
     // file cannot put arbitrary text into the report (CWE-209).

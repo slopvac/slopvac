@@ -75,6 +75,7 @@ fn cases() -> Vec<(&'static str, String)> {
             SignError::KeyNotPinned {
                 key_id: h(),
                 namespace: h(),
+                registry: h(),
             }
             .to_string(),
         ),
