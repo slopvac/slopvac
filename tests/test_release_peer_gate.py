@@ -469,6 +469,24 @@ def test_a_second_peer_run_that_appears_only_at_the_last_read_is_refused():
     assert re.search(TWO_PUSHES, outcome(api))
 
 
+def test_a_peer_run_that_changes_at_the_last_read_tells_the_maintainer_to_rerun_the_job():
+    """A rerun keeps the run id and creation time, so rerunning the provenance job is the
+    advice that works. Pushing the tag again is not: a stable tag cannot be pushed twice."""
+    api = FakeActions([run()], {101: [gate()], 102: [gate()]})
+
+    def swap(url: str) -> None:
+        if "/jobs" in url and api.runs[0]["id"] == 101:
+            api.runs = [run(102)]
+
+    api.on_call = swap
+    message = outcome(api)
+    assert re.search(
+        r"changed while the check ran; rerun the provenance job of publish-pypi\.yml",
+        message,
+    )
+    assert "push the tag" not in message
+
+
 # --- a manual dispatch anchors on the push it publishes ------------------------------
 
 
