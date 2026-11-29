@@ -1,0 +1,4 @@
+sha-config: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-steps6/slopvac.toml /home/sjors/personal/dev/slopvac-wt/pr8-green6/slopvac.toml
+sha-body: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps6 && git rev-parse HEAD && git status --porcelain && sha256sum pr8/body.md
+gate-body: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps6 && /home/sjors/personal/dev/slopvac-wt/pr8-green6/target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-steps6/slopvac.toml pr8/body.md
+status-after: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps6 && git status --porcelain
