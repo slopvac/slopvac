@@ -1250,6 +1250,11 @@ mod tests {
 
     /// Notice data that does not fit is refused as an invalid notice, and the refusal keeps
     /// the shape error as its source.
+    ///
+    /// No public input reaches this refusal. Both callers build the data from typed values:
+    /// the reviewer source and the item list always agree, and the reported path lists at
+    /// least one item. So this unit test calls `with_typed_data` directly. It guards the
+    /// error chain that the engineering rule "`map_err` keeps the source error" requires.
     #[test]
     fn a_shape_error_is_the_source_of_the_invalid_notice() -> Result<(), AgentsError> {
         let bare = notice(
