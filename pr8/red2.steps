@@ -1,0 +1,2 @@
+pytest-red: cd /home/sjors/personal/dev/slopvac-wt/pr8-red2 && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py tests/test_ci_routing.py
+astgrep-test-red: cd /home/sjors/personal/dev/slopvac-wt/pr8-red2 && ast-grep test
