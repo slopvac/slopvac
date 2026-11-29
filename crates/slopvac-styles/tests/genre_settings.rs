@@ -53,3 +53,17 @@ fn any_listed_style_that_turns_the_genre_layer_off_turns_it_off(
         expected
     );
 }
+
+/// A style whose parent is not found adds no style layer, so its `genre_settings = false`
+/// does not turn the genre layer off either.
+#[test]
+fn a_style_whose_parent_is_missing_leaves_the_genre_layer_on() {
+    let source = MapSource::new().with(
+        "legacy",
+        "schema_version = 3\nextends = [\"missing\"]\ngenre_settings = false\n",
+    );
+    let presets = StylePresets(source);
+    let listed = names(&["legacy"]);
+    assert!(presets.style_layers(&listed).is_empty());
+    assert!(presets.genre_settings(&listed));
+}
