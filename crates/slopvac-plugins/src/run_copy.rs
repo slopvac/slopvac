@@ -50,7 +50,7 @@ use std::path::{Component, Path, PathBuf};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions, OpenOptionsExt};
-use rustix::fs::{Mode, OFlags, fchmod};
+use rustix::fs::{Mode, OFlags, RawMode, fchmod};
 use slopvac_fs::{WriteOptions, write_atomic};
 
 use crate::extract::{self, MAX_TREE_DEPTH, MAX_TREE_NODES};
@@ -229,7 +229,7 @@ impl Drop for RunCopy {
 
 /// Set `bits` on the directory `dir`, through a handle on it. A `Dir` may hold a path-only
 /// descriptor, which cannot change modes, so the directory is opened again for reading.
-fn set_mode(dir: &Dir, bits: u32) -> io::Result<()> {
+fn set_mode(dir: &Dir, bits: RawMode) -> io::Result<()> {
     let opened = dir.open(".")?;
     fchmod(&opened, Mode::from_raw_mode(bits)).map_err(io::Error::from)
 }
@@ -387,7 +387,7 @@ fn open_run_dir(run_dir: &Path) -> Result<Dir, CopyFailure> {
 
 /// Open the directory `name` in `dir` without following a link, after creating it with `mode`
 /// (less the umask) if it is absent. A link or anything other than a directory is refused.
-fn open_child(dir: &Dir, name: &OsStr, mode: u32) -> Result<Dir, CopyFailure> {
+fn open_child(dir: &Dir, name: &OsStr, mode: RawMode) -> Result<Dir, CopyFailure> {
     let failed = |e: io::Error| run_dir_failed(Cause::Io(e.kind()));
     let open = || match dir.open_dir_nofollow(name) {
         Ok(child) => Ok(child),
