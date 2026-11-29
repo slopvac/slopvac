@@ -65,6 +65,19 @@ struct FakeGh {
     create: Result<String, GhError>,
     /// Runs while a search is in progress, as another process would.
     on_search: RefCell<Option<Box<dyn Fn()>>>,
+    /// Runs when `create` is called, before it reads the body file it was given.
+    on_create: RefCell<Option<Box<dyn Fn()>>>,
+    /// What `create` found in the file it was given: the path, the bytes, the mode of the file
+    /// and the mode of its directory.
+    given: RefCell<Vec<Given>>,
+}
+
+/// The body file `create` was given, as it was when `gh` would read it.
+struct Given {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    file_mode: u32,
+    dir_mode: u32,
 }
 
 impl FakeGh {
@@ -76,6 +89,8 @@ impl FakeGh {
             found: Ok(Vec::new()),
             create: Ok(ISSUE_URL.to_owned()),
             on_search: RefCell::new(None),
+            on_create: RefCell::new(None),
+            given: RefCell::default(),
         }
     }
 
@@ -91,8 +106,19 @@ impl Gh for FakeGh {
         Ok(())
     }
 
-    fn create(&self, title: &str, _body_file: &Path) -> Result<String, GhError> {
+    fn create(&self, title: &str, body_file: &Path) -> Result<String, GhError> {
+        use std::os::unix::fs::PermissionsExt;
         self.created.borrow_mut().push(title.to_owned());
+        if let Some(hook) = self.on_create.borrow().as_ref() {
+            hook();
+        }
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        self.given.borrow_mut().push(Given {
+            path: body_file.to_path_buf(),
+            bytes: std::fs::read(body_file).unwrap(),
+            file_mode: mode(body_file),
+            dir_mode: mode(body_file.parent().unwrap()),
+        });
         self.create.clone()
     }
 
@@ -127,6 +153,9 @@ struct World {
     gh: FakeGh,
     channel: Channel,
     offline: bool,
+    /// `guidance.report` is not `off`, as the resolved configuration says.
+    project_reports: bool,
+    cache: tempfile::TempDir,
     /// The clock of the run, in Unix seconds.
     clock: Rc<Cell<u64>>,
 }
@@ -141,6 +170,8 @@ impl World {
             gh: FakeGh::new(),
             channel: Channel::Candidate,
             offline: false,
+            project_reports: true,
+            cache: tempfile::tempdir().unwrap(),
             clock: Rc::new(Cell::new(NOW)),
         };
         w.seed("on", &[]);
@@ -206,7 +237,9 @@ impl World {
     /// Like `run_capture`, with this `gh` in place of the fake.
     fn run_on(&self, args: &[String], gh: &dyn Gh) -> (Result<u8, CliError>, String) {
         let state = self.state.path().display().to_string();
-        let mut vars: Vec<(&str, &str)> = vec![("XDG_STATE_HOME", &state)];
+        let cache = self.cache.path().display().to_string();
+        let mut vars: Vec<(&str, &str)> =
+            vec![("XDG_STATE_HOME", &state), ("XDG_CACHE_HOME", &cache)];
         vars.extend(self.vars.iter().copied());
         let env = MapEnv::new(&vars, false);
         let matches = cli::command()
@@ -228,6 +261,7 @@ impl World {
                 gh,
                 channel: self.channel,
                 config_failure: None,
+                project_reports: self.project_reports,
                 clock: &|| Some(self.clock.get()),
             },
             &mut out,
@@ -458,26 +492,17 @@ fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
     assert_eq!(w.record(), before);
 }
 
-/// The project config, read from the working directory of the run.
-#[rstest]
-#[case::off("schema_version = 3\n\n[guidance]\nreport = \"off\"\n")]
-#[case::unreadable("[guidance\n")]
-fn a_project_that_turns_reporting_off_refuses(#[case] config: &str) {
-    let w = World::candidate();
-    std::fs::write(w.work.path().join("slopvac.toml"), config).unwrap();
+/// The project setting arrives in `Deps` from the resolved configuration. The tests in
+/// `report_dispatch.rs` check that it comes from the preflight snapshot.
+#[test]
+fn a_project_that_turns_reporting_off_refuses() {
+    let mut w = World::candidate();
+    w.project_reports = false;
     let before = w.record();
     let err = w.refusal();
     assert_eq!(err.code, "report-project-off", "{err}");
     assert_eq!(w.gh.calls(), 0);
     assert_eq!(w.record(), before);
-}
-
-#[test]
-fn a_project_that_leaves_reporting_on_does_not_refuse() {
-    let w = World::candidate();
-    let config = "schema_version = 3\n\n[guidance]\nreport = \"ask\"\n";
-    std::fs::write(w.work.path().join("slopvac.toml"), config).unwrap();
-    assert_eq!(w.file("crash on empty input").map_err(|e| e.code), Ok(0));
 }
 
 #[test]
@@ -532,6 +557,93 @@ fn an_answer_that_does_not_decode_names_its_position_and_none_of_its_text() {
 }
 
 #[test]
+fn gh_reads_a_private_copy_that_a_second_writer_cannot_replace() {
+    let w = World::candidate();
+    let body_file = w.work.path().join("body.md");
+    let written = Rc::new(RefCell::new(Vec::new()));
+    {
+        let (path, written) = (body_file.clone(), Rc::clone(&written));
+        // Another filing with the same body file, after this run recorded its slot.
+        *w.gh.on_create.borrow_mut() = Some(Box::new(move || {
+            *written.borrow_mut() = std::fs::read(&path).unwrap();
+            std::fs::write(&path, b"SWAPPED").unwrap();
+        }));
+    }
+    assert_eq!(w.file("crash on empty input").unwrap(), 0);
+    let given = w.gh.given.borrow();
+    let given = &given[0];
+    assert!(written.borrow().starts_with(b"### "), "the run wrote its body");
+    assert_eq!(given.bytes, *written.borrow());
+    assert_ne!(given.path, body_file);
+    assert!(given.path.starts_with(w.cache.path()), "{:?}", given.path);
+    assert_eq!((given.file_mode, given.dir_mode), (0o600, 0o700));
+    assert!(!given.path.exists(), "the private copy is removed afterwards");
+    assert!(!given.path.parent().unwrap().exists());
+    assert_eq!(std::fs::read(&body_file).unwrap(), b"SWAPPED");
+}
+
+/// The record and its guard file are never a place for the body, whichever way the path reaches
+/// them. Nothing is written, started or recorded, and the guard stays the same file.
+#[rstest]
+#[case::record("record", false)]
+#[case::guard("guard", false)]
+#[case::guard_not_yet_created("guard", true)]
+#[case::symlink_to_record("symlink-record", false)]
+#[case::symlink_to_guard("symlink-guard", false)]
+#[case::hard_link_to_guard("hard-link-guard", false)]
+#[case::dot_dot_to_record("dot-dot-record", false)]
+fn a_body_file_that_is_the_record_or_its_guard_is_refused_before_anything_is_written(
+    #[case] how: &str,
+    #[case] guard_missing: bool,
+) {
+    use std::os::unix::fs::{MetadataExt, symlink};
+    let w = World::candidate();
+    let dir = w.record_path().parent().unwrap().to_path_buf();
+    let guard = dir.join("reporting.json.lock");
+    if !guard_missing {
+        std::fs::write(&guard, b"guard").unwrap();
+    }
+    let record = w.record_path();
+    let target = match how {
+        "record" => record.clone(),
+        "guard" => guard.clone(),
+        "symlink-record" => {
+            let link = w.work.path().join("link");
+            symlink(&record, &link).unwrap();
+            link
+        }
+        "symlink-guard" => {
+            let link = w.work.path().join("link");
+            symlink(&guard, &link).unwrap();
+            link
+        }
+        "hard-link-guard" => {
+            let link = w.work.path().join("link");
+            std::fs::hard_link(&guard, &link).unwrap();
+            link
+        }
+        "dot-dot-record" => dir.join("..").join("slopvac").join("reporting.json"),
+        other => panic!("{other}"),
+    };
+    let before = w.record();
+    let guard_before = std::fs::metadata(&guard).ok().map(|m| (m.dev(), m.ino()));
+    let mut args = w.args("crash on empty input", &["--unattended"]);
+    let at = args.iter().position(|a| a == "--body-file").unwrap();
+    args[at + 1] = target.display().to_string();
+    let err = refused(w.run(&args));
+    assert_eq!(err.code, "report-body-file", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+    assert_eq!(
+        std::fs::metadata(&guard).ok().map(|m| (m.dev(), m.ino())),
+        guard_before
+    );
+    if !guard_missing {
+        assert_eq!(std::fs::read(&guard).unwrap(), b"guard");
+    }
+}
+
+#[test]
 fn an_answer_that_is_not_utf8_refuses_takes_no_slot_and_runs_no_create() {
     let w = World::candidate();
     let dir = tempfile::tempdir().unwrap();
@@ -542,6 +654,14 @@ fn an_answer_that_is_not_utf8_refuses_takes_no_slot_and_runs_no_create() {
     let args = w.args("crash on empty input", &["--unattended"]);
     let err = refused(w.run_on(&args, &gh).0);
     assert_eq!(err.code, "report-search-failed", "{err}");
+    // The byte 0xFF follows `[{"title":"a`, which is 13 bytes. The refusal gives the position and
+    // none of the answer.
+    assert!(
+        err.message
+            .contains("not UTF-8: valid up to byte 13, bad sequence length 1"),
+        "{err}"
+    );
+    assert!(!err.message.contains("title"), "{err}");
     let calls = std::fs::read_to_string(log).unwrap();
     assert!(!calls.contains("issue create"), "{calls}");
     assert_eq!(w.record(), before);

@@ -215,6 +215,10 @@ pub enum ReportPhrase {
     #[code("cli-report-body-file-replace")]
     #[text("cannot replace that path")]
     BodyFileReplace,
+    /// The body file is the record of the report settings or its guard file.
+    #[code("cli-report-body-file-state")]
+    #[text("that path is a file of the report settings")]
+    BodyFileState,
     /// `gh issue create` failed with no exit status.
     #[code("cli-report-gh-timed-out")]
     #[text("it failed or timed out")]
@@ -338,6 +342,26 @@ pub enum ReportText {
         line: String,
         /// The column of the failure, as digits.
         column: String,
+    },
+    /// The answer of `gh issue list` is not UTF-8: where it stops being valid.
+    #[code("cli-report-utf8-failure")]
+    #[text("not UTF-8: valid up to byte {valid_up_to}, bad sequence length {error_len}")]
+    Utf8Failure {
+        /// The count of valid bytes before the failure, as digits.
+        valid_up_to: String,
+        /// The length of the bad sequence, as digits, or `cut off at the end`.
+        error_len: String,
+    },
+    /// Waiting for `gh` or reading its answer failed.
+    #[code("cli-report-read-failure")]
+    #[text("{step} failed: {kind} (OS error {code})")]
+    ReadFailure {
+        /// The step: `wait` or `read`.
+        step: String,
+        /// The kind of the I/O error, in the words of the standard library.
+        kind: String,
+        /// The OS error code, as digits, or `none`.
+        code: String,
     },
     /// A `--field` id the category does not have.
     #[code("cli-report-invalid-unknown-field")]

@@ -7,6 +7,7 @@
 //! - [`fields`]: the field definitions. The GitHub issue forms are generated from them.
 //! - [`forms`]: the form renderer.
 //! - [`issue`]: validation of the `--field` values and the issue body.
+//! - `private`: the private copy of the body that `gh` reads in an unattended run.
 //! - [`scrub`]: removal of paths, names and secrets from everything that leaves the machine.
 //! - [`github`]: the prefilled form URL and the browser.
 //! - [`gh`]: the GitHub CLI, which holds the login.
@@ -19,6 +20,7 @@ pub mod gh;
 pub mod github;
 pub mod issue;
 pub mod messages;
+mod private;
 pub mod scrub;
 pub mod unattended;
 
@@ -249,6 +251,9 @@ pub struct Deps<'a> {
     pub gh: &'a dyn gh::Gh,
     /// Whether this build is a release candidate.
     pub channel: unattended::Channel,
+    /// `guidance.report` is not `off` in the resolved configuration. The command takes it from
+    /// the one snapshot that decided offline mode, and reads no config file itself.
+    pub project_reports: bool,
     /// Why the configuration did not resolve. An unattended run reports it at the step that
     /// needs the configuration, after the checks that need none.
     pub config_failure: Option<CliError>,
@@ -289,6 +294,11 @@ pub fn run(
             reason: phrase(ReportPhrase::BodyFileStdin),
         }
         .into());
+    }
+    // Before anything is written or started: the body file must not be the record of the report
+    // settings or its guard file.
+    if let (Some(armed), Some(path)) = (&armed, body_file) {
+        armed.refuse_state_file(path)?;
     }
     let run_gh = m.get_flag("yes") || armed.is_some();
     if run_gh && deps.offline {
@@ -378,15 +388,23 @@ fn create_with_gh(
     out: &mut dyn std::io::Write,
     armed: Option<&unattended::Armed>,
 ) -> Result<(), CliError> {
-    match armed {
+    // An unattended run gives `gh` a copy that only this run can write. The file the user named
+    // is an output: it can be replaced as soon as the guard lock is gone.
+    let private;
+    let given: &Path = match armed {
         Some(armed) => {
             let reservation = armed.reserve(deps)?;
             write_body(body_file, &report.body)?;
+            private = private::PrivateBody::create(deps.env, &report.body)?;
             reservation.record()?;
+            private.path()
         }
-        None => check_gh(deps)?,
-    }
-    let created = deps.gh.create(&report.title, body_file).map_err(|e| {
+        None => {
+            check_gh(deps)?;
+            body_file
+        }
+    };
+    let created = deps.gh.create(&report.title, given).map_err(|e| {
         CliError::from(ReportError::GhFailed {
             reason: match e {
                 gh::GhError::Failed(Some(code)) => say(&ReportText::GhExit {

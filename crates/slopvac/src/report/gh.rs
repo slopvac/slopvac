@@ -32,43 +32,120 @@ pub enum GhError {
     Failed(Option<i32>),
     /// `gh issue list` answered with more than could be read, or its answer could not be read.
     Unreadable,
-    /// `gh issue list` answered with text that is not the expected list. The cause holds the
-    /// kind of failure and its position, never the text.
+    /// `gh issue list` answered with text that is not the expected list, or waiting for `gh` or
+    /// reading its answer failed. The cause holds the kind of failure and its position or code,
+    /// never the text.
     Undecodable(Decode),
 }
 
-/// Why an answer did not decode: the kind of failure and where it is. It holds none of the
-/// answer, because the error text of the decoder can quote a value (policies 1.7).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why an answer could not be used: the kind of failure and where it is, never any of the answer.
+/// The error text of a decoder can quote a value (policies 1.7), so nothing of it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decode {
-    category: &'static str,
-    line: usize,
-    column: usize,
+    detail: Detail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Detail {
+    /// The answer is not the expected JSON: the kind of failure and its position.
+    Json {
+        category: &'static str,
+        line: usize,
+        column: usize,
+    },
+    /// The answer is not UTF-8: how far it is valid, and the length of the bad sequence.
+    Utf8 {
+        valid_up_to: usize,
+        error_len: Option<usize>,
+    },
+    /// A step that waits for the child or reads its answer failed.
+    Io {
+        step: &'static str,
+        kind: String,
+        os_code: Option<i32>,
+    },
 }
 
 impl Decode {
-    fn of(error: &serde_json::Error) -> Self {
+    pub(super) fn json(error: &serde_json::Error) -> Self {
         use serde_json::error::Category;
         Self {
-            category: match error.classify() {
-                Category::Io => "io",
-                Category::Syntax => "syntax",
-                Category::Data => "data",
-                Category::Eof => "end of input",
+            detail: Detail::Json {
+                category: match error.classify() {
+                    Category::Io => "io",
+                    Category::Syntax => "syntax",
+                    Category::Data => "data",
+                    Category::Eof => "end of input",
+                },
+                line: error.line(),
+                column: error.column(),
             },
-            line: error.line(),
-            column: error.column(),
+        }
+    }
+
+    pub(super) fn utf8(error: &std::str::Utf8Error) -> Self {
+        Self {
+            detail: Detail::Utf8 {
+                valid_up_to: error.valid_up_to(),
+                error_len: error.error_len(),
+            },
+        }
+    }
+
+    /// A failed step, with the kind and the OS code of its I/O error. `kind` is a fixed phrase
+    /// of the standard library, so it holds no path.
+    pub(super) fn io(step: &'static str, error: &std::io::Error) -> Self {
+        Self {
+            detail: Detail::Io {
+                step,
+                kind: error.kind().to_string(),
+                os_code: error.raw_os_error(),
+            },
+        }
+    }
+
+    /// The reader gave no answer in time.
+    pub(super) fn unfinished() -> Self {
+        Self {
+            detail: Detail::Io {
+                step: "read",
+                kind: "no answer in time".to_owned(),
+                os_code: None,
+            },
         }
     }
 }
 
 impl std::fmt::Display for Decode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&say(&ReportText::DecodeFailure {
-            category: self.category.to_owned(),
-            line: self.line.to_string(),
-            column: self.column.to_string(),
-        }))
+        let text = match &self.detail {
+            Detail::Json {
+                category,
+                line,
+                column,
+            } => say(&ReportText::DecodeFailure {
+                category: (*category).to_owned(),
+                line: line.to_string(),
+                column: column.to_string(),
+            }),
+            Detail::Utf8 {
+                valid_up_to,
+                error_len,
+            } => say(&ReportText::Utf8Failure {
+                valid_up_to: valid_up_to.to_string(),
+                error_len: error_len.map_or_else(|| "cut off at the end".to_owned(), |n| n.to_string()),
+            }),
+            Detail::Io {
+                step,
+                kind,
+                os_code,
+            } => say(&ReportText::ReadFailure {
+                step: (*step).to_owned(),
+                kind: kind.clone(),
+                code: os_code.map_or_else(|| "none".to_owned(), |c| c.to_string()),
+            }),
+        };
+        f.write_str(&text)
     }
 }
 
@@ -321,7 +398,13 @@ fn run(
             Ok(false) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            _ => {
+            Err(e) => {
+                kill_group(&child);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(GhError::Undecodable(Decode::io("wait", &e)));
+            }
+            Ok(false) => {
                 kill_group(&child);
                 let _ = child.kill();
                 let _ = child.wait();
@@ -339,12 +422,16 @@ fn run(
     // What `gh` started and left running would hold its output open: end it while the pid of
     // the group is still reserved.
     kill_group(&child);
-    let status = child.wait().map_err(|_| GhError::Failed(None))?;
+    let status = child
+        .wait()
+        .map_err(|e| GhError::Undecodable(Decode::io("wait", &e)))?;
     let wait = deadline
         .saturating_duration_since(Instant::now())
         .max(Duration::from_secs(1));
-    let Ok(Ok((kept, overflow))) = receiver.recv_timeout(wait) else {
-        return Err(GhError::Unreadable);
+    let (kept, overflow) = match receiver.recv_timeout(wait) {
+        Ok(Ok(read)) => read,
+        Ok(Err(e)) => return Err(GhError::Undecodable(Decode::io("read", &e))),
+        Err(_) => return Err(GhError::Undecodable(Decode::unfinished())),
     };
     Ok(Answer {
         code: status.code(),
@@ -389,8 +476,9 @@ impl Gh for SystemGh {
             // More than the cap cannot be a list of `SEARCH_LIMIT` issues, whatever its start says.
             Some(0) if answer.overflow => Err(GhError::Unreadable),
             Some(0) => {
-                let text = String::from_utf8(answer.out).map_err(|_| GhError::Unreadable)?;
-                serde_json::from_str(&text).map_err(|e| GhError::Undecodable(Decode::of(&e)))
+                let text = String::from_utf8(answer.out)
+                    .map_err(|e| GhError::Undecodable(Decode::utf8(&e.utf8_error())))?;
+                serde_json::from_str(&text).map_err(|e| GhError::Undecodable(Decode::json(&e)))
             }
             code => Err(GhError::Failed(code)),
         }
@@ -615,7 +703,15 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         // The byte 0xFF inside a title: a lossy conversion turns it into valid JSON.
         let body = r#"printf '[{"title":"a\377","url":"u"}]'"#;
         let gh = SystemGh::at(script(dir.path(), body), GH_TIMEOUT);
-        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
+        let err = gh.search("x").unwrap_err();
+        let GhError::Undecodable(cause) = &err else {
+            panic!("{err:?}");
+        };
+        // `[{"title":"a` is 13 bytes, and the byte 0xFF is one bad byte.
+        assert_eq!(
+            cause.to_string(),
+            "not UTF-8: valid up to byte 13, bad sequence length 1"
+        );
     }
 
     /// Whether `pid` is gone: no such process, or one that is only waiting to be reaped.

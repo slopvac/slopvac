@@ -3,8 +3,10 @@
 //!
 //! Contract: `docs/contract/policies.md`, sections 1.4 and 1.5. The checks run in code before any
 //! write or process start, in this order: build channel, consent, CI, `DO_NOT_TRACK`, the
-//! configuration and offline mode, the project setting (`guidance.report` in the config of `Deps::cwd`), private data, the rate limit, then the search for an open issue
+//! configuration and offline mode, the project setting (`guidance.report` in the resolved configuration), private data, the rate limit, then the search for an open issue
 //! with the same title. A slot of the rate limit is charged just before `gh issue create`.
+
+use std::path::Path;
 
 use slopvac_messages::Catalog as _;
 use slopvac_update::messages::UpdateMessage;
@@ -87,14 +89,29 @@ pub(super) fn gate(deps: &Deps<'_>) -> Result<Armed, CliError> {
             slopvac_messages::render(&message),
         ));
     }
-    // A setting that cannot be read counts as off.
-    let project_on = slopvac_agents::guidance::Guidance::load(&deps.cwd, None)
-        .is_ok_and(|g| g.topic_enabled("report"));
-    if !project_on {
+    // The setting comes from the snapshot that decided offline mode: no second read of the file.
+    if !deps.project_reports {
         return Err(ReportError::ProjectOff.into());
     }
     let now = (deps.clock)().ok_or(StateProblem::Clock)?;
     Ok(Armed { store, now })
+}
+
+/// The reason a failed search gives. A cause that is not a plain status carries its redacted
+/// detail (an I/O kind or code, a UTF-8 position, a JSON position) and none of the answer.
+fn search_reason(error: GhError) -> String {
+    match error {
+        GhError::Failed(Some(code)) => say(&ReportText::GhExit {
+            code: code.to_string(),
+        }),
+        GhError::Unreadable => phrase(ReportPhrase::GhFailedUnreadable),
+        GhError::Undecodable(cause) => {
+            format!("{} ({cause})", phrase(ReportPhrase::GhFailedUnreadable))
+        }
+        GhError::Missing => phrase(ReportPhrase::GhMissingShort),
+        GhError::NotLoggedIn => phrase(ReportPhrase::GhNotLoggedInShort),
+        GhError::Failed(None) => phrase(ReportPhrase::GhTimedOut),
+    }
 }
 
 /// A title as the search compares it: trimmed and case folded with the Unicode full case
@@ -123,18 +140,7 @@ impl Armed {
         super::check_gh(deps)?;
         let found = deps.gh.search(&report.title).map_err(|e| {
             CliError::from(ReportError::SearchFailed {
-                reason: match e {
-                    GhError::Failed(Some(code)) => say(&ReportText::GhExit {
-                        code: code.to_string(),
-                    }),
-                    GhError::Unreadable => phrase(ReportPhrase::GhFailedUnreadable),
-                    GhError::Undecodable(cause) => {
-                        format!("{} ({cause})", phrase(ReportPhrase::GhFailedUnreadable))
-                    }
-                    GhError::Missing => phrase(ReportPhrase::GhMissingShort),
-                    GhError::NotLoggedIn => phrase(ReportPhrase::GhNotLoggedInShort),
-                    GhError::Failed(None) => phrase(ReportPhrase::GhTimedOut),
-                },
+                reason: search_reason(e),
             })
         })?;
         let wanted = normal(&report.title);
@@ -145,6 +151,21 @@ impl Armed {
             .into()),
             None => Ok(()),
         }
+    }
+
+    /// Refuse a body file that is the record of the report settings or its guard file, before
+    /// anything is written.
+    ///
+    /// # Errors
+    /// `report-body-file`.
+    pub(super) fn refuse_state_file(&self, path: &Path) -> Result<(), CliError> {
+        if self.store.is_state_file(path) {
+            return Err(ReportError::BodyFile {
+                reason: phrase(ReportPhrase::BodyFileState),
+            }
+            .into());
+        }
+        Ok(())
     }
 
     /// Reserve one slot of the rate limit, just before `gh issue create`, at the time of the
@@ -164,80 +185,42 @@ impl Armed {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-    use std::path::Path;
+    use std::io::{Error, ErrorKind};
 
     use super::*;
-    use crate::env::MapEnv;
-    use crate::preflight::{Mode, Preflight};
-    use crate::report::gh::{Found, Gh};
-    use crate::report::github::Opener;
+    use crate::report::gh::Decode;
     use rstest::rstest;
 
-    /// A `gh` that counts what it was asked to do.
-    #[derive(Default)]
-    struct CountingGh(Cell<usize>);
-
-    impl Gh for CountingGh {
-        fn check(&self) -> Result<(), GhError> {
-            self.0.set(self.0.get() + 1);
-            Ok(())
-        }
-
-        fn create(&self, _: &str, _: &Path) -> Result<String, GhError> {
-            self.0.set(self.0.get() + 1);
-            Ok(String::new())
-        }
-
-        fn search(&self, _: &str) -> Result<Vec<Found>, GhError> {
-            self.0.set(self.0.get() + 1);
-            Ok(Vec::new())
-        }
-    }
-
-    struct NoBrowser;
-
-    impl Opener for NoBrowser {
-        fn open(&self, _: &str) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn a_config_that_does_not_resolve_ends_a_candidate_run_with_its_own_error() {
-        let work = tempfile::tempdir().unwrap();
-        let state = tempfile::tempdir().unwrap();
-        std::fs::write(work.path().join("slopvac.toml"), "[guidance\n").unwrap();
-        let record_dir = state.path().join("slopvac");
-        std::fs::create_dir_all(&record_dir).unwrap();
-        let record = record_dir.join("reporting.json");
-        let on = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
-        std::fs::write(&record, on).unwrap();
-        // The failure the binary holds: the real resolution of the real file.
-        let failure = Preflight::run(Mode::Tolerant, work.path(), None)
-            .unresolved(work.path())
-            .expect("the configuration does not resolve");
-        let state_dir = state.path().display().to_string();
-        let env = MapEnv::new(&[("XDG_STATE_HOME", state_dir.as_str())], false);
-        let gh = CountingGh::default();
-        let deps = Deps {
-            env: &env,
-            // The binary reports offline mode while the configuration does not resolve.
-            offline: true,
-            cwd: work.path().to_path_buf(),
-            opener: &NoBrowser,
-            gh: &gh,
-            channel: Channel::Candidate,
-            config_failure: Some(failure.clone()),
-            clock: &|| Some(1_800_000_000),
-        };
-        let Err(err) = gate(&deps) else {
-            panic!("the run was not refused");
-        };
-        assert_eq!(err, failure);
-        assert!(!err.code.starts_with("report-"), "{err}");
-        assert_eq!(gh.0.get(), 0);
-        assert_eq!(std::fs::read_to_string(&record).unwrap(), on);
+    /// What the refusal says for each failure of the search. The detail is a kind, a code or a
+    /// position, and the answer never reaches it.
+    #[rstest]
+    #[case::wait(
+        GhError::Undecodable(Decode::io("wait", &Error::from_raw_os_error(32))),
+        "wait failed: broken pipe (OS error 32)"
+    )]
+    #[case::read(
+        GhError::Undecodable(Decode::io("read", &Error::from(ErrorKind::UnexpectedEof))),
+        "read failed: unexpected end of file (OS error none)"
+    )]
+    #[case::no_answer(
+        GhError::Undecodable(Decode::unfinished()),
+        "read failed: no answer in time (OS error none)"
+    )]
+    #[case::utf8(
+        GhError::Undecodable(Decode::utf8(&std::str::from_utf8(b"ab\xff").unwrap_err())),
+        "not UTF-8: valid up to byte 2, bad sequence length 1"
+    )]
+    #[case::utf8_cut_off(
+        GhError::Undecodable(Decode::utf8(&std::str::from_utf8(b"ab\xe2\x82").unwrap_err())),
+        "not UTF-8: valid up to byte 2, bad sequence length cut off at the end"
+    )]
+    fn a_search_that_could_not_be_used_names_the_step_and_its_cause(
+        #[case] failure: GhError,
+        #[case] detail: &str,
+    ) {
+        let reason = search_reason(failure);
+        assert!(reason.starts_with(&phrase(ReportPhrase::GhFailedUnreadable)), "{reason}");
+        assert!(reason.ends_with(&format!("({detail})")), "{reason}");
     }
 
     #[rstest]

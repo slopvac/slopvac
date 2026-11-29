@@ -37,6 +37,7 @@ pub mod redact;
 pub mod report;
 mod review_provider;
 pub mod rule_catalog;
+mod report_dispatch;
 mod run;
 pub mod severity;
 pub mod stdin;

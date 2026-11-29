@@ -129,6 +129,7 @@ cli-report-body-file-create text
 cli-report-body-file-help text
 cli-report-body-file-not-utf8 text
 cli-report-body-file-replace text
+cli-report-body-file-state text
 cli-report-body-file-stdin text
 cli-report-body-file-write text
 cli-report-body-written text
@@ -178,6 +179,7 @@ cli-report-open-help text
 cli-report-output-failed text
 cli-report-possible text
 cli-report-preview text
+cli-report-read-failure text
 cli-report-sample-not-regular text
 cli-report-sample-not-utf8 text
 cli-report-sample-open text
@@ -185,6 +187,7 @@ cli-report-sample-read text
 cli-report-sample-too-large text
 cli-report-title-help text
 cli-report-unattended-help text
+cli-report-utf8-failure text
 cli-report-warning text
 cli-report-write-failed text
 cli-report-yes-help text

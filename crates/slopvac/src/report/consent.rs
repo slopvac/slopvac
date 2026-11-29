@@ -316,6 +316,24 @@ impl From<StateProblem> for ClaimError {
     }
 }
 
+/// Whether two paths name one file. Two files that exist are compared by device and inode, which
+/// sees through links and `..`. When one does not exist, the comparison is by file name in the
+/// resolved directory.
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+        return x.dev() == y.dev() && x.ino() == y.ino();
+    }
+    let resolved = |p: &Path| {
+        let parent = p
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        Some((std::fs::canonicalize(parent).ok()?, p.file_name()?.to_owned()))
+    };
+    matches!((resolved(a), resolved(b)), (Some(x), Some(y)) if x == y)
+}
+
 /// The clock of a run: the time in Unix seconds, or `None` before 1970.
 pub(super) type Clock<'a> = dyn Fn() -> Option<u64> + 'a;
 
@@ -403,6 +421,15 @@ impl Store {
         Ok(self.read()?.map_or(0, |r| {
             r.unattended.iter().filter(|t| counts(**t, now)).count()
         }))
+    }
+
+    /// Whether `path` is the record or its guard file: by name, through a symlink, through a
+    /// hard link (the same device and inode) or through `..`. A file that does not exist yet
+    /// counts by its name in the directory it would be created in.
+    pub(super) fn is_state_file(&self, path: &Path) -> bool {
+        [RECORD_FILE, LOCK_FILE]
+            .iter()
+            .any(|name| same_file(path, &self.dir.join(name)))
     }
 
     /// Reserve one slot of the rate limit, under the guard lock: read the clock, drop the
@@ -523,6 +550,39 @@ mod tests {
         );
         let written = std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap();
         assert!(written.contains("\"unattended\":[100]"), "{written}");
+    }
+
+    #[test]
+    fn a_slot_that_waits_for_the_guard_lock_records_the_time_after_the_wait() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+        use std::time::{Duration, Instant};
+
+        let dir = tempfile::tempdir().unwrap();
+        let record = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(dir.path().join(RECORD_FILE), record).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let time = AtomicU64::new(100);
+        let read = AtomicBool::new(false);
+        let clock = || {
+            read.store(true, SeqCst);
+            Some(time.load(SeqCst))
+        };
+        // Another run holds the guard while the clock moves on.
+        let guard = store.lock().unwrap();
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| store.reserve(&clock).unwrap().record().unwrap());
+            // A clock read before the lock shows here at once. Code that reads it after the lock
+            // never does, so the wait ends at its bound.
+            let bound = Instant::now() + Duration::from_millis(500);
+            while !read.load(SeqCst) && Instant::now() < bound {
+                std::thread::yield_now();
+            }
+            time.store(200, SeqCst);
+            drop(guard);
+            waiter.join().unwrap();
+        });
+        let written = std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap();
+        assert!(written.contains("\"unattended\":[200]"), "{written}");
     }
 
     #[test]
