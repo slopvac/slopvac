@@ -52,6 +52,10 @@ const LINT_NOTICE_EXCLUDED: &[(&str, &str)] = &[
         "extract-output-invalid",
         "described in the extraction bullet of 3.5",
     ),
+    (
+        "comment-rules-not-run",
+        "an info notice that the exit 2 bullet of 3.5 describes",
+    ),
 ];
 
 /// Sync and trust codes that the sync-trust table leaves out, with the reason.
