@@ -76,8 +76,15 @@ impl RunPlugins {
         let dirs = crate::run::plugin_dirs(&crate::env::SystemEnv, self.root.clone())?;
         // One policy, with the user's pins, decides both the pin check of each entry and the
         // key a trust answer binds.
-        let (policy, revocations) = crate::run::trust_inputs(&dirs.state_dir, &self.root)?;
-        let trust = RecordedTrust::new(&dirs.state_dir, &dirs.cache_dir, &policy, revocations);
+        let (policy, revocations, trusted_env) =
+            crate::run::trust_inputs(&crate::env::SystemEnv, &dirs.state_dir, &self.root)?;
+        let trust = RecordedTrust::new(
+            &dirs.state_dir,
+            &dirs.cache_dir,
+            &policy,
+            revocations,
+            trusted_env,
+        );
         let store = Store::new(&dirs.cache_dir);
         let packs = Packs::with_synced_within(
             &self.ids,

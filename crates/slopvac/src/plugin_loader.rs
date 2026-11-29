@@ -21,6 +21,7 @@ use slopvac_packs::{
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
+use slopvac_plugins::oci::Digest;
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError, verified_signer};
@@ -215,22 +216,25 @@ pub(crate) struct RecordedTrust<'a> {
     plugins: Store,
     policy: &'a KeyPolicy,
     revocations: Revocations,
+    trusted_env: Vec<Digest>,
 }
 
 impl<'a> RecordedTrust<'a> {
-    /// The trust store in `state_dir`, the plugin store at `store_dir`, the keys of `policy` and
-    /// the revocation cache `revocations`.
+    /// The trust store in `state_dir`, the plugin store at `store_dir`, the keys of `policy`,
+    /// the revocation cache `revocations` and the content hashes that `SLOPVAC_TRUST` names.
     pub(crate) fn new(
         state_dir: &Path,
         store_dir: &Path,
         policy: &'a KeyPolicy,
         revocations: Revocations,
+        trusted_env: Vec<Digest>,
     ) -> Self {
         Self {
             trust_dir: state_dir.to_path_buf(),
             plugins: Store::new(store_dir),
             policy,
             revocations,
+            trusted_env,
         }
     }
 }
@@ -257,7 +261,7 @@ impl TrustQuery for RecordedTrust<'_> {
         };
         let gate = TrustGate::new(
             TrustStore::open(&self.trust_dir),
-            Vec::new(),
+            self.trusted_env.clone(),
             vec![plugin.clone()],
         )
         .with_revocation_cache(self.revocations.clone());
