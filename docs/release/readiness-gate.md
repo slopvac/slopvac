@@ -71,6 +71,26 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 
 The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py`.
 
+## Installed binary budgets
+
+`scripts/perf/binary-budgets.toml` holds the bars that `perf-installed-binary` enforces.
+
+- **Reference platform:** Linux x86_64, on the runner of the release-gate job (`ubuntu-24.04`). The numbers come from a release build, 20 runs after 3 warm-up runs. Numbers from another machine do not set a budget, because time differs between machines, and peak RSS differs between Linux and macOS.
+- **Peak RSS** protects the fixed cost of starting a command: the binary code it touches and the rule set-up. In the measured scenarios that cost does not grow with the input. The README scenarios, the largest inputs, catch a cost that starts to grow with it.
+- **Median time** protects the latency of each scenario. **The p95 time** protects the slow tail, with more room for the noise of a shared runner.
+- **Binary size** protects the download, and the part of peak RSS that comes from the binary file.
+
+Each budget is the measured value times a fixed factor, rounded up:
+
+| Metric | Factor | Floor | Rounded up to a multiple of |
+|---|---|---|---|
+| Peak RSS (KiB) | 1.25 | none | 1024 |
+| Binary size (bytes) | 1.25 | none | 1048576 |
+| Median time (milliseconds) | 1.5 | 50 | 25 |
+| p95 time (milliseconds) | 2 | 100 | 50 |
+
+A budget may go down in any change. To raise one, measure again on the reference platform, apply the same factors and say in the pull request why the cost rose. The budgets hold the measured cost and do not approve it: a slow command stays a defect even when it is inside its budget.
+
 ## Recorded approvals
 
 A person gives these approvals, so the script reads them from `scripts/release-evidence.toml`. The lead creates and fills that file, and it is not committed with the script. A missing file fails every item below.
