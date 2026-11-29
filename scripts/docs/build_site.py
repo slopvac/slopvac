@@ -177,8 +177,6 @@ def _rule_page(category: dict, rule: dict) -> str:
     lines += ["", "## Provenance", "", _text(citation["source"])]
     if citation.get("url"):
         lines += ["", f"<{citation['url']}>"]
-    if citation.get("note"):
-        lines += ["", _text(citation["note"])]
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
         if citation.get(key):
             lines += ["", f"{label}: {code(citation[key])}"]
