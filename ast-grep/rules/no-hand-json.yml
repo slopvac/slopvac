@@ -38,6 +38,7 @@ ignores:
   - "**/tests.rs" # exempt glob
   - crates/slopvac-plugins/src/protocol_corpus.rs # exempt test-module
   - crates/slopvac-config/src/schema/patterns.rs # exempt test-module
+  - crates/slopvac-context/src/schema/patterns.rs # exempt test-module
   # Schema generation: transforms, conditions and fragments of a generated schema.
   - crates/slopvac-agents/src/schema.rs # allow schema-generation 29
   - crates/slopvac-config/src/wire.rs # allow schema-generation 4

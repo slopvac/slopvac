@@ -28,6 +28,15 @@ pub enum LintOptionError {
         /// The names of the shipped styles, comma separated.
         shipped: String,
     },
+    /// A `categories` key in a config layer names no category that any plugin ships.
+    #[code("config-unknown-category")]
+    #[message("{location}: unknown category {category}; use a category from `slopvac rules`")]
+    UnknownCategory {
+        /// Where the key is, as the report shows the config file: `<layer> <file>:<line>:<column>`.
+        location: String,
+        /// The key as written, quoted.
+        category: String,
+    },
     /// A bare category name that more than one plugin ships.
     #[code("ambiguous-category")]
     #[message(
@@ -119,4 +128,14 @@ pub enum LintSettingsText {
     #[code("lint-genre-unregistered-unplaced")]
     #[text("`genre` names no registered genre")]
     GenreUnregisteredUnplaced,
+    /// A value that the settings builder takes from a config that passed its checks was refused.
+    /// No such value can fail, so this code marks a defect in slopvac.
+    #[code("settings-invalid")]
+    #[message("{what}: {detail}")]
+    SettingsInvalid {
+        /// The step that failed, one of a fixed list of names.
+        what: String,
+        /// The library's own error text for a fixed or registered identifier.
+        detail: String,
+    },
 }
