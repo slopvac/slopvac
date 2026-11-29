@@ -88,6 +88,7 @@ impl RunPlugins {
         let packs = Packs::with_synced_within(
             &self.ids,
             &lock,
+            &self.root,
             &store,
             &trust,
             &policy,

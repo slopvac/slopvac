@@ -136,6 +136,7 @@ fn load(w: &World, lock: &Lockfile, policy: &KeyPolicy) -> Result<Vec<String>, S
     load_synced(
         &[PackId::new("rulepack").unwrap()],
         lock,
+        w.dir.path(),
         &w.store(),
         &NoTrust,
         policy,

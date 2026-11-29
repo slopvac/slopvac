@@ -20,7 +20,7 @@ use slopvac_packs::{
 };
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
-use slopvac_plugins::lock::{LockedPack, SourceKind};
+use slopvac_plugins::lock::LockedPack;
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError, verified_signer};
@@ -126,25 +126,18 @@ impl<'a> InstalledPlugins<'a> {
         }
     }
 
-    /// The directory sync left for `locked` and the tree hash the lock pins for it. A path
-    /// source that sync used in place has the hash in the lock; any other source has it derived
-    /// from the lock and the cached archive.
+    /// The directory sync left for `locked` and the tree hash the lock pins for it, as the
+    /// synced load resolves them ([`Store::installed_tree`]).
     fn synced_tree(&self, locked: &LockedPack) -> Result<(PathBuf, TreeHash), LoadRefusal> {
         let id = locked.id.to_string();
-        if let SourceKind::Path(rel) = locked.source.kind() {
-            let dir = self.project_root.join(rel);
-            if dir.is_dir() {
-                let pinned = TreeHash::parse(locked.digest.as_str())
-                    .map_err(|_| SyncedError::Tampered { id })?;
-                return Ok((dir, pinned));
-            }
-        }
         // STUB(slopvac-8l4.9.28): no executable set is configured yet, so sync and the loader
         // both use the empty one.
-        match self
-            .store
-            .verified_tree(locked, &HashSet::new(), Limits::default())
-        {
+        match self.store.installed_tree(
+            &self.project_root,
+            locked,
+            &HashSet::new(),
+            Limits::default(),
+        ) {
             Ok(Some(tree)) => Ok((tree.dir, tree.hash)),
             Ok(None) => Err(SyncedError::NotInstalled { id }.into()),
             Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }.into()),
