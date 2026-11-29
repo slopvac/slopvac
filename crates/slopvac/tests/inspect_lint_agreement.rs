@@ -213,15 +213,23 @@ fn every_command_accepts_and_refuses_the_same_style_names(
 #[rstest]
 fn every_refusal_lists_the_legacy_styles(#[values("lint", "rules", "explain")] cmd: &str) {
     let dir = project("schema_version = 3\nstyles = [\"no-such-style\"]\n");
-    let out = slopvac(dir.path()).args(command(cmd)).output().expect("run");
+    let out = slopvac(dir.path())
+        .args(command(cmd))
+        .output()
+        .expect("run");
     let stderr = String::from_utf8_lossy(&out.stderr);
     let shipped = stderr
         .split_once("the styles that ship are: ")
         .and_then(|(_, rest)| rest.lines().next())
-        .map(|list| list.trim_end().trim_end_matches('.'))
-        .unwrap_or_else(|| panic!("{cmd}: no list of shipped styles: {stderr}"));
+        .unwrap_or_else(|| panic!("{cmd}: no list of shipped styles: {stderr}"))
+        .trim_end()
+        .trim_end_matches('.');
     let names: Vec<&str> = shipped.split(", ").collect();
-    for legacy in ["core:legacy-strict", "core:legacy-normal", "core:legacy-relaxed"] {
+    for legacy in [
+        "core:legacy-strict",
+        "core:legacy-normal",
+        "core:legacy-relaxed",
+    ] {
         assert!(
             names.contains(&legacy),
             "{cmd} lists {names:?}, without {legacy}"
