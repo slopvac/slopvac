@@ -478,3 +478,32 @@ fn a_bad_slopvac_trust_entry_leaves_a_plugins_command_that_needs_no_trust_unchan
     assert_eq!(with.status.code(), without.status.code(), "{stderr}");
     assert_eq!(with.stdout, without.stdout, "{stderr}");
 }
+
+/// `plugins trust` loads a code plugin, so it needs the trust answer: a bad entry stops it with
+/// `trust-env-invalid` before it records anything, and shows no byte of the entry.
+#[test]
+fn a_bad_slopvac_trust_entry_stops_plugins_trust_with_trust_env_invalid_and_shows_none_of_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
+        .args(["--offline", "plugins", "trust", "acme"])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
+    assert_no_byte_of_the_bad_entry(&stdout, "stdout");
+    assert_no_byte_of_the_bad_entry(&stderr, "stderr");
+}

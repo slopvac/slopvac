@@ -260,6 +260,8 @@ mod tests {
         let r = store(Path::new("/project"), &e).unwrap();
         assert_eq!(slopvac_messages::Catalog::code(&r), "trust-env-invalid");
         assert!(r.to_string().starts_with("entry 1 of SLOPVAC_TRUST"), "{r}");
+        // One wording: the library error and the reported failure read the same.
+        assert_eq!(r.to_string(), e.to_string());
         assert!(!r.to_string().contains("secret"), "{r}");
     }
 

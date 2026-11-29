@@ -541,13 +541,13 @@ fn utc_now() -> String {
 
 /// The compiled keys with the user's pins from the trust store in `state_dir`, and the
 /// revocation cache there. `slopvac plugins` and a lint run's load of synced plugins read the
-/// same keys and the same pins. The third value is the content hashes that `SLOPVAC_TRUST`
-/// names, read here for every command and wherever the variable is set.
+/// same keys and the same pins. The third value is `SLOPVAC_TRUST`, read here for every command
+/// wherever the variable is set. It is parsed only when a code plugin needs a trust answer.
 ///
 /// # Errors
 /// `plugins-setup-failed` when the compiled keys or the revocation source do not parse, the
-/// trust store's code when its pins cannot be read or `SLOPVAC_TRUST` holds a token that is not
-/// a content hash, and the revocation cache's own code when it cannot be set up.
+/// trust store's code when its pins cannot be read, and the revocation cache's own code when it
+/// cannot be set up.
 pub(crate) fn trust_inputs(
     env: &dyn Env,
     state_dir: &std::path::Path,
@@ -556,7 +556,7 @@ pub(crate) fn trust_inputs(
     (
         slopvac_plugins::sign::KeyPolicy,
         slopvac_plugins::revoke::Revocations,
-        Vec<slopvac_plugins::oci::Digest>,
+        slopvac_plugins::trust::TrustEnv,
     ),
     CliError,
 > {
@@ -576,12 +576,18 @@ pub(crate) fn trust_inputs(
     let revocations = revoke::Revocations::with_compiled_root(state_dir, source, &utc_now())
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     let trusted_env =
-        slopvac_plugins::trust::parse_trust_env(&env.var("SLOPVAC_TRUST").unwrap_or_default())
-            .map_err(|e| {
-                let e = slopvac_plugins::RunError::trust_store(root, &e);
-                CliError::new(e.code(), e.to_string())
-            })?;
+        slopvac_plugins::trust::TrustEnv::new(&env.var("SLOPVAC_TRUST").unwrap_or_default());
     Ok((policy, revocations, trusted_env))
+}
+
+/// The refusal of a `SLOPVAC_TRUST` that holds an entry that is not a content hash: the code
+/// `trust-env-invalid` and the position of the entry, never the entry.
+pub(crate) fn trust_env_error(
+    error: &slopvac_plugins::trust::TrustError,
+    root: &std::path::Path,
+) -> CliError {
+    let e = slopvac_plugins::RunError::trust_store(root, error);
+    CliError::new(e.code(), e.to_string())
 }
 
 /// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config

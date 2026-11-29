@@ -157,10 +157,8 @@ pub(crate) enum TrustMessage {
     /// one-based position and never shows the entry, because it may be a secret that was pasted
     /// into the variable (policies.md, section 1.7).
     #[code("trust-env-invalid")]
-    #[message(
-        "entry {position} of SLOPVAC_TRUST is not a sha256 content hash, so SLOPVAC_TRUST trusts nothing; it names hashes only, never a name or a tag"
-    )]
-    TrustEnvInvalid { position: usize },
+    #[message("{detail}")]
+    TrustEnvInvalid { detail: String },
 }
 
 /// Sentences with parameters: trust store failures, program and environment refusals, and the
@@ -182,7 +180,7 @@ pub(crate) enum TrustText {
     /// `SLOPVAC_TRUST` names something other than a content hash.
     #[code("plugins-trust-not-a-hash")]
     #[text(
-        "entry {position} of SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag"
+        "entry {position} of SLOPVAC_TRUST is not a sha256 content hash, so SLOPVAC_TRUST trusts nothing; it names hashes only, never a name or a tag"
     )]
     NotAHash { position: usize },
     /// The program cannot be tied to the verified tree or the allowlist.
@@ -973,9 +971,13 @@ pub(crate) fn not_a_hash(position: usize) -> String {
     TrustText::NotAHash { position }.to_string()
 }
 
-/// The reported message of `trust-env-invalid`, by the position of the entry.
+/// The reported message of `trust-env-invalid`, by the position of the entry. It is the sentence
+/// of [`not_a_hash`], so the library error and the reported failure read the same.
 pub(crate) fn trust_env_invalid(position: usize) -> String {
-    TrustMessage::TrustEnvInvalid { position }.to_string()
+    TrustMessage::TrustEnvInvalid {
+        detail: not_a_hash(position),
+    }
+    .to_string()
 }
 
 pub(crate) fn namespace_bound(registry: &str, namespace: &str, existing: &str) -> String {
@@ -1681,9 +1683,9 @@ mod tests {
                 "the cached revocation list (issued I) expired at E; run `slopvac plugins sync` online",
             ),
             (
-                TrustMessage::TrustEnvInvalid { position: 2 },
+                TrustMessage::TrustEnvInvalid { detail: s("D") },
                 "trust-env-invalid",
-                "entry 2 of SLOPVAC_TRUST is not a sha256 content hash, so SLOPVAC_TRUST trusts nothing; it names hashes only, never a name or a tag",
+                "D",
             ),
         ];
         let all = registered();
@@ -1742,7 +1744,7 @@ mod tests {
             ),
             (
                 TrustText::NotAHash { position: 3 },
-                "entry 3 of SLOPVAC_TRUST is not a sha256 content hash; it names hashes only, never a name or a tag",
+                "entry 3 of SLOPVAC_TRUST is not a sha256 content hash, so SLOPVAC_TRUST trusts nothing; it names hashes only, never a name or a tag",
             ),
             (
                 TrustText::ProgramRefused { why: s("w") },

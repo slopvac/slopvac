@@ -1148,12 +1148,50 @@ fn set_private_file(_: &Path) -> Result<(), TrustError> {
 /// [`TrustError::NotAHash`], with the one-based position of the first entry that is not a
 /// `sha256:` content hash. One bad entry voids the whole value.
 pub fn parse_trust_env(value: &str) -> Result<Vec<Digest>, TrustError> {
+    parse_entries(value).map_err(TrustError::NotAHash)
+}
+
+/// The hashes of `value`, or the one-based position of the first entry that is not one.
+fn parse_entries(value: &str) -> Result<Vec<Digest>, usize> {
     value
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|t| !t.is_empty())
         .enumerate()
-        .map(|(i, t)| Digest::parse(t).map_err(|_| TrustError::NotAHash(i + 1)))
+        .map(|(i, t)| Digest::parse(t).map_err(|_| i + 1))
         .collect()
+}
+
+/// The value of `SLOPVAC_TRUST`, parsed once and only when a command asks for a trust answer.
+///
+/// A command that loads or starts no code plugin never asks, so a bad entry cannot stop it.
+/// Clones share one parse, so every caller of a run sees the same answer. One bad entry voids
+/// the whole value.
+#[derive(Debug, Clone, Default)]
+pub struct TrustEnv {
+    raw: std::sync::Arc<str>,
+    parsed: std::sync::Arc<std::sync::OnceLock<Result<Vec<Digest>, usize>>>,
+}
+
+impl TrustEnv {
+    /// The value of the variable, unparsed. An unset variable is the empty string.
+    #[must_use]
+    pub fn new(raw: &str) -> Self {
+        Self {
+            raw: raw.into(),
+            parsed: std::sync::Arc::default(),
+        }
+    }
+
+    /// The hashes that the variable names, parsed on the first call.
+    ///
+    /// # Errors
+    /// [`TrustError::NotAHash`] with the position of the first entry that is not a content hash.
+    pub fn hashes(&self) -> Result<&[Digest], TrustError> {
+        match self.parsed.get_or_init(|| parse_entries(&self.raw)) {
+            Ok(hashes) => Ok(hashes),
+            Err(position) => Err(TrustError::NotAHash(*position)),
+        }
+    }
 }
 
 /// A plugin that sync verified and extracted.

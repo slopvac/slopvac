@@ -95,7 +95,12 @@ impl RunPlugins {
             Limits::default(),
             reserved,
         )
-        .map_err(refusal)?;
+        .map_err(|error| {
+            trust.refused_env().map_or_else(
+                || refusal(error),
+                |bad| crate::run::trust_env_error(&bad, &self.root),
+            )
+        })?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(packs.into_rule_sets().into_iter().skip(1).collect())
     }
