@@ -340,6 +340,8 @@ _CUSTOM_NEW = """\
     with:
       # The plan also runs on pull requests, which cannot publish.
       require-candidate: ${{ !github.event.pull_request }}
+      # A gate that fails in the PyPI workflow stops this release too.
+      peer-workflow: publish-pypi.yml
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 """

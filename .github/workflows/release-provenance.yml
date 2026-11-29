@@ -20,6 +20,12 @@ on:
         description: Fail unless the passed-candidate check ran and passed.
         type: boolean
         default: true
+      peer-workflow:
+        description: >-
+          File name of the other release workflow. When set, the job also waits for
+          that workflow's release gate job on this tag and fails unless it succeeded.
+        type: string
+        default: ""
     secrets:
       RELEASE_APP_PRIVATE_KEY:
         description: >-
@@ -42,7 +48,8 @@ jobs:
   provenance:
     name: Stable release has a passed candidate
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The peer check waits up to two hours (scripts/release_provenance.py).
+    timeout-minutes: 135
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +69,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/release_provenance.py check-stable "$TAG" --repo "$REPO" --sha "$EVENT_SHA"
+
+      # A stable tag starts publish-pypi.yml and release.yml, and each runs its own
+      # release gate. This step makes each wait for the other's gate job, so a gate
+      # that fails in either workflow stops both. It reads Actions runs with the
+      # workflow token and fails closed.
+      - name: Check the peer release gate
+        id: peer
+        if: ${{ inputs.require-candidate && inputs.peer-workflow != '' && github.ref_type == 'tag' }}
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          EVENT_SHA: ${{ github.sha }}
+          PEER_WORKFLOW: ${{ inputs.peer-workflow }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release_provenance.py check-peer-gate "$TAG" --repo "$REPO" --sha "$EVENT_SHA" --workflow "$PEER_WORKFLOW"
 
       # GitHub returns bypass_actors only to a token that can administer the
       # repository, which GITHUB_TOKEN cannot. The release App's installation token
@@ -99,6 +122,12 @@ jobs:
 
       # The steps above skip on a branch. A caller that required the candidate
       # check must not pass on a skip, so fail closed.
+      - name: Fail when a required peer gate check did not pass
+        if: ${{ inputs.require-candidate && inputs.peer-workflow != '' && steps.peer.outcome != 'success' }}
+        run: |
+          echo "::error::The peer release gate was required but did not pass on a tag."
+          exit 1
+
       - name: Fail when a required candidate check did not pass
         if: ${{ inputs.require-candidate && steps.candidate.outcome != 'success' }}
         run: |
