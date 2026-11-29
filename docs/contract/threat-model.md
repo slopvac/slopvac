@@ -642,7 +642,7 @@ Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 
 
 TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case of each stays open:
 
-- TM-10 checks the host's log subscriber, not the `SLOPVAC_LOG` switch.
+- TM-10 checks the host's log output through a test subscriber, not through the `SLOPVAC_LOG` switch.
 - TM-14 checks both caps when the reply is read. Only the case of inserted bytes also checks that the file on disk is unchanged.
 - TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
 
