@@ -3,6 +3,12 @@ fail-fast = true
 # Matches CI, so a hung test ends a local run in minutes.
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# The accuracy ratchet lints the whole eval corpus across every core (about 180 s on
+# one core). It runs alone, so it does not share a small runner with the other tests.
+[[profile.default.overrides]]
+filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)"
+threads-required = "num-cpus"
+
 # Timing-sensitive budget tests (module prefix `perf_budget::`) are noisy on the
 # shared matrix runners. They run only under the `perf` profile, serially.
 [test-groups]
@@ -16,6 +22,10 @@ failure-output = "immediate-final"
 status-level = "pass"
 final-status-level = "slow"
 slow-timeout = { period = "60s", terminate-after = 5 }
+
+[[profile.ci.overrides]]
+filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regressed_against_the_baseline)"
+threads-required = "num-cpus"
 
 [profile.ci.junit]
 path = "junit.xml"
