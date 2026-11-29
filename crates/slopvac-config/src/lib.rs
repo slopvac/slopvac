@@ -53,7 +53,7 @@ pub use schema::{validate_config, validate_frontmatter, validate_plugin_style, v
 pub use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 pub use source::{Setting, bare_source, layer_name, located_source};
 pub use unknown_rule::{UnknownRule, unknown_rules};
-pub use wire::{config_schema, frontmatter_schema, style_schema};
+pub use wire::{MinString, config_schema, frontmatter_schema, style_schema};
 
 /// The spellings of [`Level::ALL`], in the same order: `error`, `warning`, `suggestion` and
 /// `off`. It follows the `Level` declaration, and the config reader and the `RuleLevel`
@@ -72,3 +72,25 @@ pub const DEFAULT_GENRE_SETTINGS: bool = schema::DEFAULT_GENRE_SETTINGS;
 /// inclusive: the value itself is accepted. This is the one source for the config and style
 /// readers and for the `minimum` keyword of the schemas.
 pub const BUDGET_MINIMUM: u32 = schema::MINIMUM;
+
+/// Whether `s` meets the length floor of [`MinString`], the `minLength` of the config, style and
+/// genre schemas. This is the one length check for a string that may not be empty, for the
+/// config reader and every other reader of such a string.
+#[must_use]
+pub fn has_min_length(s: &str) -> bool {
+    schema::has_min_length(s)
+}
+
+/// Whether `s` is a `Ref` of `config.schema.json`: a style or genre name, bare or qualified as
+/// `<plugin>:<name>`. This is the one check for every reader of such a name.
+#[must_use]
+pub fn is_ref(s: &str) -> bool {
+    schema::is_ref(s)
+}
+
+/// Whether `s` is a `RuleKey` of `config.schema.json`: a rule or category name, bare or
+/// qualified as `<plugin>:<id>`. This is the one check for every reader of such a name.
+#[must_use]
+pub fn is_rule_key(s: &str) -> bool {
+    schema::is_rule_key(s)
+}
