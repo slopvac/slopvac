@@ -265,39 +265,6 @@ fn validate_prints_a_schema_for_editors() {
 }
 
 #[test]
-fn setup_list_names_every_harness() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["setup", "--list"])
-        .assert()
-        .code(0)
-        .stdout(predicate::str::contains("agents ").and(predicate::str::contains("claude ")));
-}
-
-#[test]
-fn setup_writes_steering_and_check_then_passes() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["setup", "agents"])
-        .assert()
-        .code(0);
-    assert!(dir.path().join("AGENTS.md").is_file());
-    slopvac(dir.path())
-        .args(["setup", "agents", "--check"])
-        .assert()
-        .code(0);
-}
-
-#[test]
-fn setup_check_exits_1_when_steering_is_missing() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["setup", "agents", "--check"])
-        .assert()
-        .code(1);
-}
-
-#[test]
 fn setup_under_an_external_root_prints_no_absolute_path() {
     let work = tempfile::tempdir().unwrap();
     let outside = tempfile::Builder::new()
@@ -313,21 +280,6 @@ fn setup_under_an_external_root_prints_no_absolute_path() {
     assert_eq!(out.status.code(), Some(0));
     assert!(text.contains("<external>/AGENTS.md"), "{text}");
     assert!(!text.contains("SENTINEL"), "{text}");
-}
-
-#[test]
-fn prime_prints_the_base_guide_and_topics() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .arg("prime")
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("# Slopvac agent guidance"));
-    slopvac(dir.path())
-        .args(["prime", "write"])
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("# Prime: write"));
 }
 
 #[test]
@@ -843,4 +795,64 @@ fn terms_with_an_oversize_file_names_it_without_its_directories() {
     );
     assert_clean(&err, &outside);
     assert!(!err.contains("big dir"), "{err}");
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: opt:setup:--list
+        #[test]
+        fn setup_list_names_every_harness() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["setup", "--list"])
+                .assert()
+                .code(0)
+                .stdout(
+                    predicate::str::contains("agents ").and(predicate::str::contains("claude ")),
+                );
+        }
+
+        /// Compat: opt:setup:harness
+        #[test]
+        fn setup_writes_steering_and_check_then_passes() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["setup", "agents"])
+                .assert()
+                .code(0);
+            assert!(dir.path().join("AGENTS.md").is_file());
+            slopvac(dir.path())
+                .args(["setup", "agents", "--check"])
+                .assert()
+                .code(0);
+        }
+
+        /// Compat: opt:setup:--check
+        #[test]
+        fn setup_check_exits_1_when_steering_is_missing() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .args(["setup", "agents", "--check"])
+                .assert()
+                .code(1);
+        }
+
+        /// Compat: cmd:prime
+        #[test]
+        fn prime_prints_the_base_guide_and_topics() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .arg("prime")
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("# Slopvac agent guidance"));
+            slopvac(dir.path())
+                .args(["prime", "write"])
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("# Prime: write"));
+        }
+    }
 }

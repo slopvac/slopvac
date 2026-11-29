@@ -102,14 +102,6 @@ id = "behavior:bare-path-lint"
 owner = "slopvac-8l4.12.1"
 
 [[row]]
-id = "behavior:category-disable-filters"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "behavior:code-comments-mode"
-owner = "slopvac-8l4.3.14"
-
-[[row]]
 id = "behavior:colour-verbosity"
 owner = "slopvac-8l4.12.1"
 
@@ -130,10 +122,6 @@ id = "behavior:diff-working-tree-untracked"
 owner = "slopvac-8l4.3.19"
 
 [[row]]
-id = "behavior:fix-safe-substitutions"
-owner = "slopvac-8l4.3.17"
-
-[[row]]
 id = "behavior:init-flags"
 owner = "slopvac-8l4.12.8"
 
@@ -148,10 +136,6 @@ owner = "slopvac-8l4.12.11"
 [[row]]
 id = "behavior:inspection-formats"
 owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "behavior:lint-json-schema"
-owner = "slopvac-8l4.2.2"
 
 [[row]]
 id = "behavior:locale-overrides"
@@ -174,10 +158,6 @@ id = "behavior:reference-write"
 owner = "slopvac-8l4.12.10"
 
 [[row]]
-id = "behavior:report-out-open"
-owner = "slopvac-8l4.12.2"
-
-[[row]]
 id = "behavior:rst-linting"
 owner = "slopvac-8l4.3.21"
 
@@ -190,19 +170,7 @@ id = "behavior:setup-root"
 owner = "slopvac-8l4.11.2"
 
 [[row]]
-id = "behavior:stdin-invalid-utf8"
-owner = "slopvac-8l4.12.9"
-
-[[row]]
-id = "behavior:stdin-language"
-owner = "slopvac-8l4.12.9"
-
-[[row]]
 id = "behavior:stdin-name-redaction"
-owner = "slopvac-8l4.12.9"
-
-[[row]]
-id = "behavior:stdin-text"
 owner = "slopvac-8l4.12.9"
 
 [[row]]
@@ -214,28 +182,8 @@ id = "behavior:uvx-install"
 owner = "slopvac-8l4.13.2"
 
 [[row]]
-id = "cmd:doctor"
-owner = "slopvac-8l4.12.5"
-
-[[row]]
-id = "cmd:explain"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "cmd:init"
-owner = "slopvac-8l4.12.8"
-
-[[row]]
-id = "cmd:lint"
-owner = "slopvac-8l4.12.1"
-
-[[row]]
 id = "cmd:onboard"
 owner = "slopvac-8l4.12.10"
-
-[[row]]
-id = "cmd:prime"
-owner = "slopvac-8l4.11.1"
 
 [[row]]
 id = "cmd:reference"
@@ -246,10 +194,6 @@ id = "cmd:root"
 owner = "slopvac-8l4.12.1"
 
 [[row]]
-id = "cmd:rules"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
 id = "cmd:setup"
 owner = "slopvac-8l4.11.2"
 
@@ -258,44 +202,16 @@ id = "hook:slopvac"
 owner = "slopvac-8l4.13.8"
 
 [[row]]
-id = "opt:doctor:--config"
-owner = "slopvac-8l4.12.5"
-
-[[row]]
 id = "opt:doctor:--format"
 owner = "slopvac-8l4.12.5"
-
-[[row]]
-id = "opt:explain:--config"
-owner = "slopvac-8l4.12.11"
 
 [[row]]
 id = "opt:explain:--format"
 owner = "slopvac-8l4.12.11"
 
 [[row]]
-id = "opt:init:--force"
-owner = "slopvac-8l4.12.8"
-
-[[row]]
 id = "opt:init:--harness"
 owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:init:--no-skills"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:init:--path"
-owner = "slopvac-8l4.12.8"
-
-[[row]]
-id = "opt:init:--skip-agents"
-owner = "slopvac-8l4.12.8"
-
-[[row]]
-id = "opt:lint:--category"
-owner = "slopvac-8l4.12.1"
 
 [[row]]
 id = "opt:lint:--config"
@@ -314,32 +230,12 @@ id = "opt:lint:--disable"
 owner = "slopvac-8l4.12.1"
 
 [[row]]
-id = "opt:lint:--explain-config"
-owner = "slopvac-8l4.4.2"
-
-[[row]]
-id = "opt:lint:--fix"
-owner = "slopvac-8l4.3.17"
-
-[[row]]
 id = "opt:lint:--format"
 owner = "slopvac-8l4.12.2"
 
 [[row]]
-id = "opt:lint:--language"
-owner = "slopvac-8l4.12.9"
-
-[[row]]
 id = "opt:lint:--locale"
 owner = "slopvac-8l4.3.12"
-
-[[row]]
-id = "opt:lint:--max-per-100-words"
-owner = "slopvac-8l4.3.8"
-
-[[row]]
-id = "opt:lint:--min-score"
-owner = "slopvac-8l4.3.8"
 
 [[row]]
 id = "opt:lint:--mode"
@@ -348,18 +244,6 @@ owner = "slopvac-8l4.3.14"
 [[row]]
 id = "opt:lint:--no-color"
 owner = "slopvac-8l4.12.1"
-
-[[row]]
-id = "opt:lint:--open"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "opt:lint:--out"
-owner = "slopvac-8l4.12.2"
-
-[[row]]
-id = "opt:lint:--stdin"
-owner = "slopvac-8l4.12.9"
 
 [[row]]
 id = "opt:lint:--verbose"
@@ -390,19 +274,7 @@ id = "opt:root:--version"
 owner = "slopvac-8l4.12.1"
 
 [[row]]
-id = "opt:rules:--category"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "opt:rules:--config"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
 id = "opt:rules:--format"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "opt:rules:--genre"
 owner = "slopvac-8l4.12.11"
 
 [[row]]
@@ -410,25 +282,9 @@ id = "opt:rules:--include-excluded"
 owner = "slopvac-8l4.12.11"
 
 [[row]]
-id = "opt:rules:--kind"
-owner = "slopvac-8l4.12.11"
-
-[[row]]
-id = "opt:setup:--check"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:setup:--list"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
 id = "opt:setup:--remove"
 owner = "slopvac-8l4.11.2"
 
 [[row]]
 id = "opt:setup:--root"
-owner = "slopvac-8l4.11.2"
-
-[[row]]
-id = "opt:setup:harness"
 owner = "slopvac-8l4.11.2"
