@@ -27,8 +27,9 @@ use slopvac_plugins::oci::Digest;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
 use slopvac_plugins::sign::{PinScope, PublicKey};
 use slopvac_plugins::trust::{
-    DeclSummary, FileCause, Revocation, TrustError, TrustGate, TrustInputs, TrustKey, TrustRecord,
-    TrustState, TrustStore, VerifiedPlugin, is_forbidden_env_name, parse_trust_env, trust_hash,
+    DeclSummary, FileCause, Revocation, TrustEnv, TrustError, TrustGate, TrustInputs, TrustKey,
+    TrustRecord, TrustState, TrustStore, VerifiedPlugin, is_forbidden_env_name, parse_trust_env,
+    trust_hash,
 };
 use slopvac_plugins::{PluginDeclaration, PluginError, PluginSpec, SpawnGate};
 
@@ -315,6 +316,21 @@ fn tm29_slopvac_trust_accepts_content_hashes_only() {
         Err(TrustError::NotAHash(2))
     ));
     assert_eq!(parse_trust_env("").unwrap(), Vec::<Digest>::new());
+}
+
+#[test]
+fn slopvac_trust_is_parsed_on_demand_and_every_clone_gives_the_same_answer() {
+    let valid = Digest::of(b"x");
+    let good = TrustEnv::new(&valid.to_string());
+    assert_eq!(good.hashes().unwrap(), [valid]);
+    assert_eq!(good.clone().hashes().unwrap(), good.hashes().unwrap());
+    assert!(TrustEnv::new("").hashes().unwrap().is_empty());
+    assert!(TrustEnv::default().hashes().unwrap().is_empty());
+
+    let bad = TrustEnv::new("sha256:abc");
+    assert!(matches!(bad.hashes(), Err(TrustError::NotAHash(1))));
+    assert!(matches!(bad.clone().hashes(), Err(TrustError::NotAHash(1))));
+    assert!(matches!(bad.hashes(), Err(TrustError::NotAHash(1))));
 }
 
 #[test]

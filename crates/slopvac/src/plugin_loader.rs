@@ -21,11 +21,12 @@ use slopvac_packs::{
 use slopvac_plugins::extract::{ExtractError, Limits, TreeHash, tree_hash_capturing};
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, SourceKind};
-use slopvac_plugins::oci::Digest;
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError, verified_signer};
-use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
+use slopvac_plugins::trust::{
+    TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
+};
 use slopvac_plugins::{LoadError, PluginLoader};
 
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
@@ -216,18 +217,21 @@ pub(crate) struct RecordedTrust<'a> {
     plugins: Store,
     policy: &'a KeyPolicy,
     revocations: Revocations,
-    trusted_env: Vec<Digest>,
+    trusted_env: TrustEnv,
+    /// Set when a trust answer was asked for while `SLOPVAC_TRUST` held a bad entry.
+    env_refused: std::sync::atomic::AtomicBool,
 }
 
 impl<'a> RecordedTrust<'a> {
     /// The trust store in `state_dir`, the plugin store at `store_dir`, the keys of `policy`,
-    /// the revocation cache `revocations` and the content hashes that `SLOPVAC_TRUST` names.
+    /// the revocation cache `revocations` and the value of `SLOPVAC_TRUST`, which is parsed only
+    /// when a code plugin asks for a trust answer.
     pub(crate) fn new(
         state_dir: &Path,
         store_dir: &Path,
         policy: &'a KeyPolicy,
         revocations: Revocations,
-        trusted_env: Vec<Digest>,
+        trusted_env: TrustEnv,
     ) -> Self {
         Self {
             trust_dir: state_dir.to_path_buf(),
@@ -235,12 +239,31 @@ impl<'a> RecordedTrust<'a> {
             policy,
             revocations,
             trusted_env,
+            env_refused: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// The refusal of `SLOPVAC_TRUST`, when a trust answer was asked for while it held a bad
+    /// entry. The query itself can only report that the store gave no answer, so the caller
+    /// reads the cause here when the load fails.
+    pub(crate) fn refused_env(&self) -> Option<TrustError> {
+        if self.env_refused.load(std::sync::atomic::Ordering::Relaxed) {
+            self.trusted_env.hashes().err()
+        } else {
+            None
         }
     }
 }
 
 impl TrustQuery for RecordedTrust<'_> {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        // A bad `SLOPVAC_TRUST` voids the variable, and a code plugin needs the answer, so the
+        // load stops before any file of it loads.
+        let Ok(trusted_env) = self.trusted_env.hashes() else {
+            self.env_refused
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            return Err(TrustQueryError::StoreUnreadable);
+        };
         let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
         // The key that the load's pin check verified, as `plugins trust` takes it. The load ran
         // the same check before it asked, so a failure here is a store that changed under it.
@@ -261,7 +284,7 @@ impl TrustQuery for RecordedTrust<'_> {
         };
         let gate = TrustGate::new(
             TrustStore::open(&self.trust_dir),
-            self.trusted_env.clone(),
+            trusted_env.to_vec(),
             vec![plugin.clone()],
         )
         .with_revocation_cache(self.revocations.clone());

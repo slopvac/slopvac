@@ -30,7 +30,8 @@ use crate::sync::{
     status, status_with_python, update_notices,
 };
 use crate::trust::{
-    NamedFile, RotationFiles, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
+    NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
+    VerifiedPlugin,
 };
 use crate::update::{LISTING_BUDGET_BYTES, Outcome, Updater, list_candidates};
 
@@ -189,7 +190,7 @@ pub struct Runner<'a> {
     now: String,
     configured: Vec<ConfiguredPack>,
     core_version: String,
-    trusted_env: Vec<Digest>,
+    trusted_env: TrustEnv,
     loader: Option<&'a dyn PluginLoader>,
     python: Option<PythonBuild<'a>>,
     envs: Option<&'a EnvStore>,
@@ -216,7 +217,7 @@ impl<'a> Runner<'a> {
             now: now.into(),
             configured: Vec::new(),
             core_version: String::new(),
-            trusted_env: Vec::new(),
+            trusted_env: TrustEnv::default(),
             loader: None,
             python: None,
             envs: None,
@@ -250,11 +251,20 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// The content hashes named in `SLOPVAC_TRUST`.
+    /// The value of `SLOPVAC_TRUST`. It is parsed only when a command asks for a trust answer.
     #[must_use]
-    pub fn with_trusted_env(mut self, hashes: Vec<Digest>) -> Self {
-        self.trusted_env = hashes;
+    pub fn with_trusted_env(mut self, env: TrustEnv) -> Self {
+        self.trusted_env = env;
         self
+    }
+
+    /// Fail with `trust-env-invalid` when `SLOPVAC_TRUST` holds an entry that is not a content
+    /// hash. A command that loads or starts a code plugin, and `status`, ask first.
+    fn require_trust_env(&self) -> Result<(), RunError> {
+        self.trusted_env
+            .hashes()
+            .map(|_| ())
+            .map_err(|e| store_failed(&self.dirs.project_root, &e))
     }
 
     /// The loader of code plugin files.
@@ -311,12 +321,13 @@ impl<'a> Runner<'a> {
         mut spec: PluginSpec,
         code: &'static str,
     ) -> Result<(TrustGate, PluginSpec), String> {
-        let mut gate = TrustGate::new(
-            self.trust_store(),
-            self.trusted_env.clone(),
-            vec![vp.clone()],
-        )
-        .with_revocation_cache(self.revocations.clone());
+        let env = self
+            .trusted_env
+            .hashes()
+            .map_err(|_| withheld(code))?
+            .to_vec();
+        let mut gate = TrustGate::new(self.trust_store(), env, vec![vp.clone()])
+            .with_revocation_cache(self.revocations.clone());
         // From the manifest bytes the loader's hash pass read, never from the disk again.
         let managed =
             PythonRuntime::from_manifest(&vp.root, &vp.manifest).map_err(|_| withheld(code))?;
@@ -368,6 +379,7 @@ impl<'a> Runner<'a> {
         cfg: &HostConfig,
     ) -> Result<Plugin, RunError> {
         const SPAWN_FAILED: &str = "plugin-spawn-failed";
+        self.require_trust_env()?;
         let (gate, spec) = self
             .prepared(vp, spec, SPAWN_FAILED)
             .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
@@ -722,6 +734,14 @@ fn join(parts: &[CliText]) -> String {
 fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let lock = read_lock(runner, false)?;
     let statuses = statuses(runner, &lock)?;
+    // A trust state is reported for each code plugin, so a bad `SLOPVAC_TRUST` stops the report
+    // before it prints a line.
+    if statuses
+        .iter()
+        .any(|s| lock.get(&s.id).is_some_and(|p| p.kind == PackKind::Code))
+    {
+        runner.require_trust_env()?;
+    }
     let current = runner
         .revocations
         .cached()
@@ -945,6 +965,7 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
     let pack = &runner.locked_code(id)?;
+    runner.require_trust_env()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
         detail: line(&detail),
