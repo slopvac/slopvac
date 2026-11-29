@@ -1890,23 +1890,22 @@ pub(crate) mod tests {
         );
     }
 
-    /// No command reaches `settings-invalid` on a config that passed its checks, so this unit
-    /// test pins its text: the step, a colon and the library error as it prints. No contract
-    /// document states the text; the values are the ones main printed.
-    #[rstest]
-    #[case::notice_code("notice code", KebabName::new("Bad").unwrap_err().to_string(), "notice code: invalid kebab-case name \"Bad\"")]
-    #[case::notice("notice", NonEmptyString::new("").unwrap_err().to_string(), "notice: invalid text: empty string")]
-    #[case::genre("genre", GenreId::new("Bad Id").unwrap_err().to_string(), "genre: invalid genre id \"Bad Id\"")]
-    #[case::profile("profile", NonEmptyString::new("").unwrap_err().to_string(), "profile: invalid text: empty string")]
-    fn an_internal_failure_names_the_step_and_the_library_error(
-        #[case] what: &str,
-        #[case] err: String,
-        #[case] text: &str,
-    ) {
-        let error = internal(what, err);
+    /// No command reaches `settings-invalid` on a config that passed its checks, so this test
+    /// builds the one layer that can: an empty profile name, which the settings builder refuses
+    /// as an internal failure. No contract document states the text; it is the one main printed.
+    #[test]
+    fn an_empty_profile_name_is_refused_as_settings_invalid() {
+        let resolved = Resolved::from_layers([vec![Setting::bare(
+            ConfigLayer::Project,
+            &["profile", "name"],
+            json!(""),
+        )]]);
+        let rules = Catalog::load().expect("the rules load");
+        let error = build(&rules, &resolved, Vec::new(), &Overrides::default())
+            .expect_err("an empty profile name is refused");
         assert_eq!(
-            (error.code, error.message.as_str()),
-            ("settings-invalid", text)
+            error,
+            CliError::new("settings-invalid", "profile: invalid text: empty string")
         );
     }
 }
