@@ -1212,3 +1212,75 @@ def test_a_rules_output_of_the_wrong_shape_stops_the_build(
     finally:
         build_site.rules_listing.cache_clear()
     assert message in stop
+
+
+@pytest.fixture(scope="module")
+def real_listing() -> dict:
+    """The listing of the binary built from this checkout."""
+    run = build_site.isolated_run(
+        build_site.slopvac_binary(), "rules", "--format", "json"
+    )
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def _first_core(listing: dict) -> dict:
+    return next(r for r in listing["rules"] if r["id"].startswith("core:"))
+
+
+def _drop_id(listing: dict) -> None:
+    del listing["rules"][0]["id"]
+
+
+def _drop_url(listing: dict) -> None:
+    del _first_core(listing)["url"]
+
+
+def _category_of_the_wrong_type(listing: dict) -> None:
+    listing["categories"][0] = "oops"
+
+
+def _url_of_another_page(listing: dict) -> None:
+    _first_core(listing)["url"] = "https://example.test/v3/rules/other/page/"
+
+
+def _unknown_category(listing: dict) -> None:
+    _first_core(listing)["category"] = "nowhere"
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        pytest.param(_drop_id, "/rules/0: missing id", id="rule-without-id"),
+        pytest.param(_drop_url, "has no `url`", id="rule-without-url"),
+        pytest.param(
+            _category_of_the_wrong_type, "/categories/0", id="category-of-wrong-type"
+        ),
+        pytest.param(_url_of_another_page, "does not end with", id="url-of-another-page"),
+        pytest.param(_unknown_category, "no such category", id="unknown-category"),
+    ],
+)
+def test_a_listing_that_breaks_the_schema_or_its_page_paths_stops_the_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    real_listing: dict,
+    damage,
+    message: str,
+) -> None:
+    damaged = json.loads(json.dumps(real_listing))
+    damage(damaged)
+    feed = tmp_path / "listing.json"
+    feed.write_text(json.dumps(damaged))
+    monkeypatch.setattr(
+        build_site, "slopvac_binary", lambda: _script(tmp_path, f"cat {feed}")
+    )
+    build_site.rules_listing.cache_clear()
+    try:
+        stop = _stop_message(
+            lambda: build_site.generate_rules(build_site.rules_listing())
+        )
+    finally:
+        build_site.rules_listing.cache_clear()
+    assert message in stop
+    assert "oops" not in stop
+

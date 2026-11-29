@@ -19,6 +19,7 @@ def rule(
 ) -> dict[str, Any]:
     """One entry of the ``rules`` list. ``local`` defaults to ``<category>.<slug>``."""
     local = local if local is not None else f"{category}.{slug}"
+    name = local.removeprefix(f"{category}.")
     entry: dict[str, Any] = {
         "id": f"{plugin}:{local}",
         "category": category,
@@ -30,6 +31,7 @@ def rule(
         "scope": "prose",
         "text_type": "any",
         "citation": {"source": "A source."},
+        "url": f"https://example.test/v3/rules/{category}/{name}/",
     }
     entry.update(fields)
     return entry
