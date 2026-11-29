@@ -817,7 +817,7 @@ impl<'a> Syncer<'a> {
             Err(reason) => Err(SyncError::ManifestNoKind {
                 id: pack.id.clone(),
                 utf8: match reason {
-                    NoKind::NotUtf8(e) => Some(e),
+                    NoKind::NotUtf8(_) => None,
                     _ => None,
                 },
                 reason,
