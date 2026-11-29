@@ -60,14 +60,20 @@ impl RunPlugins {
 
     /// The rule set of each listed plugin and of each plugin it requires, in dependency order.
     /// The core pack loads first under the same run budget, and a plugin tagger may not emit a
-    /// tag in `reserved`, the context tags that the run's genres declare.
+    /// tag in `reserved`, the context tags that the run's genres declare. The rules of
+    /// `built_in`, the sets the binary ships, count as the core's, so a plugin rule with one of
+    /// their local ids is refused.
     ///
     /// # Errors
     /// The refusal of the first plugin that does not load, under its own code, such as
-    /// `plugin-not-locked`, `plugin-untrusted` or `plugin-hash-mismatch`, and
-    /// `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
-    /// incomplete.
-    pub(crate) fn load(&self, reserved: &[String]) -> Result<Vec<RuleSet>, CliError> {
+    /// `plugin-not-locked`, `plugin-untrusted`, `plugin-hash-mismatch` or
+    /// `plugin-rule-id-collision`, and `plugin-not-loaded` for a refusal with no code of its
+    /// own. Each makes the run incomplete.
+    pub(crate) fn load(
+        &self,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+    ) -> Result<Vec<RuleSet>, CliError> {
         if self.ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -89,6 +95,9 @@ impl RunPlugins {
             reserved,
         )
         .map_err(refusal)?;
+        packs
+            .check_extra_sets(built_in)
+            .map_err(|e| refusal(SyncedError::Pack(e)))?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(packs.into_rule_sets().into_iter().skip(1).collect())
     }

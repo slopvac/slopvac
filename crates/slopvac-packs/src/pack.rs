@@ -500,7 +500,10 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
 /// the plugin and the rule it names are the same for any reordering of the same loaded entries,
 /// whether the entries are plugins or the categories inside them. A plugin loaded twice counts
 /// as two entries. Nothing from the plugin loads.
-fn check_rule_ids(packs: &[LoadedPack]) -> Result<(), PackError> {
+///
+/// `built_in` holds rule sets that the caller ships beside the core pack, such as the
+/// term-casing rules. Their ids count as the core's.
+fn check_rule_ids(packs: &[LoadedPack], built_in: &[&RuleSet]) -> Result<(), PackError> {
     // Each rule of each plugin or core, with the id of the plugin that supplies it.
     let rules_of = |pack: &LoadedPack| -> Vec<(String, slopvac_model::RuleId)> {
         pack.rules
@@ -510,6 +513,11 @@ fn check_rule_ids(packs: &[LoadedPack]) -> Result<(), PackError> {
             .map(|r| (pack.manifest.id.to_string(), r.id().clone()))
             .collect()
     };
+    let built_in_rules = built_in
+        .iter()
+        .flat_map(|set| set.categories().iter())
+        .flat_map(slopvac_rules::LoadedCategory::rules)
+        .map(|r| r.id().local().to_owned());
     let refusal = |(plugin, id): &(String, slopvac_model::RuleId)| PackError::RuleIdCollision {
         plugin: plugin.clone(),
         rule: id.local().to_owned(),
@@ -521,6 +529,7 @@ fn check_rule_ids(packs: &[LoadedPack]) -> Result<(), PackError> {
         .filter(|p| p.origin == Source::Core)
         .flat_map(rules_of)
         .map(|(_, id)| id.local().to_owned())
+        .chain(built_in_rules)
         .collect();
     let core_clash = packs
         .iter()
@@ -584,7 +593,7 @@ impl Packs {
                 .map_err(|e| e.in_plugin(&pack.manifest.id))?;
         }
         check_taggers(&packs, reserved)?;
-        check_rule_ids(&packs)?;
+        check_rule_ids(&packs, &[])?;
         let mut genres = Registry::new();
         let mut styles = Registry::new();
         for pack in &packs {
@@ -618,6 +627,16 @@ impl Packs {
             vec![LoadedPack::load(&crate::core_source(), Source::Core)?],
             &[],
         )
+    }
+
+    /// Refuse a plugin whose rule has the local id of a rule in `built_in`, the rule sets a
+    /// caller ships beside the core pack, such as the term-casing rules. Those ids count as the
+    /// core's, so the check and its refusal are the ones [`Packs::new`] applies to the core.
+    ///
+    /// # Errors
+    /// [`PackError::RuleIdCollision`] for the lowest colliding qualified id.
+    pub fn check_extra_sets(&self, built_in: &[&RuleSet]) -> Result<(), PackError> {
+        check_rule_ids(&self.loaded, built_in)
     }
 
     /// The loaded packs, in load order.
