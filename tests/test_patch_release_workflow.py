@@ -519,6 +519,7 @@ def test_the_release_workflow_requires_a_candidate_except_on_pull_requests(workf
     assert call["with"] == {
         "require-candidate": "${{ !github.event.pull_request }}",
         "peer-workflow": "publish-pypi.yml",
+        "own-workflow": "release.yml",
     }
 
 
