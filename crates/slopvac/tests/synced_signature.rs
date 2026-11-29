@@ -76,9 +76,14 @@ impl World {
 
     /// The lock entry of `rulepack`, with `signature` as its signature table.
     fn lock(&self, signature: &str) -> Lockfile {
+        self.lock_in("acme", signature)
+    }
+
+    /// As [`Self::lock`], with a source in `namespace`.
+    fn lock_in(&self, namespace: &str, signature: &str) -> Lockfile {
         Lockfile::parse(&format!(
             "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
-             slopvac_api = 1\nsource = \"oci://{REGISTRY}/acme/rulepack:1.0.0\"\n\
+             slopvac_api = 1\nsource = \"oci://{REGISTRY}/{namespace}/rulepack:1.0.0\"\n\
              digest = \"{}\"\n{signature}",
             self.published.digest
         ))
@@ -268,5 +273,97 @@ fn an_entry_whose_statement_claims_another_namespace_is_refused_without_naming_i
         assert!(!text.contains("elsewhere"), "{text}");
         next = e.source();
     }
+    assert_eq!(w.store_bytes(), before, "the load changed the store");
+}
+
+/// The phrase for a first-party entry signed with a key other than the first-party key.
+const FIRST_PARTY_KEY_REFUSAL: &str = "the signature is not from the first-party key";
+
+/// A policy whose first-party key is `key`: the namespace `slopvac` holds only that key.
+fn first_party(key: &PublicKey) -> KeyPolicy {
+    KeyPolicy {
+        first_party: vec![key.clone()],
+        ..KeyPolicy::default()
+    }
+}
+
+/// The refusal of a first-party entry names neither the namespace nor a key id: its text is the
+/// fixed phrase, and the namespace and both key ids are in no `Display` along the `source()`
+/// chain. Nothing loads.
+fn assert_first_party_refusal(result: Result<Vec<String>, SyncedError>, ids: &[&str]) {
+    assert_eq!(result.as_ref().ok(), None, "nothing from the entry loads");
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("signature-invalid"));
+    assert_eq!(
+        err.to_string(),
+        format!("plugin `rulepack`: signature check failed: {FIRST_PARTY_KEY_REFUSAL}")
+    );
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        let text = e.to_string();
+        for needle in ids.iter().copied().chain(["slopvac"]) {
+            assert!(!text.contains(needle), "{needle}: {text}");
+        }
+        next = e.source();
+    }
+}
+
+/// A first-party entry whose statement matches its id, namespace and version, but claims a key
+/// other than the compiled one, is refused by key selection, not as a statement for another
+/// artifact. A claimed key id that is not well formed gets the same refusal.
+#[rstest::rstest]
+#[case::another_key(None)]
+#[case::lowercase_hex(Some("0123456789abcdef"))]
+#[case::non_hex_character(Some("0123456789ABCDEG"))]
+fn a_first_party_statement_that_claims_another_key_is_refused_by_key_selection(
+    #[case] malformed: Option<&str>,
+) {
+    let compiled = signed_fixture::Key::primary();
+    let other = signed_fixture::Key::secondary();
+    let claimed_id = malformed.map_or_else(|| other.public().key_id(), str::to_owned);
+    let claimed = signed_fixture::publish_claiming(
+        &other,
+        &claimed_id,
+        "slopvac",
+        "rulepack",
+        "1.0.0",
+        NOT_BEFORE,
+        &FILES,
+    );
+    let w = World::holding(claimed);
+    let lock = w.lock_in("slopvac", &signature_table(&compiled.public().key_id()));
+    let before = w.store_bytes();
+
+    let result = load(&w, &lock, &first_party(&compiled.public()));
+
+    assert_first_party_refusal(
+        result,
+        &[
+            &compiled.public().key_id(),
+            &other.public().key_id(),
+            &claimed_id,
+        ],
+    );
+    assert_eq!(w.store_bytes(), before, "the load changed the store");
+}
+
+/// A first-party entry whose lock names a key other than the compiled one is refused before
+/// any cached file is read.
+#[test]
+fn a_first_party_lock_entry_that_names_another_key_is_refused_by_key_selection() {
+    let compiled = signed_fixture::Key::primary();
+    let other = signed_fixture::Key::secondary();
+    let w = World::holding(signed_fixture::publish(
+        &other, "slopvac", "rulepack", "1.0.0", NOT_BEFORE, &FILES,
+    ));
+    let lock = w.lock_in("slopvac", &signature_table(&other.public().key_id()));
+    let before = w.store_bytes();
+
+    let result = load(&w, &lock, &first_party(&compiled.public()));
+
+    assert_first_party_refusal(
+        result,
+        &[&compiled.public().key_id(), &other.public().key_id()],
+    );
     assert_eq!(w.store_bytes(), before, "the load changed the store");
 }
