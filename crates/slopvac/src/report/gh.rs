@@ -30,9 +30,49 @@ pub enum GhError {
     NotLoggedIn,
     /// `gh issue create` or `gh issue list` failed or timed out.
     Failed(Option<i32>),
-    /// `gh issue list` answered with text that is not the expected list.
+    /// `gh issue list` answered with more than could be read, or its answer could not be read.
     Unreadable,
+    /// `gh issue list` answered with text that is not the expected list. The cause holds the
+    /// kind of failure and its position, never the text.
+    Undecodable(Decode),
 }
+
+/// Why an answer did not decode: the kind of failure and where it is. It holds none of the
+/// answer, because the error text of the decoder can quote a value (policies 1.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Decode {
+    category: &'static str,
+    line: usize,
+    column: usize,
+}
+
+impl Decode {
+    fn of(error: &serde_json::Error) -> Self {
+        use serde_json::error::Category;
+        Self {
+            category: match error.classify() {
+                Category::Io => "io",
+                Category::Syntax => "syntax",
+                Category::Data => "data",
+                Category::Eof => "end of input",
+            },
+            line: error.line(),
+            column: error.column(),
+        }
+    }
+}
+
+impl std::fmt::Display for Decode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} error at line {}, column {}",
+            self.category, self.line, self.column
+        )
+    }
+}
+
+impl std::error::Error for Decode {}
 
 impl std::fmt::Display for GhError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -43,12 +83,21 @@ impl std::fmt::Display for GhError {
                 code: code.to_string(),
             })),
             Self::Failed(None) => f.write_str(&phrase(ReportPhrase::GhFailedTimeout)),
-            Self::Unreadable => f.write_str(&phrase(ReportPhrase::GhFailedUnreadable)),
+            Self::Unreadable | Self::Undecodable(_) => {
+                f.write_str(&phrase(ReportPhrase::GhFailedUnreadable))
+            }
         }
     }
 }
 
-impl std::error::Error for GhError {}
+impl std::error::Error for GhError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Undecodable(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 /// The GitHub CLI.
 pub trait Gh {
@@ -315,7 +364,8 @@ impl Gh for SystemGh {
         match answer.code {
             // More than the cap cannot be a list of `SEARCH_LIMIT` issues, whatever its start says.
             Some(0) if answer.overflow => Err(GhError::Unreadable),
-            Some(0) => serde_json::from_str(&answer.out).map_err(|_| GhError::Unreadable),
+            Some(0) => serde_json::from_str(&answer.out)
+                .map_err(|e| GhError::Undecodable(Decode::of(&e))),
             code => Err(GhError::Failed(code)),
         }
     }
@@ -471,7 +521,7 @@ mod tests {
     fn a_search_answer_that_is_not_a_list_is_unreadable() {
         let dir = tempfile::tempdir().unwrap();
         let gh = SystemGh::at(script(dir.path(), "echo not-json"), GH_TIMEOUT);
-        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
+        assert!(matches!(gh.search("x"), Err(GhError::Undecodable(_))));
     }
 
     #[cfg(unix)]
