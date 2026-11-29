@@ -62,12 +62,14 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | --- | --- | --- |
 | `golden` | `cargo nextest run --workspace --no-tests=fail -E 'test(/^golden::/)'` | Runs the six tests in `mod golden` of `crates/slopvac-engine/tests/golden.rs`. Five of them lint the v3 golden inputs with the engine at the three profiles. A run passes only when its difference from the golden equals the one recorded, with a reason, in `golden-divergences.json`. The sixth checks that every recorded difference belongs to a run of the suite and has a reason. The item does not run the built binary: binary parity is `slopvac-8l4.3.72`. |
 | `accuracy` | the same, with `test(/^accuracy::/)` | Fails until they exist. |
-| `compat-preserve` | the same, with `test(/^compat::preserve/)` | Fails until they exist. The matrix marks preserve rows `pending`. |
+| `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Fails until they exist. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Fails until the release binary and the budgets file exist. |
+
+`compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
 The nextest items pass `--no-tests=fail`, so a suite with no tests fails instead of passing with zero tests. Run the script where `python3` has the dev dependencies, for example `uv run --extra dev python scripts/release_gate.py`.
 
