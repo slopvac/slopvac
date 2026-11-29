@@ -41,15 +41,24 @@ impl Sandbox {
         self.dir.path().join("project")
     }
 
+    fn home(&self) -> PathBuf {
+        self.dir.path().join("home")
+    }
+
     fn slopvac(&self) -> Command {
-        let home = self.dir.path().join("home");
+        self.slopvac_with_data(&self.home().join("data"))
+    }
+
+    /// As [`Sandbox::slopvac`], with `data` as the data directory, which holds the plugin store.
+    fn slopvac_with_data(&self, data: &std::path::Path) -> Command {
+        let home = self.home();
         let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
         cmd.current_dir(self.project())
             .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
-            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_DATA_HOME", data)
             .env("XDG_STATE_HOME", home.join("state"))
             .env("NO_COLOR", "1");
         for var in [
@@ -165,8 +174,13 @@ impl Sandbox {
 
     /// `slopvac lint --format json doc.md`: the exit code, the report and stderr.
     fn lint(&self) -> (Option<i32>, Value, String) {
+        self.lint_with_data(&self.home().join("data"))
+    }
+
+    /// As [`Sandbox::lint`], with `data` as the data directory.
+    fn lint_with_data(&self, data: &std::path::Path) -> (Option<i32>, Value, String) {
         let out = self
-            .slopvac()
+            .slopvac_with_data(data)
             .args(["lint", "--format", "json", "doc.md"])
             .output()
             .expect("run");
@@ -437,6 +451,38 @@ fn a_code_plugin_updated_after_trust_exits_2_with_plugin_hash_mismatch() {
         stderr.starts_with("error[plugin-hash-mismatch]: "),
         "{stderr}"
     );
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+}
+
+/// Trust covers one installation: the same trusted tree with the plugin store moved to another
+/// data directory is a tree that no record covers, so the run exits 2 with `plugin-untrusted`,
+/// never `plugin-hash-mismatch` (threat model, section 5.4, TM-82).
+#[test]
+fn a_trusted_code_plugin_in_a_moved_plugin_store_exits_2_with_plugin_untrusted() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    let moved = sandbox.home().join("moved-data");
+    fs::rename(sandbox.home().join("data"), &moved).unwrap();
+
+    let (code, report, stderr) = sandbox.lint_with_data(&moved);
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
     assert!(
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "{report}"
