@@ -1,0 +1,2 @@
+sha: sha256sum /home/sjors/personal/dev/slopvac/.git/runs/7c-body.md
+body: cd /home/sjors/personal/dev/slopvac-wt/7c-chain-3bfa256e && ./target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/7c-chain-3bfa256e/slopvac.toml --mode prose --format text /home/sjors/personal/dev/slopvac/.git/runs/7c-body.md
