@@ -96,6 +96,34 @@ def test_run_measures_a_real_command_and_records_failures(tmp_path, capsys):
     assert "bad exited 2" in capsys.readouterr().err
 
 
+TRUE = Path("/bin/true")
+PYTHON_PARENT_FLOOR_KB = 8192
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux",
+    reason="only Linux carries the forking parent's RSS into the child's ru_maxrss",
+)
+def test_peak_rss_excludes_the_python_parent():
+    # /bin/true needs about 1 MB; the harness's own Python process needs over 16 MB.
+    result = bb.measure(TRUE, {"name": "true", "args": []}, runs=3, warmup=0)
+    assert result["status"] == "ok"
+    assert result["peak_rss_kb"] < PYTHON_PARENT_FLOOR_KB
+
+
+CHILD_ALLOCATION_KB = 64 * 1024
+
+
+def test_peak_rss_counts_the_child_allocation():
+    scenario = {
+        "name": "allocate",
+        "args": ["-c", f"block = b'\\x01' * ({CHILD_ALLOCATION_KB} * 1024)"],
+    }
+    result = bb.measure(Path(sys.executable), scenario, runs=1, warmup=0)
+    assert result["status"] == "ok"
+    assert result["peak_rss_kb"] >= CHILD_ALLOCATION_KB
+
+
 def test_enforce_fails_when_over_budget(tmp_path):
     budgets = tmp_path / "b.toml"
     budgets.write_text("binary_size_bytes = 1\n")
