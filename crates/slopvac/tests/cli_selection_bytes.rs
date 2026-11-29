@@ -31,14 +31,21 @@ fn run(cmd: Command) -> (Option<i32>, String, String) {
     )
 }
 
+/// The summary line that a run with no findings prints after its notice.
+const SUMMARY: &str =
+    "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n";
+
+/// The refusal is also a report notice, which goes to stdout with the name escaped for the
+/// terminal, so a backslash in the quoted name doubles there.
 #[rstest]
-#[case::category(&["lint", "--category", "nope", "doc.md"], "nope")]
-#[case::disable(&["lint", "--disable", "nope", "doc.md"], "nope")]
-#[case::qualified(&["lint", "--category", "core:nope", "doc.md"], "core:nope")]
-#[case::quote(&["lint", "--disable", "a\"b", "doc.md"], "a\\\"b")]
+#[case::category(&["lint", "--category", "nope", "doc.md"], "nope", "nope")]
+#[case::disable(&["lint", "--disable", "nope", "doc.md"], "nope", "nope")]
+#[case::qualified(&["lint", "--category", "core:nope", "doc.md"], "core:nope", "core:nope")]
+#[case::quote(&["lint", "--disable", "a\"b", "doc.md"], "a\\\"b", "a\\\\\"b")]
 fn an_unknown_selection_is_a_usage_error_that_names_the_value(
     #[case] args: &[&str],
     #[case] shown: &str,
+    #[case] notice: &str,
 ) {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("doc.md"), "x\n").expect("document");
@@ -47,7 +54,9 @@ fn an_unknown_selection_is_a_usage_error_that_names_the_value(
         got,
         (
             Some(2),
-            String::new(),
+            format!(
+                "notice[usage]: unknown category or rule \"{notice}\"; see `slopvac rules`\n{SUMMARY}"
+            ),
             format!("error[usage]: unknown category or rule \"{shown}\"; see `slopvac rules`\n"),
         )
     );
