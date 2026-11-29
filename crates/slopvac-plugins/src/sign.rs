@@ -13,7 +13,7 @@
 //!
 //! - The artifact id is the pack id from its manifest. The namespace is the owner segment of
 //!   the repository, and it is signed too, so a signed artifact cannot be passed off under
-//!   another owner. Keys are pinned per namespace.
+//!   another owner. Keys are pinned per pair of registry host and namespace.
 //! - The signature layers use the media types [`MEDIA_STATEMENT`] and [`MEDIA_MINISIG`].
 //! - An artifact has exactly one layer of each. They are never listed in the statement.
 //! - The minisign trusted comment is signed but never used to decide anything.
@@ -62,13 +62,29 @@ pub enum SignError {
     #[error("{}", messages::sign_invalid_statement(.0))]
     InvalidStatement(String),
     /// No pinned key has the statement's key id.
-    #[error("{}", messages::key_not_pinned(.key_id, .namespace))]
+    #[error("{}", messages::key_not_pinned(.key_id, .namespace, .registry))]
     KeyNotPinned {
         /// Key id named by the statement.
         key_id: String,
         /// Namespace of the artifact id.
         namespace: String,
+        /// Registry host of the artifact. The pin command in the text names it when it is not
+        /// [`DEFAULT_REGISTRY`].
+        registry: String,
     },
+    /// The policy pins another key for the registry host and namespace of a lock entry, as
+    /// after a rotation, and not the entry's key id.
+    #[error("{}", messages::key_replaced(.key_id, .namespace))]
+    KeyReplaced {
+        /// Key id the lock entry records.
+        key_id: String,
+        /// Namespace of the artifact.
+        namespace: String,
+    },
+    /// The first-party namespace holds only the compiled key, and the key id named by the lock
+    /// entry or by the statement is not one of them. The text names no namespace and no key id.
+    #[error("{}", SignPhrase::NotFirstPartyKey.as_static())]
+    FirstPartyKeyRefused,
     /// The signature does not verify.
     #[error("{}", SignPhrase::BadSignature.as_static())]
     BadSignature,
@@ -84,6 +100,25 @@ pub enum SignError {
     /// A public key does not parse.
     #[error("{}", messages::invalid_key(.0))]
     InvalidKey(String),
+}
+
+/// Why a statement cannot be a rotation, kept as a kind only. The parser's text can quote the
+/// statement, so none of it is kept, and each kind shows a fixed text from the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum RotationCause {
+    /// The statement is over [`MAX_ROTATION_BYTES`].
+    #[error("{}", messages::statement_too_large(MAX_ROTATION_BYTES))]
+    TooLarge,
+    /// The statement is not the canonical encoding of its own content.
+    #[error("{}", messages::sign_not_canonical(SignPhrase::Reencoding.as_static()))]
+    NotCanonical,
+    /// The statement does not parse as a version 1 rotation statement.
+    #[error("{}", messages::sign_invalid_statement(SignPhrase::NotRotation.as_static()))]
+    NotRotation,
+    /// The statement's `newKey` is not a minisign public key.
+    #[error("{}", messages::sign_invalid_statement(SignPhrase::RotationKeyForm.as_static()))]
+    NewKeyForm,
 }
 
 /// A minisign public key.
@@ -197,6 +232,59 @@ pub(crate) fn release_key_from(text: &str) -> Result<PublicKey, SignError> {
     PublicKey::from_pub_file(text)
 }
 
+/// The registry host that `plugins pin` and `plugins rotate` use when no `--registry` is given.
+pub const DEFAULT_REGISTRY: &str = "ghcr.io";
+
+/// The pair a key pin binds: one registry host and one namespace on it.
+///
+/// A host name is case-insensitive, so the host is kept in ASCII lowercase and `GHCR.io` names
+/// the same pair as `ghcr.io`. A registry is reached over HTTPS, so the port 443 is the default
+/// and `ghcr.io:443` names the same pair as `ghcr.io`. Any other port is part of the host, written
+/// without leading zeros.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PinScope {
+    registry: String,
+    namespace: String,
+}
+
+impl PinScope {
+    /// The pair of `registry` (a host with an optional port) and `namespace`.
+    #[must_use]
+    pub fn new(registry: &str, namespace: &str) -> Self {
+        Self {
+            registry: normal_host(registry),
+            namespace: namespace.to_owned(),
+        }
+    }
+
+    /// The registry host, in ASCII lowercase.
+    #[must_use]
+    pub fn registry(&self) -> &str {
+        &self.registry
+    }
+
+    /// The namespace.
+    #[must_use]
+    pub fn namespace(&self) -> &str {
+        &self.namespace
+    }
+}
+
+/// `registry` in ASCII lowercase, without the default HTTPS port, and with any other port written
+/// without leading zeros. A port that is not a number is kept as it is, because `valid_registry`
+/// refuses such a port before it reaches a pin.
+fn normal_host(registry: &str) -> String {
+    let lower = registry.to_ascii_lowercase();
+    match lower.rsplit_once(':') {
+        Some((host, port)) => match port.parse::<u16>() {
+            Ok(443) => host.to_owned(),
+            Ok(n) => format!("{host}:{n}"),
+            Err(_) => lower,
+        },
+        None => lower,
+    }
+}
+
 /// Which keys may sign which namespaces.
 #[derive(Debug, Clone, Default)]
 pub struct KeyPolicy {
@@ -204,15 +292,16 @@ pub struct KeyPolicy {
     pub first_party: Vec<PublicKey>,
     /// Namespaces that only first-party keys may sign.
     pub first_party_namespaces: Vec<String>,
-    /// Keys the user pinned, or an earlier verified sync pinned in the lockfile, by namespace.
-    /// A key pinned for one namespace never signs another.
-    pub pinned: BTreeMap<String, Vec<PublicKey>>,
+    /// Keys the user pinned in the trust store, by pair of registry host and namespace. A key
+    /// pinned for one pair never signs another. The lockfile supplies no keys.
+    pub pinned: BTreeMap<PinScope, Vec<PublicKey>>,
 }
 
 impl KeyPolicy {
     /// The shipped policy: the compiled plugins key for [`FIRST_PARTY_NAMESPACES`],
-    /// and no pinned keys. The release key is not listed. Tests build the struct
-    /// directly to inject other keys.
+    /// and no pinned keys. The release key is not listed. The binary then fills
+    /// [`Self::pinned`] from the trust store, and tests build the struct directly to
+    /// inject other keys.
     ///
     /// # Errors
     /// [`SignError::InvalidKey`] when the compiled key does not parse. There is then
@@ -232,16 +321,68 @@ impl KeyPolicy {
         })
     }
 
-    fn candidates(&self, namespace: &str) -> &[PublicKey] {
+    /// The key that verification uses for an artifact from `registry` whose statement names
+    /// `namespace` and `key_id`: among the keys trusted for that pair only, never a key with the
+    /// same id from another pair.
+    #[must_use]
+    pub fn signing_key(&self, registry: &str, namespace: &str, key_id: &str) -> Option<&PublicKey> {
+        self.candidates(registry, namespace)
+            .iter()
+            .find(|k| k.key_id() == key_id)
+    }
+
+    /// Whether the policy holds a key that may sign for `(registry, namespace)`: a pinned key, or a
+    /// first-party key for a first-party namespace.
+    #[must_use]
+    pub fn holds_keys_for(&self, registry: &str, namespace: &str) -> bool {
+        !self.candidates(registry, namespace).is_empty()
+    }
+
+    /// The key that signs for `(registry, namespace)` with `key_id`, or why none does.
+    ///
+    /// # Errors
+    /// [`SignError::KeyNotPinned`] when the policy holds no key for the pair, and
+    /// [`SignError::KeyReplaced`] when it holds other keys for it.
+    pub fn pinned_signer(
+        &self,
+        registry: &str,
+        namespace: &str,
+        key_id: &str,
+    ) -> Result<&PublicKey, SignError> {
+        if let Some(key) = self.signing_key(registry, namespace, key_id) {
+            return Ok(key);
+        }
+        let (key_id, namespace) = (key_id.to_owned(), namespace.to_owned());
+        Err(
+            if self.candidates(registry, namespace.as_str()).is_empty() {
+                SignError::KeyNotPinned {
+                    key_id,
+                    namespace,
+                    registry: registry.to_owned(),
+                }
+            } else if self.is_first_party(namespace.as_str()) {
+                SignError::FirstPartyKeyRefused
+            } else {
+                SignError::KeyReplaced { key_id, namespace }
+            },
+        )
+    }
+
+    pub(crate) fn is_first_party(&self, namespace: &str) -> bool {
+        namespace == FIRST_PARTY_NAMESPACE
+            || self.first_party_namespaces.iter().any(|n| n == namespace)
+    }
+
+    fn candidates(&self, registry: &str, namespace: &str) -> &[PublicKey] {
         if namespace == RESERVED_ID {
             // Fails closed: the built-in pack is never fetched.
             &[]
-        } else if namespace == FIRST_PARTY_NAMESPACE
-            || self.first_party_namespaces.iter().any(|n| n == namespace)
-        {
+        } else if self.is_first_party(namespace) {
             &self.first_party
         } else {
-            self.pinned.get(namespace).map_or(&[], Vec::as_slice)
+            self.pinned
+                .get(&PinScope::new(registry, namespace))
+                .map_or(&[], Vec::as_slice)
         }
     }
 }
@@ -268,7 +409,7 @@ pub struct Statement {
     /// The pack id, as in its manifest (`^[a-z][a-z0-9-]*$`).
     pub id: String,
     /// The namespace: the owner segment of the repository the artifact is published under.
-    /// The user pins publisher keys per namespace.
+    /// The user pins publisher keys per pair of registry host and namespace.
     pub namespace: String,
     /// Semantic version.
     pub version: String,
@@ -371,6 +512,8 @@ fn entry_of(d: &Descriptor) -> LayerEntry {
 pub struct Expectation<'a> {
     /// Pack id.
     pub id: &'a str,
+    /// Registry host the artifact is fetched from. A pinned key signs only on its own host.
+    pub registry: &'a str,
     /// Namespace, from the repository the artifact is fetched from.
     pub namespace: &'a str,
     /// Requested version.
@@ -556,12 +699,11 @@ pub fn verify(
 
     // The key id only selects among keys the policy already trusts.
     let key = policy
-        .candidates(&namespace)
-        .iter()
-        .find(|k| k.key_id() == statement.key_id)
+        .signing_key(expect.registry, &namespace, &statement.key_id)
         .ok_or_else(|| SignError::KeyNotPinned {
             key_id: statement.key_id.clone(),
             namespace: namespace.clone(),
+            registry: expect.registry.to_owned(),
         })?;
     verify_bytes(key, statement_bytes, minisig)?;
 
@@ -720,6 +862,36 @@ pub struct RotationProof<'a> {
     pub new_key: &'a PublicKey,
 }
 
+/// The new key that a rotation statement names in `newKey`, read before any key is checked, so
+/// the caller can compare its fingerprint with the one the user named.
+///
+/// # Errors
+/// A [`RotationCause`] when the statement is not a canonical rotation statement of at most
+/// [`MAX_ROTATION_BYTES`], of version 1 and type [`ROTATION_TYPE`], with a minisign `newKey`.
+/// The cause keeps no text of the statement.
+pub fn rotation_new_key(statement: &[u8]) -> Result<PublicKey, RotationCause> {
+    let st = parse_rotation(statement)?;
+    if st.schema_version != 1 || st.kind != ROTATION_TYPE {
+        return Err(RotationCause::NotRotation);
+    }
+    PublicKey::from_base64(&st.new_key).map_err(|_| RotationCause::NewKeyForm)
+}
+
+/// The `newKey` of a statement that parses, with any failure kept as a [`RotationCause`], so the
+/// parser's text never reaches an error. [`verify_rotation`] checks the version and the type.
+pub(crate) fn rotation_statement_key(statement: &[u8]) -> Result<PublicKey, RotationCause> {
+    let st = parse_rotation(statement)?;
+    PublicKey::from_base64(&st.new_key).map_err(|_| RotationCause::NewKeyForm)
+}
+
+fn parse_rotation(statement: &[u8]) -> Result<RotationStatement, RotationCause> {
+    parse_canonical(statement, MAX_ROTATION_BYTES).map_err(|e| match e {
+        SignError::StatementTooLarge => RotationCause::TooLarge,
+        SignError::NotCanonical(_) => RotationCause::NotCanonical,
+        _ => RotationCause::NotRotation,
+    })
+}
+
 /// Verify a rotation for `namespace` against the key pinned for it.
 ///
 /// The statement must be strict canonical JSON naming `namespace`, the pinned
@@ -736,6 +908,7 @@ pub struct RotationProof<'a> {
 /// parse errors of [`verify`].
 pub fn verify_rotation(
     proof: &RotationProof<'_>,
+    registry: &str,
     namespace: &str,
     pinned: &PublicKey,
     floor: Option<&str>,
@@ -758,6 +931,7 @@ pub fn verify_rotation(
         return Err(SignError::KeyNotPinned {
             key_id: st.old_key_id,
             namespace: namespace.to_owned(),
+            registry: registry.to_owned(),
         });
     }
     if st.new_key_id != proof.new_key.key_id() || st.new_key_id == st.old_key_id {
