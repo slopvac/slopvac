@@ -37,7 +37,9 @@ pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
 pub use level::Level;
 pub use load::{LoadedConfig, load, load_labeled, load_text};
-pub use messages::{document_size_message, error_entries, phrase_entries, text_entries};
+pub use messages::{
+    document_size_message, error_entries, help_migrate, phrase_entries, text_entries,
+};
 pub use presets::{PackFile, PresetFailure, Presets};
 pub use read::{
     MAX_CONFIG_BYTES, MAX_DOCUMENT_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES,

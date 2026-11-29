@@ -66,6 +66,9 @@ pub static ALL: &[Registered] = &[
     ),
     ("inspect", crate::inspect::message_entries),
     ("rule catalog", crate::rule_catalog::message_entries),
+    ("engine", crate::engine::message_entries),
+    ("engine phrases", crate::engine::phrase_entries),
+    ("owners", crate::owners::message_entries),
 ];
 
 fn report_entries() -> &'static [Entry] {
