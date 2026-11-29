@@ -40,7 +40,7 @@ mod conformance {
     #[test]
     fn valid_styles_load() {
         let found = files(&corpus().join("valid"));
-        assert_eq!(found.len(), 5, "the valid corpus has five files");
+        assert_eq!(found.len(), 6, "the valid corpus has six files");
         for path in found {
             let text = fs::read_to_string(&path).unwrap();
             if let Err(e) = Style::parse("sample", &text) {
