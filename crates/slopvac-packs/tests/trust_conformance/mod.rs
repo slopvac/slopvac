@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use slopvac_packs::{MANIFEST_FILE, Manifest, Trust, TrustQuery, TrustQueryError, TrustSubject};
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::{LockedPack, Lockfile};
+use slopvac_plugins::sign::PublicKey;
 
 /// A trust store that a case can fill.
 pub(crate) trait TrustStore {
@@ -21,6 +22,9 @@ pub(crate) trait TrustStore {
 
 const MANIFEST: &str = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[provides]\n\n[plugin]\ncommand = \"bin/acme\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
 
+/// A public key made for tests only; it verifies nothing outside them.
+const KEY: &str = "RWRxKYFmhTOTlF4dZfQiksjUwa9hMA1yuN35jOIAQKIimPtv5bjRXTEY";
+
 /// One code plugin, `acme`, installed with the same files at two roots.
 struct Installs {
     _dirs: [tempfile::TempDir; 2],
@@ -28,6 +32,7 @@ struct Installs {
     manifest: Manifest,
     roots: [PathBuf; 2],
     hashes: [TreeHash; 2],
+    key: PublicKey,
 }
 
 impl Installs {
@@ -53,6 +58,7 @@ impl Installs {
             manifest: Manifest::parse(MANIFEST).unwrap(),
             roots,
             hashes,
+            key: PublicKey::from_base64(KEY).unwrap(),
         }
     }
 
@@ -65,6 +71,11 @@ impl Installs {
             MANIFEST.as_bytes(),
             &self.manifest,
         )
+    }
+
+    /// The installation at root `root`, signed with the test key.
+    fn signed_at(&self, root: usize) -> TrustSubject<'_> {
+        self.at(root).with_signer(Some(&self.key))
     }
 }
 
@@ -87,6 +98,20 @@ pub(crate) fn another_root(store: &dyn TrustStore) {
     let installs = Installs::new();
     let query = store.trusting(&[installs.at(0)]);
     assert_eq!(query.trust(&installs.at(1)), Ok(Trust::Untrusted));
+}
+
+/// Trust binds the key that signed the installation: a signed installation the store trusts is
+/// trusted, and the same tree without its signer is untrusted.
+pub(crate) fn signer(store: &dyn TrustStore) {
+    let installs = Installs::new();
+    let query = store.trusting(&[installs.signed_at(0)]);
+    assert_eq!(
+        (
+            query.trust(&installs.signed_at(0)),
+            query.trust(&installs.at(0))
+        ),
+        (Ok(Trust::Trusted), Ok(Trust::Untrusted))
+    );
 }
 
 /// A store that cannot be read answers with an error, never with a missing approval.

@@ -83,7 +83,7 @@ impl RunPlugins {
         // One policy, with the user's pins, decides both the pin check of each entry and the
         // key a trust answer binds.
         let (policy, revocations) = crate::run::trust_inputs(&dirs.state_dir, &self.root)?;
-        let trust = RecordedTrust::new(&dirs.state_dir, &dirs.cache_dir, &policy, revocations);
+        let trust = RecordedTrust::new(&dirs.state_dir, revocations);
         let store = Store::new(&dirs.cache_dir);
         let packs = Packs::with_synced_within(
             &self.ids,

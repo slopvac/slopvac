@@ -23,7 +23,7 @@ use slopvac_packs::{
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::Lockfile;
-use slopvac_plugins::sign::KeyPolicy;
+use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::Store;
 use slopvac_rules::PackBudget;
 
@@ -31,13 +31,18 @@ const MIB: usize = 1024 * 1024;
 
 mod trust_conformance;
 
-/// A trust store double: the installation recorded as trusted for each plugin id, as its root
-/// and tree hash. Trust covers one installation, so a plugin with no record at this root is
-/// untrusted, and one recorded at this root with another hash changed after trust. A failing
-/// store answers nothing.
+/// A trust store double: the installation recorded as trusted for each plugin id, as its root,
+/// the fingerprint of the key that signed it and its tree hash. Trust covers one installation
+/// and one signer, so a plugin with no record at this root and signer is untrusted, and one
+/// recorded there with another hash changed after trust. A failing store answers nothing.
 struct Recorded {
-    records: Vec<(String, PathBuf, TreeHash)>,
+    records: Vec<(String, PathBuf, Option<String>, TreeHash)>,
     fails: bool,
+}
+
+/// The fingerprint of the key that signed `subject`, if any.
+fn signer_of(subject: &TrustSubject<'_>) -> Option<String> {
+    subject.signer.map(PublicKey::fingerprint)
 }
 
 impl Recorded {
@@ -50,7 +55,7 @@ impl Recorded {
 
     fn trusting(id: &str, root: &Path, tree: TreeHash) -> Self {
         Self {
-            records: vec![(id.to_owned(), root.to_owned(), tree)],
+            records: vec![(id.to_owned(), root.to_owned(), None, tree)],
             fails: false,
         }
     }
@@ -69,10 +74,11 @@ impl TrustQuery for Recorded {
             return Err(TrustQueryError::StoreUnreadable);
         }
         let id = subject.locked.id.as_str();
+        let signer = signer_of(subject);
         let record = self
             .records
             .iter()
-            .find(|(known, root, _)| known == id && root == subject.root);
+            .find(|(known, root, key, _)| known == id && root == subject.root && *key == signer);
         Ok(match record {
             None => Trust::Untrusted,
             Some((.., tree)) if tree == subject.tree => Trust::Trusted,
@@ -89,7 +95,14 @@ impl trust_conformance::TrustStore for RecordedStore {
         Box::new(Recorded {
             records: trusted
                 .iter()
-                .map(|s| (s.locked.id.to_string(), s.root.to_owned(), s.tree.clone()))
+                .map(|s| {
+                    (
+                        s.locked.id.to_string(),
+                        s.root.to_owned(),
+                        signer_of(s),
+                        s.tree.clone(),
+                    )
+                })
                 .collect(),
             fails: false,
         })
@@ -104,6 +117,7 @@ impl trust_conformance::TrustStore for RecordedStore {
 #[case::trusted(trust_conformance::trusted)]
 #[case::untrusted(trust_conformance::untrusted)]
 #[case::another_root(trust_conformance::another_root)]
+#[case::signer(trust_conformance::signer)]
 #[case::store_error(trust_conformance::store_error)]
 fn the_recorded_double_answers_the_shared_trust_cases(
     #[case] case: fn(&dyn trust_conformance::TrustStore),
