@@ -1,8 +1,14 @@
 //! `plugins update`: resolve within config ranges and write a new lock (bead
 //! 8l4.9.30; threat model K1-K3 rollback floor and key pins, K5 revocation;
 //! policies.md offline mode and exit code 2).
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
 
+mod common;
 mod oci_server;
 mod revocations;
 mod support;
@@ -100,7 +106,16 @@ fn release_as(
     version: &str,
     not_before: &str,
 ) -> Release {
-    let layer = targz(&[("pack.toml", format!("version = \"{version}\"\n").as_bytes())]);
+    let kind = if artifact_type == CODE_TYPE {
+        "code"
+    } else {
+        "data"
+    };
+    let manifest = common::plugin_manifest(id, version, kind);
+    let layer = targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("pack.toml", format!("version = \"{version}\"\n").as_bytes()),
+    ]);
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),

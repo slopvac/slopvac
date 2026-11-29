@@ -212,7 +212,9 @@ fn run_at(
     Syncer::new(&store, network, policy, env.project.path(), &revs).sync(lock)
 }
 
+/// The files of the data plugin `style` 1.2.0 that the OCI and archive entries lock.
 const FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", b"schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 1\nkind = \"data\"\n"),
     ("pack.toml", b"id = \"style\"\n"),
     ("rules/a.yml", b"rule: a\n"),
 ];
@@ -261,6 +263,7 @@ fn oci_entry_of_kind(kind: &str, registry: &str, p: &Published) -> String {
 #[test]
 fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
     let key = Key::primary();
+    let manifest = common::plugin_manifest("style", "1.2.0", "code");
     let p = signed_fixture::publish_as(
         signed_fixture::CODE_TYPE,
         &key,
@@ -268,7 +271,10 @@ fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
         "style",
         "1.2.0",
         NOT_BEFORE,
-        FILES,
+        &[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("rules/a.yml", b"rule: a\n"),
+        ],
     );
     let server = registry(&[&p]);
     let env = Env::new();
@@ -743,7 +749,7 @@ fn a_path_archive_whose_manifest_has_another_kind_than_the_lock_publishes_nothin
     let env = Env::new();
     let archive = targz(&[(
         "slopvac-plugin.toml",
-        b"schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 1\nkind = \"code\"\n",
+        common::plugin_manifest("style", "1.2.0", "code").as_bytes(),
     )]);
     fs::create_dir_all(env.project.path().join("dist")).unwrap();
     fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
@@ -822,6 +828,8 @@ fn status_reports_a_recorded_tree_the_walk_refuses_as_refused_and_not_tampered()
 fn status_keeps_the_capture_limit_of_a_recorded_tree() {
     let env = Env::new();
     let (lock, tree) = recorded_archive(&env);
+    // The installed manifest is read-only; a new file of the same name replaces it.
+    fs::remove_file(tree.join("slopvac-plugin.toml")).unwrap();
     fs::write(tree.join("slopvac-plugin.toml"), vec![b'x'; (1 << 20) + 1]).unwrap();
 
     let err = status(&env.store(), env.project.path(), &lock).unwrap_err();
@@ -872,6 +880,11 @@ fn a_path_source_directory_is_checked_by_tree_hash_and_used_in_place() {
     let env = Env::new();
     let dir = env.project.path().join("packs/local");
     fs::create_dir_all(dir.join("rules")).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("local", "0.0.1", "data"),
+    )
+    .unwrap();
     fs::write(dir.join("pack.toml"), b"id = \"local\"\n").unwrap();
     fs::write(dir.join("rules/a.yml"), b"rule: a\n").unwrap();
     let hash = slopvac_plugins::extract::tree_hash(&dir).unwrap();
@@ -967,9 +980,17 @@ fn archive_entry(id: &str, url: &str, digest: &str) -> String {
     )
 }
 
-/// Write `files` as `dist/<name>.tar.gz` in the project and return its lock entry.
+/// Write `files` as `dist/<name>.tar.gz` in the project and return its lock entry. When `files`
+/// hold no manifest, the archive gets the manifest of the data plugin `id` 1.2.0 that the entry
+/// locks.
 fn local_archive(env: &Env, id: &str, files: &[(&str, &[u8])]) -> String {
-    let bytes = targz(files);
+    let manifest = common::plugin_manifest(id, "1.2.0", "data");
+    let mut all: Vec<(&str, &[u8])> = Vec::new();
+    if !files.iter().any(|(name, _)| *name == "slopvac-plugin.toml") {
+        all.push(("slopvac-plugin.toml", manifest.as_bytes()));
+    }
+    all.extend_from_slice(files);
+    let bytes = targz(&all);
     fs::create_dir_all(env.project.path().join("dist")).unwrap();
     fs::write(env.project.path().join(format!("dist/{id}.tar.gz")), &bytes).unwrap();
     archive_entry(
@@ -2671,12 +2692,13 @@ mod cache_reads {
     #[test]
     fn an_archive_swapped_after_its_digest_check_is_not_what_sync_installs() {
         let env = Env::new();
+        let manifest = crate::common::plugin_manifest("a", "1.0.0", "data");
         let good = targz(&[
-            ("slopvac-plugin.toml", b"id = \"a\"\n"),
+            ("slopvac-plugin.toml", manifest.as_bytes()),
             ("a.txt", b"honest"),
         ]);
         let evil = targz(&[
-            ("slopvac-plugin.toml", b"id = \"a\"\n"),
+            ("slopvac-plugin.toml", manifest.as_bytes()),
             ("evil.txt", b"evil"),
         ]);
         fs::create_dir_all(env.project.path().join("dist")).unwrap();
@@ -2730,9 +2752,13 @@ mod cache_reads {
         }
     }
 
-    /// A path-source plugin `id` whose archive is `files`, written to `dist/<id>.tar.gz`.
+    /// A path-source data plugin `id` 1.0.0 whose archive is its manifest and `files`, written
+    /// to `dist/<id>.tar.gz`.
     fn archive_entry(env: &Env, id: &str, files: &[(&str, &[u8])]) -> (String, Vec<u8>) {
-        let archive = targz(files);
+        let manifest = crate::common::plugin_manifest(id, "1.0.0", "data");
+        let mut all: Vec<(&str, &[u8])> = vec![("slopvac-plugin.toml", manifest.as_bytes())];
+        all.extend_from_slice(files);
+        let archive = targz(&all);
         fs::create_dir_all(env.project.path().join("dist")).unwrap();
         fs::write(
             env.project.path().join(format!("dist/{id}.tar.gz")),
@@ -2820,14 +2846,7 @@ mod cache_reads {
     #[test]
     fn a_pack_swapped_after_its_check_leaves_no_tree_of_the_packs_before_it() {
         let env = Env::new();
-        let (b, b_archive) = archive_entry(
-            &env,
-            "b",
-            &[
-                ("slopvac-plugin.toml", b"id = \"b\"\n"),
-                ("b.txt", b"honest"),
-            ],
-        );
+        let (b, b_archive) = archive_entry(&env, "b", &[("b.txt", b"honest")]);
         let revs = env.revocations(NOW);
         let pol = KeyPolicy::default();
         // `b` is installed and cached; `a` is new in the second run.
@@ -2840,16 +2859,10 @@ mod cache_reads {
         )
         .sync(&lock_text(std::slice::from_ref(&b)))
         .unwrap();
-        let (a, a_archive) = archive_entry(
-            &env,
-            "a",
-            &[
-                ("slopvac-plugin.toml", b"id = \"a\"\n"),
-                ("a.txt", b"honest"),
-            ],
-        );
+        let (a, a_archive) = archive_entry(&env, "a", &[("a.txt", b"honest")]);
+        let b_manifest = crate::common::plugin_manifest("b", "1.0.0", "data");
         let evil = targz(&[
-            ("slopvac-plugin.toml", b"id = \"b\"\n"),
+            ("slopvac-plugin.toml", b_manifest.as_bytes()),
             ("evil.txt", b"evil"),
         ]);
         let target = env
@@ -2933,14 +2946,7 @@ mod cache_reads {
 
     /// A path-source plugin that a first sync installed, and its lock.
     fn installed_archive(env: &Env, id: &str) -> (Lockfile, Vec<u8>) {
-        let (entry, archive) = archive_entry(
-            env,
-            id,
-            &[
-                ("slopvac-plugin.toml", format!("id = \"{id}\"\n").as_bytes()),
-                ("a.txt", b"honest"),
-            ],
-        );
+        let (entry, archive) = archive_entry(env, id, &[("a.txt", b"honest")]);
         let lock = lock_text(&[entry]);
         let revs = env.revocations(NOW);
         let pol = KeyPolicy::default();

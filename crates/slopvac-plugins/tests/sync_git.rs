@@ -36,7 +36,12 @@ const NOW: &str = "2026-11-14T00:00:00Z";
 /// The locked URL of every test repository; the seam maps it to a directory.
 const LOCKED_HOST: &str = "https://git.test/";
 
+/// The manifest of the data plugin `style` 1.0.0 that [`Remote::lock`] locks.
+const STYLE_MANIFEST: &[u8] =
+    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n";
+
 const FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", STYLE_MANIFEST),
     ("pack.toml", b"id = \"style\"\n"),
     ("rules/a.yml", b"rule: a\n"),
 ];
@@ -346,7 +351,7 @@ fn a_commit_whose_tree_matches_the_lock_is_installed_without_git_metadata() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names, ["pack.toml", "rules"]);
+    assert_eq!(names, ["pack.toml", "rules", "slopvac-plugin.toml"]);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
     assert!(states[0].is_recorded(), "{states:?}");
 }
@@ -354,7 +359,9 @@ fn a_commit_whose_tree_matches_the_lock_is_installed_without_git_metadata() {
 /// The files of a plugin whose manifest declares the code kind.
 const CODE_FILES: &[(&str, &[u8])] = &[(
     "slopvac-plugin.toml",
-    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n",
+    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n\
+      [plugin]\ncommand = \"plugin\"\nnetwork = false\nhooks = []\n\
+      features = { required = [], optional = [] }\n",
 )];
 
 /// A commit whose manifest declares another kind than the lock is refused before its tree
@@ -651,7 +658,11 @@ fn e8_a_modified_stored_tree_is_refused_offline_and_repaired_online() {
 #[test]
 fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     use std::os::unix::fs::PermissionsExt;
-    let files: &[(&str, &[u8])] = &[("bin/run", b"#!/bin/sh\n"), (".slopvac-exec", b"bin/run\n")];
+    let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("bin/run", b"#!/bin/sh\n"),
+        (".slopvac-exec", b"bin/run\n"),
+    ];
     let remote = Remote::with_files(files, &["bin/run"]);
     // The expected digest comes from a plain directory with the same mode.
     let dir = support::scratch();
@@ -663,6 +674,7 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     )
     .unwrap();
     fs::write(dir.path().join(".slopvac-exec"), b"bin/run\n").unwrap();
+    fs::write(dir.path().join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
     let digest = tree_hash(dir.path()).unwrap().to_string();
     let env = Env::new();
     let c = client();
@@ -738,6 +750,7 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     let marker_text = marker.display().to_string();
     let script = format!("#!/bin/sh\ntouch '{marker_text}'\n");
     let remote = Remote::build(|work| {
+        fs::write(work.join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
         fs::write(work.join("pack.toml"), b"id = \"style\"\n").unwrap();
         fs::write(work.join("stamp.txt"), b"$Format:%H$\n").unwrap();
         fs::write(
@@ -777,6 +790,7 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
         git(&work, &["config", key, &value]);
     }
     let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
         ("pack.toml", b"id = \"style\"\n"),
         ("stamp.txt", b"$Format:%H$\n"),
         (".gitattributes", b"* filter=evil\nstamp.txt export-subst\n"),
@@ -940,8 +954,15 @@ fn a_commit_with_more_nodes_than_the_limit_installs_nothing() {
 
 #[test]
 fn the_pinned_commit_is_installed_even_when_the_branch_moved_on() {
-    let first: &[(&str, &[u8])] = &[("pack.toml", b"id = \"old\"\n")];
-    let second: &[(&str, &[u8])] = &[("pack.toml", b"id = \"new\"\n"), ("extra.yml", b"x\n")];
+    let first: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("pack.toml", b"id = \"old\"\n"),
+    ];
+    let second: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("pack.toml", b"id = \"new\"\n"),
+        ("extra.yml", b"x\n"),
+    ];
     let (remote, earlier) = Remote::history(first, second);
     let env = Env::new();
     let c = client();
