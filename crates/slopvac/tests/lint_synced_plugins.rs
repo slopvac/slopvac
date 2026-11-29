@@ -324,7 +324,8 @@ fn plugins_status_reports_a_plugin_named_in_slopvac_trust_as_trusted_by_it() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.lines()
-            .any(|l| l.starts_with("acme 1.0.0 (code): ") && l.ends_with("; trusted by SLOPVAC_TRUST")),
+            .any(|l| l.starts_with("acme 1.0.0 (code): ")
+                && l.ends_with("; trusted by SLOPVAC_TRUST")),
         "{text}"
     );
 }
