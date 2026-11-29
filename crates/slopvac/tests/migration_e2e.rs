@@ -45,7 +45,6 @@ mod migration_e2e {
     /// the level 2.x measured. Each entry is an rc.1 blocker that its bead tracks. The test fails
     /// when an entry stops holding exactly as written, so a fix or a different wrong level
     /// shows up and the entry is removed or updated.
-    #[expect(dead_code, reason = "no gap is known now; the type holds the next one")]
     struct KnownGap {
         /// The bead that tracks the gap.
         bead: &'static str,
