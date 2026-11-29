@@ -810,10 +810,10 @@ impl<'a> Syncer<'a> {
     fn check_manifest_kind(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
         let declared = manifest.and_then(declared_kind);
         match declared {
-            Some(kind) if kind != pack.kind.as_str() => Err(SyncError::ManifestMismatch {
+            Some(kind) if kind == pack.kind.as_str() => Ok(()),
+            _ => Err(SyncError::ManifestMismatch {
                 id: pack.id.clone(),
             }),
-            _ => Ok(()),
         }
     }
 
