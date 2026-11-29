@@ -1,0 +1,6 @@
+sha-config: sha256sum /home/sjors/personal/dev/slopvac-wt/pr8-steps13/slopvac.toml /home/sjors/personal/dev/slopvac-wt/pr8-green10/slopvac.toml
+sha-body: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps13 && git rev-parse HEAD && git status --porcelain && sha256sum pr8/body.md
+gate-body: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps13 && /home/sjors/personal/dev/slopvac-wt/pr8-green10/target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/pr8-steps13/slopvac.toml pr8/body.md
+gate-comments: cd /home/sjors/personal/dev/slopvac-wt/pr8-green10 && /home/sjors/personal/dev/slopvac-wt/pr8-green10/target/debug/slopvac lint --mode code-comments --config /home/sjors/personal/dev/slopvac-wt/pr8-green10/slopvac.toml tests/test_user_text_literal_files.py
+gate-rule-comments: cd /home/sjors/personal/dev/slopvac-wt/pr8-green10 && /home/sjors/personal/dev/slopvac-wt/pr8-green10/target/debug/slopvac lint --mode code-comments --config /home/sjors/personal/dev/slopvac-wt/pr8-green10/slopvac.toml ast-grep/rules/user-text-literal.yml
+status-after: cd /home/sjors/personal/dev/slopvac-wt/pr8-steps13 && git status --porcelain && cd /home/sjors/personal/dev/slopvac-wt/pr8-green10 && git status --porcelain
