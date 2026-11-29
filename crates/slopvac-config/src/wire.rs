@@ -666,7 +666,8 @@ pub(crate) struct StyleDocument {
     /// takes a level.
     rules: Option<RulesMap>,
     /// Whether the genre chain adds its settings. `false` keeps genre detection and adds no
-    /// genre setting. Only a core style may set it.
+    /// genre setting. Only a core style may set it. A plugin style that sets it is refused, as a
+    /// style with an unknown key is.
     #[schemars(extend("default" = DEFAULT_GENRE_SETTINGS))]
     genre_settings: Option<bool>,
     terms: Option<StyleTerms>,
