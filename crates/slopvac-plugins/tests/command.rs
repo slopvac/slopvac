@@ -902,6 +902,11 @@ fn list_shows_the_core_each_locked_plugin_and_each_configured_one_not_locked() {
 fn in_place_project(f: &Fixture) -> String {
     let dir = f.project().join("plugins/style");
     fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("style", "1.0.0", "data"),
+    )
+    .unwrap();
     fs::write(dir.join("rules.yml"), "a: b\n").unwrap();
     tree_hash(&dir).unwrap().to_string()
 }
@@ -929,7 +934,11 @@ fn sync_installs_the_lock_and_tells_a_missing_revocation_list() {
 fn sync_reports_a_repaired_cache_file_by_plugin_and_without_a_path() {
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
-    let archive = signed_fixture::targz(&[("rules.yml", b"a: b\n")]);
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
+    let archive = signed_fixture::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("rules.yml", b"a: b\n"),
+    ]);
     fs::create_dir_all(f.project().join("dist")).unwrap();
     fs::write(f.project().join("dist/style.tar.gz"), &archive).unwrap();
     let digest = slopvac_plugins::oci::Digest::of(&archive);
@@ -2319,7 +2328,11 @@ mod native_archive {
     }
 
     fn artifact() -> Artifact {
-        artifact_of(&[("plugin", b"#!/bin/sh\n")])
+        let manifest = crate::common::plugin_manifest("style", "1.0.0", "code");
+        artifact_of(&[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("plugin", b"#!/bin/sh\n"),
+        ])
     }
 
     fn artifact_of(files: &[(&str, &[u8])]) -> Artifact {
@@ -2455,8 +2468,9 @@ mod native_archive {
     #[test]
     fn status_of_an_installed_tree_with_a_manifest_over_1_mib_exits_2_with_sync_failed() {
         let f = Fixture::new();
+        let manifest = crate::common::plugin_manifest("style", "1.0.0", "code");
         let a = artifact_of(&[
-            ("slopvac-plugin.toml", b"# small\n"),
+            ("slopvac-plugin.toml", manifest.as_bytes()),
             ("plugin", b"#!/bin/sh\n"),
         ]);
         let server = serve(&a);

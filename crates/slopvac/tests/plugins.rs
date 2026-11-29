@@ -66,6 +66,13 @@ impl Sandbox {
     }
 }
 
+/// A data plugin manifest that meets the manifest schema, for plugin `id` at `version`.
+fn data_manifest(id: &str, version: &str) -> String {
+    format!(
+        "schema_version = 3\nid = \"{id}\"\nversion = \"{version}\"\nslopvac_api = 1\nkind = \"data\"\n"
+    )
+}
+
 mod conformance {
     use super::*;
     #[test]
@@ -104,6 +111,11 @@ mod conformance {
         let sandbox = Sandbox::new();
         let plugin = sandbox.project().join("plugins/style");
         fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            data_manifest("style", "1.0.0"),
+        )
+        .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
         let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
         sandbox.write_lock(&format!(
@@ -866,6 +878,11 @@ mod conformance {
     fn lock_path_plugin(sandbox: &Sandbox) {
         let plugin = sandbox.project().join("plugins/style");
         fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            data_manifest("style", "1.0.0"),
+        )
+        .unwrap();
         fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
         let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
         sandbox.write_lock(&format!(
@@ -1977,6 +1994,10 @@ mod conformance {
             "1.2.0",
             SIGNED_NOT_BEFORE,
             &[
+                (
+                    "slopvac-plugin.toml",
+                    data_manifest("style", "1.2.0").as_bytes(),
+                ),
                 ("pack.toml", b"id = \"style\"\n"),
                 ("rules/a.yml", b"rule: a\n"),
             ],
