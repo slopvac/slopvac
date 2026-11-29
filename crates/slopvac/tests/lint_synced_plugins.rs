@@ -426,10 +426,14 @@ fn a_plugin_rule_in_a_terms_category_with_its_own_id_reports_its_finding() {
     );
 }
 
-/// A code plugin trusted at 1.0.0 and then updated to 1.1.0 has changed since trust: the run
-/// exits 2 with `plugin-hash-mismatch`, and the plugin adds no rule.
+/// An update needs new trust: a code plugin trusted at 1.0.0 and then updated to 1.1.0 has a
+/// new tree, which the content-addressed store keeps at another root, so no record covers it.
+/// The run exits 2 with `plugin-untrusted`, and the plugin adds no rule. A record holds no
+/// path, so slopvac cannot tell a moved tree from a new one (threat-model.md:190). Packs' ruling
+/// (2026-11-29T08:03:37Z) and contract's confirmation on `slopvac-8l4.9.100` settle that an
+/// updated plugin reports `plugin-untrusted` at load, not `plugin-hash-mismatch`.
 #[test]
-fn a_code_plugin_updated_after_trust_exits_2_with_plugin_hash_mismatch() {
+fn a_code_plugin_updated_after_trust_needs_new_trust_and_exits_2_with_plugin_untrusted() {
     let sandbox = Sandbox::new();
     let files = [
         ("categories/c.json", category()),
@@ -447,10 +451,7 @@ fn a_code_plugin_updated_after_trust_exits_2_with_plugin_hash_mismatch() {
     let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.starts_with("error[plugin-hash-mismatch]: "),
-        "{stderr}"
-    );
+    assert!(stderr.starts_with("error[plugin-untrusted]: "), "{stderr}");
     assert!(
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "{report}"
