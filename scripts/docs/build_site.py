@@ -59,6 +59,7 @@ REFERENCE_DIR = ROOT / "docs" / "reference"
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
 LISTING_TIMEOUT = 60  # seconds the `rules` command may run
+RULES_OUTPUT_SCHEMA = "rules-output.schema.json"
 
 Pages = dict[str, str]  # path relative to the site root -> file text
 
@@ -265,6 +266,40 @@ def isolated_run(binary: Path, *args: str) -> subprocess.CompletedProcess[str]:
             raise RulesListingError(f"could not run {binary}: {err}") from err
 
 
+def _check_against_schema(listing: dict) -> None:
+    """Stop the build when ``listing`` breaks ``rules-output.schema.json``.
+
+    The message names the JSON path of the first error and the keyword that failed,
+    and the field names a ``required`` error lists. It repeats no value of the document.
+    """
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+    from referencing.jsonschema import DRAFT202012
+
+    docs = {
+        path.name: json.loads(path.read_text())
+        for path in sorted(SCHEMAS_DIR.glob("*.schema.json"))
+    }
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs.values()]
+    )
+    validator = Draft202012Validator(docs[RULES_OUTPUT_SCHEMA], registry=registry)
+    errors = sorted(
+        validator.iter_errors(listing), key=lambda e: [str(p) for p in e.absolute_path]
+    )
+    if errors:
+        first = errors[0]
+        where = "/" + "/".join(str(p) for p in first.absolute_path)
+        if first.validator == "required":
+            missing = [k for k in first.validator_value if k not in first.instance]
+            reason = f"missing {', '.join(missing)}"
+        else:
+            reason = f"fails `{first.validator}`"
+        raise RulesListingError(
+            f"`slopvac rules` output does not match {RULES_OUTPUT_SCHEMA} at {where}: {reason}"
+        )
+
+
 @cache
 def rules_listing() -> dict:
     """The typed ``slopvac rules --format json`` document of the checkout's binary.
@@ -287,6 +322,7 @@ def rules_listing() -> dict:
     for key in ("categories", "rules"):
         if not isinstance(listing.get(key), list):
             raise RulesListingError(f"`slopvac rules` output lacks `{key}`")
+    _check_against_schema(listing)
     return listing
 
 
@@ -301,8 +337,23 @@ def core_rules(listing: dict) -> list[dict]:
     return [r for r in listing["rules"] if r["id"].startswith("core:")]
 
 
-def generate_rules(listing: dict) -> Pages:
-    """One page per ``core`` rule of ``listing``, plus a category and a root index."""
+def _check_rule_url(rule: dict, page: str, site: Site) -> None:
+    """The ``url`` of a rule must end with the URL path of the page written for it."""
+    url = rule.get("url")
+    if not url:
+        raise RulesListingError(f"rule {rule['id']} has no `url`")
+    want = f"/{site.api_version}/{page.removesuffix('.md')}/"
+    if not urlsplit(url).path.endswith(want):
+        raise RulesListingError(f"the `url` of rule {rule['id']} does not end with {want}")
+
+
+def generate_rules(listing: dict, site: Site | None = None) -> Pages:
+    """One page per ``core`` rule of ``listing``, plus a category and a root index.
+
+    The ``url`` a rule prints must end with the path of its page, so a report never
+    links to a page that is not there.
+    """
+    site = site or load_site()
     if not core_rules(listing):
         raise RulesListingError("the rules listing has no `core:` rule, so no page can be built")
     pages: Pages = {}
@@ -315,6 +366,10 @@ def generate_rules(listing: dict) -> Pages:
             by_category.setdefault(rule["category"], []).append(rule)
     categories = {c["id"]: c for c in listing["categories"] if c["plugin"] == "core"}
     for category_id in sorted(by_category):
+        if category_id not in categories:
+            raise RulesListingError(
+                f"rules of category {category_id} have no such category in the listing"
+            )
         category = categories[category_id]
         rules = sorted(by_category[category_id], key=lambda r: r["id"])
         cat_lines = [
@@ -331,6 +386,7 @@ def generate_rules(listing: dict) -> Pages:
             path = rule_page_path(category_id, local)
             if path in pages:
                 raise SystemExit(f"two rules write {path}")
+            _check_rule_url(rule, path, site)
             pages[path] = _rule_page(category, rule)
             cat_lines.append(
                 f"- [{_text(rule['name'])}]({rule_name(category_id, local)}.md): `{local}`"
@@ -572,7 +628,7 @@ def build(
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
     generated = (
-        generate_rules(rules if rules is not None else rules_listing()),
+        generate_rules(rules if rules is not None else rules_listing(), site),
         generate_schemas(site, schemas_dir),
         plugin_pages.generate_protocol(schemas, reference_dir),
         plugin_pages.generate_manifest(schemas),
