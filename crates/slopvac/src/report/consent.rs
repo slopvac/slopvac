@@ -329,7 +329,10 @@ fn same_file(a: &Path, b: &Path) -> bool {
             .parent()
             .filter(|d| !d.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        Some((std::fs::canonicalize(parent).ok()?, p.file_name()?.to_owned()))
+        Some((
+            std::fs::canonicalize(parent).ok()?,
+            p.file_name()?.to_owned(),
+        ))
     };
     matches!((resolved(a), resolved(b)), (Some(x), Some(y)) if x == y)
 }
@@ -564,8 +567,10 @@ mod tests {
         let time = AtomicU64::new(100);
         let read = AtomicBool::new(false);
         let clock = || {
+            // The value first, so a reader of the flag cannot move the time before this read.
+            let now = time.load(SeqCst);
             read.store(true, SeqCst);
-            Some(time.load(SeqCst))
+            Some(now)
         };
         // Another run holds the guard while the clock moves on.
         let guard = store.lock().unwrap();

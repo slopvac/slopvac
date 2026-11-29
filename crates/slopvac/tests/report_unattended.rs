@@ -572,12 +572,18 @@ fn gh_reads_a_private_copy_that_a_second_writer_cannot_replace() {
     assert_eq!(w.file("crash on empty input").unwrap(), 0);
     let given = w.gh.given.borrow();
     let given = &given[0];
-    assert!(written.borrow().starts_with(b"### "), "the run wrote its body");
+    assert!(
+        written.borrow().starts_with(b"### "),
+        "the run wrote its body"
+    );
     assert_eq!(given.bytes, *written.borrow());
     assert_ne!(given.path, body_file);
     assert!(given.path.starts_with(w.cache.path()), "{:?}", given.path);
     assert_eq!((given.file_mode, given.dir_mode), (0o600, 0o700));
-    assert!(!given.path.exists(), "the private copy is removed afterwards");
+    assert!(
+        !given.path.exists(),
+        "the private copy is removed afterwards"
+    );
     assert!(!given.path.parent().unwrap().exists());
     assert_eq!(std::fs::read(&body_file).unwrap(), b"SWAPPED");
 }
@@ -654,11 +660,11 @@ fn an_answer_that_is_not_utf8_refuses_takes_no_slot_and_runs_no_create() {
     let args = w.args("crash on empty input", &["--unattended"]);
     let err = refused(w.run_on(&args, &gh).0);
     assert_eq!(err.code, "report-search-failed", "{err}");
-    // The byte 0xFF follows `[{"title":"a`, which is 13 bytes. The refusal gives the position and
+    // The byte 0xFF follows `[{"title":"a`, which is 12 bytes. The refusal gives the position and
     // none of the answer.
     assert!(
         err.message
-            .contains("not UTF-8: valid up to byte 13, bad sequence length 1"),
+            .contains("not UTF-8: valid up to byte 12, bad sequence length 1"),
         "{err}"
     );
     assert!(!err.message.contains("title"), "{err}");

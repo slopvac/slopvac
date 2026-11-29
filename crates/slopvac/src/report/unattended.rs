@@ -191,6 +191,10 @@ mod tests {
     use crate::report::gh::Decode;
     use rstest::rstest;
 
+    fn bad_utf8(bytes: &[u8]) -> std::str::Utf8Error {
+        std::str::from_utf8(bytes).unwrap_err()
+    }
+
     /// What the refusal says for each failure of the search. The detail is a kind, a code or a
     /// position, and the answer never reaches it.
     #[rstest]
@@ -207,11 +211,11 @@ mod tests {
         "read failed: no answer in time (OS error none)"
     )]
     #[case::utf8(
-        GhError::Undecodable(Decode::utf8(&std::str::from_utf8(b"ab\xff").unwrap_err())),
+        GhError::Undecodable(Decode::utf8(&bad_utf8(&[b'a', b'b', 0xff]))),
         "not UTF-8: valid up to byte 2, bad sequence length 1"
     )]
     #[case::utf8_cut_off(
-        GhError::Undecodable(Decode::utf8(&std::str::from_utf8(b"ab\xe2\x82").unwrap_err())),
+        GhError::Undecodable(Decode::utf8(&bad_utf8(&[b'a', b'b', 0xe2, 0x82]))),
         "not UTF-8: valid up to byte 2, bad sequence length cut off at the end"
     )]
     fn a_search_that_could_not_be_used_names_the_step_and_its_cause(
@@ -219,7 +223,10 @@ mod tests {
         #[case] detail: &str,
     ) {
         let reason = search_reason(failure);
-        assert!(reason.starts_with(&phrase(ReportPhrase::GhFailedUnreadable)), "{reason}");
+        assert!(
+            reason.starts_with(&phrase(ReportPhrase::GhFailedUnreadable)),
+            "{reason}"
+        );
         assert!(reason.ends_with(&format!("({detail})")), "{reason}");
     }
 

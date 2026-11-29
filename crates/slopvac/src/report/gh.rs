@@ -133,7 +133,8 @@ impl std::fmt::Display for Decode {
                 error_len,
             } => say(&ReportText::Utf8Failure {
                 valid_up_to: valid_up_to.to_string(),
-                error_len: error_len.map_or_else(|| "cut off at the end".to_owned(), |n| n.to_string()),
+                error_len: error_len
+                    .map_or_else(|| "cut off at the end".to_owned(), |n| n.to_string()),
             }),
             Detail::Io {
                 step,
@@ -707,10 +708,10 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         let GhError::Undecodable(cause) = &err else {
             panic!("{err:?}");
         };
-        // `[{"title":"a` is 13 bytes, and the byte 0xFF is one bad byte.
+        // `[{"title":"a` is 12 bytes, and the byte 0xFF is one bad byte.
         assert_eq!(
             cause.to_string(),
-            "not UTF-8: valid up to byte 13, bad sequence length 1"
+            "not UTF-8: valid up to byte 12, bad sequence length 1"
         );
     }
 

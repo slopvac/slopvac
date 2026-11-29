@@ -391,18 +391,15 @@ fn create_with_gh(
     // An unattended run gives `gh` a copy that only this run can write. The file the user named
     // is an output: it can be replaced as soon as the guard lock is gone.
     let private;
-    let given: &Path = match armed {
-        Some(armed) => {
-            let reservation = armed.reserve(deps)?;
-            write_body(body_file, &report.body)?;
-            private = private::PrivateBody::create(deps.env, &report.body)?;
-            reservation.record()?;
-            private.path()
-        }
-        None => {
-            check_gh(deps)?;
-            body_file
-        }
+    let given: &Path = if let Some(armed) = armed {
+        let reservation = armed.reserve(deps)?;
+        write_body(body_file, &report.body)?;
+        private = private::PrivateBody::create(deps.env, &report.body)?;
+        reservation.record()?;
+        private.path()
+    } else {
+        check_gh(deps)?;
+        body_file
     };
     let created = deps.gh.create(&report.title, given).map_err(|e| {
         CliError::from(ReportError::GhFailed {
