@@ -9,7 +9,7 @@ mise install
 uv sync --extra dev
 ```
 
-`mise.toml` pins Python, uv, Vale, and other development tools. The project supports Python 3.11 or later. Vale 3.18 or later enables complete linting. Run `mise install` to install pinned tools.
+`mise.toml` pins Python, uv, Vale, and other development tools. The project supports Python 3.11 or later. Vale 3.18 or later enables complete linting. On Linux, the binary performance harness `scripts/perf/binary_bench.py` and its tests also need a C compiler, `cc`, on `PATH`. Run `mise install` to install pinned tools.
 
 Run the test suite from the repository root:
 
