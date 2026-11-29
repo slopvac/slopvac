@@ -156,9 +156,7 @@ fn check_reports_an_edited_error_codes_file_with_a_diff_of_the_edit() {
     assert_eq!(drift.len(), 1);
     assert_eq!(drift[0].file, "error-codes.json");
     assert!(
-        drift[0]
-            .diff
-            .contains("a/docs/reference/error-codes.json"),
+        drift[0].diff.contains("a/docs/reference/error-codes.json"),
         "{}",
         drift[0].diff
     );

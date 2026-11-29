@@ -152,7 +152,10 @@ mod lock_rules {
             note: "Gone.",
         }];
         assert_eq!(
-            check(&format!("alpha error\nbeta notice\ngamma {locked}\n"), &retired),
+            check(
+                &format!("alpha error\nbeta notice\ngamma {locked}\n"),
+                &retired
+            ),
             [format!(
                 "retired `gamma` is locked as {locked} but listed as {} in RETIRED",
                 listed.name()
