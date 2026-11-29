@@ -25,11 +25,12 @@ Subcommands:
       carry: no extras, each file named for NAME and VERSION, and the project
       name and version inside each file's own metadata equal to them. Run it in
       an upload job, after the download and before the upload
-  check-peer-gate TAG --repo OWNER/NAME --sha SHA --workflow FILE
-      exit 0 when the other release workflow (FILE) ran its release gate job on this
-      stable tag and it concluded success. Waits for the run and the job, and fails
-      closed on anything else: no run, a job that did not succeed, a token that cannot
-      read runs, or a wait that runs out. Read-only
+  check-peer-gate TAG --repo OWNER/NAME --sha SHA --workflow FILE --run-id ID
+      exit 0 when the other release workflow (FILE) ran its release gate job for this
+      same tag push (a run created no earlier than run ID, this one, minus a small
+      skew) and it concluded success. Waits for the run and the job, and fails closed
+      on anything else: no such run, a job that did not succeed, a token that cannot
+      read runs, an answer that is incomplete, or a wait that runs out. Read-only
   check-draft TAG --repo OWNER/NAME [--app-slug SLUG]
       exit 0 when the release for TAG is unpublished and was created by
       github-actions[bot] or SLUG[bot] (release-please); read-only
@@ -52,6 +53,7 @@ import time
 import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 # SemVer forbids leading zeros in every numeric field, and \d would also accept
@@ -73,6 +75,13 @@ MAX_PAGES = 10
 # minutes, so a peer run that started at the same time has finished by then.
 PEER_WAIT_SECONDS = 120 * 60
 PEER_POLL_SECONDS = 60
+# Both workflows start from one tag push, so their runs are created within seconds of
+# each other. A peer run must be created no earlier than this run minus the skew, which
+# keeps an older push of the same tag and commit (the tag deleted and pushed again)
+# from approving this one. Too small a skew only makes the check wait and then refuse;
+# too large a skew could let an old run count, so it is small.
+PEER_SKEW_SECONDS = 120
+_RUN_ID = re.compile(r"[0-9]+")
 # A reusable call lists its job as "<caller job name> / <job name>", and the callers
 # name their job differently, so the check matches the end of the name.
 GATE_JOB_SUFFIX = "/ Release gate (command items)"
@@ -325,8 +334,16 @@ def check_dist(
         raise ValueError("; ".join(problems))
 
 
-def run_command(argv: Sequence[str]) -> str:
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+def run_command(argv: Sequence[str], timeout: float | None = None) -> str:
+    """Run ``argv`` and return its output; ``timeout`` (seconds) turns a hang into an error."""
+    try:
+        done = subprocess.run(
+            argv, capture_output=True, text=True, check=False, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as err:
+        raise RuntimeError(
+            f"{' '.join(argv)} timed out after {timeout} seconds"
+        ) from err
     if done.returncode != 0:
         raise RuntimeError(f"{' '.join(argv)} failed: {done.stderr.strip()}")
     return done.stdout
@@ -344,10 +361,24 @@ def _run_proves(run: dict, candidate: str, sha: str) -> bool:
     )
 
 
+def _collect_pages(fetch_page: Callable[[int], list], what: str) -> list:
+    """Every item of a paged list: ``fetch_page(n)`` returns page ``n``, a short page ends it.
+
+    Each caller validates its own pages and raises its own errors.
+    """
+    items: list = []
+    for page in range(1, MAX_PAGES + 1):
+        batch = fetch_page(page)
+        items.extend(batch)
+        if len(batch) < PER_PAGE:
+            return items
+    raise ValueError(f"more than {MAX_PAGES * PER_PAGE} {what}; refusing to guess")
+
+
 def _candidate_runs(repo: str, sha: str, runner: Runner) -> list[dict]:
     """Every completed push run of the candidate workflow at ``sha``, page by page."""
-    runs: list[dict] = []
-    for page in range(1, MAX_PAGES + 1):
+
+    def fetch(page: int) -> list:
         data = json.loads(
             runner(
                 [
@@ -361,13 +392,9 @@ def _candidate_runs(repo: str, sha: str, runner: Runner) -> list[dict]:
                 ]
             )
         )
-        batch = data.get("workflow_runs", [])
-        runs.extend(batch)
-        if len(batch) < PER_PAGE:
-            return runs
-    raise ValueError(
-        f"more than {MAX_PAGES * PER_PAGE} candidate runs at {sha}; refusing to guess"
-    )
+        return data.get("workflow_runs", [])
+
+    return _collect_pages(fetch, f"candidate runs at {sha}")
 
 
 def check_stable(
@@ -437,27 +464,76 @@ def verify_tag(tag: str, sha: str, runner: Runner = run_command) -> None:
         raise ValueError(f"{tag} moved to {current}; the release was built from {sha}")
 
 
-def _read_pages(runner: Runner, url: str, key: str, what: str) -> list[dict]:
-    """Every item under ``key`` of a paged Actions API list, or ``ValueError``.
+class _Budget:
+    """The seconds left of the peer check's wait, read from an injectable clock."""
 
-    A failed call, an answer that is not JSON and an answer of the wrong shape all
-    mean the token cannot read ``what``, and the caller must not pass.
+    def __init__(self, clock: Callable[[], float], seconds: float) -> None:
+        self._clock = clock
+        self.seconds = seconds
+        self._deadline = clock() + seconds
+
+    def left(self) -> float:
+        return self._deadline - self._clock()
+
+
+def _get(runner: Callable[..., str], url: str, what: str, budget: _Budget) -> object:
+    """One read-only Actions API call, bounded by what is left of the wait."""
+    left = budget.left()
+    if left <= 0:
+        raise ValueError(
+            f"the peer release gate did not finish within {int(budget.seconds)} "
+            f"seconds (reading {what})"
+        )
+    try:
+        return json.loads(runner(["gh", "api", url], timeout=left))
+    except (RuntimeError, json.JSONDecodeError) as err:
+        raise ValueError(f"cannot read {what}: {err}") from err
+
+
+def _parse_time(value: object, what: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError as err:
+        raise ValueError(f"cannot read the start time of {what}") from err
+    if not isinstance(value, str) or parsed.tzinfo is None:
+        raise ValueError(f"cannot read the start time of {what}")
+    return parsed
+
+
+def _read_pages(
+    runner: Callable[..., str], url: str, key: str, what: str, budget: _Budget
+) -> list[dict]:
+    """Every item under ``key`` of a paged Actions API list, checked against its total.
+
+    A failed call, an error body, a list that does not match ``total_count`` and a
+    missing or repeated ``id`` all mean the answer cannot be trusted, and the caller must
+    not pass.
     """
-    items: list[dict] = []
-    for page in range(1, MAX_PAGES + 1):
-        try:
-            data = json.loads(
-                runner(["gh", "api", f"{url}&per_page={PER_PAGE}&page={page}"])
-            )
-        except (RuntimeError, json.JSONDecodeError) as err:
-            raise ValueError(f"cannot read {what}: {err}") from err
-        batch = data.get(key) if isinstance(data, dict) else None
+    total: int | None = None
+
+    def fetch(page: int) -> list:
+        nonlocal total
+        data = _get(runner, f"{url}&per_page={PER_PAGE}&page={page}", what, budget)
+        if not isinstance(data, dict) or {"message", "error", "errors"} & data.keys():
+            raise ValueError(f"cannot read {what}: the answer is an error")
+        count = data.get("total_count")
+        if type(count) is not int or count < 0 or total not in (None, count):
+            raise ValueError(f"cannot read {what}: bad total_count")
+        total = count
+        batch = data.get(key)
         if not isinstance(batch, list) or not all(isinstance(i, dict) for i in batch):
             raise ValueError(f"cannot read {what}: unexpected answer")
-        items.extend(batch)
-        if len(batch) < PER_PAGE:
-            return items
-    raise ValueError(f"more than {MAX_PAGES * PER_PAGE} {what}; refusing to guess")
+        return batch
+
+    items = _collect_pages(fetch, what)
+    if len(items) != total:
+        raise ValueError(
+            f"cannot read {what}: {len(items)} listed but total_count is {total}"
+        )
+    ids = [item.get("id") for item in items]
+    if any(type(i) is not int for i in ids) or len(set(ids)) != len(ids):
+        raise ValueError(f"cannot read {what}: an id is missing or repeated")
+    return items
 
 
 def _is_peer_run(run: dict, repo: str, tag: str, sha: str, workflow: str) -> bool:
@@ -473,19 +549,20 @@ def _is_peer_run(run: dict, repo: str, tag: str, sha: str, workflow: str) -> boo
     )
 
 
-def _peer_gate_state(run: dict, repo: str, runner: Runner) -> bool:
+def _peer_gate_state(
+    run: dict, repo: str, runner: Callable[..., str], budget: _Budget
+) -> bool:
     """True when the run's gate job succeeded, False while it can still change.
 
     Raises ``ValueError`` when the gate job did not succeed or cannot be told apart.
     """
-    run_id = run.get("id")
-    if not str(run_id).isdigit():
-        raise ValueError("cannot read the peer run: it has no id")
+    run_id = run["id"]
     jobs = _read_pages(
         runner,
         f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest",
         "jobs",
         f"the jobs of run {run_id}",
+        budget,
     )
     gates = [j for j in jobs if str(j.get("name", "")).endswith(GATE_JOB_SUFFIX)]
     if len(gates) > 1:
@@ -494,6 +571,7 @@ def _peer_gate_state(run: dict, repo: str, runner: Runner) -> bool:
             "gate job"
         )
     if not gates:
+        # A run that has not finished may not have listed its gate job yet.
         if run.get("status") == "completed":
             raise ValueError(f"run {run_id} has no release gate job")
         return False
@@ -508,23 +586,37 @@ def _peer_gate_state(run: dict, repo: str, runner: Runner) -> bool:
     return True
 
 
+def _own_start(
+    repo: str, sha: str, run_id: str, runner: Callable[..., str], budget: _Budget
+) -> datetime:
+    """When this workflow run was created, read from the API, or ``ValueError``."""
+    own = _get(runner, f"repos/{repo}/actions/runs/{run_id}", "this run", budget)
+    if not isinstance(own, dict) or own.get("head_sha") != sha:
+        raise ValueError(f"cannot read this run: it is not a run at {sha}")
+    return _parse_time(own.get("created_at"), "this run")
+
+
 def check_peer_gate(
     tag: str,
     repo: str,
     sha: str,
     workflow: str,
-    runner: Runner = run_command,
+    run_id: str,
+    runner: Callable[..., str] = run_command,
     *,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     wait_seconds: float = PEER_WAIT_SECONDS,
     poll_seconds: float = PEER_POLL_SECONDS,
+    skew_seconds: float = PEER_SKEW_SECONDS,
 ) -> None:
     """Fail unless the peer workflow's release gate job succeeded for this tag push.
 
-    Waits for the peer run and its gate job. Every matching run must pass, so an old
-    failed run of the same tag and commit blocks a later one. A run counts only when it
-    is a push run of ``tag`` at ``sha`` of ``workflow`` in ``repo``.
+    A peer run counts only when it is a push run of ``tag`` at ``sha`` of ``workflow`` in
+    ``repo`` and was created no earlier than this run (``run_id``) minus the skew. Older
+    runs, passed or failed, are ignored: an old success cannot approve a new push, and an
+    old failure cannot block it. The check waits for at least one such run, and every one
+    must pass. It refuses when its wait runs out, also when a result arrives after that.
     """
     if _STABLE_TAG.fullmatch(tag) is None:
         raise ValueError(f"not a stable tag (expected vX.Y.Z): {tag}")
@@ -532,7 +624,12 @@ def check_peer_gate(
         raise ValueError(
             f"the peer workflow must be a plain workflow file name: {workflow!r}"
         )
-    deadline = clock() + wait_seconds
+    if _RUN_ID.fullmatch(run_id) is None:
+        raise ValueError(f"the run id must be digits: {run_id!r}")
+    budget = _Budget(clock, wait_seconds)
+    earliest = _own_start(repo, sha, run_id, runner, budget) - timedelta(
+        seconds=skew_seconds
+    )
     while True:
         runs = [
             run
@@ -542,23 +639,26 @@ def check_peer_gate(
                 f"?head_sha={sha}&event=push",
                 "workflow_runs",
                 f"the runs of {workflow}",
+                budget,
             )
             if _is_peer_run(run, repo, tag, sha, workflow)
+            and _parse_time(run.get("created_at"), f"run {run['id']}") >= earliest
         ]
-        states = [_peer_gate_state(run, repo, runner) for run in runs]
-        if runs and all(states):
+        states = [_peer_gate_state(run, repo, runner, budget) for run in runs]
+        if runs and all(states) and budget.left() >= 0:
             return
-        if clock() >= deadline:
-            if not runs:
+        if budget.left() > 0:
+            sleep(min(poll_seconds, budget.left()))
+        if budget.left() <= 0:
+            if runs:
                 raise ValueError(
-                    f"the push run of {workflow} for {tag} at {sha} did not appear "
-                    f"within {int(wait_seconds)} seconds"
+                    f"the release gate of {workflow} did not finish within "
+                    f"{int(wait_seconds)} seconds"
                 )
             raise ValueError(
-                f"the release gate of {workflow} did not finish within "
-                f"{int(wait_seconds)} seconds"
+                f"the push run of {workflow} for {tag} at {sha} did not appear "
+                f"within {int(wait_seconds)} seconds"
             )
-        sleep(min(poll_seconds, max(deadline - clock(), 1)))
 
 
 def check_draft(
@@ -619,6 +719,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     peer.add_argument(
         "--workflow", required=True, help="the other release workflow file"
     )
+    peer.add_argument("--run-id", required=True, help="id of this workflow run")
     draft = sub.add_parser("check-draft")
     draft.add_argument("tag")
     draft.add_argument("--repo", required=True, help="owner/name")
@@ -651,7 +752,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ),
             )
         elif args.command == "check-peer-gate":
-            check_peer_gate(args.tag, args.repo, args.sha, args.workflow)
+            check_peer_gate(args.tag, args.repo, args.sha, args.workflow, args.run_id)
             print(f"peer release gate passed: {args.workflow}")
         elif args.command == "check-draft":
             check_draft(args.tag, args.repo, args.app_slug)

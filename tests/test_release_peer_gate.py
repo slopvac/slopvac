@@ -1,10 +1,11 @@
 """`release_provenance.py check-peer-gate`: a stable tag publishes only when the other
-release workflow's gate job passed too.
+release workflow's gate job passed for the same tag push.
 
 The check reads the Actions API through the script's `Runner` seam, so these tests use
-a fake API. It fails closed: it passes only when every matching push run of the peer
-workflow, at this commit and from this repository, ran a gate job that concluded
-`success`. Every other answer, including no answer, fails.
+a fake API. It fails closed: it passes only when every peer run created in this push's
+window (this run's own creation time minus a small skew) ran a gate job that concluded
+`success`. Older runs are ignored, passed or failed. Every other answer, including no
+answer and an answer that cannot be trusted as complete, fails.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import importlib.util
 import json
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -28,14 +30,22 @@ REPO = "o/r"
 TAG = "v3.0.0"
 SHA = "a" * 40
 PEER = "release.yml"
+OWN_RUN_ID = "555"
+OWN_START = datetime(2026, 11, 29, 3, 0, 0, tzinfo=timezone.utc)
+SKEW = prov.PEER_SKEW_SECONDS
 # The gate job's own name, from release-gate.yml. In a run's job list a reusable call
 # shows as "<caller job name> / <job name>", and the caller name differs per workflow.
 GATE_JOB = "Release gate (command items)"
 MINUTE = 60
+PER_PAGE = prov.PER_PAGE
+
+
+def iso(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class Clock:
-    """A clock that only moves when the check sleeps."""
+    """A clock that only moves when the check sleeps or a test advances it."""
 
     def __init__(self, on_sleep=None) -> None:
         self.now = 0.0
@@ -45,6 +55,9 @@ class Clock:
     def monotonic(self) -> float:
         return self.now
 
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
     def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
         self.now += seconds
@@ -53,27 +66,49 @@ class Clock:
 
 
 class FakeActions:
-    """A fake `gh api` for the two read endpoints the check may use.
+    """A fake `gh api` for the three read endpoints the check may use.
 
-    It returns every run it holds for a workflow whatever the query says, so the
-    check must filter by itself. It records each call.
+    It returns every run it holds for a workflow whatever the query says, so the check
+    must filter by itself. It pages like the API and reports `total_count`. It records
+    each call and the timeout the check gave it.
     """
 
     def __init__(self, runs=(), jobs=None, error: Exception | None = None) -> None:
         self.runs: list[dict] = list(runs)
         self.jobs: dict[int, list[dict]] = dict(jobs or {})
+        self.own: dict[int, dict] = {
+            int(OWN_RUN_ID): {
+                "id": int(OWN_RUN_ID),
+                "head_sha": SHA,
+                "created_at": iso(OWN_START),
+            }
+        }
         self.earlier: dict[int, list[list[dict]]] = {}
         self.error = error
+        self.total_runs: int | None = None
+        self.extra_run_fields: dict = {}
+        self.on_call = None
         self.calls: list[list[str]] = []
+        self.timeouts: list[float | None] = []
         self.job_reads: list[int] = []
 
-    def __call__(self, argv):
+    def __call__(self, argv, timeout=None):
         self.calls.append(list(argv))
+        self.timeouts.append(timeout)
         assert argv[0] == "gh" and argv[1] == "api" and len(argv) == 3, argv
+        assert timeout is not None and timeout > 0, timeout
         url = argv[2]
         assert url.startswith(f"repos/{REPO}/actions/"), url
+        if self.on_call:
+            self.on_call(url)
         if self.error is not None:
             raise self.error
+        own = re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs/(?P<id>\d+)", url)
+        if own:
+            record = self.own.get(int(own["id"]))
+            if record is None:
+                raise RuntimeError("HTTP 404")
+            return json.dumps(record)
         runs = re.fullmatch(
             r"repos/[^/]+/[^/]+/actions/workflows/(?P<wf>[^/?]+)/runs\?(?P<q>.*)", url
         )
@@ -81,8 +116,13 @@ class FakeActions:
             assert runs["wf"] == PEER, url
             query = dict(part.split("=") for part in runs["q"].split("&"))
             page, per_page = int(query["page"]), int(query["per_page"])
-            batch = self.runs[(page - 1) * per_page : page * per_page]
-            return json.dumps({"workflow_runs": batch})
+            total = len(self.runs) if self.total_runs is None else self.total_runs
+            body = {
+                "total_count": total,
+                "workflow_runs": self.runs[(page - 1) * per_page : page * per_page],
+                **self.extra_run_fields,
+            }
+            return json.dumps(body)
         jobs = re.fullmatch(
             r"repos/[^/]+/[^/]+/actions/runs/(?P<id>\d+)/jobs\?(?P<q>.*)", url
         )
@@ -99,7 +139,13 @@ class FakeActions:
             listed += latest
         else:
             listed = latest
-        return json.dumps({"jobs": listed[(page - 1) * per_page : page * per_page]})
+        listed = [{"id": n, **job} for n, job in enumerate(listed, start=1)]
+        return json.dumps(
+            {
+                "total_count": len(listed),
+                "jobs": listed[(page - 1) * per_page : page * per_page],
+            }
+        )
 
 
 def run(run_id: int = 101, **overrides) -> dict:
@@ -111,6 +157,7 @@ def run(run_id: int = 101, **overrides) -> dict:
         "path": f".github/workflows/{PEER}",
         "status": "completed",
         "conclusion": "success",
+        "created_at": iso(OWN_START + timedelta(seconds=5)),
         "head_repository": {"full_name": REPO},
     }
     return {**base, **overrides}
@@ -132,12 +179,20 @@ def check(api, clock: Clock | None = None, **kwargs) -> Clock:
         kwargs.pop("repo", REPO),
         kwargs.pop("sha", SHA),
         kwargs.pop("workflow", PEER),
+        kwargs.pop("run_id", OWN_RUN_ID),
         api,
         sleep=clock.sleep,
         clock=clock.monotonic,
         **kwargs,
     )
     return clock
+
+
+def other_jobs(count: int = PER_PAGE) -> list[dict]:
+    return [
+        {"name": f"build {n}", "status": "completed", "conclusion": "success"}
+        for n in range(count)
+    ]
 
 
 # --- pass ---------------------------------------------------------------------------
@@ -162,13 +217,6 @@ def test_other_jobs_of_the_peer_run_do_not_matter():
     check(api)
 
 
-def other_jobs(count: int = 100) -> list[dict]:
-    return [
-        {"name": f"build {n}", "status": "completed", "conclusion": "success"}
-        for n in range(count)
-    ]
-
-
 def test_a_gate_job_on_a_later_page_of_jobs_is_found():
     api = FakeActions([run()], {101: [*other_jobs(), gate()]})
     check(api)
@@ -180,17 +228,16 @@ def test_a_failed_gate_job_on_a_later_page_of_jobs_still_blocks():
         check(api)
 
 
+def test_a_peer_run_on_a_later_page_of_runs_is_found():
+    strays = [run(1000 + n, head_sha="b" * 40) for n in range(PER_PAGE)]
+    api = FakeActions([*strays, run()], {101: [gate()]})
+    check(api)
+
+
 def test_a_successful_rerun_of_a_failed_gate_passes():
     api = FakeActions([run()], {101: [gate("success")]})
     api.earlier[101] = [[gate("failure")]]
     check(api)
-
-
-def test_only_the_latest_attempt_is_read():
-    api = FakeActions([run()], {101: [gate("success")]})
-    api.earlier[101] = [[gate("failure")]]
-    check(api)
-    assert not any("filter=all" in argv[2] for argv in api.calls)
 
 
 def test_a_gate_job_still_running_is_waited_for():
@@ -205,6 +252,17 @@ def test_a_gate_job_still_running_is_waited_for():
     assert len(clock.sleeps) == 2
 
 
+def test_a_run_listed_before_its_gate_job_exists_is_waited_for():
+    api = FakeActions([run(status="in_progress", conclusion=None)], {101: []})
+
+    def list_the_gate(polls: int) -> None:
+        if polls == 2:
+            api.jobs[101] = [gate("success")]
+
+    clock = check(api, Clock(list_the_gate))
+    assert len(clock.sleeps) == 2
+
+
 def test_a_peer_run_that_appears_late_is_waited_for():
     api = FakeActions([], {101: [gate()]})
 
@@ -214,6 +272,84 @@ def test_a_peer_run_that_appears_late_is_waited_for():
 
     clock = check(api, Clock(appear))
     assert len(clock.sleeps) == 3
+
+
+# --- the window: this push, not an older one ----------------------------------------
+
+
+def test_an_older_green_run_alone_never_passes():
+    old = run(created_at=iso(OWN_START - timedelta(days=2)))
+    api = FakeActions([old], {101: [gate()]})
+    with pytest.raises(ValueError, match="did not appear"):
+        check(api)
+    assert api.job_reads == []
+
+
+def test_an_older_failed_run_does_not_block_a_new_green_run():
+    old = run(101, created_at=iso(OWN_START - timedelta(days=2)))
+    new = run(102)
+    api = FakeActions([old, new], {101: [gate("failure")], 102: [gate()]})
+    check(api)
+    assert api.job_reads == [102]
+
+
+def test_a_run_created_exactly_at_the_edge_of_the_window_counts():
+    edge = run(created_at=iso(OWN_START - timedelta(seconds=SKEW)))
+    check(FakeActions([edge], {101: [gate()]}))
+
+
+def test_a_run_created_a_second_before_the_window_does_not_count():
+    early = run(created_at=iso(OWN_START - timedelta(seconds=SKEW + 1)))
+    api = FakeActions([early], {101: [gate()]})
+    with pytest.raises(ValueError, match="did not appear"):
+        check(api)
+
+
+def test_every_run_in_the_window_must_have_a_passed_gate():
+    api = FakeActions([run(101), run(102)], {101: [gate()], 102: [gate("failure")]})
+    with pytest.raises(ValueError, match="did not succeed"):
+        check(api)
+
+
+@pytest.mark.parametrize("created", [None, "", "yesterday", "2026-11-29T03:00:00"])
+def test_a_peer_run_without_a_readable_start_time_blocks(created):
+    api = FakeActions([run(created_at=created)], {101: [gate()]})
+    with pytest.raises(ValueError, match="start time"):
+        check(api)
+
+
+@pytest.mark.parametrize(
+    "own",
+    [
+        {},
+        {"head_sha": SHA},
+        {"head_sha": SHA, "created_at": "yesterday"},
+        {"head_sha": SHA, "created_at": 20261129},
+        {"head_sha": "b" * 40, "created_at": iso(OWN_START)},
+    ],
+    ids=["empty", "no-start", "bad-start", "number", "other-commit"],
+)
+def test_a_run_whose_own_record_cannot_be_trusted_blocks_at_once(own):
+    api = FakeActions([run()], {101: [gate()]})
+    api.own[int(OWN_RUN_ID)] = own
+    clock = Clock()
+    with pytest.raises(ValueError, match="cannot read"):
+        check(api, clock)
+    assert clock.sleeps == [] and api.job_reads == []
+
+
+@pytest.mark.parametrize("run_id", ["", "12a", "../1", "-1", " 5", "5\n6"])
+def test_the_own_run_id_must_be_digits(run_id):
+    api = FakeActions([run()], {101: [gate()]})
+    with pytest.raises(ValueError, match="digits"):
+        check(api, run_id=run_id)
+    assert api.calls == []
+
+
+def test_an_unknown_own_run_blocks():
+    api = FakeActions([run()], {101: [gate()]})
+    with pytest.raises(ValueError, match="cannot read this run"):
+        check(api, run_id="999")
 
 
 # --- fail closed --------------------------------------------------------------------
@@ -240,7 +376,7 @@ def test_a_gate_job_that_did_not_succeed_blocks_at_once(conclusion):
         f"release-gate / other / {GATE_JOB.lower()}",
     ],
 )
-def test_a_peer_run_without_the_gate_job_blocks(name):
+def test_a_finished_peer_run_without_the_gate_job_blocks(name):
     job = {"name": name, "status": "completed", "conclusion": "success"}
     api = FakeActions([run()], {101: [job]})
     with pytest.raises(ValueError, match="no release gate job"):
@@ -301,6 +437,27 @@ def test_a_missing_peer_run_blocks_only_after_the_wait_cap():
     assert all(s > 0 for s in clock.sleeps)
 
 
+def test_a_success_that_arrives_after_the_wait_cap_is_refused():
+    api = FakeActions([run()], {101: [gate()]})
+    clock = Clock()
+    # Reading the jobs takes longer than the whole wait.
+    api.on_call = lambda url: clock.advance(61) if "/jobs" in url else None
+    with pytest.raises(ValueError, match="did not finish"):
+        check(api, clock, wait_seconds=60)
+
+
+def test_every_call_carries_a_timeout_that_shrinks_with_the_wait():
+    api = FakeActions([run(status="in_progress", conclusion=None)])
+    api.jobs[101] = [gate(None, "in_progress")]
+    clock = Clock()
+    with pytest.raises(ValueError, match="did not finish"):
+        check(api, clock, wait_seconds=300)
+    assert api.timeouts[0] <= 300
+    assert all(0 < t <= 300 for t in api.timeouts)
+    assert api.timeouts == sorted(api.timeouts, reverse=True)
+    assert api.timeouts[-1] < api.timeouts[0]
+
+
 @pytest.mark.parametrize(
     "error",
     [RuntimeError("HTTP 403: Resource not accessible"), RuntimeError("HTTP 404")],
@@ -312,33 +469,115 @@ def test_a_token_that_cannot_read_runs_blocks_at_once(error):
     assert clock.sleeps == []
 
 
+def test_a_call_that_times_out_blocks():
+    api = FakeActions([run()], {101: [gate()]})
+    api.on_call = lambda url: (_ for _ in ()).throw(RuntimeError("timed out after 5"))
+    with pytest.raises(ValueError, match="cannot read"):
+        check(api)
+
+
 def test_a_token_that_cannot_read_jobs_blocks_at_once():
     api = FakeActions([run()], {101: [gate()]})
 
-    def deny_jobs(argv):
+    def deny_jobs(argv, timeout=None):
         if "/jobs" in argv[2]:
             raise RuntimeError("HTTP 403")
-        return api(argv)
+        return api(argv, timeout)
 
     clock = Clock()
+    prov_args = (TAG, REPO, SHA, PEER, OWN_RUN_ID, deny_jobs)
     with pytest.raises(ValueError, match="cannot read"):
-        prov.check_peer_gate(
-            TAG, REPO, SHA, PEER, deny_jobs, sleep=clock.sleep, clock=clock.monotonic
-        )
+        prov.check_peer_gate(*prov_args, sleep=clock.sleep, clock=clock.monotonic)
     assert clock.sleeps == []
 
 
 def test_an_answer_that_is_not_json_blocks():
     with pytest.raises(ValueError, match="cannot read"):
         prov.check_peer_gate(
-            TAG, REPO, SHA, PEER, lambda argv: "<html>", sleep=lambda s: None
+            TAG,
+            REPO,
+            SHA,
+            PEER,
+            OWN_RUN_ID,
+            lambda argv, timeout=None: "<html>",
+            sleep=lambda s: None,
         )
 
 
-def test_every_matching_run_must_have_a_passed_gate():
-    api = FakeActions([run(101), run(102)], {101: [gate()], 102: [gate("failure")]})
-    with pytest.raises(ValueError, match="did not succeed"):
+# --- a list that is not complete ----------------------------------------------------
+
+
+def test_a_runs_page_shorter_than_its_total_blocks():
+    api = FakeActions([run()], {101: [gate()]})
+    api.total_runs = 5
+    with pytest.raises(ValueError, match="total_count"):
         check(api)
+
+
+def test_a_jobs_list_shorter_than_its_total_blocks():
+    api = FakeActions([run()], {101: [gate()]})
+    original = api.__call__
+
+    def short(argv, timeout=None):
+        text = original(argv, timeout)
+        if "/jobs" not in argv[2]:
+            return text
+        body = json.loads(text)
+        body["total_count"] = 3
+        return json.dumps(body)
+
+    clock = Clock()
+    with pytest.raises(ValueError, match="total_count"):
+        prov.check_peer_gate(
+            TAG,
+            REPO,
+            SHA,
+            PEER,
+            OWN_RUN_ID,
+            short,
+            sleep=clock.sleep,
+            clock=clock.monotonic,
+        )
+
+
+def test_a_repeated_run_id_blocks():
+    api = FakeActions([run(101), run(101)], {101: [gate()]})
+    with pytest.raises(ValueError, match="repeated"):
+        check(api)
+
+
+def test_a_body_with_an_error_field_blocks_even_when_it_holds_the_list():
+    api = FakeActions([run()], {101: [gate()]})
+    api.extra_run_fields = {"message": "Server Error"}
+    with pytest.raises(ValueError, match="error"):
+        check(api)
+
+
+def test_a_body_without_a_total_blocks():
+    api = FakeActions([run()], {101: [gate()]})
+    original = api.__call__
+
+    def no_total(argv, timeout=None):
+        text = original(argv, timeout)
+        body = json.loads(text)
+        body.pop("total_count", None)
+        return json.dumps(body)
+
+    clock = Clock()
+    with pytest.raises(ValueError, match="total_count"):
+        prov.check_peer_gate(
+            TAG,
+            REPO,
+            SHA,
+            PEER,
+            OWN_RUN_ID,
+            no_total,
+            sleep=clock.sleep,
+            clock=clock.monotonic,
+        )
+
+
+# --- arguments and reads ------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -373,13 +612,25 @@ def test_the_check_only_reads():
 
 # --- the command --------------------------------------------------------------------
 
+ARGV = [
+    "check-peer-gate",
+    TAG,
+    "--repo",
+    REPO,
+    "--sha",
+    SHA,
+    "--workflow",
+    PEER,
+    "--run-id",
+    OWN_RUN_ID,
+]
+
 
 def test_the_command_passes_its_arguments_to_the_check(monkeypatch):
     seen = []
     monkeypatch.setattr(prov, "check_peer_gate", lambda *a, **k: seen.append(a))
-    argv = ["check-peer-gate", TAG, "--repo", REPO, "--sha", SHA, "--workflow", PEER]
-    assert prov.main(argv) == 0
-    assert seen == [(TAG, REPO, SHA, PEER)]
+    assert prov.main(ARGV) == 0
+    assert seen == [(TAG, REPO, SHA, PEER, OWN_RUN_ID)]
 
 
 def test_the_command_exits_one_and_names_the_reason_when_the_check_fails(
@@ -389,16 +640,15 @@ def test_the_command_exits_one_and_names_the_reason_when_the_check_fails(
         raise ValueError("the peer release gate did not succeed")
 
     monkeypatch.setattr(prov, "check_peer_gate", refuse)
-    argv = ["check-peer-gate", TAG, "--repo", REPO, "--sha", SHA, "--workflow", PEER]
-    assert prov.main(argv) == 1
+    assert prov.main(ARGV) == 1
     assert "did not succeed" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("missing", ["--repo", "--sha", "--workflow"])
-def test_the_command_requires_repo_sha_and_workflow(missing):
-    args = {"--repo": REPO, "--sha": SHA, "--workflow": PEER}
-    del args[missing]
-    argv = ["check-peer-gate", TAG, *(x for kv in args.items() for x in kv)]
+@pytest.mark.parametrize("missing", ["--repo", "--sha", "--workflow", "--run-id"])
+def test_the_command_requires_repo_sha_workflow_and_run_id(missing):
+    argv = list(ARGV)
+    at = argv.index(missing)
+    del argv[at : at + 2]
     with pytest.raises(SystemExit) as exit_info:
         prov.main(argv)
     assert exit_info.value.code == 2
