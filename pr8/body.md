@@ -9,12 +9,17 @@ The `user-text-literal` rule now covers `crates/*/src/**`, so a new crate needs 
 
 - **Rule:** `files` is `crates/*/src/**`, and every earlier ignore stays. The scan found 85 findings in files that the old list did not cover. Each of them is now either exempt or ignored under a bead.
 - **Test:** `tests/test_user_text_literal_files.py` copies the real rule into a scratch tree and runs `ast-grep scan`. `ast-grep test` cannot check the `files` and `ignores` globs, because it runs on snippets. Boundary cases plant a literal in each ignored file and in a sibling file of the same crate, so widening an exact-file ignore to a directory fails a test. CI runs the test next to the checker tests for the JSON rule, and `.github/ci-paths.yml` selects that job when the test changes.
-- **Evidence scope:** `ast-grep test` has valid and invalid cases for the evidence exemption.
+- The rule test file `ast-grep/tests/user-text-literal-test.yml` has a valid and an invalid case for the evidence exemption.
 - **Docs:** `docs/engineering.md` names each exemption instead of counting them, and the `frontmatter-spans` row says what the code does. These six replacements are contract's text, applied byte for byte from its ruling by a script that checks each old text occurs once.
 
 ### Ignores
 
-The `evidence` of a context tag is exempt inside the rule, not by file: a literal built in an `evidence:` field, or in the closure that `sentence_tags` turns into evidence, is not flagged. It is exempt while no output shows it. An output that shows it must take its text from the registry and must not show the matched text. A literal elsewhere in `declared.rs` or `builtin/sentence.rs` is flagged, and the scan finds none today. The reviewer hint at `declared.rs:97` is a plain string literal in a `match` arm. The rule matches message calls (`format!`, `write!`, `println!`, `CliError` and the clap text methods), so it does not flag that literal, with or without a file ignore. It is not evidence text, so it is outside this rule.
+The evidence of a context tag is exempt inside the rule, not by file. These rules apply:
+
+- The rule skips a literal built in an `evidence:` field, or in the closure that `sentence_tags` turns into evidence.
+- The exemption lasts while no output shows the evidence. An output that shows it takes its text from the registry and omits the matched text.
+- The rule flags a literal elsewhere in `declared.rs` or `builtin/sentence.rs`. The scan finds none now.
+- The reviewer hint at `declared.rs:97` is a plain string literal in a `match` arm. The rule matches message calls (`format!`, `write!`, `println!`, `CliError` and the clap text methods), so it skips that literal with or without a file ignore.
 
 Permanent ignores, each with a reason comment in the rule:
 
