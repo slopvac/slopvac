@@ -13,7 +13,7 @@ use slopvac_messages::{Catalog, Entry, render};
 use crate::lock::LockDiff;
 use crate::messages::cli::{Reported, RunError};
 use crate::messages::sync::{cache_tampered, cache_unreadable, config_drift, update_busy};
-use crate::messages::trust::store_damaged;
+use crate::messages::trust::{store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
 use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
@@ -184,8 +184,8 @@ pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
         } if is_fixed_store_reason(why) => {
             store_damaged(&under(path, root), why)
         }
-        TrustError::NotAHash(_)
-        | TrustError::NamespaceBound { .. }
+        TrustError::NotAHash(position) => trust_env_invalid(*position),
+        TrustError::NamespaceBound { .. }
         | TrustError::ReservedNamespace { .. }
         | TrustError::NotPinned { .. }
         | TrustError::Revoked(_)
@@ -252,6 +252,15 @@ mod tests {
     #[test]
     fn the_withheld_sentence_always_carries_the_code_it_was_given() {
         assert!(withheld("some-code").starts_with("some-code: "));
+    }
+
+    #[test]
+    fn a_bad_trust_env_entry_reports_its_code_and_position_and_never_the_entry() {
+        let e = crate::trust::parse_trust_env("sha256:secretsecret").unwrap_err();
+        let r = store(Path::new("/project"), &e).unwrap();
+        assert_eq!(slopvac_messages::Catalog::code(&r), "trust-env-invalid");
+        assert!(r.to_string().starts_with("entry 1 of SLOPVAC_TRUST"), "{r}");
+        assert!(!r.to_string().contains("secret"), "{r}");
     }
 
     #[test]

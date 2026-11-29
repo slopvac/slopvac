@@ -96,9 +96,10 @@ pub enum TrustError {
         #[source]
         source: io::Error,
     },
-    /// `SLOPVAC_TRUST` named something other than a content hash.
-    #[error("{}", messages::not_a_hash(.0))]
-    NotAHash(String),
+    /// An entry of `SLOPVAC_TRUST` is not a content hash. The value is the entry's one-based
+    /// position, never the entry, which may be a secret (policies.md, section 1.7).
+    #[error("{}", messages::not_a_hash(*.0))]
+    NotAHash(usize),
     /// The pair of registry host and namespace already has a different pinned key.
     #[error("{}", messages::namespace_bound(.registry, .namespace, .existing))]
     NamespaceBound {
@@ -236,6 +237,7 @@ impl TrustError {
             }
             Self::Revoked(_) => Some(codes::ROTATION_KEY_REVOKED),
             Self::RevocationsMissing => Some(codes::ROTATION_REVOCATIONS_MISSING),
+            Self::NotAHash(_) => Some(codes::TRUST_ENV_INVALID),
             _ => None,
         }
     }
@@ -1143,12 +1145,14 @@ fn set_private_file(_: &Path) -> Result<(), TrustError> {
 /// Parse `SLOPVAC_TRUST`: hashes separated by commas or white space.
 ///
 /// # Errors
-/// [`TrustError::NotAHash`] for any token that is not a `sha256:` content hash.
+/// [`TrustError::NotAHash`], with the one-based position of the first entry that is not a
+/// `sha256:` content hash. One bad entry voids the whole value.
 pub fn parse_trust_env(value: &str) -> Result<Vec<Digest>, TrustError> {
     value
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|t| !t.is_empty())
-        .map(|t| Digest::parse(t).map_err(|_| TrustError::NotAHash(t.to_owned())))
+        .enumerate()
+        .map(|(i, t)| Digest::parse(t).map_err(|_| TrustError::NotAHash(i + 1)))
         .collect()
 }
 
