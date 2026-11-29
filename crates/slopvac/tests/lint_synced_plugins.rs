@@ -124,7 +124,7 @@ impl Sandbox {
         let hash = text
             .split_whitespace()
             .find(|w| w.starts_with("sha256:"))
-            .unwrap_or_else(|| panic!("no content hash in {text:?}"))
+            .expect("`plugins trust` prints the content hash")
             .to_owned();
         self.slopvac()
             .args(["--offline", "plugins", "untrust", "acme"])
