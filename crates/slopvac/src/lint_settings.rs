@@ -27,7 +27,7 @@ use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
 use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreId, GenreResult, GenreSource, KebabName,
-    NonEmptyString, Notice, NoticeLevel, RESERVED_ID, RuleId, Severity,
+    NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
 };
 use slopvac_packs::Packs;
 use slopvac_rules::MatchKind;
@@ -195,21 +195,18 @@ fn check_names(
 /// report may show it (policies.md, 1.7) and carries `rule`, `line` and `column` in its data.
 fn unknown_rule_notice(unknown: &UnknownRule) -> Result<Notice, CliError> {
     let source = unknown.source();
-    let mut data = serde_json::Map::new();
-    data.insert("rule".into(), unknown.rule().into());
-    if let Some(line) = source.line {
-        data.insert("line".into(), line.get().into());
-    }
-    if let Some(column) = source.column {
-        data.insert("column".into(), column.get().into());
-    }
-    Ok(Notice {
-        code: KebabName::new(unknown.code()).map_err(|e| internal("notice code", e))?,
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new(unknown.message()).map_err(|e| internal("notice", e))?,
-        path: unknown.shown_file(),
-        data,
-    })
+    let message = NoticeMessage::new(
+        KebabName::new(unknown.code()).map_err(|e| internal("notice code", e))?,
+        NonEmptyString::new(unknown.message()).map_err(|e| internal("notice", e))?,
+    );
+    // The notice takes its code from the data, so the two cannot disagree.
+    let mut notice = Notice::from_catalog_data(
+        NoticeLevel::Warning,
+        message,
+        NoticeData::config_unknown_rule(unknown.rule(), source.line, source.column),
+    );
+    notice.path = unknown.shown_file();
+    Ok(notice)
 }
 
 /// A config failure and the place in the config it is about, when it has one. The error
