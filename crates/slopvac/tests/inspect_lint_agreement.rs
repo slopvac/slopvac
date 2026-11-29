@@ -425,11 +425,7 @@ fn row_config(
     floor: Option<&str>,
 ) -> (String, &'static str, Option<usize>, Option<usize>) {
     let (style, rule) = subject(source, level);
-    let category = rule
-        .split_once(':')
-        .and_then(|(_, local)| local.split_once('.'))
-        .expect("a qualified rule id")
-        .0;
+    let category = category_of(rule);
     let mut lines = vec!["schema_version = 3".to_owned()];
     if let Some(style) = style {
         lines.push(format!("styles = [\"core:{style}\"]"));
@@ -459,12 +455,7 @@ fn row_config(
 /// The level and the `severity_from` of `rule` in the JSON of `rules` or `explain`.
 fn level_and_source(dir: &Path, cmd: &str, rule: &str) -> (String, Option<String>) {
     let entry = if cmd == "rules" {
-        let category = rule
-            .split_once(':')
-            .and_then(|(_, local)| local.split_once('.'))
-            .expect("a qualified rule id")
-            .0;
-        let args = ["rules", "--category", category, "--format", "json"];
+        let args = ["rules", "--category", category_of(rule), "--format", "json"];
         let v = json_stdout(dir, &args);
         v["rules"]
             .as_array()
