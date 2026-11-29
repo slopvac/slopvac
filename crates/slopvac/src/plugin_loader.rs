@@ -215,9 +215,6 @@ impl PluginLoader for InstalledPlugins<'_> {
                 LoadRefusal::Synced(SyncedError::StoreUnreadable { .. }) => {
                     LoadError::store_unreadable(&locked.id)
                 }
-                LoadRefusal::Code(CodePluginError::Mismatch { field, .. }) => {
-                    LoadError::manifest_mismatch(&locked.id, field)
-                }
                 LoadRefusal::Synced(SyncedError::Signature(e)) => LoadError::key_refused(&e),
                 _ => LoadError::from(refusal.to_string()),
             }
