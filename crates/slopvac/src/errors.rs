@@ -12,9 +12,9 @@ pub struct CliError {
     pub code: &'static str,
     /// Human message. Not an interface.
     pub message: String,
-    /// Machine-readable detail for a code that documents keys, such as a budget refusal.
-    /// Empty for most errors.
-    pub data: serde_json::Map<String, serde_json::Value>,
+    /// Machine-readable detail for a code that documents keys, such as a budget refusal. The
+    /// report notice of the error carries it as its `data`. `None` for most errors.
+    pub data: Option<slopvac_model::NoticeData>,
     /// The message a report notice carries when it differs from [`CliError::message`]: the
     /// same text before its untrusted parts (file names, config values) were escaped for
     /// stderr. Each report format escapes the notice for its own output.
@@ -28,7 +28,7 @@ impl CliError {
         Self {
             code,
             message: crate::redact::strip_url_userinfo(&message.into()),
-            data: serde_json::Map::new(),
+            data: None,
             report_message: None,
         }
     }
@@ -47,11 +47,23 @@ impl CliError {
         self
     }
 
-    /// Attach the machine-readable detail of this error.
+    /// Attach the machine-readable detail of this error. The caller passes the data of this
+    /// error's own code, so the report notice can carry it.
     #[must_use]
-    pub fn with_data(mut self, data: serde_json::Map<String, serde_json::Value>) -> Self {
-        self.data = data;
+    pub fn with_data(mut self, data: slopvac_model::NoticeData) -> Self {
+        self.data = Some(data);
         self
+    }
+
+    /// The report notice of this error: `notice` with this error's data, when it has data for
+    /// the notice's code.
+    pub(crate) fn notice_with_data(&self, notice: slopvac_model::Notice) -> slopvac_model::Notice {
+        match &self.data {
+            // `Notice::with` refuses data of another code; the notice then carries none, so it
+            // never holds a shape its code does not declare.
+            Some(data) => notice.clone().with(data.clone()).unwrap_or(notice),
+            None => notice,
+        }
     }
 }
 

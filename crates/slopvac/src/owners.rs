@@ -60,15 +60,14 @@ fn terms_error(err: &TermsError) -> CliError {
 /// to the run root or as `<external>/<file name>` outside it (policies.md, 1.7).
 pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
     let error = CliError::new(err.code(), agents_message(err, root));
-    match err.budget() {
-        Some((budget, limit)) => {
-            let mut data = crate::engine::budget_data_of(budget, limit);
-            if let Some(path) = err.input_path() {
-                data.insert("path".into(), path.into());
-            }
-            error.with_data(data)
-        }
-        None => error,
+    // A budget refusal carries its data only with the input it names: the data of
+    // `context-budget-exceeded` is the budget, the limit and the path together, or none.
+    // Without a path the message still names the budget and the limit.
+    match (err.budget(), err.input_path()) {
+        (Some((budget, limit)), Some(path)) => error.with_data(
+            slopvac_model::NoticeData::context_budget_exceeded(budget, limit as u64, path),
+        ),
+        _ => error,
     }
 }
 

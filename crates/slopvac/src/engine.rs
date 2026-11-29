@@ -155,13 +155,9 @@ impl Run {
     /// the code of `data`.
     fn skip_with_data(&mut self, shown: &str, message: String, data: NoticeData) {
         let code = data.code();
-        let mut error = CliError::new(code, line(&message));
-        let bare = Self::skip_notice(code, shown, message);
-        // The notice takes its code from `data`, so `with` cannot refuse it. Were it to, the
-        // notice still reports the skip, without the detail.
-        let notice = bare.clone().with(data).unwrap_or(bare);
-        error.data.clone_from(&notice.data);
-        self.notices.push(notice);
+        let error = CliError::new(code, line(&message)).with_data(data);
+        self.notices
+            .push(error.notice_with_data(Self::skip_notice(code, shown, message)));
         self.incomplete.push(error);
     }
 
@@ -183,13 +179,14 @@ impl Run {
             .report_message
             .clone()
             .unwrap_or_else(|| error.message.clone());
-        self.notices.push(Notice {
+        let notice = Notice {
             code: KebabName::new(error.code).expect("error codes are kebab-case"),
             level: NoticeLevel::Warning,
             message: NonEmptyString::new(raw).expect("messages are not empty"),
             path: Some(shown.to_owned()),
-            data: error.data.clone(),
-        });
+            data: serde_json::Map::new(),
+        };
+        self.notices.push(error.notice_with_data(notice));
         self.incomplete.push(error);
     }
 
@@ -225,17 +222,6 @@ impl Run {
             None => self.skip("lint-failed", shown, message),
         }
     }
-}
-
-/// The `budget` and `limit` keys of a context budget diagnostic.
-pub(crate) fn budget_data_of(
-    budget: &str,
-    limit: usize,
-) -> serde_json::Map<String, serde_json::Value> {
-    let mut data = serde_json::Map::new();
-    data.insert("budget".into(), budget.into());
-    data.insert("limit".into(), limit.into());
-    data
 }
 
 /// The engine kind for a discovered file, or why there is none.
@@ -392,7 +378,7 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
 /// diagnostic per refusal, so the first diagnostic with data is the only one. The path needs no
 /// further redaction: `slopvac-config` already shows it root-relative, or `<external>/<name>`
 /// outside the root, and a test pins that for an `extends` target outside the project.
-fn budget_data(err: &ConfigError) -> Option<serde_json::Map<String, serde_json::Value>> {
+fn budget_data(err: &ConfigError) -> Option<NoticeData> {
     let ConfigError::Rejected(rejected) = err else {
         return None;
     };
@@ -400,11 +386,11 @@ fn budget_data(err: &ConfigError) -> Option<serde_json::Map<String, serde_json::
         .diagnostics
         .iter()
         .find_map(|d| d.data.as_deref())?;
-    let mut data = serde_json::Map::new();
-    data.insert("budget".into(), budget.budget.as_str().into());
-    data.insert("limit".into(), budget.limit.into());
-    data.insert("path".into(), budget.path.as_str().into());
-    Some(data)
+    Some(NoticeData::config_budget_exceeded(
+        budget.budget.as_str(),
+        budget.limit,
+        budget.path.as_str(),
+    ))
 }
 
 /// The refusal of a `--config` file that does not exist, with the path as given, relative to
@@ -638,15 +624,16 @@ fn validate_configs(
 fn failure_notice(error: &CliError) -> Notice {
     // The notice keeps the raw text when the error text was escaped for stderr.
     let notice_message = error.report_message.as_deref().unwrap_or(&error.message);
-    Notice {
+    let notice = Notice {
         code: KebabName::new(error.code)
             .unwrap_or_else(|_| KebabName::new("lint-failed").expect("lint-failed is kebab-case")),
         level: NoticeLevel::Warning,
         message: NonEmptyString::new(notice_message.to_owned())
             .unwrap_or_else(|_| NonEmptyString::new("lint failed").expect("not empty")),
         path: None,
-        data: error.data.clone(),
-    }
+        data: serde_json::Map::new(),
+    };
+    error.notice_with_data(notice)
 }
 
 /// The report of a command that was refused before it produced one: no documents, and a
@@ -1927,7 +1914,14 @@ mod skip_tests {
         assert_eq!(data["limit"], limit);
         assert_eq!(data["path"], "docs/a.md");
         // The error the run returns carries the same detail as the notice.
-        assert_eq!(&run.incomplete[0].data, data);
+        assert_eq!(
+            run.incomplete[0].data,
+            Some(NoticeData::context_budget_exceeded(
+                budget,
+                limit,
+                "docs/a.md"
+            ))
+        );
     }
 
     /// A context failure holds a pattern with a backslash and a newline. The engine error keeps
