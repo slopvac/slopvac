@@ -8,10 +8,12 @@
 //! - `migrate --write` writes the tree in the reviewed snapshot under `tests/snapshots/`.
 //! - The migrated config gives each document the level of every rule that 2.x gave it. The 2.x
 //!   levels come from `crates/slopvac-migrate/tests/fixtures/generate.py`, which runs the 2.x
-//!   engine on each fixture and writes `preserve/migration-e2e.json`.
+//!   engine on each fixture and writes `preserve/migration-e2e.json`. A rule that 3.0 removed
+//!   reports at no level, and every `KNOWN_GAPS` entry names a measured document.
 //!   `tests/contract/test_migrate_fixtures.py` fails when that file is stale.
-//! - `migrate --restore` returns the tree byte for byte.
-//! - A layout that `migrate` refuses exits 2 and writes nothing.
+//! - `migrate --restore` returns the project root and the cache root (`SLOPVAC_CACHE_DIR`)
+//!   entry for entry and byte for byte, and keeps another project's record in that cache.
+//! - A layout that `migrate` refuses exits 2 and writes nothing to either root.
 //!
 //! The `repo-config` fixture takes its config from `slopvac-migrate`'s copy of this repository's
 //! 2.x config, `crates/slopvac-migrate/tests/fixtures/repo-2x.toml`, so the two cannot drift.
@@ -298,7 +300,12 @@ mod migration_e2e {
         }
 
         fn migrate(&self, args: &[&str]) -> TestResult<Output> {
-            Ok(slopvac(self.cache.path())
+            self.migrate_in(self.cache.path(), args)
+        }
+
+        /// `migrate` with `cache` as the per-user cache directory.
+        fn migrate_in(&self, cache: &Path, args: &[&str]) -> TestResult<Output> {
+            Ok(slopvac(cache)
                 .arg("migrate")
                 .arg(self.path())
                 .args(args)
@@ -683,6 +690,40 @@ mod migration_e2e {
         assert!(
             differ.is_empty(),
             "{name}: changed by the round trip: {differ:?}"
+        );
+        Ok(())
+    }
+
+    /// Two projects share one cache directory. `migrate --restore` in the second removes only
+    /// its own record: the record directory and the first project's record stay byte for byte.
+    #[test]
+    fn restore_keeps_the_record_of_another_project() -> TestResult {
+        let first = Project::of("blocklist-guard")?;
+        let second = Project::of("pyproject")?;
+        let cache = first.cache.path();
+        expect_success(&first.migrate(Mode::Preserve.args())?, "blocklist-guard");
+        let with_first = entries(cache)?;
+        assert!(
+            with_first
+                .iter()
+                .any(|(path, entry)| path.contains('/') && matches!(entry, Entry::File(_))),
+            "the first write left no record: {:?}",
+            with_first.keys().collect::<Vec<_>>()
+        );
+        expect_success(
+            &second.migrate_in(cache, Mode::Preserve.args())?,
+            "pyproject",
+        );
+        assert_ne!(
+            entries(cache)?,
+            with_first,
+            "the second write added no record"
+        );
+        expect_success(&second.migrate_in(cache, &["--restore"])?, "pyproject");
+        let differ = diff(&with_first, &entries(cache)?, |_| true);
+        assert!(
+            differ.is_empty(),
+            "the restore changed the shared cache: {differ:?}"
         );
         Ok(())
     }
