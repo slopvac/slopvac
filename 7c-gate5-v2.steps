@@ -1,0 +1,6 @@
+head: git rev-parse HEAD
+status_before: git status --porcelain
+build: cargo build -p slopvac --locked
+shas: sha256sum /home/sjors/personal/dev/slopvac-wt/7c-chain-2987633d/slopvac.toml /home/sjors/personal/dev/slopvac/.git/runs/7c-body-v2.md
+lintbody: cd /home/sjors/personal/dev/slopvac-wt/7c-chain-2987633d && set -x && ./target/debug/slopvac lint --config /home/sjors/personal/dev/slopvac-wt/7c-chain-2987633d/slopvac.toml --mode prose --format text /home/sjors/personal/dev/slopvac/.git/runs/7c-body-v2.md
+status_after: git status --porcelain
