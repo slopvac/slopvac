@@ -642,12 +642,13 @@ def _anchor(
     run_id: str,
     runner: Callable[..., str],
     budget: _Budget,
-) -> tuple[str, datetime]:
-    """This run's event and the time the check measures this push from.
+) -> tuple[str, datetime, int | None]:
+    """This run's event, the time the check measures from, and the pinned push run.
 
     A push run anchors on its own creation time, which a rerun keeps. A manual dispatch
     is created later than the push it publishes, so it anchors on the one push run of its
-    own workflow for this tag and commit. Any other event is refused.
+    own workflow for this tag and commit, and the check pins that run's id, which is
+    ``None`` for a push run. Any other event is refused.
     """
     own = _get(runner, f"repos/{repo}/actions/runs/{run_id}", "this run", budget)
     if not isinstance(own, dict) or own.get("head_sha") != sha:
@@ -656,11 +657,15 @@ def _anchor(
         raise ValueError(f"cannot read this run: it is not a run of {own_workflow}")
     event = own.get("event")
     if event == "push":
-        return event, _created(own, "this run")
+        return event, _created(own, "this run"), None
     if event == "workflow_dispatch":
         pushes = _push_runs(repo, tag, sha, own_workflow, runner, budget)
         _require_one_push_in_history(pushes, tag, sha, own_workflow)
-        return event, _created(pushes[0], f"run {pushes[0]['id']}")
+        return (
+            event,
+            _created(pushes[0], f"run {pushes[0]['id']}"),
+            pushes[0]["id"],
+        )
     raise ValueError(
         f"cannot read this run: it was started by {event!r}, not a push or a dispatch"
     )
@@ -694,6 +699,7 @@ def _window_peers(
     run_id: str,
     event: str,
     anchor: datetime,
+    pin: int | None,
     window: float,
     runner: Callable[..., str],
     budget: _Budget,
@@ -701,11 +707,18 @@ def _window_peers(
     """The peer push runs in the window, after a fresh read of both workflows' runs.
 
     Fails unless this push is the only push run of its own workflow, and fails when two
-    peer push runs sit in the window. Every call lists both workflows again.
+    peer push runs sit in the window. A dispatch must still find the one push run it
+    anchored on, by id. Every call lists both workflows again.
     """
     pushes = _push_runs(repo, tag, sha, own_workflow, runner, budget)
     if event == "workflow_dispatch":
-        _require_one_push_in_history(pushes, tag, sha, own_workflow)
+        if len(pushes) > 1:
+            _require_one_push_in_history(pushes, tag, sha, own_workflow)
+        if [run["id"] for run in pushes] != [pin]:
+            raise ValueError(
+                f"the push run of {own_workflow} that this dispatch measures from "
+                "changed or is gone; rerun the push run instead of dispatching"
+            )
     else:
         near = _in_window(pushes, anchor, window)
         if len(near) > 1:
@@ -758,7 +771,7 @@ def check_peer_gate(
     if _RUN_ID.fullmatch(run_id) is None:
         raise ValueError(f"the run id must be digits: {run_id!r}")
     budget = _Budget(clock, wait_seconds)
-    event, anchor = _anchor(repo, tag, sha, own_workflow, run_id, runner, budget)
+    event, anchor, pin = _anchor(repo, tag, sha, own_workflow, run_id, runner, budget)
 
     def window_peers() -> list[dict]:
         return _window_peers(
@@ -770,6 +783,7 @@ def check_peer_gate(
             run_id,
             event,
             anchor,
+            pin,
             window_seconds,
             runner,
             budget,
