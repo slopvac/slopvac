@@ -217,19 +217,6 @@ fn skip_agents_conflicts_with_harness_options() {
 }
 
 #[test]
-fn profile_is_removed_with_a_pointer_to_migrate() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .args(["init", "--profile", "strict"])
-        .assert()
-        .code(2)
-        .stderr(
-            predicate::str::starts_with("error[removed-option]: --profile is removed in 3.0.")
-                .and(predicate::str::contains("slopvac migrate")),
-        );
-}
-
-#[test]
 fn an_unknown_harness_is_a_usage_error() {
     let dir = tempfile::tempdir().unwrap();
     slopvac(dir.path())

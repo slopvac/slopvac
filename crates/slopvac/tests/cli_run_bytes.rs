@@ -21,6 +21,7 @@ const COMMENTS: &str =
 fn slopvac(dir: &Path) -> Command {
     Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_LOG")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .timeout(Duration::from_secs(60))
