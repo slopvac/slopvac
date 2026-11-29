@@ -109,21 +109,6 @@ fn a_clean_comment_passes_and_lists_the_rules_that_read_no_comment(
     );
 }
 
-#[rstest]
-#[case::rust("src/a.rs", "// A silver bullet for parsing.\nfn main() {}\n")]
-#[case::toml("src/a.toml", "# A silver bullet for parsing.\nname = \"a\"\n")]
-fn a_comment_finding_over_the_gate_fails_the_run(#[case] file: &str, #[case] source: &str) {
-    let (code, report) = lint(CONFIG, file, source);
-    assert_eq!(code, Some(1), "{report}");
-    let rules: Vec<&str> = report["documents"][0]["findings"]
-        .as_array()
-        .expect("findings")
-        .iter()
-        .map(|f| f["rule_id"].as_str().expect("rule_id"))
-        .collect();
-    assert_eq!(rules, ["core:orwell.stale-figure"], "{report}");
-}
-
 #[test]
 fn a_rule_named_in_config_that_reads_no_comment_makes_the_run_incomplete() {
     let config = format!("{CONFIG}\n[rules]\n\"core:prose-craft.sentence-length\" = \"warning\"\n");
@@ -176,4 +161,26 @@ fn a_category_option_alone_names_no_rule() {
         ["comment-rules-not-run"],
         "{report}"
     );
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: behavior:code-comments-mode
+        #[rstest]
+        #[case::rust("src/a.rs", "// A silver bullet for parsing.\nfn main() {}\n")]
+        #[case::toml("src/a.toml", "# A silver bullet for parsing.\nname = \"a\"\n")]
+        fn a_comment_finding_over_the_gate_fails_the_run(#[case] file: &str, #[case] source: &str) {
+            let (code, report) = lint(CONFIG, file, source);
+            assert_eq!(code, Some(1), "{report}");
+            let rules: Vec<&str> = report["documents"][0]["findings"]
+                .as_array()
+                .expect("findings")
+                .iter()
+                .map(|f| f["rule_id"].as_str().expect("rule_id"))
+                .collect();
+            assert_eq!(rules, ["core:orwell.stale-figure"], "{report}");
+        }
+    }
 }

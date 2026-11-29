@@ -261,33 +261,6 @@ fn the_baseline_gate_of_the_warning_document_passes() {
 }
 
 #[test]
-fn min_score_alone_fails_the_gate_with_its_own_reason() {
-    let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
-    let (code, reasons) = gate_with(&path, &["--min-score", "100"]);
-    assert_eq!(code, Some(1));
-    assert_eq!(reasons.len(), 1, "{reasons:?}");
-    assert!(
-        reasons[0].starts_with("score ") && reasons[0].ends_with("minimum 100.0"),
-        "{reasons:?}"
-    );
-}
-
-#[test]
-fn max_per_100_words_alone_fails_the_gate_with_its_own_reason() {
-    let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
-    let (code, reasons) = gate_with(&path, &["--max-per-100-words", "0.1"]);
-    assert_eq!(code, Some(1));
-    // The baseline has no reason at all, so this one comes from the option. A lower density
-    // budget also lowers the score, so the score reason may follow it.
-    assert!(
-        reasons
-            .iter()
-            .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.1")),
-        "{reasons:?}"
-    );
-}
-
-#[test]
 fn relaxed_numeric_options_replace_the_profile_thresholds() {
     let (_dir, path) = project("bad.md", SLOPPY, None);
     let (_, reasons) = gate_with(&path, &["--min-score", "0", "--max-per-100-words", "1000"]);
@@ -1427,38 +1400,6 @@ fn explain_config_shows_a_user_override_of_a_preset_rule_as_replacing_the_preset
 }
 
 #[test]
-fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing() {
-    let dir = explain_project();
-    let out = slopvac()
-        .current_dir(dir.path())
-        .args(["lint", "--explain-config", "docs/a.md"])
-        .output()
-        .expect("run");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    // SLOPPY would fail the gate, so exit 0 shows nothing was linted.
-    assert_eq!(out.status.code(), Some(0), "{stdout}");
-    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
-    assert!(
-        stdout.starts_with("docs/a.md\nconfig root: .\nconfig file: slopvac.toml (project)\n"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains(
-            "locale = \"en-US\"  [override slopvac.toml:6:1]\n    replaced \"en-GB\"  [project slopvac.toml:2:1]\n"
-        ),
-        "{stdout}"
-    );
-    // The input has no genre of its own, so the default genre `consumer` is layer 3 of its
-    // stack (docs/contract/config.md, section 1.1) and its file sets the profile.
-    assert!(
-        stdout
-            .contains("profile.name = \"normal\"  [genre plugin:core/genres/consumer.yaml:4:1]\n"),
-        "{stdout}"
-    );
-    assert!(!stdout.contains("FAIL"), "{stdout}");
-}
-
-#[test]
 fn explain_config_gives_each_file_its_own_block_in_argument_order() {
     let dir = explain_project();
     let out = slopvac()
@@ -1819,4 +1760,76 @@ fn condition_after_command_is_a_suggestion_in_every_default_profile(#[case] prof
         .map(|f| f["severity"].as_str().expect("severity"))
         .collect();
     assert_eq!(severities, ["suggestion"]);
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: opt:lint:--min-score
+        #[test]
+        fn min_score_alone_fails_the_gate_with_its_own_reason() {
+            let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
+            let (code, reasons) = gate_with(&path, &["--min-score", "100"]);
+            assert_eq!(code, Some(1));
+            assert_eq!(reasons.len(), 1, "{reasons:?}");
+            assert!(
+                reasons[0].starts_with("score ") && reasons[0].ends_with("minimum 100.0"),
+                "{reasons:?}"
+            );
+        }
+
+        /// Compat: opt:lint:--max-per-100-words
+        #[test]
+        fn max_per_100_words_alone_fails_the_gate_with_its_own_reason() {
+            let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
+            let (code, reasons) = gate_with(&path, &["--max-per-100-words", "0.1"]);
+            assert_eq!(code, Some(1));
+            // The baseline has no reason at all, so this one comes from the option. A lower density
+            // budget also lowers the score, so the score reason may follow it.
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.1")),
+                "{reasons:?}"
+            );
+        }
+
+        /// Compat: opt:lint:--explain-config
+        #[test]
+        fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing()
+        {
+            let dir = explain_project();
+            let out = slopvac()
+                .current_dir(dir.path())
+                .args(["lint", "--explain-config", "docs/a.md"])
+                .output()
+                .expect("run");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            // SLOPPY would fail the gate, so exit 0 shows nothing was linted.
+            assert_eq!(out.status.code(), Some(0), "{stdout}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+            assert!(
+                stdout.starts_with(
+                    "docs/a.md\nconfig root: .\nconfig file: slopvac.toml (project)\n"
+                ),
+                "{stdout}"
+            );
+            assert!(
+                stdout.contains(
+                    "locale = \"en-US\"  [override slopvac.toml:6:1]\n    replaced \"en-GB\"  [project slopvac.toml:2:1]\n"
+                ),
+                "{stdout}"
+            );
+            // The input has no genre of its own, so the default genre `consumer` is layer 3 of its
+            // stack (docs/contract/config.md, section 1.1) and its file sets the profile.
+            assert!(
+                stdout.contains(
+                    "profile.name = \"normal\"  [genre plugin:core/genres/consumer.yaml:4:1]\n"
+                ),
+                "{stdout}"
+            );
+            assert!(!stdout.contains("FAIL"), "{stdout}");
+        }
+    }
 }

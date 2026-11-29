@@ -185,6 +185,25 @@ Tuning and holdout are compared separately against their own baselines. Tune rul
 
 The ratchet starts in report mode. The workflow `evals-ratchet.yml` runs from `test.yml` on rule, engine and eval changes and writes the table to the job summary. Set the repository variable `SLOPVAC_EVALS_GATE` to `enforce`, or pass `--mode enforce`, to fail the run. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
 
+### Rust ratchet
+
+The release gate runs a second ratchet in Rust, with no Python, uv or Vale: `crates/slopvac-engine/tests/accuracy.rs`, the `accuracy::` tests. It lints the committed corpus, `defect-bank.json` and `labels/rule-accuracy` in process with the core rules and compares per-rule counts with `evals/baselines/rust.json`. The file records the commit and the SHA-256 of `manifest.json` it came from.
+
+It applies the rules above with these differences:
+
+- The noise bound is the Wilson interval alone. The Rust workspace has no random-number crate, so it has no bootstrap.
+- It has one split. Defect-bank entries are single texts, and the seeded documents are not committed.
+- Recall counts each `bad` text in the bank and each adjudicated true positive. A rule must fire anywhere in a bank text, or within one line of a label.
+- A false positive is a rule that fires on a `good` text.
+- A rule the baseline lacks, or holds without a false-positive rate, is held to zero false positives on its clean controls, as `gate.py` does. That fallback does not count toward the check that at least one stored rate with 10 or more cases was gated.
+- It reads only files that git tracks in `corpus`, `labels/rule-accuracy` and the core rule directory, so a stray file cannot change a count.
+- Precision is gated for a rule with at least 20 adjudicated true positives, which is one rule.
+
+```sh
+cargo nextest run -p slopvac-engine --test accuracy   # check against the baseline
+just accuracy-baseline                                # record it again, from a clean checkout
+```
+
 ## LLM-written diagram set
 
 `corpus/diagrams` holds human diagrams, so it only bounds false positives of the diagram rules. `diagrams-llm/` holds 53 diagrams that an LLM wrote, with the prose around them, for recall and precision. It has 28 Mermaid and 14 PlantUML diagrams in Markdown, and 11 draw.io files.

@@ -35,6 +35,19 @@ sync-release-please:
 schemas:
     cargo run -p slopvac-schemas -- write
 
+# Record evals/baselines/rust.json for the offline accuracy gate. Run it from a clean checkout:
+# the baseline names the commit it came from. Commit the new file by itself.
+accuracy-baseline:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+        echo "the working tree has changes; record the baseline from a clean checkout" >&2
+        exit 2
+    fi
+    ACCURACY_RECORD=1 ACCURACY_COMMIT="$(git rev-parse HEAD)" \
+        cargo nextest run -p slopvac-engine --test accuracy --no-tests=fail \
+        -E 'test(=accuracy::no_rule_regressed_against_the_baseline)'
+
 # Fail when a committed schemas/v3 file differs from what the Rust types generate.
 schemas-check:
     cargo run -p slopvac-schemas -- check

@@ -316,21 +316,6 @@ fn setup_under_an_external_root_prints_no_absolute_path() {
 }
 
 #[test]
-fn prime_prints_the_base_guide_and_topics() {
-    let dir = tempfile::tempdir().unwrap();
-    slopvac(dir.path())
-        .arg("prime")
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("# Slopvac agent guidance"));
-    slopvac(dir.path())
-        .args(["prime", "write"])
-        .assert()
-        .code(0)
-        .stdout(predicate::str::starts_with("# Prime: write"));
-}
-
-#[test]
 fn prime_refuses_an_unknown_topic_as_a_usage_error() {
     let dir = tempfile::tempdir().unwrap();
     slopvac(dir.path())
@@ -843,4 +828,26 @@ fn terms_with_an_oversize_file_names_it_without_its_directories() {
     );
     assert_clean(&err, &outside);
     assert!(!err.contains("big dir"), "{err}");
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:prime
+        #[test]
+        fn prime_prints_the_base_guide_and_topics() {
+            let dir = tempfile::tempdir().unwrap();
+            slopvac(dir.path())
+                .arg("prime")
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("# Slopvac agent guidance"));
+            slopvac(dir.path())
+                .args(["prime", "write"])
+                .assert()
+                .code(0)
+                .stdout(predicate::str::starts_with("# Prime: write"));
+        }
+    }
 }
