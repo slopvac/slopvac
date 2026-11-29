@@ -709,6 +709,7 @@ fn gate(env: &Env, vp: &VerifiedPlugin, now: &str) -> TrustGate {
         vec![],
         vec![vp.clone()],
     )
+    .with_run_dir(env.state.path().join("runs"))
     .with_revocation_cache(env.offline(now))
 }
 

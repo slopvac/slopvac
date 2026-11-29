@@ -1126,6 +1126,7 @@ mod unix_only {
 
     fn gate(s: &Scratch, b: &Built) -> TrustGate {
         TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
+            .with_run_dir(s.dir("runs"))
             .with_managed_python(b.vp.name.clone(), b.env.clone())
     }
 
@@ -1225,6 +1226,7 @@ mod unix_only {
 
     fn wired(s: &Scratch, b: &Built, store: &EnvStore) -> TrustGate {
         TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
+            .with_run_dir(s.dir("runs"))
             .with_python_plugins(store)
             .unwrap()
     }
@@ -2533,6 +2535,7 @@ mod live {
 
     fn gate(s: &Scratch, b: &Built) -> TrustGate {
         TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
+            .with_run_dir(s.dir("runs"))
             .with_managed_python(b.vp.name.clone(), b.env.clone())
     }
 
@@ -2618,6 +2621,7 @@ mod live {
                 vec![],
                 vec![changed.vp.clone()],
             )
+            .with_run_dir(s.dir("runs"))
             .with_managed_python(changed.vp.name.clone(), changed.env.clone());
             let (hash, _) = g2.state(&changed.vp, &spec(&changed)).unwrap();
             assert_ne!(hash, trusted, "{what}");
