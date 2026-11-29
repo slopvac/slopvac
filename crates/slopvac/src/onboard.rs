@@ -1,7 +1,7 @@
 //! `slopvac onboard`: print the agent onboarding text (compat rows `cmd:onboard` and
 //! `behavior:onboard-output`).
 //!
-//! The command reads no config and takes no arguments, as in 2.x.
+//! As in 2.x, the command skips the config preflight and refuses arguments.
 
 use clap::Command;
 use slopvac_messages::Catalog;

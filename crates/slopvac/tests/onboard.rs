@@ -79,7 +79,7 @@ mod compat {
         fn onboard_prints_the_agent_onboarding_text() {
             let dir = tempfile::tempdir().unwrap();
             let out = slopvac(dir.path()).arg("onboard").output().unwrap();
-            // The bytes are compared as they are, so a CRLF line ending fails.
+            // Compare the raw bytes, so a CRLF line ending fails.
             assert_eq!(out.stdout.as_slice(), ONBOARD.as_bytes());
         }
     }
