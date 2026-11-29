@@ -1,0 +1,1 @@
+pytest-red: cd /home/sjors/personal/dev/slopvac-wt/pr8-red && REQUIRE_AST_GREP=1 uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py
