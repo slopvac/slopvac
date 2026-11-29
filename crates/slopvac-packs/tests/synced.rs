@@ -103,7 +103,6 @@ impl trust_conformance::TrustStore for RecordedStore {
 #[rstest]
 #[case::trusted(trust_conformance::trusted)]
 #[case::untrusted(trust_conformance::untrusted)]
-#[case::changed(trust_conformance::changed)]
 #[case::another_root(trust_conformance::another_root)]
 #[case::store_error(trust_conformance::store_error)]
 fn the_recorded_double_answers_the_shared_trust_cases(

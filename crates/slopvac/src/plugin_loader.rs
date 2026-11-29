@@ -263,15 +263,10 @@ impl TrustQuery for RecordedTrust<'_> {
         .with_revocation_cache(self.revocations.clone());
         match gate.state(&plugin, &spec) {
             Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
-            // A record of this plugin exists, so its files changed after trust.
-            Ok((
-                _,
-                TrustState::Untrusted {
-                    previously_trusted: true,
-                    ..
-                },
-            )) => Ok(Trust::Changed),
-            // A revoked plugin, and a launch that can never be trusted, are not trusted.
+            // A record holds no path, so a record of this plugin's name does not tell a moved
+            // tree from a changed one: a hash with no record is untrusted (threat model,
+            // section 5.4, TM-82). A revoked plugin, and a launch that can never be trusted,
+            // are not trusted either.
             Ok((_, TrustState::Untrusted { .. } | TrustState::Revoked))
             | Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
             Err(error) => {
@@ -415,7 +410,6 @@ mod tests {
     #[rstest]
     #[case::trusted(trust_conformance::trusted)]
     #[case::untrusted(trust_conformance::untrusted)]
-    #[case::changed(trust_conformance::changed)]
     #[case::another_root(trust_conformance::another_root)]
     #[case::store_error(trust_conformance::store_error)]
     fn recorded_trust_answers_the_shared_trust_cases(
