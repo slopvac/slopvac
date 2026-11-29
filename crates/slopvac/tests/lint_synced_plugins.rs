@@ -133,6 +133,27 @@ impl Sandbox {
         hash
     }
 
+    /// Add a symbolic link to the installed tree of `acme` in the plugin store, which no walk of
+    /// a plugin tree accepts. A command that reads the installed tree then fails with a code of
+    /// its own, whatever else it checks.
+    fn break_the_installed_tree(&self) {
+        fn find(dir: &std::path::Path) -> Option<PathBuf> {
+            for entry in fs::read_dir(dir).ok()? {
+                let path = entry.ok()?.path();
+                if path.is_dir() {
+                    if let Some(found) = find(&path) {
+                        return Some(found);
+                    }
+                } else if path.file_name().is_some_and(|n| n == "slopvac-plugin.toml") {
+                    return path.parent().map(PathBuf::from);
+                }
+            }
+            None
+        }
+        let tree = find(&self.dir.path().join("home/cache")).expect("an installed tree");
+        std::os::unix::fs::symlink("slopvac-plugin.toml", tree.join("link")).unwrap();
+    }
+
     /// `slopvac lint --format json doc.md`: the exit code, the report and stderr.
     fn lint(&self) -> (Option<i32>, Value, String) {
         self.lint_with_trust(None)
@@ -506,4 +527,98 @@ fn a_bad_slopvac_trust_entry_stops_plugins_trust_with_trust_env_invalid_and_show
     assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
     assert_no_byte_of_the_bad_entry(&stdout, "stdout");
     assert_no_byte_of_the_bad_entry(&stderr, "stderr");
+}
+
+/// A `SLOPVAC_TRUST` value that is set and is not Unicode: a valid hash, then an entry whose
+/// last byte is not UTF-8.
+fn non_unicode_trust() -> std::ffi::OsString {
+    use std::os::unix::ffi::OsStringExt;
+    let valid = slopvac_plugins::oci::Digest::of(b"another plugin");
+    let mut bytes = format!("{valid} sha256:{BAD_ENTRY_HEX}").into_bytes();
+    bytes.push(0xFF);
+    std::ffi::OsString::from_vec(bytes)
+}
+
+/// A value that is set but not Unicode is malformed, not unset: `plugins status` with a code
+/// plugin locked exits 2 with `trust-env-invalid`, names the entry by its position and shows no
+/// byte of it.
+#[test]
+fn a_slopvac_trust_value_that_is_not_unicode_stops_plugins_status_and_shows_none_of_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", non_unicode_trust())
+        .args(["--offline", "plugins", "status"])
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
+    assert!(stderr.contains("entry 2 of SLOPVAC_TRUST"), "{stderr}");
+    assert_no_byte_of_the_bad_entry(&stdout, "stdout");
+    assert_no_byte_of_the_bad_entry(&stderr, "stderr");
+}
+
+/// A command that needs a trust answer reports `trust-env-invalid` before it reads the install:
+/// `plugins status` with a broken installed tree and a bad entry still gives that code.
+#[test]
+fn a_bad_slopvac_trust_entry_comes_before_the_install_check_of_plugins_status() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox.break_the_installed_tree();
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
+        .args(["--offline", "plugins", "status"])
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
+}
+
+/// The same order holds for `lint` with a listed code plugin.
+#[test]
+fn a_bad_slopvac_trust_entry_comes_before_the_install_check_of_lint() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    sandbox.break_the_installed_tree();
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
+        .args(["lint", "--format", "json", "doc.md"])
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
 }

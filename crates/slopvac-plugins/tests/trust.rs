@@ -405,6 +405,23 @@ fn tm26_a_revoked_manifest_digest_or_publisher_key_stops_a_recorded_plugin() {
     }
 }
 
+/// `Debug` of the value shows no part of it: the value can hold a secret that a person pasted.
+#[test]
+fn the_debug_text_of_a_trust_env_shows_no_part_of_the_value() {
+    let secret = "sha256:0123456789abcdefghijklmnopqrstuvwxyz";
+    let env = TrustEnv::new(secret);
+    let before = format!("{env:?}");
+    let _ = env.hashes();
+    let after = format!("{env:?}");
+
+    for text in [before, after] {
+        for window in secret.as_bytes().windows(8) {
+            let window = std::str::from_utf8(window).unwrap();
+            assert!(!text.contains(window), "`{window}` in {text}");
+        }
+    }
+}
+
 #[test]
 fn tm26_a_revocation_beats_slopvac_trust_too() {
     let s = Scratch::new("revoked-env");

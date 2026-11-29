@@ -289,6 +289,72 @@ mod conformance {
         }
     }
 
+    /// The content hash that `plugins trust provider` records, with the record removed again, so
+    /// the plugin is untrusted and only the hash remains.
+    fn trust_hash_of_provider(world: &World) -> String {
+        world
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        let out = world
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "provider"])
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+        let text = String::from_utf8(out.stdout).unwrap();
+        let hash = text
+            .split_whitespace()
+            .find(|w| w.starts_with("sha256:"))
+            .expect("`plugins trust` prints the content hash")
+            .to_owned();
+        world
+            .slopvac()
+            .args(["--offline", "plugins", "untrust", "provider"])
+            .assert()
+            .success();
+        hash
+    }
+
+    /// `SLOPVAC_TRUST` alone, with no trust record, lets `review` start the provider.
+    #[test]
+    fn a_provider_named_in_slopvac_trust_alone_answers_review() {
+        let world = World::new(REWRITE, &configured());
+        let hash = trust_hash_of_provider(&world);
+        world.script(&json!({"text": {"1": "first", "2": "second"}}));
+
+        let out = world
+            .slopvac()
+            .env("SLOPVAC_TRUST", hash)
+            .args(["review", "new.md", "--original", "old.md"])
+            .output()
+            .expect("run");
+
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+        assert_eq!(world.spawns(), 1);
+    }
+
+    /// A command that starts the provider reports `trust-env-invalid` before it loads the plugin:
+    /// a changed plugin file and a bad entry still give that code, and nothing starts.
+    #[test]
+    fn a_bad_slopvac_trust_entry_comes_before_the_load_of_the_provider() {
+        let world = World::new(REWRITE, &configured());
+        world.trust();
+        fs::write(world.project().join("plugins/provider/bin/changed"), "x").unwrap();
+        let valid = slopvac_plugins::oci::Digest::of(b"another plugin");
+
+        let out = world
+            .slopvac()
+            .env("SLOPVAC_TRUST", format!("{valid}, sha256:{BAD_ENTRY_HEX}"))
+            .args(["review", "new.md", "--original", "old.md"])
+            .output()
+            .expect("run");
+
+        assert_refused(&out, "trust-env-invalid");
+        assert_eq!(world.spawns(), 0, "the provider started");
+    }
+
     /// The registry text that marks a report as untrusted provider output, as the catalog holds it.
     fn untrusted_line() -> String {
         let entry = slopvac_agents::message_entries()
