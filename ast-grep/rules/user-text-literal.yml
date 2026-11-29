@@ -21,24 +21,24 @@ ignores:
   - crates/slopvac-styles/src/reference.rs
   # The `frontmatter-spans` exemption in docs/engineering.md: its callers wrap its errors.
   - crates/frontmatter-spans/**
-  # Compile errors of the derive macro, read by contributors.
+  # Text that only contributors see: the compile errors of the derive macro.
   - crates/slopvac-messages-derive/**
-  # The lock audit that the registry tests run, read by contributors.
+  # Text that only contributors see: the lock audit that the registry tests run.
   - crates/slopvac/src/messages.rs
-  # The schema generator is a contributor tool.
+  # Text that only contributors see: the output of the schema generator.
   - crates/slopvac-schemas/src/main.rs
-  # A generated reference page: its prose is exempt because the prose gate covers it.
+  # Generated reference prose: the code that writes the genre pages is exempt with them.
   - crates/slopvac-context/src/reference.rs
+  # The `evidence` of a context tag is exempt while no output shows it. An output that shows
+  # it must take its text from the registry and must not show the matched text.
+  - crates/slopvac-context/src/builtin/sentence.rs
+  - crates/slopvac-context/src/declared.rs
   # TEMPORARY: slopvac-8l4.21.37
   - crates/slopvac-context/src/genre.rs
   # TEMPORARY: slopvac-8l4.21.37
   - crates/slopvac-context/src/cli.rs
   # TEMPORARY: slopvac-8l4.21.37
   - crates/slopvac-context/src/schema.rs
-  # TEMPORARY: slopvac-8l4.21.37
-  - crates/slopvac-context/src/builtin/sentence.rs
-  # TEMPORARY: slopvac-8l4.21.37
-  - crates/slopvac-context/src/declared.rs
   # TEMPORARY: slopvac-8l4.21.38
   - crates/slopvac-rules/src/ext.rs
   # TEMPORARY: slopvac-8l4.21.38
