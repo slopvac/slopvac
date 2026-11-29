@@ -245,7 +245,7 @@ impl TrustQuery for RecordedTrust {
             Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
             // The list names the plugin, so its records are inert. The load refuses it as
             // revoked, not as untrusted, because `plugins trust` cannot help.
-            Ok((_, TrustState::Revoked)) => Ok(Trust::Revoked),
+            Ok((_, TrustState::Revoked)) => Ok(Trust::Untrusted),
             // A record holds no path, so a record of this plugin's name does not tell a moved
             // tree from a changed one: a hash with no record is untrusted (threat model,
             // section 5.4, TM-82). A launch that can never be trusted is not trusted either.
