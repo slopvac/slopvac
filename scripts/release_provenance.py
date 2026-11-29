@@ -87,9 +87,8 @@ PEER_POLL_SECONDS = 60
 # Inside that window the check needs exactly one push run of each workflow. The runs
 # API gives no push identity that both workflows share, so two pushes of one tag and
 # commit that are closer together than the window cannot be told apart, and the check
-# refuses them. Ten minutes covers a slow queue. It also keeps the wait after a second
-# push short: wait that long and push the tag again. Runs outside the window are
-# ignored, passed or failed.
+# refuses them. Ten minutes covers a slow queue. Runs outside the window are ignored,
+# passed or failed.
 PEER_WINDOW_SECONDS = 600
 _RUN_ID = re.compile(r"[0-9]+")
 # A reusable call lists its job as "<caller job name> / <job name>", and the callers
@@ -590,10 +589,17 @@ def _in_window(runs: list[dict], anchor: datetime, window: float) -> list[dict]:
     ]
 
 
-def _two_pushes(tag: str, sha: str, workflow: str, window: float) -> ValueError:
+def _two_pushes(
+    tag: str, sha: str, workflow: str, window: float, runs: list[dict]
+) -> ValueError:
+    """Two push runs of one stable tag mean a tag ruleset was off or something else went
+    wrong. A maintainer has to look into it, so the text gives no way to clear it."""
+    ids = sorted(run["id"] for run in runs)
+    named = ", ".join(str(i) for i in ids[:-1]) + f" and {ids[-1]}"
     return ValueError(
-        f"two pushes of {tag} at {sha} within {int(window // 60)} minutes "
-        f"({workflow}); wait and push the tag again"
+        f"two push runs of {tag} at {sha} within {int(window // 60)} minutes "
+        f"({workflow}): runs {named}; the tag rulesets should prevent this, and this "
+        "check cannot pass while both runs exist"
     )
 
 
@@ -722,7 +728,7 @@ def _window_peers(
     else:
         near = _in_window(pushes, anchor, window)
         if len(near) > 1:
-            raise _two_pushes(tag, sha, own_workflow, window)
+            raise _two_pushes(tag, sha, own_workflow, window, near)
         if int(run_id) not in {run["id"] for run in near}:
             raise ValueError(
                 f"cannot read this run: it is not among the push runs of {own_workflow}"
@@ -731,7 +737,7 @@ def _window_peers(
         _push_runs(repo, tag, sha, workflow, runner, budget), anchor, window
     )
     if len(peers) > 1:
-        raise _two_pushes(tag, sha, workflow, window)
+        raise _two_pushes(tag, sha, workflow, window, peers)
     return peers
 
 
@@ -799,7 +805,7 @@ def check_peer_gate(
             if [run["id"] for run in final] != [run["id"] for run in runs]:
                 raise ValueError(
                     f"the push runs of {workflow} for {tag} at {sha} changed while the "
-                    "check ran; wait and push the tag again"
+                    f"check ran; rerun the provenance job of {own_workflow}"
                 )
             if budget.left() >= 0:
                 return
