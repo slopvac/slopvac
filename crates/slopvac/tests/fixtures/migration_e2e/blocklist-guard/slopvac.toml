@@ -1,0 +1,13 @@
+# A word blocklist, a top-level level for its rule, and a docs override that turns
+# the vocabulary category off.
+[vocabulary]
+path = "deploy.toml"
+
+[rules]
+"ste-words.word-outside-controlled-vocabulary" = "error"
+
+[[overrides]]
+files = ["docs/**"]
+
+[overrides.categories]
+ste-words = "off"

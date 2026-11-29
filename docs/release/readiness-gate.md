@@ -65,7 +65,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `compat-preserve` | the same, with `test(/^compat::preserve/)` | Runs the Rust tests in each `mod compat { mod preserve { … } }` block. Each carries `/// Compat: <row id>` for the preserve rows of `docs/contract/compat/matrix.md` that it proves. |
 | `conformance` | the same, with `test(/^conformance::/)` | Runs the tests inside each `mod conformance` block, in library and binary test files alike. |
 | `conformance-contract` | `python3 -m pytest -q tests/contract` | Runs today. |
-| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Fails until they exist. |
+| `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Fails until they exist. |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. A missing binary, or a measuring program that cannot be built or started or that fails, exits 2. |
 
