@@ -83,6 +83,18 @@ fn install(root: &Path, manifest_text: &str) -> CodePluginContext {
     |e: &CodePluginError| matches!(e, CodePluginError::Mismatch { id, field: "kind" } if id == "acme")
         && e.code() == "plugin-manifest-mismatch"
 )]
+#[case::api_differs(
+    "code",
+    manifest("acme", "1.0.0", TABLE).replace("slopvac_api = 1", "slopvac_api = 2"),
+    |e: &CodePluginError| matches!(e, CodePluginError::Mismatch { field: "slopvac_api", .. })
+        && e.code() == "plugin-manifest-mismatch"
+)]
+#[case::requires_differs(
+    "code",
+    format!("{}\n[[requires]]\nid = \"base\"\nversion = \">=1\"\n", manifest("acme", "1.0.0", TABLE)),
+    |e: &CodePluginError| matches!(e, CodePluginError::Mismatch { field: "requires", .. })
+        && e.code() == "plugin-manifest-mismatch"
+)]
 #[case::no_plugin_table(
     "code",
     "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[provides]\n".to_owned(),
