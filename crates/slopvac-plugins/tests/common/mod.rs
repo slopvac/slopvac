@@ -279,11 +279,49 @@ pub fn end(pids: &[i32]) {
 #[must_use = "the guard ends the processes only while it is held"]
 pub struct EndOnPanic(pub Vec<i32>);
 
+impl EndOnPanic {
+    /// Ends the guard's duty once the test has ended its processes itself, so
+    /// a later failed check never signals an id that another process may hold.
+    pub fn disarm(mut self) {
+        self.0.clear();
+    }
+}
+
 impl Drop for EndOnPanic {
     fn drop(&mut self) {
         if std::thread::panicking() {
             end(&self.0);
         }
+    }
+}
+
+/// A child that the test spawned and owns. Its id stays bound to it until
+/// the reap, so `finish` and the drop, on unwind too, signal only this child,
+/// and nothing signals it after the reap.
+pub struct OwnedChild(Option<std::process::Child>);
+
+impl OwnedChild {
+    pub fn new(child: std::process::Child) -> Self {
+        Self(Some(child))
+    }
+
+    /// The child, until `finish` reaps it.
+    pub fn get_mut(&mut self) -> &mut std::process::Child {
+        self.0.as_mut().expect("the child is held until it is reaped")
+    }
+
+    /// Kill and reap the child now. A second call does nothing.
+    pub fn finish(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 

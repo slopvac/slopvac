@@ -271,11 +271,12 @@ fn h17_a_plugin_that_ignores_shutdown_is_killed_with_its_children() {
     )
     .unwrap();
     let pids = pids_from(&pidfile);
-    let _end = EndOnPanic(pids.clone());
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     let out = p.shutdown();
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
+    guard.disarm();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(!out.left, "the plugin did not leave on its own");
     assert!(gone, "children {killed:?} survived");
@@ -312,7 +313,7 @@ fn tm4_children_in_and_out_of_the_process_group_die_with_the_plugin() {
 #[test]
 fn tm4_a_child_outside_the_group_is_reported_and_never_signalled() {
     let (dir, p, pids) = children("tm4-report");
-    let _end = EndOnPanic(pids.clone());
+    let guard = EndOnPanic(pids[1..].to_vec());
     let out = p.shutdown();
     let in_group_gone = wait_gone(&pids[..1]);
     let state = std::process::Command::new("/bin/ps")
@@ -321,6 +322,7 @@ fn tm4_a_child_outside_the_group_is_reported_and_never_signalled() {
         .unwrap();
     let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
     end(&pids[1..]);
+    guard.disarm();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(in_group_gone, "the group member {} survived", pids[0]);
     assert_eq!(out.teardown.escaped, [pids[1].unsigned_abs()], "{out:?}");
@@ -344,7 +346,6 @@ fn tm4_children_in_the_group_after_setsid_and_by_double_fork_die_with_a_hung_plu
     )
     .unwrap();
     let pids = pids_n(&pidfile, 3);
-    let _end = EndOnPanic(pids.clone());
     drop(p);
     let gone = wait_gone(&pids);
     if !gone {
@@ -367,7 +368,6 @@ fn tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plug
     )
     .unwrap();
     let pids = pids_n(&pidfile, 1);
-    let _end = EndOnPanic(pids.clone());
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
@@ -392,7 +392,6 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     )
     .unwrap();
     let pids = pids_n(&pidfile, 1);
-    let _end = EndOnPanic(pids.clone());
     let gone = wait_gone(&pids);
     let end_at = Instant::now() + NO_HANG;
     while p.failure().is_none() && Instant::now() < end_at {
@@ -438,11 +437,12 @@ fn tm4_a_hung_leader_that_moved_to_another_process_group_is_killed() {
     .unwrap();
     // The leader moved into the group its child pids[1] heads, then stopped reading.
     let pids = pids_from(&pidfile);
-    let _end = EndOnPanic(pids.clone());
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     drop(p);
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
+    guard.disarm();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "processes {killed:?} survived");
 }
@@ -461,7 +461,6 @@ fn tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
     )
     .unwrap();
     let pids = pids_n(&pidfile, 12);
-    let _end = EndOnPanic(pids.clone());
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
@@ -475,11 +474,12 @@ fn tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
 #[test]
 fn dropping_a_plugin_kills_its_process_group() {
     let (dir, p, pids) = children("drop");
-    let _end = EndOnPanic(pids.clone());
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     drop(p);
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
+    guard.disarm();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {killed:?} survived");
 }
@@ -841,10 +841,11 @@ fn tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children() {
     )
     .unwrap();
     let pids = pids_from(&pidfile);
-    let _end = EndOnPanic(pids.clone());
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     let (killed, reported) = reach(&pids);
     let gone = wait_gone_within(killed, NO_HANG);
     end(reported);
+    guard.disarm();
     let code = p.failure().map(|e| e.slopvac_code().to_owned());
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {killed:?} survived the cap");
@@ -1160,13 +1161,18 @@ fn a_failed_start_reports_what_its_teardown_left() {
     )
     .unwrap_err();
     let stray = pids_n(&pidfile, 1);
-    let _end = EndOnPanic(stray.clone());
+    let guard = EndOnPanic(if cfg!(target_os = "linux") {
+        Vec::new()
+    } else {
+        stray.clone()
+    });
     let gone = if cfg!(target_os = "linux") {
         wait_gone(&stray)
     } else {
         !alive(stray[0])
     };
     end(&stray);
+    guard.disarm();
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(err.error.slopvac_code(), "plugin-output-invalid", "{err:?}");
     if cfg!(target_os = "linux") {

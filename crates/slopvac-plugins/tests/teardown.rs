@@ -138,7 +138,6 @@ fn a_slow_table_helper_still_completes_a_deep_chain_outside_the_group() {
     let pidfile = dir.join("pids");
     let p = start_mode("chain:12", &dir, &c);
     let pids = pids_n(&pidfile, 12);
-    let _end = EndOnPanic(pids.clone());
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
@@ -213,7 +212,7 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     // pids[0] stays in the plugin's group; pids[1] left it with `setsid`.
     let pids = pids_from(&dir.join("pids"));
     // The child that left the group is the test's to end, on unwind too.
-    let _end = EndOnPanic(pids[1..].to_vec());
+    let guard = EndOnPanic(pids[1..].to_vec());
     let started = Instant::now();
     let _ = kill_all_live();
     let took = started.elapsed();
@@ -228,6 +227,7 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     let _ = std::process::Command::new("kill")
         .args(["-9", &pids[1].to_string()])
         .status();
+    guard.disarm();
     drop(p);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(took < NO_HANG, "the kill waited {took:?} for the helper");
@@ -300,32 +300,32 @@ fn a_row_that_lies_about_a_process_parent_does_not_reach_that_process() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut victim = std::process::Command::new("/bin/sleep")
-        .arg("300")
-        .spawn()
-        .unwrap();
+    let mut victim = OwnedChild::new(
+        std::process::Command::new("/bin/sleep")
+            .arg("300")
+            .spawn()
+            .unwrap(),
+    );
+    let vid = victim.get_mut().id();
     let forged = format!(
         r#"leader=$(cat "$1/pids.leader")
 t='Sat Nov 14 23:00:07 2026'
 echo "$leader $2 $leader T $t"
-echo "{v} $leader {v} S $t"
-"#,
-        v = victim.id()
+echo "{vid} $leader {vid} S $t"
+"#
     );
-    let _end = EndOnPanic(vec![i32::try_from(victim.id()).unwrap()]);
     let (dir, cfg) = seam("forged-parent", &forged, WALK);
     let p = start_mode("hang", &dir, &cfg);
     let leader = pids_n(&dir.join("pids"), 1);
     let _ = kill_all_live();
     let gone = wait_gone(&leader);
-    let untouched = victim.try_wait().unwrap().is_none()
-        && std::fs::read_to_string(format!("/proc/{}/stat", victim.id()))
+    let untouched = victim.get_mut().try_wait().unwrap().is_none()
+        && std::fs::read_to_string(format!("/proc/{vid}/stat"))
             .unwrap()
             .rsplit(')')
             .next()
             .is_some_and(|rest| rest.trim_start().starts_with('S'));
-    let _ = victim.kill();
-    let _ = victim.wait();
+    victim.finish();
     drop(p);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the leader {leader:?} survived");
@@ -367,10 +367,11 @@ fn a_walk_that_reaches_its_cap_is_incomplete_and_kills_what_it_holds() {
     let _p = start_mode("nested", &dir, &cfg);
     // pids[0] left the group with `setsid`; its child pids[1] is past the cap.
     let pids = pids_from(&dir.join("pids"));
-    let _end = EndOnPanic(pids.clone());
+    let guard = EndOnPanic(pids[1..].to_vec());
     let left = kill_all_live();
     let held_gone = wait_gone(&pids[..1]);
     end(&pids[1..]);
+    guard.disarm();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(left.incomplete, "{left:?}");
     assert!(held_gone, "the held descendant {} survived", pids[0]);

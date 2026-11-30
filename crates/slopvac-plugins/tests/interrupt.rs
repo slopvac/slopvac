@@ -36,11 +36,12 @@ fn h18_an_interrupt_kills_every_live_plugin() {
     )
     .unwrap();
     let pids = pids_from(&pidfile);
-    let _end = EndOnPanic(pids.clone());
+    let guard = EndOnPanic(reach(&pids).1.to_vec());
     let _ = kill_all_live();
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);
     end(reported);
+    guard.disarm();
     let r = p.tag("main", &docs(1));
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {killed:?} survived");
