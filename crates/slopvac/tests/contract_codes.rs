@@ -238,10 +238,10 @@ mod reader {
 
     /// A marked table at `indent` with a header, a separator and one row per code.
     fn table(indent: &str, codes: &[&str]) -> String {
-        let rows: String = codes
+        let rows = codes
             .iter()
-            .map(|code| format!("{indent}| `{code}` | m |\n"))
-            .collect();
+            .map(|code| [indent, "| `", code, "` | m |\n"].concat())
+            .collect::<String>();
         format!(
             "{indent}<!-- codes:t begin -->\n{indent}| Code | Meaning |\n{indent}| --- | --- |\n\
              {rows}{indent}<!-- codes:t end -->\n"
