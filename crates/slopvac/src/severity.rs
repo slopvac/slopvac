@@ -215,6 +215,12 @@ impl Severities {
         }
     }
 
+    /// The resolved config these severities answer from.
+    #[must_use]
+    pub(crate) fn resolved(&self) -> &Resolved {
+        &self.resolved
+    }
+
     /// Note which bare names more than one plugin of `rules` ships, so that a bare config
     /// key does not reach the rules of every plugin that shares the name.
     #[must_use]
