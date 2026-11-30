@@ -971,14 +971,19 @@ fn from_the_store(sandbox: &Sandbox, fixture: (String, Vec<(String, String)>)) -
     format!("<external>/{}", the_store_tree(sandbox))
 }
 
+/// The manifest of data plugin `id` at 1.0.0 with `provides`.
+fn data_manifest(id: &str, provides: &str) -> String {
+    format!(
+        "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         kind = \"data\"\n\n[provides]\n{provides}\n"
+    )
+}
+
 /// Write data plugin `id` with `provides` and `files` as the project directory `plugins/<id>`,
 /// and return its tree hash, the digest a lock pins for a directory sync uses in place.
 fn plugin_dir(sandbox: &Sandbox, id: &str, provides: &str, files: &[(String, String)]) -> String {
     let dir = sandbox.project().join(format!("plugins/{id}"));
-    let manifest = format!(
-        "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         kind = \"data\"\n\n[provides]\n{provides}\n"
-    );
+    let manifest = data_manifest(id, provides);
     for (name, text) in std::iter::once(&("slopvac-plugin.toml".to_owned(), manifest)).chain(files)
     {
         let path = dir.join(name);
@@ -1054,33 +1059,55 @@ fn comment_padding(len: usize) -> String {
     out
 }
 
-/// Plugins `a` to `d` in the project, each 31.75 MiB of config files, then plugin `e` from an
-/// archive with a manifest of 1 MiB less 4 KiB. With the core pack (about 460 KiB) the run has
-/// read less than `plugin-run-bytes` (128 MiB) once `d` loads, and `e`'s manifest crosses it, so
-/// the refusal comes at the manifest charge, before the manifest names the plugin. Returns the
-/// report's form of `e`'s store tree.
+/// Plugins `a` to `d` in the project, 16 config files each, then plugin `e` from an archive
+/// with a manifest of 255 KiB, under the 256 KiB manifest cap. Returns the report's form of
+/// `e`'s store tree.
 ///
-/// Sizes: each of `a` to `d` holds 16 files of 2,080,768 bytes (under the 2 MiB file cap), so
-/// their files come to 127 MiB. The run then stays under the budget while the core reads at
-/// most 1 MiB, and `e`'s 1,044,480-byte manifest crosses it while the core reads more than
-/// 4 KiB.
+/// Sizes: the files of `a` to `d` are sized so that the core pack (its manifest and embedded
+/// files, as `core_source` holds them), the four manifests and the files come to
+/// `plugin-run-bytes` (128 MiB) less half of `e`'s manifest. The run then stays under the
+/// budget once `d` loads, and `e`'s manifest crosses it, so the refusal comes at the manifest
+/// charge, before the manifest names the plugin. That holds while the core's real charge is
+/// within 127.5 KiB of that count. Outside it the refusal names `d`'s directory or does not
+/// come, and the test fails on `data.path` or on the exit code.
 fn over_the_run_byte_budget_at_a_manifest(sandbox: &Sandbox) -> String {
     const FILES: usize = 16;
-    const FILE_BYTES: usize = 2_080_768;
-    const MANIFEST_BYTES: usize = 1_044_480;
+    const MANIFEST_BYTES: usize = 255 * 1024;
+    const RUN_BYTES: usize = 128 * 1024 * 1024;
+    let core = slopvac_packs::core_source();
+    let core_bytes = core.files().map(|(_, text)| text.len()).sum::<usize>()
+        + slopvac_packs::PackSource::manifest_text(&core)
+            .unwrap()
+            .len();
+    let provides = format!(
+        "configs = [{}]",
+        (0..FILES)
+            .map(|i| format!("\"configs/c{i}.toml\""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let manifests: usize = ["a", "b", "c", "d"]
+        .iter()
+        .map(|id| data_manifest(id, &provides).len())
+        .sum();
+    let file_total = RUN_BYTES - MANIFEST_BYTES / 2 - core_bytes - manifests;
+    let file_bytes = file_total / (4 * FILES);
+    let extra = file_total % (4 * FILES);
+    assert!(
+        file_bytes + extra <= 2 * 1024 * 1024,
+        "a file passes the 2 MiB cap"
+    );
+    let head = "schema_version = 3\n";
     let mut entries = Vec::new();
-    for id in ["a", "b", "c", "d"] {
-        let provides = format!(
-            "configs = [{}]",
-            (0..FILES)
-                .map(|i| format!("\"configs/c{i}.toml\""))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let head = "schema_version = 3\n";
-        let file = format!("{head}{}", comment_padding(FILE_BYTES - head.len()));
+    for (n, id) in ["a", "b", "c", "d"].into_iter().enumerate() {
         let files: Vec<(String, String)> = (0..FILES)
-            .map(|i| (format!("configs/c{i}.toml"), file.clone()))
+            .map(|i| {
+                let len = file_bytes + if n == 0 && i == 0 { extra } else { 0 };
+                (
+                    format!("configs/c{i}.toml"),
+                    format!("{head}{}", comment_padding(len - head.len())),
+                )
+            })
             .collect();
         let digest = plugin_dir(sandbox, id, &provides, &files);
         entries.push((id, format!("plugins/{id}"), digest));
