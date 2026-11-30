@@ -180,6 +180,12 @@ impl Session {
 
     /// A running `slopvac lsp` whose working directory is `dir`.
     fn start_in(sandbox: &Sandbox, dir: &Path) -> Self {
+        Self::start_with(sandbox, dir, &json!({}))
+    }
+
+    /// A running `slopvac lsp` whose working directory is `dir`, started by a client that
+    /// advertises `capabilities`.
+    fn start_with(sandbox: &Sandbox, dir: &Path, capabilities: &Value) -> Self {
         let mut child = sandbox
             .command()
             .current_dir(dir)
@@ -232,7 +238,7 @@ impl Session {
         };
         session.request(
             "initialize",
-            &json!({"processId": null, "rootUri": null, "capabilities": {}}),
+            &json!({"processId": null, "rootUri": null, "capabilities": capabilities}),
         );
         session.notify("initialized", &json!({}));
         session
@@ -318,6 +324,17 @@ fn codes(diagnostics: &[Value]) -> Vec<&str> {
         .collect()
 }
 
+/// Whether the `client/registerCapability` request `request` asks to watch `path`.
+fn watches(request: &Value, path: &str) -> bool {
+    request["params"]["registrations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["registerOptions"]["watchers"].as_array())
+        .flatten()
+        .any(|w| w["globPattern"] == path)
+}
+
 /// The URIs, in order, of the published diagnostics that carry `code`.
 fn uris_with<'a>(published: &'a [(String, Vec<Value>)], code: &str) -> Vec<&'a str> {
     published
@@ -393,15 +410,24 @@ fn a_config_that_starts_listing_a_plugin_brings_its_rule_to_the_open_document() 
     session.finish();
 }
 
-/// A config that lists a plugin the lock lacks leaves the open document unchecked. Once the lock
-/// gains the entry and the watch reports the lock change, the plugin loads and its rule reports.
+/// A config that lists a plugin the lock lacks leaves the open document unchecked. The server
+/// asks a client that offers dynamic registration to watch the lock. Once the lock gains the
+/// entry and the watch reports the lock change, the plugin loads and its rule reports.
 #[test]
 fn a_lock_change_loads_the_plugins_again() {
     let sandbox = Sandbox::new();
     sandbox.install_acme();
     let full = sandbox.acme_lock();
     sandbox.write(".slopvac/plugins.lock", "schema_version = 3\n");
-    let mut session = Session::start(&sandbox);
+    let mut session = Session::start_with(
+        &sandbox,
+        &sandbox.project(),
+        &json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
+    );
+    let lock = sandbox.project().join(".slopvac/plugins.lock");
+    session.wait_for(|m| {
+        m["method"] == "client/registerCapability" && watches(m, &lock.display().to_string())
+    });
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
     let before = session.diagnostics(&doc);
