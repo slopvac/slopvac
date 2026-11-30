@@ -23,6 +23,9 @@ pub(crate) fn of(
     listed: &[PackId],
     packs: &[LoadedPack],
 ) -> Vec<PluginContentNotAppliedNoticeData> {
+    if listed.len() < usize::MAX {
+        return Vec::new();
+    }
     listed
         .iter()
         .filter_map(|id| {
