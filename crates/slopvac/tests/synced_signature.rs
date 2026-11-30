@@ -140,13 +140,17 @@ impl World {
 
     /// As [`Self::lock`], with a source in `namespace`.
     fn lock_in(&self, namespace: &str, signature: &str) -> Lockfile {
-        Lockfile::parse(&format!(
+        Lockfile::parse(&self.lock_text(namespace, signature)).unwrap()
+    }
+
+    /// The text of the lock that [`Self::lock_in`] parses.
+    fn lock_text(&self, namespace: &str, signature: &str) -> String {
+        format!(
             "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"{}\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"oci://{REGISTRY}/{namespace}/rulepack:1.0.0\"\n\
              digest = \"{}\"\n{signature}",
             self.kind, self.published.digest
-        ))
-        .unwrap()
+        )
     }
 
     /// Every file of the store, by path, with its bytes.
@@ -634,4 +638,89 @@ fn a_code_plugin_the_trust_store_finds_revoked_is_refused_as_revoked() {
             w.published.digest
         )
     );
+}
+
+/// The other check that a revoked entry also fails in the refusal-order table below.
+#[derive(Clone, Copy, Debug)]
+enum AlsoFails {
+    /// The lock entry targets an extension API this build does not implement.
+    Api,
+    /// The policy pins no key for the entry's registry host and namespace.
+    Pin,
+    /// The store holds no installed tree for the entry.
+    Tree,
+}
+
+/// The revocation check runs before every other check of a locked plugin: an entry that the
+/// cached list names is refused with `plugin-revoked` even when it would also fail the API
+/// check, the pin check or the tree lookup.
+#[rstest::rstest]
+#[case::data_with_an_unsupported_api("data", AlsoFails::Api)]
+#[case::data_with_no_pin_for_its_key("data", AlsoFails::Pin)]
+#[case::data_with_no_installed_tree("data", AlsoFails::Tree)]
+#[case::trusted_code_with_an_unsupported_api("code", AlsoFails::Api)]
+#[case::trusted_code_with_no_pin_for_its_key("code", AlsoFails::Pin)]
+#[case::trusted_code_with_no_installed_tree("code", AlsoFails::Tree)]
+fn a_revoked_entry_that_also_fails_another_check_is_refused_as_revoked(
+    #[case] kind: &'static str,
+    #[case] also: AlsoFails,
+) {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, kind);
+    let mut text = w.lock_text("acme", &signature_table(&publisher.public().key_id()));
+    let mut policy = pinned(&[publisher.public()]);
+    match also {
+        AlsoFails::Api => text = text.replace("slopvac_api = 1", "slopvac_api = 2"),
+        AlsoFails::Pin => policy = KeyPolicy::default(),
+        // The store's trees are read-only, so they are moved aside rather than removed.
+        AlsoFails::Tree => {
+            let store = w.dir.path().join("store");
+            fs::rename(store.join("trees"), store.join("trees-aside")).unwrap();
+        }
+    }
+    let lock = Lockfile::parse(&text).unwrap();
+    let revocations = w.revocations(&list_root());
+    assert!(cache(&w, &revocations, Cached::Digest));
+
+    let err = load_with(&w, &lock, &policy, &TrustAll, &revocations).unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
+}
+
+/// A trust store that answers that the plugin is revoked, whatever the cache holds.
+struct AnswersRevoked;
+
+impl TrustQuery for AnswersRevoked {
+    fn trust(&self, _subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        Ok(Trust::Revoked)
+    }
+}
+
+/// When the trust store answers revoked but the cached list, read again, names neither the
+/// artifact nor the key, the load still refuses the code plugin, as untrusted: the store
+/// found its trust records inert, so nothing trusts it.
+#[test]
+fn a_code_plugin_the_trust_store_finds_revoked_but_the_list_does_not_name_is_untrusted() {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, "code");
+    let lock = w.lock(&signature_table(&publisher.public().key_id()));
+    let revocations = w.revocations(&list_root());
+    let other = format!("sha256:{}", "f".repeat(64));
+    signed_fixture::cache_revocations(
+        &revocations.cache_file(),
+        &list_root(),
+        &["FFFFFFFFFFFFFFFF"],
+        &[&other],
+    );
+
+    let err = load_with(
+        &w,
+        &lock,
+        &pinned(&[publisher.public()]),
+        &AnswersRevoked,
+        &revocations,
+    )
+    .unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-untrusted"), "{err}");
 }
