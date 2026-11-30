@@ -1001,7 +1001,8 @@ fn a_plugin_with_rules_and_no_other_lint_content_gets_no_notice(#[case] provides
 
     assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
     let passed = report["summary"]["passed"].as_bool().expect("a verdict");
-    assert_eq!(code, Some(if passed { 0 } else { 1 }), "{stderr}");
+    // Exit 0 when the gate passes, 1 when it fails.
+    assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
 }
 
 /// Two plugins that each provide content lint does not apply get one notice each, in the order
