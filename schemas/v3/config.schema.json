@@ -214,6 +214,7 @@
       "type": "string"
     },
     "Locale": {
+      "default": "en-US",
       "description": "Spelling target. `und` disables the spelling check.",
       "enum": [
         "en-US",

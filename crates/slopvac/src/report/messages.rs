@@ -64,12 +64,61 @@ pub enum ReportError {
         /// A fixed phrase that names the problem, never a path.
         reason: String,
     },
-    /// `report consent on` or `off` ran in CI.
+    /// `report consent on` or `off`, or `report --unattended`, ran in CI.
     #[code("report-ci-refused")]
     #[message(
-        "issue reporting consent cannot be changed in CI (`CI` or `GITHUB_ACTIONS` is set). Nothing was changed. Run the command on your own machine."
+        "issue reporting is not available in CI (`CI` or `GITHUB_ACTIONS` is set): the consent cannot be changed and no unattended report is filed. Nothing was changed or filed. Run the command on your own machine."
     )]
     CiRefused,
+    /// `--unattended` ran on a build that is not a release candidate.
+    #[code("report-unattended-stable")]
+    #[message(
+        "--unattended files only from a release candidate, and this build is not one. Nothing was filed. File the report after the user approves the exact post."
+    )]
+    UnattendedStable,
+    /// `--unattended` ran while the consent is unset or off.
+    #[code("report-consent-missing")]
+    #[message(
+        "issue reporting is not turned on for this user. Nothing was filed. Run `slopvac report consent on` after the user agrees."
+    )]
+    ConsentMissing,
+    /// `--unattended` ran in a project that sets `guidance.report = "off"`.
+    #[code("report-project-off")]
+    #[message("the project sets `guidance.report = \"off\"`. Nothing was filed.")]
+    ProjectOff,
+    /// `--unattended` ran while `DO_NOT_TRACK` has a value.
+    #[code("report-do-not-track")]
+    #[message("`DO_NOT_TRACK` is set. Nothing was filed.")]
+    DoNotTrack,
+    /// The search for an open issue with the same title failed or timed out.
+    #[code("report-search-failed")]
+    #[message(
+        "the search for an open issue with the same title failed: {reason}. Nothing was filed."
+    )]
+    SearchFailed {
+        /// The exit status, or that the command timed out or answered with something unreadable.
+        reason: String,
+    },
+    /// An open issue has the same title.
+    #[code("report-duplicate")]
+    #[message("an open issue has the same title: {url}. Nothing was filed.")]
+    Duplicate {
+        /// The URL of that issue, which is public.
+        url: String,
+    },
+    /// Three unattended reports were filed in the last 24 hours.
+    #[code("report-rate-limited")]
+    #[message("three unattended reports were filed in the last 24 hours. Nothing was filed.")]
+    RateLimited,
+    /// Text in an unattended report may hold private data.
+    #[code("report-private-data")]
+    #[message(
+        "text in the report may hold private data ({found}). Nothing was filed. Remove it and run the command again."
+    )]
+    PrivateData {
+        /// Each kind of finding and the field that holds it, never the text.
+        found: String,
+    },
 }
 
 /// Fixed phrases of `slopvac report`: command help, the reasons a failure gives, and short labels.
@@ -114,6 +163,12 @@ pub enum ReportPhrase {
     #[code("cli-report-yes-help")]
     #[text("With --gh: run that command after the preview. Offline mode refuses it.")]
     YesHelp,
+    /// Help for `--unattended`.
+    #[code("cli-report-unattended-help")]
+    #[text(
+        "With --gh: file without a preview step. Only a release candidate does it, only after `report consent on`, and at most three times in 24 hours."
+    )]
+    UnattendedHelp,
     /// Help for `--open`.
     #[code("cli-report-open-help")]
     #[text("Open the prefilled issue form in a browser.")]
@@ -160,6 +215,10 @@ pub enum ReportPhrase {
     #[code("cli-report-body-file-replace")]
     #[text("cannot replace that path")]
     BodyFileReplace,
+    /// The body file is the record of the report settings or its guard file.
+    #[code("cli-report-body-file-state")]
+    #[text("that path is a file of the report settings")]
+    BodyFileState,
     /// `gh issue create` failed with no exit status.
     #[code("cli-report-gh-timed-out")]
     #[text("it failed or timed out")]
@@ -176,6 +235,10 @@ pub enum ReportPhrase {
     #[code("cli-report-gh-failed-timeout")]
     #[text("`gh issue create` failed or timed out")]
     GhFailedTimeout,
+    /// `gh issue list` answered with text that is not a list of issues, as a short phrase.
+    #[code("cli-report-gh-failed-unreadable")]
+    #[text("`gh issue list` gave an answer that is not a list of issues")]
+    GhFailedUnreadable,
     /// The sample file cannot be opened.
     #[code("cli-report-sample-open")]
     #[text("cannot open the file")]
@@ -269,6 +332,37 @@ pub enum ReportText {
         /// The exit status, as digits.
         code: String,
     },
+    /// The answer of `gh issue list` did not decode: the kind of failure and where it is.
+    #[code("cli-report-decode-failure")]
+    #[text("{category} error at line {line}, column {column}")]
+    DecodeFailure {
+        /// The kind of failure: `io`, `syntax`, `data` or `end of input`.
+        category: String,
+        /// The line of the failure, as digits.
+        line: String,
+        /// The column of the failure, as digits.
+        column: String,
+    },
+    /// The answer of `gh issue list` is not UTF-8: where it stops being valid.
+    #[code("cli-report-utf8-failure")]
+    #[text("not UTF-8: valid up to byte {valid_up_to}, bad sequence length {error_len}")]
+    Utf8Failure {
+        /// The count of valid bytes before the failure, as digits.
+        valid_up_to: String,
+        /// The length of the bad sequence, as digits, or `cut off at the end`.
+        error_len: String,
+    },
+    /// Waiting for `gh` or reading its answer failed.
+    #[code("cli-report-read-failure")]
+    #[text("{step} failed: {kind} (OS error {code})")]
+    ReadFailure {
+        /// The step: `wait` or `read`.
+        step: String,
+        /// The kind of the I/O error, in the words of the standard library.
+        kind: String,
+        /// The OS error code, as digits, or `none`.
+        code: String,
+    },
     /// A `--field` id the category does not have.
     #[code("cli-report-invalid-unknown-field")]
     #[text("unknown field id for `{category}`; its fields are: {known}")]
@@ -322,6 +416,15 @@ pub enum ReportText {
     InvalidNoTextField {
         /// The category key.
         category: String,
+    },
+    /// One finding of the gate as a kind and a field id, for a refusal.
+    #[code("cli-report-hit")]
+    #[text("{kind} in field `{field}`")]
+    Hit {
+        /// What the gate found, from [`ReportPhrase`].
+        kind: String,
+        /// The field id.
+        field: String,
     },
     /// Text that may hold private data.
     #[code("cli-report-possible")]

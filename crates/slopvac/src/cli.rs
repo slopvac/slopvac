@@ -173,6 +173,12 @@ fn lint_run_args(cmd: Command) -> Command {
             Arg::new("locale")
                 .long("locale")
                 .value_name("TAG")
+                .value_parser(clap::builder::PossibleValuesParser::new(
+                    slopvac_engine::locale::Locale::known()
+                        .iter()
+                        .map(String::as_str),
+                ))
+                .hide_possible_values(true)
                 .help(CliPhrase::HelpLintLocale.as_static()),
         )
         .arg(
