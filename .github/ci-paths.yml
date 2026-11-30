@@ -87,6 +87,7 @@ rust:
   - 'keys/**'
   - 'docs/contract/compat/**'
   - 'docs/contract/plugin-protocol.md'
+  - 'docs/contract/policies.md'
   - 'docs/reference/cli.md'
   - 'docs/site.toml'
   - 'docs/model-recommendations.md'
