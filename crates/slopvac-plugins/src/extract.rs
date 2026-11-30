@@ -902,10 +902,6 @@ impl StagedTree {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pass over the archive: the entry loop and the manifest capture share its state"
-)]
 fn scan_archive(
     archive: impl Read,
     root: Option<&Path>,

@@ -870,7 +870,20 @@ fn parse_runtime(obj: &Obj<'_>, command: &str) -> Result<(PluginRuntime, Option<
     };
     let python = obj.optional_string("python")?;
     match (runtime, python) {
-        (PluginRuntime::Native, None) => Ok((runtime, None)),
+        (PluginRuntime::Native, None) => {
+            // Extraction compares the command with the archive's own paths byte for byte, so a
+            // spelling with a `.` or an empty segment would name no file.
+            if command
+                .split('/')
+                .any(|segment| segment.is_empty() || segment == ".")
+            {
+                return Err(err(
+                    &obj.at("command"),
+                    "a native command must not have a `.` or an empty segment",
+                ));
+            }
+            Ok((runtime, None))
+        }
         (PluginRuntime::Native, Some(_)) => {
             Err(err(&obj.pointer, "`python` needs `runtime = \"python\"`"))
         }

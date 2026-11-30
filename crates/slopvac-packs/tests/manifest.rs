@@ -166,6 +166,25 @@ fn a_requirement_outside_the_grammar_is_refused(#[case] version: &str) {
     assert_eq!(e.pointer(), Some("/requires/0/version"), "{version}");
 }
 
+/// A native command names a file of the plugin as the archive spells it, so a `.` or an empty
+/// segment makes the manifest invalid (plugins.md, section 2).
+#[rstest]
+#[case::dot_slash("./bin/run")]
+#[case::inner_dot("bin/./run")]
+#[case::lone_dot(".")]
+#[case::double_slash("bin//run")]
+#[case::trailing_slash("bin/run/")]
+#[case::absolute("/bin/run")]
+fn a_native_command_with_a_dot_or_empty_segment_is_invalid(#[case] command: &str) {
+    let text = format!(
+        "schema_version = 3\nid = \"tiny\"\nversion = \"0.1.0\"\nslopvac_api = 1\nkind = \"code\"\n\
+         [plugin]\ncommand = \"{command}\"\nnetwork = false\nhooks = []\n\
+         features = {{ required = [], optional = [] }}\n"
+    );
+    let e = Manifest::parse(&text).unwrap_err();
+    assert_eq!(e.pointer(), Some("/plugin/command"), "{command}: {e}");
+}
+
 #[test]
 fn a_homepage_with_user_info_is_refused() {
     let text = format!("{ROOT}homepage = \"https://user:pw@example.com/\"\n");
