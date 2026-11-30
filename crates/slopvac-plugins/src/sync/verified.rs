@@ -7,7 +7,6 @@
 //! archive holds, after the archive is checked against the digest the lock pins. Nothing the
 //! store records enters the result.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -17,7 +16,7 @@ use sha2::{Digest as _, Sha256};
 use super::cache::Store;
 use super::error::{CacheCause, SyncError};
 use super::{Syncer, confined_path, payload_layer};
-use crate::extract::{Limits, TreeHash, hash_targz, open_regular};
+use crate::extract::{Limits, Scanned, TreeHash, open_regular, scan_targz};
 use crate::lock::{LockedPack, SourceKind};
 use crate::messages::sync as messages;
 use crate::oci::{Digest, MAX_MANIFEST_BYTES, Manifest};
@@ -89,7 +88,6 @@ impl Store {
         &self,
         project_root: &Path,
         pack: &LockedPack,
-        executables: &HashSet<String>,
         limits: Limits,
     ) -> Result<Option<VerifiedTree>, SyncError> {
         if let SourceKind::Path(rel) = pack.source.kind()
@@ -113,7 +111,7 @@ impl Store {
                 })?;
             return Ok(Some(VerifiedTree { dir, hash }));
         }
-        self.verified_tree(pack, executables, limits)
+        self.verified_tree(pack, limits)
     }
 
     /// The tree that the lock pins for `pack`, with the hash derived from the lock alone.
@@ -124,9 +122,9 @@ impl Store {
     ///   the manifest the lock pins), and hashed with the rules and limits of extraction, so the
     ///   result is what extraction would give. Nothing is written and no network is used.
     ///
-    /// The store's records are not read. `executables` is the set that sync used for the pack,
-    /// which is part of the hash: a different set gives a different hash, and the load that
-    /// follows then fails.
+    /// The store's records are not read. The executable set, which the hash covers, derives from
+    /// the manifest in the archive, and that manifest is parsed only after the archive matched
+    /// the digest that the lock pins.
     ///
     /// Returns `None` when the cache lacks the archive or the tree. A project directory has no
     /// tree in the store, so it gives `None` as well; its digest is the hash, and the caller
@@ -138,7 +136,6 @@ impl Store {
     pub fn verified_tree(
         &self,
         pack: &LockedPack,
-        executables: &HashSet<String>,
         limits: Limits,
     ) -> Result<Option<VerifiedTree>, SyncError> {
         let extract = |source| SyncError::Extract {
@@ -149,7 +146,7 @@ impl Store {
             SourceKind::Git { .. } => TreeHash::parse(pack.digest.as_str()).map_err(extract)?,
             SourceKind::Path(_) | SourceKind::Archive(_) => {
                 let digest = Syncer::locked_digest(pack)?;
-                let Some(hash) = self.hash_cached_archive(pack, &digest, executables, limits)?
+                let Some(hash) = self.hash_cached_archive(pack, &digest, limits)?
                 else {
                     return Ok(None);
                 };
@@ -159,7 +156,7 @@ impl Store {
                 let Some(layer) = self.cached_layer(pack, limits)? else {
                     return Ok(None);
                 };
-                let Some(hash) = self.hash_cached_archive(pack, &layer, executables, limits)?
+                let Some(hash) = self.hash_cached_archive(pack, &layer, limits)?
                 else {
                     return Ok(None);
                 };
@@ -232,12 +229,12 @@ impl Store {
 
     /// Hash the cached archive `digest` as extraction would, in one read that also checks the
     /// archive against its name. The read is bounded by the compressed size limit plus one byte,
-    /// the drain included, and nothing is removed: sync repairs the cache.
+    /// the drain included, and nothing is removed: sync repairs the cache. The executable set is
+    /// derived, and the manifest parsed, only once the bytes match `digest`.
     fn hash_cached_archive(
         &self,
         pack: &LockedPack,
         digest: &Digest,
-        executables: &HashSet<String>,
         limits: Limits,
     ) -> Result<Option<TreeHash>, SyncError> {
         let path = self.blob_path(digest);
@@ -253,7 +250,7 @@ impl Store {
             hasher: Sha256::new(),
             read: 0,
         };
-        let hashed = hash_targz(&mut reader, executables, limits);
+        let scanned = scan_targz(&mut reader, limits);
         // The archive must be read to its end, so a trailing swap cannot go unhashed, but never
         // past the limit plus one byte.
         io::copy(&mut reader, &mut io::sink()).map_err(|e| unreadable(CacheCause::io(&e)))?;
@@ -278,7 +275,10 @@ impl Store {
                 }));
             }
         }
-        hashed.map(Some).map_err(|source| SyncError::Extract {
+        scanned
+            .and_then(Scanned::finish)
+            .map(|done| Some(done.hash))
+            .map_err(|source| SyncError::Extract {
             id: pack.id.clone(),
             source,
         })

@@ -22,6 +22,7 @@ use slopvac_sanitize::line as esc;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::hooks::check_relative_path;
+use crate::manifest_head::entry_point;
 use crate::messages::transport::{TransportPhrase, TransportText};
 use crate::pyenv::MANIFEST_FILE;
 
@@ -666,8 +667,10 @@ fn secure_checked(path: &Path, _: &fs::Metadata) -> Result<(), ExtractError> {
 
 /// Extract a `.tar.gz` stream into `store` and return the final tree.
 ///
-/// `executable` lists the relative paths that become mode 0755. Everything else
-/// is 0644. Archive modes and owners are ignored. On success the tree is
+/// Archive modes and owners are ignored. Every file is installed 0444, except the `command` of a
+/// native code plugin that the archive's own `slopvac-plugin.toml` names, which is installed
+/// 0555 when it is a file of the archive. The executable set is worked out after the whole
+/// stream is read, so no file is executable while the stream is staged. On success the tree is
 /// read-only and sits at `store/tree-<hex>`. On any error nothing is left in
 /// the store except possibly an unreferenced staging directory, which
 /// [`clean_staging`] removes.
@@ -675,13 +678,12 @@ fn secure_checked(path: &Path, _: &fs::Metadata) -> Result<(), ExtractError> {
 /// # Errors
 /// [`ExtractError::Refused`] for a rule violation, [`ExtractError::Malformed`]
 /// for bad gzip or tar, [`ExtractError::Io`] for file system failures.
-pub fn extract_targz<S: std::hash::BuildHasher>(
+pub fn extract_targz(
     archive: impl Read,
     store: &Path,
-    executable: &HashSet<String, S>,
     limits: Limits,
 ) -> Result<Extracted, ExtractError> {
-    extract_targz_accepting(archive, store, executable, limits, |_| {
+    extract_targz_accepting(archive, store, limits, |_| {
         Ok::<(), std::convert::Infallible>(())
     })?
     .map_err(|never| match never {})
@@ -694,10 +696,9 @@ pub fn extract_targz<S: std::hash::BuildHasher>(
 ///
 /// # Errors
 /// As [`extract_targz`].
-pub(crate) fn extract_targz_accepting<S: std::hash::BuildHasher, E>(
+pub(crate) fn extract_targz_accepting<E>(
     archive: impl Read,
     store: &Path,
-    executable: &HashSet<String, S>,
     limits: Limits,
     accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
 ) -> Result<Result<Extracted, E>, ExtractError> {
@@ -711,7 +712,7 @@ pub(crate) fn extract_targz_accepting<S: std::hash::BuildHasher, E>(
     let root = staging.path().join("tree");
     fs::create_dir(&root).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
 
-    let result = unpack(archive, &root, store, executable, limits, accept);
+    let result = unpack(archive, &root, store, limits, accept);
     // Discarded copies (a duplicate of a stored tree, or a failed install) can be
     // sealed, which TempDir cannot delete. Unseal and remove them here.
     let leftover = if root.exists() {
@@ -903,12 +904,11 @@ impl StagedTree {
 
 #[expect(
     clippy::too_many_lines,
-    reason = "one pass over the archive: the entry loop, the manifest capture and the sidecar share its state"
+    reason = "one pass over the archive: the entry loop and the manifest capture share its state"
 )]
-fn scan_archive<S: std::hash::BuildHasher>(
+fn scan_archive(
     archive: impl Read,
     root: Option<&Path>,
-    executable: &HashSet<String, S>,
     limits: Limits,
 ) -> Result<Scanned, ExtractError> {
     let seen = Arc::new(AtomicU64::new(0));
@@ -928,7 +928,6 @@ fn scan_archive<S: std::hash::BuildHasher>(
     let malformed = |e: io::Error| ExtractError::Malformed(e.to_string());
 
     let mut files: Vec<FileRecord> = Vec::new();
-    let mut exec_paths: Vec<String> = Vec::new();
     let mut names: HashMap<String, (String, bool)> = HashMap::new();
     claim(&mut names, EXEC_SIDECAR, false)?;
     let mut count = 0usize;
@@ -990,16 +989,13 @@ fn scan_archive<S: std::hash::BuildHasher>(
         let parents = new_parents(&dirs, &rel);
         budget.charge(parents.len() + 1)?;
         dirs.extend(parents);
-        let exec = executable.contains(&rel);
         let is_manifest = rel == MANIFEST_FILE;
-        let (rec, kept) = write_entry(&mut entry, root, rel, exec, is_manifest)?;
+        // Every file is written as not executable: the set is known only once the stream ends.
+        let (rec, kept) = write_entry(&mut entry, root, rel, is_manifest)?;
         if is_manifest {
             manifest = kept;
         }
         bytes += rec.len;
-        if exec {
-            exec_paths.push(rec.path.clone());
-        }
         files.push(rec);
     }
     if pending_name.is_some() {
@@ -1011,70 +1007,116 @@ fn scan_archive<S: std::hash::BuildHasher>(
     let mut rest = tar.into_inner();
     io::copy(&mut rest, &mut io::sink()).map_err(malformed)?;
 
-    let file_count = files.len();
-    if !exec_paths.is_empty() {
-        budget.charge(1)?;
-    }
-    if let Some(rec) = write_sidecar(root, &mut exec_paths)? {
-        files.push(rec);
-    }
-
     Ok(Scanned {
-        hash: tree_hash_of(files),
-        exec_paths,
-        files: file_count,
+        root: root.map(Path::to_path_buf),
+        files,
+        budget,
         bytes,
         manifest,
     })
 }
 
-/// What one pass over an archive found.
-struct Scanned {
-    hash: TreeHash,
+/// What the stream stage of one pass over an archive found. No file is executable yet:
+/// [`Scanned::finish`] derives the executable set from the manifest that the stream captured,
+/// and only then is the tree hash known.
+pub(crate) struct Scanned {
+    /// The staged tree that the stream wrote, or `None` for a pass that only hashes.
+    root: Option<PathBuf>,
+    files: Vec<FileRecord>,
+    budget: NodeBudget,
+    bytes: u64,
+    manifest: Option<Vec<u8>>,
+}
+
+/// A finished pass over an archive.
+pub(crate) struct Finished {
+    /// The tree hash, which covers the executable set.
+    pub(crate) hash: TreeHash,
     exec_paths: Vec<String>,
     manifest: Option<Vec<u8>>,
     files: usize,
     bytes: u64,
 }
 
-fn unpack<S: std::hash::BuildHasher, E>(
+impl Scanned {
+    /// Derive the executable set from the captured manifest, write the executable list into the
+    /// staged tree when there is one, and hash the tree. A loader calls this only after the
+    /// archive matched the digest that the lock pins, so the manifest it parses is covered by
+    /// that digest.
+    ///
+    /// # Errors
+    /// [`ExtractError::Refused`] when the executable list takes the tree past its node limit,
+    /// and [`ExtractError::Io`] when the list cannot be written.
+    pub(crate) fn finish(mut self) -> Result<Finished, ExtractError> {
+        let file_count = self.files.len();
+        let files = &self.files;
+        let mut exec_paths: Vec<String> = entry_point(self.manifest.as_deref(), |path| {
+            files.iter().any(|f| f.path == path)
+        })
+        .into_iter()
+        .collect();
+        for rec in &mut self.files {
+            if exec_paths.contains(&rec.path) {
+                rec.executable = true;
+            }
+        }
+        if !exec_paths.is_empty() {
+            self.budget.charge(1)?;
+        }
+        if let Some(rec) = write_sidecar(self.root.as_deref(), &mut exec_paths)? {
+            self.files.push(rec);
+        }
+        Ok(Finished {
+            hash: tree_hash_of(self.files),
+            exec_paths,
+            manifest: self.manifest,
+            files: file_count,
+            bytes: self.bytes,
+        })
+    }
+}
+
+fn unpack<E>(
     archive: impl Read,
     root: &Path,
     store: &Path,
-    executable: &HashSet<String, S>,
     limits: Limits,
     accept: impl FnOnce(Option<&[u8]>) -> Result<(), E>,
 ) -> Result<Result<Extracted, E>, ExtractError> {
-    let scanned = scan_archive(archive, Some(root), executable, limits)?;
-    if let Err(refusal) = accept(scanned.manifest.as_deref()) {
+    let done = scan_archive(archive, Some(root), limits)?.finish()?;
+    if let Err(refusal) = accept(done.manifest.as_deref()) {
         return Ok(Err(refusal));
     }
-    let exec_set: HashSet<&str> = scanned.exec_paths.iter().map(String::as_str).collect();
-    let (final_dir, quarantined) = install(root, store, &scanned.hash, &exec_set)?;
+    let exec_set: HashSet<&str> = done.exec_paths.iter().map(String::as_str).collect();
+    let (final_dir, quarantined) = install(root, store, &done.hash, &exec_set)?;
     Ok(Ok(Extracted {
         quarantined,
         root: final_dir,
-        hash: scanned.hash,
-        files: scanned.files,
-        bytes: scanned.bytes,
-        manifest: scanned.manifest,
+        hash: done.hash,
+        files: done.files,
+        bytes: done.bytes,
+        manifest: done.manifest,
     }))
 }
 
-/// The tree hash that extracting `archive` would give, with the same rules, limits and
-/// executable set as [`extract_targz`] and nothing written to disk.
+/// The stream stage of extracting `archive`, with the rules and limits of [`extract_targz`] and
+/// nothing written to disk. [`Scanned::finish`] then gives the tree hash that extraction gives.
 ///
 /// This is how a loader derives the hash of a cached artifact without trusting the tree that
 /// the store holds for it.
 ///
 /// # Errors
 /// As [`extract_targz`], except for failures of the file system.
-pub fn hash_targz<S: std::hash::BuildHasher>(
-    archive: impl Read,
-    executable: &HashSet<String, S>,
-    limits: Limits,
-) -> Result<TreeHash, ExtractError> {
-    scan_archive(archive, None, executable, limits).map(|scanned| scanned.hash)
+pub(crate) fn scan_targz(archive: impl Read, limits: Limits) -> Result<Scanned, ExtractError> {
+    scan_archive(archive, None, limits)
+}
+
+/// How many archive manifests this thread has parsed to derive an executable set. A test reads
+/// it to check that a loader parses the manifest only after the archive matched its digest.
+#[cfg(feature = "test-support")]
+#[must_use]
+pub fn manifest_reads() -> usize {
+    crate::manifest_head::entry_point_reads()
 }
 
 /// Write the executable list into the staged tree and return its record.
@@ -1131,7 +1173,6 @@ fn write_entry(
     entry: &mut tar::Entry<'_, impl Read>,
     root: Option<&Path>,
     rel: String,
-    exec: bool,
     keep: bool,
 ) -> Result<(FileRecord, Option<Vec<u8>>), ExtractError> {
     // With no root the entry is only hashed.
@@ -1142,7 +1183,7 @@ fn write_entry(
             fs::create_dir_all(dir)
                 .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
         }
-        out = Some(create_file(&target, exec).map_err(io_err(
+        out = Some(create_file(&target, false).map_err(io_err(
             TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
         ))?);
     }
@@ -1171,7 +1212,7 @@ fn write_entry(
     Ok((
         FileRecord {
             path: rel,
-            executable: exec,
+            executable: false,
             sha,
             len,
         },

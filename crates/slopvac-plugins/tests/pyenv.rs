@@ -19,7 +19,6 @@
 
 mod common;
 
-use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -236,7 +235,6 @@ fn install_with(
     let out = extract_targz(
         targz(&files).as_slice(),
         &s.dir("cache"),
-        &HashSet::new(),
         Limits::default(),
     )
     .unwrap();

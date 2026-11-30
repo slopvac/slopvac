@@ -96,6 +96,31 @@ impl ManifestHead {
     }
 }
 
+/// The executable set of an archive: the `command` of a native code plugin, named by the
+/// archive's own `manifest`, when `is_file` says it is a regular file of the archive. Any other
+/// manifest, and a missing or unreadable one, gives none. The command is compared byte for byte
+/// with the normalised entry paths, so `./bin/run` names no file.
+pub(crate) fn entry_point(manifest: Option<&[u8]>, is_file: impl Fn(&str) -> bool) -> Option<String> {
+    #[cfg(feature = "test-support")]
+    if manifest.is_some() {
+        READS.with(|n| n.set(n.get() + 1));
+    }
+    let head = ManifestHead::read(manifest).ok()?;
+    let command = head.native_command()?;
+    is_file(command).then(|| command.to_owned())
+}
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many manifests [`entry_point`] has parsed on this thread.
+#[cfg(feature = "test-support")]
+pub(crate) fn entry_point_reads() -> usize {
+    READS.with(std::cell::Cell::get)
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -133,5 +158,21 @@ mod tests {
         #[case] want: Option<&str>,
     ) {
         assert_eq!(head(text).native_command(), want);
+    }
+
+    const NATIVE: &[u8] = b"kind = \"code\"\n[plugin]\ncommand = \"bin/run\"\n";
+
+    #[rstest]
+    #[case::a_file_of_the_archive(Some(NATIVE), true, Some("bin/run"))]
+    #[case::not_a_file_of_the_archive(Some(NATIVE), false, None)]
+    #[case::no_manifest(None, true, None)]
+    #[case::not_toml(Some(&b"kind = ["[..]), true, None)]
+    fn the_entry_point_is_the_native_command_when_the_archive_holds_it(
+        #[case] manifest: Option<&[u8]>,
+        #[case] held: bool,
+        #[case] want: Option<&str>,
+    ) {
+        let got = entry_point(manifest, |path| held && path == "bin/run");
+        assert_eq!(got.as_deref(), want);
     }
 }

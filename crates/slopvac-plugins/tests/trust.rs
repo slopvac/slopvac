@@ -109,7 +109,6 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
     let out = extract_targz(
         archive.as_slice(),
         store,
-        &HashSet::new(),
         Limits::default(),
     )
     .unwrap();
@@ -441,7 +440,6 @@ fn a_trust_record_does_not_cover_the_same_tree_at_another_location() {
     let out = extract_targz(
         archive.as_slice(),
         &s.dir("elsewhere"),
-        &HashSet::new(),
         Limits::default(),
     )
     .unwrap();
@@ -2013,7 +2011,6 @@ mod unix_only {
         let out = extract_targz(
             targz(&refs).as_slice(),
             &s.dir("cache"),
-            &HashSet::new(),
             Limits::default(),
         )
         .unwrap();
@@ -2368,13 +2365,14 @@ mod unix_only {
     /// A tree whose `plugin.py` is executable and names the test's interpreter on its `#!` line.
     fn install_program(s: &Scratch) -> VerifiedPlugin {
         let script = format!("#!{}\n{PLUGIN_PY}", python().display());
-        let archive = targz(&[("plugin.py", script.as_bytes()), ("VERSION", b"1.0.0")]);
-        let out = extract_targz(
-            archive.as_slice(),
-            &s.dir("cache"),
-            &HashSet::from(["plugin.py".to_owned()]),
-            Limits::default(),
-        )
+        // The native manifest names `plugin.py` as its command, so extraction makes it
+        // executable.
+        let archive = targz(&[
+            ("plugin.py", script.as_bytes()),
+            ("VERSION", b"1.0.0"),
+            ("slopvac-plugin.toml", common::NATIVE_MANIFEST.as_bytes()),
+        ]);
+        let out = extract_targz(archive.as_slice(), &s.dir("cache"), Limits::default())
         .unwrap();
         VerifiedPlugin {
             name: "fake".into(),

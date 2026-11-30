@@ -2149,7 +2149,6 @@ fn a_cached_manifest_swapped_after_its_digest_check_does_not_change_what_is_veri
 /// Reads of the cache by a loader (`Store::verified_tree`) and by sync.
 #[cfg(unix)]
 mod cache_reads {
-    use std::collections::HashSet;
     use std::fs::OpenOptions;
     use std::os::unix::fs::PermissionsExt;
 
@@ -2246,7 +2245,7 @@ mod cache_reads {
         fn verified(&self, limits: Limits) -> Result<Option<VerifiedTree>, SyncError> {
             self.env
                 .store()
-                .verified_tree(&self.lock.packs()[0], &HashSet::new(), limits)
+                .verified_tree(&self.lock.packs()[0], limits)
         }
     }
 
@@ -2680,7 +2679,7 @@ mod cache_reads {
             .store()
             .with_archive_byte_counter(std::sync::Arc::clone(&counter));
 
-        let result = store.verified_tree(&c.lock.packs()[0], &HashSet::new(), limits);
+        let result = store.verified_tree(&c.lock.packs()[0], limits);
 
         assert!(result.is_err(), "{result:?}");
         let consumed = counter.load(std::sync::atomic::Ordering::SeqCst);

@@ -1191,7 +1191,6 @@ mod conformance {
         slopvac_plugins::extract::extract_targz(
             archive,
             store,
-            &std::collections::HashSet::<String>::new(),
             slopvac_plugins::extract::Limits::default(),
         )
         .unwrap()
