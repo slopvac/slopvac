@@ -294,11 +294,6 @@ fn host_code(refusal: &PluginError) -> Option<&'static str> {
         .find(|known| *known == code)
 }
 
-/// The highest extension API this build implements.
-fn host_api() -> u64 {
-    ApiVersion::SUPPORTED.into_iter().max().map_or(0, u64::from)
-}
-
 fn lock_id(id: &PackId) -> Result<LockPackId, SyncedError> {
     to_lock_id(id).map_err(|_| SyncedError::NotLocked { id: id.to_string() })
 }
@@ -362,7 +357,7 @@ fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), Synced
         return Err(differs("kind"));
     }
     let api = u64::from(manifest.slopvac_api.get());
-    if api > host_api() {
+    if api > u64::from(ApiVersion::highest_supported().get()) {
         return Err(SyncedError::ApiUnsupported { id, api });
     }
     if api != locked.slopvac_api {
@@ -550,7 +545,7 @@ fn load_inner(
     let mut loaded: Vec<LoadedPack> = Vec::new();
     for locked in dependency_order(requested, lock)? {
         let id = locked.id.to_string();
-        if locked.slopvac_api > host_api() {
+        if locked.slopvac_api > u64::from(ApiVersion::highest_supported().get()) {
             return Err(SyncedError::ApiUnsupported {
                 id,
                 api: locked.slopvac_api,
