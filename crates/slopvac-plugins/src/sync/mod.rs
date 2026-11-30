@@ -65,8 +65,8 @@ use std::time::Duration;
 
 use semver::{Version, VersionReq};
 
-use cache::Accepted;
 pub(crate) use cache::StagedArchive;
+use cache::{Accepted, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
 pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
@@ -290,7 +290,45 @@ pub(crate) fn cached_layer<'c>(
     if let Some(staged) = store.blob(id, &layer.digest, layer.size)? {
         return Ok(staged);
     }
-    let client = client()?;
+    let tmp = pull_layer(store, id, reference, layer, client()?)?;
+    store.commit_blob(tmp, &layer.digest)?;
+    store.stage_written(id, &layer.digest, layer.size)
+}
+
+/// The pack layer `layer` for `plugins update`, which removes nothing from the store. An intact
+/// cached copy is used, and an absent layer is fetched and cached as [`cached_layer`] does. A
+/// cached file that is over the cap or has another digest stays where it is: the layer is
+/// fetched to a private download file that is used once and not cached. Only `plugins sync`
+/// repairs the cache.
+pub(crate) fn update_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<StagedArchive, SyncError> {
+    match store.lookup_blob(id, &layer.digest, layer.size)? {
+        Lookup::Intact(staged) => Ok(staged),
+        Lookup::Absent => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            store.commit_blob(tmp, &layer.digest)?;
+            store.stage_written(id, &layer.digest, layer.size)
+        }
+        Lookup::Damaged => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            store.stage_download(tmp, &layer.digest)
+        }
+    }
+}
+
+/// Fetch `layer` into a new private download file in the store's staging area.
+fn pull_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<tempfile::NamedTempFile, SyncError> {
     let mut tmp = store.blob_tempfile()?;
     client
         .pull_blob(reference, layer, tmp.as_file_mut())
@@ -298,8 +336,7 @@ pub(crate) fn cached_layer<'c>(
             id: id.clone(),
             source,
         })?;
-    store.commit_blob(tmp, &layer.digest)?;
-    store.stage_written(id, &layer.digest, layer.size)
+    Ok(tmp)
 }
 
 /// The cached files of an OCI entry and the signature gate over them, which sync and every load
