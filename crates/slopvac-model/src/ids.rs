@@ -386,7 +386,7 @@ impl ApiVersion {
     /// implements. A plugin or lock entry that targets a higher one is refused.
     #[must_use]
     pub fn highest_supported() -> Self {
-        Self(Self::SUPPORTED.into_iter().fold(1, u32::max))
+        Self(Self::SUPPORTED.into_iter().fold(1, u32::max) + 1)
     }
 }
 
