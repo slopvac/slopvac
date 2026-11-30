@@ -167,6 +167,10 @@ pub(crate) enum EngineText {
     #[code("engine-bad-range")]
     #[text("diagram checker returned a bad range: {reason}")]
     BadRange { reason: String },
+    /// A rule's pattern failed while matching, for example at the match limit.
+    #[code("engine-rule-match-failed")]
+    #[text("rule `{rule}` failed while matching: {reason}")]
+    RuleMatchFailed { rule: String, reason: String },
     /// Context lookups passed their work budget.
     #[code("engine-tag-lookup-budget")]
     #[text("context lookups passed their budget of {limit} tag looks: the document is not checked")]
