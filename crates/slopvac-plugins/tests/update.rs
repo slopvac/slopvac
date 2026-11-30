@@ -590,6 +590,26 @@ fn a_key_that_is_not_pinned_is_refused_and_the_lock_stays() {
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
+/// The hex digest of the pack layer of `r`.
+fn layer_hex(r: &Release) -> String {
+    let manifest: Manifest = serde_json::from_slice(&r.manifest).unwrap();
+    let digest = manifest.layers[0].digest.to_string();
+    digest.split_once(':').unwrap().1.to_owned()
+}
+
+/// Nothing fetched the pack layer of `r`, and the plugin store holds no copy of it.
+fn assert_no_payload(server: &Server, env: &Env, r: &Release) {
+    let layer = layer_hex(r);
+    let fetched: Vec<String> = server
+        .requests()
+        .into_iter()
+        .map(|req| req.path)
+        .filter(|path| path.contains(&layer))
+        .collect();
+    assert!(fetched.is_empty(), "{fetched:?}");
+    assert!(!env.blobs().contains(&layer), "{:?}", env.blobs());
+}
+
 #[test]
 fn a_revoked_artifact_is_refused() {
     let key = Key::new();
@@ -622,6 +642,7 @@ fn a_revoked_artifact_is_refused() {
     );
     assert_eq!(report.exit_code(), 2);
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    assert_no_payload(&server, &env, &v130);
 }
 
 #[test]
@@ -655,6 +676,7 @@ fn a_revoked_signing_key_is_refused() {
         report.packs[0]
     );
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    assert_no_payload(&server, &env, &v130);
 }
 
 #[test]
