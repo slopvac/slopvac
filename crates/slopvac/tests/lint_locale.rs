@@ -1,0 +1,253 @@
+//! The spelling locale reaches `slopvac lint`, `slopvac rules` and `slopvac explain`.
+//!
+//! The locale is a scalar setting that every layer can set: the project config, a matching
+//! `[[overrides]]` block, the front matter, an inline directive and `--locale`, highest last
+//! (`docs/contract/config.md`, sections 1.1 and 1.2). When no layer sets it the locale is
+//! `en-US`, and `und` turns the spelling check off. The words in `terms.allow` skip the check
+//! (`docs/contract/config.md`, section 4).
+//!
+//! The generated rule is `core:ste-words.spelling` (`crates/slopvac-engine/src/locale.rs`). Its
+//! table holds the pairs `behavior`/`behaviour` and `color`/`colour`, and `color` is on the
+//! identifier allowlist, so `en-GB` never flags it.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::fs;
+use std::path::Path;
+
+use rstest::rstest;
+use serde_json::Value;
+use snapbox::cmd::{Command, cargo_bin};
+
+const SPELLING: &str = "core:ste-words.spelling";
+
+/// Line 3 has the en-GB `behaviour`, line 5 the en-US `behavior` and line 7 the en-GB
+/// `colour`. Each word starts at column 5, after `The `.
+const BODY: &str = "# Notes\n\nThe behaviour of the parser is stable.\n\nThe behavior of the lexer is stable.\n\nThe colour of the logo is blue.\n";
+
+/// What `en-US` flags in [`BODY`]: `behaviour` and `colour`.
+const US: [(u64, u64); 2] = [(3, 5), (7, 5)];
+/// What `en-GB` flags in [`BODY`]: `behavior`.
+const GB: [(u64, u64); 1] = [(5, 5)];
+
+const EMPTY: &str = "schema_version = 3\n";
+const CONFIG_GB: &str = "schema_version = 3\nlocale = \"en-GB\"\n";
+const CONFIG_UND: &str = "schema_version = 3\nlocale = \"und\"\n";
+
+/// A front-matter block of five lines that sets `en-GB`.
+fn front_matter_gb() -> String {
+    format!("---\nslopvac:\n  v: 3\n  locale: en-GB\n---\n{BODY}")
+}
+
+/// A command for the built binary in `dir`, with no setting from the environment.
+fn slopvac(dir: &Path) -> Command {
+    let mut cmd = Command::new(cargo_bin!("slopvac"));
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+    ] {
+        cmd = cmd.env_remove(var);
+    }
+    cmd.env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+}
+
+/// A project with `config` and each `(path, text)` file.
+fn project(config: &str, files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), config).expect("write config");
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(&path, text).expect("write file");
+    }
+    dir
+}
+
+/// The JSON report of `slopvac lint --format json <extra> <targets>` in `dir`.
+fn lint(dir: &Path, extra: &[&str], targets: &[&str]) -> Value {
+    let out = slopvac(dir)
+        .args(["lint", "--format", "json"])
+        .args(extra)
+        .args(targets)
+        .output()
+        .expect("run");
+    serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"))
+}
+
+/// The `(line, column)` of each spelling finding of the document shown as `path`.
+fn spelling_at(report: &Value, path: &str) -> Vec<(u64, u64)> {
+    let document = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .find(|d| d["path"] == path)
+        .unwrap_or_else(|| panic!("no document {path}: {report}"));
+    document["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == SPELLING)
+        .map(|f| {
+            (
+                f["line"].as_u64().expect("line"),
+                f["column"].as_u64().expect("column"),
+            )
+        })
+        .collect()
+}
+
+/// Shift each position of `at` down by `lines`.
+fn below(at: &[(u64, u64)], lines: u64) -> Vec<(u64, u64)> {
+    at.iter().map(|&(l, c)| (l + lines, c)).collect()
+}
+
+#[rstest]
+#[case::the_default_is_en_us(EMPTY, &[], BODY.to_owned(), US.to_vec())]
+#[case::the_flag_sets_en_gb(EMPTY, &["--locale", "en-GB"], BODY.to_owned(), GB.to_vec())]
+#[case::the_config_sets_en_gb(CONFIG_GB, &[], BODY.to_owned(), GB.to_vec())]
+#[case::the_front_matter_sets_en_gb(EMPTY, &[], front_matter_gb(), below(&GB, 5))]
+#[case::a_directive_sets_en_gb(
+    EMPTY,
+    &[],
+    format!("<!-- slopvac: locale=en-GB -->\n{BODY}"),
+    below(&GB, 1)
+)]
+#[case::und_flags_neither(CONFIG_UND, &[], BODY.to_owned(), Vec::new())]
+#[case::the_flag_outranks_the_config_and_the_front_matter(
+    CONFIG_GB,
+    &["--locale", "en-US"],
+    front_matter_gb(),
+    below(&US, 5)
+)]
+fn the_locale_picks_the_spelling_that_is_flagged(
+    #[case] config: &str,
+    #[case] flags: &[&str],
+    #[case] doc: String,
+    #[case] expected: Vec<(u64, u64)>,
+) {
+    let dir = project(config, &[("doc.md", &doc)]);
+    let report = lint(dir.path(), flags, &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), expected, "{report}");
+}
+
+#[test]
+fn an_override_sets_the_locale_of_the_files_it_matches_only() {
+    let config = "schema_version = 3\n\n[[overrides]]\nfiles = [\"gb/**\"]\nlocale = \"en-GB\"\n";
+    let dir = project(config, &[("gb/doc.md", BODY), ("us/doc.md", BODY)]);
+    let report = lint(dir.path(), &[], &["gb/doc.md", "us/doc.md"]);
+    let got = (
+        spelling_at(&report, "gb/doc.md"),
+        spelling_at(&report, "us/doc.md"),
+    );
+    assert_eq!(got, (GB.to_vec(), US.to_vec()), "{report}");
+}
+
+#[test]
+fn a_terms_allow_word_skips_the_spelling_check() {
+    let config = "schema_version = 3\n\n[terms]\nallow = [\"behaviour\"]\n";
+    let dir = project(config, &[("doc.md", BODY)]);
+    let report = lint(dir.path(), &[], &["doc.md"]);
+    assert_eq!(spelling_at(&report, "doc.md"), vec![(7, 5)], "{report}");
+}
+
+/// The JSON output of `slopvac <args> --format json` in `dir`. When the command prints no
+/// JSON, its standard error as a string, so a refusal shows in the assertion.
+fn inspect(dir: &Path, args: &[&str]) -> Value {
+    let out = slopvac(dir)
+        .args(args)
+        .args(["--format", "json"])
+        .output()
+        .expect("run");
+    serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|_| Value::from(String::from_utf8_lossy(&out.stderr).into_owned()))
+}
+
+/// The spelling rule's entry in `slopvac rules --format json` in `dir`, or `null` when the
+/// list has none.
+fn listed(dir: &Path) -> Value {
+    let v = inspect(dir, &["rules"]);
+    v["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .find(|r| r["id"] == SPELLING)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// The severity of each spelling finding of `doc.md` in `dir`.
+fn finding_severities(dir: &Path) -> Vec<String> {
+    let report = lint(dir, &[], &["doc.md"]);
+    report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == SPELLING)
+        .map(|f| f["severity"].as_str().expect("severity").to_owned())
+        .collect()
+}
+
+#[test]
+fn rules_explain_and_lint_report_the_default_spelling_rule_at_warning() {
+    // The generated rule ships at `warning`, and the built-in profiles shift nothing
+    // (`docs/contract/profiles.md`, section 1).
+    let dir = project(EMPTY, &[("doc.md", BODY)]);
+    let rule = listed(dir.path());
+    let explained = inspect(dir.path(), &["explain", SPELLING]);
+    let got = (
+        rule["effective_severity"].clone(),
+        explained["effective_severity"].clone(),
+        rule["match"]["substitutions"]["behaviour"].clone(),
+        finding_severities(dir.path()),
+    );
+    assert_eq!(
+        got,
+        (
+            Value::from("warning"),
+            Value::from("warning"),
+            Value::from("behavior"),
+            vec!["warning".to_owned(), "warning".to_owned()],
+        ),
+        "{rule}\n{explained}"
+    );
+}
+
+#[test]
+fn rules_and_explain_spell_in_the_configured_locale() {
+    let dir = project(CONFIG_GB, &[]);
+    let rule = listed(dir.path());
+    let explained = inspect(dir.path(), &["explain", SPELLING]);
+    let got = (
+        rule["match"]["substitutions"]["behavior"].clone(),
+        explained["match"]["substitutions"]["behavior"].clone(),
+    );
+    assert_eq!(
+        got,
+        (Value::from("behaviour"), Value::from("behaviour")),
+        "{rule}\n{explained}"
+    );
+}
+
+#[test]
+fn rules_and_explain_report_the_spelling_rule_off_under_und() {
+    let dir = project(CONFIG_UND, &[("doc.md", BODY)]);
+    let rule = listed(dir.path());
+    let explained = inspect(dir.path(), &["explain", SPELLING]);
+    let got = (
+        rule["effective_severity"].clone(),
+        explained["effective_severity"].clone(),
+        finding_severities(dir.path()),
+    );
+    assert_eq!(
+        got,
+        (Value::from("off"), Value::from("off"), Vec::<String>::new()),
+        "{rule}\n{explained}"
+    );
+}
