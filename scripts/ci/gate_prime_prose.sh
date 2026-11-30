@@ -13,7 +13,8 @@
 # the 3.x binary. Exit 0 passes, exit 1 means a gate failed and exit 2 means the run was
 # incomplete. Every nonzero lint exit fails the script, so an incomplete run never passes.
 #
-# Before lint, every rendered file must exist and hold text, and each `report` file must hold
+# Before lint, every rendered file must exist and hold text other than white space (an empty
+# template body still renders a newline), and each `report` file must hold
 # the sentence that only its own branch has and no sentence of the others. A binary of another
 # channel, or a render that stopped early, would otherwise send the wrong text or none to lint.
 # The script refuses such a run with exit 2.
@@ -118,7 +119,7 @@ rendered+=(report-candidate-on)
 
 for name in "${rendered[@]}"; do
   [ -f "$out/$name.md" ] || refuse "$name.md is missing"
-  [ -s "$out/$name.md" ] || refuse "$name.md is empty"
+  grep -q '[^[:space:]]' "$out/$name.md" || refuse "$name.md is empty"
 done
 
 # The sentence that only one branch of the report topic has.

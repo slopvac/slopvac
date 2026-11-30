@@ -84,8 +84,9 @@ def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) ->
     topic, each prints the sentence of the branch it renders. `run_gate` puts the
     stand-in's directory first on `PATH`.
 
-    `GATE_FAULT=<render>:<fault>` spoils one render: `empty` prints nothing, `missing`
-    removes the output file, `as-candidate` and `as-stable` print another branch's
+    `GATE_FAULT=<render>:<fault>` spoils one render: `empty` prints nothing, `newline`
+    prints only a newline (what an empty template body renders), `missing` removes the
+    output file, `as-candidate` and `as-stable` print another branch's
     sentence, and `also-candidate` adds the candidate sentence to its own.
     """
     record = tmp_path / "lint-argv"
@@ -104,6 +105,7 @@ def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) ->
             f"    else text='{NOT_OPTED_IN}'; fi\n"
             '    case "$GATE_FAULT" in\n'
             '      "$name:empty") exit 0 ;;\n'
+            '      "$name:newline") echo; exit 0 ;;\n'
             '      "$name:missing") rm "../../$name.md"; exit 0 ;;\n'
             f'      "$name:as-candidate") text=\'{CANDIDATE_ON}\' ;;\n'
             f'      "$name:also-candidate") text="$text "\'{CANDIDATE_ON}\' ;;\n'
@@ -240,6 +242,10 @@ REFUSED = 2  # the exit code for an output path or a render the script will not 
     ("fault", "refusal"),
     [
         pytest.param("write-minimal:empty", "write-minimal.md is empty", id="empty-write"),
+        pytest.param("write-full:newline", "write-full.md is empty", id="newline-write"),
+        pytest.param(
+            "review-auto-self:newline", "review-auto-self.md is empty", id="newline-review"
+        ),
         pytest.param(
             "review-update-self:missing", "review-update-self.md is missing", id="missing"
         ),
