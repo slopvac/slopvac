@@ -115,22 +115,66 @@ fn base_topic_fits_its_word_budget_at_every_level() {
     );
 }
 
+/// The word budget of a topic.
+fn budget(topic: &str) -> usize {
+    match topic {
+        "review" => 380,
+        "migrate" => 700,
+        #[expect(
+            clippy::match_same_arms,
+            reason = "report has its own budget, set from its measured length, and changes apart from review's"
+        )]
+        "report" => 380,
+        _ => 330,
+    }
+}
+
 #[test]
 fn every_topic_fits_its_budget() {
     for topic in prime::topic_names() {
         let n = words(&render(Some(topic), Level::Default));
-        let budget = match topic {
-            "review" => 380,
-            "migrate" => 700,
-            #[expect(
-                clippy::match_same_arms,
-                reason = "report has its own budget, set from its measured length, and changes apart from review's"
-            )]
-            "report" => 380,
-            _ => 330,
-        };
-        assert!(n <= budget, "{topic} is {n} words");
+        assert!(n <= budget(topic), "{topic} is {n} words");
     }
+}
+
+/// Each branch of the `report` topic fits the topic's budget. The sentence that only the
+/// branch has shows that the render took it.
+#[rstest::rstest]
+#[case::candidate_on(
+    prime::ReportChannel::Candidate,
+    prime::ReportConsent::On,
+    "--gh --unattended`. It files the issue and prints its URL."
+)]
+#[case::stable_on(
+    prime::ReportChannel::Stable,
+    prime::ReportConsent::On,
+    "Unattended filing runs only on a release candidate."
+)]
+#[case::not_opted_in(
+    prime::ReportChannel::Stable,
+    prime::ReportConsent::Unset,
+    "File a report only when the user asks for one."
+)]
+fn every_branch_of_the_report_topic_fits_its_budget(
+    #[case] report_channel: prime::ReportChannel,
+    #[case] report_consent: prime::ReportConsent,
+    #[case] only_here: &str,
+) {
+    let settings = Settings {
+        report_channel,
+        report_consent,
+        ..Settings::default()
+    };
+    let text = prime::render(
+        Some("report"),
+        &settings,
+        &tree(),
+        std::path::Path::new("/nonexistent"),
+    )
+    .unwrap();
+    assert!(text.contains(only_here), "{text}");
+    let n = words(&text);
+    assert!(n <= budget("report"), "report is {n} words");
 }
 
 #[test]
