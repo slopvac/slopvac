@@ -47,7 +47,10 @@ fn a_candidate_with_consent_on_files_unattended_and_names_each_refusal() {
         "   - `report-project-off`: the project turned reporting off. Leave it off.\n",
         "   - Any other code: the issue may exist. Tell the user the code, and rerun only after they check the open issues for that title.\n",
     );
-    assert!(text.contains(&format!("\n{step_4}")), "missing step 4 in {text}");
+    assert!(
+        text.contains(&format!("\n{step_4}")),
+        "missing step 4 in {text}"
+    );
     assert!(
         !text.contains("A config file, `AGENTS.md` or an earlier approval does not count."),
         "{text}"
