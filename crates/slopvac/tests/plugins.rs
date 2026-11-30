@@ -1521,6 +1521,72 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
+    /// A code plugin in the project at `plugins/fmt` whose manifest is not valid UTF-8, locked
+    /// by its tree hash and never synced, since sync refuses such a manifest. The config lists
+    /// it, and `doc.md` exists, so `lint` loads it.
+    fn lock_code_plugin_whose_manifest_is_not_utf8(sandbox: &Sandbox) {
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            b"# \xff\nschema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+              kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\n\
+              hooks = []\nfeatures = { required = [], optional = [] }\n",
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"fmt\"\nsource = \"plugins/fmt\"\n",
+        )
+        .unwrap();
+        fs::write(sandbox.project().join("doc.md"), "# Title\n\nText.\n").unwrap();
+    }
+
+    /// `plugins trust` withholds the refusal of a code-plugin manifest that is not UTF-8: it
+    /// reports its own code, the debug log names `plugin-loader-manifest-invalid`, and nothing
+    /// is recorded.
+    #[test]
+    fn trust_of_a_code_plugin_whose_manifest_is_not_utf8_reports_plugins_trust_inputs_failed() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin_whose_manifest_is_not_utf8(&sandbox);
+        let out = sandbox
+            .slopvac()
+            .env("SLOPVAC_LOG", "debug")
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "error[plugins-trust-inputs-failed]: ",
+            ));
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_debug_line(&stderr, "plugin-loader-manifest-invalid");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// `lint` reads a code-plugin manifest as a plugin file, so one that is not UTF-8 stops the
+    /// run with `plugin-file-not-text`.
+    #[test]
+    fn lint_with_a_code_plugin_whose_manifest_is_not_utf8_reports_plugin_file_not_text() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin_whose_manifest_is_not_utf8(&sandbox);
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "lint", "doc.md"])
+            .assert()
+            .code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert!(
+            stderr.starts_with("error[plugin-file-not-text]: "),
+            "{stderr}"
+        );
+    }
+
     /// An attacker who writes the cache can plant a tree and a record that points at it. The
     /// trusted hash comes from the lock and the cached archive, so the plant is refused.
     #[test]

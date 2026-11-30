@@ -243,6 +243,15 @@ pub const ARTIFACTS: &[Artifact] = &[
         build: protocol_codes,
     },
     Artifact {
+        file: "error-codes.schema.json",
+        title: "slopvac v3 error codes",
+        description: None,
+        imports: &[],
+        inline: &[],
+        keep: &[],
+        build: error_codes,
+    },
+    Artifact {
         file: "plugin-protocol.schema.json",
         title: "slopvac plugin protocol v1",
         description: Some(
@@ -360,6 +369,14 @@ fn protocol_codes() -> Value {
     schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_plugins::ProtocolCodes>()
+        .to_value()
+}
+
+/// The code list of the message registry, as the generated file `docs/reference/error-codes.json`.
+fn error_codes() -> Value {
+    schema_settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_cli::messages::CodeList>()
         .to_value()
 }
 
