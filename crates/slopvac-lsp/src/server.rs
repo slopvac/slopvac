@@ -189,6 +189,7 @@ impl Server {
                 .name("slopvac-lsp-lint".to_owned())
                 .spawn(move || {
                     worker(&shared, &jobs_rx, &out);
+                    // The send fails only when `serve` stopped waiting, so no one needs it.
                     let _ = worker_done_tx.send(());
                 })
                 .map_err(|_| ServerError::WorkerPanicked)?

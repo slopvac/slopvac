@@ -730,6 +730,7 @@ struct HeldForever {
 impl Linter for HeldForever {
     fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
         self.started.send(()).unwrap();
+        // It fails only when the test ends and drops the sender, so the lint just returns.
         let _ = self.release.recv();
         Ok(Linted::default())
     }
@@ -759,6 +760,7 @@ fn serve_returns_after_exit_while_a_lint_never_ends() {
     let server = client.server.take().unwrap();
     let (done_tx, done) = crossbeam_channel::bounded(1);
     std::thread::spawn(move || {
+        // It fails only when the test stopped waiting, and the test then fails on its own.
         let _ = done_tx.send(server.join().unwrap());
     });
     let exit = done
