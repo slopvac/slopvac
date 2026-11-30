@@ -3,6 +3,7 @@
 //! took to arrive.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+use rstest::rstest;
 use slopvac_pcre2::{Limits, MatchError, Options, Regex};
 
 const CATASTROPHIC: &str = r"^(a|aa)+$";
@@ -189,6 +190,75 @@ fn the_default_engine_is_the_interpreter_for_every_pattern() {
     for pattern in [r"\d+", CATASTROPHIC, QUADRATIC] {
         assert!(!Regex::new(pattern, Options::new()).unwrap().is_jit());
     }
+}
+
+/// A limit that a pattern can set with a verb at its start.
+#[derive(Clone, Copy, Debug)]
+enum Verb {
+    Match,
+    Depth,
+    Heap,
+}
+
+/// The probe of one verb: a pattern that sets the verb one above the policy constant, the
+/// regex's own lower limit of that kind, a subject that costs more than the regex's limit but
+/// less than the verb's value, and the error that the regex's limit gives.
+fn probe(verb: Verb) -> (String, Limits, String, MatchError) {
+    match verb {
+        Verb::Match => (
+            format!("(*LIMIT_MATCH={}){QUADRATIC}", Limits::MATCH + 1),
+            Limits {
+                match_limit: 1_000,
+                ..Limits::POLICY
+            },
+            "a".repeat(200),
+            MatchError::MatchLimit { limit: 1_000 },
+        ),
+        Verb::Depth => (
+            format!("(*LIMIT_DEPTH={})^(?:a|b)*$", Limits::DEPTH + 1),
+            Limits {
+                depth_limit: 5,
+                ..Limits::POLICY
+            },
+            format!("{}!", "ab".repeat(100)),
+            MatchError::DepthLimit { limit: 5 },
+        ),
+        Verb::Heap => (
+            format!("(*LIMIT_HEAP={})^(?:a|b)*$", Limits::HEAP_KIB + 1),
+            Limits {
+                heap_limit_kib: 1,
+                ..Limits::POLICY
+            },
+            format!("{}!", "ab".repeat(100_000)),
+            MatchError::HeapLimit { kib: 1 },
+        ),
+    }
+}
+
+/// PCRE2 takes the smaller of a pattern's limit verb and the limit of the match context, so a
+/// verb above the policy keeps the regex's own limit. If the verb raised the limit, the search
+/// would end with no match instead. The regex runs under a limit below the policy value,
+/// because a subject that crosses the policy's 256 MiB heap limit is too costly for a test.
+#[rstest]
+#[case::match_limit(Verb::Match)]
+#[case::depth_limit(Verb::Depth)]
+#[case::heap_limit(Verb::Heap)]
+fn a_limit_verb_above_the_policy_does_not_raise_the_regex_limit(#[case] verb: Verb) {
+    let (pattern, limits, subject, expected) = probe(verb);
+    let re = Regex::with_limits(&pattern, Options::new(), limits).unwrap();
+    assert_eq!(re.is_match(&subject), Err(expected));
+}
+
+/// The wrapper sets no callout function, so PCRE2 passes over a callout and it changes no
+/// match: `ab` is found at bytes 0..2 and 4..6 of `ab xab`, on either engine.
+#[rstest]
+#[case::numbered_interpreter(r"a(?C1)b", false)]
+#[case::numbered_jit(r"a(?C1)b", true)]
+#[case::string_interpreter(r#"a(?C"tag")b"#, false)]
+#[case::string_jit(r#"a(?C"tag")b"#, true)]
+fn a_callout_changes_no_match(#[case] pattern: &str, #[case] jit: bool) {
+    let re = Regex::new(pattern, Options::new().jit(jit)).unwrap();
+    assert_eq!(re.find_all("ab xab"), Ok(vec![0..2, 4..6]));
 }
 
 #[test]
