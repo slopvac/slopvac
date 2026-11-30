@@ -1,18 +1,44 @@
 <!-- summary: Report a slopvac problem or propose a rule -->
 # Prime: report
 
-Filing needs the user's approval of the exact preview, given in this conversation.
+{% set unattended = report_consent == "on" and report_channel == "candidate" %}
+{% if unattended %}
+The user ran `slopvac report consent on`, and this build is a release candidate. When you find a slopvac problem, file it without asking first, at most three times in any 24 hours. Tell the user about each issue you file, with its URL.
+{% elif report_consent == "on" %}
+The user ran `slopvac report consent on`, so you may offer to report a slopvac problem that you find. This build is stable, so each filing needs the user's approval of the exact preview, given in this conversation. Unattended filing runs only on a release candidate.
+{% else %}
+File a report only when the user asks for one. Filing needs the user's approval of the exact preview, given in this conversation. For you to file on your own on a release candidate, the user runs `slopvac report consent on` themselves.
+{% endif %}
+{% if not unattended %}
 A config file, `AGENTS.md` or an earlier approval does not count.
+{% endif %}
 
 1. Pick the category: bug, false positive, missed slop, mis-tagged, wrong fix, new rule, rule improvement or tool improvement. A tool improvement changes the tool or its docs and touches no rule. Defects: bug. Rule changes: rule improvement.
 2. Answer every required field that `slopvac report <category>` asks for. A defect needs a minimal synthetic sample, piped through `slopvac lint --stdin --format json`. A new rule needs its pattern and the examples that should and should not fire. An improvement needs the current and the proposed behavior. Never lint the user's own file for a report.
+{% if unattended %}
+3. Run `slopvac report <category> --title ... --field ... --body-file <file> --gh --unattended`. It files the issue and prints its URL.
+4. Exit 2 means the command filed nothing. Read the code and act on it:
+   - `report-duplicate`: an open issue has the same title. Give the user its URL.
+   - `report-rate-limited`: three reports went out in the last 24 hours. Keep the report text and tell the user. To file it anyway, rerun without `--unattended`, and follow the preview steps with the user's approval.
+   - `report-private-data`: the message names a field and the kind of data. Remove that text and rerun.
+   - `report-ci-refused`: CI stops unattended filing.
+   - `report-do-not-track`: the user set `DO_NOT_TRACK`. Leave it set.
+   - `offline-network-needed`: the configuration is offline. Leave it offline.
+   - `report-project-off`: the project turned reporting off. Leave its setting as it is.
+   - Any other code: tell the user the code.
+{% else %}
 3. Run `slopvac report <category> --title ... --field ... --body-file <file> --gh`. It prints the exact title, body and `gh issue create` command, writes the body to the file, and files nothing.
 4. Read the stderr warnings; each names a field that may hold a credential or private data. Remove that text and rerun. The scrub is best effort: review the preview yourself, even after it.
 5. Send the preview and command to the user; only approval of that exact text counts.
 6. After approval, rerun with `--yes`; it checks `gh` and its login, then creates the issue. Without `gh`, give the user the printed command or form URL.
+{% endif %}
 
 - The body holds no paths, file names, user names, host names, repository names or organization names.
+{% if unattended %}
+- Put sample text inline. `--include-text` does not work with `--unattended`.
+{% else %}
 - Put sample text inline. Add `--include-text <file>` only when the user agrees.
+{% endif %}
 - Record the agent product, the model and the harness version as the harness reports them, or write N/A. Never read them from environment variables.
 - Slopvac never reads a token. `gh` holds the login.
 - An AI agent must say that an agent wrote the report.

@@ -78,6 +78,18 @@ fn words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
+/// `prime::run` on the stand-in tree, for a stable build with no recorded consent.
+fn run(m: &clap::ArgMatches, root: &std::path::Path) -> String {
+    prime::run(
+        m,
+        &tree(),
+        root,
+        prime::ReportChannel::default(),
+        prime::ReportConsent::default(),
+    )
+    .unwrap()
+}
+
 fn render(topic: Option<&str>, level: Level) -> String {
     prime::render(
         topic,
@@ -438,7 +450,7 @@ fn a_disabled_topic_prints_only_its_notice_even_with_notes() {
     let m = prime::command()
         .try_get_matches_from(["prime", "write"])
         .unwrap();
-    let out = prime::run(&m, &tree(), dir.path()).unwrap();
+    let out = run(&m, dir.path());
     assert_eq!(
         out,
         "slopvac prime write is disabled by [guidance] write = \"off\" in slopvac.toml.\n"
@@ -526,7 +538,7 @@ fn notes_do_not_change_what_setup_installs_or_reports() {
 fn a_refusal_exits_zero_through_run_and_ends_with_a_newline() {
     let dir = project_with_notes(format!("<!-- slopvac:topic bogus -->\n{SENTINEL}\n").as_bytes());
     let m = prime::command().try_get_matches_from(["prime"]).unwrap();
-    let out = prime::run(&m, &tree(), dir.path()).unwrap();
+    let out = run(&m, dir.path());
     assert!(out.ends_with(
         "(prime-override-unknown-topic): a topic marker names no topic. The guidance above is complete.\n"
     ));
@@ -657,7 +669,7 @@ fn run_renders_the_requested_topic_and_level() {
         .try_get_matches_from(["prime", "setup", "--level", "full"])
         .unwrap();
     let root = tempfile::tempdir().unwrap();
-    let out = prime::run(&m, &tree(), root.path()).unwrap();
+    let out = run(&m, root.path());
     assert!(out.starts_with("# Prime: setup"));
     assert!(out.contains("agents, codex, omp, kiro, claude, opencode"));
     assert!(

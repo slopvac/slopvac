@@ -16,6 +16,7 @@ use slopvac_terms::TermsError;
 
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
+use crate::report::unattended::Channel;
 use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
@@ -258,9 +259,20 @@ pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     Ok(outcome.exit)
 }
 
-/// `slopvac prime`.
-pub fn prime(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
-    let text = prime::run(m, &cli::command(), &cwd()).map_err(|e| agents_error(&e, &cwd()))?;
+/// `slopvac prime`. The `report` topic follows this build's channel, by the test that
+/// `report --unattended` uses, and the consent in the user's record, which prime only reads.
+pub fn prime(
+    m: &ArgMatches,
+    env: &dyn crate::env::Env,
+    out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let channel = match Channel::of(env!("CARGO_PKG_VERSION")) {
+        Channel::Stable => prime::ReportChannel::Stable,
+        Channel::Candidate => prime::ReportChannel::Candidate,
+    };
+    let consent = crate::report::consent::for_prime(env);
+    let text = prime::run(m, &cli::command(), &cwd(), channel, consent)
+        .map_err(|e| agents_error(&e, &cwd()))?;
     write(out, &text)?;
     Ok(exit::PASS)
 }
