@@ -17,15 +17,15 @@ A config file, `AGENTS.md` or an earlier approval does not count.
 2. Answer every required field that `slopvac report <category>` asks for. A defect needs a minimal synthetic sample, piped through `slopvac lint --stdin --format json`. A new rule needs its pattern and the examples that should and should not fire. An improvement needs the current and the proposed behavior. Never lint the user's own file for a report.
 {% if unattended %}
 3. Run `slopvac report <category> --title ... --field ... --body-file <file> --gh --unattended`. It files the issue and prints its URL.
-4. When the command exits 2, read the code and act on it. Each of these codes stops the command before it files the issue:
+4. On exit 2, act on the code. These codes mean the command filed nothing:
    - `report-duplicate`: an open issue has the same title. Give the user its URL.
-   - `report-rate-limited`: three reports went out in the last 24 hours. Keep the report text and tell the user. To file it anyway, rerun without `--unattended`, and follow the preview steps with the user's approval.
+   - `report-rate-limited`: three reports went out in the last 24 hours. Keep the report text and tell the user. To file it anyway, rerun without `--unattended` once the user approves the preview.
    - `report-private-data`: the message names a field and the kind of data. Remove that text and rerun.
    - `report-ci-refused`: CI stops unattended filing.
    - `report-do-not-track`: the user set `DO_NOT_TRACK`. Leave it set.
    - `offline-network-needed`: the configuration is offline. Leave it offline.
-   - `report-project-off`: the project turned reporting off. Leave its setting as it is.
-   - Any other code: the issue may already exist. Tell the user the code, and don't rerun until they have checked the open issues for that title.
+   - `report-project-off`: the project turned reporting off. Leave it off.
+   - Any other code: the issue may exist. Tell the user the code, and rerun only after they check the open issues for that title.
 {% else %}
 3. Run `slopvac report <category> --title ... --field ... --body-file <file> --gh`. It prints the exact title, body and `gh issue create` command, writes the body to the file, and files nothing.
 4. Read the stderr warnings; each names a field that may hold a credential or private data. Remove that text and rerun. The scrub is best effort: review the preview yourself, even after it.
