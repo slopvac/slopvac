@@ -146,8 +146,7 @@ impl Store {
             SourceKind::Git { .. } => TreeHash::parse(pack.digest.as_str()).map_err(extract)?,
             SourceKind::Path(_) | SourceKind::Archive(_) => {
                 let digest = Syncer::locked_digest(pack)?;
-                let Some(hash) = self.hash_cached_archive(pack, &digest, limits)?
-                else {
+                let Some(hash) = self.hash_cached_archive(pack, &digest, limits)? else {
                     return Ok(None);
                 };
                 hash
@@ -156,8 +155,7 @@ impl Store {
                 let Some(layer) = self.cached_layer(pack, limits)? else {
                     return Ok(None);
                 };
-                let Some(hash) = self.hash_cached_archive(pack, &layer, limits)?
-                else {
+                let Some(hash) = self.hash_cached_archive(pack, &layer, limits)? else {
                     return Ok(None);
                 };
                 hash
@@ -279,8 +277,8 @@ impl Store {
             .and_then(Scanned::finish)
             .map(|done| Some(done.hash))
             .map_err(|source| SyncError::Extract {
-            id: pack.id.clone(),
-            source,
-        })
+                id: pack.id.clone(),
+                source,
+            })
     }
 }
