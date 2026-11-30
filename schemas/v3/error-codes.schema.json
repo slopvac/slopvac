@@ -1,0 +1,74 @@
+{
+  "$defs": {
+    "CodeKind": {
+      "description": "The kind of a code in the generated code list. Text ids are not codes, so they have no kind here.",
+      "enum": [
+        "error",
+        "notice"
+      ]
+    },
+    "CodeRow": {
+      "additionalProperties": false,
+      "description": "One code of the generated code list.",
+      "properties": {
+        "catalog": {
+          "description": "The name of the registry catalog that registers the code. Absent for a retired code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "description": "The stable code.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/CodeKind",
+          "description": "Whether the code is an error or a notice."
+        },
+        "retired": {
+          "description": "Whether the code is retired: it no longer occurs, and it is never reused.",
+          "type": "boolean"
+        },
+        "source": {
+          "description": "The enum that defines the code, from the `Enum::Variant` key of its entry. Absent for a retired code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "The one-line summary of the entry. Absent for a retired code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "kind",
+        "retired"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://slopvac.github.io/slopvac/schemas/v3/error-codes.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Every error and notice code of the registry and every retired one, as the generated file `docs/reference/error-codes.json`.",
+  "properties": {
+    "codes": {
+      "description": "One row per code, sorted by code.",
+      "items": {
+        "$ref": "#/$defs/CodeRow"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "codes"
+  ],
+  "title": "slopvac v3 error codes",
+  "type": "object"
+}

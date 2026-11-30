@@ -26,7 +26,7 @@ pub use ids::{
     ApiVersion, CategoryName, ContextTag, Contexts, DuplicateContext, IdError, PackId, RuleId,
     SchemaVersion, Severity, is_slug,
 };
-pub use messages::{message_entries, phrase_entries};
+pub use messages::{error_entries, message_entries, phrase_entries};
 pub use notice::{NoticeError, NoticeMessage, Result as NoticeResult};
 pub use notice_data::{
     AuthorSource, BudgetNoticeData, DiagramUncheckedNoticeData, ItemLocation, ItemRole,
