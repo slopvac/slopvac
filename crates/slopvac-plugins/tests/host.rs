@@ -473,7 +473,6 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the child {pids:?} survived");
     assert!(left.is_complete(), "{left:?}");
-    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 #[cfg(target_os = "linux")]

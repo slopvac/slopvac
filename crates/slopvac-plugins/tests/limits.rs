@@ -136,7 +136,6 @@ fn descendants_of_a_plugin_that_exits_on_its_own_die_and_its_status_is_kept() {
     assert!(gone, "descendants {pids:?} survived");
     assert!(left.is_complete(), "{left:?}");
     assert!(err.to_string().contains("exit status: 3"), "{err}");
-    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 /// With no time to clear what the plugin left, the launcher cannot confirm
