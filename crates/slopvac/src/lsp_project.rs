@@ -7,11 +7,14 @@
 //! defaults, as a file does in a lint run. One engine serves every document whose settings
 //! are equal.
 //!
-//! A reload throws away every loaded config and engine, reads the project config again and
-//! reports what it found. A config that cannot be read leaves no document looking checked:
-//! every document is reported as not linted, with the config error as the reason, until a
-//! later reload succeeds. The earlier settings are not kept, because a result computed from
-//! them would pass for a result of the config on disk.
+//! The rules are those of a lint run in the project root: the core rules, the term-casing rules
+//! and the rules of the synced plugins that the project config lists.
+//!
+//! A reload throws away every loaded config, plugin and engine, reads the project config and the
+//! plugin lock again and reports what it found. A config or a plugin that cannot be loaded leaves
+//! no document looking checked: every document is reported as not linted, with the error as the
+//! reason, until a later reload succeeds. The earlier settings are not kept, because a result
+//! computed from them would pass for a result of the config on disk.
 //!
 //! Every load counts an epoch. Work that began under an earlier epoch (a config read, an
 //! engine build) may finish after a reload, and its result must not enter the caches of the
@@ -42,7 +45,7 @@ use crate::engine::{
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentLayers, Located, Overrides};
 use crate::lint_terms;
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, RunPlugins};
 
 /// How many directories the config cache holds.
 const MAX_CONFIGS: usize = 256;
@@ -163,8 +166,8 @@ enum State {
 struct Loaded {
     /// Counts loads. Work that began under another value is stale.
     epoch: u64,
-    /// Every config file the active configs read or tried to read, absolute and normalised:
-    /// the files to watch.
+    /// Every config file the active configs read or tried to read, and the plugin lock of the
+    /// project config, absolute and normalised: the files to watch.
     dependencies: BTreeSet<PathBuf>,
     state: State,
 }
@@ -207,10 +210,11 @@ struct ProjectCheck {
 }
 
 /// The language server's linter for the project config found from `root`: the shipped
-/// rules, the term-casing pack, the settings, the project's terms files and the blocklists,
-/// built the same way `slopvac lint` builds an engine. The notices are the warnings about the
-/// config, which the language server shows to the client. A config that fails to load is the
-/// failure the server shows, and every document reads as not linted until a reload succeeds.
+/// rules, the term-casing pack, the synced plugins the config lists, the settings, the
+/// project's terms files and the blocklists, built the same way `slopvac lint` builds an
+/// engine. The notices are the warnings about the config, which the language server shows to
+/// the client. A config or a plugin that fails to load is the failure the server shows, and
+/// every document reads as not linted until a reload succeeds.
 pub(crate) fn project_linter(root: &Path) -> ProjectServer {
     let project = Arc::new(Project {
         root: root.to_path_buf(),
@@ -343,21 +347,30 @@ impl Project {
         dependencies: &mut BTreeSet<PathBuf>,
         active: &BTreeSet<PathBuf>,
     ) -> Result<(Ready, Vec<Notice>), Box<LoadFailure>> {
-        let fallback = |error: CliError| {
-            Box::new(LoadFailure {
-                error,
-                path: self.root.join("slopvac.toml"),
-                position: None,
-            })
-        };
-        let catalog = Catalog::load().map_err(fallback)?;
         let config = nearest(&self.root).map_err(|e| {
             watch_all(dependencies, e.dependencies());
             Box::new(self.failure_of(&e))
         })?;
+        let fallback = |error: CliError| {
+            Box::new(LoadFailure {
+                error,
+                path: self.plugins_file(config.as_deref()),
+                position: None,
+            })
+        };
         if let Some(config) = &config {
             watch_all(dependencies, config.dependencies());
+            // The lock pins the plugins the config lists, so a change to it loads them again.
+            watch_all(
+                dependencies,
+                &[config.root.join(slopvac_plugins::update::LOCK_PATH)],
+            );
         }
+        // The plugins of the project config, loaded through the lock, the store and the trust
+        // answers that `slopvac lint` reads (config.md, section 1.3.1).
+        let plugins = RunPlugins::of(config.as_deref()).map_err(fallback)?;
+        let catalog =
+            Catalog::load_with(&plugins, &lint_settings::declared_contexts()).map_err(fallback)?;
         let notices = match &config {
             Some(config) => lint_settings::validate_located(config, &catalog)
                 .map_err(|located| Box::new(self.located_failure(config, *located)))?,
@@ -397,6 +410,22 @@ impl Project {
             ready.configs.insert(dir.clone(), found);
         }
         Ok((ready, notices))
+    }
+
+    /// Where a refused plugin load shows: on the file that sets `plugins`, which can be one
+    /// that the nearest config extends. `RunPlugins::of` reads the list from the same file.
+    /// Otherwise it shows on the nearest config, which can sit above the directory the
+    /// server started in. The last fallback is `slopvac.toml` in that directory.
+    fn plugins_file(&self, config: Option<&LoadedConfig>) -> PathBuf {
+        let Some(config) = config else {
+            return self.root.join("slopvac.toml");
+        };
+        config
+            .project_setting(&["plugins"])
+            .and_then(|s| s.source.file.as_deref())
+            .map(|file| slopvac_fs::lexical_normalize(&config.root.join(file)))
+            .or_else(|| config.dependencies().first().cloned())
+            .unwrap_or_else(|| self.root.join("slopvac.toml"))
     }
 
     /// Where a validation failure shows: on the file its key is in, at the key.

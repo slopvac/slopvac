@@ -156,7 +156,7 @@ The plugin index is rebuilt by a job. Whoever controls that job, or a pull reque
 - A namespace binds to a key at first pin, per registry host. A plugin that claims the namespace `slopvac` must verify against the compiled plugins key. The id and namespace `core` belong to the built-in plugin, which is compiled in and never published. Any claim of `core` fails closed: a statement, lock entry, index entry, config entry or pin that names it is refused with exit 2.
 - A key id inside a statement selects among the keys the policy already holds. It adds none.
 - A **key fingerprint** is the SHA-256 of the raw 42-byte minisign public key, written as 64 lowercase hex digits (`PublicKey::fingerprint` in `sign.rs`). It is the value that `slopvac plugins pin` takes, that the trust record stores and that the trust hash covers (section 5.4). It is not the **minisign key id**, the 8-byte id in the public key, written as 16 uppercase hex digits, that statements, the lockfile and the revocation list carry. Any key can claim a key id, so a key id alone never identifies a key.
-- A signed lock entry loads only while the key that signed it is pinned for its registry host and namespace. Each load in `lint` checks this, for data and code plugins alike. A verification at `sync` time does not outlast the pin. The key can stop being pinned when the user rotates the pin or the pin leaves the trust store. Then the entry is refused with `signature-invalid`, and the run exits 2.
+- A signed lock entry from a third-party namespace loads only while the key that signed it is pinned for its registry host and namespace. An entry in the first-party `slopvac` namespace is checked against the keys compiled into slopvac instead, so no pin or pin rotation decides whether its signature verifies. Each load in `lint` and in the language server checks this, for data and code plugins alike. A verification at `sync` time does not outlast the pin. The key can stop being pinned when the user rotates the pin or the pin leaves the trust store. Then the entry is refused with `signature-invalid`. `lint` exits 2, and the language server shows the refusal as a diagnostic and keeps running. The language server loads its project at start. It loads it again when the client saves a config file it read or the plugin lock, or reports a change to one of them through file watching. The server asks for file watching only when the client supports dynamic registration of it. Each load checks the pins and the trust store again and keeps no answer from an earlier one. The trust store is not watched, so a pin that changes while the server runs takes effect at its next load. Until a load succeeds, every document reads as not linted. Only `slopvac review` starts a plugin process, so the language server reads a plugin's files but runs none of its hooks. The compiled keys decide the signature check. A signed code plugin's trust record also holds the key that verified its signature, so the plugin signed under another key, a compiled one included, does not match an earlier record. When the config lists plugins and the trust store's pins cannot be read, `lint` stops with `plugins-store-failed` and exits 2, and the language server shows the failure as a diagnostic and keeps running. A first-party code plugin needs trust in its content like any other code plugin. A load checks that trust only when the plugin provides a file that the load reads, and the trust gate checks it before the plugin starts.
 - At load, a lock entry of an OCI plugin in a namespace with a pinned key loads only when its cached signature verifies against that key. An entry that records no signature is refused with `sync-unsigned`, and a signature that does not verify against the pinned key is refused with `signature-invalid`. Each refusal exits 2.
 
 ### 5.3 Rotation and revocation
@@ -660,7 +660,9 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-80, TM-81 | `command.rs`, `revoke.rs`, `trust.rs` | K1, K5 |
 | TM-84, TM-85 | `crates/slopvac/tests/plugins.rs` | K5, E10 |
 | TM-54 | `crates/slopvac-pcre2/tests/limits.rs` | X1 |
+| TM-55 | `crates/slopvac/tests/lint_match_limit.rs` | X2 |
 | TM-56 | `crates/slopvac-rules/tests/pattern_cap.rs`, `crates/slopvac-packs/tests/synced.rs` | X3 |
+| TM-57 | `crates/slopvac-pcre2/tests/limits.rs` | X4 |
 | TM-58 | `crates/slopvac/tests/input_caps.rs` | X5 |
 | TM-60 (a list that names the plugins key stops a code plugin it signed, and the plugins key is not a revocation root) | `revoke.rs` | K13 |
 | TM-61 | `sign.rs`, `lock_hardening.rs`, `index.rs`, `command.rs`, `crates/slopvac-config/tests/reserved_names.rs` | K3 |
@@ -675,8 +677,6 @@ Not mitigated in 3.0.0-rc.1, because the feature is not in that release:
 
 Tests with no implementation yet, which 3.0.0-rc.1 needs:
 
-- TM-55: a limit hit in a lint run, with exit 2 and the rule named.
-- TM-57: the verbs that set limits, and callouts.
 - TM-59: a plugin style that turns off another plugin's rule (`slopvac-8l4.9.141`).
 - TM-89: the kind in the `report-private-data` message.
 

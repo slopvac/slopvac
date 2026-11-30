@@ -638,6 +638,7 @@ engine-rst-unknown-boundaries text
 engine-rst-unplaced-detail text
 engine-rst-world-writable text
 engine-rule-inactive text
+engine-rule-match-failed text
 engine-rule-needs-blocklist text
 engine-rule-not-run text
 engine-sentence-budget text
