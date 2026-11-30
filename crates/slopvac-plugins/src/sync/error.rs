@@ -33,8 +33,10 @@ pub enum NoKind {
 pub enum FieldFault {
     /// `slopvac_api` is missing, is not an integer or is outside the range a lock entry allows.
     ApiRange,
-    /// `requires` has more entries than a lock entry allows.
+    /// `requires` has more ids than a lock entry allows.
     TooMany,
+    /// `requires` is not an array of tables, or an entry has no id that is a plugin id.
+    IdInvalid,
 }
 
 /// Why a cached file of a plugin could not be read. The cache holds the file, so none of these is

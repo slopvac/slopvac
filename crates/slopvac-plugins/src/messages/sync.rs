@@ -986,6 +986,7 @@ pub(crate) fn manifest_field(id: &PackId, field: &str, fault: FieldFault) -> Str
     let reason = match fault {
         FieldFault::ApiRange => api_range(crate::lock::MAX_API_VERSION),
         FieldFault::TooMany => too_many_requires(crate::lock::MAX_REQUIRES),
+        FieldFault::IdInvalid => SyncPhrase::RequiresArray.as_static().to_owned(),
     };
     SyncText::ManifestField {
         id: esc(id.as_str()),

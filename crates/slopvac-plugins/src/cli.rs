@@ -124,8 +124,8 @@ pub enum LoadError {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
         id: PackId,
     },
-    /// The installed manifest differs from the lock entry in `field`: `id`, `version` or
-    /// `kind`. The code is `plugin-manifest-mismatch`.
+    /// The installed manifest differs from the lock entry in `field`: `id`, `version`, `kind`,
+    /// `slopvac_api` or `requires`. The code is `plugin-manifest-mismatch`.
     #[error("{}", render(&CliText::LoadManifestMismatch { id: line(id.as_str()), field: (*field).to_owned() }))]
     ManifestMismatch {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
@@ -915,7 +915,8 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
         );
     }
     let ranges = runner.ranges();
-    let report = Updater::new(runner.network, runner.policy, runner.revocations)
+    let store = Store::new(&runner.dirs.cache_dir);
+    let report = Updater::new(&store, runner.network, runner.policy, runner.revocations)
         .update(&runner.dirs.project_root, &ranges, &ids)
         .map_err(|e| RunError::Failed {
             source: cause::update(&runner.dirs.project_root, &e),
@@ -938,6 +939,30 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
             },
         };
         say(out, &text)?;
+        if let Some((from, to)) = p.api_change {
+            say(
+                out,
+                &CliText::UpdateApiChanged {
+                    id: id.clone(),
+                    from,
+                    to,
+                },
+            )?;
+        }
+        if let Some(change) = &p.requires_change {
+            let list = |ids: &[PackId]| {
+                let ids: Vec<&str> = ids.iter().map(PackId::as_str).collect();
+                format!("[{}]", line(&ids.join(", ")))
+            };
+            say(
+                out,
+                &CliText::UpdateRequiresChanged {
+                    id: id.clone(),
+                    added: list(&change.added),
+                    removed: list(&change.removed),
+                },
+            )?;
+        }
         if let Some(v) = &p.outside_range {
             say(
                 out,

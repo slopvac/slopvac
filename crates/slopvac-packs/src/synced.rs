@@ -10,7 +10,7 @@
 //! this build does not implement, a code plugin without trust and a `requires` loop each stop
 //! the run.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use semver::Version;
@@ -365,7 +365,21 @@ fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), Synced
     if api > host_api() {
         return Err(SyncedError::ApiUnsupported { id, api });
     }
+    if api != locked.slopvac_api {
+        return Err(differs("slopvac_api"));
+    }
+    if !same_requires(locked, manifest) {
+        return Err(differs("requires"));
+    }
     Ok(())
+}
+
+/// Whether the manifest requires the plugins whose ids the lock entry lists, compared as sets of
+/// ids: the lock keeps the ids only.
+pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
+    let declared: BTreeSet<&str> = manifest.requires.iter().map(|r| r.id.as_str()).collect();
+    let pinned: BTreeSet<&str> = locked.requires.iter().map(LockPackId::as_str).collect();
+    declared == pinned
 }
 
 /// Refuse a code plugin unless `trust` trusts the installation `subject`. A data plugin needs

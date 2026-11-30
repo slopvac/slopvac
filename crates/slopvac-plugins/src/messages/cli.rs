@@ -266,6 +266,25 @@ pub(crate) enum CliText {
         from: String,
         to: String,
     },
+    /// `update` moved a plugin to a version that targets another extension API.
+    #[code("plugins-cli-update-api-changed")]
+    #[text("plugin `{id}`: extension API {from} → {to}")]
+    UpdateApiChanged {
+        id: String,
+        #[count]
+        from: u64,
+        #[count]
+        to: u64,
+    },
+    /// `update` moved a plugin to a version that requires other plugins. Each list is written
+    /// as `[a, b]`.
+    #[code("plugins-cli-update-requires-changed")]
+    #[text("plugin `{id}`: requires now adds {added} and drops {removed}")]
+    UpdateRequiresChanged {
+        id: String,
+        added: String,
+        removed: String,
+    },
     /// `update` found nothing newer in range.
     #[code("plugins-update-unchanged")]
     #[text("{id}: unchanged at {version}")]

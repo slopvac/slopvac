@@ -7,8 +7,10 @@
 //! of another type than the manifest schema gives reads as absent, except `kind`, which must be a
 //! string. The TOML error is never kept, because it can quote the manifest.
 
-use crate::lock::PackId;
-use crate::sync::{NoKind, SyncError};
+use std::collections::BTreeSet;
+
+use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId};
+use crate::sync::{FieldFault, NoKind, SyncError};
 
 /// The fields of a plugin manifest that this crate reads, from the bytes that a hashing pass
 /// captured.
@@ -93,6 +95,60 @@ impl ManifestHead {
 
     fn plugin(&self) -> Option<&toml::Table> {
         self.table.get("plugin")?.as_table()
+    }
+
+    /// The `id` the manifest declares, when it is a string.
+    #[must_use]
+    pub fn id(&self) -> Option<&str> {
+        self.table.get("id")?.as_str()
+    }
+
+    /// The `version` the manifest declares, when it is a string.
+    #[must_use]
+    pub fn version(&self) -> Option<&str> {
+        self.table.get("version")?.as_str()
+    }
+
+    /// `slopvac_api` and the ids in `requires`, checked against the rules of a lock entry, so a
+    /// value the lock refuses never reaches it. The ids come back sorted, each once: the lock
+    /// keeps the set of ids, and two requirements on one id name one plugin. A manifest with no
+    /// `requires` requires nothing.
+    ///
+    /// # Errors
+    /// [`SyncError::ManifestField`] for plugin `id`, naming the field and a [`FieldFault`].
+    /// The error never carries the manifest's text.
+    pub fn lock_fields(&self, id: &PackId) -> Result<(u64, Vec<PackId>), SyncError> {
+        let fault = |field, fault| SyncError::ManifestField {
+            id: id.clone(),
+            field,
+            fault,
+        };
+        let api = self
+            .table
+            .get("slopvac_api")
+            .and_then(toml::Value::as_integer)
+            .and_then(|api| u64::try_from(api).ok())
+            .filter(|api| (1..=MAX_API_VERSION).contains(api))
+            .ok_or_else(|| fault("slopvac_api", FieldFault::ApiRange))?;
+        let entries = match self.table.get("requires") {
+            None => &Vec::new(),
+            Some(toml::Value::Array(entries)) => entries,
+            Some(_) => return Err(fault("requires", FieldFault::IdInvalid)),
+        };
+        let mut ids = BTreeSet::new();
+        for entry in entries {
+            let required = entry
+                .as_table()
+                .and_then(|t| t.get("id"))
+                .and_then(toml::Value::as_str)
+                .and_then(|text| text.parse::<PackId>().ok())
+                .ok_or_else(|| fault("requires", FieldFault::IdInvalid))?;
+            ids.insert(required);
+        }
+        if ids.len() > MAX_REQUIRES {
+            return Err(fault("requires", FieldFault::TooMany));
+        }
+        Ok((api, ids.into_iter().collect()))
     }
 }
 
