@@ -1264,8 +1264,93 @@ fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
         ran.out,
         "style: updated 1.2.0 to 1.3.0\n\
          plugin `style`: extension API 1 \u{2192} 2\n\
-         plugin `style`: requires now adds [b] and drops []\n"
+         plugin `style`: adds `b` to its requirements\n"
     );
+}
+
+/// `style` 1.3.0, signed by the primary key, whose manifest has one `[[requires]]` entry for
+/// each id in `requires`.
+fn style_130_requiring(requires: &[&str]) -> (signed_fixture::Key, signed_fixture::Published) {
+    let key = signed_fixture::Key::primary();
+    let mut manifest = common::plugin_manifest("style", "1.3.0", "data");
+    for id in requires {
+        manifest.push_str(&format!("\n[[requires]]\nid = \"{id}\"\nversion = \"^1\"\n"));
+    }
+    let p = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.3.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    (key, p)
+}
+
+/// Update `style` from a 1.2.0 entry that requires `locked` to a 1.3.0 whose manifest requires
+/// `requires`; returns the exit code, the output and the lock text after.
+fn update_requires(locked: &[&str], requires: &[&str]) -> (u8, String, String) {
+    let f = Fixture::new();
+    let (key, p) = style_130_requiring(requires);
+    let server = style_registry(&p);
+    let ids: Vec<String> = locked.iter().map(|id| format!("\"{id}\"")).collect();
+    let entry = oci_entry("style", "data", "1.2.0", &server.registry(), OTHER_HASH).replace(
+        "slopvac_api = 1\n",
+        &format!("slopvac_api = 1\nrequires = [{}]\n", ids.join(", ")),
+    );
+    f.write_lock(&[entry]);
+    let policy = pinned(&server.registry(), &key);
+
+    let ran = f.run(&["update"], true, |s| s.range("style", "^1.2").policy(policy));
+
+    let lock = fs::read_to_string(f.project().join(".slopvac/plugins.lock")).unwrap();
+    (ran.result.unwrap(), ran.out, lock)
+}
+
+/// The update line for a change of `requires` names only the side that changed, each id in
+/// backticks.
+#[rstest::rstest]
+#[case::added_one(&[], &["b"], "plugin `style`: adds `b` to its requirements")]
+#[case::added_two(&[], &["b", "c"], "plugin `style`: adds `b`, `c` to its requirements")]
+#[case::dropped_one(&["b"], &[], "plugin `style`: drops `b` from its requirements")]
+#[case::dropped_two(&["b", "c"], &[], "plugin `style`: drops `b`, `c` from its requirements")]
+#[case::changed_one(&["b"], &["c"], "plugin `style`: adds `c` to its requirements and drops `b`")]
+#[case::changed_two(
+    &["b", "c"],
+    &["d", "e"],
+    "plugin `style`: adds `d`, `e` to its requirements and drops `b`, `c`"
+)]
+fn update_names_the_requires_that_the_new_version_adds_or_drops(
+    #[case] locked: &[&str],
+    #[case] requires: &[&str],
+    #[case] line: &str,
+) {
+    let (code, out, _) = update_requires(locked, requires);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, format!("style: updated 1.2.0 to 1.3.0\n{line}\n"));
+}
+
+#[test]
+fn update_prints_no_requires_line_when_the_ids_stay_the_same() {
+    let (code, out, _) = update_requires(&["b"], &["b"]);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "style: updated 1.2.0 to 1.3.0\n");
+}
+
+#[test]
+fn two_requirements_on_one_id_record_and_name_the_id_once() {
+    let (code, out, lock) = update_requires(&[], &["b", "b"]);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out,
+        "style: updated 1.2.0 to 1.3.0\nplugin `style`: adds `b` to its requirements\n"
+    );
+    let lock = slopvac_plugins::lock::Lockfile::parse(&lock).unwrap();
+    let entry = lock.get(&"style".parse().unwrap()).unwrap();
+    assert_eq!(entry.requires, vec!["b".parse::<PackId>().unwrap()]);
 }
 
 #[test]
