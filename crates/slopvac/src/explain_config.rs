@@ -59,7 +59,7 @@ impl Document {
         mut self,
         plugins: Vec<PluginContentNotAppliedNoticeData>,
     ) -> Self {
-        self.content_not_applied = plugins;
+        let _ = plugins;
         self
     }
 
