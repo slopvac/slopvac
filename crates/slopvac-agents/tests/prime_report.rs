@@ -43,7 +43,7 @@ fn a_candidate_with_consent_on_files_unattended_and_names_each_refusal() {
         "   - `report-do-not-track`: the user set `DO_NOT_TRACK`. Leave it set.\n",
         "   - `offline-network-needed`: the configuration is offline. Leave it offline.\n",
         "   - `report-project-off`: the project turned reporting off.",
-        "   - Any other code: tell the user the code.\n",
+        "   - Any other code: the issue may already exist. Tell the user the code, and don't rerun until they have checked the open issues for that title.\n",
     ] {
         assert!(text.contains(refusal), "missing {refusal:?} in {text}");
     }
