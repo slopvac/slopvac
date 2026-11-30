@@ -26,7 +26,7 @@ use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::lock::{
-    ConfiguredPack, ConfiguredSource, LockedPack, PackId, parse_version_req,
+    ConfiguredPack, ConfiguredSource, LockedPack, parse_version_req,
 };
 use slopvac_plugins::oci::{Anonymous, Client};
 use slopvac_plugins::pyenv::EnvStore;
