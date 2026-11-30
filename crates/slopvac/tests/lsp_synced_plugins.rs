@@ -318,6 +318,15 @@ fn codes(diagnostics: &[Value]) -> Vec<&str> {
         .collect()
 }
 
+/// The URIs, in order, of the published diagnostics that carry `code`.
+fn uris_with<'a>(published: &'a [(String, Vec<Value>)], code: &str) -> Vec<&'a str> {
+    published
+        .iter()
+        .filter(|(_, d)| codes(d).contains(&code))
+        .map(|(uri, _)| uri.as_str())
+        .collect()
+}
+
 /// The range of the first diagnostic with `code`.
 fn range_of<'a>(diagnostics: &'a [Value], code: &str) -> Option<&'a Value> {
     diagnostics
@@ -526,12 +535,47 @@ fn a_refused_load_shows_on_the_root_config_when_the_server_starts_in_a_subdirect
     let doc = sandbox.uri("sub/doc.md");
     session.open(&doc, DOC);
     let published = session.published_until(&doc);
-    let refused_on: Vec<&str> = published
-        .iter()
-        .filter(|(_, d)| codes(d).contains(&"plugin-not-locked"))
-        .map(|(uri, _)| uri.as_str())
-        .collect();
 
-    assert_eq!(refused_on, [sandbox.uri("slopvac.toml")], "{published:?}");
+    assert_eq!(
+        uris_with(&published, "plugin-not-locked"),
+        [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+    session.finish();
+}
+
+/// A refused plugin load shows on the file that sets `plugins`, also when the project config
+/// takes the list from a file it extends, inside the project or outside it.
+#[rstest::rstest]
+#[case::inside_the_project("config/base.toml", "project/config/base.toml")]
+#[case::outside_the_project("../shared/base.toml", "shared/base.toml")]
+fn a_refused_load_shows_on_the_extended_file_that_lists_the_plugin(
+    #[case] base: &str,
+    #[case] shown: &str,
+) {
+    let sandbox = Sandbox::new();
+    let file = sandbox.project().join(base);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, CONFIG).unwrap();
+    sandbox.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [\"{base}\"]\n"),
+    );
+    sandbox.write(
+        ".slopvac/plugins.lock",
+        "schema_version = 3\nplugins = []\n",
+    );
+    sandbox.write("doc.md", DOC);
+
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let published = session.published_until(&doc);
+
+    assert_eq!(
+        uris_with(&published, "plugin-not-locked"),
+        [format!("file://{}", sandbox.base.join(shown).display())],
+        "{published:?}"
+    );
     session.finish();
 }
