@@ -183,6 +183,7 @@ fn a_native_command_with_a_dot_or_empty_segment_is_invalid(#[case] command: &str
     );
     let e = Manifest::parse(&text).unwrap_err();
     assert_eq!(e.pointer(), Some("/plugin/command"), "{command}: {e}");
+    assert!(e.to_string().contains("bin/run"), "{command}: {e}");
 }
 
 #[test]

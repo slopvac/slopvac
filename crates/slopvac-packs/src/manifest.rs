@@ -879,7 +879,7 @@ fn parse_runtime(obj: &Obj<'_>, command: &str) -> Result<(PluginRuntime, Option<
             {
                 return Err(err(
                     &obj.at("command"),
-                    "a native command must not have a `.` or an empty segment",
+                    "a native command must not have a `.` or an empty segment. Name the file from the plugin root, such as `bin/run`.",
                 ));
             }
             Ok((runtime, None))
