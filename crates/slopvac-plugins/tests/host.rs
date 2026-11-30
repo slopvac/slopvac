@@ -645,10 +645,20 @@ fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
         .into_iter()
         .map(|m| m["method"].clone())
         .collect();
-    end(&pid);
+    // A plugin still running is ended through the host's own handle on its
+    // group, never by signalling a PID that may have been reused.
+    drop(p);
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert_eq!(code(&first), "plugin-protocol-violation");
+    // The length check refused it, not a parse or read of what followed.
+    let Err(PluginError::ProtocolViolation(why)) = &first else {
+        panic!("{first:?}");
+    };
+    assert!(
+        why.contains("body of 4294967296 bytes exceeds the limit of 16777216"),
+        "{why}"
+    );
     assert!(gone, "the plugin {pid:?} outlived the framing error");
     assert_eq!(code(&second), "plugin-protocol-violation");
     assert_eq!(
