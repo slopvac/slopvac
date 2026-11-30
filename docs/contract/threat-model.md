@@ -637,6 +637,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-19 | `crates/slopvac/tests/review_provider.rs` | O10 |
 | TM-80, TM-81 | `command.rs`, `revoke.rs`, `trust.rs` | K1, K5 |
 | TM-84, TM-85 | `crates/slopvac/tests/plugins.rs` | K5, E10 |
+| TM-59 | `crates/slopvac/tests/lint_synced_plugins.rs` | X6 |
 
 Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-21, TM-32, TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
 
