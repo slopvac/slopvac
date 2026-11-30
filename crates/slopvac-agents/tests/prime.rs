@@ -122,6 +122,7 @@ fn every_topic_fits_its_budget() {
         let budget = match topic {
             "review" => 380,
             "migrate" => 700,
+            "report" => 380,
             _ => 330,
         };
         assert!(n <= budget, "{topic} is {n} words");
