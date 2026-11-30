@@ -77,7 +77,7 @@ pub(crate) fn error(data: &PluginContentNotAppliedNoticeData) -> CliError {
 /// The registry entry for `data`.
 fn entry(data: &PluginContentNotAppliedNoticeData) -> RuleCatalogNotice {
     RuleCatalogNotice::PluginContentNotApplied {
-        plugin: slopvac_sanitize::line(&data.plugin),
+        plugin: data.plugin.clone(),
         kinds: data
             .kinds
             .iter()
