@@ -279,36 +279,6 @@
       ],
       "description": "A setting value as configured: null, a flag, a number, text, a list or a table."
     },
-    "PluginContentNotAppliedNoticeData": {
-      "description": "A synced plugin whose files of some kinds the run does not apply.",
-      "properties": {
-        "kinds": {
-          "description": "The kinds of file that the plugin provides and the run does not apply, each once, in the order `style`, `genre`, `terms`, `tagger`, `blocklist`.",
-          "items": {
-            "description": "A kind of file that a synced plugin provides and a lint run does not apply.",
-            "enum": [
-              "style",
-              "genre",
-              "terms",
-              "tagger",
-              "blocklist"
-            ]
-          },
-          "minItems": 1,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "plugin": {
-          "description": "The plugin id.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "plugin",
-        "kinds"
-      ],
-      "type": "object"
-    },
     "ShownPath": {
       "description": "A path made safe to show: relative to the working directory (`.` for the directory itself), `<external>/<file name>` outside it, or `<stdin>`. Never absolute (policies.md, section 1.7).",
       "minLength": 1,
@@ -327,7 +297,7 @@
     "content_not_applied": {
       "description": "The synced plugins that the root config lists and that provide files the run does not apply, in the order the config lists them, each with the kinds of those files. The lint run reports each as the notice `plugin-content-not-applied`. Absent when there is none.",
       "items": {
-        "$ref": "#/$defs/PluginContentNotAppliedNoticeData"
+        "$ref": "lint-report.schema.json#/$defs/PluginContentNotAppliedNoticeData"
       },
       "type": "array"
     },
