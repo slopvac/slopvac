@@ -771,7 +771,7 @@ impl Updater<'_> {
             id: id.clone(),
             kind,
             version: version.clone(),
-            slopvac_api,
+            slopvac_api: pack.slopvac_api,
             source: Source::from_str(&source_text).map_err(|e| invalid(e.to_string()))?,
             digest: fetched
                 .digest
