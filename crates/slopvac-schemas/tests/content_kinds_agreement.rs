@@ -21,14 +21,18 @@ fn root() -> PathBuf {
 /// A validator for the committed `PluginContentNotAppliedNoticeData` definition, with every
 /// committed schema reachable by its `$id`.
 fn validator() -> jsonschema::Validator {
-    let mut refs = jsonschema::Registry::new();
+    let mut files: Vec<(String, Value)> = Vec::new();
     for entry in fs::read_dir(root().join("schemas/v3")).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
         if name.ends_with(".schema.json") {
-            let schema: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-            refs = refs.add(format!("{BASE}{name}"), &schema).unwrap();
+            let schema = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            files.push((name, schema));
         }
+    }
+    let mut refs = jsonschema::Registry::new();
+    for (name, schema) in &files {
+        refs = refs.add(format!("{BASE}{name}"), schema).unwrap();
     }
     let data = json!({
         "$ref": format!("{BASE}lint-report.schema.json#/$defs/PluginContentNotAppliedNoticeData")
