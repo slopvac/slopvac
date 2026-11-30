@@ -29,6 +29,13 @@ fn decodes(code: &str, data: Option<Value>) -> bool {
 #[case::budget_limit_negative("extract-budget", json!({"budget": "fragments", "limit": -1}))]
 #[case::budget_limit_fraction("extract-budget", json!({"budget": "fragments", "limit": 1.5}))]
 #[case::budget_name_wrong_type("extract-budget", json!({"budget": 3, "limit": 1}))]
+#[case::content_plugin_missing("plugin-content-not-applied", json!({"kinds": ["style"]}))]
+#[case::content_kinds_missing("plugin-content-not-applied", json!({"plugin": "acme"}))]
+#[case::content_kinds_empty("plugin-content-not-applied", json!({"plugin": "acme", "kinds": []}))]
+#[case::content_kind_twice("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["style", "style"]}))]
+#[case::content_kinds_out_of_order("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["genre", "style"]}))]
+#[case::content_kind_prime("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["prime"]}))]
+#[case::content_kind_categories("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["categories"]}))]
 fn a_typed_code_with_data_off_its_shape_is_refused(#[case] code: &str, #[case] data: Value) {
     assert!(!decodes(code, Some(data)));
 }
@@ -37,6 +44,8 @@ fn a_typed_code_with_data_off_its_shape_is_refused(#[case] code: &str, #[case] d
 #[case::rules("comment-rule-named-not-run", json!({"rules": ["core:a.b"], "x-extra": 1, "more": {"a": [1]}}))]
 #[case::unsupported("extract-unsupported", json!({"document": "a.md", "kind": "mermaid", "extra": true}))]
 #[case::budget("extract-budget", json!({"budget": "segments", "limit": 10, "extra": "k"}))]
+#[case::content_every_kind("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]}))]
+#[case::content_one_kind("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["blocklist"], "extra": 1}))]
 fn a_typed_code_with_its_shape_and_extra_keys_is_read(#[case] code: &str, #[case] data: Value) {
     assert!(decodes(code, Some(data)));
 }
