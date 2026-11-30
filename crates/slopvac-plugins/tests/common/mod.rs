@@ -411,8 +411,5 @@ pub mod fake_uv;
 #[cfg(target_os = "linux")]
 mod bound;
 #[cfg(target_os = "linux")]
-#[allow(
-    unused_imports,
-    reason = "test support: each test binary uses a subset of the helpers"
-)]
+#[allow(unused_imports, reason = "test support: each test binary uses a subset of the helpers")]
 pub use bound::EndBound;
