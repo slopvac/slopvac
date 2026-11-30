@@ -123,12 +123,9 @@ fn a_launcher_ended_by_sigterm_after_a_detached_descendant_leaves_the_teardown_i
 #[cfg(target_os = "linux")]
 #[test]
 fn descendants_of_a_plugin_that_exits_on_its_own_die_and_its_status_is_kept() {
-    // The fixture exits only once the guard holds its children.
-    std::fs::write(scratch("sweep").join("pids.hold"), "").unwrap();
     let (dir, p) = start_logged("sweep", "leave-and-exit", &cfg());
     let pids = pids_n(&dir.join("pids"), 3);
     let guard = EndBound::fixture(&dir.join("pids"), &pids);
-    std::fs::write(dir.join("pids.go"), "").unwrap();
     let err = failure_within(&p, NO_HANG).expect("the exit was not noticed");
     let gone = wait_gone(&pids);
     let left = p.teardown();

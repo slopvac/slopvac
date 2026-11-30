@@ -235,13 +235,6 @@ def spawn_daemon():
     return int(wait_for(inner))
 
 
-def hold_exit():
-    """With `<pidfile>.hold` present, wait for `<pidfile>.go` before exiting,
-    so the test binds the children while their parents still run."""
-    if os.path.exists(pidfile + ".hold"):
-        wait_for(pidfile + ".go")
-
-
 def loop_started():
     """Mark that a loop is running, so a test knows the cap did not end the
     plugin before the loop."""
@@ -418,12 +411,10 @@ while True:
         if mode == "leave-and-exit":
             # A child in the group, one after `setsid` and one by double fork.
             write_pids(pidfile, spawn_children(write=False) + [spawn_daemon()])
-            hold_exit()
             sys.exit(3)
         if mode.startswith("odd-name:"):
             write_pids(pidfile, [spawn_odd_name()])
             if mode == "odd-name:exit":
-                hold_exit()
                 sys.exit(0)
             time.sleep(300)
         if mode == "kill-launcher":
