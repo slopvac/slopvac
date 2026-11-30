@@ -421,10 +421,7 @@ impl Project {
             return self.root.join("slopvac.toml");
         };
         config
-            .files
-            .iter()
-            .flat_map(|f| f.settings.iter())
-            .rfind(|s| s.path == ["plugins"])
+            .project_setting(&["plugins"])
             .and_then(|s| s.source.file.as_deref())
             .map(|file| slopvac_fs::lexical_normalize(&config.root.join(file)))
             .or_else(|| config.dependencies().first().cloned())

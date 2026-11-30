@@ -474,12 +474,7 @@ pub(crate) fn with_plugin_runner<T>(
     // (config.md, rule 9). Its provenance names that file relative to the project root.
     let declaring_dir = config
         .as_ref()
-        .and_then(|c| {
-            c.files
-                .iter()
-                .flat_map(|f| f.settings.iter())
-                .rfind(|s| s.path == ["plugins"])
-        })
+        .and_then(|c| c.project_setting(&["plugins"]))
         .and_then(|s| s.source.file.as_deref())
         .and_then(|file| std::path::Path::new(file).parent())
         .map_or_else(|| root.clone(), |dir| root.join(dir));
