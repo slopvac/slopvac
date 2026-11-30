@@ -291,6 +291,14 @@
       "summary": "A helper exists only in an untrusted directory."
     },
     {
+      "catalog": "slopvac-engine-notices",
+      "code": "diagram-unchecked",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A diagram that no diagram rule read, so its labels were not checked."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "digest-mismatch",
       "kind": "error",
@@ -1261,7 +1269,31 @@
       "kind": "error",
       "retired": false,
       "source": "ReportError",
-      "summary": "`report consent on` or `off` ran in CI."
+      "summary": "`report consent on` or `off`, or `report --unattended`, ran in CI."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-consent-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran while the consent is unset or off."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-do-not-track",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran while `DO_NOT_TRACK` has a value."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-duplicate",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "An open issue has the same title."
     },
     {
       "catalog": "report issue",
@@ -1305,6 +1337,30 @@
     },
     {
       "catalog": "report issue",
+      "code": "report-private-data",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "Text in an unattended report may hold private data."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-project-off",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran in a project that sets `guidance.report = \"off\"`."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-rate-limited",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "Three unattended reports were filed in the last 24 hours."
+    },
+    {
+      "catalog": "report issue",
       "code": "report-sample-unreadable",
       "kind": "error",
       "retired": false,
@@ -1313,11 +1369,27 @@
     },
     {
       "catalog": "report issue",
+      "code": "report-search-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "The search for an open issue with the same title failed or timed out."
+    },
+    {
+      "catalog": "report issue",
       "code": "report-state-failed",
       "kind": "error",
       "retired": false,
       "source": "ReportError",
       "summary": "The reporting record cannot be read or written, so it was left as it was."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-unattended-stable",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran on a build that is not a release candidate."
     },
     {
       "catalog": "slopvac-plugins",
