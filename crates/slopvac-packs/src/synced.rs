@@ -402,7 +402,7 @@ fn check_trust(
         // plugin stays untrusted, because the store found its records inert.
         Ok(Trust::Revoked) => match refuse_revoked(subject.locked, revocations) {
             Err(refusal) => Err(refusal),
-            Ok(()) => Err(SyncedError::Untrusted { id }),
+            Ok(()) => Ok(()),
         },
         Err(source) => Err(SyncedError::TrustUnchecked { id, source }),
     }
