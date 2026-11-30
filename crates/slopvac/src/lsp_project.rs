@@ -413,9 +413,9 @@ impl Project {
     }
 
     /// Where a refused plugin load shows: on the file that sets `plugins`, which can be one
-    /// that the nearest config extends. That is the file whose value `RunPlugins::of` reads.
-    /// Without it, the nearest config, which can sit above the directory the server started
-    /// in, and without a config, `slopvac.toml` in that directory.
+    /// that the nearest config extends. `RunPlugins::of` reads the list from the same file.
+    /// With no such file, it shows on the nearest config, which can sit above the directory
+    /// the server started in. With no config, it shows on `slopvac.toml` in that directory.
     fn plugins_file(&self, config: Option<&LoadedConfig>) -> PathBuf {
         let Some(config) = config else {
             return self.root.join("slopvac.toml");
