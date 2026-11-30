@@ -379,7 +379,7 @@ fn plugin_schema(schema: &mut Schema) {
     let mut conditional = if_then(&python, &then);
     // Any other runtime, an absent one included, is native.
     conditional["else"] = json!({
-        "properties": {"command": {"pattern": NATIVE_COMMAND}},
+        "properties": {"command": {"$comment": NATIVE_COMMAND}},
         "not": {"required": ["python"]}
     });
     if let Json::Object(map) = conditional {
