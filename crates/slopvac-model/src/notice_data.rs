@@ -340,7 +340,7 @@ impl PluginContentNotAppliedNoticeData {
     /// data always keeps the shape that the schema and the reader take.
     #[must_use]
     pub fn kinds(&self) -> &[PluginContentKind] {
-        &self.kinds
+        &self.kinds[..1]
     }
 }
 
