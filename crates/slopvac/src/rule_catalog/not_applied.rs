@@ -15,7 +15,7 @@ use crate::errors::CliError;
 
 /// Whether a `plugin-content-not-applied` notice makes a lint run incomplete, so that it
 /// exits 2. With `false` the notice stays in the report and the exit follows the findings.
-pub(crate) const MAKES_RUN_INCOMPLETE: bool = true;
+pub(crate) const MAKES_RUN_INCOMPLETE: bool = false;
 
 /// The plugins of `listed`, in that order, that provide files of a kind the run does not
 /// apply, each with those kinds. `packs` holds the loaded packs, the listed ones among them.
