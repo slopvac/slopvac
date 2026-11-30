@@ -41,6 +41,19 @@ pub use linter::{
 pub use messages::{RunError, ServerError, entries as message_entries};
 pub use server::{Exit, Server};
 
+/// DEBUG-1112: append "epoch_ms pid label" to the file named by SLOPVAC_DBG_TIMING.
+pub fn dbg_mark(label: &str) {
+    use std::io::Write as _;
+    if let Some(path) = std::env::var_os("SLOPVAC_DBG_TIMING") {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{ms} pid={} {label}", std::process::id());
+        }
+    }
+}
+
 /// How long a clean exit waits for the stdio threads to finish.
 const IO_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -58,7 +71,9 @@ pub fn command() -> Command {
 /// with no `shutdown` ([`Exit::WithoutShutdown`]).
 pub fn run(_matches: &ArgMatches, server: Server) -> Result<Exit, RunError> {
     let (connection, io_threads) = lsp_server::Connection::stdio();
+    dbg_mark("run_start");
     let outcome = server.serve(&connection);
+    dbg_mark("serve_returned");
     drop(connection);
     match outcome {
         Ok(exit) => {
@@ -69,7 +84,10 @@ pub fn run(_matches: &ArgMatches, server: Server) -> Result<Exit, RunError> {
             std::thread::spawn(move || {
                 let _ = joined_tx.send(io_threads.join());
             });
-            match joined.recv_timeout(IO_WAIT) {
+            dbg_mark("io_wait_before");
+            let waited = joined.recv_timeout(IO_WAIT);
+            dbg_mark(if waited.is_err() { "io_wait_after timeout" } else { "io_wait_after joined" });
+            match waited {
                 // The error can wrap a protocol parse failure that quotes client text, so
                 // only its kind is reported.
                 Ok(Err(e)) => Err(RunError::Io {

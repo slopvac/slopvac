@@ -44,6 +44,11 @@ use crate::uri::{file_path, file_uri};
 /// How long a clean exit waits for queued diagnostics to reach the client.
 const FLUSH_WAIT: Duration = Duration::from_secs(5);
 
+// DEBUG-1112 counters.
+static DBG_AFTER_MAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DBG_LINTED: AtomicU64 = AtomicU64::new(0);
+static DBG_LINTED_AFTER_MAIN: AtomicU64 = AtomicU64::new(0);
+
 /// How a served session ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -191,15 +196,30 @@ impl Server {
         show_config_failure(&shared, self.startup_failure.as_ref(), &queue_tx);
         sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
+        DBG_AFTER_MAIN.store(true, Ordering::SeqCst);
+        crate::dbg_mark(&format!(
+            "main_loop_returned ok={} linted_so_far={} jobs_queued={}",
+            result.is_ok(),
+            DBG_LINTED.load(Ordering::SeqCst),
+            jobs_tx.len()
+        ));
         drop(jobs_tx);
+        crate::dbg_mark("join_before");
         worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+        crate::dbg_mark(&format!(
+            "join_after linted_total={} linted_after_main={}",
+            DBG_LINTED.load(Ordering::SeqCst),
+            DBG_LINTED_AFTER_MAIN.load(Ordering::SeqCst)
+        ));
         drop(queue_tx);
         if result.is_ok() {
             // Give the writer time to flush what is queued. A client that stopped reading
             // after `shutdown` must not keep the process alive, so the wait is bounded and
             // the writer is left to end with the process. After an error the transport may
             // be stuck, so nothing waits for it.
-            let _ = flushed.recv_timeout(FLUSH_WAIT);
+            crate::dbg_mark("flush_wait_before");
+            let f = flushed.recv_timeout(FLUSH_WAIT);
+            crate::dbg_mark(if f.is_err() { "flush_wait_after timeout" } else { "flush_wait_after flushed" });
         }
         result
     }
@@ -616,6 +636,15 @@ fn worker(shared: &Shared, jobs: &Receiver<String>, out: &Sender<Message>) {
                 continue;
             };
             let diagnostics = shared.diagnostics(&text, &analysis);
+            let n = DBG_LINTED.fetch_add(1, Ordering::SeqCst) + 1;
+            if DBG_AFTER_MAIN.load(Ordering::SeqCst) {
+                let m = DBG_LINTED_AFTER_MAIN.fetch_add(1, Ordering::SeqCst) + 1;
+                if m == 1 || m % 100 == 0 {
+                    crate::dbg_mark(&format!("worker_after_main linted_after_main={m} total={n}"));
+                }
+            } else if n == 1 || n % 100 == 0 {
+                crate::dbg_mark(&format!("worker linted={n}"));
+            }
             // Check and queue under one lock: a close that follows queues its clear after
             // this message, and a close that came first has removed the document. Only the
             // queue is touched here, never the transport.

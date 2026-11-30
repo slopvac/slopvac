@@ -1249,6 +1249,7 @@ fn stopped_reader_run(documents: usize) -> Stopped {
         }
     }
     let unread = documents.saturating_sub(received);
+    slopvac_lsp::dbg_mark(&format!("test documents={documents} shutdown_response_read received={received} unread={unread}"));
     let outcome = if unread * PUBLISH_BYTES < MIN_UNREAD_BYTES {
         None
     } else {
@@ -1256,6 +1257,7 @@ fn stopped_reader_run(documents: usize) -> Stopped {
             .write_all(frame(r#"{"jsonrpc":"2.0","method":"exit"}"#).as_bytes())
             .expect("write exit");
         stdin.flush().expect("flush");
+        slopvac_lsp::dbg_mark("test exit_sent");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
             if let Some(status) = child.lock().unwrap().try_wait().expect("wait") {
@@ -1267,6 +1269,7 @@ fn stopped_reader_run(documents: usize) -> Stopped {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     };
+    slopvac_lsp::dbg_mark(&format!("test outcome={outcome:?}"));
     finished.store(true, Ordering::SeqCst);
     let _ = child.lock().unwrap().kill();
     // Reap the child so discarded attempts leave no zombie behind.
