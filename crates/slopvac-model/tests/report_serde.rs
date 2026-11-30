@@ -10,7 +10,8 @@ use slopvac_model::{ConfigSource, Notice, Report};
 
 const BARE: &str = r#"{"code":"extract-budget","level":"warning","message":"Extraction stopped."}"#;
 const WITH_DATA: &str = r#"{"code":"extract-budget","level":"warning","message":"Extraction stopped.","data":{"budget":"segments","limit":1000000}}"#;
-const EMPTY_DATA: &str = r#"{"code":"lint-failed","level":"warning","message":"Extraction stopped.","data":{}}"#;
+const EMPTY_DATA: &str =
+    r#"{"code":"lint-failed","level":"warning","message":"Extraction stopped.","data":{}}"#;
 
 fn bare_notice() -> Notice {
     serde_json::from_str(BARE).unwrap()
