@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Lint the guidance text that `slopvac prime write` and `slopvac prime review` render.
+# Lint the guidance text that `slopvac prime write`, `slopvac prime review` and
+# `slopvac prime report` render.
 #
 # Usage: gate_prime_prose.sh <slopvac-binary> <v3-config> <output-dir>
 #
@@ -8,9 +9,14 @@
 # file, a directory it cannot inspect and a non-empty directory. It never deletes a file, and
 # `noclobber` makes a write fail rather than truncate a file that appears during the run.
 #
-# The script renders every conditional branch of the two topics, then lints the files with
+# The script renders every conditional branch of the three topics, then lints the files with
 # the 3.x binary. Exit 0 passes, exit 1 means a gate failed and exit 2 means the run was
 # incomplete. Every nonzero lint exit fails the script, so an incomplete run never passes.
+#
+# The binary renders the `report` branches of a stable build: every render gets its own
+# state directory, and the one for consent on holds a valid record. Every local build is a
+# stable build, so the release-candidate branch comes from the `slopvac-agents` example
+# `prime_report_candidate`, built with cargo from this checkout.
 #
 # Branches and the render that covers each one (tests/test_prime_prose_gate.py checks this):
 #   write.md.j2   level minimal / default / full      write-minimal, write-ask, write-full
@@ -20,6 +26,9 @@
 #                 review_depth self / subagent /      review-<type>-<depth>
 #                   adversary
 #                 level != minimal (verdict block)    review-auto-subagent-minimal and the rest
+#   report.md.j2  candidate, consent on (unattended)  report-candidate-on
+#                 stable, consent on                  report-stable-on
+#                 consent off or unset                report-stable-unset
 set -euo pipefail
 # Never overwrite a file that exists: a write into the output directory fails instead.
 set -o noclobber
@@ -33,6 +42,8 @@ refuse() {
 bin=$(realpath "$1")
 config=$(realpath "$2")
 out=$3
+# The checkout this script belongs to, where cargo builds the release-candidate render.
+checkout=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 
 # A trailing slash makes `-L` test the link's target, so strip trailing separators first.
 # A bare `/` stays as it is.
@@ -57,16 +68,22 @@ else
 fi
 out=$(realpath "$out")
 
-# Render `prime <topic> [flags]` to <name>.md with [guidance] values from the remaining lines.
+# Render `prime <topic> [flags]` to <name>.md with [guidance] values from the fourth argument.
+# The render reads its consent record from its own state directory, <out>/work/<name>/state;
+# a record in the fifth argument goes there, and without one the directory stays empty.
 render() {
-  local name=$1 topic=$2 flags=$3 guidance=$4
-  mkdir -p "$out/work/$name"
+  local name=$1 topic=$2 flags=$3 guidance=$4 record=${5:-}
+  mkdir -p "$out/work/$name/state/slopvac"
+  if [ -n "$record" ]; then
+    printf '%s\n' "$record" > "$out/work/$name/state/slopvac/reporting.json"
+  fi
   {
     cat "$config"
     printf '\n[guidance]\n%s\n' "$guidance"
   } > "$out/work/$name/slopvac.toml"
   # shellcheck disable=SC2086 # the flags are a fixed word list
-  (cd "$out/work/$name" && "$bin" prime "$topic" $flags) > "$out/$name.md"
+  (cd "$out/work/$name" && XDG_STATE_HOME="$out/work/$name/state" "$bin" prime "$topic" $flags) \
+    > "$out/$name.md"
 }
 
 render write-minimal write "--level minimal" 'review = "off"'
@@ -82,6 +99,14 @@ for depth in self subagent adversary; do
   render "review-auto-$depth" review "" "review_depth = \"$depth\""
 done
 render review-auto-subagent-minimal review "--level minimal" 'review_depth = "subagent"'
+
+# A consent-on record as `slopvac report consent on` writes it. The job runs in CI, where that
+# command refuses to record a consent, so the script writes the record itself.
+record=$(printf '{"schema": 1, "consent": "on", "recorded": %s, "unattended": []}' "$(date +%s)")
+render report-stable-on report "" 'report = "ask"' "$record"
+render report-stable-unset report "" 'report = "ask"'
+(cd "$checkout" && cargo run -q -p slopvac-agents --example prime_report_candidate) \
+  > "$out/report-candidate-on.md"
 
 cat "$config" > "$out/slopvac.toml"
 cd "$out"
