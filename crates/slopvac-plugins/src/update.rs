@@ -734,6 +734,10 @@ impl Updater<'_> {
                 .map(|s| (locked_version.as_str(), s.not_before.as_str())),
             allow_downgrade: false,
         };
+        let _early = {
+            let _lock = self.store.lock()?;
+            cached_layer(self.store, id, &by_digest, layer, || Ok(client))?
+        };
         let verified =
             fetch_and_verify(client, &by_digest, &manifest, self.policy, &expect).map_err(
                 |source| SyncError::Sign {
