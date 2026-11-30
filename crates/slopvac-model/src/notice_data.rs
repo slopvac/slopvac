@@ -260,7 +260,7 @@ pub struct PluginContentNotAppliedNoticeData {
     /// The kinds of file that the plugin provides and the run does not apply, each once, in
     /// the order `style`, `genre`, `terms`, `tagger`, `blocklist`.
     #[schemars(transform = ordered_kinds)]
-    pub kinds: Vec<PluginContentKind>,
+    kinds: Vec<PluginContentKind>,
 }
 
 /// `kinds` takes exactly what the reader takes: one of the ordered non-empty subsets of
@@ -333,6 +333,14 @@ impl PluginContentNotAppliedNoticeData {
             plugin: plugin.into(),
             kinds,
         })
+    }
+
+    /// The kinds of file that the plugin provides and the run does not apply: at least one,
+    /// each once, in the order of [`PluginContentKind::ALL`]. The list is read-only, so the
+    /// data always keeps the shape that the schema and the reader take.
+    #[must_use]
+    pub fn kinds(&self) -> &[PluginContentKind] {
+        &self.kinds
     }
 }
 

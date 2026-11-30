@@ -89,7 +89,7 @@ fn the_content_not_applied_data_lists_each_kind_once_in_order() {
     )
     .expect("at least one kind");
 
-    assert_eq!(data.kinds, [K::Style, K::Terms, K::Blocklist]);
+    assert_eq!(data.kinds(), [K::Style, K::Terms, K::Blocklist]);
 }
 
 #[test]
