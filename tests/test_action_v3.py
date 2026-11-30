@@ -700,6 +700,16 @@ def test_a_clean_document_passes_the_gate(real_run):
     assert (code, outputs["passed"]) == (0, "true")
 
 
+def test_a_report_that_fails_after_a_passing_gate_sets_passed_false(real_run):
+    # A directory at the SARIF destination: the binary cannot save that report and exits 2.
+    (real_run.workspace / "blocked.sarif").mkdir()
+    code, outputs = real_run("clean.md", SARIF_FILE="blocked.sarif")
+    gate = json.loads(Path(outputs["json-file"]).read_text(encoding="utf-8"))
+    assert gate["summary"]["passed"] is True
+    assert code == action.INCOMPLETE
+    assert outputs["passed"] == "false"
+
+
 def test_every_format_reports_the_same_number_of_findings(reports):
     outputs, texts = reports
     (run_,) = json.loads(texts["sarif"])["runs"]
