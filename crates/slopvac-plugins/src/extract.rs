@@ -2719,8 +2719,6 @@ mod single_read_tests {
 
 #[cfg(test)]
 mod scan_tests {
-    use std::io::Write as _;
-
     use rstest::rstest;
 
     use super::*;
@@ -2756,8 +2754,12 @@ mod scan_tests {
         let bytes = targz(&files);
         let store = tempfile::tempdir().unwrap();
 
-        let extracted = extract_targz(bytes.as_slice(), &store.path().join("trees"), Limits::default())
-            .unwrap();
+        let extracted = extract_targz(
+            bytes.as_slice(),
+            &store.path().join("trees"),
+            Limits::default(),
+        )
+        .unwrap();
         let scanned = scan_targz(bytes.as_slice(), Limits::default())
             .unwrap()
             .finish()
