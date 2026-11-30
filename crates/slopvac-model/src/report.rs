@@ -649,7 +649,7 @@ pub struct RunSummary {
     pub per_100_words: Density,
     /// Score, 0 to 100.
     pub score: Score,
-    /// True when every document passed its gate.
+    /// True when the run is complete and every document passed its gate. An incomplete run reports false.
     pub passed: bool,
     /// Per-category rollup.
     pub categories: Vec<CategorySummary>,
