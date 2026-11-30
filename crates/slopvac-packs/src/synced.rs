@@ -578,7 +578,6 @@ fn load_inner(
         // The cached list decides from the lock entry alone, so the check runs before any other
         // and reads no file of the plugin. A revoked plugin's trust records are inert, so it is
         // refused whatever its trust.
-        refuse_revoked(&locked, revocations)?;
         let id = locked.id.to_string();
         if locked.slopvac_api > host_api() {
             return Err(SyncedError::ApiUnsupported {
@@ -615,6 +614,7 @@ fn load_inner(
                 });
             }
         };
+        refuse_revoked(&locked, revocations)?;
         // The hash comes from the lock and the cached archive, or from the lock alone for a
         // directory that sync used in place, never from a store record, and the tree must hash
         // to it before any file is read (threat model E8).
