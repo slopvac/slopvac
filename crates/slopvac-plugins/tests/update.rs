@@ -590,6 +590,26 @@ fn a_key_that_is_not_pinned_is_refused_and_the_lock_stays() {
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
+/// The hex digest of the pack layer of `r`.
+fn layer_hex(r: &Release) -> String {
+    let manifest: Manifest = serde_json::from_slice(&r.manifest).unwrap();
+    let digest = manifest.layers[0].digest.to_string();
+    digest.split_once(':').unwrap().1.to_owned()
+}
+
+/// Nothing fetched the pack layer of `r`, and the plugin store holds no copy of it.
+fn assert_no_payload(server: &Server, env: &Env, r: &Release) {
+    let layer = layer_hex(r);
+    let fetched: Vec<String> = server
+        .requests()
+        .into_iter()
+        .map(|req| req.path)
+        .filter(|path| path.contains(&layer))
+        .collect();
+    assert!(fetched.is_empty(), "{fetched:?}");
+    assert!(!env.blobs().contains(&layer), "{:?}", env.blobs());
+}
+
 #[test]
 fn a_revoked_artifact_is_refused() {
     let key = Key::new();
@@ -622,6 +642,7 @@ fn a_revoked_artifact_is_refused() {
     );
     assert_eq!(report.exit_code(), 2);
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    assert_no_payload(&server, &env, &v130);
 }
 
 #[test]
@@ -655,6 +676,7 @@ fn a_revoked_signing_key_is_refused() {
         report.packs[0]
     );
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    assert_no_payload(&server, &env, &v130);
 }
 
 #[test]
@@ -2018,4 +2040,44 @@ fn a_refused_signature_leaves_no_layer_in_the_store() {
     let layer = manifest.layers[0].digest.to_string();
     let layer = layer.split_once(':').unwrap().1.to_owned();
     assert!(!env.blobs().contains(&layer), "{:?}", env.blobs());
+}
+
+#[test]
+fn update_leaves_a_damaged_cached_layer_in_place_and_updates_from_a_fresh_fetch() {
+    let key = Key::new();
+    let v120 = release(&key, "style", "1.2.0", FLOOR);
+    let v130 = release(&key, "style", "1.3.0", LATER);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let env = Env::new();
+    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+    drop(env.store().lock().unwrap());
+    let layer = layer_hex(&v130);
+    let damaged = env.dir.path().join("store/blobs").join(&layer);
+    fs::write(&damaged, b"not the pack layer").unwrap();
+    let c = client();
+
+    let report = env
+        .update(
+            Network::Online(&c),
+            &policy(&server.registry(), &[&key]),
+            &ranges(&[("style", "^1.2")]),
+            &[],
+        )
+        .unwrap();
+
+    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+    assert!(
+        matches!(&report.packs[0].outcome, Outcome::Updated { to } if *to == version("1.3.0")),
+        "{:?}",
+        report.packs[0]
+    );
+    assert_eq!(fs::read(&damaged).unwrap(), b"not the pack layer");
+    assert_eq!(
+        server
+            .requests()
+            .iter()
+            .filter(|req| req.path.contains(&layer))
+            .count(),
+        1
+    );
 }
