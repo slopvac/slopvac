@@ -215,7 +215,9 @@ fn an_excluded_code_is_defined_by_its_enums_and_has_no_row(
     assert!(!rows.is_empty(), "the `{block}` table has no rows");
     let mut problems = Vec::new();
     for (code, reason) in excluded {
-        assert!(!reason.is_empty());
+        if reason.is_empty() {
+            problems.push(format!("excluded `{code}` has no reason"));
+        }
         if !defined.contains(code) {
             problems.push(format!("excluded `{code}` is not defined"));
         }
@@ -236,14 +238,14 @@ mod reader {
 
     /// A marked table at `indent` with a header, a separator and one row per code.
     fn table(indent: &str, codes: &[&str]) -> String {
-        let mut out = format!(
-            "{indent}<!-- codes:t begin -->\n{indent}| Code | Meaning |\n{indent}| --- | --- |\n"
-        );
-        for code in codes {
-            out.push_str(&format!("{indent}| `{code}` | m |\n"));
-        }
-        out.push_str(&format!("{indent}<!-- codes:t end -->\n"));
-        out
+        let rows: String = codes
+            .iter()
+            .map(|code| format!("{indent}| `{code}` | m |\n"))
+            .collect();
+        format!(
+            "{indent}<!-- codes:t begin -->\n{indent}| Code | Meaning |\n{indent}| --- | --- |\n\
+             {rows}{indent}<!-- codes:t end -->\n"
+        )
     }
 
     fn codes(doc: &str) -> Result<Vec<String>, String> {
