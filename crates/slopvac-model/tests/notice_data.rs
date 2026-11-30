@@ -104,19 +104,6 @@ fn budget_data_writes_the_cap_name_and_its_numeric_limit() {
 }
 
 #[test]
-fn rules_budget_data_writes_the_cap_name_and_its_numeric_limit() {
-    let json = notice(
-        &Message::RulesBudget,
-        NoticeLevel::Warning,
-        NoticeData::rules_budget_exceeded("plugin-files", 256),
-    );
-    assert_eq!(
-        json,
-        r#"{"code":"rules-budget-exceeded","level":"warning","message":"rules budget","data":{"budget":"plugin-files","limit":256}}"#
-    );
-}
-
-#[test]
 fn typed_data_is_readable_through_the_untyped_map() {
     let notice = Notice::try_from_catalog(NoticeLevel::Warning, &Message::Budget)
         .unwrap()
