@@ -978,7 +978,7 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
                     .collect();
                 ids.join(", ")
             };
-            let text = match (change.added.is_empty(), change.removed.is_empty()) {
+            let text = match (true, true) {
                 (false, true) => CliText::UpdateRequiresAdded {
                     id: id.clone(),
                     added: list(&change.added),
