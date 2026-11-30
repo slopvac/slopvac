@@ -13,7 +13,7 @@ use std::path::Path;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
-/// One line of prose with several slop-lexicon words, which fails the `normal` gate.
+/// One line of prose with seven slop-lexicon errors, which fails the `normal` gate.
 const SLOPPY: &str = "# Title\n\nWe leverage a robust, seamless solution to delve into the data. It is important to note that this is a game-changer.\n";
 const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
 
