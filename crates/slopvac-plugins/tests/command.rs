@@ -19,6 +19,7 @@ mod support;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use std::collections::BTreeMap;
 use std::error::Error as _;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -1279,11 +1280,14 @@ fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
 /// each id in `requires`.
 fn style_130_requiring(requires: &[&str]) -> (signed_fixture::Key, signed_fixture::Published) {
     let key = signed_fixture::Key::primary();
-    let entries: String = requires
-        .iter()
-        .map(|id| format!("\n[[requires]]\nid = \"{id}\"\nversion = \"^1\"\n"))
-        .collect();
-    let manifest = common::plugin_manifest("style", "1.3.0", "data") + &entries;
+    let mut manifest = common::plugin_manifest("style", "1.3.0", "data");
+    for id in requires {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "writing to a `String` cannot fail"
+        )]
+        let _ = write!(manifest, "\n[[requires]]\nid = \"{id}\"\nversion = \"^1\"\n");
+    }
     let p = signed_fixture::publish(
         &key,
         "acme",
