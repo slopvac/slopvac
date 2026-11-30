@@ -644,3 +644,37 @@ fn a_refused_load_shows_on_the_extended_file_that_lists_the_plugin(
     );
     session.finish();
 }
+
+/// When the project config replaces the `plugins` list of a file it extends, a refused load
+/// shows on the project config, whose list wins, and not on the extended file.
+#[test]
+fn a_refused_load_shows_on_the_file_whose_plugins_list_replaces_the_extended_one() {
+    let sandbox = Sandbox::new();
+    fs::create_dir_all(sandbox.project().join("config")).unwrap();
+    sandbox.write(
+        "config/base.toml",
+        "schema_version = 3\n\n[[plugins]]\nid = \"other\"\nsource = \"dist/other.tar.gz\"\n",
+    );
+    sandbox.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"config/base.toml\"]\n\n[[plugins]]\nid = \"acme\"\n\
+         source = \"dist/acme.tar.gz\"\n",
+    );
+    sandbox.write(
+        ".slopvac/plugins.lock",
+        "schema_version = 3\nplugins = []\n",
+    );
+    sandbox.write("doc.md", DOC);
+
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let published = session.published_until(&doc);
+
+    assert_eq!(
+        uris_with(&published, "plugin-not-locked"),
+        [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+    session.finish();
+}
