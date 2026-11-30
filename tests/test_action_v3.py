@@ -700,14 +700,35 @@ def test_a_clean_document_passes_the_gate(real_run):
     assert (code, outputs["passed"]) == (0, "true")
 
 
-def test_a_report_that_fails_after_a_passing_gate_sets_passed_false(real_run):
+@pytest.mark.parametrize(
+    ("document", "env", "gate_passed", "expected"),
+    [
+        pytest.param(
+            "clean.md",
+            {"SARIF_FILE": "blocked.sarif"},
+            True,
+            (action.INCOMPLETE, "false"),
+            id="renderer-failure",
+        ),
+        pytest.param("clean.md", {}, True, (action.OK, "true"), id="clean-run"),
+        pytest.param(
+            "slop.md",
+            {"FAIL_ON_FINDINGS": "false"},
+            False,
+            (action.OK, "false"),
+            id="findings-not-failing",
+        ),
+    ],
+)
+def test_passed_is_true_only_for_a_complete_run_that_met_every_threshold(
+    real_run, document, env, gate_passed, expected
+):
     # A directory at the SARIF destination: the binary cannot save that report and exits 2.
     (real_run.workspace / "blocked.sarif").mkdir()
-    code, outputs = real_run("clean.md", SARIF_FILE="blocked.sarif")
+    code, outputs = real_run(document, **env)
     gate = json.loads(Path(outputs["json-file"]).read_text(encoding="utf-8"))
-    assert gate["summary"]["passed"] is True
-    assert code == action.INCOMPLETE
-    assert outputs["passed"] == "false"
+    assert gate["summary"]["passed"] is gate_passed
+    assert (code, outputs["passed"]) == expected
 
 
 def test_every_format_reports_the_same_number_of_findings(reports):
