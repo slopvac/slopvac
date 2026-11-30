@@ -21,6 +21,15 @@ reason_helpers! {
 pub(crate) fn detector(name: &str) -> EngineText {
     EngineText::DuplicateDetector { name: name.into() }
 }
+pub(crate) fn rule_match(
+    rule: &slopvac_model::RuleId,
+    source: &slopvac_text::TextError,
+) -> EngineText {
+    EngineText::RuleMatchFailed {
+        rule: rule.as_str().to_owned(),
+        reason: source.reason().to_owned(),
+    }
+}
 pub(crate) fn no_rule(rule: &impl ToString) -> EngineText {
     EngineText::NoRule {
         rule: rule.to_string(),

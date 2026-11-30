@@ -261,10 +261,7 @@ pub enum EngineError {
     Text(#[from] TextError),
     /// A rule's pattern failed while matching, for example on a match limit. The text names the
     /// rule by its qualified id and gives the reason, never the pattern or the document text.
-    #[error("{}", crate::messages::EngineText::RuleMatchFailed {
-        rule: .rule.as_str().to_owned(),
-        reason: .source.reason().to_owned(),
-    })]
+    #[error("{}", crate::messages::rule_match(.rule, .source))]
     RuleMatch {
         /// The qualified id of the rule that was matching.
         rule: RuleId,
@@ -1726,7 +1723,9 @@ impl Run<'_> {
             for unit in self.prepared.units(scope)? {
                 matcher_work::entered(loaded.kind());
                 let ranges: Vec<Range<usize>> = match &sentence_case {
-                    Some(check) => check.find(unit.text).map(|found| found.into_iter().collect()),
+                    Some(check) => check
+                        .find(unit.text)
+                        .map(|found| found.into_iter().collect()),
                     None => loaded.find_all(unit.text),
                 }
                 .map_err(|source| EngineError::RuleMatch {
