@@ -626,7 +626,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-84 | A data plugin synced under a pinned key, then `lint` after the user removes the pin, and again after `plugins rotate` replaces it. | Both runs: `signature-invalid`, exit 2, and no rule from the plugin. The lockfile and the store are unchanged. |
 | TM-85 | A data plugin synced under a pinned key, then `lint` after the lock entry's `signature` is deleted, and again after its `key_id` is changed to another key's. | `sync-unsigned`, then `signature-invalid`, each with exit 2 and no rule from the plugin. The lockfile and the store are unchanged. |
 | TM-88 | `report --gh --unattended` on a stable build, with the consent off or unset, with `DO_NOT_TRACK` set to `1`, `0` or any other non-empty value, with a title that an open issue already has, and as a fourth filing in 24 hours. `--include-text` with `--unattended`. A stable build, and a release candidate with the consent on, each with a `slopvac.toml` that does not parse. | Each refuses with its own code, runs no `gh issue create` and leaves the record as it was. `--include-text` is a usage error. A broken configuration does not change the refusal on a stable build. The release candidate refuses with the code of the configuration error. |
-| TM-89 | An unattended report whose field holds a GitHub token. | `report-private-data` names the field and the kind and never the token. No `gh` call, record unchanged. |
+| TM-89 | An unattended report whose field holds a GitHub token. | `report-private-data` names the field and the kind `credential` (policies.md, section 1.5) and never the token. No `gh` call, record unchanged. |
 | TM-90 | A fourth filing after three, and a filing with no record in a fresh state directory. | The fourth refuses with `report-rate-limited`. The second refuses with `report-consent-missing`. |
 | TM-91 | `SLOPVAC_REPORTING=on` with no record, and a project that sets `guidance.report = "off"` with the consent on. | The first refuses with `report-consent-missing`. The second refuses with `report-project-off`. |
 | TM-92 | `report consent on`, then `report consent show`. | `show` prints the value and the time it was recorded. |
@@ -679,7 +679,6 @@ Tests with no implementation yet, which 3.0.0-rc.1 needs:
 - TM-55: a limit hit in a lint run, with exit 2 and the rule named.
 - TM-57: the verbs that set limits, and callouts.
 - TM-59: a plugin style that turns off another plugin's rule (`slopvac-8l4.9.141`).
-- TM-89: the kind in the `report-private-data` message.
 
 TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
 
