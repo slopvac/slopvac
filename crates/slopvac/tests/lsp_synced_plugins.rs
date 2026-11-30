@@ -425,9 +425,11 @@ fn a_lock_change_loads_the_plugins_again() {
         &json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
     );
     let lock = sandbox.project().join(".slopvac/plugins.lock");
-    session.wait_for(|m| {
-        m["method"] == "client/registerCapability" && watches(m, &lock.display().to_string())
-    });
+    let registration = session.wait_for(|m| m["method"] == "client/registerCapability");
+    assert!(
+        watches(&registration, &lock.display().to_string()),
+        "{registration}"
+    );
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
     let before = session.diagnostics(&doc);
