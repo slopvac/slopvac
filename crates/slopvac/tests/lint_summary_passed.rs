@@ -17,9 +17,6 @@ use snapbox::cmd::{Command, cargo_bin};
 const SLOPPY: &str = "# Title\n\nWe leverage a robust, seamless solution to delve into the data. It is important to note that this is a game-changer.\n";
 const CLEAN: &str = "# Title\n\nThe cat sat on the mat.\n";
 
-/// The document size cap (policies.md 1.9).
-const CAP: u64 = 64 * 1024 * 1024;
-
 /// `slopvac` in `project`, with per-user directories under `home` and no ambient settings.
 fn slopvac(project: &Path, home: &Path) -> Command {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
@@ -121,9 +118,8 @@ fn a_run_stopped_by_the_match_limit_does_not_pass() {
 #[test]
 fn a_run_whose_only_input_is_refused_does_not_pass() {
     let (_sandbox, project, home) = sandbox();
-    fs::File::create(project.join("doc.md"))
-        .and_then(|f| f.set_len(CAP + 1))
-        .expect("sparse file over the cap");
+    // Bytes that are not UTF-8: the run refuses the file and lints nothing.
+    fs::write(project.join("doc.md"), [0xff, 0xfe, b'\n']).unwrap();
 
     let (code, report, output) = lint_json(&project, &home);
 
