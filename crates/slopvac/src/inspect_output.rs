@@ -56,14 +56,8 @@ impl<'a> RulesOutput<'a> {
             .cloned()
             .unwrap_or_else(|| PackId::new(CORE_PACK).expect("core is a valid plugin id"));
         let categories = set
-            .sets()
-            .iter()
-            .flat_map(|plugin| {
-                plugin
-                    .categories()
-                    .iter()
-                    .map(move |category| CategoryOutput::new(plugin.pack(), category))
-            })
+            .plugin_categories()
+            .map(|(plugin, category)| CategoryOutput::new(plugin, category))
             .collect();
         Self {
             schema_version: SchemaVersion,

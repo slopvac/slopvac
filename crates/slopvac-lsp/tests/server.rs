@@ -720,6 +720,56 @@ fn a_lint_of_a_closed_document_does_not_leak_into_its_reopened_version() {
     client.finish().unwrap();
 }
 
+/// Reports the start of every lint on `started`, then waits on `release`, which the test
+/// never sends. Its sender lives as long as the test, so every lint stays held.
+struct HeldForever {
+    started: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+}
+
+impl Linter for HeldForever {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        self.started.send(()).unwrap();
+        // It fails only when the test ends and drops the sender, so the lint just returns.
+        let _ = self.release.recv();
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// A lint that never ends does not keep the server alive after `shutdown` and `exit`.
+#[test]
+fn serve_returns_after_exit_while_a_lint_never_ends() {
+    // The server waits up to 5 s for the worker and then up to 5 s for the writer, so it
+    // returns within 10 s. The bound is three times that, for a loaded machine.
+    const BOUND: Duration = Duration::from_secs(30);
+    let (started_tx, started) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded::<()>();
+    let linter = HeldForever {
+        started: started_tx,
+        release: release_rx,
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at(URI, "held");
+    started.recv_timeout(WAIT).unwrap();
+    client.request("shutdown", &Value::Null);
+    client.notify("exit", &Value::Null);
+    let server = client.server.take().unwrap();
+    let (done_tx, done) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        // It fails only when the test stopped waiting, and the test then fails on its own.
+        let _ = done_tx.send(server.join().unwrap());
+    });
+    let exit = done
+        .recv_timeout(BOUND)
+        .expect("serve returns within the bound");
+    assert_eq!(exit.unwrap(), Exit::AfterShutdown);
+    drop(release);
+}
+
 struct Unchecked;
 
 impl Linter for Unchecked {

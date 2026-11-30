@@ -11,8 +11,10 @@ no environment.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import subprocess
 from copy import deepcopy
 from pathlib import Path
 
@@ -471,6 +473,11 @@ GATE_COMMAND = [
     "scripts/release_gate.py",
     "--commands-only",
 ]
+# The one accepted form of the step: the command-only argv, plus `--tag` and the tag as
+# one argument when GATE_TAG is set. A pull request run has no tag, so the expansion
+# adds nothing there.
+GATE_RUN = shlex.join(GATE_COMMAND) + ' ${GATE_TAG:+--tag "$GATE_TAG"}'
+GATE_STEP_ENV = {"GATE_TAG": "${{ inputs.tag }}"}
 
 
 def gate_run_step(docs: dict[str, dict]) -> dict:
@@ -482,7 +489,7 @@ def gate_run_step(docs: dict[str, dict]) -> dict:
 
 
 def test_the_gate_step_runs_the_command_only_argv_exactly(docs):
-    assert shlex.split(gate_run_step(docs)["run"]) == GATE_COMMAND
+    assert gate_run_step(docs)["run"] == GATE_RUN
 
 
 @pytest.mark.parametrize("where", ["step", "job", "workflow"])
@@ -525,23 +532,112 @@ def test_the_gate_step_runs_in_a_shell_that_stops_on_error(docs):
     "key", ["if", "env", "working-directory", "timeout-minutes", "shell", "id"]
 )
 def test_the_gate_step_sets_no_key_that_could_skip_or_reconfigure_it(docs, key):
-    assert key not in gate_run_step(docs)
+    step = gate_run_step(docs)
+    if key == "env":
+        # The step's only env is the tag the caller passes in.
+        assert step.get("env") == GATE_STEP_ENV
+    else:
+        assert key not in step
 
 
 def test_the_gate_step_is_last_and_the_job_has_no_other_skip(docs):
     """The gate step is the job's last step, so no later step can matter.
 
     A step-level `if` would leave the job green without running one item, so the step
-    keeps only `name` and `run`. The job's own `if` is the draft skip and nothing else,
-    and no `defaults` can move the working directory or the shell. The job `env` is pinned
-    exactly, and the workflow sets none.
+    keeps only `name`, `run` and the tag in `env`. The job's own `if` is the draft skip
+    and nothing else, and no `defaults` can move the working directory or the shell. The
+    job `env` is pinned exactly, and the workflow sets none.
     """
     job = gate_job(docs)
     step = gate_run_step(docs)
     assert job["steps"][-1] is step
-    assert set(step) == {"name", "run"}
+    assert set(step) == {"name", "run", "env"}
     assert job["if"] == "github.event.pull_request.draft != true"
     assert "defaults" not in job
     assert "defaults" not in docs[GATE_WORKFLOW]
     assert job["env"] == {"SLOPVAC_REQUIRE_NEXTEST": "1"}
     assert "env" not in docs[GATE_WORKFLOW]
+
+
+# --- the gate learns which tag it runs for --------------------------------------
+
+# The tag expression each caller already classifies: publish-pypi.yml's `validate` job
+# parses `inputs.tag || github.ref_name`, and release.yml's `route` job reads
+# `github.ref_name` (its gate job runs only on a tag push).
+CALLER_TAG = {
+    "publish-pypi.yml": "${{ inputs.tag || github.ref_name }}",
+    "release.yml": "${{ github.ref_name }}",
+}
+INPUT_TAG = re.compile(r"\$\{\{\s*inputs\.tag\s*\}\}")
+
+
+def test_the_gate_workflow_requires_a_tag_from_its_callers():
+    # BaseLoader reads every scalar as a string, so this reads the file with the YAML
+    # types: `required` must be the boolean true, not a string. That loader reads the
+    # `on` key as the boolean True.
+    typed = yaml.safe_load((WORKFLOWS / GATE_WORKFLOW).read_text(encoding="utf-8"))
+    call = typed[True]["workflow_call"] or {}
+    tag = (call.get("inputs") or {}).get("tag") or {}
+    assert (tag.get("required"), tag.get("type")) == (True, "string")
+    assert tag.get("required") is True
+
+
+@pytest.mark.parametrize("workflow", RELEASE_WORKFLOWS)
+def test_each_release_workflow_passes_its_tag_to_the_gate(docs, workflow):
+    job = docs[workflow]["jobs"][GATE]
+    assert job["uses"] == f"./.github/workflows/{GATE_WORKFLOW}"
+    assert job.get("with") == {"tag": CALLER_TAG[workflow]}
+
+
+def gate_argv(docs: dict[str, dict], tag_input: str) -> list[str]:
+    """The argv the gate step hands to `uv`, when the `tag` input is `tag_input`.
+
+    The step runs in bash with `uv` replaced by a function that prints its arguments, and
+    with the workflow, job and step env, where `${{ inputs.tag }}` takes the value. A
+    pull request run has no input, so an empty value stands for it. No expression may be
+    pasted into the script itself, where a tag name would be shell syntax.
+    """
+    step = gate_run_step(docs)
+    assert "${{" not in step["run"]
+    env = {
+        **(docs[GATE_WORKFLOW].get("env") or {}),
+        **(gate_job(docs).get("env") or {}),
+        **(step.get("env") or {}),
+    }
+    resolved = {k: INPUT_TAG.sub(lambda _: tag_input, v) for k, v in env.items()}
+    assert not [k for k, v in resolved.items() if "${{" in v]
+    script = 'uv() { printf "%s\\0" "$@"; }\n' + step["run"]
+    done = subprocess.run(
+        ["bash", "-e", "-c", script],
+        env={"PATH": os.environ["PATH"], **resolved},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.split("\0")[:-1]
+
+
+@pytest.mark.parametrize(
+    "tag",
+    ["rc/v3.0.0-rc.1", "v3.0.0", "v3.0.0$(false);exit 0"],
+    ids=["rc", "stable", "shell"],
+)
+def test_the_gate_step_passes_the_tag_input_as_one_argument(docs, tag):
+    assert gate_argv(docs, tag) == [*GATE_COMMAND[1:], "--tag", tag]
+
+
+def test_the_gate_step_passes_no_tag_on_a_pull_request_run(docs):
+    assert gate_argv(docs, "") == GATE_COMMAND[1:]
+
+
+def test_no_workflow_points_the_gate_at_another_pending_list_or_config():
+    """A release run reads the committed pending list and gate config, never a copy."""
+    runs = [
+        (path.name, step["run"])
+        for path in sorted(WORKFLOWS.glob("*.yml"))
+        for job in (load(path.name).get("jobs") or {}).values()
+        for step in job.get("steps") or []
+        if "release_gate.py" in step.get("run", "")
+    ]
+    assert runs
+    assert [name for name, run in runs if re.search(r"--(pending|config)\b", run)] == []

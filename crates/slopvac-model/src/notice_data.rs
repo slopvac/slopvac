@@ -22,6 +22,7 @@ const COMMENT_RULE_NAMED_NOT_RUN: &str = "comment-rule-named-not-run";
 const CASES_RULE_UNCHECKED: &str = "cases-rule-unchecked";
 const EXTRACT_UNSUPPORTED: &str = "extract-unsupported";
 const EXTRACT_BUDGET: &str = "extract-budget";
+const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
 const CONTEXT_BUDGET_EXCEEDED: &str = "context-budget-exceeded";
 const CONFIG_BUDGET_EXCEEDED: &str = "config-budget-exceeded";
 const CONFIG_UNKNOWN_RULE: &str = "config-unknown-rule";
@@ -39,6 +40,9 @@ const RULES_CODES: &[&str] = &[
 
 /// Notice codes whose `data` is an [`UnsupportedNoticeData`].
 const UNSUPPORTED_CODES: &[&str] = &[EXTRACT_UNSUPPORTED];
+
+/// Notice codes whose `data` is a [`DiagramUncheckedNoticeData`].
+const DIAGRAM_UNCHECKED_CODES: &[&str] = &[DIAGRAM_UNCHECKED];
 
 /// Notice codes whose `data` is a [`BudgetNoticeData`].
 const BUDGET_CODES: &[&str] = &[EXTRACT_BUDGET];
@@ -71,6 +75,22 @@ pub struct UnsupportedNoticeData {
     pub document: String,
     /// Name of the unsupported format or diagram type.
     pub kind: String,
+}
+
+/// The diagram that no diagram rule read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct DiagramUncheckedNoticeData {
+    /// The diagram's format, with the same values as `extract-unsupported`'s `kind`.
+    pub kind: String,
+    /// One-based line of the opening fence. Absent for a diagram file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub line: Option<NonZeroUsize>,
 }
 
 /// The cap that stopped an extraction.
@@ -350,6 +370,18 @@ impl PathBudgetNoticeData {
     }
 }
 
+impl DiagramUncheckedNoticeData {
+    /// The data of a diagram of format `kind` that no diagram rule read, with the line of its
+    /// opening fence, or no line for a diagram file.
+    #[must_use]
+    pub fn new(kind: impl Into<String>, line: Option<NonZeroUsize>) -> Self {
+        Self {
+            kind: kind.into(),
+            line,
+        }
+    }
+}
+
 impl UnknownRuleNoticeData {
     /// The data of a rule id that no rule has, with the position of the key when known.
     #[must_use]
@@ -469,6 +501,7 @@ pub struct NoticeData {
 enum Shape {
     Rules(RulesNoticeData),
     Unsupported(UnsupportedNoticeData),
+    DiagramUnchecked(DiagramUncheckedNoticeData),
     Budget(BudgetNoticeData),
     PathBudget(PathBudgetNoticeData),
     UnknownRule(UnknownRuleNoticeData),
@@ -551,6 +584,16 @@ impl NoticeData {
                 document: document.into(),
                 kind: kind.into(),
             }),
+        }
+    }
+
+    /// Data for `diagram-unchecked`: a diagram of format `kind` that no diagram rule read.
+    /// `line` is the line of its opening fence, and `None` for a diagram file.
+    #[must_use]
+    pub fn diagram_unchecked(kind: impl Into<String>, line: Option<NonZeroUsize>) -> Self {
+        Self {
+            code: DIAGRAM_UNCHECKED,
+            shape: Shape::DiagramUnchecked(DiagramUncheckedNoticeData::new(kind, line)),
         }
     }
 
@@ -678,6 +721,8 @@ impl NoticeData {
             PathBudgetNoticeData::deserialize(data).is_ok()
         } else if UNKNOWN_RULE_CODES.contains(&code) {
             UnknownRuleNoticeData::deserialize(data).is_ok()
+        } else if DIAGRAM_UNCHECKED_CODES.contains(&code) {
+            DiagramUncheckedNoticeData::deserialize(data).is_ok()
         } else if MODEL_SAME_CODES.contains(&code) {
             ModelSameNoticeData::deserialize(data).is_ok()
         } else if MODEL_MISMATCH_CODES.contains(&code) {
@@ -714,6 +759,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<ModelSameNoticeData>();
     generator.subschema_for::<ModelMismatchNoticeData>();
     generator.subschema_for::<ItemLocation>();
+    generator.subschema_for::<DiagramUncheckedNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
@@ -721,7 +767,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 7] = [
+    let groups: [(&[&str], &str); 8] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -729,6 +775,7 @@ pub(crate) fn data_conditions() -> Value {
         (UNKNOWN_RULE_CODES, "UnknownRuleNoticeData"),
         (MODEL_SAME_CODES, "ModelSameNoticeData"),
         (MODEL_MISMATCH_CODES, "ModelMismatchNoticeData"),
+        (DIAGRAM_UNCHECKED_CODES, "DiagramUncheckedNoticeData"),
     ];
     Value::Array(
         groups
