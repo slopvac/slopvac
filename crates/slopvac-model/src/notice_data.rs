@@ -237,6 +237,20 @@ impl PluginContentKind {
     }
 }
 
+// `Ord` and the serde names both come from the declaration of `PluginContentKind`. `ALL` must
+// list the variants in that order, so the schema of `kinds`, built from `ALL`, takes the order
+// that the reader checks with `Ord`. The build fails when the two differ.
+const _: () = {
+    let mut at = 0;
+    while at < PluginContentKind::ALL.len() {
+        assert!(
+            PluginContentKind::ALL[at] as usize == at,
+            "PluginContentKind::ALL lists the kinds in their declaration order"
+        );
+        at += 1;
+    }
+};
+
 /// A synced plugin whose files of some kinds the run does not apply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[non_exhaustive]
@@ -245,8 +259,31 @@ pub struct PluginContentNotAppliedNoticeData {
     pub plugin: String,
     /// The kinds of file that the plugin provides and the run does not apply, each once, in
     /// the order `style`, `genre`, `terms`, `tagger`, `blocklist`.
-    #[schemars(length(min = 1), extend("uniqueItems" = true))]
+    #[schemars(transform = ordered_kinds)]
     pub kinds: Vec<PluginContentKind>,
+}
+
+/// `kinds` takes exactly what the reader takes: one of the ordered non-empty subsets of
+/// [`PluginContentKind::ALL`], each written with the kinds' serde names. The subsets are listed
+/// shortest first, then in the order of `Ord`.
+fn ordered_kinds(schema: &mut Schema) {
+    let all = PluginContentKind::ALL;
+    let mut subsets: Vec<Vec<PluginContentKind>> = (1..1_usize << all.len())
+        .map(|mask| {
+            all.iter()
+                .enumerate()
+                .filter(|(at, _)| mask & (1 << at) != 0)
+                .map(|(_, kind)| *kind)
+                .collect()
+        })
+        .collect();
+    subsets.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+    #[expect(
+        clippy::expect_used,
+        reason = "a list of lists of unit variants always serializes"
+    )]
+    let subsets = serde_json::to_value(subsets).expect("the kind subsets serialize");
+    schema.insert("enum".into(), subsets);
 }
 
 /// The wire shape of [`PluginContentNotAppliedNoticeData`], before its `kinds` rule is checked.
