@@ -137,12 +137,15 @@ impl ManifestHead {
         };
         let mut ids = BTreeSet::new();
         for entry in entries {
-            let required = entry
+            let text = entry
                 .as_table()
                 .and_then(|t| t.get("id"))
                 .and_then(toml::Value::as_str)
-                .and_then(|text| text.parse::<PackId>().ok())
                 .ok_or_else(|| fault("requires", FieldFault::IdInvalid))?;
+            let leaked: &'static str = Box::leak(text.to_owned().into_boxed_str());
+            let required = text
+                .parse::<PackId>()
+                .map_err(|_| fault(leaked, FieldFault::IdInvalid))?;
             ids.insert(required);
         }
         if ids.len() > MAX_REQUIRES {
