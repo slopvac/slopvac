@@ -259,6 +259,15 @@ pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     Ok(outcome.exit)
 }
 
+/// The channel that the `report` topic names for a build of `version`, by the test that
+/// `report --unattended` uses.
+fn report_channel(version: &str) -> prime::ReportChannel {
+    match Channel::of(version) {
+        Channel::Stable => prime::ReportChannel::Stable,
+        Channel::Candidate => prime::ReportChannel::Candidate,
+    }
+}
+
 /// `slopvac prime`. The `report` topic follows this build's channel, by the test that
 /// `report --unattended` uses, and the consent in the user's record, which prime only reads.
 pub fn prime(
@@ -266,10 +275,7 @@ pub fn prime(
     env: &dyn crate::env::Env,
     out: &mut dyn Write,
 ) -> Result<u8, CliError> {
-    let channel = match Channel::of(env!("CARGO_PKG_VERSION")) {
-        Channel::Stable => prime::ReportChannel::Stable,
-        Channel::Candidate => prime::ReportChannel::Candidate,
-    };
+    let channel = report_channel(env!("CARGO_PKG_VERSION"));
     let consent = crate::report::consent::for_prime(env);
     let text = prime::run(m, &cli::command(), &cwd(), channel, consent)
         .map_err(|e| agents_error(&e, &cwd()))?;
@@ -437,6 +443,54 @@ mod tests {
         let error = stopped_error(&stopped, &mut Refusing, Path::new("proj"));
 
         assert_eq!(error.code, "review-provider-missing");
+    }
+
+    /// `slopvac prime report` for a build of `version` whose user turned consent on shows the
+    /// unattended steps only on a release candidate. The record sits in a state directory of
+    /// its own, read through the same path as the command's.
+    #[rstest]
+    #[case::candidate("3.0.0-rc.1", true)]
+    #[case::stable("3.0.0", false)]
+    #[case::development("0.0.0", false)]
+    #[case::build_metadata("3.0.0+abc", false)]
+    fn prime_report_files_unattended_only_for_a_candidate_version(
+        #[case] version: &str,
+        #[case] unattended: bool,
+    ) {
+        let state = tempfile::tempdir().unwrap();
+        let dir = state.path().join("slopvac");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("reporting.json"),
+            br#"{"schema":1,"consent":"on","recorded":1700000000,"unattended":[]}"#,
+        )
+        .unwrap();
+        let env = crate::env::MapEnv::new(
+            &[("XDG_STATE_HOME", state.path().to_str().unwrap())],
+            false,
+        );
+        let settings = prime::Settings {
+            report_channel: report_channel(version),
+            report_consent: crate::report::consent::for_prime(&env),
+            ..prime::Settings::default()
+        };
+        let text = prime::render(
+            Some("report"),
+            &settings,
+            &cli::command(),
+            Path::new("/nonexistent"),
+        )
+        .unwrap();
+        assert_eq!(
+            text.contains("--gh --unattended`. It files the issue and prints its URL."),
+            unattended,
+            "{text}"
+        );
+        assert_eq!(
+            text.contains("Unattended filing runs only on a release candidate."),
+            !unattended,
+            "{text}"
+        );
     }
 
     // Owners report paths relative to the project. With a relative root, each variant shows
