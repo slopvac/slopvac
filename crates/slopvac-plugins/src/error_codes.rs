@@ -208,7 +208,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-usage",
-        "The caller used the plugin wrongly, for example an undeclared hook.",
+        "The plugin host refused to start the plugin, or the caller used it wrongly. Before spawn, the host refuses a program file that is missing, is a symlink or is not a file in the plugin tree. It also refuses an environment variable name that is empty, repeated or can load code into the plugin. After start, the code covers wrong use of an open plugin, such as an undeclared hook or a request to a plugin that has shut down.",
     ),
     HostCode::new(
         "binary-format-mismatch",

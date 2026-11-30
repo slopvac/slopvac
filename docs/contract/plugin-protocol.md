@@ -407,7 +407,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `plugin-declaration-mismatch` | The reply disagrees with the hashed manifest (section 4.3). |
 | `request-id-exhausted` | The request counter reached 2^53-1. |
 | `offline-network-needed` | A command that needs the network ran in offline mode. The update commands share this code. |
-| `plugin-usage` | The caller used the plugin wrongly, for example an undeclared hook. |
+| `plugin-usage` | The plugin host refused to start the plugin, or the caller used it wrongly. Before spawn, the host refuses a program file that is missing, is a symlink or is not a file in the plugin tree. It also refuses an environment variable name that is empty, repeated or can load code into the plugin. After start, the code covers wrong use of an open plugin, such as an undeclared hook or a request to a plugin that has shut down. |
 | `binary-format-mismatch` | The signature and the name of a file disagree about its format (section 5.5.1). |
 | `binary-no-source` | A binary extractor found no embedded source in a valid container. The level depends on the name (section 5.5.4). |
 | `binary-input-changed` | A binary file grew between the preflight and the read (section 5.5.6). |
