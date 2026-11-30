@@ -704,7 +704,10 @@ fn text_that_looks_private_refuses_and_names_the_kind_and_field_and_never_the_te
     assert_eq!(err.code, "report-private-data", "{err}");
     // A GitHub token prefix is the kind `credential` (docs/contract/policies.md:117, section 1.5),
     // and the message names it with its field.
-    assert!(err.message.contains("credential in field `output`"), "{err}");
+    assert!(
+        err.message.contains("credential in field `output`"),
+        "{err}"
+    );
     assert!(!err.message.contains(&token), "{err}");
     assert_eq!(w.gh.calls(), 0);
     assert_eq!(w.record(), before);
