@@ -2887,7 +2887,13 @@ mod conformance {
             "style",
             "1.0.0",
             FLOOR,
-            &[("plugin", b"#!/bin/sh\n")],
+            &[
+                ("plugin", b"#!/bin/sh\n"),
+                (
+                    "slopvac-plugin.toml",
+                    common::plugin_manifest("style", "1.0.0", "code").as_bytes(),
+                ),
+            ],
         );
         let new = signed_fixture::publish_as(
             signed_fixture::CODE_TYPE,
@@ -2896,7 +2902,13 @@ mod conformance {
             "style",
             "1.1.0",
             LATER,
-            &[("plugin", b"#!/bin/sh\nexit 0\n")],
+            &[
+                ("plugin", b"#!/bin/sh\nexit 0\n"),
+                (
+                    "slopvac-plugin.toml",
+                    common::plugin_manifest("style", "1.1.0", "code").as_bytes(),
+                ),
+            ],
         );
         let server = style_registry(&[("1.0.0", &old), ("1.1.0", &new)]);
         f.write_lock(&[format!(
@@ -3159,15 +3171,26 @@ fn signed_registry(releases: Vec<(&'static str, signed_fixture::Published)>) -> 
 fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
     let f = Fixture::new();
     let key = signed_fixture::Key::primary();
-    let files: &[(&str, &[u8])] = &[("pack.toml", b"id = \"style\"\n")];
-    let v120 = signed_fixture::publish(&key, "acme", "style", "1.2.0", NOT_BEFORE, files);
+    let (m120, m130) = (
+        common::plugin_manifest("style", "1.2.0", "data"),
+        common::plugin_manifest("style", "1.3.0", "data"),
+    );
+    let pack: &[u8] = b"id = \"style\"\n";
+    let v120 = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.2.0",
+        NOT_BEFORE,
+        &[("pack.toml", pack), ("slopvac-plugin.toml", m120.as_bytes())],
+    );
     let v130 = signed_fixture::publish(
         &key,
         "acme",
         "style",
         "1.3.0",
         "2026-11-05T00:00:00Z",
-        files,
+        &[("pack.toml", pack), ("slopvac-plugin.toml", m130.as_bytes())],
     );
     let digest = v130.digest.clone();
     let entry = format!(

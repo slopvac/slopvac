@@ -1867,7 +1867,7 @@ fn a_new_version_that_raises_the_api_records_it_when_the_host_implements_it() {
     Some(data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 0")),
     "sync-failed",
     "plugin `style`: the manifest's `slopvac_api` cannot go in the lock: must be between 1 and \
-     9,223,372,036,854,775,807"
+     9223372036854775807"
 )]
 #[case::requires_id_invalid(
     Some(data_manifest("style", "1.3.0", "\n[[requires]]\nid = \"Not An Id\"\nversion = \"^1\"\n")),
