@@ -661,6 +661,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-54 | `crates/slopvac-pcre2/tests/limits.rs` | X1 |
 | TM-56 | `crates/slopvac-rules/tests/pattern_cap.rs`, `crates/slopvac-packs/tests/synced.rs` | X3 |
 | TM-58 | `crates/slopvac/tests/input_caps.rs` | X5 |
+| TM-59 | `crates/slopvac/tests/lint_synced_plugins.rs` | X6 |
 | TM-60 (a list that names the plugins key stops a code plugin it signed, and the plugins key is not a revocation root) | `revoke.rs` | K13 |
 | TM-61 | `sign.rs`, `lock_hardening.rs`, `index.rs`, `command.rs`, `crates/slopvac-config/tests/reserved_names.rs` | K3 |
 | TM-88 to TM-91, TM-93 (`--unattended`) | `crates/slopvac/tests/report_unattended.rs` | I1 to I4, I6 |
@@ -678,7 +679,6 @@ Tests with no implementation yet, which 3.0.0-rc.1 needs:
 - TM-40: the `file::` URL.
 - TM-55: a limit hit in a lint run, with exit 2 and the rule named.
 - TM-57: the verbs that set limits, and callouts.
-- TM-59: a plugin style that turns off another plugin's rule (`slopvac-8l4.9.141`).
 - TM-89: the kind in the `report-private-data` message.
 
 TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
