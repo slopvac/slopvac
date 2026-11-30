@@ -1098,8 +1098,8 @@ fn explain_config_json_leaves_the_key_out_when_nothing_is_dropped() {
 /// lists both plugins. It does not name `beta:quiet` under `styles`, because a lint run refuses
 /// a style that slopvac does not ship (`unknown-style`).
 #[test]
-fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_the_rule_still_runs(
-) {
+fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_the_rule_still_runs()
+ {
     let sandbox = Sandbox::new();
     sandbox.install_data(&[
         (

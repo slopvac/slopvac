@@ -222,7 +222,8 @@ impl Run {
     fn content_not_applied(&mut self, rules: &Catalog) {
         for data in rules.content_not_applied() {
             if crate::rule_catalog::MAKES_RUN_INCOMPLETE {
-                self.incomplete.push(crate::rule_catalog::content_error(data));
+                self.incomplete
+                    .push(crate::rule_catalog::content_error(data));
             }
             self.notices.push(crate::rule_catalog::content_notice(data));
         }
