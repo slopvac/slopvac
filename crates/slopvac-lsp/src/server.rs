@@ -632,6 +632,11 @@ fn worker(shared: &Shared, jobs: &Receiver<String>, out: &Sender<Message>) {
             }
         }
         for uri in batch {
+            if DBG_AFTER_MAIN.load(Ordering::SeqCst)
+                && std::env::var_os("SLOPVAC_DBG_SKIP_AFTER_MAIN").is_some()
+            {
+                continue;
+            }
             let Some((text, analysis)) = shared.analysis(&uri) else {
                 continue;
             };
