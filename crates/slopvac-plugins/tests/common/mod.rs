@@ -237,11 +237,18 @@ pub fn code<T: std::fmt::Debug, E: Coded>(r: &Result<T, E>) -> String {
         .to_owned()
 }
 
+/// Whether a process with id `pid` exists, a zombie included, from a signal-0
+/// probe. Only "no such process" reads as gone: any other answer fails the
+/// test, so a probe that cannot run never passes for a dead process.
 pub fn alive(pid: i32) -> bool {
-    Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .output()
-        .is_ok_and(|o| o.status.success())
+    let Some(target) = rustix::process::Pid::from_raw(pid) else {
+        panic!("cannot probe process {pid}: not a process id");
+    };
+    match rustix::process::test_kill_process(target) {
+        Ok(()) => true,
+        Err(rustix::io::Errno::SRCH) => false,
+        Err(e) => panic!("cannot probe process {pid}: {e}"),
+    }
 }
 
 pub fn wait_gone(pids: &[i32]) -> bool {
