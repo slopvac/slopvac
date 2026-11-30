@@ -114,7 +114,7 @@ fn two_runs_print_the_same_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let first = run(dir.path(), &[]).stdout;
     let second = run(dir.path(), &[]).stdout;
-    assert!(!first.is_empty());
+    assert!(first.starts_with(b"# Rules reference\n"), "the command printed no reference");
     assert_eq!(first, second);
 }
 
