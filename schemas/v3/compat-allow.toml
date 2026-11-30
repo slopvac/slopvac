@@ -2468,3 +2468,10 @@ pointer = "/$defs/Block/properties/locale/$ref(config.schema.json#/$defs/Setting
 kind = "unverified"
 reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
 approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/$defs/Plugin/else"
+kind = "constraint-changed"
+reason = "A native `command` with a `.` or an empty segment is invalid for every source (plugins.md, section 2), and `Manifest::parse` already refuses it. The schema now states the same rule, generated from `NATIVE_COMMAND`. A manifest that a load accepts still matches the schema."
+approved_by = "contract owner (8l4.2)"
