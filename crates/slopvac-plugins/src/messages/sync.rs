@@ -998,7 +998,12 @@ pub(crate) fn manifest_field(id: &PackId, field: &str, fault: FieldFault) -> Str
 
 /// `plugin-api-unsupported` for a new version whose extension API this slopvac does not
 /// implement.
-pub(crate) fn api_unsupported(id: &PackId, version: &impl Display, api: u64, locked: u64) -> String {
+pub(crate) fn api_unsupported(
+    id: &PackId,
+    version: &impl Display,
+    api: u64,
+    locked: u64,
+) -> String {
     SyncText::ApiUnsupported {
         id: esc(id.as_str()),
         version: s(version),

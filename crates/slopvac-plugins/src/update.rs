@@ -65,17 +65,17 @@ use thiserror::Error;
 use crate::apply::ApplyError;
 use crate::apply::fs::{self, Current, Expect, nonblocking};
 
+use crate::extract::{Limits, manifest_of_targz};
 use crate::lock::{
     LockError, LockedPack, Lockfile, MAX_LOCK_BYTES, PackId, PackKind, Signature, Source,
     SourceKind, Version, VersionReq, outdated,
 };
+use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
 use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_tag};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
-use crate::extract::{Limits, manifest_of_targz};
-use crate::manifest_head::ManifestHead;
 use crate::sync::{
     ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, cached_layer,
     kind_of_artifact_type, payload_layer,
@@ -196,7 +196,7 @@ pub struct PackUpdate {
 pub struct RequiresChange {
     /// Ids that only the new version requires.
     pub added: Vec<PackId>,
-    /// Ids that only the old version required.
+    /// Ids that the installed version requires and the new one does not.
     pub removed: Vec<PackId>,
 }
 
@@ -734,13 +734,11 @@ impl Updater<'_> {
                 .map(|s| (locked_version.as_str(), s.not_before.as_str())),
             allow_downgrade: false,
         };
-        let verified =
-            fetch_and_verify(client, &by_digest, &manifest, self.policy, &expect).map_err(
-                |source| SyncError::Sign {
-                    id: id.clone(),
-                    source,
-                },
-            )?;
+        let verified = fetch_and_verify(client, &by_digest, &manifest, self.policy, &expect)
+            .map_err(|source| SyncError::Sign {
+                id: id.clone(),
+                source,
+            })?;
         let kind = verified_kind(id, &verified.statement().artifact_type)?;
         let key_id = verified.key().key_id();
         if revoked.revokes_key(&key_id) {
@@ -826,7 +824,12 @@ impl Updater<'_> {
         if head.id() != Some(id.as_str()) {
             return Err(differs("id"));
         }
-        if head.version().and_then(|v| v.parse::<Version>().ok()).as_ref() != Some(version) {
+        if head
+            .version()
+            .and_then(|v| v.parse::<Version>().ok())
+            .as_ref()
+            != Some(version)
+        {
             return Err(differs("version"));
         }
         if head.kind() != kind.as_str() {

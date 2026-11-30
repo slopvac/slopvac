@@ -1783,7 +1783,11 @@ fn an_update_records_the_requires_of_the_new_manifest_and_reports_the_change() {
     let key = Key::new();
     let v130 = style_130(
         &key,
-        &data_manifest("style", "1.3.0", "\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n"),
+        &data_manifest(
+            "style",
+            "1.3.0",
+            "\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n",
+        ),
     );
 
     let (env, _, report) = update_style(&v130, &key, 1);
@@ -1870,7 +1874,11 @@ fn a_new_version_that_raises_the_api_records_it_when_the_host_implements_it() {
      9223372036854775807"
 )]
 #[case::requires_id_invalid(
-    Some(data_manifest("style", "1.3.0", "\n[[requires]]\nid = \"Not An Id\"\nversion = \"^1\"\n")),
+    Some(data_manifest(
+        "style",
+        "1.3.0",
+        "\n[[requires]]\nid = \"Not An Id\"\nversion = \"^1\"\n"
+    )),
     "sync-failed",
     "plugin `style`: the manifest's `requires` cannot go in the lock: must be an array of plugin ids"
 )]
@@ -1880,7 +1888,14 @@ fn a_manifest_update_cannot_record_refuses_the_plugin(
     #[case] text: &str,
 ) {
     let key = Key::new();
-    let v130 = release_with(DATA_TYPE, &key, "style", "1.3.0", LATER, manifest.as_deref());
+    let v130 = release_with(
+        DATA_TYPE,
+        &key,
+        "style",
+        "1.3.0",
+        LATER,
+        manifest.as_deref(),
+    );
 
     let (env, before, report) = update_style(&v130, &key, 1);
 
@@ -1896,13 +1911,20 @@ fn a_manifest_update_cannot_record_refuses_the_plugin(
 /// reaches the text.
 #[rstest::rstest]
 #[case::api("slopvac_api = \"MARK\\u001b[31m\"\n", "slopvac_api")]
-#[case::requires_id("\n[[requires]]\nid = \"MARK\\u001b[31m\"\nversion = \"^1\"\n", "requires")]
+#[case::requires_id(
+    "\n[[requires]]\nid = \"MARK\\u001b[31m\"\nversion = \"^1\"\n",
+    "requires"
+)]
 #[case::requires_not_an_array("requires = \"MARK\\u001b[31m\"\n", "requires")]
 fn the_reason_for_a_field_never_quotes_the_manifest(#[case] field_text: &str, #[case] field: &str) {
     let key = Key::new();
     let manifest = format!(
         "schema_version = 3\nid = \"style\"\nversion = \"1.3.0\"\nkind = \"data\"\n{}{field_text}",
-        if field == "slopvac_api" { "" } else { "slopvac_api = 1\n" }
+        if field == "slopvac_api" {
+            ""
+        } else {
+            "slopvac_api = 1\n"
+        }
     );
     let v130 = style_130(&key, &manifest);
 
@@ -1913,7 +1935,9 @@ fn the_reason_for_a_field_never_quotes_the_manifest(#[case] field_text: &str, #[
     };
     let text = e.to_string();
     assert!(
-        text.starts_with(&format!("plugin `style`: the manifest's `{field}` cannot go in the lock: ")),
+        text.starts_with(&format!(
+            "plugin `style`: the manifest's `{field}` cannot go in the lock: "
+        )),
         "{text}"
     );
     assert!(!text.contains("MARK"), "{text}");
@@ -1930,7 +1954,12 @@ fn update_caches_the_verified_layer_so_an_offline_sync_installs_it() {
     let c = client();
     let pol = policy(&server.registry(), &[&key]);
     let report = env
-        .update(Network::Online(&c), &pol, &ranges(&[("style", "^1.2")]), &[])
+        .update(
+            Network::Online(&c),
+            &pol,
+            &ranges(&[("style", "^1.2")]),
+            &[],
+        )
         .unwrap();
     assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
     drop(server);
@@ -1980,7 +2009,11 @@ fn a_refused_signature_leaves_no_layer_in_the_store() {
         )
         .unwrap();
 
-    assert!(matches!(report.packs[0].outcome, Outcome::Refused(_)), "{:?}", report.packs[0]);
+    assert!(
+        matches!(report.packs[0].outcome, Outcome::Refused(_)),
+        "{:?}",
+        report.packs[0]
+    );
     let manifest: Manifest = serde_json::from_slice(&v130.manifest).unwrap();
     let layer = manifest.layers[0].digest.to_string();
     let layer = layer.split_once(':').unwrap().1.to_owned();

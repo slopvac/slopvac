@@ -771,7 +771,12 @@ fn a_path_archive_whose_manifest_has_another_kind_than_the_lock_publishes_nothin
 /// the field, before its tree reaches the store. `requires` compares the ids as a set.
 #[rstest::rstest]
 #[case::api_differs("slopvac_api = 1\n", "slopvac_api = 2\n", "", "slopvac_api")]
-#[case::lock_requires_more("slopvac_api = 1\n", "slopvac_api = 1\nrequires = [\"b\"]\n", "", "requires")]
+#[case::lock_requires_more(
+    "slopvac_api = 1\n",
+    "slopvac_api = 1\nrequires = [\"b\"]\n",
+    "",
+    "requires"
+)]
 #[case::manifest_requires_more(
     "slopvac_api = 1\n",
     "slopvac_api = 1\n",
@@ -820,7 +825,13 @@ fn a_path_archive_whose_manifest_requires_the_locked_ids_twice_installs() {
     let entry = path_archive_entry(&Digest::of(&archive).to_string())
         .replace("slopvac_api = 1\n", "slopvac_api = 1\nrequires = [\"b\"]\n");
 
-    let report = run(&env, Network::Offline, &KeyPolicy::default(), &lock_text(&[entry])).unwrap();
+    let report = run(
+        &env,
+        Network::Offline,
+        &KeyPolicy::default(),
+        &lock_text(&[entry]),
+    )
+    .unwrap();
 
     assert_eq!(report.packs[0].change, Change::Installed);
 }

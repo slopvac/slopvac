@@ -154,6 +154,8 @@ impl ManifestHead {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use rstest::rstest;
 
     use super::*;
@@ -192,7 +194,10 @@ mod tests {
     }
 
     fn ids(names: &[&str]) -> Vec<PackId> {
-        names.iter().map(|n| n.parse().expect("a valid id")).collect()
+        names
+            .iter()
+            .map(|n| n.parse().expect("a valid id"))
+            .collect()
     }
 
     #[rstest]
@@ -217,9 +222,21 @@ mod tests {
 
     #[rstest]
     #[case::api_missing("kind = \"data\"\n", "slopvac_api", FieldFault::ApiRange)]
-    #[case::api_zero("kind = \"data\"\nslopvac_api = 0\n", "slopvac_api", FieldFault::ApiRange)]
-    #[case::api_negative("kind = \"data\"\nslopvac_api = -1\n", "slopvac_api", FieldFault::ApiRange)]
-    #[case::api_text("kind = \"data\"\nslopvac_api = \"1\"\n", "slopvac_api", FieldFault::ApiRange)]
+    #[case::api_zero(
+        "kind = \"data\"\nslopvac_api = 0\n",
+        "slopvac_api",
+        FieldFault::ApiRange
+    )]
+    #[case::api_negative(
+        "kind = \"data\"\nslopvac_api = -1\n",
+        "slopvac_api",
+        FieldFault::ApiRange
+    )]
+    #[case::api_text(
+        "kind = \"data\"\nslopvac_api = \"1\"\n",
+        "slopvac_api",
+        FieldFault::ApiRange
+    )]
     #[case::requires_not_an_array(
         "kind = \"data\"\nslopvac_api = 1\nrequires = \"b\"\n",
         "requires",
@@ -253,7 +270,11 @@ mod tests {
     fn more_required_ids_than_a_lock_entry_holds_are_refused() {
         let mut text = String::from("kind = \"data\"\nslopvac_api = 1\n");
         for i in 0..=MAX_REQUIRES {
-            text.push_str(&format!("[[requires]]\nid = \"p{i}\"\nversion = \"^1\"\n"));
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` cannot fail"
+            )]
+            let _ = write!(text, "[[requires]]\nid = \"p{i}\"\nversion = \"^1\"\n");
         }
         let id: PackId = "a".parse().expect("a valid id");
         assert!(matches!(
@@ -267,7 +288,11 @@ mod tests {
     }
 
     #[rstest]
-    #[case::declared("id = \"a\"\nversion = \"1.2.0\"\nkind = \"data\"\n", Some("a"), Some("1.2.0"))]
+    #[case::declared(
+        "id = \"a\"\nversion = \"1.2.0\"\nkind = \"data\"\n",
+        Some("a"),
+        Some("1.2.0")
+    )]
     #[case::absent("kind = \"data\"\n", None, None)]
     #[case::not_strings("id = 1\nversion = [1]\nkind = \"data\"\n", None, None)]
     fn the_id_and_version_are_the_declared_strings(
