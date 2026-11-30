@@ -325,9 +325,6 @@ impl PluginContentNotAppliedNoticeData {
         let mut kinds: Vec<PluginContentKind> = kinds.into_iter().collect();
         kinds.sort_unstable();
         kinds.dedup();
-        if kinds.is_empty() {
-            return None;
-        }
         Some(Self {
             plugin: plugin.into(),
             kinds,
