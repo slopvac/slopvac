@@ -490,6 +490,7 @@ diagram-signal-label-title-plus-gloss text
 diagram-signal-meta-reference text
 diagram-signal-note-long text
 diagram-signal-prose-restates-labels text
+diagram-unchecked notice
 digest-mismatch error
 doctor-config-extends-budget text
 doctor-config-extends-loop text
