@@ -14,7 +14,8 @@ use crate::env::Env;
 use crate::errors::CliError;
 use crate::preflight::{self, Preflight};
 use crate::{
-    exit, generate, init, inspect, lint_settings, logging, offline, output, owners, report, stdin,
+    exit, generate, init, inspect, lint_settings, logging, offline, output, owners, report,
+    report_dispatch, stdin,
 };
 
 /// Settings every command shares, resolved once.
@@ -332,28 +333,25 @@ fn dispatch(
                 };
                 report::consent::run(consent, env, &clock, out)
             } else {
-                let cwd = std::env::current_dir().unwrap_or_default();
-                // policies.md 1.5: while the configuration does not resolve, offline mode is
-                // unknown, so `--gh --yes` stops on the failure before it writes or prints.
-                let unresolved = context.preflight.unresolved(&cwd);
-                // config.md 2.2: no network action until the config resolves, so `--open`
-                // prints the URL as it does offline.
-                let offline = globals.offline || unresolved.is_some();
-                if m.get_flag("yes")
-                    && let Some(failure) = unresolved
-                {
-                    return Err(failure);
-                }
                 let opener = report::github::SystemOpener;
                 let gh = report::gh::SystemGh::default();
-                report::run(
+                let clock = || {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .map(|d| d.as_secs())
+                };
+                report_dispatch::run(
                     m,
-                    &report::Deps {
-                        env,
-                        offline,
-                        cwd,
+                    context.preflight,
+                    env,
+                    report_dispatch::Parts {
+                        offline_flag: globals.offline,
+                        cwd: std::env::current_dir().unwrap_or_default(),
                         opener: &opener,
                         gh: &gh,
+                        channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
+                        clock: &clock,
                     },
                     out,
                     err_out,
