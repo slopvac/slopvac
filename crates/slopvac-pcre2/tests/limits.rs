@@ -265,6 +265,36 @@ fn a_limit_verb_above_the_policy_keeps_the_policy_match_limit() {
     );
 }
 
+/// Anchored overlapping greedy repetitions with a failing suffix. The anchor leaves one
+/// start position, so the work is fixed by the subject whatever the limit: on `n` `a`s the
+/// interpreter takes about `n^2 / 2` match steps and then finds no match.
+const ANCHORED_QUADRATIC: &str = r"(*NO_AUTO_POSSESS)(*NO_START_OPT)^a*a*b";
+
+/// This test checks the match limit that PCRE2 applies, not only the value that the error
+/// reports, which the wrapper takes from its own limits. On 6,000 `a`s the search takes about
+/// 1.8e7 steps: 1.8 times the policy limit of 1e7, and a fifth of the verb's 1e8. So the search
+/// fails at the policy limit and ends with no match under the verb's. If the verb raised the
+/// applied limit, the search would end with no match.
+#[test]
+fn a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_policy() {
+    let verb = Limits::MATCH * 10;
+    let pattern = format!("(*LIMIT_MATCH={verb}){ANCHORED_QUADRATIC}");
+    let subject = "a".repeat(6_000);
+    let re = Regex::new(&pattern, Options::new()).unwrap();
+    assert_eq!(
+        re.is_match(&subject),
+        Err(MatchError::MatchLimit {
+            limit: Limits::POLICY.match_limit
+        })
+    );
+    let raised = Limits {
+        match_limit: verb,
+        ..Limits::POLICY
+    };
+    let witness = Regex::with_limits(&pattern, Options::new(), raised).unwrap();
+    assert_eq!(witness.is_match(&subject), Ok(false));
+}
+
 /// `pcre2-sys` 0.2.10 has no binding for `pcre2_set_callout`, so the wrapper sets no callout
 /// function, and PCRE2 passes over a callout. It changes no match: `ab` is found at bytes 0..2
 /// and 4..6 of `ab xab`, on either engine.
