@@ -13,6 +13,11 @@
 # the 3.x binary. Exit 0 passes, exit 1 means a gate failed and exit 2 means the run was
 # incomplete. Every nonzero lint exit fails the script, so an incomplete run never passes.
 #
+# Before lint, every rendered file must exist and hold text, and each `report` file must hold
+# the sentence that only its own branch has and no sentence of the others. A binary of another
+# channel, or a render that stopped early, would otherwise send the wrong text or none to lint.
+# The script refuses such a run with exit 2.
+#
 # The binary renders the `report` branches of a stable build: every render gets its own
 # state directory, and the one for consent on holds a valid record. Every local build is a
 # stable build, so the release-candidate branch comes from the `slopvac-agents` example
@@ -71,8 +76,10 @@ out=$(realpath "$out")
 # Render `prime <topic> [flags]` to <name>.md with [guidance] values from the fourth argument.
 # The render reads its consent record from its own state directory, <out>/work/<name>/state;
 # a record in the fifth argument goes there, and without one the directory stays empty.
+rendered=()
 render() {
   local name=$1 topic=$2 flags=$3 guidance=$4 record=${5:-}
+  rendered+=("$name")
   mkdir -p "$out/work/$name/state/slopvac"
   if [ -n "$record" ]; then
     printf '%s\n' "$record" > "$out/work/$name/state/slopvac/reporting.json"
@@ -105,8 +112,34 @@ render review-auto-subagent-minimal review "--level minimal" 'review_depth = "su
 record=$(printf '{"schema": 1, "consent": "on", "recorded": %s, "unattended": []}' "$(date +%s)")
 render report-stable-on report "" 'report = "ask"' "$record"
 render report-stable-unset report "" 'report = "ask"'
+rendered+=(report-candidate-on)
 (cd "$checkout" && cargo run -q -p slopvac-agents --example prime_report_candidate) \
   > "$out/report-candidate-on.md"
+
+for name in "${rendered[@]}"; do
+  [ -f "$out/$name.md" ] || refuse "$name.md is missing"
+  [ -s "$out/$name.md" ] || refuse "$name.md is empty"
+done
+
+# The sentence that only one branch of the report topic has.
+candidate_on='--gh --unattended`. It files the issue and prints its URL.'
+stable_on='Unattended filing runs only on a release candidate.'
+not_opted_in='File a report only when the user asks for one.'
+
+# Refuse <name>.md unless it holds <own> and none of the other branches' sentences.
+check_branch() {
+  local name=$1 own=$2 other
+  grep -qF -e "$own" "$out/$name.md" || refuse "$name.md lacks the text of its branch"
+  for other in "$candidate_on" "$stable_on" "$not_opted_in"; do
+    [ "$other" = "$own" ] && continue
+    if grep -qF -e "$other" "$out/$name.md"; then
+      refuse "$name.md holds the text of another branch"
+    fi
+  done
+}
+check_branch report-candidate-on "$candidate_on"
+check_branch report-stable-on "$stable_on"
+check_branch report-stable-unset "$not_opted_in"
 
 cat "$config" > "$out/slopvac.toml"
 cd "$out"
