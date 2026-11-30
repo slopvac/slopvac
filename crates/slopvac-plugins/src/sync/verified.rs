@@ -274,6 +274,7 @@ impl Store {
             }
         }
         scanned
+            .map(Scanned::forget_manifest)
             .and_then(Scanned::finish)
             .map(|done| Some(done.hash))
             .map_err(|source| SyncError::Extract {

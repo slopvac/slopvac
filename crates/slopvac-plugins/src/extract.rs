@@ -1035,6 +1035,11 @@ pub(crate) struct Finished {
 }
 
 impl Scanned {
+    pub(crate) fn forget_manifest(mut self) -> Self {
+        self.manifest = None;
+        self
+    }
+
     /// Derive the executable set from the captured manifest, write the executable list into the
     /// staged tree when there is one, and hash the tree. A loader calls this only after the
     /// archive matched the digest that the lock pins, so the manifest it parses is covered by
