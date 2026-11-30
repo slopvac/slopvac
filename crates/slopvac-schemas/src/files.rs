@@ -17,6 +17,8 @@ const SCHEMA_DIR: &str = "schemas/v3";
 const REFERENCE_DIR: &str = "docs/reference";
 /// The section 10 code tables of the plugin protocol, generated from the host's code table.
 const PROTOCOL_CODES_FILE: &str = "plugin-protocol-codes.json";
+/// The code list of the message registry, generated from the registry.
+const ERROR_CODES_FILE: &str = "error-codes.json";
 const DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
 
 /// One generated file.
@@ -41,8 +43,8 @@ pub struct Drift {
     pub diff: String,
 }
 
-/// Generate every artifact in [`ARTIFACTS`] in memory, then the data file under
-/// `docs/reference` that the docs site reads.
+/// Generate every artifact in [`ARTIFACTS`] in memory, then the data files under
+/// `docs/reference`: the code tables the docs site reads and the registry's code list.
 pub fn generate() -> Result<Vec<Generated>> {
     generate_after(slopvac_context::genre_schema)
 }
@@ -61,6 +63,11 @@ fn generate_after<S>(
         file: PROTOCOL_CODES_FILE,
         text: protocol_codes_text()?,
     });
+    files.push(Generated {
+        dir: REFERENCE_DIR,
+        file: ERROR_CODES_FILE,
+        text: error_codes_text()?,
+    });
     Ok(files)
 }
 
@@ -69,6 +76,17 @@ fn protocol_codes_text() -> Result<String> {
     let value = serde_json::to_value(slopvac_plugins::protocol_codes()).map_err(|source| {
         Error::Serialize {
             file: PROTOCOL_CODES_FILE,
+            source,
+        }
+    })?;
+    Ok(to_canonical_json(&value))
+}
+
+/// The registry's code list as canonical JSON.
+fn error_codes_text() -> Result<String> {
+    let value = serde_json::to_value(slopvac_cli::messages::code_list()).map_err(|source| {
+        Error::Serialize {
+            file: ERROR_CODES_FILE,
             source,
         }
     })?;
