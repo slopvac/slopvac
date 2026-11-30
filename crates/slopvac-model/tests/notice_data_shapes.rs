@@ -1,4 +1,4 @@
-//! The reader and the published schema judge the `data` of the review, path-budget and
+//! The reader and the published schema judge the `data` of the review, budget and
 //! unknown-rule notice codes the same way. Each case runs against both.
 #![allow(
     clippy::panic,
@@ -117,6 +117,8 @@ fn a_shape_that_matches_its_code_is_read_and_valid(#[case] code: &str, #[case] d
 #[case::mismatch_item_line_zero("review-model-reported-mismatch", mismatch(&json!({"items": item("changed", &json!(0))})))]
 #[case::same_item_array("review-model-same", same(&json!({"reviewer_source": "reported", "items": [["changed", 3]]})))]
 #[case::mismatch_item_array("review-model-reported-mismatch", mismatch(&json!({"items": [["changed", 3]]})))]
+#[case::rules_budget_name_missing("rules-budget-exceeded", json!({"limit": 256, "path": "plugins/a"}))]
+#[case::rules_budget_limit_missing("rules-budget-exceeded", json!({"budget": "plugin-files", "path": "plugins/a"}))]
 fn a_shape_off_its_code_is_refused_by_the_reader_and_the_schema(
     #[case] code: &str,
     #[case] data: Value,
