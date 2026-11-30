@@ -488,6 +488,60 @@ fn remove_pins(sandbox: &Sandbox) {
 #[test]
 fn the_language_server_refuses_an_entry_whose_signing_key_is_no_longer_pinned() {
     let sandbox = Sandbox::new();
+    install_rulepack(&sandbox);
+    remove_pins(&sandbox);
+
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let published = session.published_until(&doc);
+    let (_, on_doc) = published.last().unwrap();
+    assert_eq!(codes(on_doc), ["lsp-lint-incomplete"], "{published:?}");
+    let config = sandbox.uri("slopvac.toml");
+    let on_config: Vec<&str> = published
+        .iter()
+        .filter(|(uri, _)| *uri == config)
+        .flat_map(|(_, d)| codes(d))
+        .collect();
+
+    assert_eq!(on_config, ["signature-invalid"], "{published:?}");
+    session.finish();
+}
+
+/// A data plugin that loads under a pinned key stops loading once the user removes the pin
+/// while the server runs: after the next reload the config shows `signature-invalid` and the
+/// document reads as not linted.
+#[test]
+fn removing_the_pin_while_the_server_runs_refuses_the_entry_on_the_next_reload() {
+    let sandbox = Sandbox::new();
+    install_rulepack(&sandbox);
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"rulepack:c.hit"), "{before:?}");
+
+    remove_pins(&sandbox);
+    session.notify(
+        "textDocument/didSave",
+        &json!({"textDocument": {"uri": sandbox.uri("slopvac.toml")}}),
+    );
+    let published = session.published_until(&doc);
+
+    let (_, on_doc) = published.last().unwrap();
+    assert_eq!(codes(on_doc), ["lsp-lint-incomplete"], "{published:?}");
+    assert_eq!(
+        uris_with(&published, "signature-invalid"),
+        [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+    session.finish();
+}
+
+/// Publish data plugin `rulepack`, signed with the primary key for namespace `acme`, into the
+/// sandbox's store, pin that key, sync, list the plugin in the config and write `doc.md`. Its
+/// rule `rulepack:c.hit` matches [`WORD`].
+fn install_rulepack(sandbox: &Sandbox) {
     let key = signed_fixture::Key::primary();
     let manifest = "schema_version = 3\nid = \"rulepack\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
         kind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n";
@@ -514,7 +568,7 @@ fn the_language_server_refuses_an_entry_whose_signing_key_is_no_longer_pinned() 
             published.digest, published.key_id
         ),
     );
-    pin(&sandbox, &key);
+    pin(sandbox, &key);
     sandbox.ok(&["--offline", "plugins", "sync"]);
     sandbox.write(
         "slopvac.toml",
@@ -524,23 +578,6 @@ fn the_language_server_refuses_an_entry_whose_signing_key_is_no_longer_pinned() 
         ),
     );
     sandbox.write("doc.md", DOC);
-    remove_pins(&sandbox);
-
-    let mut session = Session::start(&sandbox);
-    let doc = sandbox.uri("doc.md");
-    session.open(&doc, DOC);
-    let published = session.published_until(&doc);
-    let (_, on_doc) = published.last().unwrap();
-    assert_eq!(codes(on_doc), ["lsp-lint-incomplete"], "{published:?}");
-    let config = sandbox.uri("slopvac.toml");
-    let on_config: Vec<&str> = published
-        .iter()
-        .filter(|(uri, _)| *uri == config)
-        .flat_map(|(_, d)| codes(d))
-        .collect();
-
-    assert_eq!(on_config, ["signature-invalid"], "{published:?}");
-    session.finish();
 }
 
 /// A server started in a subdirectory of the project shows a refused plugin load on the root
