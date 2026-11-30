@@ -661,6 +661,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-54 | `crates/slopvac-pcre2/tests/limits.rs` | X1 |
 | TM-55 | `crates/slopvac/tests/lint_match_limit.rs` | X2 |
 | TM-56 | `crates/slopvac-rules/tests/pattern_cap.rs`, `crates/slopvac-packs/tests/synced.rs` | X3 |
+| TM-57 | `crates/slopvac-pcre2/tests/limits.rs` | X4 |
 | TM-58 | `crates/slopvac/tests/input_caps.rs` | X5 |
 | TM-60 (a list that names the plugins key stops a code plugin it signed, and the plugins key is not a revocation root) | `revoke.rs` | K13 |
 | TM-61 | `sign.rs`, `lock_hardening.rs`, `index.rs`, `command.rs`, `crates/slopvac-config/tests/reserved_names.rs` | K3 |
@@ -677,7 +678,6 @@ Tests with no implementation yet, which 3.0.0-rc.1 needs:
 
 - TM-1: the kill after an oversized frame, and no reuse of that process. The length check passes at the component level (`frame.rs` in `slopvac-plugins`, and H1).
 - TM-40: the `file::` URL.
-- TM-57: the verbs that set limits, and callouts.
 - TM-59: a plugin style that turns off another plugin's rule (`slopvac-8l4.9.141`).
 - TM-89: the kind in the `report-private-data` message.
 
