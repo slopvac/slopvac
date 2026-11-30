@@ -138,14 +138,17 @@ fn a_slow_table_helper_still_completes_a_deep_chain_outside_the_group() {
     let pidfile = dir.join("pids");
     let p = start_mode("chain:12", &dir, &c);
     let pids = pids_n(&pidfile, 12);
+    // Generation 12 first: each later one is a child of the one before.
+    let guard = EndBound::fixture(&pidfile, &pids);
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
-        end(&pids);
+        guard.end();
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "generations {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 /// Hold the teardown that starts when the leader exits, run `action` on a

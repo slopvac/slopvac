@@ -165,6 +165,8 @@ if pidfile:
     # The host's leader heads the plugin's process group: the launcher on
     # Linux, the plugin itself elsewhere.
     write_pids(pidfile + ".leader", [os.getpgrp()])
+    # The plugin itself, which the tests' process guard checks parents against.
+    write_pids(pidfile + ".plugin", [os.getpid()])
 
 
 def wait_for(path):

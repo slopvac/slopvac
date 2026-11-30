@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use rstest::rstest;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use slopvac_plugins::hooks::{
     CompleteItem, CompleteRequest, Completion, Document, Finding, FindingsDocument, ProviderTask,
     RecipeAction, RecipeFile, Rendered, Segment, Span,
@@ -346,13 +346,44 @@ fn tm4_children_in_the_group_after_setsid_and_by_double_fork_die_with_a_hung_plu
     )
     .unwrap();
     let pids = pids_n(&pidfile, 3);
+    let guard = EndBound::fixture(&pidfile, &pids);
     drop(p);
     let gone = wait_gone(&pids);
     if !gone {
-        end(&pids);
+        guard.end();
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "children {pids:?} survived");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
+}
+
+/// The unwind guard holds a process only below a parent that it holds, so
+/// a failed test never signals a process outside the fixture's tree. The
+/// test's own child has a parent the guard does not hold.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_unwind_guard_leaves_a_process_whose_parent_it_does_not_hold() {
+    let mut other = OwnedChild::new(
+        std::process::Command::new("/bin/sleep")
+            .arg("300")
+            .spawn()
+            .unwrap(),
+    );
+    let id = i32::try_from(other.get_mut().id()).unwrap();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let guard = EndBound::of(&[], &[id]);
+        let left = guard.unexplained();
+        panic!("{left:?}");
+    }));
+    let running = other.get_mut().try_wait().unwrap().is_none();
+    other.finish();
+    let left = *unwound.unwrap_err().downcast::<String>().unwrap();
+    assert_eq!(
+        left,
+        format!("[({id}, Parent({}))]", std::process::id()),
+        "the guard held a process outside its tree"
+    );
+    assert!(running, "the guard signalled a process it did not hold");
 }
 
 /// A process name that is not UTF-8 hides nothing from the walk.
@@ -368,14 +399,16 @@ fn tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plug
     )
     .unwrap();
     let pids = pids_n(&pidfile, 1);
+    let guard = EndBound::fixture(&pidfile, &pids);
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
-        end(&pids);
+        guard.end();
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the child {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 /// The same child, left behind by a plugin that exits on its own, dies in
@@ -392,6 +425,7 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     )
     .unwrap();
     let pids = pids_n(&pidfile, 1);
+    let guard = EndBound::fixture(&pidfile, &pids);
     let gone = wait_gone(&pids);
     let end_at = Instant::now() + NO_HANG;
     while p.failure().is_none() && Instant::now() < end_at {
@@ -399,11 +433,12 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     }
     let left = p.teardown();
     if !gone {
-        end(&pids);
+        guard.end();
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "the child {pids:?} survived");
     assert!(left.is_complete(), "{left:?}");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 #[cfg(target_os = "linux")]
@@ -461,14 +496,17 @@ fn tm4_a_chain_of_twelve_generations_outside_the_group_dies_with_the_plugin() {
     )
     .unwrap();
     let pids = pids_n(&pidfile, 12);
+    // Generation 12 first: each later one is a child of the one before.
+    let guard = EndBound::fixture(&pidfile, &pids);
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
-        end(&pids);
+        guard.end();
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "generations {pids:?} survived");
     assert!(out.teardown.is_complete(), "{out:?}");
+    assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
 #[test]

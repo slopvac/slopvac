@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use slopvac_plugins::hooks::Document;
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
@@ -312,18 +312,26 @@ impl OwnedChild {
             .expect("the child is held until it is reaped")
     }
 
-    /// Kill and reap the child now. A second call does nothing.
+    /// Kill and reap the child now. `kill` succeeds on a child that has
+    /// exited already, so any error from it or from the reap fails the test.
+    /// A second call does nothing.
     pub fn finish(&mut self) {
         if let Some(mut child) = self.0.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            child.kill().expect("cannot kill the owned child");
+            child.wait().expect("cannot reap the owned child");
         }
     }
 }
 
 impl Drop for OwnedChild {
     fn drop(&mut self) {
-        self.finish();
+        if let Some(mut child) = self.0.take() {
+            // Best effort: the drop runs when the test did not call `finish`,
+            // which is on unwind, where the test has failed already and a
+            // second panic would abort the whole run.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -399,3 +407,8 @@ pub fn scratch(name: &str) -> PathBuf {
 
 #[cfg(unix)]
 pub mod fake_uv;
+
+#[cfg(target_os = "linux")]
+mod bound;
+#[cfg(target_os = "linux")]
+pub use bound::{EndBound, Unguarded};
