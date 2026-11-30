@@ -1340,3 +1340,45 @@ fn a_bad_slopvac_trust_entry_comes_before_the_plugin_files_are_parsed_in_lint() 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
 }
+
+/// The checks of a code plugin's installed files come before its trust answer, so a damaged
+/// install reports its own code before a bad entry (policies.md:161, section 1.6). A file of
+/// the store tree that the run cannot read stops `lint` with `plugin-store-unreadable`, not
+/// `trust-env-invalid`, and the output shows no byte of the entry.
+#[test]
+fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_slopvac_trust_entry()
+{
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+    let store = sandbox.home().join("data/slopvac");
+    let entry = files_under(&store)
+        .into_iter()
+        .find(|path| path.starts_with(store.join("trees")) && path.ends_with("categories/c.json"))
+        .expect("the store holds the category file");
+    chmod(&entry, 0o000);
+
+    let out = sandbox
+        .slopvac()
+        .env("SLOPVAC_TRUST", trust_with_a_bad_second_entry())
+        .args(["lint", "--format", "json", "doc.md"])
+        .output()
+        .unwrap();
+    chmod(&entry, 0o444);
+
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[plugin-store-unreadable]: "),
+        "{stderr}"
+    );
+    assert_no_byte_of_the_bad_entry(&stdout, "stdout");
+    assert_no_byte_of_the_bad_entry(&stderr, "stderr");
+}
