@@ -1041,6 +1041,8 @@ plugins-change-in-place text
 plugins-change-installed text
 plugins-change-reinstalled text
 plugins-change-unchanged text
+plugins-cli-update-api-changed text
+plugins-cli-update-requires-changed text
 plugins-command-path text
 plugins-config-id-invalid text
 plugins-config-range-invalid text
@@ -1653,6 +1655,7 @@ plugins-strict-integer-range text
 plugins-strict-nesting text
 plugins-strict-phrase-expecting text
 plugins-strict-phrase-non-finite text
+plugins-sync-api-unsupported text
 plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text
@@ -1701,6 +1704,7 @@ plugins-sync-layer-not-archive text
 plugins-sync-layer-too-large text
 plugins-sync-layout text
 plugins-sync-line text
+plugins-sync-manifest-field text
 plugins-sync-manifest-mismatch text
 plugins-sync-manifest-no-kind text
 plugins-sync-manifest-not-image text
