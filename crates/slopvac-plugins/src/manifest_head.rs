@@ -7,8 +7,10 @@
 //! of another type than the manifest schema gives reads as absent, except `kind`, which must be a
 //! string. The TOML error is never kept, because it can quote the manifest.
 
-use crate::lock::PackId;
-use crate::sync::{NoKind, SyncError};
+use std::collections::BTreeSet;
+
+use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId};
+use crate::sync::{FieldFault, NoKind, SyncError};
 
 /// The fields of a plugin manifest that this crate reads, from the bytes that a hashing pass
 /// captured.
@@ -94,6 +96,27 @@ impl ManifestHead {
     fn plugin(&self) -> Option<&toml::Table> {
         self.table.get("plugin")?.as_table()
     }
+
+    /// The `id` the manifest declares, when it is a string.
+    #[must_use]
+    pub fn id(&self) -> Option<&str> {
+        None
+    }
+
+    /// The `version` the manifest declares, when it is a string.
+    #[must_use]
+    pub fn version(&self) -> Option<&str> {
+        None
+    }
+
+    /// `slopvac_api` and the ids in `requires` (red: signature only).
+    ///
+    /// # Errors
+    /// None yet.
+    pub fn lock_fields(&self, id: &PackId) -> Result<(u64, Vec<PackId>), SyncError> {
+        let _ = (id, FieldFault::ApiRange, MAX_API_VERSION, BTreeSet::<u8>::new());
+        Ok((0, Vec::new()))
+    }
 }
 
 #[cfg(test)]
@@ -133,5 +156,93 @@ mod tests {
         #[case] want: Option<&str>,
     ) {
         assert_eq!(head(text).native_command(), want);
+    }
+
+    fn ids(names: &[&str]) -> Vec<PackId> {
+        names.iter().map(|n| n.parse().expect("a valid id")).collect()
+    }
+
+    #[rstest]
+    #[case::none("kind = \"data\"\nslopvac_api = 1\n", 1, &[])]
+    #[case::sorted_once(
+        "kind = \"data\"\nslopvac_api = 3\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n\
+         [[requires]]\nid = \"a\"\nversion = \"^1\"\n[[requires]]\nid = \"b\"\nversion = \"<2\"\n",
+        3,
+        &["a", "b"]
+    )]
+    fn the_lock_fields_are_the_api_and_the_set_of_required_ids(
+        #[case] text: &str,
+        #[case] api: u64,
+        #[case] required: &[&str],
+    ) {
+        let id: PackId = "a".parse().expect("a valid id");
+        assert_eq!(
+            head(text).lock_fields(&id).expect("valid lock fields"),
+            (api, ids(required))
+        );
+    }
+
+    #[rstest]
+    #[case::api_missing("kind = \"data\"\n", "slopvac_api", FieldFault::ApiRange)]
+    #[case::api_zero("kind = \"data\"\nslopvac_api = 0\n", "slopvac_api", FieldFault::ApiRange)]
+    #[case::api_negative("kind = \"data\"\nslopvac_api = -1\n", "slopvac_api", FieldFault::ApiRange)]
+    #[case::api_text("kind = \"data\"\nslopvac_api = \"1\"\n", "slopvac_api", FieldFault::ApiRange)]
+    #[case::requires_not_an_array(
+        "kind = \"data\"\nslopvac_api = 1\nrequires = \"b\"\n",
+        "requires",
+        FieldFault::IdInvalid
+    )]
+    #[case::requires_entry_without_an_id(
+        "kind = \"data\"\nslopvac_api = 1\n[[requires]]\nversion = \"^1\"\n",
+        "requires",
+        FieldFault::IdInvalid
+    )]
+    #[case::requires_id_not_a_plugin_id(
+        "kind = \"data\"\nslopvac_api = 1\n[[requires]]\nid = \"B\"\nversion = \"^1\"\n",
+        "requires",
+        FieldFault::IdInvalid
+    )]
+    fn a_lock_field_that_no_entry_can_hold_is_refused(
+        #[case] text: &str,
+        #[case] want_field: &str,
+        #[case] want_fault: FieldFault,
+    ) {
+        let id: PackId = "a".parse().expect("a valid id");
+        match head(text).lock_fields(&id) {
+            Err(SyncError::ManifestField { field, fault, .. }) => {
+                assert_eq!((field, fault), (want_field, want_fault));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn more_required_ids_than_a_lock_entry_holds_are_refused() {
+        let mut text = String::from("kind = \"data\"\nslopvac_api = 1\n");
+        for i in 0..=MAX_REQUIRES {
+            text.push_str(&format!("[[requires]]\nid = \"p{i}\"\nversion = \"^1\"\n"));
+        }
+        let id: PackId = "a".parse().expect("a valid id");
+        assert!(matches!(
+            head(&text).lock_fields(&id),
+            Err(SyncError::ManifestField {
+                field: "requires",
+                fault: FieldFault::TooMany,
+                ..
+            })
+        ));
+    }
+
+    #[rstest]
+    #[case::declared("id = \"a\"\nversion = \"1.2.0\"\nkind = \"data\"\n", Some("a"), Some("1.2.0"))]
+    #[case::absent("kind = \"data\"\n", None, None)]
+    #[case::not_strings("id = 1\nversion = [1]\nkind = \"data\"\n", None, None)]
+    fn the_id_and_version_are_the_declared_strings(
+        #[case] text: &str,
+        #[case] id: Option<&str>,
+        #[case] version: Option<&str>,
+    ) {
+        let head = head(text);
+        assert_eq!((head.id(), head.version()), (id, version));
     }
 }
