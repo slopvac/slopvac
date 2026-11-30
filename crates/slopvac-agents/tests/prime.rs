@@ -122,6 +122,10 @@ fn every_topic_fits_its_budget() {
         let budget = match topic {
             "review" => 380,
             "migrate" => 700,
+            #[expect(
+                clippy::match_same_arms,
+                reason = "report has its own budget, set from its measured length, and changes apart from review's"
+            )]
             "report" => 380,
             _ => 330,
         };
