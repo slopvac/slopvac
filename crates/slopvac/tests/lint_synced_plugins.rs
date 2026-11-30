@@ -876,10 +876,10 @@ fn minimal_rule(id: &str) -> String {
     )
 }
 
-/// Install a data plugin whose `provides.categories` lists one more file than
+/// The rule categories of a plugin whose `provides.categories` lists one more file than
 /// `plugin-files` allows (256), so the load is refused before it reads any of them
 /// (`slopvac_rules::MAX_PACK_FILES`).
-fn install_over_the_file_budget(sandbox: &Sandbox) {
+fn over_the_file_budget() -> (String, Vec<(String, String)>) {
     const COUNT: usize = 257;
     let provides = format!(
         "categories = [{}]",
@@ -888,7 +888,7 @@ fn install_over_the_file_budget(sandbox: &Sandbox) {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let files: Vec<(String, String)> = (0..COUNT)
+    let files = (0..COUNT)
         .map(|i| {
             (
                 format!("categories/c{i}.json"),
@@ -896,15 +896,13 @@ fn install_over_the_file_budget(sandbox: &Sandbox) {
             )
         })
         .collect();
-    let files: Vec<(&str, String)> = files.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-    sandbox.install("data", &provides, &files);
+    (provides, files)
 }
 
-/// Install a data plugin with two category files of `RULES_PER_FILE` rules each: enough,
-/// together with the core pack's own rules, to cross `plugin-run-rules` (20,000) while each
-/// file stays far under the 2 MiB per-file cap, so the refusal is the run budget, not a file
-/// size or a per-plugin cap.
-fn install_over_the_run_rule_budget(sandbox: &Sandbox) {
+/// Two category files of `RULES_PER_FILE` rules each: enough, together with the core pack's own
+/// rules, to cross `plugin-run-rules` (20,000) while each file stays far under the 2 MiB
+/// per-file cap, so the refusal is the run budget, not a file size or a per-plugin cap.
+fn over_the_run_rule_budget() -> (String, Vec<(String, String)>) {
     const RULES_PER_FILE: usize = 10_500;
     let category = |file_index: usize| -> (String, String) {
         let rules: Vec<String> = (0..RULES_PER_FILE)
@@ -915,40 +913,259 @@ fn install_over_the_run_rule_budget(sandbox: &Sandbox) {
             category_with_rules(&format!("c{file_index}"), &rules.join(",")),
         )
     };
-    let files = [category(0), category(1)];
-    let files_ref: Vec<(&str, String)> =
-        files.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-    sandbox.install(
-        "data",
-        "categories = [\"categories/c0.json\", \"categories/c1.json\"]",
-        &files_ref,
-    );
+    (
+        "categories = [\"categories/c0.json\", \"categories/c1.json\"]".to_owned(),
+        vec![category(0), category(1)],
+    )
 }
 
-/// A synced plugin load that passes a `rules-budget-exceeded` budget (bead slopvac-8l4.9.82)
-/// reports the budget it crossed and its limit: one per-plugin budget (`plugin-files`) and one
-/// per-run budget (`plugin-run-rules`), with the exit code, stderr code and `data` worked out
-/// from the fixtures, not from the code under test. Contract's ruling (PR #716 comment
-/// 7071326088) asks only for `data.budget` and `data.limit`, so neither case carries a
-/// `data.path`, even though the per-plugin case names a plugin.
+/// One category file with one rule of 4,097 tokens, one more than `rule-entries` allows.
+fn over_the_rule_entries_budget() -> (String, Vec<(String, String)>) {
+    let tokens: Vec<String> = (0..4097).map(|i| format!("\"t{i}\"")).collect();
+    let rule = format!(
+        r#"{{"id":"r","name":"N","message":"m","severity":"warning","match":{{"kind":"tokens","tokens":[{}]}},"citation":{{"source":"s"}}}}"#,
+        tokens.join(",")
+    );
+    (
+        "categories = [\"categories/c.json\"]".to_owned(),
+        vec![(
+            "categories/c.json".to_owned(),
+            category_with_rules("c", &rule),
+        )],
+    )
+}
+
+/// `files` as the borrowed form the install helpers take.
+fn borrowed(files: &[(String, String)]) -> Vec<(&str, String)> {
+    files.iter().map(|(k, v)| (k.as_str(), v.clone())).collect()
+}
+
+/// The directory name of the one plugin tree the store holds. A store tree lives outside the
+/// project, so a report shows it as `<external>/<this name>`.
+fn the_store_tree(sandbox: &Sandbox) -> String {
+    fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if !entry.file_type().unwrap().is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("tree-") {
+                found.push(name);
+            } else {
+                walk(&path, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&sandbox.home().join("data"), &mut found);
+    assert_eq!(found.len(), 1, "store trees: {found:?}");
+    found.remove(0)
+}
+
+/// Install `fixture` as plugin `acme` from an archive, so the load reads its store tree, and
+/// return the report's form of that tree.
+fn from_the_store(sandbox: &Sandbox, fixture: (String, Vec<(String, String)>)) -> String {
+    let (provides, files) = fixture;
+    sandbox.install("data", &provides, &borrowed(&files));
+    format!("<external>/{}", the_store_tree(sandbox))
+}
+
+/// Write data plugin `id` with `provides` and `files` as the project directory `plugins/<id>`,
+/// and return its tree hash, the digest a lock pins for a directory sync uses in place.
+fn plugin_dir(sandbox: &Sandbox, id: &str, provides: &str, files: &[(String, String)]) -> String {
+    let dir = sandbox.project().join(format!("plugins/{id}"));
+    let manifest = format!(
+        "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         kind = \"data\"\n\n[provides]\n{provides}\n"
+    );
+    for (name, text) in std::iter::once(&("slopvac-plugin.toml".to_owned(), manifest)).chain(files)
+    {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    slopvac_plugins::extract::tree_hash(&dir)
+        .unwrap()
+        .to_string()
+}
+
+/// List each `(id, source, digest)` data plugin at 1.0.0 in that order in the config and the
+/// lock, sync them, and write `doc.md`.
+fn lock_sources_and_sync(sandbox: &Sandbox, entries: &[(&str, String, String)]) {
+    let mut config = String::from("schema_version = 3\n");
+    let mut lock = String::from("schema_version = 3\n");
+    for (id, source, digest) in entries {
+        push_fmt(
+            &mut config,
+            format_args!("\n[[plugins]]\nid = \"{id}\"\nsource = \"{source}\"\n"),
+        );
+        push_fmt(
+            &mut lock,
+            format_args!(
+                "\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+                 slopvac_api = 1\nsource = \"{source}\"\ndigest = \"{digest}\"\n"
+            ),
+        );
+    }
+    fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+    fs::write(sandbox.project().join(".slopvac/plugins.lock"), lock).unwrap();
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "sync"])
+        .assert()
+        .success();
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+}
+
+/// Install `fixture` as plugin `acme` in the project directory `plugins/acme`, which sync uses
+/// in place, and return the report's form of `shown`, a path under that directory.
+fn in_place(sandbox: &Sandbox, fixture: (String, Vec<(String, String)>), shown: &str) -> String {
+    let (provides, files) = fixture;
+    let digest = plugin_dir(sandbox, "acme", &provides, &files);
+    lock_sources_and_sync(sandbox, &[("acme", "plugins/acme".to_owned(), digest)]);
+    shown.to_owned()
+}
+
+/// `len` bytes of TOML comment lines that compress poorly, from a fixed seed, so an archive of
+/// them passes the extraction ratio check.
+fn comment_padding(len: usize) -> String {
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut out = String::with_capacity(len);
+    while out.len() < len {
+        let line = (len - out.len()).min(1001);
+        if line < 3 {
+            out.push_str(&"\n".repeat(line));
+            break;
+        }
+        out.push_str("# ");
+        for _ in 0..line - 3 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            out.push(char::from(b"0123456789abcdef"[(state & 0xf) as usize]));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Plugins `a` to `d` in the project, each 31.75 MiB of config files, then plugin `e` from an
+/// archive with a manifest of 1 MiB less 4 KiB. With the core pack (about 460 KiB) the run has
+/// read less than `plugin-run-bytes` (128 MiB) once `d` loads, and `e`'s manifest crosses it, so
+/// the refusal comes at the manifest charge, before the manifest names the plugin. Returns the
+/// report's form of `e`'s store tree.
+///
+/// Sizes: each of `a` to `d` holds 16 files of 2,080,768 bytes (under the 2 MiB file cap), so
+/// their files come to 127 MiB. The run then stays under the budget while the core reads at
+/// most 1 MiB, and `e`'s 1,044,480-byte manifest crosses it while the core reads more than
+/// 4 KiB.
+fn over_the_run_byte_budget_at_a_manifest(sandbox: &Sandbox) -> String {
+    const FILES: usize = 16;
+    const FILE_BYTES: usize = 2_080_768;
+    const MANIFEST_BYTES: usize = 1_044_480;
+    let mut entries = Vec::new();
+    for id in ["a", "b", "c", "d"] {
+        let provides = format!(
+            "configs = [{}]",
+            (0..FILES)
+                .map(|i| format!("\"configs/c{i}.toml\""))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let head = "schema_version = 3\n";
+        let file = format!("{head}{}", comment_padding(FILE_BYTES - head.len()));
+        let files: Vec<(String, String)> = (0..FILES)
+            .map(|i| (format!("configs/c{i}.toml"), file.clone()))
+            .collect();
+        let digest = plugin_dir(sandbox, id, &provides, &files);
+        entries.push((id, format!("plugins/{id}"), digest));
+    }
+    let head = "schema_version = 3\nid = \"e\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+                kind = \"data\"\n\n[provides]\n";
+    let manifest = format!("{head}{}", comment_padding(MANIFEST_BYTES - head.len()));
+    assert_eq!(manifest.len(), MANIFEST_BYTES);
+    let archive = targz(&[("slopvac-plugin.toml", manifest)]);
+    fs::write(sandbox.project().join("dist/e.tar.gz"), &archive).unwrap();
+    entries.push((
+        "e",
+        "dist/e.tar.gz".to_owned(),
+        slopvac_plugins::oci::Digest::of(&archive).to_string(),
+    ));
+    lock_sources_and_sync(sandbox, &entries);
+    format!("<external>/{}", the_store_tree(sandbox))
+}
+
+fn per_plugin_files_store(sandbox: &Sandbox) -> String {
+    from_the_store(sandbox, over_the_file_budget())
+}
+
+fn per_run_rules_store(sandbox: &Sandbox) -> String {
+    from_the_store(sandbox, over_the_run_rule_budget())
+}
+
+fn per_run_rules_in_place(sandbox: &Sandbox) -> String {
+    in_place(sandbox, over_the_run_rule_budget(), "plugins/acme")
+}
+
+fn rule_entries_in_place(sandbox: &Sandbox) -> String {
+    in_place(
+        sandbox,
+        over_the_rule_entries_budget(),
+        "plugins/acme/categories/c.json",
+    )
+}
+
+/// A synced plugin load that passes a `rules-budget-exceeded` budget reports the budget it
+/// crossed, its limit and where it tripped (lint-report.md, `rules-budget-exceeded`; policies.md,
+/// section 1.9): `data.path` is the plugin directory, relative to the root for a directory sync
+/// used in place and `<external>/<directory name>` for a store tree, or for `rule-entries` the
+/// rule file. The budget name is the one `PackBudget::as_str` gives, and the report validates
+/// against the published schema, which holds the code's `data` to `budget` and `limit`.
 #[rstest]
-#[case::per_plugin_files(
-    install_over_the_file_budget as fn(&Sandbox),
+#[case::per_plugin_files_store(
+    per_plugin_files_store as fn(&Sandbox) -> String,
     "plugin-files",
+    slopvac_rules::PackBudget::Files,
     256
 )]
-#[case::per_run_rules(
-    install_over_the_run_rule_budget as fn(&Sandbox),
+#[case::per_run_rules_store(
+    per_run_rules_store as fn(&Sandbox) -> String,
     "plugin-run-rules",
+    slopvac_rules::PackBudget::RunRules,
     20_000
 )]
-fn a_synced_plugin_budget_refusal_carries_its_budget_and_limit(
-    #[case] install: fn(&Sandbox),
+#[case::per_run_rules_in_place(
+    per_run_rules_in_place as fn(&Sandbox) -> String,
+    "plugin-run-rules",
+    slopvac_rules::PackBudget::RunRules,
+    20_000
+)]
+#[case::rule_entries_in_place(
+    rule_entries_in_place as fn(&Sandbox) -> String,
+    "rule-entries",
+    slopvac_rules::PackBudget::RuleEntries,
+    4096
+)]
+#[case::run_bytes_at_a_manifest_charge(
+    over_the_run_byte_budget_at_a_manifest as fn(&Sandbox) -> String,
+    "plugin-run-bytes",
+    slopvac_rules::PackBudget::RunBytes,
+    134_217_728
+)]
+fn a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path(
+    #[case] install: fn(&Sandbox) -> String,
     #[case] budget: &str,
+    #[case] named: slopvac_rules::PackBudget,
     #[case] limit: u64,
 ) {
+    assert_eq!(named.as_str(), budget);
     let sandbox = Sandbox::new();
-    install(&sandbox);
+    let path = install(&sandbox);
 
     let (code, report, stderr) = sandbox.lint();
 
@@ -965,14 +1182,16 @@ fn a_synced_plugin_budget_refusal_carries_its_budget_and_limit(
                 .find(|n| n["code"] == "rules-budget-exceeded")
         })
         .unwrap_or_else(|| panic!("no rules-budget-exceeded notice: {report}"));
-    assert_eq!(
-        notice["data"],
-        serde_json::json!({"budget": budget, "limit": limit}),
-        "{report}"
-    );
     let errors: Vec<String> = support::report_validator()
         .iter_errors(&report)
         .map(|e| format!("{e} at {}", e.instance_path()))
         .collect();
     assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        notice["data"],
+        serde_json::json!({"budget": budget, "limit": limit, "path": path}),
+        "{report}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &report.to_string());
 }
