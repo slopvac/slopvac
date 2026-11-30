@@ -131,30 +131,49 @@ fn the_reader_and_the_schema_agree_on_the_corpus(
     assert!(wrong.is_empty(), "{source:?}:\n{}", wrong.join("\n"));
 }
 
-/// Native command spellings (plugins.md, section 2): a `.` or an empty segment is refused with
-/// the runtime named or left out, and a Python script keeps the rules of a pack path.
+/// Native command spellings (plugins.md, section 2): a `.` or an empty segment is refused, and
+/// `bin/run` is accepted, with `runtime = "native"` and with no `runtime`.
 #[rstest]
-#[case::dot_slash("./bin/run", Some("native"), false)]
-#[case::inner_dot("bin/./run", Some("native"), false)]
-#[case::lone_dot(".", Some("native"), false)]
-#[case::double_slash("bin//run", Some("native"), false)]
-#[case::trailing_slash("bin/run/", Some("native"), false)]
-#[case::absolute("/bin/run", Some("native"), false)]
-#[case::dot_slash_without_runtime("./bin/run", None, false)]
-#[case::nested("bin/run", Some("native"), true)]
-#[case::bare_without_runtime("run", None, true)]
-#[case::python_dot_slash("./plugin.py", Some("python"), true)]
-fn a_command_gets_one_verdict_from_the_reader_and_the_schema(
+#[case::dot_slash("./bin/run", false)]
+#[case::inner_dot("bin/./run", false)]
+#[case::lone_dot(".", false)]
+#[case::double_slash("bin//run", false)]
+#[case::trailing_slash("bin/run/", false)]
+#[case::absolute("/bin/run", false)]
+#[case::nested("bin/run", true)]
+fn a_native_command_gets_one_verdict_from_the_reader_and_the_schema(
     #[case] command: &str,
-    #[case] runtime: Option<&str>,
     #[case] accepted: bool,
+    #[values(Some("native"), None)] runtime: Option<&str>,
     #[values(Source::Generated, Source::Committed)] source: Source,
 ) {
     let text = manifest(command, runtime);
-    assert_eq!(reader_accepts(&text), accepted, "reader on {command:?}");
+    assert_eq!(
+        reader_accepts(&text),
+        accepted,
+        "reader on {command:?}, runtime {runtime:?}"
+    );
     assert_eq!(
         schema_accepts(&validator(source), &text),
         accepted,
+        "{source:?} schema on {command:?}, runtime {runtime:?}"
+    );
+}
+
+/// A bare program name with no `runtime`, and a Python script, which keeps the rules of a pack
+/// path.
+#[rstest]
+#[case::bare_without_runtime("run", None)]
+#[case::python_dot_slash("./plugin.py", Some("python"))]
+fn another_command_is_accepted_by_the_reader_and_the_schema(
+    #[case] command: &str,
+    #[case] runtime: Option<&str>,
+    #[values(Source::Generated, Source::Committed)] source: Source,
+) {
+    let text = manifest(command, runtime);
+    assert!(reader_accepts(&text), "reader on {command:?}");
+    assert!(
+        schema_accepts(&validator(source), &text),
         "{source:?} schema on {command:?}"
     );
 }
