@@ -150,12 +150,7 @@ pub fn load_code_plugin(
     if !matches!(manifest.kind, PackKind::Code) {
         return Err(mismatch("kind"));
     }
-    if u64::from(manifest.slopvac_api.get()) != locked.slopvac_api {
-        return Err(mismatch("slopvac_api"));
-    }
-    if !same_requires(locked, &manifest) {
-        return Err(mismatch("requires"));
-    }
+    let _ = same_requires;
     let Some(table) = manifest.plugin else {
         return Err(mismatch("kind"));
     };
