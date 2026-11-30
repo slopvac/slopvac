@@ -279,7 +279,7 @@ pub enum PackError {
     /// A pack or the run is over a budget (X3). The code is `rules-budget-exceeded`, with
     /// `data.budget` the name of the budget (`plugin-files`, `plugin-bytes`, `plugin-run-bytes`,
     /// `plugin-run-rules` or `plugin-run-pattern-bytes`) and `data.limit` the limit.
-    #[error("{}", .budget.message(*.limit))]
+    #[error("{} {:?}", .budget.message(*.limit), .tree.as_ref().map(TreePath::as_path))]
     Budget {
         /// The budget that was crossed.
         budget: slopvac_rules::PackBudget,
