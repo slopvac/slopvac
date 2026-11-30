@@ -2665,6 +2665,27 @@ mod cache_reads {
         );
     }
 
+    /// The loader parses the manifest of a cached archive, which decides the executable set,
+    /// only once the archive matches the digest that the lock pins (threat model E8).
+    #[test]
+    fn a_swapped_archive_is_a_digest_mismatch_and_its_manifest_is_never_parsed() {
+        let c = cached();
+        let manifest = crate::common::plugin_manifest("style", "1.2.0", "code");
+        swap(
+            &c.layer,
+            &targz(&[
+                ("slopvac-plugin.toml", manifest.as_bytes()),
+                ("plugin", b"#!/bin/sh\n"),
+            ]),
+        );
+        let before = slopvac_plugins::extract::manifest_reads();
+
+        let err = c.verified(Limits::default()).unwrap_err();
+
+        assert!(matches!(err, SyncError::DigestMismatch { .. }), "{err:?}");
+        assert_eq!(slopvac_plugins::extract::manifest_reads(), before);
+    }
+
     #[test]
     fn hashing_an_oversize_archive_reads_no_more_than_the_limit_plus_one_byte() {
         let c = cached();
@@ -3148,5 +3169,126 @@ mod cache_reads {
             }),
             "{err:?}"
         );
+    }
+}
+
+/// The executable set of an archive source comes from the manifest in the same archive
+/// (threat model E5, TM-43 and TM-46).
+#[cfg(unix)]
+mod executable_set {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// A `.tar.gz` of `files`, each with the mode its tar header gives it.
+    fn archive(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (name, data, mode) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(*mode);
+            header.set_entry_type(tar::EntryType::Regular);
+            builder.append_data(&mut header, name, *data).unwrap();
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&builder.into_inner().unwrap()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    const NATIVE: &str = "[plugin]\ncommand = \"bin/run\"\nnetwork = false\nhooks = []\n\
+        features = { required = [], optional = [] }\n";
+    const PYTHON: &str = "[plugin]\nruntime = \"python\"\npython = \"3.12\"\ncommand = \"bin/run\"\n\
+        network = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
+    const ABSENT: &str = "[plugin]\ncommand = \"bin/absent\"\nnetwork = false\nhooks = []\n\
+        features = { required = [], optional = [] }\n";
+
+    /// Sync, offline, the archive plugin `style` of `kind` whose manifest ends in `plugin`. The
+    /// tar headers give `bin/run` and `lib/tool` mode 0755. Returns the lock and the tree.
+    fn sync_plugin(env: &Env, kind: &str, plugin: &str) -> (Lockfile, PathBuf) {
+        let manifest = format!(
+            "schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+             kind = \"{kind}\"\n{plugin}"
+        );
+        let bytes = archive(&[
+            ("slopvac-plugin.toml", manifest.as_bytes(), 0o644),
+            ("bin/run", b"#!/bin/sh\n", 0o755),
+            ("lib/tool", b"#!/bin/sh\n", 0o755),
+        ]);
+        fs::create_dir_all(env.project.path().join("dist")).unwrap();
+        fs::write(env.project.path().join("dist/style.tar.gz"), &bytes).unwrap();
+        let lock = lock_text(&[format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"{kind}\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+             source = \"dist/style.tar.gz\"\ndigest = \"{}\"\n",
+            Digest::of(&bytes)
+        )]);
+        let report = run(env, Network::Offline, &KeyPolicy::default(), &lock).unwrap();
+        (lock, report.packs[0].tree.clone())
+    }
+
+    /// The permission bits of every file under `dir`, by relative path.
+    fn modes(dir: &Path) -> BTreeMap<String, u32> {
+        fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<String, u32>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                let meta = fs::symlink_metadata(&path).unwrap();
+                if meta.is_dir() {
+                    walk(base, &path, out);
+                } else {
+                    let rel = path
+                        .strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned();
+                    out.insert(rel, meta.permissions().mode() & 0o7777);
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    /// Only the `command` of a native code plugin becomes 0555, and the executable list names
+    /// it. A Python or data plugin, or a command that names no file of the archive, gives no
+    /// executable, and sync still installs the tree. Archive modes count for nothing.
+    #[rstest]
+    #[case::native("code", NATIVE, true)]
+    #[case::python("code", PYTHON, false)]
+    #[case::data("data", "", false)]
+    #[case::missing("code", ABSENT, false)]
+    fn sync_makes_only_the_native_command_of_an_archive_executable(
+        #[case] kind: &str,
+        #[case] plugin: &str,
+        #[case] executable: bool,
+    ) {
+        let env = Env::new();
+        let (_, tree) = sync_plugin(&env, kind, plugin);
+
+        let mut want = BTreeMap::from([
+            ("bin/run".to_owned(), if executable { 0o555 } else { 0o444 }),
+            ("lib/tool".to_owned(), 0o444),
+            ("slopvac-plugin.toml".to_owned(), 0o444),
+        ]);
+        if executable {
+            want.insert(".slopvac-exec".to_owned(), 0o444);
+        }
+        assert_eq!(modes(&tree), want);
+        if executable {
+            assert_eq!(fs::read(tree.join(".slopvac-exec")).unwrap(), b"bin/run\n");
+        }
+    }
+
+    /// TM-46: a native command that lost its execute bit is not the locked tree, so an offline
+    /// sync refuses it.
+    #[test]
+    fn tm46_a_command_that_lost_its_execute_bit_is_a_tampered_tree() {
+        let env = Env::new();
+        let (lock, tree) = sync_plugin(&env, "code", NATIVE);
+        fs::set_permissions(tree.join("bin/run"), fs::Permissions::from_mode(0o444)).unwrap();
+
+        let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+
+        assert_eq!(err.code(), "cache-tampered", "{err:?}");
     }
 }
