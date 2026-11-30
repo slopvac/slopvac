@@ -491,6 +491,11 @@ use slopvac_messages::Kind;
     Kind::Notice,
     "{reason}; the diagram was not checked"
 )]
+#[case::diagram_unchecked(
+    "diagram-unchecked",
+    Kind::Notice,
+    "no diagram rule ran on this `{kind}` diagram, so its labels were not checked"
+)]
 #[case::extract_malformed(
     "extract-malformed",
     Kind::Notice,

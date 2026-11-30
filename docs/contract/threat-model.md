@@ -453,7 +453,7 @@ The spawn check misses an edit that keeps the size and restores the modification
 
 A binary container is a ZIP-based office file (OOXML, ODF) or a PNG with embedded diagram source. Section 5.6 holds the numbers. Each Test cell names the fixture its owner adds under its test directory (names are fixed here, files do not exist yet). The actor is T5. A breach leaves the document incomplete and the run at exit 2, except the two notice cases: unsupported content inside a readable container (C11) and a plain PNG without source (C8).
 
-Code status on the main branch: `extract-unsupported`, `extract-malformed` and `extract-budget` are emitted today, by the diagram extractors, with `data.budget` and `data.limit` on `extract-budget`. `message-too-large` and `plugin-timeout` are emitted by the plugin host. Three codes are reserved: the contract specifies them, and the binary extractors will be the first to emit them. They are `binary-no-source`, `binary-format-mismatch` and `binary-encrypted`. A row that names one describes the specified behaviour. The same holds for `data.check` and the container budget names in section 5.6. Every control in these rows is specified and not implemented unless the row or section 5.6 says it exists on main. Today that is the plugin host's frame limit and 30 s hook timeout, and the draw.io node, inflated-bytes (shared across the pages of one file), fragment and retained-byte caps. The `binary-extractor/extract` hook, the ZIP, OOXML and ODF extractors and the `.drawio.png` hardening are open work under the beads in the Owner column.
+Code status on the main branch: the engine library emits `extract-unsupported`, `extract-malformed` and `extract-budget` for a diagram only when a diagram rule runs on it, with `data.budget` and `data.limit` on `extract-budget`. The CLI and the language server load no diagram rule, so a `lint` run never emits these three codes. A diagram file that the user names is `input-unsupported` and exits 2. `message-too-large` and `plugin-timeout` are emitted by the plugin host. Three codes are reserved: the contract specifies them, and the binary extractors will be the first to emit them. They are `binary-no-source`, `binary-format-mismatch` and `binary-encrypted`. A row that names one describes the specified behaviour. The same holds for `data.check` and the container budget names in section 5.6. Every control in these rows is specified and not implemented unless the row or section 5.6 says it exists on main. Today that is the plugin host's frame limit and 30 s hook timeout, and the draw.io node, inflated-bytes (shared across the pages of one file), fragment and retained-byte caps. The `binary-extractor/extract` hook, the ZIP, OOXML and ODF extractors and the `.drawio.png` hardening are open work under the beads in the Owner column.
 
 | ID | Threat | STRIDE | CWE | L/I | Mitigation | Owner | Test |
 |---|---|---|---|---|---|---|---|
@@ -634,12 +634,12 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-5 limits, TM-4 on Linux (open) | `limits.rs` | P5, P6 |
 | TM-11 | `sanitize.rs`, `host.rs`, `trust.rs` in `slopvac-plugins` | O1, P15 |
 | TM-11, TM-12, TM-13 (the escaping functions) | `crates/slopvac-sanitize/src/lib.rs` | O1 to O4, P15 |
-| TM-19 | `crates/slopvac/tests/review_provider.rs` | O10 |
+| TM-19, TM-21 | `crates/slopvac/tests/review_provider.rs` | O10, O12 |
 | TM-32 | `crates/slopvac-update/tests/self_update.rs` | K12 |
 | TM-80, TM-81 | `command.rs`, `revoke.rs`, `trust.rs` | K1, K5 |
 | TM-84, TM-85 | `crates/slopvac/tests/plugins.rs` | K5, E10 |
 
-Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-21, TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
+Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
 
 TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case of each stays open:
 
