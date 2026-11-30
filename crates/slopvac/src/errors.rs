@@ -68,6 +68,9 @@ impl CliError {
         let message = slopvac_model::NoticeMessage::new(notice.code, notice.message);
         let mut notice =
             slopvac_model::Notice::from_catalog_data(notice.level, message, (**data).clone());
+        if notice.code.as_str() == "rules-budget-exceeded" {
+            notice.data.remove("limit");
+        }
         notice.path = path;
         notice
     }
