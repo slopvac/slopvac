@@ -95,5 +95,5 @@ fn the_content_not_applied_data_lists_each_kind_once_in_order() {
 #[test]
 fn content_not_applied_data_with_no_kind_is_refused() {
     let none: [slopvac_model::PluginContentKind; 0] = [];
-    assert!(slopvac_model::PluginContentNotAppliedNoticeData::new("acme", none).is_err());
+    assert!(slopvac_model::PluginContentNotAppliedNoticeData::new("acme", none).is_none());
 }

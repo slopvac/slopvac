@@ -315,21 +315,20 @@ impl PluginContentNotAppliedNoticeData {
     /// apply. The data lists the kinds each once, in the order of [`PluginContentKind::ALL`],
     /// whatever order `kinds` gives them in.
     ///
-    /// # Errors
-    /// [`NoticeError::DataShape`] when `kinds` is empty.
+    /// Returns `None` when `kinds` is empty: a plugin that provides none of the kinds has no
+    /// notice, and the data always holds at least one kind.
+    #[must_use]
     pub fn new(
         plugin: impl Into<String>,
         kinds: impl IntoIterator<Item = PluginContentKind>,
-    ) -> Result<Self, NoticeError> {
+    ) -> Option<Self> {
         let mut kinds: Vec<PluginContentKind> = kinds.into_iter().collect();
         kinds.sort_unstable();
         kinds.dedup();
         if kinds.is_empty() {
-            return Err(NoticeError::DataShape(
-                PLUGIN_CONTENT_NOT_APPLIED.to_owned(),
-            ));
+            return None;
         }
-        Ok(Self {
+        Some(Self {
             plugin: plugin.into(),
             kinds,
         })

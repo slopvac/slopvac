@@ -37,20 +37,9 @@ pub(crate) fn of(
             ]
             .into_iter()
             .filter(|(_, files)| !files.is_empty())
-            .map(|(kind, _)| kind)
-            .collect::<Vec<_>>();
+            .map(|(kind, _)| kind);
             // A plugin that provides none of the kinds gets no notice.
-            if kinds.is_empty() {
-                return None;
-            }
-            #[expect(
-                clippy::expect_used,
-                reason = "the constructor refuses only an empty list of kinds, and the check above \
-                          skips that list"
-            )]
-            let data = PluginContentNotAppliedNoticeData::new(id.as_str(), kinds)
-                .expect("a non-empty list of kinds is valid data");
-            Some(data)
+            PluginContentNotAppliedNoticeData::new(id.as_str(), kinds)
         })
         .collect()
 }
