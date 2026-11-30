@@ -273,6 +273,24 @@ impl World {
         dest
     }
 
+    /// Install a pack the way sync extracts an archive, and add its lock entry. Returns the tree.
+    fn install_extracted(&mut self, spec: &Spec) -> PathBuf {
+        let archive = targz_of_dir(&self.write_tree(spec));
+        let digest = slopvac_plugins::oci::Digest::of(&archive);
+        let blobs = self.tmp.path().join("store/blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        fs::write(blobs.join(digest.hex()), &archive).unwrap();
+        self.count += 1;
+        self.lock_entry_with(spec, digest.hex());
+        slopvac_plugins::extract::extract_targz(
+            archive.as_slice(),
+            &self.tmp.path().join("store/trees"),
+            slopvac_plugins::extract::Limits::default(),
+        )
+        .unwrap()
+        .root
+    }
+
     fn write_tree(&self, spec: &Spec) -> PathBuf {
         let tree = self.tmp.path().join("stage").join(spec.id);
         fs::create_dir_all(&tree).unwrap();
@@ -948,6 +966,21 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
         .map(|s| (s.pack().to_string(), s.rules().count()))
         .collect();
     assert_eq!(got, [("acme".to_owned(), 2)]);
+}
+
+/// Sync makes the native command of an archive executable, and the load derives the same
+/// executable set from the cached archive, so the tree that sync extracted is the locked tree.
+#[test]
+fn a_native_code_plugin_that_sync_extracted_loads() {
+    let mut w = World::new();
+    let mut spec = code_plugin(&["a"]);
+    spec.files.push(("bin/acme", "#!/bin/sh\n".to_owned()));
+    let tree = w.install_extracted(&spec);
+    let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
+
+    let loaded = w.load_trusting(&["acme"], &record).unwrap();
+
+    assert_eq!(loaded_ids(&loaded), ["acme"]);
 }
 
 #[test]

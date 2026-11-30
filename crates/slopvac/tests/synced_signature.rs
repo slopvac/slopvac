@@ -9,7 +9,7 @@
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
 mod signed_fixture;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -54,7 +54,6 @@ impl World {
         let done = extract_targz(
             &signed_fixture::targz(&FILES)[..],
             &dir.path().join("scratch"),
-            &HashSet::<String>::new(),
             Limits::default(),
         )
         .unwrap();
