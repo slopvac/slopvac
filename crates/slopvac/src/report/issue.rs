@@ -61,6 +61,8 @@ pub struct Report {
     pub answers: BTreeMap<&'static str, Vec<String>>,
     /// Warnings about text that may hold a credential or private data.
     pub warnings: Vec<String>,
+    /// Each finding behind the warnings as a kind and a field id, never the text.
+    pub hits: Vec<String>,
 }
 
 impl Report {
@@ -93,7 +95,10 @@ fn refuse_text(text: &ReportText) -> CliError {
 /// best-effort layer, so a warning asks the reader to look before posting; it never stops the run
 /// and never quotes the text.
 #[derive(Debug, Default)]
-struct Warnings(Vec<String>);
+struct Warnings {
+    texts: Vec<String>,
+    hits: Vec<String>,
+}
 
 impl Warnings {
     fn note(&mut self, field: &str, found: Option<super::gate::Kind>) {
@@ -102,8 +107,12 @@ impl Warnings {
                 kind: kind.label(),
                 field: field.to_owned(),
             });
-            if !self.0.contains(&text) {
-                self.0.push(text);
+            if !self.texts.contains(&text) {
+                self.texts.push(text);
+                self.hits.push(say(&ReportText::Hit {
+                    kind: kind.label(),
+                    field: field.to_owned(),
+                }));
             }
         }
     }
@@ -324,7 +333,8 @@ pub fn build(
         title,
         body,
         answers: cleaned,
-        warnings: warnings.0,
+        warnings: warnings.texts,
+        hits: warnings.hits,
     })
 }
 
