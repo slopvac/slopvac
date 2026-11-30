@@ -351,16 +351,10 @@ impl Project {
             watch_all(dependencies, e.dependencies());
             Box::new(self.failure_of(&e))
         })?;
-        // A refused plugin load shows on the config that lists the plugins: the nearest one,
-        // which can sit above the directory the server started in.
-        let failed = config
-            .as_deref()
-            .and_then(|config| config.dependencies().first().cloned())
-            .unwrap_or_else(|| self.root.join("slopvac.toml"));
         let fallback = |error: CliError| {
             Box::new(LoadFailure {
                 error,
-                path: failed.clone(),
+                path: self.plugins_file(config.as_deref()),
                 position: None,
             })
         };
@@ -416,6 +410,25 @@ impl Project {
             ready.configs.insert(dir.clone(), found);
         }
         Ok((ready, notices))
+    }
+
+    /// Where a refused plugin load shows: on the file that sets `plugins`, which can be one
+    /// that the nearest config extends. That is the file whose value `RunPlugins::of` reads.
+    /// Without it, the nearest config, which can sit above the directory the server started
+    /// in, and without a config, `slopvac.toml` in that directory.
+    fn plugins_file(&self, config: Option<&LoadedConfig>) -> PathBuf {
+        let Some(config) = config else {
+            return self.root.join("slopvac.toml");
+        };
+        config
+            .files
+            .iter()
+            .flat_map(|f| f.settings.iter())
+            .rfind(|s| s.path == ["plugins"])
+            .and_then(|s| s.source.file.as_deref())
+            .map(|file| slopvac_fs::lexical_normalize(&config.root.join(file)))
+            .or_else(|| config.dependencies().first().cloned())
+            .unwrap_or_else(|| self.root.join("slopvac.toml"))
     }
 
     /// Where a validation failure shows: on the file its key is in, at the key.
