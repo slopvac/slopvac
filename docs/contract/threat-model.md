@@ -566,7 +566,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-23 | Valid signature; then add a layer, remove a layer, reorder layers, change an annotation, swap the config. | Each fails verification. |
 | TM-24 | A plugin claims the namespace `slopvac` under a key other than the compiled plugins key, and a pin for `slopvac` or `core` is attempted. | Rejected, exit 2. |
 | TM-25 | Offer an earlier version, and separately the same version with an older `notBefore`. | Each is a `Rollback` error without the downgrade flag. |
-| TM-26 | A revocation list names a key and a digest. | `sync` exits 2. The plugin does not spawn. `status` flags the trust record. |
+| TM-26 | A revocation list names a key and a digest. | `sync` exits 2. The plugin does not spawn. `status` flags the trust record. A synced-plugin load refuses the plugin with `plugin-revoked` and exit 2. |
 | TM-27 | A forged list, and a stale cache offline. | The forged list is rejected. The stale cache prints a notice and runs. |
 | TM-28 | Put a trust file in the project. | It grants nothing. |
 | TM-29 | `SLOPVAC_TRUST` names the wrong hash. | No spawn. |
@@ -641,6 +641,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | H-tests (`h<N>_...`), TM-2, TM-3, TM-4, TM-5, TM-8, TM-10, TM-20 | `host.rs`, `teardown.rs`, `interrupt.rs` | P1 to P5, P7 to P9, P12, P14, O11 |
 | TM-6, TM-7, TM-9, TM-26, TM-28, TM-29, TM-82 | `trust.rs` | P10, P11, P13, K5 (revoked inputs), K7, K8, K9, O13 |
 | TM-26 (spawn and status), TM-27, rotation | `revoke.rs` | K5, K6 |
+| TM-26 (the synced-plugin load) | `crates/slopvac/tests/synced_signature.rs`, `crates/slopvac/tests/lint_synced_plugins.rs` | K5 |
 | TM-22, TM-23, TM-24, TM-25, TM-30 | `sign.rs` | K1 to K4, K10 |
 | TM-22, TM-26, TM-27, TM-39, TM-46, TM-48 | `sync.rs` | K1, K5, K6, N9, E8, E10 |
 | TM-31 | `sync.rs`, `sync_git.rs` | K11 |
@@ -690,6 +691,8 @@ TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case 
 - TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
 
 TM-37's test covers the refused certificate. That no option turns the check off is a review of the source, not a test.
+
+TM-26 passes at the loader level for the synced-plugin load. The tests run the binary crate's loader with an injected list that names a plugin by digest or by key, as a data plugin and as trusted code. The `lint` tests show that `lint` hands its cached list to that loader, because a damaged list stops the run. No test runs a verifying list that names a plugin through `lint`, because `lint` trusts only the compiled release key, and no test holds its private key. Revisit when a test-signing root exists.
 
 ## 8. Work items from this model
 
