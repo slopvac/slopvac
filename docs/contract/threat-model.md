@@ -582,7 +582,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-39 | A release archive over HTTP, and with a wrong digest. | Refused before extraction. |
 | TM-40 | A git repository with hooks, a submodule, a filter and a `file::` URL. | No code runs. The URL is refused. |
 | TM-41 | An index with hostile text, an oversized body and a changed key. | Sanitised, refused, ignored. |
-| TM-42 | `plugins publish` with no write scope. | Clear failure, no secrets printed. |
+| TM-42 | `plugins publish` with no write scope. | Clear failure, no secrets printed. Pending `slopvac-8l4.9.9`, because `plugins publish` is not built yet. |
 | TM-43 | A corpus of archives: `..`, absolute, drive letter, NUL, symlink, hardlink, device, FIFO, duplicate, case collision, setuid mode, overlong path, depth 33. | Each fails. The tree holds nothing outside staging, no links and no special modes. |
 | TM-44 | A 1 GiB bomb, a ratio bomb and 100,000 entries. | Stopped at the limits with bounded disk and memory. |
 | TM-45 | Kill the process during extraction. | The next run finds no entry and no staging leftovers. |
@@ -638,15 +638,18 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 
 | Tests | File | Covers |
 |---|---|---|
-| H-tests (`h<N>_...`), TM-2, TM-3, TM-4, TM-5, TM-8 | `host.rs`, `teardown.rs`, `interrupt.rs` | P1 to P5, P7 to P9, P12 |
-| TM-6, TM-9, TM-26, TM-28, TM-29, TM-82 | `trust.rs` | P10, P13, K5 (revoked inputs), K7, K8, K9, O13 |
+| H-tests (`h<N>_...`), TM-2, TM-3, TM-4, TM-5, TM-8, TM-10, TM-20 | `host.rs`, `teardown.rs`, `interrupt.rs` | P1 to P5, P7 to P9, P12, P14, O11 |
+| TM-6, TM-7, TM-9, TM-26, TM-28, TM-29, TM-82 | `trust.rs` | P10, P11, P13, K5 (revoked inputs), K7, K8, K9, O13 |
 | TM-26 (spawn and status), TM-27, rotation | `revoke.rs` | K5, K6 |
 | TM-22, TM-23, TM-24, TM-25, TM-30 | `sign.rs` | K1 to K4, K10 |
 | TM-22, TM-26, TM-27, TM-39, TM-46, TM-48 | `sync.rs` | K1, K5, K6, N9, E8, E10 |
+| TM-31 | `sync.rs`, `sync_git.rs` | K11 |
+| TM-40 (hooks, filters and a submodule) | `sync_git.rs` | N10 |
 | TM-41 | `index.rs` | N11 |
 | TM-33, TM-34, TM-35, TM-36, TM-38 | `oci.rs` | N1 to N4, N6 |
+| TM-37 | `oci_wire.rs` | N5 |
 | TM-43, TM-44, TM-45, TM-46, TM-47 | `extract.rs` | E1 to E9 |
-| TM-15, TM-16, TM-17, TM-18, H22 | `apply.rs` | O6 to O9 |
+| TM-14, TM-15, TM-16, TM-17, TM-18, H22 | `apply.rs` | O5 to O9 |
 | TM-49, TM-50, TM-51, TM-52, TM-53 (`tm<N>_...`; the `live_` tests need uv and skip without it) | `pyenv.rs` | Y1 to Y6 |
 | TM-5 limits, TM-4 on Linux (open) | `limits.rs` | P5, P6 |
 | TM-11 | `sanitize.rs`, `host.rs`, `trust.rs` in `slopvac-plugins` | O1, P15 |
@@ -655,7 +658,15 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-80, TM-81 | `command.rs`, `revoke.rs`, `trust.rs` | K1, K5 |
 | TM-84, TM-85 | `crates/slopvac/tests/plugins.rs` | K5, E10 |
 
-Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-7, TM-10, TM-14, TM-20, TM-21, TM-31, TM-32, TM-37, TM-40, TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
+Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-21, TM-32, TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
+
+TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case of each stays open:
+
+- TM-10 checks the host's log output through a test subscriber, not through the `SLOPVAC_LOG` switch.
+- TM-14 checks both caps when the reply is read. Only the case of inserted bytes also checks that the file on disk is unchanged.
+- TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
+
+TM-37's test covers the refused certificate. That no option turns the check off is a review of the source, not a test.
 
 ## 8. Work items from this model
 
