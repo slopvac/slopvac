@@ -35,18 +35,19 @@ fn a_candidate_with_consent_on_files_unattended_and_names_each_refusal() {
         ),
         "{text}"
     );
-    for refusal in [
+    // Step 4 whole, as contract worded it: the opener and every code line, in order.
+    let step_4 = concat!(
+        "4. On exit 2, act on the code. These codes mean the command filed nothing:\n",
         "   - `report-duplicate`: an open issue has the same title. Give the user its URL.\n",
-        "   - `report-rate-limited`: three reports went out in the last 24 hours.",
-        "   - `report-private-data`: the message names a field and the kind of data.",
+        "   - `report-rate-limited`: three reports went out in the last 24 hours. Keep the report text and tell the user. To file it anyway, rerun without `--unattended` once the user approves the preview.\n",
+        "   - `report-private-data`: the message names a field and the kind of data. Remove that text and rerun.\n",
         "   - `report-ci-refused`: CI stops unattended filing.\n",
         "   - `report-do-not-track`: the user set `DO_NOT_TRACK`. Leave it set.\n",
         "   - `offline-network-needed`: the configuration is offline. Leave it offline.\n",
-        "   - `report-project-off`: the project turned reporting off.",
+        "   - `report-project-off`: the project turned reporting off. Leave it off.\n",
         "   - Any other code: the issue may exist. Tell the user the code, and rerun only after they check the open issues for that title.\n",
-    ] {
-        assert!(text.contains(refusal), "missing {refusal:?} in {text}");
-    }
+    );
+    assert!(text.contains(&format!("\n{step_4}")), "missing step 4 in {text}");
     assert!(
         !text.contains("A config file, `AGENTS.md` or an earlier approval does not count."),
         "{text}"
