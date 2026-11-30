@@ -720,21 +720,17 @@ fn a_lint_of_a_closed_document_does_not_leak_into_its_reopened_version() {
     client.finish().unwrap();
 }
 
-/// Counts every lint. A lint of text that contains "gate" reports its start on `started`
-/// and waits on `release`.
-struct CountingGate {
-    lints: Arc<AtomicUsize>,
+/// Reports the start of every lint on `started`, then waits on `release`, which the test
+/// never sends. Its sender lives as long as the test, so every lint stays held.
+struct HeldForever {
     started: crossbeam_channel::Sender<()>,
     release: crossbeam_channel::Receiver<()>,
 }
 
-impl Linter for CountingGate {
-    fn lint(&self, _path: &str, text: &str) -> Result<Linted, LintError> {
-        self.lints.fetch_add(1, Ordering::SeqCst);
-        if text.contains("gate") {
-            self.started.send(()).unwrap();
-            self.release.recv_timeout(WAIT).unwrap();
-        }
+impl Linter for HeldForever {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        self.started.send(()).unwrap();
+        let _ = self.release.recv();
         Ok(Linted::default())
     }
 
@@ -743,33 +739,33 @@ impl Linter for CountingGate {
     }
 }
 
-/// The documents still queued when the client shuts the server down are not linted, so the
-/// server does not outlive the session by the time it takes to lint them.
+/// A lint that never ends does not keep the server alive after `shutdown` and `exit`.
 #[test]
-fn documents_queued_at_shutdown_are_not_linted() {
-    const QUEUED: usize = 49;
-    let lints = Arc::new(AtomicUsize::new(0));
+fn serve_returns_after_exit_while_a_lint_never_ends() {
+    // The server waits up to 5 s for the worker and then up to 5 s for the writer, so it
+    // returns within 10 s. The bound is three times that, for a loaded machine.
+    const BOUND: Duration = Duration::from_secs(30);
     let (started_tx, started) = crossbeam_channel::unbounded();
-    let (release, release_rx) = crossbeam_channel::unbounded();
-    let linter = CountingGate {
-        lints: Arc::clone(&lints),
+    let (release, release_rx) = crossbeam_channel::unbounded::<()>();
+    let linter = HeldForever {
         started: started_tx,
         release: release_rx,
     };
     let mut client = Client::start(Server::new(Arc::new(linter)), None);
-    client.open_at("file:///work/gate.md", "gate");
+    client.open_at(URI, "held");
     started.recv_timeout(WAIT).unwrap();
-    for n in 0..QUEUED {
-        client.open_at(&format!("file:///work/queued-{n}.md"), "plain");
-    }
-    // The reply comes after the server has read every open before it.
     client.request("shutdown", &Value::Null);
     client.notify("exit", &Value::Null);
-    release.send(()).unwrap();
-    let exit = client.server.take().unwrap().join().unwrap().unwrap();
-    assert_eq!(exit, Exit::AfterShutdown);
-    // Only the lint that was running at shutdown: none of the queued ones.
-    assert_eq!(lints.load(Ordering::SeqCst), 1);
+    let server = client.server.take().unwrap();
+    let (done_tx, done) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        let _ = done_tx.send(server.join().unwrap());
+    });
+    let exit = done
+        .recv_timeout(BOUND)
+        .expect("serve returns within the bound");
+    assert_eq!(exit.unwrap(), Exit::AfterShutdown);
+    drop(release);
 }
 
 struct Unchecked;
