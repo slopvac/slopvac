@@ -2,10 +2,13 @@
 
 Usage: review_provider.py LOG_DIR
 
-Each start appends a line to LOG_DIR/spawns, so a test can count spawns. The params of every
-`provider/complete` request are appended to LOG_DIR/requests as one JSON line, and the body of
-the request, the bytes as received, to LOG_DIR/requests.raw as one line. How the plugin
-answers comes from LOG_DIR/script.json, which the test writes before each run:
+Each start appends a line to LOG_DIR/spawns, so a test can count spawns. The `method` of every
+message the plugin reads (a request or a notification) is appended to LOG_DIR/methods as one
+line, in the order received, so a test can see every call the host makes, not only the ones
+this script answers. The params of every `provider/complete` request are appended to
+LOG_DIR/requests as one JSON line, and the body of the request, the bytes as received, to
+LOG_DIR/requests.raw as one line. How the plugin answers comes from LOG_DIR/script.json, which
+the test writes before each run:
 
 - "order": "reverse" answers the items in reverse order.
 - "text": {id: text} and "models": {id: model} set the answer of an item. The default text
@@ -148,6 +151,9 @@ while True:
         sys.exit(0)
     method = msg.get("method")
     id_ = msg.get("id")
+    if method is not None:
+        with open(os.path.join(log_dir, "methods"), "a") as f:
+            f.write(method + "\n")
     if method == "initialize":
         reply = json.loads(json.dumps(INIT))
         offered = script().get("offer_hooks")

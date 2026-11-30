@@ -19,6 +19,7 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 - An unknown diagram type in a recognized fence, such as `gitGraph` or `@startmindmap`, is
   unsupported. A broken diagram of a type slopvac reads, such as an unclosed `@startuml`
   block or Mermaid front matter that never closes, is `extract-malformed`.
+- A diagram that no diagram rule reads, such as a `mermaid` fence in a run with no diagram rule on, is an `unchecked` entry with the code `diagram-unchecked` at level `warning`. The run is incomplete and exits 2. A fence with the info string `drawio` is a code block, not a diagram.
 - Content that slopvac skips counts toward no score and no gate. The report shows that it
   was skipped, through the `extract-unsupported` notice.
 - Three cases exit 2 although the input may be valid. A whole input that the user names in a
@@ -79,6 +80,13 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | --- | --- |
 | `data.document` | The path of the document that holds the skipped content, as shown in the report. |
 | `data.kind` | What was skipped: the format of the diagram, such as `mermaid`, `plantuml`, `excalidraw`, `drawio`, `drawio-svg` or `drawio-png`. |
+
+`diagram-unchecked` has these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `data.kind` | The format of the diagram, with the same values as `extract-unsupported`. |
+| `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
 
 `review-model-same` and `review-model-reported-mismatch` locate a model. A notice carries no `path` and no document text. The keys of each code:
 

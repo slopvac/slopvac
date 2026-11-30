@@ -6,6 +6,7 @@
 //! describes. [`Engine::lint_all`] runs many inputs in parallel and keeps their order.
 
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -451,7 +452,7 @@ const fn format_name(format: DiagramFormat) -> &'static str {
 #[derive(Default)]
 struct DiagramResult {
     findings: Vec<Finding>,
-    /// Warnings for diagrams that were malformed or over a limit.
+    /// Warnings for diagrams that were malformed, over a limit or read by no rule.
     unchecked: Vec<Notice>,
     /// Info notices for diagrams of an unsupported type.
     notices: Vec<Notice>,
@@ -2130,7 +2131,11 @@ impl Run<'_> {
             .map(|(checker, _)| checker.as_ref())
             .collect();
         if checkers.is_empty() {
-            return Ok(DiagramResult::default());
+            // No rule reads these diagrams, so their labels go unchecked. Nothing is extracted.
+            return Ok(DiagramResult {
+                unchecked: self.unchecked_diagrams()?,
+                ..DiagramResult::default()
+            });
         }
         let mut diagrams: Vec<(DiagramFormat, Extraction, Vec<NearbyProse<'_>>)> = Vec::new();
         // Parsed paragraphs and fences are in source order and do not overlap. A diagram file
@@ -2221,6 +2226,44 @@ impl Run<'_> {
             unchecked,
             notices,
         })
+    }
+
+    /// One `diagram-unchecked` warning for each diagram of the input, when no diagram checker
+    /// runs on it: the whole input for a diagram file, with no line, or each fenced diagram
+    /// block, at the line of its opening fence.
+    fn unchecked_diagrams(&self) -> Result<Vec<Notice>, EngineError> {
+        let entry = |format: DiagramFormat, line: Option<NonZeroUsize>| {
+            let mut n = notice_with_data(
+                NoticeLevel::Warning,
+                &EngineNotice::DiagramUnchecked {
+                    kind: format_name(format).into(),
+                },
+                NoticeData::diagram_unchecked(format_name(format), line),
+            );
+            n.path = Some(self.input.path.to_owned());
+            n
+        };
+        if let Kind::Diagram(format) = self.input.kind {
+            return Ok(vec![entry(format, None)]);
+        }
+        let mut out = Vec::new();
+        for block in &self.parsed.blocks {
+            let BlockKind::CodeBlock {
+                lang: Some(lang),
+                fenced: true,
+                ..
+            } = &block.kind
+            else {
+                continue;
+            };
+            let Some(format) = DiagramFormat::from_lang(lang) else {
+                continue;
+            };
+            let line = NonZeroUsize::try_from(self.index.line_col(block.span.start())?.line())
+                .map_err(|e| EngineError::Internal(e.to_string()))?;
+            out.push(entry(format, Some(line)));
+        }
+        Ok(out)
     }
 
     /// The notice for a diagram that was not read in full.

@@ -566,20 +566,6 @@ fn the_same_unknown_rule_at_two_locations_is_two_notices() {
     assert_eq!(paths, ["left.toml", "right.toml"]);
 }
 
-/// The JSON bodies of the LSP frames in `output`.
-fn lsp_bodies(output: &str) -> Vec<Value> {
-    let mut bodies = Vec::new();
-    let mut rest = output;
-    while let Some(at) = rest.find("Content-Length: ") {
-        let after = &rest[at + "Content-Length: ".len()..];
-        let (length, tail) = after.split_once("\r\n\r\n").expect("a frame header");
-        let length: usize = length.trim().parse().expect("a length");
-        bodies.push(serde_json::from_str(&tail[..length]).expect("a JSON body"));
-        rest = &tail[length..];
-    }
-    bodies
-}
-
 /// What a `slopvac lsp` session in `dir` writes for `text` opened as a document.
 fn lsp_session(dir: &Path, text: &str) -> Vec<Value> {
     fn frame(body: &str) -> String {
@@ -610,7 +596,7 @@ fn lsp_session(dir: &Path, text: &str) -> Vec<Value> {
         .get_output()
         .stdout
         .clone();
-    lsp_bodies(&String::from_utf8_lossy(&out))
+    support::lsp_bodies(&String::from_utf8_lossy(&out))
 }
 
 #[test]

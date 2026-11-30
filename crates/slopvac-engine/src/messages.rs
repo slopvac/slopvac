@@ -961,6 +961,10 @@ pub(crate) enum EngineNotice {
     #[code($unsupported)]
     #[notice("{reason}; the diagram was not checked")]
     ExtractUnsupported { reason: String },
+    /// A diagram that no diagram rule read, so its labels were not checked.
+    #[code("diagram-unchecked")]
+    #[notice("no diagram rule ran on this `{kind}` diagram, so its labels were not checked")]
+    DiagramUnchecked { kind: String },
     /// A diagram is malformed.
     #[code($malformed)]
     #[notice("{reason}; the diagram was not fully checked")]
