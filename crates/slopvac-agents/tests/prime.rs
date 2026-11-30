@@ -16,8 +16,24 @@ fn flags(name: &'static str, about: &'static str, flags: &[&'static str]) -> Com
     })
 }
 
+/// The flags of the stand-in `report` command, the real ones included.
+const REPORT_FLAGS: [&str; 7] = [
+    "title",
+    "field",
+    "include-text",
+    "body-file",
+    "gh",
+    "yes",
+    "unattended",
+];
+
 /// A command tree with the shape of the 3.0 CLI, using the real `setup` and `prime`.
 fn tree() -> Command {
+    tree_with_report(&REPORT_FLAGS)
+}
+
+/// [`tree`] with a `report` command that has only `report_flags`.
+fn tree_with_report(report_flags: &[&'static str]) -> Command {
     Command::new("slopvac")
         .subcommand(
             flags(
@@ -43,11 +59,7 @@ fn tree() -> Command {
             flags("explain", "Explain one rule", &["format"])
                 .arg(Arg::new("rule_id").required(true)),
         )
-        .subcommand(flags(
-            "report",
-            "Preview or post an issue",
-            &["title", "field", "include-text", "body-file", "gh", "yes"],
-        ))
+        .subcommand(flags("report", "Preview or post an issue", report_flags))
         .subcommand(slopvac_migrate::command())
         .subcommand(slopvac_agents::claims::command())
         .subcommand(slopvac_agents::review::command())
@@ -149,6 +161,21 @@ fn topics_name_only_commands_and_flags_that_exist() {
     assert!(
         problems.iter().any(|p| p.contains("migrate")),
         "{problems:?}"
+    );
+}
+
+#[test]
+fn the_flag_check_covers_the_unattended_steps_of_the_report_topic() {
+    let without: Vec<&'static str> = REPORT_FLAGS
+        .into_iter()
+        .filter(|f| *f != "unattended")
+        .collect();
+    assert_eq!(
+        prime::check_topics(&tree_with_report(&without)),
+        vec![
+            "report: `slopvac report <category> --title ... --field ... --body-file <file> --gh --unattended` uses unknown flag --unattended"
+                .to_owned()
+        ]
     );
 }
 

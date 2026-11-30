@@ -3,8 +3,8 @@
 The script is the CI gate for the guidance text. These tests pin what it must do:
 
 * lint receives the complete set of rendered files, checked at the subprocess boundary;
-* every conditional expression in the `write` and `review` topics is one the gate knows,
-  so a new branch cannot slip in without a render for it;
+* every conditional expression in the `write`, `review` and `report` topics is one the gate
+  knows, so a new branch cannot slip in without a render for it;
 * each branch shows in the real output;
 * a nonzero lint exit, including exit 2 (incomplete), fails the script;
 * the output directory is never emptied: a non-empty one is refused.
@@ -32,6 +32,7 @@ RENDERS = (
     {"write-minimal.md", "write-ask.md", "write-full.md"}
     | {f"review-{kind}-{depth}.md" for kind in (*TYPES, "auto") for depth in DEPTHS}
     | {"review-auto-subagent-minimal.md"}
+    | {"report-stable-on.md", "report-stable-unset.md", "report-candidate-on.md"}
 )
 
 # The conditions in each topic, each with the render that takes its branch. A new
@@ -52,19 +53,28 @@ CONDITIONS = {
         'review_type == "update"': "review-update-*",
         'level != "minimal"': "review-* and review-auto-subagent-minimal",
     },
+    # `unattended` is set from the condition below, which the gate reads as one too.
+    "report.md.j2": {
+        'report_consent == "on" and report_channel == "candidate"': "report-candidate-on",
+        "unattended": "report-candidate-on",
+        'report_consent == "on"': "report-stable-on",
+        "not unattended": "report-stable-on and report-stable-unset",
+    },
 }
 
 
 def conditions_of(text: str) -> set[str]:
-    found = re.findall(r"{%-?\s*(?:if|elif)\s+(.*?)\s*-?%}", text, re.DOTALL)
+    found = re.findall(r"{%-?\s*(?:if|elif|set\s+\w+\s*=)\s+(.*?)\s*-?%}", text, re.DOTALL)
     return {" ".join(cond.split()) for cond in found}
 
 
 def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) -> Path:
     """A `slopvac` that records the argv of `lint`.
 
-    With `real`, `prime` and `lint` run that binary. Without it, `prime` prints one line
-    and `lint` exits with `lint_exit`.
+    With `real`, `prime` and `lint` run that binary, and the release-candidate render runs
+    the real `cargo`. Without it, `prime` prints one line and `lint` exits with
+    `lint_exit`, and a stand-in `cargo` next to it prints one line too. `run_gate` puts
+    the stand-in's directory first on `PATH`.
     """
     record = tmp_path / "lint-argv"
     if real is not None:
@@ -77,6 +87,9 @@ def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) ->
             'echo mine > "$RACE_FILE"; fi; echo "# Prime: stand-in"; exit 0'
         )
         lint = f"exit {lint_exit}"
+        cargo = tmp_path / "cargo"
+        cargo.write_text('#!/bin/sh\necho "# Prime: stand-in"\n', encoding="utf-8")
+        cargo.chmod(0o755)
     script = tmp_path / "slopvac"
     script.write_text(
         "#!/bin/sh\n"
@@ -103,7 +116,11 @@ def run_gate(
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, **(env or {})},
+        env={
+            **os.environ,
+            "PATH": f"{binary.parent}{os.pathsep}{os.environ['PATH']}",
+            **(env or {}),
+        },
     )
 
 
@@ -123,6 +140,8 @@ def test_every_condition_in_a_topic_is_a_branch_the_gate_knows(topic):
             {'review_type == "update" and review_depth == "self"'},
         ),
         ('{%- elif\n  level != "minimal" -%}', {'level != "minimal"'}),
+        # A set names a condition that later blocks test by name.
+        ('{% set on = consent == "on" %}', {'consent == "on"'}),
     ],
 )
 def test_conditions_are_read_whether_or_not_they_wrap_over_lines(text, expected):
@@ -166,6 +185,21 @@ def test_the_gate_renders_each_conditional_branch(slopvac_binary, tmp_path):  # 
     }
     assert any("## Verdict" not in t for t in reviews)
     assert any("## Verdict" in t for t in reviews)
+
+    # report: unattended on a release candidate with consent on, attended on a stable
+    # build with consent on, and filing only on request without consent.
+    reports = [t for t in docs if "# Prime: report" in t]
+    assert len(reports) == 3
+    assert any("--gh --unattended`. It files the issue" in t for t in reports)
+    assert any(
+        "Unattended filing runs only on a release candidate." in t
+        and "--unattended" not in t
+        for t in reports
+    )
+    assert any(
+        "File a report only when the user asks for one." in t and "--unattended" not in t
+        for t in reports
+    )
 
 
 @pytest.mark.parametrize("code", [0, 1, 2])
