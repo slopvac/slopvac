@@ -34,6 +34,7 @@ pub(crate) fn of(
                 (PluginContentKind::Terms, &provides.terms),
                 (PluginContentKind::Tagger, &provides.taggers),
                 (PluginContentKind::Blocklist, &provides.blocklists),
+                (PluginContentKind::Blocklist, &provides.prime),
             ]
             .into_iter()
             .filter(|(_, files)| !files.is_empty())
