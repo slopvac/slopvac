@@ -77,8 +77,8 @@ use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_ta
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, cached_layer,
-    kind_of_artifact_type, payload_layer,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, kind_of_artifact_type,
+    payload_layer, update_layer,
 };
 
 /// The lock file, relative to the project root.
@@ -787,9 +787,10 @@ impl Updater<'_> {
 
     /// `slopvac_api` and the `requires` ids of `version` of `pack`, from the manifest in its pack
     /// layer `layer`. The caller has verified the manifest that names `layer` and checked it
-    /// against the revocation list. The layer is cached in the store under the store lock, and
-    /// the manifest is read from the private copy, under every extraction rule and limit. Its id,
-    /// version and kind must be those that update verified.
+    /// against the revocation list. The layer comes from [`update_layer`] under the store lock,
+    /// which removes nothing from the store, and the manifest is read from the private copy,
+    /// under every extraction rule and limit. Its id, version and kind must be those that update
+    /// verified.
     fn manifest_fields(
         &self,
         client: &Client,
@@ -802,7 +803,7 @@ impl Updater<'_> {
         let id = &pack.id;
         let staged = {
             let _lock = self.store.lock()?;
-            cached_layer(self.store, id, by_digest, layer, || Ok(client))?
+            update_layer(self.store, id, by_digest, layer, client)?
         };
         let bytes = manifest_of_targz(staged.reader(), Limits::default()).map_err(|source| {
             SyncError::Extract {
