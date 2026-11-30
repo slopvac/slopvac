@@ -36,6 +36,7 @@ fn h18_an_interrupt_kills_every_live_plugin() {
     )
     .unwrap();
     let pids = pids_from(&pidfile);
+    let _end = EndOnPanic(pids.clone());
     let _ = kill_all_live();
     let (killed, reported) = reach(&pids);
     let gone = wait_gone(killed);

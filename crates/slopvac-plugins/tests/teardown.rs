@@ -138,6 +138,7 @@ fn a_slow_table_helper_still_completes_a_deep_chain_outside_the_group() {
     let pidfile = dir.join("pids");
     let p = start_mode("chain:12", &dir, &c);
     let pids = pids_n(&pidfile, 12);
+    let _end = EndOnPanic(pids.clone());
     let out = p.shutdown();
     let gone = wait_gone(&pids);
     if !gone {
@@ -211,6 +212,8 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     let p = start_mode("children", &dir, &cfg);
     // pids[0] stays in the plugin's group; pids[1] left it with `setsid`.
     let pids = pids_from(&dir.join("pids"));
+    // The child that left the group is the test's to end, on unwind too.
+    let _end = EndOnPanic(pids[1..].to_vec());
     let started = Instant::now();
     let _ = kill_all_live();
     let took = started.elapsed();
@@ -309,6 +312,7 @@ echo "{v} $leader {v} S $t"
 "#,
         v = victim.id()
     );
+    let _end = EndOnPanic(vec![i32::try_from(victim.id()).unwrap()]);
     let (dir, cfg) = seam("forged-parent", &forged, WALK);
     let p = start_mode("hang", &dir, &cfg);
     let leader = pids_n(&dir.join("pids"), 1);
@@ -363,6 +367,7 @@ fn a_walk_that_reaches_its_cap_is_incomplete_and_kills_what_it_holds() {
     let _p = start_mode("nested", &dir, &cfg);
     // pids[0] left the group with `setsid`; its child pids[1] is past the cap.
     let pids = pids_from(&dir.join("pids"));
+    let _end = EndOnPanic(pids.clone());
     let left = kill_all_live();
     let held_gone = wait_gone(&pids[..1]);
     end(&pids[1..]);

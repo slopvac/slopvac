@@ -273,6 +273,20 @@ pub fn end(pids: &[i32]) {
     }
 }
 
+/// Ends `pids` when it drops during a panic, so a failed probe or check never
+/// skips the test's own process cleanup. A test that runs to its end cleans
+/// up as before, so the guard changes nothing on that path.
+#[must_use = "the guard ends the processes only while it is held"]
+pub struct EndOnPanic(pub Vec<i32>);
+
+impl Drop for EndOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            end(&self.0);
+        }
+    }
+}
+
 /// Split a fixture's pids, where `pids[0]` is in the plugin's process group and
 /// the rest left it, into those the host kills and those it only reports.
 /// Only Linux binds a process outside the group to its id (a pidfd); without
