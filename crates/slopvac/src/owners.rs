@@ -465,10 +465,8 @@ mod tests {
             br#"{"schema":1,"consent":"on","recorded":1700000000,"unattended":[]}"#,
         )
         .unwrap();
-        let env = crate::env::MapEnv::new(
-            &[("XDG_STATE_HOME", state.path().to_str().unwrap())],
-            false,
-        );
+        let env =
+            crate::env::MapEnv::new(&[("XDG_STATE_HOME", state.path().to_str().unwrap())], false);
         let settings = prime::Settings {
             report_channel: report_channel(version),
             report_consent: crate::report::consent::for_prime(&env),
