@@ -702,12 +702,6 @@ impl Updater<'_> {
         if fetched.media_type != MEDIA_MANIFEST {
             return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
         }
-        if revoked.revokes_digest(fetched.digest.as_str()) {
-            return Err(SyncError::Revoked {
-                id: id.clone(),
-                what: messages::revoked_artifact(&fetched.digest),
-            });
-        }
         let manifest = fetched
             .manifest()
             .map_err(|e| layout(&messages::manifest_parse(&e)))?;
@@ -736,15 +730,21 @@ impl Updater<'_> {
             })?;
         let kind = verified_kind(id, &verified.statement().artifact_type)?;
         let key_id = verified.key().key_id();
+
+        let (slopvac_api, requires) =
+            self.manifest_fields(client, &by_digest, layer, pack, version, kind)?;
+        if revoked.revokes_digest(fetched.digest.as_str()) {
+            return Err(SyncError::Revoked {
+                id: id.clone(),
+                what: messages::revoked_artifact(&fetched.digest),
+            });
+        }
         if revoked.revokes_key(&key_id) {
             return Err(SyncError::Revoked {
                 id: id.clone(),
                 what: messages::revoked_key(&key_id),
             });
         }
-
-        let (slopvac_api, requires) =
-            self.manifest_fields(client, &by_digest, layer, pack, version, kind)?;
 
         let source_text = match &repository.target {
             Target::Digest(_) => format!(
