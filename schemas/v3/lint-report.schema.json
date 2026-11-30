@@ -1005,25 +1005,6 @@
               }
             }
           }
-        },
-        {
-          "if": {
-            "properties": {
-              "code": {
-                "const": "plugin-content-not-applied"
-              }
-            },
-            "required": [
-              "code"
-            ]
-          },
-          "then": {
-            "properties": {
-              "data": {
-                "$ref": "#/$defs/PluginContentNotAppliedNoticeData"
-              }
-            }
-          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
