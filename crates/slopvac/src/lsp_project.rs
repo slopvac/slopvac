@@ -347,17 +347,23 @@ impl Project {
         dependencies: &mut BTreeSet<PathBuf>,
         active: &BTreeSet<PathBuf>,
     ) -> Result<(Ready, Vec<Notice>), Box<LoadFailure>> {
-        let fallback = |error: CliError| {
-            Box::new(LoadFailure {
-                error,
-                path: self.root.join("slopvac.toml"),
-                position: None,
-            })
-        };
         let config = nearest(&self.root).map_err(|e| {
             watch_all(dependencies, e.dependencies());
             Box::new(self.failure_of(&e))
         })?;
+        // A refused plugin load shows on the config that lists the plugins: the nearest one,
+        // which can sit above the directory the server started in.
+        let failed = config
+            .as_deref()
+            .and_then(|config| config.dependencies().first().cloned())
+            .unwrap_or_else(|| self.root.join("slopvac.toml"));
+        let fallback = |error: CliError| {
+            Box::new(LoadFailure {
+                error,
+                path: failed.clone(),
+                position: None,
+            })
+        };
         if let Some(config) = &config {
             watch_all(dependencies, config.dependencies());
             // The lock pins the plugins the config lists, so a change to it loads them again.
