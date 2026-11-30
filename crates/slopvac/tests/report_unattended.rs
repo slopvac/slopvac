@@ -155,6 +155,8 @@ struct World {
     offline: bool,
     /// `guidance.report` is not `off`, as the resolved configuration says.
     project_reports: bool,
+    /// The error of a configuration that does not resolve, as the preflight hands it on.
+    config_failure: Option<CliError>,
     cache: tempfile::TempDir,
     /// The clock of the run, in Unix seconds.
     clock: Rc<Cell<u64>>,
@@ -171,6 +173,7 @@ impl World {
             channel: Channel::Candidate,
             offline: false,
             project_reports: true,
+            config_failure: None,
             cache: tempfile::tempdir().unwrap(),
             clock: Rc::new(Cell::new(NOW)),
         };
@@ -260,7 +263,7 @@ impl World {
                 opener: &NoBrowser,
                 gh,
                 channel: self.channel,
-                config_failure: None,
+                config_failure: self.config_failure.clone(),
                 project_reports: self.project_reports,
                 clock: &|| Some(self.clock.get()),
             },
@@ -488,6 +491,23 @@ fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
     let before = w.record();
     let err = w.refusal();
     assert_eq!(err.code, "offline-network-needed", "{err}");
+    assert_eq!(w.gh.calls(), 0);
+    assert_eq!(w.record(), before);
+}
+
+/// TM-88: on a release candidate with the consent on, a `slopvac.toml` that does not parse
+/// refuses with the configuration's own error. The tests in `report_dispatch.rs` check that the
+/// preflight hands that error on.
+#[test]
+fn a_broken_config_refuses_a_candidate_with_the_config_error() {
+    let mut w = World::candidate();
+    w.config_failure = Some(CliError::new(
+        slopvac_config::Code::Parse.as_str(),
+        "slopvac.toml does not parse",
+    ));
+    let before = w.record();
+    let err = w.refusal();
+    assert_eq!(err.code, "config-parse", "{err}");
     assert_eq!(w.gh.calls(), 0);
     assert_eq!(w.record(), before);
 }
