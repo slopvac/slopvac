@@ -720,6 +720,58 @@ fn a_lint_of_a_closed_document_does_not_leak_into_its_reopened_version() {
     client.finish().unwrap();
 }
 
+/// Counts every lint. A lint of text that contains "gate" reports its start on `started`
+/// and waits on `release`.
+struct CountingGate {
+    lints: Arc<AtomicUsize>,
+    started: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+}
+
+impl Linter for CountingGate {
+    fn lint(&self, _path: &str, text: &str) -> Result<Linted, LintError> {
+        self.lints.fetch_add(1, Ordering::SeqCst);
+        if text.contains("gate") {
+            self.started.send(()).unwrap();
+            self.release.recv_timeout(WAIT).unwrap();
+        }
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The documents still queued when the client shuts the server down are not linted, so the
+/// server does not outlive the session by the time it takes to lint them.
+#[test]
+fn documents_queued_at_shutdown_are_not_linted() {
+    const QUEUED: usize = 49;
+    let lints = Arc::new(AtomicUsize::new(0));
+    let (started_tx, started) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded();
+    let linter = CountingGate {
+        lints: Arc::clone(&lints),
+        started: started_tx,
+        release: release_rx,
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at("file:///work/gate.md", "gate");
+    started.recv_timeout(WAIT).unwrap();
+    for n in 0..QUEUED {
+        client.open_at(&format!("file:///work/queued-{n}.md"), "plain");
+    }
+    // The reply comes after the server has read every open before it.
+    client.request("shutdown", &Value::Null);
+    client.notify("exit", &Value::Null);
+    release.send(()).unwrap();
+    let exit = client.server.take().unwrap().join().unwrap().unwrap();
+    assert_eq!(exit, Exit::AfterShutdown);
+    // Only the lint that was running at shutdown: none of the queued ones.
+    assert_eq!(lints.load(Ordering::SeqCst), 1);
+}
+
 struct Unchecked;
 
 impl Linter for Unchecked {
