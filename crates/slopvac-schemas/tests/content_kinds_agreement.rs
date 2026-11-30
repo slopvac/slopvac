@@ -83,8 +83,14 @@ fn report_with(kinds: &Value) -> Value {
 fn a_report_whose_notice_has_kinds_off_the_shape_is_refused_at_those_kinds(#[case] kinds: Value) {
     let schema = validator("lint-report.schema.json");
     let valid = report_with(&json!(["style"]));
-    assert!(schema.is_valid(&valid), "the report with valid kinds is valid");
-    assert!(serde_json::from_value::<Report>(valid).is_ok(), "the reader takes it");
+    assert!(
+        schema.is_valid(&valid),
+        "the report with valid kinds is valid"
+    );
+    assert!(
+        serde_json::from_value::<Report>(valid).is_ok(),
+        "the reader takes it"
+    );
 
     let report = report_with(&kinds);
     let paths: Vec<String> = schema
@@ -99,5 +105,8 @@ fn a_report_whose_notice_has_kinds_off_the_shape_is_refused_at_those_kinds(#[cas
         paths.iter().all(|p| p.starts_with("/notices/0")),
         "every error is in the notice: {paths:?}"
     );
-    assert!(serde_json::from_value::<Report>(report).is_err(), "the reader refuses it");
+    assert!(
+        serde_json::from_value::<Report>(report).is_err(),
+        "the reader refuses it"
+    );
 }
