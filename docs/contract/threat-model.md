@@ -596,7 +596,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-53 | A `python` earlier on `PATH` than the managed one. | The managed interpreter runs. |
 | TM-54 | A nested-quantifier pattern against `aaaa...` text. | Stops at the limit. |
 | TM-55 | A limit hit in a normal run. | Exit 2, a diagnostic naming the rule. Never a pass. |
-| TM-56 | A plugin with a 4,097-byte pattern and one with excessive rules. | The plugin is refused. |
+| TM-56 | A plugin with a pattern of 8,193 bytes, and a plugin with more rules than the run budget allows. | The plugin is refused. |
 | TM-57 | Patterns with verbs that raise limits and with callouts. | Limits stay. Callouts do nothing. |
 | TM-58 | A document over the byte cap. | Reported at the cap, exit 2. |
 | TM-59 | A plugin that tries to suppress another plugin's rules. | Ignored, with a diagnostic. |
@@ -658,8 +658,30 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-32 | `crates/slopvac-update/tests/self_update.rs` | K12 |
 | TM-80, TM-81 | `command.rs`, `revoke.rs`, `trust.rs` | K1, K5 |
 | TM-84, TM-85 | `crates/slopvac/tests/plugins.rs` | K5, E10 |
+| TM-54 | `crates/slopvac-pcre2/tests/limits.rs` | X1 |
+| TM-56 | `crates/slopvac-rules/tests/pattern_cap.rs`, `crates/slopvac-packs/tests/synced.rs` | X3 |
+| TM-58 | `crates/slopvac/tests/input_caps.rs` | X5 |
+| TM-60 (a list that names the plugins key stops a code plugin it signed, and the plugins key is not a revocation root) | `revoke.rs` | K13 |
+| TM-61 | `sign.rs`, `lock_hardening.rs`, `index.rs`, `command.rs`, `crates/slopvac-config/tests/reserved_names.rs` | K3 |
+| TM-88 to TM-91, TM-93 (`--unattended`) | `crates/slopvac/tests/report_unattended.rs` | I1 to I4, I6 |
+| TM-92, TM-93 (`report consent`) | `crates/slopvac/tests/report_consent.rs` | I5, I6 |
 
-Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
+Not mitigated in 3.0.0-rc.1, because the feature is not in that release:
+
+- TM-42: `plugins publish` is not built and reports `command-not-wired` (`slopvac-8l4.9.9`).
+- TM-62 to TM-65, and the first-party index in TM-60: fetching a plugin index is not built (`slopvac-8l4.9.62`).
+- TM-66 to TM-79: slopvac reads no binary container (`slopvac-8l4.20`).
+
+Tests with no implementation yet, which 3.0.0-rc.1 needs:
+
+- TM-1: the kill after an oversized frame, and no reuse of that process. The length check passes at the component level (`frame.rs` in `slopvac-plugins`, and H1).
+- TM-40: the `file::` URL.
+- TM-55: a limit hit in a lint run, with exit 2 and the rule named.
+- TM-57: the verbs that set limits, and callouts.
+- TM-59: a plugin style that turns off another plugin's rule (`slopvac-8l4.9.141`).
+- TM-89: the kind in the `report-private-data` message.
+
+TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
 
 TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case of each stays open:
 
