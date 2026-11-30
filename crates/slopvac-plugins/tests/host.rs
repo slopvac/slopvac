@@ -453,6 +453,8 @@ fn tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plug
 fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     let dir = scratch("odd-name-exit");
     let pidfile = dir.join("pids");
+    // The fixture exits only once the guard holds its child.
+    std::fs::write(dir.join("pids.hold"), "").unwrap();
     let p = Plugin::start(
         &spec_with("odd-name:exit", &json!({}), Some(&pidfile), decl()),
         &cfg(),
@@ -461,6 +463,7 @@ fn a_child_with_a_name_that_is_not_utf8_left_by_an_exiting_plugin_dies() {
     .unwrap();
     let pids = pids_n(&pidfile, 1);
     let guard = EndBound::fixture(&pidfile, &pids);
+    std::fs::write(dir.join("pids.go"), "").unwrap();
     let gone = wait_gone(&pids);
     let end_at = Instant::now() + NO_HANG;
     while p.failure().is_none() && Instant::now() < end_at {
