@@ -656,7 +656,7 @@ impl Project {
                 State::Ready(ready) => ready,
                 State::Failed(why) => return Err(LintError(why.clone())),
             };
-            let (settings, terms, key) = settings_for(
+            let (settings, terms, spelling, key) = settings_for(
                 &ready.catalog,
                 config_ref,
                 &rel,
@@ -669,7 +669,7 @@ impl Project {
             let cached = ready.engines.get(&key).cloned();
             // The rule-set handles are cloned only when an engine is to be built.
             let sets = if cached.is_none() {
-                ready.catalog.shared_sets()
+                ready.catalog.sets_for(&spelling).map_err(shown)?
             } else {
                 Vec::new()
             };
