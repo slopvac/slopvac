@@ -316,7 +316,7 @@ pub(crate) fn update_layer(
         }
         Lookup::Damaged => {
             let tmp = pull_layer(store, id, reference, layer, client)?;
-            store.stage_download(tmp, &layer.digest)
+            Store::stage_download(tmp, &layer.digest)
         }
     }
 }

@@ -374,7 +374,6 @@ impl Store {
     /// # Errors
     /// [`SyncError::Store`] when `tmp` cannot be hashed or rewound, or holds other bytes.
     pub(super) fn stage_download(
-        &self,
         mut tmp: NamedTempFile,
         digest: &Digest,
     ) -> Result<StagedArchive, SyncError> {
