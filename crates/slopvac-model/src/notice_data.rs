@@ -265,7 +265,7 @@ impl PluginContentNotAppliedNoticeData {
         kinds: impl IntoIterator<Item = PluginContentKind>,
     ) -> Result<Self, NoticeError> {
         let mut kinds: Vec<PluginContentKind> = kinds.into_iter().collect();
-        kinds.sort_unstable();
+        kinds.sort_unstable_by(|a, b| b.cmp(a));
         kinds.dedup();
         if kinds.is_empty() {
             return Err(NoticeError::DataShape(
