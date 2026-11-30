@@ -972,17 +972,28 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
         }
         if let Some(change) = &p.requires_change {
             let list = |ids: &[PackId]| {
-                let ids: Vec<&str> = ids.iter().map(PackId::as_str).collect();
-                format!("[{}]", line(&ids.join(", ")))
+                let ids: Vec<String> = ids
+                    .iter()
+                    .map(|id| format!("`{}`", line(id.as_str())))
+                    .collect();
+                ids.join(", ")
             };
-            say(
-                out,
-                &CliText::UpdateRequiresChanged {
+            let text = match (change.added.is_empty(), change.removed.is_empty()) {
+                (false, true) => CliText::UpdateRequiresAdded {
+                    id: id.clone(),
+                    added: list(&change.added),
+                },
+                (true, false) => CliText::UpdateRequiresDropped {
+                    id: id.clone(),
+                    removed: list(&change.removed),
+                },
+                _ => CliText::UpdateRequiresChanged {
                     id: id.clone(),
                     added: list(&change.added),
                     removed: list(&change.removed),
                 },
-            )?;
+            };
+            say(out, &text)?;
         }
         if let Some(v) = &p.outside_range {
             say(

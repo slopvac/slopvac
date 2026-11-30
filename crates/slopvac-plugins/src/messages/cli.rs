@@ -276,10 +276,20 @@ pub(crate) enum CliText {
         #[count]
         to: u64,
     },
-    /// `update` moved a plugin to a version that requires other plugins. Each list is written
-    /// as `[a, b]`.
+    /// `update` moved a plugin to a version that requires more plugins and drops none. The
+    /// list writes each id in backticks, joined with `, `, for example `` `b`, `c` ``.
+    #[code("plugins-cli-update-requires-added")]
+    #[text("plugin `{id}`: adds {added} to its requirements")]
+    UpdateRequiresAdded { id: String, added: String },
+    /// `update` moved a plugin to a version that drops required plugins and adds none. The
+    /// list writes each id in backticks, joined with `, `, for example `` `b`, `c` ``.
+    #[code("plugins-cli-update-requires-dropped")]
+    #[text("plugin `{id}`: drops {removed} from its requirements")]
+    UpdateRequiresDropped { id: String, removed: String },
+    /// `update` moved a plugin to a version that both adds and drops required plugins. Each
+    /// list writes each id in backticks, joined with `, `, for example `` `b`, `c` ``.
     #[code("plugins-cli-update-requires-changed")]
-    #[text("plugin `{id}`: requires now adds {added} and drops {removed}")]
+    #[text("plugin `{id}`: adds {added} to its requirements and drops {removed}")]
     UpdateRequiresChanged {
         id: String,
         added: String,
