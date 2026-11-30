@@ -739,7 +739,9 @@ impl NoticeData {
     /// any object. Unknown keys are allowed, as in the schema. The check reads the same
     /// shape types that generate the schema.
     pub(crate) fn fits(code: &str, data: &Value) -> bool {
-        if RULES_CODES.contains(&code) {
+        if code == RULES_BUDGET_EXCEEDED {
+            data.get("budget").is_some_and(Value::is_string)
+        } else if RULES_CODES.contains(&code) {
             RulesNoticeData::deserialize(data).is_ok()
         } else if UNSUPPORTED_CODES.contains(&code) {
             UnsupportedNoticeData::deserialize(data).is_ok()
