@@ -75,6 +75,8 @@ rust:
   - 'docs/reference/error-codes.lock'
   # Generated from the plugin host's code table. `slopvac-schemas check` compares it.
   - 'docs/reference/plugin-protocol-codes.json'
+  # Generated from the message registry. `slopvac-schemas check` compares it.
+  - 'docs/reference/error-codes.json'
   # Files outside crates/ that the crates embed with include_str!/include_bytes! or read
   # from their tests. tests/test_ci_routing.py derives the include_* paths from the
   # sources, so a new embedded input cannot escape this class.
@@ -85,6 +87,7 @@ rust:
   - 'keys/**'
   - 'docs/contract/compat/**'
   - 'docs/contract/plugin-protocol.md'
+  - 'docs/contract/policies.md'
   - 'docs/reference/cli.md'
   - 'docs/site.toml'
   - 'docs/model-recommendations.md'
