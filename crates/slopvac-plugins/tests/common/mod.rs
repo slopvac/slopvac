@@ -307,7 +307,9 @@ impl OwnedChild {
 
     /// The child, until `finish` reaps it.
     pub fn get_mut(&mut self) -> &mut std::process::Child {
-        self.0.as_mut().expect("the child is held until it is reaped")
+        self.0
+            .as_mut()
+            .expect("the child is held until it is reaped")
     }
 
     /// Kill and reap the child now. A second call does nothing.
