@@ -1286,7 +1286,10 @@ fn style_130_requiring(requires: &[&str]) -> (signed_fixture::Key, signed_fixtur
             clippy::let_underscore_must_use,
             reason = "writing to a `String` cannot fail"
         )]
-        let _ = write!(manifest, "\n[[requires]]\nid = \"{id}\"\nversion = \"^1\"\n");
+        let _ = write!(
+            manifest,
+            "\n[[requires]]\nid = \"{id}\"\nversion = \"^1\"\n"
+        );
     }
     let p = signed_fixture::publish(
         &key,
