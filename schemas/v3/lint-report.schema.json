@@ -896,25 +896,6 @@
           "if": {
             "properties": {
               "code": {
-                "const": "rules-budget-exceeded"
-              }
-            },
-            "required": [
-              "code"
-            ]
-          },
-          "then": {
-            "properties": {
-              "data": {
-                "$ref": "#/$defs/BudgetNoticeData"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "code": {
                 "const": "context-budget-exceeded"
               }
             },

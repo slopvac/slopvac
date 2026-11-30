@@ -430,26 +430,16 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
     }
 }
 
-/// The `data.budget`, `data.limit` and `data.path` of a synced plugin load that passed a rules
-/// budget (`rules-budget-exceeded`), the same way [`budget_data`] reports them for a config
-/// budget. `None` for any other [`slopvac_packs::SyncedError`].
+/// The `data.budget` and `data.limit` of a synced plugin load that passed a rules budget
+/// (`rules-budget-exceeded`), the same way [`budget_data`] reports them for a config budget.
+/// `None` for any other [`slopvac_packs::SyncedError`].
 ///
-/// `data.path` is the plugin tree the load read, shown through [`redact::shown_path`]: relative
-/// to `root` when the tree sits under it, as a directory that sync used in place does, or as a
-/// plugin store under `XDG_DATA_HOME` does when that points inside the project; otherwise
-/// `<external>/<directory name>`, as for a store tree in the default data directory. A refusal
-/// with no tree, which only a pack no directory holds can give, writes none.
-pub(crate) fn synced_budget_data(
-    err: &slopvac_packs::SyncedError,
-    root: &Path,
-) -> Option<NoticeData> {
+/// `SyncedError::budget_plugin` can also name the plugin whose load crossed the budget, but
+/// contract's ruling on this code (PR #716 comment 7071326088) asks only for `data.budget` and
+/// `data.limit`, so this never attaches a path.
+pub(crate) fn synced_budget_data(err: &slopvac_packs::SyncedError) -> Option<NoticeData> {
     let (budget, limit) = err.budget()?;
-    let path = err.budget_tree().map(|tree| redact::shown_path(tree, root));
-    Some(NoticeData::rules_budget_exceeded(
-        budget.as_str(),
-        limit,
-        path,
-    ))
+    Some(NoticeData::rules_budget_exceeded(budget.as_str(), limit))
 }
 
 /// The `budget`, `limit` and `path` keys of a refused config's budget diagnostic.

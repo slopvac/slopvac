@@ -158,7 +158,6 @@ pub(crate) fn refusal(budget: PackBudget, limit: u64) -> PackError {
         budget,
         limit,
         plugin: None,
-        tree: None,
     }
 }
 

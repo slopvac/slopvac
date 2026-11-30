@@ -96,16 +96,17 @@ impl RunPlugins {
             reserved,
             built_in,
         )
-        .map_err(|e| refusal(e, &self.root))?;
+        .map_err(refusal)?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(packs.into_rule_sets().into_iter().skip(1).collect())
     }
 }
 
 /// The refusal of a plugin load, under the code of its cause. A budget refusal also carries
-/// its `data.budget`, `data.limit` and `data.path`, the plugin tree shown against `root`.
-fn refusal(error: SyncedError, root: &std::path::Path) -> CliError {
-    let data = crate::engine::synced_budget_data(&error, root);
+/// its `data.budget` and `data.limit` (bead slopvac-8l4.9.82, contract's ruling in PR #716
+/// comment 7071326088).
+fn refusal(error: SyncedError) -> CliError {
+    let data = crate::engine::synced_budget_data(&error);
     let refusal = LoadRefusal::Synced(error);
     let out = CliError::escaping(refusal.code(), &refusal.to_string());
     match data {
