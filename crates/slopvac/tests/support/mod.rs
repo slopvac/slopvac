@@ -54,7 +54,7 @@ fn published_validator(file: &str, links: &[&str]) -> jsonschema::Validator {
     for link in links {
         registry = registry
             .add(
-                &format!("https://srobroek.github.io/slopvac/schemas/v3/{link}"),
+                format!("https://srobroek.github.io/slopvac/schemas/v3/{link}"),
                 read(link),
             )
             .expect("register a linked schema");
