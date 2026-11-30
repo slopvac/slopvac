@@ -655,10 +655,11 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-11 | `sanitize.rs`, `host.rs`, `trust.rs` in `slopvac-plugins` | O1, P15 |
 | TM-11, TM-12, TM-13 (the escaping functions) | `crates/slopvac-sanitize/src/lib.rs` | O1 to O4, P15 |
 | TM-19, TM-21 | `crates/slopvac/tests/review_provider.rs` | O10, O12 |
+| TM-32 | `crates/slopvac-update/tests/self_update.rs` | K12 |
 | TM-80, TM-81 | `command.rs`, `revoke.rs`, `trust.rs` | K1, K5 |
 | TM-84, TM-85 | `crates/slopvac/tests/plugins.rs` | K5, E10 |
 
-Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-32, TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
+Tests with no implementation yet: TM-62 to TM-65 (plugin index), TM-66 to TM-79 (binary containers), TM-1 (named oversized frames, covered by H1 and H2), TM-40 (the `file::` URL), TM-42 and TM-54 to TM-59. TM-54 to TM-58 belong to `slopvac-8l4.3.20`. The rest wait for the bead that owns the threat. TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
 
 TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case of each stays open:
 
