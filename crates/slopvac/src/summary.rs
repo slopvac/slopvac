@@ -42,7 +42,8 @@ fn axis<'a>(
     }
 }
 
-/// The summary of `documents`. No documents give a clean, passing summary.
+/// The summary of `documents`. No documents give a clean, passing summary. `passed` covers
+/// the documents only: the run's report also makes it false when the run is incomplete.
 #[must_use]
 pub fn summarize(documents: &[Document]) -> RunSummary {
     let words: usize = documents.iter().map(|d| d.words).sum();
