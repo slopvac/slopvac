@@ -201,6 +201,7 @@ cli-report-body-file-create text
 cli-report-body-file-help text
 cli-report-body-file-not-utf8 text
 cli-report-body-file-replace text
+cli-report-body-file-state text
 cli-report-body-file-stdin text
 cli-report-body-file-write text
 cli-report-body-written text
@@ -211,6 +212,7 @@ cli-report-consent-off-about text
 cli-report-consent-on-about text
 cli-report-consent-show-about text
 cli-report-created text
+cli-report-decode-failure text
 cli-report-field-help text
 cli-report-footer-labels text
 cli-report-footer-not-posted text
@@ -220,10 +222,12 @@ cli-report-gh-command text
 cli-report-gh-exit text
 cli-report-gh-failed-exit text
 cli-report-gh-failed-timeout text
+cli-report-gh-failed-unreadable text
 cli-report-gh-help text
 cli-report-gh-missing-short text
 cli-report-gh-not-logged-in-short text
 cli-report-gh-timed-out text
+cli-report-hit text
 cli-report-include-text-help text
 cli-report-invalid-control text
 cli-report-invalid-field-syntax text
@@ -247,12 +251,15 @@ cli-report-open-help text
 cli-report-output-failed text
 cli-report-possible text
 cli-report-preview text
+cli-report-read-failure text
 cli-report-sample-not-regular text
 cli-report-sample-not-utf8 text
 cli-report-sample-open text
 cli-report-sample-read text
 cli-report-sample-too-large text
 cli-report-title-help text
+cli-report-unattended-help text
+cli-report-utf8-failure text
 cli-report-warning text
 cli-report-write-failed text
 cli-report-yes-help text
@@ -490,6 +497,7 @@ diagram-signal-label-title-plus-gloss text
 diagram-signal-meta-reference text
 diagram-signal-note-long text
 diagram-signal-prose-restates-labels text
+diagram-unchecked notice
 digest-mismatch error
 doctor-config-extends-budget text
 doctor-config-extends-loop text
@@ -1890,9 +1898,12 @@ report-column-rule text
 report-column-score text
 report-column-severity text
 report-column-verdict text
+report-consent-missing error
 report-consent-recorded text
 report-consent-set text
 report-consent-unset text
+report-do-not-track error
+report-duplicate error
 report-gh-failed error
 report-gh-missing error
 report-gh-not-logged-in error
@@ -1918,7 +1929,11 @@ report-markdown-summary text
 report-markdown-table-header text
 report-markdown-title text
 report-markdown-unchecked text
+report-private-data error
+report-project-off error
+report-rate-limited error
 report-sample-unreadable error
+report-search-failed error
 report-severity-error text
 report-severity-suggestion text
 report-severity-warning text
@@ -1938,6 +1953,7 @@ report-text-notice text
 report-text-reason text
 report-text-summary text
 report-text-unchecked text
+report-unattended-stable error
 report-verdict-fail text
 report-verdict-pass text
 request-cancelled error
