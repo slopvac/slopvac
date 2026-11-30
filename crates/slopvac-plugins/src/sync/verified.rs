@@ -248,7 +248,7 @@ impl Store {
             hasher: Sha256::new(),
             read: 0,
         };
-        let scanned = scan_targz(&mut reader, limits);
+        let scanned = scan_targz(&mut reader, limits).and_then(Scanned::finish);
         // The archive must be read to its end, so a trailing swap cannot go unhashed, but never
         // past the limit plus one byte.
         io::copy(&mut reader, &mut io::sink()).map_err(|e| unreadable(CacheCause::io(&e)))?;
@@ -274,7 +274,6 @@ impl Store {
             }
         }
         scanned
-            .and_then(Scanned::finish)
             .map(|done| Some(done.hash))
             .map_err(|source| SyncError::Extract {
                 id: pack.id.clone(),
