@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -156,6 +156,7 @@ impl Server {
             epoch: AtomicU64::new(0),
             can_watch,
             watch: Mutex::new(Watch::default()),
+            ending: AtomicBool::new(false),
         });
         // Diagnostics are queued here under the document lock, in the order the lock
         // decided, and a writer thread sends them. The transport may block when the client
@@ -264,6 +265,9 @@ struct Shared {
     can_watch: bool,
     /// The watcher registration the client holds.
     watch: Mutex<Watch>,
+    /// Set once the client sends `shutdown` or `exit`. The worker then drops what is
+    /// queued without linting it, so the server can end.
+    ending: AtomicBool,
 }
 
 /// The file watchers registered with the client.
@@ -299,6 +303,16 @@ impl Shared {
             doc.generation = self.next_generation.fetch_add(1, Ordering::Relaxed);
             doc.analysis = None;
         }
+    }
+
+    /// Mark the session as ending (see [`Shared::ending`]).
+    fn end(&self) {
+        self.ending.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the session is ending (see [`Shared::ending`]).
+    fn is_ending(&self) -> bool {
+        self.ending.load(Ordering::SeqCst)
     }
 
     /// The current epoch (see [`Shared::epoch`]).
@@ -601,9 +615,13 @@ fn publish(out: &Sender<Message>, uri: &str, version: Option<i32>, diagnostics: 
     );
 }
 
-/// Lints queued documents. It exits when every sender is gone.
+/// Lints queued documents. It exits when every sender is gone. Once the session is ending,
+/// it takes what is queued without linting it.
 fn worker(shared: &Shared, jobs: &Receiver<String>, out: &Sender<Message>) {
     while let Ok(first) = jobs.recv() {
+        if shared.is_ending() {
+            continue;
+        }
         let mut batch: Vec<String> = vec![first];
         let mut seen: HashSet<String> = batch.iter().cloned().collect();
         for uri in jobs.try_iter() {
@@ -612,6 +630,9 @@ fn worker(shared: &Shared, jobs: &Receiver<String>, out: &Sender<Message>) {
             }
         }
         for uri in batch {
+            if shared.is_ending() {
+                break;
+            }
             let Some((text, analysis)) = shared.analysis(&uri) else {
                 continue;
             };
@@ -648,6 +669,9 @@ fn main_loop(
     for message in &connection.receiver {
         match message {
             Message::Request(req) => {
+                if req.method == "shutdown" {
+                    shared.end();
+                }
                 if connection
                     .handle_shutdown(&req)
                     .map_err(ServerError::protocol)?
@@ -661,6 +685,7 @@ fn main_loop(
                     .map_err(|_| ServerError::Closed)?;
             }
             Message::Notification(note) if note.method == "exit" => {
+                shared.end();
                 return Ok(Exit::WithoutShutdown);
             }
             Message::Notification(note) => {
