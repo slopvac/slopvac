@@ -333,6 +333,9 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
         outputs |= {
             key: str(summary[key]).lower() for key in _SUMMARY_KEYS if key in summary
         }
+    if incomplete:
+        # A step that ends incomplete never reports a pass, whatever the JSON summary says.
+        outputs["passed"] = "false"
     _write_outputs(env, outputs)
 
     if incomplete:
