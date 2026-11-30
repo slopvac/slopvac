@@ -33,7 +33,7 @@ fn run(cmd: Command) -> (Option<i32>, String, String) {
 
 /// The summary line that a run with no findings prints after its notice.
 const SUMMARY: &str =
-    "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n";
+    "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
 
 /// The refusal is also a report notice, which goes to stdout with the name escaped for the
 /// terminal, so a backslash in the quoted name doubles there.
