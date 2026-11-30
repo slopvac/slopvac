@@ -111,7 +111,15 @@ pub(crate) fn expand(source: &dyn PackSource, provides: &Provides) -> Result<Pro
     expanded.terms = one(&provides.terms)?;
     expanded.taggers = one(&provides.taggers)?;
     expanded.configs = one(&provides.configs)?;
-    expanded.blocklists = one(&provides.blocklists)?;
+    expanded.blocklists = Vec::new();
+    for entry in &provides.blocklists {
+        let found = one(std::slice::from_ref(entry))?;
+        if found.is_empty() {
+            expanded.blocklists.push(entry.clone());
+        } else {
+            expanded.blocklists.extend(found);
+        }
+    }
     Ok(expanded)
 }
 
