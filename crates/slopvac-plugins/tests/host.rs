@@ -357,6 +357,41 @@ fn tm4_children_in_the_group_after_setsid_and_by_double_fork_die_with_a_hung_plu
     assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
+/// The unwind guard ends a fixture process that it holds when a check fails,
+/// even when the host's teardown left that process running.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_unwind_guard_ends_a_held_process_that_the_teardown_left_running() {
+    let dir = scratch("guard-unwind");
+    let pidfile = dir.join("pids");
+    let p = Plugin::start(
+        &spec_with("children", &json!({}), Some(&pidfile), decl()),
+        &blind_teardown(cfg()),
+        &Allow,
+    )
+    .unwrap();
+    // pids[0] stays in the plugin's group; pids[1] left it with `setsid`.
+    let pids = pids_from(&pidfile);
+    let guard = EndBound::fixture(&pidfile, &pids);
+    let bound = format!("{guard:?}");
+    let held = guard.unexplained().is_empty();
+    // A second guard ends what the first one left, once the checks have run.
+    let fallback = EndBound::fixture(&pidfile, &pids);
+    drop(p);
+    let left_running = alive(pids[1]);
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _guard = guard;
+        panic!("a failed check with the guard in scope");
+    }));
+    let gone = wait_gone(&pids[1..]);
+    fallback.end();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(unwound.is_err(), "the closure did not unwind");
+    assert!(held, "{bound}");
+    assert!(left_running, "the teardown ended {} itself", pids[1]);
+    assert!(gone, "the guard left {} running", pids[1]);
+}
+
 /// The unwind guard holds a process only below a parent that it holds, so
 /// a failed test never signals a process outside the fixture's tree. The
 /// test's own child has a parent the guard does not hold.

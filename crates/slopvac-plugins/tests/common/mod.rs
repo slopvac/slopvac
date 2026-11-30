@@ -195,6 +195,22 @@ pub fn tight() -> HostConfig {
     }
 }
 
+/// `c` with a teardown that leaves every process outside the plugin's group
+/// running: the table helper prints nothing, which the host refuses, so the
+/// walk finds no descendant, and the launcher gets no time to clear what is
+/// left below it.
+pub fn blind_teardown(mut c: HostConfig) -> HostConfig {
+    c.process_table = Some(slopvac_plugins::process::TableSource {
+        program: "/bin/true".into(),
+        args: Vec::new(),
+        deadline: Duration::from_secs(2),
+        max_held: 1024,
+        signals: None,
+    });
+    c.launcher_sweep = Duration::ZERO;
+    c
+}
+
 /// A bound for "the host did not hang": the hanging fixtures sleep 300 s.
 pub const NO_HANG: Duration = Duration::from_secs(20);
 
