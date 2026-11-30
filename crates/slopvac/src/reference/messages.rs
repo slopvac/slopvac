@@ -69,3 +69,10 @@ pub(crate) enum ReferenceText {
 pub(crate) fn message_entries() -> &'static [Entry] {
     <ReferenceText as Catalog>::entries()
 }
+
+impl ReferenceText {
+    /// The rendered text.
+    pub(crate) fn text(&self) -> String {
+        slopvac_messages::render(self)
+    }
+}
