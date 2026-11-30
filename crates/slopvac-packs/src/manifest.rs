@@ -299,6 +299,11 @@ pub enum PluginRuntime {
 const NO_WHITESPACE: &str =
     r"^[^\x09-\x0D\x20\x85\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+(?![\s\S])";
 
+/// A native `command` as the schema publishes it: segments split at `/`, none of them empty or a
+/// lone `.`. It is the check of `parse_runtime` in pattern form, and
+/// `slopvac-schemas/tests/manifest_agreement.rs` holds the two to the same verdict.
+const NATIVE_COMMAND: &str = r"^(?:[^/.][^/]*|\.[^/]+)(?:/(?:[^/.][^/]*|\.[^/]+))*(?![\s\S])";
+
 /// The `python` member: a [`VersionRequest`] with no whitespace, short enough that it can never
 /// pass for an option, and absent unless the runtime is Python.
 fn python_request(schema: &mut Schema) {
@@ -372,7 +377,11 @@ fn plugin_schema(schema: &mut Schema) {
         "required": ["python"]
     });
     let mut conditional = if_then(&python, &then);
-    conditional["else"] = json!({"not": {"required": ["python"]}});
+    // Any other runtime, an absent one included, is native.
+    conditional["else"] = json!({
+        "properties": {"command": {"pattern": NATIVE_COMMAND}},
+        "not": {"required": ["python"]}
+    });
     if let Json::Object(map) = conditional {
         for (key, value) in map {
             schema.insert(key, value);
