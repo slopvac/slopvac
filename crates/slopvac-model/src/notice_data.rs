@@ -27,6 +27,7 @@ const CONFIG_BUDGET_EXCEEDED: &str = "config-budget-exceeded";
 const CONFIG_UNKNOWN_RULE: &str = "config-unknown-rule";
 const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
+const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
 
 /// Notice codes whose `data` is a [`RulesNoticeData`].
 const RULES_CODES: &[&str] = &[
@@ -54,6 +55,9 @@ const MODEL_SAME_CODES: &[&str] = &[REVIEW_MODEL_SAME];
 
 /// Notice codes whose `data` is a [`ModelMismatchNoticeData`].
 const MODEL_MISMATCH_CODES: &[&str] = &[REVIEW_MODEL_REPORTED_MISMATCH];
+
+/// Notice codes whose `data` is a [`PluginContentNotAppliedNoticeData`].
+const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
 
 /// The rules a notice is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -165,6 +169,113 @@ impl ItemRole {
             Self::OriginalDocument => "original_document",
             Self::RevisedDocument => "revised_document",
         }
+    }
+}
+
+/// A kind of file that a synced plugin provides and a lint run does not apply.
+// The order of the variants is the order a notice lists them in, which `Ord` follows. The note
+// is a comment so it stays out of the published schema.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+#[non_exhaustive]
+pub enum PluginContentKind {
+    /// A style file.
+    Style,
+    /// A genre file.
+    Genre,
+    /// A terms file.
+    Terms,
+    /// A declarative tagger file.
+    Tagger,
+    /// A word blocklist file.
+    Blocklist,
+}
+
+impl PluginContentKind {
+    /// Every kind, in the order a notice lists them.
+    pub const ALL: &'static [Self] = &[
+        Self::Style,
+        Self::Genre,
+        Self::Terms,
+        Self::Tagger,
+        Self::Blocklist,
+    ];
+
+    /// The name the kind has on the wire and in the notice text.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Style => "style",
+            Self::Genre => "genre",
+            Self::Terms => "terms",
+            Self::Tagger => "tagger",
+            Self::Blocklist => "blocklist",
+        }
+    }
+}
+
+/// A synced plugin whose files of some kinds the run does not apply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[non_exhaustive]
+pub struct PluginContentNotAppliedNoticeData {
+    /// The plugin id.
+    pub plugin: String,
+    /// The kinds of file that the plugin provides and the run does not apply, each once, in
+    /// the order `style`, `genre`, `terms`, `tagger`, `blocklist`.
+    #[schemars(length(min = 1), extend("uniqueItems" = true))]
+    pub kinds: Vec<PluginContentKind>,
+}
+
+/// The wire shape of [`PluginContentNotAppliedNoticeData`], before its `kinds` rule is checked.
+#[derive(Deserialize)]
+struct ContentNotAppliedWire {
+    plugin: String,
+    kinds: Vec<PluginContentKind>,
+}
+
+impl<'de> Deserialize<'de> for PluginContentNotAppliedNoticeData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ContentNotAppliedWire::deserialize(deserializer)?;
+        // Each kind once and in order is the same as each kind after the one before it.
+        let ordered = wire.kinds.windows(2).all(|pair| pair[0] < pair[1]);
+        if wire.kinds.is_empty() || !ordered {
+            return Err(serde::de::Error::custom(NoticeError::DataShape(
+                PLUGIN_CONTENT_NOT_APPLIED.to_owned(),
+            )));
+        }
+        Ok(Self {
+            plugin: wire.plugin,
+            kinds: wire.kinds,
+        })
+    }
+}
+
+impl PluginContentNotAppliedNoticeData {
+    /// The data of plugin `plugin`, which provides files of `kinds` that the run does not
+    /// apply. The data lists the kinds each once, in the order of [`PluginContentKind::ALL`],
+    /// whatever order `kinds` gives them in.
+    ///
+    /// # Errors
+    /// [`NoticeError::DataShape`] when `kinds` is empty.
+    pub fn new(
+        plugin: impl Into<String>,
+        kinds: impl IntoIterator<Item = PluginContentKind>,
+    ) -> Result<Self, NoticeError> {
+        let mut kinds: Vec<PluginContentKind> = kinds.into_iter().collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        if kinds.is_empty() {
+            return Err(NoticeError::DataShape(
+                PLUGIN_CONTENT_NOT_APPLIED.to_owned(),
+            ));
+        }
+        Ok(Self {
+            plugin: plugin.into(),
+            kinds,
+        })
     }
 }
 
@@ -474,6 +585,7 @@ enum Shape {
     UnknownRule(UnknownRuleNoticeData),
     ModelSame(ModelSameNoticeData),
     ModelMismatch(ModelMismatchNoticeData),
+    ContentNotApplied(PluginContentNotAppliedNoticeData),
 }
 
 impl NoticeData {
@@ -652,6 +764,16 @@ impl NoticeData {
         })
     }
 
+    /// Data for `plugin-content-not-applied`: a synced plugin whose files of some kinds the
+    /// run does not apply.
+    #[must_use]
+    pub fn plugin_content_not_applied(data: PluginContentNotAppliedNoticeData) -> Self {
+        Self {
+            code: PLUGIN_CONTENT_NOT_APPLIED,
+            shape: Shape::ContentNotApplied(data),
+        }
+    }
+
     /// The notice code this data belongs to.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -682,6 +804,8 @@ impl NoticeData {
             ModelSameNoticeData::deserialize(data).is_ok()
         } else if MODEL_MISMATCH_CODES.contains(&code) {
             ModelMismatchNoticeData::deserialize(data).is_ok()
+        } else if CONTENT_NOT_APPLIED_CODES.contains(&code) {
+            PluginContentNotAppliedNoticeData::deserialize(data).is_ok()
         } else {
             true
         }
@@ -714,6 +838,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<ModelSameNoticeData>();
     generator.subschema_for::<ModelMismatchNoticeData>();
     generator.subschema_for::<ItemLocation>();
+    generator.subschema_for::<PluginContentNotAppliedNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
@@ -721,7 +846,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 7] = [
+    let groups: [(&[&str], &str); 8] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -729,6 +854,10 @@ pub(crate) fn data_conditions() -> Value {
         (UNKNOWN_RULE_CODES, "UnknownRuleNoticeData"),
         (MODEL_SAME_CODES, "ModelSameNoticeData"),
         (MODEL_MISMATCH_CODES, "ModelMismatchNoticeData"),
+        (
+            CONTENT_NOT_APPLIED_CODES,
+            "PluginContentNotAppliedNoticeData",
+        ),
     ];
     Value::Array(
         groups

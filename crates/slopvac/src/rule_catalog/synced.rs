@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use slopvac_config::LoadedConfig;
-use slopvac_model::PackId;
+use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
 use slopvac_packs::{Limits, Packs, SyncedError};
 use slopvac_plugins::lock::read_project_lock;
 use slopvac_plugins::sync::Store;
@@ -69,13 +69,15 @@ impl RunPlugins {
     /// `plugin-not-locked`, `plugin-untrusted`, `plugin-hash-mismatch` or
     /// `plugin-rule-id-collision`, and `plugin-not-loaded` for a refusal with no code of its
     /// own. Each makes the run incomplete.
+    ///
+    /// With the rule sets comes each listed plugin that provides files the run does not apply.
     pub(crate) fn load(
         &self,
         reserved: &[String],
         built_in: &[&RuleSet],
-    ) -> Result<Vec<RuleSet>, CliError> {
+    ) -> Result<(Vec<RuleSet>, Vec<PluginContentNotAppliedNoticeData>), CliError> {
         if self.ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         let lock = read_project_lock(&self.root, false)
             .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
@@ -97,8 +99,12 @@ impl RunPlugins {
             built_in,
         )
         .map_err(refusal)?;
+        let not_applied = super::not_applied::of(&self.ids, packs.packs());
         // The core pack comes first. The binary's core rules come from the catalogue itself.
-        Ok(packs.into_rule_sets().into_iter().skip(1).collect())
+        Ok((
+            packs.into_rule_sets().into_iter().skip(1).collect(),
+            not_applied,
+        ))
     }
 }
 

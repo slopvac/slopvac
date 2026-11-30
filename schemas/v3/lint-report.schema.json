@@ -968,6 +968,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "plugin-content-not-applied"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/PluginContentNotAppliedNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1067,6 +1086,36 @@
         "budget",
         "limit",
         "path"
+      ],
+      "type": "object"
+    },
+    "PluginContentNotAppliedNoticeData": {
+      "description": "A synced plugin whose files of some kinds the run does not apply.",
+      "properties": {
+        "kinds": {
+          "description": "The kinds of file that the plugin provides and the run does not apply, each once, in the order `style`, `genre`, `terms`, `tagger`, `blocklist`.",
+          "items": {
+            "description": "A kind of file that a synced plugin provides and a lint run does not apply.",
+            "enum": [
+              "style",
+              "genre",
+              "terms",
+              "tagger",
+              "blocklist"
+            ]
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "plugin": {
+          "description": "The plugin id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin",
+        "kinds"
       ],
       "type": "object"
     },
