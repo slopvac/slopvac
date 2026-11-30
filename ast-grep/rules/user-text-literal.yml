@@ -19,6 +19,8 @@ ignores:
   - crates/slopvac-terms/src/reference.rs
   # A generated reference page: its prose is exempt because the prose gate covers it.
   - crates/slopvac-styles/src/reference.rs
+  # A generated reference page: its prose is exempt because the prose gate covers it.
+  - crates/slopvac/src/reference.rs
   # The `frontmatter-spans` exemption in docs/engineering.md: its callers wrap its errors.
   - crates/frontmatter-spans/**
   # Text that only contributors see: the compile errors of the derive macro.

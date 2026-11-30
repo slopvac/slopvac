@@ -1,17 +1,542 @@
 //! `slopvac reference`: the Markdown reference of the rules that ship with slopvac
 //! (compat rows `cmd:reference`, `opt:reference:--write`, `opt:reference:--check`,
 //! `behavior:reference-write`, `behavior:reference-check`).
+//!
+//! The document is generated reference prose, which the prose gate covers in
+//! `docs/reference/rules.md`, so its text stays in this file. The lines the command prints
+//! about the file come from the catalog in `messages.rs`.
+//!
+//! The document lists every rule of [`Catalog::load`]: the core rules and the term-casing
+//! rules. Categories sort by plugin and id, rules by their qualified id, and the checked rules
+//! come before the judgement rules. Lines end in a line feed only.
 
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use serde::Serialize;
+use slopvac_engine::{disable_directive, enable_directive};
+use slopvac_fs::{InputKind, MAX_DOCUMENT_BYTES, ReadOptions, WriteOptions};
+use slopvac_messages::Catalog as _;
+use slopvac_rules::{LoadedCategory, LoadedRule, Match, MatchKind};
+
+use crate::cli_messages::{CliPhrase, IoMessage};
+use crate::errors::CliError;
+use crate::exit;
+use crate::inspect::KINDS;
 use crate::rule_catalog::Catalog;
 
+mod messages;
+
+use messages::ReferenceText;
+pub(crate) use messages::message_entries;
+
+/// The 2.x option that `reference` no longer takes.
+pub(crate) const REMOVED_OPTIONS: [&str; 1] = ["rules-dir"];
+
+/// The `reference` subcommand.
+pub(crate) fn command() -> Command {
+    let cmd = Command::new("reference")
+        .about(CliPhrase::HelpReferenceAbout.as_static())
+        .arg(
+            Arg::new("write")
+                .long("write")
+                .value_name("FILE")
+                .value_parser(value_parser!(PathBuf))
+                .help(CliPhrase::HelpReferenceWrite.as_static()),
+        )
+        .arg(
+            Arg::new("check")
+                .long("check")
+                .action(ArgAction::SetTrue)
+                .help(CliPhrase::HelpReferenceCheck.as_static()),
+        );
+    crate::cli::with_removed(cmd, &REMOVED_OPTIONS)
+}
+
+/// Run `slopvac reference`: print the document, write it to the `--write` file, or compare
+/// that file with it under `--check`.
+///
+/// # Errors
+/// `usage` for `--check` without `--write`, `input-unreadable` when the file to check cannot
+/// be read, `output-failed` when a write fails, and the load errors of [`Catalog::load`]. A
+/// stale file is not an error: the command prints `reference-stale` and exits 1.
+pub(crate) fn run(
+    m: &ArgMatches,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let target = m.get_one::<PathBuf>("write");
+    let check = m.get_flag("check");
+    if check && target.is_none() {
+        let entry = IoMessage::Usage {
+            detail: ReferenceText::CheckNeedsWrite.text(),
+        };
+        return Err(CliError::new(entry.code(), entry.text()));
+    }
+    let catalog = Catalog::load()?;
+    let doc = render(&catalog);
+    let Some(path) = target else {
+        return say(out, &doc);
+    };
+    let root = std::env::current_dir().unwrap_or_default();
+    let shown = PathBuf::from(slopvac_fs::display_under_root(path, &root));
+    if check {
+        return match first_difference(path, doc.as_bytes(), &shown)? {
+            None => say(out, &line(&ReferenceText::Current { path: shown })),
+            Some(at) => {
+                let stale = ReferenceText::Stale {
+                    path: shown,
+                    line: at,
+                };
+                let err = CliError::new(stale.code(), stale.text());
+                writeln!(err_out, "{err}").map_err(|e| write_failed(e.kind()))?;
+                Ok(exit::GATE_FAILED)
+            }
+        };
+    }
+    write_file(path, doc.as_bytes(), &shown)?;
+    let wrote = ReferenceText::Wrote {
+        path: shown,
+        count: catalog.rules().count(),
+    };
+    say(out, &line(&wrote))
+}
+
+fn line(text: &ReferenceText) -> String {
+    format!("{}\n", text.text())
+}
+
+fn say(out: &mut dyn Write, text: &str) -> Result<u8, CliError> {
+    out.write_all(text.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|e| write_failed(e.kind()))?;
+    Ok(exit::PASS)
+}
+
+fn write_failed(kind: std::io::ErrorKind) -> CliError {
+    IoMessage::output_failed(&IoMessage::RunOutputFailed {
+        kind: kind.to_string(),
+    })
+}
+
+/// The first line, counted from 1, where the file at `path` differs from `want`. `None` when
+/// the two are equal byte for byte. A missing file differs at line 1.
+fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usize>, CliError> {
+    let have = match slopvac_fs::read_capped_regular(path, MAX_DOCUMENT_BYTES, ReadOptions::new()) {
+        Ok(bytes) => bytes,
+        Err(e) if e.input_kind() == Some(InputKind::NotFound) => Vec::new(),
+        Err(e) => {
+            let reason = e
+                .input_kind()
+                .map_or_else(|| e.to_string(), |kind| kind.as_str().to_owned());
+            let entry = IoMessage::InputUnreadable {
+                detail: ReferenceText::ReadFailed {
+                    path: shown.to_path_buf(),
+                    reason,
+                }
+                .text(),
+            };
+            return Err(CliError::new(entry.code(), entry.text()));
+        }
+    };
+    if have == want {
+        return Ok(None);
+    }
+    let mut have_lines = have.split_inclusive(|b| *b == b'\n');
+    let mut want_lines = want.split_inclusive(|b| *b == b'\n');
+    let mut number = 1;
+    loop {
+        match (have_lines.next(), want_lines.next()) {
+            (Some(a), Some(b)) if a == b => number += 1,
+            _ => return Ok(Some(number)),
+        }
+    }
+}
+
+/// Write `bytes` to `path` in one atomic replace, creating missing parent directories.
+fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
+    let failed = |reason: String| {
+        let entry = IoMessage::OutputFailed {
+            detail: ReferenceText::WriteFailed {
+                path: shown.to_path_buf(),
+                reason,
+            }
+            .text(),
+        };
+        CliError::new(entry.code(), entry.text())
+    };
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let Some(name) = path.file_name() else {
+        return Err(failed(std::io::ErrorKind::InvalidInput.to_string()));
+    };
+    std::fs::create_dir_all(parent).map_err(|e| failed(e.kind().to_string()))?;
+    let dir = cap_std::fs::Dir::open_ambient_dir(parent, cap_std::ambient_authority())
+        .map_err(|e| failed(e.kind().to_string()))?;
+    slopvac_fs::write_atomic(&dir, Path::new(name), bytes, WriteOptions::new())
+        .map_err(|e| failed(e.to_string()))
+}
+
 /// The reference document for `catalog`.
-// STUB(slopvac-8l4.12.10): the renderer lands with the green commit of this bead.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the command is wired in the next commit")
-)]
-pub(crate) fn render(_catalog: &Catalog) -> String {
-    String::new()
+pub(crate) fn render(catalog: &Catalog) -> String {
+    let mut categories: Vec<(String, &LoadedCategory)> = catalog
+        .sets()
+        .iter()
+        .flat_map(|set| {
+            set.categories()
+                .iter()
+                .map(move |c| (format!("{}:{}", set.pack(), c.id()), c))
+        })
+        .collect();
+    categories.sort_by(|a, b| a.0.cmp(&b.0));
+    let part = |judgement: bool| -> Vec<(&str, &LoadedCategory, Vec<&LoadedRule>)> {
+        categories
+            .iter()
+            .filter_map(|(id, c)| {
+                let mut rules: Vec<&LoadedRule> = c
+                    .rules()
+                    .iter()
+                    .filter(|r| (r.kind() == MatchKind::Judgement) == judgement)
+                    .collect();
+                rules.sort_by(|a, b| a.id().as_str().cmp(b.id().as_str()));
+                (!rules.is_empty()).then_some((id.as_str(), *c, rules))
+            })
+            .collect()
+    };
+    let checked = part(false);
+    let judgement = part(true);
+    let checked_count: usize = checked.iter().map(|(_, _, r)| r.len()).sum();
+    let judgement_count: usize = judgement.iter().map(|(_, _, r)| r.len()).sum();
+
+    let mut lines: Vec<String> = vec![
+        "# Rules reference".into(),
+        String::new(),
+        "<!-- Generated by `slopvac reference`. Do not edit: run \
+         `slopvac reference --write <path>`. -->"
+            .into(),
+        String::new(),
+        format!(
+            "This page lists the rules that ship with slopvac: **{}** in **{}**, and **{}**.",
+            counted(checked_count, "checked rule", "checked rules"),
+            counted(checked.len(), "category", "categories"),
+            counted(judgement_count, "judgement rule", "judgement rules"),
+        ),
+        String::new(),
+        "Checked rules run in the lint engine and can change the lint result. Judgement rules \
+         need a reader, so lint never reports them. `slopvac rules --kind judgement --format \
+         md` prints each one in full, and `slopvac prime write` tells an agent when to read \
+         them."
+            .into(),
+        String::new(),
+        "Rules derived from ASD-STE100 cite a rule number only. This page copies no rule text, \
+         worked example or word list entry from that specification. The project wrote every \
+         example on this page."
+            .into(),
+        String::new(),
+        "## Categories".into(),
+        String::new(),
+        disable_directive().into(),
+        String::new(),
+    ];
+    lines.extend(summary_table(&categories, &checked, &judgement));
+    lines.extend([
+        String::new(),
+        enable_directive().into(),
+        String::new(),
+        "Weight is how much the findings of a category count in the score, before a config \
+         changes it."
+            .into(),
+        String::new(),
+        "## Checked rules".into(),
+        String::new(),
+        format!("By kind: {}.", kind_counts(&checked)),
+        String::new(),
+    ]);
+    lines.extend(part_body(&checked));
+    lines.extend([
+        "## Judgement rules".into(),
+        String::new(),
+        "These rules need a reader and never produce lint findings. Each one shows its review \
+         question and up to two examples."
+            .into(),
+        String::new(),
+    ]);
+    lines.extend(part_body(&judgement));
+    let mut doc = lines.join("\n");
+    let end = doc.trim_end_matches('\n').len();
+    doc.truncate(end);
+    doc.push('\n');
+    doc
+}
+
+type Part<'a> = [(&'a str, &'a LoadedCategory, Vec<&'a LoadedRule>)];
+
+fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// A GitHub heading anchor: lower case, letters, digits, spaces, `-` and `_` kept, spaces
+/// become hyphens.
+fn anchor(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .collect::<String>()
+        .trim()
+        .replace(' ', "-")
+}
+
+fn heading(id: &str, category: &LoadedCategory) -> String {
+    format!("{} (`{id}`)", category.title())
+}
+
+fn weight(category: &LoadedCategory) -> String {
+    format!("{:?}", category.weight().get())
+}
+
+fn genres(category: &LoadedCategory) -> Option<String> {
+    let names: Vec<String> = category
+        .recommended_for()
+        .iter()
+        .map(|g| format!("`{}`", g.as_str()))
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+fn summary_table(
+    categories: &[(String, &LoadedCategory)],
+    checked: &Part<'_>,
+    judgement: &Part<'_>,
+) -> Vec<String> {
+    let count = |part: &Part<'_>, id: &str| {
+        part.iter()
+            .find(|(i, _, _)| *i == id)
+            .map_or(0, |(_, _, r)| r.len())
+    };
+    let mut rows = vec![
+        "| Category | Checked | Judgement | Weight | Recommended for |".to_owned(),
+        "| --- | --: | --: | --: | --- |".to_owned(),
+    ];
+    let (mut total_checked, mut total_judgement) = (0, 0);
+    for (id, category) in categories {
+        let (c, j) = (count(checked, id), count(judgement, id));
+        if c + j == 0 {
+            continue;
+        }
+        total_checked += c;
+        total_judgement += j;
+        rows.push(format!(
+            "| [{}](#{}) | {c} | {j} | {} | {} |",
+            category.title().as_str().replace('|', "\\|"),
+            anchor(&heading(id, category)),
+            weight(category),
+            genres(category).unwrap_or_else(|| "none".to_owned()),
+        ));
+    }
+    rows.push(format!(
+        "| **Total** | **{total_checked}** | **{total_judgement}** | | |"
+    ));
+    rows
+}
+
+fn kind_name(kind: MatchKind) -> &'static str {
+    KINDS
+        .iter()
+        .find(|(_, k)| *k == kind)
+        .map_or("unknown", |(name, _)| *name)
+}
+
+fn kind_counts(part: &Part<'_>) -> String {
+    let mut counts: Vec<(&str, usize)> = KINDS
+        .iter()
+        .map(|(name, kind)| {
+            let n = part
+                .iter()
+                .flat_map(|(_, _, rules)| rules.iter())
+                .filter(|r| r.kind() == *kind)
+                .count();
+            (*name, n)
+        })
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    counts
+        .iter()
+        .map(|(name, n)| format!("{n} {name}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn kind_blurb(kind: MatchKind) -> &'static str {
+    match kind {
+        MatchKind::Tokens => "literal phrases, matched on word boundaries",
+        MatchKind::Pattern => "a regular expression",
+        MatchKind::Substitution => "a from/to map; the message names the replacement",
+        MatchKind::Metric => "a counted measurement against a threshold",
+        MatchKind::Structure => "block-level shape",
+        MatchKind::Capitalization => "a capitalization style",
+        MatchKind::Vocabulary => "a lookup in the project blocklist, keyed by part of speech",
+        MatchKind::Judgement => "a reader or a reviewing agent settles it",
+    }
+}
+
+fn part_body(part: &Part<'_>) -> Vec<String> {
+    let mut lines = vec![disable_directive().to_owned(), String::new()];
+    for (id, category, rules) in part {
+        lines.extend([
+            format!("### {}", heading(id, category)),
+            String::new(),
+            clean(category.description().as_str()),
+            String::new(),
+        ]);
+        let mut meta = format!("Weight **{}**.", weight(category));
+        if let Some(genres) = genres(category) {
+            meta = format!("{meta} Recommended for {genres}.");
+        }
+        lines.extend([meta, String::new()]);
+        for rule in rules {
+            lines.extend(rule_section(rule));
+        }
+    }
+    lines.extend([enable_directive().to_owned(), String::new()]);
+    lines
+}
+
+/// The serde name of a plain value, such as a severity or a scope.
+fn word<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value)
+        .map(|quoted| quoted.trim_matches('"').to_owned())
+        .unwrap_or_default()
+}
+
+fn clean(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn ticked<T: Serialize>(values: impl IntoIterator<Item = T>) -> String {
+    values
+        .into_iter()
+        .map(|v| format!("`{}`", word(&v)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `text` as a code span, with a fence longer than any run of backticks inside it.
+fn code_span(text: &str) -> String {
+    let longest = text
+        .split(|c| c != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    let fence = "`".repeat(longest + 1);
+    let pad = if text.starts_with('`') || text.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{text}{pad}{fence}")
+}
+
+fn reference_line(rule: &LoadedRule) -> Option<String> {
+    let citation = &rule.rule().citation;
+    let url = citation.url.as_deref();
+    let with_url = |base: String| match url {
+        Some(u) => format!("{base}, <{u}>"),
+        None => base,
+    };
+    if let Some(ste) = &citation.ste_ref {
+        let ste = ste.to_string();
+        let (issue, number) = ste.split_once(':').unwrap_or(("", ste.as_str()));
+        return Some(with_url(format!("ASD-STE100 issue {issue}, rule {number}")));
+    }
+    if let Some(orwell) = &citation.orwell_ref {
+        return Some(with_url(format!("Orwell 1946, rule {orwell}")));
+    }
+    url.filter(|u| !u.contains("github.com/srobroek/slopvac"))
+        .map(|u| format!("<{u}>"))
+}
+
+fn rule_section(rule: &LoadedRule) -> Vec<String> {
+    let r = rule.rule();
+    let mut lines = vec![
+        format!("#### `{}`", rule.id()),
+        String::new(),
+        clean(r.name.as_str()),
+        String::new(),
+        format!(
+            "- **Kind.** {} ({})",
+            kind_name(rule.kind()),
+            kind_blurb(rule.kind())
+        ),
+        format!("- **Ships as.** {}", word(&r.severity)),
+        format!("- **Scope.** {}", word(&r.scope)),
+    ];
+    if r.text_type != slopvac_text::TextType::Any {
+        lines.push(format!("- **Applies to.** {} text", word(&r.text_type)));
+    }
+    if let Some(applies) = &r.applies_to {
+        if let Some(genres) = &applies.genres {
+            lines.push(format!("- **Genres.** {}", ticked(genres.iter())));
+        }
+        if let Some(modes) = &applies.modes {
+            lines.push(format!("- **Modes.** {}", ticked(modes.iter())));
+        }
+    }
+    if let Some(gate) = &r.contexts {
+        let mut parts = Vec::new();
+        if let Some(only) = &gate.only {
+            parts.push(format!("only {}", ticked(only.iter())));
+        }
+        if let Some(skip) = &gate.skip {
+            parts.push(format!("skip {}", ticked(skip.iter())));
+        }
+        lines.push(format!("- **Contexts.** {}", parts.join("; ")));
+    }
+    if let Some(fix) = &r.fix {
+        lines.push(format!("- **Fix.** {}", clean(fix)));
+    }
+    if let Some(exceptions) = &r.exceptions {
+        let names: Vec<String> = exceptions.iter().map(|e| format!("`{}`", e.name)).collect();
+        lines.push(format!(
+            "- **Suppressible with.** {}. Any other reason is reported, not honoured.",
+            names.join(", ")
+        ));
+    }
+    if let Match::Judgement(j) = &r.match_ {
+        lines.push(format!("- **Question.** {}", clean(j.question.as_str())));
+    }
+    if let Some(reference) = reference_line(rule) {
+        lines.push(format!("- **Reference.** {reference}"));
+    }
+    lines.push(format!(
+        "- **AI register signal.** `{}` ({})",
+        word(&r.ai_signal),
+        word(&r.ai_signal_source)
+    ));
+    if rule.kind() == MatchKind::Judgement {
+        for example in r.examples().iter().take(2) {
+            let good = example
+                .good
+                .as_deref()
+                .map(clean)
+                .filter(|g| !g.is_empty())
+                .map_or_else(|| "*(delete it)*".to_owned(), |g| code_span(&g));
+            let mut item = format!(
+                "- **Not this.** {} **This.** {good}",
+                code_span(&clean(&example.bad))
+            );
+            if let Some(note) = &example.note {
+                item.push(' ');
+                item.push_str(&clean(note));
+            }
+            lines.push(item);
+        }
+    }
+    lines.push(String::new());
+    lines
 }
 
 #[cfg(test)]

@@ -51,7 +51,7 @@ pub fn removed_message(name: &str) -> Option<&'static str> {
 }
 
 /// Declare removed options hidden, so using one gets the pointer.
-fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
+pub(crate) fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
     for name in names {
         cmd = cmd.arg(Arg::new(*name).long(*name).num_args(0..=1).hide(true));
     }
@@ -60,8 +60,7 @@ fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
 
 /// Commands whose implementation another crate has not exposed yet.
 // STUB(slopvac-8l4.12.13): replace each placeholder with the owner's `command()`.
-pub const PLACEHOLDERS: [(&str, &str); 1] =
-    [("reference", CliPhrase::HelpReferenceAbout.as_static())];
+pub const PLACEHOLDERS: [(&str, &str); 0] = [];
 
 fn placeholder(name: &'static str, about: &'static str) -> Command {
     Command::new(name).about(about).arg(
@@ -392,6 +391,7 @@ pub fn command() -> Command {
                 .hide(true),
         );
     cmd = cmd.subcommand(crate::onboard::command());
+    cmd = cmd.subcommand(crate::reference::command());
     for (name, about) in PLACEHOLDERS {
         cmd = cmd.subcommand(placeholder(name, about));
     }

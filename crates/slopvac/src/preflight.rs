@@ -31,11 +31,12 @@ pub(crate) enum Mode {
 }
 
 /// The commands that skip the preflight.
-const SKIPPED: [&str; 8] = [
+const SKIPPED: [&str; 9] = [
     "completions",
     "man",
     "cli-reference",
     "onboard",
+    "reference",
     "init",
     "validate",
     "migrate",
