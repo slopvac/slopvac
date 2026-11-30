@@ -44,6 +44,9 @@ use crate::uri::{file_path, file_uri};
 /// How long a clean exit waits for queued diagnostics to reach the client.
 const FLUSH_WAIT: Duration = Duration::from_secs(5);
 
+/// How long the end of a session waits for the lint worker to finish what is queued.
+const WORKER_WAIT: Duration = Duration::from_secs(5);
+
 /// How a served session ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -176,12 +179,18 @@ impl Server {
             })
             .map_err(|_| ServerError::WorkerPanicked)?;
         let (jobs_tx, jobs_rx) = crossbeam_channel::unbounded::<String>();
+        let (worker_done_tx, worker_done) = crossbeam_channel::bounded::<()>(1);
+        // Joined only when it ends within `WORKER_WAIT`: a lint that does not end keeps it
+        // running until the process exits.
         let worker = {
             let shared = Arc::clone(&shared);
             let out = queue_tx.clone();
             std::thread::Builder::new()
                 .name("slopvac-lsp-lint".to_owned())
-                .spawn(move || worker(&shared, &jobs_rx, &out))
+                .spawn(move || {
+                    worker(&shared, &jobs_rx, &out);
+                    let _ = worker_done_tx.send(());
+                })
                 .map_err(|_| ServerError::WorkerPanicked)?
         };
         // `initialize_finish` has taken the client's `initialized`, so the client is ready.
@@ -192,7 +201,14 @@ impl Server {
         sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
         drop(jobs_tx);
-        worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+        // A worker that panicked drops its sender without sending, so the wait ends at once
+        // and the join reports the panic.
+        if !matches!(
+            worker_done.recv_timeout(WORKER_WAIT),
+            Err(crossbeam_channel::RecvTimeoutError::Timeout)
+        ) {
+            worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+        }
         drop(queue_tx);
         if result.is_ok() {
             // Give the writer time to flush what is queued. A client that stopped reading
