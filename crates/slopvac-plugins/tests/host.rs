@@ -621,6 +621,43 @@ fn h1_a_body_over_the_limit_is_refused_before_it_is_read() {
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-protocol-violation");
 }
 
+/// Threat model TM-1: a `Content-Length` of 4 GiB under the 16 MiB ceiling,
+/// with a 16 MiB + 1 byte body behind it. The fixture survives a closed pipe,
+/// so only the host's kill ends it, and a respawn would log a second
+/// `initialize`.
+#[test]
+fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
+    let dir = scratch("tm1");
+    let pidfile = dir.join("pids");
+    let o = json!({"limits": {"maxMessageBytes": 16 << 20}});
+    let p = Plugin::start(
+        &spec_with("oversize-4g", &o, Some(&pidfile), decl()),
+        &cfg(),
+        &Allow,
+    )
+    .unwrap();
+    let pid = pids_n(&pidfile, 1);
+
+    let first = p.tag("main", &docs(1));
+    let gone = wait_gone(&pid);
+    let second = p.tag("main", &docs(1));
+    let methods: Vec<Value> = received(&pidfile)
+        .into_iter()
+        .map(|m| m["method"].clone())
+        .collect();
+    end(&pid);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(code(&first), "plugin-protocol-violation");
+    assert!(gone, "the plugin {pid:?} outlived the framing error");
+    assert_eq!(code(&second), "plugin-protocol-violation");
+    assert_eq!(
+        methods,
+        [json!("initialize"), json!("initialized"), json!("tagger/tag")],
+        "the second call reached a process"
+    );
+}
+
 #[test]
 fn tm2_a_flood_of_unsolicited_messages_kills_the_plugin() {
     let p = start("flood");

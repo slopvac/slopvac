@@ -945,8 +945,12 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     );
 }
 
-#[test]
-fn a_transport_other_than_https_is_refused_before_git_starts() {
+/// Threat model N10 and TM-40: neither `ext::` nor `file::` reaches git. The
+/// `file::` case wraps the `file://` URL that the seam otherwise accepts.
+#[rstest::rstest]
+#[case::ext("ext")]
+#[case::file("file")]
+fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: &str) {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
@@ -961,7 +965,11 @@ fn a_transport_other_than_https_is_refused_before_git_starts() {
     )
     .unwrap();
     let policy = KeyPolicy::default();
-    let hostile = format!("ext::sh -c 'touch {}' #", marker.display());
+    let hostile = match transport {
+        "ext" => format!("ext::sh -c 'touch {}' #", marker.display()),
+        "file" => format!("file::{}", remote.served_from()),
+        other => panic!("no case for {other}"),
+    };
 
     let err = Syncer::new(
         &store,
