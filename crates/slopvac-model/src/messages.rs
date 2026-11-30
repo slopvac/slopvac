@@ -164,6 +164,27 @@ pub fn message_entries() -> &'static [Entry] {
     ModelText::entries()
 }
 
+/// The errors whose code a typed notice `data` names, registered by the binary.
+#[must_use]
+pub fn error_entries() -> &'static [Entry] {
+    ModelError::entries()
+}
+
+/// Errors whose code [`crate::NoticeData`] names. A site reports each with its own message and
+/// takes the code from the data, so the registry lists the code here.
+#[derive(Debug, Catalog)]
+pub(crate) enum ModelError {
+    /// A document passed a context budget, such as the tags or the sentences of one document.
+    /// The notice data names the budget, the limit and the document.
+    #[code("context-budget-exceeded")]
+    #[message("{message}")]
+    #[expect(
+        dead_code,
+        reason = "registered for the code list; the sites take the code from the notice data"
+    )]
+    ContextBudgetExceeded { message: String },
+}
+
 #[derive(Debug, Catalog)]
 pub(crate) enum ModelPhrase {
     /// An empty value.

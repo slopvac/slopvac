@@ -1170,7 +1170,7 @@
           "description": "Findings."
         },
         "passed": {
-          "description": "True when every document passed its gate.",
+          "description": "True when the run is complete and every document passed its gate. An incomplete run reports false.",
           "type": "boolean"
         },
         "per_100_words": {

@@ -290,6 +290,7 @@ fn a_json_report_of_a_text_over_the_sentence_budget_is_a_refusal_notice_with_the
     assert!(errors.is_empty(), "{errors:?}\n{report}");
     assert_eq!(report["schema_version"], 3, "{report}");
     assert_eq!(report["documents"], serde_json::json!([]), "{report}");
+    assert_eq!(report["summary"]["passed"], false, "{report}");
     assert_eq!(
         report["notices"].as_array().map(Vec::len),
         Some(1),

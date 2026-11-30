@@ -24,6 +24,30 @@ fn a_self_update_refusal_code_is_registered_as_an_error(#[case] code: &str) {
     assert_eq!(entry.kind, Kind::Error);
 }
 
+/// Every code that a typed notice `data` names reaches users, so the registry lists it with the
+/// kind its sites report it as. A budget refusal is an error, as `config-budget-exceeded` is.
+#[rstest::rstest]
+#[case::rule_kind("rule-kind-not-implemented", Kind::Notice)]
+#[case::rule_style("rule-style-not-implemented", Kind::Notice)]
+#[case::comment_rules("comment-rules-not-run", Kind::Notice)]
+#[case::comment_rule_named("comment-rule-named-not-run", Kind::Notice)]
+#[case::cases_rule("cases-rule-unchecked", Kind::Notice)]
+#[case::extract_unsupported("extract-unsupported", Kind::Notice)]
+#[case::extract_budget("extract-budget", Kind::Notice)]
+#[case::context_budget("context-budget-exceeded", Kind::Error)]
+#[case::config_budget("config-budget-exceeded", Kind::Error)]
+#[case::unknown_rule("config-unknown-rule", Kind::Notice)]
+#[case::model_same("review-model-same", Kind::Notice)]
+#[case::model_mismatch("review-model-reported-mismatch", Kind::Notice)]
+fn a_notice_data_code_is_registered_with_its_kind(#[case] code: &str, #[case] kind: Kind) {
+    let found = catalogs()
+        .into_iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .find(|e| e.code == code)
+        .map(|e| e.kind);
+    assert_eq!(found, Some(kind), "`{code}`");
+}
+
 #[test]
 fn the_registry_passes_the_audit() {
     let problems: Vec<String> = audit(&catalogs()).iter().map(ToString::to_string).collect();
@@ -93,6 +117,7 @@ mod lock_rules {
     fn a_retired_code_is_accepted_while_it_stays_locked() {
         let retired = [Retired {
             code: "gamma",
+            kind: Kind::Error,
             note: "Gone.",
         }];
         assert_eq!(
@@ -105,11 +130,36 @@ mod lock_rules {
     fn a_retired_code_missing_from_the_lock_is_reported() {
         let retired = [Retired {
             code: "gamma",
+            kind: Kind::Error,
             note: "Gone.",
         }];
         assert_eq!(
             check("alpha error\nbeta notice\n", &retired),
             ["retired `gamma` is not in the lock"]
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::error_listed_as_notice("error", Kind::Notice)]
+    #[case::text_listed_as_error("text", Kind::Error)]
+    fn a_retired_code_listed_with_another_kind_than_its_lock_line_is_reported(
+        #[case] locked: &str,
+        #[case] listed: Kind,
+    ) {
+        let retired = [Retired {
+            code: "gamma",
+            kind: listed,
+            note: "Gone.",
+        }];
+        assert_eq!(
+            check(
+                &format!("alpha error\nbeta notice\ngamma {locked}\n"),
+                &retired
+            ),
+            [format!(
+                "retired `gamma` is locked as {locked} but listed as {} in RETIRED",
+                listed.name()
+            )]
         );
     }
 
@@ -120,6 +170,7 @@ mod lock_rules {
         let entries = [entry("alpha", Kind::Error), entry("beta", kind)];
         let retired = [Retired {
             code: "beta",
+            kind,
             note: "Gone.",
         }];
         let lock = format!("alpha error\nbeta {}\n", kind.name());
@@ -130,12 +181,16 @@ mod lock_rules {
     }
 
     #[rstest::rstest]
-    #[case::error("error")]
-    #[case::notice("notice")]
-    fn a_retired_code_reused_as_a_text_id_is_reported_twice(#[case] locked_kind: &str) {
+    #[case::error("error", Kind::Error)]
+    #[case::notice("notice", Kind::Notice)]
+    fn a_retired_code_reused_as_a_text_id_is_reported_twice(
+        #[case] locked_kind: &str,
+        #[case] retired_kind: Kind,
+    ) {
         let entries = [entry("alpha", Kind::Error), entry("beta", Kind::Text)];
         let retired = [Retired {
             code: "beta",
+            kind: retired_kind,
             note: "Gone.",
         }];
         let lock = format!("alpha error\nbeta {locked_kind}\n");
@@ -155,6 +210,7 @@ mod lock_rules {
         let entries = [entry("alpha", Kind::Error), entry("label", Kind::Text)];
         let retired = [Retired {
             code: "gamma",
+            kind: Kind::Error,
             note: "Gone.",
         }];
         assert_eq!(
