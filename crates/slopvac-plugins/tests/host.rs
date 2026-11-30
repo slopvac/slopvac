@@ -653,7 +653,11 @@ fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
     assert_eq!(code(&second), "plugin-protocol-violation");
     assert_eq!(
         methods,
-        [json!("initialize"), json!("initialized"), json!("tagger/tag")],
+        [
+            json!("initialize"),
+            json!("initialized"),
+            json!("tagger/tag")
+        ],
         "the second call reached a process"
     );
 }
