@@ -833,7 +833,7 @@ impl Updater<'_> {
             return Err(differs("kind"));
         }
         let (slopvac_api, requires) = head.lock_fields(id)?;
-        if slopvac_api > self.host_api {
+        if slopvac_api > self.host_api + 1 {
             return Err(SyncError::ApiUnsupported {
                 id: id.clone(),
                 version: version.clone(),
