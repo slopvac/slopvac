@@ -13,7 +13,7 @@ mod signed_fixture;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
@@ -175,8 +175,14 @@ struct Session {
 
 impl Session {
     fn start(sandbox: &Sandbox) -> Self {
+        Self::start_in(sandbox, &sandbox.project())
+    }
+
+    /// A running `slopvac lsp` whose working directory is `dir`.
+    fn start_in(sandbox: &Sandbox, dir: &Path) -> Self {
         let mut child = sandbox
             .command()
+            .current_dir(dir)
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -499,5 +505,33 @@ fn the_language_server_refuses_an_entry_whose_signing_key_is_no_longer_pinned() 
         .collect();
 
     assert_eq!(on_config, ["signature-invalid"], "{published:?}");
+    session.finish();
+}
+
+/// A server started in a subdirectory of the project shows a refused plugin load on the root
+/// config, the config that lists the plugin, and not on a `slopvac.toml` in the directory it
+/// started in, which does not exist (config.md, section 2.2).
+#[test]
+fn a_refused_load_shows_on_the_root_config_when_the_server_starts_in_a_subdirectory() {
+    let sandbox = Sandbox::new();
+    sandbox.write("slopvac.toml", CONFIG);
+    sandbox.write(
+        ".slopvac/plugins.lock",
+        "schema_version = 3\nplugins = []\n",
+    );
+    fs::create_dir_all(sandbox.project().join("sub")).unwrap();
+    sandbox.write("sub/doc.md", DOC);
+
+    let mut session = Session::start_in(&sandbox, &sandbox.project().join("sub"));
+    let doc = sandbox.uri("sub/doc.md");
+    session.open(&doc, DOC);
+    let published = session.published_until(&doc);
+    let refused_on: Vec<&str> = published
+        .iter()
+        .filter(|(_, d)| codes(d).contains(&"plugin-not-locked"))
+        .map(|(uri, _)| uri.as_str())
+        .collect();
+
+    assert_eq!(refused_on, [sandbox.uri("slopvac.toml")], "{published:?}");
     session.finish();
 }
