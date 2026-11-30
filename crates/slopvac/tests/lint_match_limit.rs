@@ -1,6 +1,7 @@
 //! A rule that reaches the PCRE2 match limit in a `slopvac lint` run, through the installed
-//! binary (threat model, TM-55). The run is incomplete: it exits 2, it never reports a pass,
-//! and its diagnostic names the rule that hit the limit.
+//! binary (threat model, TM-55). The run is incomplete: it exits 2, its `lint-failed`
+//! diagnostic names the file, the rule and the limit, and no output carries the pattern or the
+//! document text (policies, section 1.7).
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -16,9 +17,19 @@ use snapbox::cmd::{Command, cargo_bin};
 /// The qualified id of the plugin rule that hits the limit.
 const RULE_ID: &str = "acme:limits.backtrack";
 
-/// A category with one rule, `^(a|aa)+$`. On a run of `a`s that ends in `b`, the alternation
-/// can split the run in about 2^40 ways before it fails, far past the policy match limit.
-const CATEGORY: &str = r#"{"schema_version":3,"id":"limits","title":"T","description":"D","rules":[{"id":"backtrack","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"pattern","pattern":"^(a|aa)+$"},"citation":{"source":"s"}}]}"#;
+/// The rule's pattern. On a run of `a`s followed by any other character, the alternation can
+/// split the run in about 2^40 ways before it fails, far past the policy match limit.
+const PATTERN: &str = "^(a|aa)+$";
+
+/// A word in the document that no output may repeat.
+const MARKER: &str = "markerword";
+
+/// A category with one rule, which matches [`PATTERN`].
+fn category() -> String {
+    format!(
+        r#"{{"schema_version":3,"id":"limits","title":"T","description":"D","rules":[{{"id":"backtrack","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"pattern","pattern":"{PATTERN}"}},"citation":{{"source":"s"}}}}]}}"#
+    )
+}
 
 /// `slopvac` in `project`, with per-user directories under `home` and no ambient settings.
 fn slopvac(project: &Path, home: &Path) -> Command {
@@ -44,7 +55,7 @@ fn slopvac(project: &Path, home: &Path) -> Command {
         .env("XDG_STATE_HOME", home.join("state"))
 }
 
-/// Put data plugin `acme`, which provides [`CATEGORY`], in `project` as the directory
+/// Put data plugin `acme`, which provides [`category`], in `project` as the directory
 /// `plugins/acme`, lock it by its tree hash, list it in the config and sync it, which uses it
 /// in place.
 fn install_plugin(project: &Path, home: &Path) {
@@ -56,7 +67,7 @@ fn install_plugin(project: &Path, home: &Path) {
          kind = \"data\"\n\n[provides]\ncategories = [\"categories/limits.json\"]\n",
     )
     .unwrap();
-    fs::write(dir.join("categories/limits.json"), CATEGORY).unwrap();
+    fs::write(dir.join("categories/limits.json"), category()).unwrap();
     let digest = slopvac_plugins::extract::tree_hash(&dir).unwrap();
     fs::write(
         project.join("slopvac.toml"),
@@ -80,27 +91,41 @@ fn install_plugin(project: &Path, home: &Path) {
 }
 
 #[test]
-fn a_rule_that_hits_the_match_limit_exits_2_names_the_rule_and_does_not_pass() {
+fn a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text() {
     let sandbox = tempfile::tempdir().unwrap();
     let project = sandbox.path().join("project");
     let home = sandbox.path().join("home");
     fs::create_dir_all(&project).unwrap();
     install_plugin(&project, &home);
-    fs::write(project.join("doc.md"), format!("{}b\n", "a".repeat(64))).unwrap();
+    let run_of_a = "a".repeat(64);
+    fs::write(project.join("doc.md"), format!("{run_of_a}{MARKER}\n")).unwrap();
 
     let run = slopvac(&project, &home)
         .args(["lint", "--format", "json", "doc.md"])
         .assert();
     let output = run.get_output();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let _report: Value = serde_json::from_str(&stdout).expect("a JSON report");
 
-    assert_eq!(output.status.code(), Some(2), "{stderr}\n{report}");
-    assert_ne!(report["summary"]["passed"], Value::Bool(true), "{report}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}\n{stdout}");
+    let rule = format!("rule `{RULE_ID}`");
+    let limit = format!("match limit of {} exceeded", slopvac_pcre2::Limits::MATCH);
+    let failed: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("error[lint-failed]: "))
+        .collect();
+    let named = failed.len() == 1
+        && failed[0].starts_with("error[lint-failed]: doc.md: ")
+        && failed[0].contains(&rule)
+        && failed[0].contains(&limit);
     assert!(
-        stderr
-            .lines()
-            .any(|line| line.starts_with("error[lint-failed]: ") && line.contains(RULE_ID)),
-        "no lint-failed diagnostic names {RULE_ID}: {stderr}"
+        named,
+        "want one lint-failed line for doc.md with {rule} and {limit}: {stderr}"
     );
+    for (name, text) in [("stderr", &stderr), ("report", &stdout)] {
+        for secret in [PATTERN, MARKER, run_of_a.as_str()] {
+            assert!(!text.contains(secret), "{name} carries {secret:?}: {text}");
+        }
+    }
 }
