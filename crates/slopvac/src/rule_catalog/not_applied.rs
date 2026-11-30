@@ -29,7 +29,6 @@ pub(crate) fn of(
             let pack = packs.iter().find(|p| &p.manifest().id == id)?;
             let provides = &pack.manifest().provides;
             let kinds = [
-                (PluginContentKind::Style, &provides.styles),
                 (PluginContentKind::Genre, &provides.genres),
                 (PluginContentKind::Terms, &provides.terms),
                 (PluginContentKind::Tagger, &provides.taggers),
