@@ -439,7 +439,7 @@ pub(crate) fn synced_budget_data(
     root: &Path,
 ) -> Option<NoticeData> {
     let (budget, limit) = err.budget()?;
-    let path = err.budget_tree().map(|tree| redact::shown_path(tree, root));
+    let path = err.budget_tree().map(|tree| tree.display().to_string());
     Some(NoticeData::rules_budget_exceeded(
         budget.as_str(),
         limit,
