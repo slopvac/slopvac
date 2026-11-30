@@ -151,12 +151,18 @@ fn verifier_rejection_leaves_the_binary_untouched() {
 
 /// A server whose archive carries `payload`, with `signature` as its `.minisig`.
 fn signed_server(payload: &[u8], signature: &str) -> Arc<Server> {
+    signed_server_bytes(&archive(payload), signature)
+}
+
+/// A server whose archive is `archive_bytes` verbatim (already a finished `.tar.gz`, not a
+/// payload to wrap), with `signature` as its `.minisig`.
+fn signed_server_bytes(archive_bytes: &[u8], signature: &str) -> Arc<Server> {
     let url = format!("{BASE}/v3.1.0/slopvac-{TARGET}.tar.gz");
     Arc::new(Server {
         files: HashMap::from([
             (LATEST.to_owned(), br#"{"tag_name":"v3.1.0"}"#.to_vec()),
             (format!("{url}.minisig"), signature.as_bytes().to_vec()),
-            (url, archive(payload)),
+            (url, archive_bytes.to_vec()),
         ]),
         hits: AtomicUsize::new(0),
     })
@@ -317,7 +323,7 @@ fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: B
     let before = sibling_entries(&fx.exe);
     let (served, sig) = build(&keys);
     let verifier = MinisignVerifier::from_base64(&keys.pk.to_base64()).unwrap();
-    let rt = runtime(&fx, signed_server(&served, &sig), Box::new(verifier));
+    let rt = runtime(&fx, signed_server_bytes(&served, &sig), Box::new(verifier));
 
     let err = update(&rt).unwrap_err();
 
