@@ -81,7 +81,7 @@ fn a_refused_terms_input_prints_its_published_line(
         stdout,
         format!(
             "notice[terms-invalid]: {refusal}\n\
-             0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n"
+             0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n"
         )
     );
     assert_eq!(stderr, format!("error[terms-invalid]: {refusal}\n"));

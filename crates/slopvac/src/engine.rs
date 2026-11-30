@@ -81,19 +81,22 @@ impl Default for RunOutcome {
             documents: 0,
             gate_failed: false,
             incomplete: Vec::new(),
-            report: assemble(&[], Vec::new()),
+            report: assemble(&[], Vec::new(), true),
             sources: HashMap::new(),
         }
     }
 }
 
-/// The report of `documents`, with run-level `notices`.
-fn assemble(documents: &[Document], notices: Vec<Notice>) -> Report {
+/// The report of `documents`, with run-level `notices`. The run passes only when it is
+/// `complete` and every document passed its gate, so an incomplete run never reports a pass.
+fn assemble(documents: &[Document], notices: Vec<Notice>, complete: bool) -> Report {
+    let mut summary = summarize(documents);
+    summary.passed &= complete;
     Report {
         schema_version: SchemaVersion,
         slopvac_version: NonEmptyString::new(env!("CARGO_PKG_VERSION"))
             .expect("the package version is not empty"),
-        summary: summarize(documents),
+        summary,
         documents: documents.to_vec(),
         notices,
     }
@@ -747,7 +750,7 @@ fn failure_notice(error: &CliError) -> Notice {
 /// The report of a command that was refused before it produced one: no documents, and a
 /// notice that carries the error, as a refused lint run reports it.
 pub(crate) fn failure_report(error: &CliError) -> Report {
-    assemble(&[], vec![failure_notice(error)])
+    assemble(&[], vec![failure_notice(error)], false)
 }
 
 /// An outcome for a run that could not start.
@@ -757,7 +760,7 @@ fn failed(_request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome 
     run.incomplete.push(error.clone());
     RunOutcome {
         incomplete: run.incomplete,
-        report: assemble(&[], run.notices),
+        report: assemble(&[], run.notices, false),
         ..RunOutcome::default()
     }
 }
@@ -1628,11 +1631,12 @@ fn lint_items(
         .into_iter()
         .map(|item| (item.shown, item.text))
         .collect();
+    let complete = run.incomplete.is_empty();
     RunOutcome {
         documents: documents.len(),
         gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
         incomplete: run.incomplete,
-        report: assemble(&documents, run.notices),
+        report: assemble(&documents, run.notices, complete),
         sources,
     }
 }
