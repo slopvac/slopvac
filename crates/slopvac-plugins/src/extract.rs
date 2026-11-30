@@ -1345,7 +1345,7 @@ fn seal(base: &Path, dir: &Path, exec: &HashSet<&str>) -> Result<(), ExtractErro
                 .map(|r| r.replace('\\', "/"))
                 .unwrap_or_default();
             let mode = if exec.contains(rel.as_str()) {
-                0o555
+                0o755
             } else {
                 0o444
             };
