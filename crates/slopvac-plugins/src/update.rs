@@ -271,7 +271,7 @@ impl<'a> Updater<'a> {
             guard_timeout: GUARD_TIMEOUT,
             listing_budget: LISTING_BUDGET_BYTES,
             guard_wait_hook: None,
-            host_api: host_api(),
+            host_api: u64::from(ApiVersion::highest_supported().get()),
         }
     }
 
@@ -666,11 +666,6 @@ fn reference_of(pack: &LockedPack, text: &str) -> Result<Reference, SyncError> {
             source,
         }
     })
-}
-
-/// The highest extension API this build implements.
-fn host_api() -> u64 {
-    ApiVersion::SUPPORTED.into_iter().max().map_or(0, u64::from)
 }
 
 /// The plugin kind that the verified `artifact_type` names.
