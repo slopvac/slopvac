@@ -2407,6 +2407,69 @@ reason = "Output schema: the notice now declares the data keys of diagram-unchec
 approved_by = "contract owner (8l4.2)"
 
 [[allow]]
+file = "config.schema.json"
+pointer = "/properties/genres/items/$ref(config.schema.json#/$defs/GenreBlock)/allOf/0/$ref(config.schema.json#/$defs/Settings)/properties/locale/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/properties/overrides/items/$ref(config.schema.json#/$defs/Override)/allOf/0/$ref(config.schema.json#/$defs/Settings)/properties/locale/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/GenreBlock/allOf/0/$ref(config.schema.json#/$defs/Settings)/properties/locale/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/Locale/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/Override/allOf/0/$ref(config.schema.json#/$defs/Settings)/properties/locale/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/$defs/Settings/properties/locale/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/allOf/0/$ref(config.schema.json#/$defs/Settings)/properties/locale/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "frontmatter.schema.json"
+pointer = "/properties/slopvac/$ref(frontmatter.schema.json#/$defs/Block)/properties/locale/$ref(config.schema.json#/$defs/Settings/properties/locale)/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "frontmatter.schema.json"
+pointer = "/$defs/Block/properties/locale/$ref(config.schema.json#/$defs/Settings/properties/locale)/$ref(config.schema.json#/$defs/Locale)/default"
+kind = "unverified"
+reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
 file = "lint-report.schema.json"
 pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/13/if"
 kind = "if-changed"

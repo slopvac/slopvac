@@ -54,6 +54,8 @@ pub struct Overrides {
     pub only_categories: Vec<String>,
     /// `--disable`: categories and rule ids that do not run.
     pub disable: Vec<String>,
+    /// `--locale`: the spelling locale, above every layer.
+    pub locale: Option<String>,
 }
 
 const LEGACY: [(&str, &str); 6] = [
