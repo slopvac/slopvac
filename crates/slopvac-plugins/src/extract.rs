@@ -2716,3 +2716,53 @@ mod single_read_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod scan_tests {
+    use std::io::Write as _;
+
+    use rstest::rstest;
+
+    use super::*;
+
+    const NATIVE: &str = "kind = \"code\"\n[plugin]\ncommand = \"bin/run\"\n";
+    const PYTHON: &str = "kind = \"code\"\n[plugin]\nruntime = \"python\"\ncommand = \"bin/run\"\n";
+
+    fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (name, data) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o755);
+            header.set_entry_type(tar::EntryType::Regular);
+            builder.append_data(&mut header, name, *data).unwrap();
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&builder.into_inner().unwrap()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    /// The loader's pass, a scan and then `finish`, gives the hash that extraction gives, with
+    /// and without a manifest that names an executable.
+    #[rstest]
+    #[case::native(Some(NATIVE))]
+    #[case::python(Some(PYTHON))]
+    #[case::no_manifest(None)]
+    fn a_scan_then_finish_gives_the_hash_of_extraction(#[case] manifest: Option<&str>) {
+        let mut files: Vec<(&str, &[u8])> = vec![("bin/run", b"#!/bin/sh\n"), ("a.txt", b"a")];
+        if let Some(text) = manifest {
+            files.push((MANIFEST_FILE, text.as_bytes()));
+        }
+        let bytes = targz(&files);
+        let store = tempfile::tempdir().unwrap();
+
+        let extracted = extract_targz(bytes.as_slice(), &store.path().join("trees"), Limits::default())
+            .unwrap();
+        let scanned = scan_targz(bytes.as_slice(), Limits::default())
+            .unwrap()
+            .finish()
+            .unwrap();
+
+        assert_eq!(scanned.hash, extracted.hash);
+    }
+}
