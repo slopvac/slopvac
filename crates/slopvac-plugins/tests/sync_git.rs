@@ -947,15 +947,32 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
 
 /// Threat model N10 and TM-40: neither `ext::` nor `file::` reaches git. The
 /// `file::` case wraps the `file://` URL that the seam otherwise accepts.
+/// Every git command starts through the launcher, so a launcher that records
+/// each start shows that no git ran in either case.
+#[cfg(unix)]
 #[rstest::rstest]
 #[case::ext("ext")]
 #[case::file("file")]
 fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: &str) {
+    use std::os::unix::fs::PermissionsExt;
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
     let lock = remote.lock(&expected_digest(FILES));
     let marker = env.project.path().join("ran");
+    let wrapper_dir = support::scratch();
+    let starts = wrapper_dir.path().join("starts");
+    let recording = wrapper_dir.path().join("launcher");
+    fs::write(
+        &recording,
+        format!(
+            "#!/bin/sh\necho start >> '{}'\nexec '{}' \"$@\"\n",
+            starts.display(),
+            launcher()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&recording, fs::Permissions::from_mode(0o755)).unwrap();
     let store = env.store();
     let revocations = Revocations::new(
         env.data.path().join("state"),
@@ -978,11 +995,16 @@ fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: 
         env.project.path(),
         &revocations,
     )
-    .with_launcher(Launcher::Program(launcher().into()))
+    .with_launcher(Launcher::Program(recording))
     .with_git_rewrite_for_tests(LOCKED_HOST, &hostile)
     .sync(&lock)
     .unwrap_err();
 
+    assert!(
+        !starts.exists(),
+        "git started: {:?}",
+        fs::read_to_string(&starts)
+    );
     assert!(git_error(&err).contains("https"), "{err}");
     assert!(!marker.exists());
     env.assert_no_trees();
