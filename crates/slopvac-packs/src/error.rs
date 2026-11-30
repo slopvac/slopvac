@@ -116,11 +116,15 @@ impl PackError {
             } => Self::Budget {
                 budget,
                 limit,
+                tree: if named.is_some() {
+                    Some(TreePath::new(match tree {
+                        Some(file) => dir.join(file.as_path()),
+                        None => dir.to_path_buf(),
+                    }))
+                } else {
+                    None
+                },
                 plugin: Some(named.unwrap_or_else(|| plugin.to_owned())),
-                tree: Some(TreePath::new(match tree {
-                    Some(file) => dir.join(file.as_path()),
-                    None => dir.to_path_buf(),
-                })),
             },
             other => other,
         }
