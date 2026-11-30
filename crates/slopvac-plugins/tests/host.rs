@@ -627,8 +627,12 @@ fn h1_a_body_over_the_limit_is_refused_before_it_is_read() {
 /// `initialize`.
 #[test]
 fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
-    let dir = scratch("tm1");
-    let pidfile = dir.join("pids");
+    // Declared before the plugin, so the plugin drops first, on unwind too.
+    let dir = tempfile::Builder::new()
+        .prefix("slopvac-plugins-tm1-")
+        .tempdir()
+        .unwrap();
+    let pidfile = dir.path().join("pids");
     let o = json!({"limits": {"maxMessageBytes": 16 << 20}});
     let p = Plugin::start(
         &spec_with("oversize-4g", &o, Some(&pidfile), decl()),
@@ -648,7 +652,6 @@ fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
     // A plugin still running is ended through the host's own handle on its
     // group, never by signalling a PID that may have been reused.
     drop(p);
-    std::fs::remove_dir_all(&dir).unwrap();
 
     assert_eq!(code(&first), "plugin-protocol-violation");
     // The length check refused it, not a parse or read of what followed.
