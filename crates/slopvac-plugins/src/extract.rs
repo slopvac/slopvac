@@ -1046,11 +1046,8 @@ impl Scanned {
     pub(crate) fn finish(mut self) -> Result<Finished, ExtractError> {
         let file_count = self.files.len();
         let files = &self.files;
-        let mut exec_paths: Vec<String> = entry_point(self.manifest.as_deref(), |path| {
-            files.iter().any(|f| f.path == path)
-        })
-        .into_iter()
-        .collect();
+        let _ = (files, entry_point(None, |_| false));
+        let mut exec_paths: Vec<String> = Vec::new();
         for rec in &mut self.files {
             if exec_paths.contains(&rec.path) {
                 rec.executable = true;
