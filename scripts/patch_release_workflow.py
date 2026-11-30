@@ -945,6 +945,8 @@ _GATE_JOB = """\
     permissions:
       "contents": "read"
     uses: ./.github/workflows/release-gate.yml
+    with:
+      tag: ${{ github.ref_name }}
 
 """
 _GATE_ROUTED_IF = "    if: ${{ needs.route.outputs.gated == 'true' }}\n"

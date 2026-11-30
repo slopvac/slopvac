@@ -41,3 +41,18 @@ pub(crate) fn report_validator() -> jsonschema::Validator {
         .build(&read("lint-report.schema.json"))
         .expect("compile the lint-report schema")
 }
+
+/// The JSON bodies of the LSP frames in `output`.
+#[allow(dead_code, reason = "not every test binary drives the language server")]
+pub(crate) fn lsp_bodies(output: &str) -> Vec<Value> {
+    let mut bodies = Vec::new();
+    let mut rest = output;
+    while let Some(at) = rest.find("Content-Length: ") {
+        let after = &rest[at + "Content-Length: ".len()..];
+        let (length, tail) = after.split_once("\r\n\r\n").expect("a frame header");
+        let length: usize = length.trim().parse().expect("a length");
+        bodies.push(serde_json::from_str(&tail[..length]).expect("a JSON body"));
+        rest = &tail[length..];
+    }
+    bodies
+}

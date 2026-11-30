@@ -7,6 +7,7 @@
 //! - [`fields`]: the field definitions. The GitHub issue forms are generated from them.
 //! - [`forms`]: the form renderer.
 //! - [`issue`]: validation of the `--field` values and the issue body.
+//! - `private`: the private copy of the body that `gh` reads in an unattended run.
 //! - [`scrub`]: removal of paths, names and secrets from everything that leaves the machine.
 //! - [`github`]: the prefilled form URL and the browser.
 //! - [`gh`]: the GitHub CLI, which holds the login.
@@ -19,7 +20,9 @@ pub mod gh;
 pub mod github;
 pub mod issue;
 pub mod messages;
+mod private;
 pub mod scrub;
+pub mod unattended;
 
 use std::path::{Path, PathBuf};
 
@@ -219,6 +222,14 @@ pub fn command() -> Command {
                 .help(ReportPhrase::YesHelp.as_static()),
         )
         .arg(
+            Arg::new("unattended")
+                .long("unattended")
+                .action(ArgAction::SetTrue)
+                .requires("gh")
+                .conflicts_with("include-text")
+                .help(ReportPhrase::UnattendedHelp.as_static()),
+        )
+        .arg(
             Arg::new("open")
                 .long("open")
                 .action(ArgAction::SetTrue)
@@ -238,6 +249,16 @@ pub struct Deps<'a> {
     pub opener: &'a dyn github::Opener,
     /// The GitHub CLI.
     pub gh: &'a dyn gh::Gh,
+    /// Whether this build is a release candidate.
+    pub channel: unattended::Channel,
+    /// `guidance.report` is not `off` in the resolved configuration. The command takes it from
+    /// the one snapshot that decided offline mode, and reads no config file itself.
+    pub project_reports: bool,
+    /// Why the configuration did not resolve. An unattended run reports it at the step that
+    /// needs the configuration, after the checks that need none.
+    pub config_failure: Option<CliError>,
+    /// The time in Unix seconds, or `None` before 1970.
+    pub clock: &'a dyn Fn() -> Option<u64>,
 }
 
 /// Run `slopvac report`. Writes the preview to `out` and the warnings to `err_out`.
@@ -247,6 +268,12 @@ pub fn run(
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    // Unattended filing: every check that needs no report runs before anything else.
+    let armed = if m.get_flag("unattended") {
+        Some(unattended::gate(deps)?)
+    } else {
+        None
+    };
     let key = m.get_one::<String>("category").expect("required");
     let category = categories()
         .into_iter()
@@ -268,7 +295,12 @@ pub fn run(
         }
         .into());
     }
-    let run_gh = m.get_flag("yes");
+    // Before anything is written or started: the body file must not be the record of the report
+    // settings or its guard file.
+    if let (Some(armed), Some(path)) = (&armed, body_file) {
+        armed.refuse_state_file(path)?;
+    }
+    let run_gh = m.get_flag("yes") || armed.is_some();
     if run_gh && deps.offline {
         // The code has one home, in the `slopvac-update` catalog, with the command as a parameter.
         let message = UpdateMessage::OfflineNetworkNeeded {
@@ -289,10 +321,17 @@ pub fn run(
         &scrubber,
     )?;
 
+    if let Some(armed) = &armed {
+        armed.vet(deps, &report)?;
+    }
     let url = github::prefilled_url(&category, &report);
-    let mut preview = report.preview();
-    preview.push_str("\n---\n");
-    write_all(out, preview.as_bytes())?;
+    // An unattended run has no preview: nobody reads it, and the body file stays as it was
+    // until the slot of the rate limit is taken.
+    if armed.is_none() {
+        let mut preview = report.preview();
+        preview.push_str("\n---\n");
+        write_all(out, preview.as_bytes())?;
+    }
     for warning in &report.warnings {
         let line = say(&ReportText::Warning {
             text: warning.clone(),
@@ -300,7 +339,9 @@ pub fn run(
         write_all(err_out, format!("{line}\n").as_bytes())?;
     }
 
-    if let Some(path) = body_file {
+    if armed.is_none()
+        && let Some(path) = body_file
+    {
         write_body(path, &report.body)?;
         let line = phrase(ReportPhrase::BodyWritten);
         write_all(out, format!("{line}\n").as_bytes())?;
@@ -312,10 +353,12 @@ pub fn run(
                 reason: phrase(ReportPhrase::BodyFileNotUtf8),
             })
         })?;
-        let heading = say(&ReportText::GhCommand);
-        write_all(out, format!("{heading}\n{line}\n").as_bytes())?;
+        if armed.is_none() {
+            let heading = say(&ReportText::GhCommand);
+            write_all(out, format!("{heading}\n{line}\n").as_bytes())?;
+        }
         if run_gh {
-            create_with_gh(deps, &report.title, path, out)?;
+            create_with_gh(deps, &report, path, out, armed.as_ref())?;
         }
     } else {
         write_all(out, footer(&url, category.labels).as_bytes())?;
@@ -326,18 +369,39 @@ pub fn run(
     Ok(exit::PASS)
 }
 
-/// Run `gh issue create` after the preview: check `gh` and its login first.
-fn create_with_gh(
-    deps: &Deps<'_>,
-    title: &str,
-    body_file: &Path,
-    out: &mut dyn std::io::Write,
-) -> Result<(), CliError> {
+/// Check that `gh` exists and is logged in.
+fn check_gh(deps: &Deps<'_>) -> Result<(), CliError> {
     deps.gh.check().map_err(|e| match e {
         gh::GhError::Missing => CliError::from(ReportError::GhMissing),
         _ => CliError::from(ReportError::GhNotLoggedIn),
-    })?;
-    let created = deps.gh.create(title, body_file).map_err(|e| {
+    })
+}
+
+/// Run `gh issue create` after the preview. An attended run checks `gh` and its login first.
+/// An unattended run did that before. It reserves its slot of the rate limit now, writes the
+/// body file, and only then records the slot. A run that loses the last slot, or cannot write the
+/// body file, takes no slot and writes nothing.
+fn create_with_gh(
+    deps: &Deps<'_>,
+    report: &issue::Report,
+    body_file: &Path,
+    out: &mut dyn std::io::Write,
+    armed: Option<&unattended::Armed>,
+) -> Result<(), CliError> {
+    // An unattended run gives `gh` a copy that only this run can write. The file the user named
+    // is an output: it can be replaced as soon as the guard lock is gone.
+    let private;
+    let given: &Path = if let Some(armed) = armed {
+        let reservation = armed.reserve(deps)?;
+        write_body(body_file, &report.body)?;
+        private = private::PrivateBody::create(deps.env, &report.body)?;
+        reservation.record()?;
+        private.path()
+    } else {
+        check_gh(deps)?;
+        body_file
+    };
+    let created = deps.gh.create(&report.title, given).map_err(|e| {
         CliError::from(ReportError::GhFailed {
             reason: match e {
                 gh::GhError::Failed(Some(code)) => say(&ReportText::GhExit {

@@ -144,7 +144,7 @@ The forms cover these categories:
 - Rule improvement: covers whole-rule changes to accuracy, examples, exceptions, judgment, tier, severity, genre advice, wording, or docs.
 - Tool improvement: covers a change to the CLI, output, config, agent setup, or docs that is not about one rule.
 
-Before submitting an agent report, run `slopvac prime report`. Get the user's approval for the exact post.
+Before submitting an agent report, run `slopvac prime report`. On a stable release, get the user's approval for the exact post.
 
 Do not include paths, file names, or private data.
 Do not include user names, host names, repository names, or organisation names.
@@ -154,3 +154,16 @@ Prefer a synthetic sample over text from private or proprietary sources.
 Record the agent product name. Record the active model exactly as the harness reports it in its system prompt, context, or `/model` selection. Do not use model self-description or config defaults. Write N/A when the active model is unavailable.
 Get the harness version from its version command. Write N/A when unavailable.
 Do not infer these fields from environment variables.
+
+### Unattended reports from release candidates
+
+A release candidate may file a report without that approval. The user must first turn issue reporting on with `slopvac report consent on`. The agent files with `slopvac report <category> ... --gh --unattended`. That command files nothing in these cases:
+
+- The build is a stable release.
+- Reporting is off, or the project sets `guidance.report = "off"`.
+- The run is in CI.
+- An open issue has the same title.
+- Three unattended reports went out in the last 24 hours.
+- Some text still looks like a path, a name, a credential or other private data.
+
+The rules above on paths, names, samples and agent fields apply in full. Turn reporting off with `slopvac report consent off`.
