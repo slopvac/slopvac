@@ -163,6 +163,9 @@ impl Fixture {
         runner = runner
             .with_executables(setup.executables)
             .with_locked(setup.locked);
+        if let Some(api) = setup.host_api {
+            runner = runner.with_host_api(api);
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         run(&matches, &runner, out)
@@ -178,6 +181,7 @@ struct Setup<'a> {
     envs: Option<&'a EnvStore>,
     python: Option<PythonBuild<'a>>,
     locked: bool,
+    host_api: Option<u64>,
 }
 
 impl<'a> Setup<'a> {
@@ -234,6 +238,11 @@ impl<'a> Setup<'a> {
 
     fn policy(mut self, policy: KeyPolicy) -> Self {
         self.policy = Some(policy);
+        self
+    }
+
+    fn host_api(mut self, api: u64) -> Self {
+        self.host_api = Some(api);
         self
     }
 }
@@ -1181,6 +1190,98 @@ fn update_offline_fails_with_the_update_error_as_its_cause() {
     let err = f.run(&["update"], false, |s| s).result.unwrap_err();
     assert_eq!(err.code(), "offline-network-needed");
     assert_eq!(err.to_string(), "offline: plugins update needs the network");
+}
+
+/// A registry that serves the signed `style` 1.3.0 in `p` and lists the tags 1.2.0 and 1.3.0.
+fn style_registry(p: &signed_fixture::Published) -> Server {
+    let digest = p.digest.clone();
+    let manifest = p.manifest.clone();
+    let blobs = p.blobs.clone();
+    Server::start(move |req| {
+        let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
+            return Response::new(404);
+        };
+        if rest.starts_with("tags/list") {
+            return Response::new(200).json(&serde_json::json!({ "tags": ["1.2.0", "1.3.0"] }));
+        }
+        if let Some(reference) = rest.strip_prefix("manifests/") {
+            return if reference == "1.3.0" || reference == digest {
+                Response::new(200)
+                    .header("Content-Type", slopvac_plugins::oci::MEDIA_MANIFEST)
+                    .body(manifest.clone())
+            } else {
+                Response::new(404)
+            };
+        }
+        let wanted = rest.rsplit('/').next().unwrap_or_default();
+        blobs.get(wanted).map_or_else(
+            || Response::new(404),
+            |b| Response::new(200).body(b.clone()),
+        )
+    })
+}
+
+/// `style` 1.3.0, signed by the primary key, whose manifest targets extension API 2 and
+/// requires `b`.
+fn style_130() -> (signed_fixture::Key, signed_fixture::Published) {
+    let key = signed_fixture::Key::primary();
+    let manifest = format!(
+        "{}\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n",
+        common::plugin_manifest("style", "1.3.0", "data").replace("slopvac_api = 1", "slopvac_api = 2")
+    );
+    let p = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.3.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    (key, p)
+}
+
+fn pinned(registry: &str, key: &signed_fixture::Key) -> KeyPolicy {
+    KeyPolicy {
+        pinned: BTreeMap::from([(PinScope::new(registry, "acme"), vec![key.public()])]),
+        ..KeyPolicy::default()
+    }
+}
+
+#[test]
+fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
+    let f = Fixture::new();
+    let (key, p) = style_130();
+    let server = style_registry(&p);
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", &server.registry(), OTHER_HASH)]);
+    let policy = pinned(&server.registry(), &key);
+
+    let ran = f.run(&["update"], true, |s| {
+        s.range("style", "^1.2").policy(policy).host_api(2)
+    });
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        ran.out,
+        "style: updated 1.2.0 to 1.3.0\n\
+         plugin `style`: extension API 1 \u{2192} 2\n\
+         plugin `style`: requires now adds [b] and drops []\n"
+    );
+}
+
+#[test]
+fn outdated_leaves_the_plugin_store_unchanged() {
+    let f = Fixture::new();
+    let (key, p) = style_130();
+    let server = style_registry(&p);
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", &server.registry(), OTHER_HASH)]);
+    let policy = pinned(&server.registry(), &key);
+    assert!(!f.cache().exists());
+
+    let ran = f.run(&["outdated"], true, |s| s.range("style", "^1.2").policy(policy));
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(ran.out.contains("1.3.0"), "{}", ran.out);
+    assert!(!f.cache().exists(), "outdated wrote into the plugin store");
 }
 
 // ---- trust and untrust --------------------------------------------------------------

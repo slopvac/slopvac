@@ -71,7 +71,7 @@ use crate::lock::{
 };
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
-use crate::oci::{Client, MEDIA_MANIFEST, Reference, Target, valid_tag};
+use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_tag};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
 use crate::extract::{Limits, manifest_of_targz};
@@ -716,8 +716,7 @@ impl Updater<'_> {
         let manifest = fetched
             .manifest()
             .map_err(|e| layout(&messages::manifest_parse(&e)))?;
-        let limits = Limits::default();
-        let layer = payload_layer(&manifest, &limits).map_err(layout)?;
+        let layer = payload_layer(&manifest, &Limits::default()).map_err(layout)?;
 
         let namespace = repository.repository.split('/').next().unwrap_or_default();
         let by_digest = repository.with_target(Target::Digest(fetched.digest.clone()));
@@ -751,41 +750,8 @@ impl Updater<'_> {
             });
         }
 
-        // Only a layer that a verified, unrevoked manifest names goes into the store.
-        let staged = {
-            let _lock = self.store.lock()?;
-            cached_layer(self.store, id, &by_digest, layer, || Ok(client))?
-        };
-        let bytes = manifest_of_targz(staged.reader(), limits).map_err(|source| {
-            SyncError::Extract {
-                id: id.clone(),
-                source,
-            }
-        })?;
-        drop(staged);
-        let head = ManifestHead::parse(id, bytes.as_deref())?;
-        let differs = |field| SyncError::ManifestMismatch {
-            id: id.clone(),
-            field,
-        };
-        if head.id() != Some(id.as_str()) {
-            return Err(differs("id"));
-        }
-        if head.version().and_then(|v| v.parse::<Version>().ok()).as_ref() != Some(version) {
-            return Err(differs("version"));
-        }
-        if head.kind() != kind.as_str() {
-            return Err(differs("kind"));
-        }
-        let (slopvac_api, requires) = head.lock_fields(id)?;
-        if slopvac_api > self.host_api {
-            return Err(SyncError::ApiUnsupported {
-                id: id.clone(),
-                version: version.clone(),
-                api: slopvac_api,
-                locked: pack.slopvac_api,
-            });
-        }
+        let (slopvac_api, requires) =
+            self.manifest_fields(client, &by_digest, layer, pack, version, kind)?;
 
         let source_text = match &repository.target {
             Target::Digest(_) => format!(
@@ -824,5 +790,57 @@ impl Updater<'_> {
             }),
             requires,
         })
+    }
+
+    /// `slopvac_api` and the `requires` ids of `version` of `pack`, from the manifest in its pack
+    /// layer `layer`. The caller has verified the manifest that names `layer` and checked it
+    /// against the revocation list. The layer is cached in the store under the store lock, and
+    /// the manifest is read from the private copy, under every extraction rule and limit. Its id,
+    /// version and kind must be those that update verified.
+    fn manifest_fields(
+        &self,
+        client: &Client,
+        by_digest: &Reference,
+        layer: &Descriptor,
+        pack: &LockedPack,
+        version: &Version,
+        kind: PackKind,
+    ) -> Result<(u64, Vec<PackId>), SyncError> {
+        let id = &pack.id;
+        let staged = {
+            let _lock = self.store.lock()?;
+            cached_layer(self.store, id, by_digest, layer, || Ok(client))?
+        };
+        let bytes = manifest_of_targz(staged.reader(), Limits::default()).map_err(|source| {
+            SyncError::Extract {
+                id: id.clone(),
+                source,
+            }
+        })?;
+        drop(staged);
+        let head = ManifestHead::parse(id, bytes.as_deref())?;
+        let differs = |field| SyncError::ManifestMismatch {
+            id: id.clone(),
+            field,
+        };
+        if head.id() != Some(id.as_str()) {
+            return Err(differs("id"));
+        }
+        if head.version().and_then(|v| v.parse::<Version>().ok()).as_ref() != Some(version) {
+            return Err(differs("version"));
+        }
+        if head.kind() != kind.as_str() {
+            return Err(differs("kind"));
+        }
+        let (slopvac_api, requires) = head.lock_fields(id)?;
+        if slopvac_api > self.host_api {
+            return Err(SyncError::ApiUnsupported {
+                id: id.clone(),
+                version: version.clone(),
+                api: slopvac_api,
+                locked: pack.slopvac_api,
+            });
+        }
+        Ok((slopvac_api, requires))
     }
 }
