@@ -3,10 +3,11 @@
 The script is the CI gate for the guidance text. These tests pin what it must do:
 
 * lint receives the complete set of rendered files, checked at the subprocess boundary;
-* every conditional expression in the `write` and `review` topics is one the gate knows,
-  so a new branch cannot slip in without a render for it;
+* every conditional expression in the `write`, `review` and `report` topics is one the gate
+  knows, so a new branch cannot slip in without a render for it;
 * each branch shows in the real output;
 * a nonzero lint exit, including exit 2 (incomplete), fails the script;
+* a render that is missing, is empty or lacks the text of its own branch never reaches lint;
 * the output directory is never emptied: a non-empty one is refused.
 """
 
@@ -32,6 +33,7 @@ RENDERS = (
     {"write-minimal.md", "write-ask.md", "write-full.md"}
     | {f"review-{kind}-{depth}.md" for kind in (*TYPES, "auto") for depth in DEPTHS}
     | {"review-auto-subagent-minimal.md"}
+    | {"report-stable-on.md", "report-stable-unset.md", "report-candidate-on.md"}
 )
 
 # The conditions in each topic, each with the render that takes its branch. A new
@@ -52,19 +54,40 @@ CONDITIONS = {
         'review_type == "update"': "review-update-*",
         'level != "minimal"': "review-* and review-auto-subagent-minimal",
     },
+    # `unattended` is set from the condition below, which the gate reads as one too.
+    "report.md.j2": {
+        'report_consent == "on" and report_channel == "candidate"': "report-candidate-on",
+        "unattended": "report-candidate-on",
+        'report_consent == "on"': "report-stable-on",
+        "not unattended": "report-stable-on and report-stable-unset",
+    },
 }
 
 
+# The sentence that only one branch of the report topic has, as the gate checks it.
+CANDIDATE_ON = "--gh --unattended`. It files the issue and prints its URL."
+STABLE_ON = "Unattended filing runs only on a release candidate."
+NOT_OPTED_IN = "File a report only when the user asks for one."
+
+
 def conditions_of(text: str) -> set[str]:
-    found = re.findall(r"{%-?\s*(?:if|elif)\s+(.*?)\s*-?%}", text, re.DOTALL)
+    found = re.findall(r"{%-?\s*(?:if|elif|set\s+\w+\s*=)\s+(.*?)\s*-?%}", text, re.DOTALL)
     return {" ".join(cond.split()) for cond in found}
 
 
 def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) -> Path:
     """A `slopvac` that records the argv of `lint`.
 
-    With `real`, `prime` and `lint` run that binary. Without it, `prime` prints one line
-    and `lint` exits with `lint_exit`.
+    With `real`, `prime` and `lint` run that binary, and the release-candidate render runs
+    the real `cargo`. Without it, `prime` prints one line and `lint` exits with
+    `lint_exit`, and a stand-in `cargo` next to it prints one line too. For the report
+    topic, each prints the sentence of the branch it renders. `run_gate` puts the
+    stand-in's directory first on `PATH`.
+
+    `GATE_FAULT=<render>:<fault>` spoils one render: `empty` prints nothing, `newline`
+    prints only a newline (what an empty template body renders), `missing` removes the
+    output file, `as-candidate` and `as-stable` print another branch's
+    sentence, and `also-candidate` adds the candidate sentence to its own.
     """
     record = tmp_path / "lint-argv"
     if real is not None:
@@ -74,9 +97,33 @@ def stand_in(tmp_path: Path, *, real: Path | None = None, lint_exit: int = 0) ->
         # another process that writes into the output directory during the run.
         prime = (
             'if [ -n "$RACE_FILE" ] && [ ! -e "$RACE_FILE" ]; then '
-            'echo mine > "$RACE_FILE"; fi; echo "# Prime: stand-in"; exit 0'
+            'echo mine > "$RACE_FILE"; fi\n'
+            "    name=${PWD##*/}\n"
+            '    if [ "$2" != report ]; then text="# Prime: stand-in"\n'
+            '    elif [ -e "$XDG_STATE_HOME/slopvac/reporting.json" ]; then '
+            f"text='{STABLE_ON}'\n"
+            f"    else text='{NOT_OPTED_IN}'; fi\n"
+            '    case "$GATE_FAULT" in\n'
+            '      "$name:empty") exit 0 ;;\n'
+            '      "$name:newline") echo; exit 0 ;;\n'
+            '      "$name:missing") rm "../../$name.md"; exit 0 ;;\n'
+            f'      "$name:as-candidate") text=\'{CANDIDATE_ON}\' ;;\n'
+            f'      "$name:also-candidate") text="$text "\'{CANDIDATE_ON}\' ;;\n'
+            "    esac\n"
+            "    printf '%s\\n' \"$text\"; exit 0"
         )
         lint = f"exit {lint_exit}"
+        cargo = tmp_path / "cargo"
+        cargo.write_text(
+            "#!/bin/sh\n"
+            'case "$GATE_FAULT" in\n'
+            "  report-candidate-on:empty) exit 0 ;;\n"
+            f"  report-candidate-on:as-stable) echo '{STABLE_ON}'; exit 0 ;;\n"
+            "esac\n"
+            f"echo '{CANDIDATE_ON}'\n",
+            encoding="utf-8",
+        )
+        cargo.chmod(0o755)
     script = tmp_path / "slopvac"
     script.write_text(
         "#!/bin/sh\n"
@@ -103,7 +150,11 @@ def run_gate(
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, **(env or {})},
+        env={
+            **os.environ,
+            "PATH": f"{binary.parent}{os.pathsep}{os.environ['PATH']}",
+            **(env or {}),
+        },
     )
 
 
@@ -123,6 +174,8 @@ def test_every_condition_in_a_topic_is_a_branch_the_gate_knows(topic):
             {'review_type == "update" and review_depth == "self"'},
         ),
         ('{%- elif\n  level != "minimal" -%}', {'level != "minimal"'}),
+        # A set names a condition that later blocks test by name.
+        ('{% set on = consent == "on" %}', {'consent == "on"'}),
     ],
 )
 def test_conditions_are_read_whether_or_not_they_wrap_over_lines(text, expected):
@@ -167,6 +220,14 @@ def test_the_gate_renders_each_conditional_branch(slopvac_binary, tmp_path):  # 
     assert any("## Verdict" not in t for t in reviews)
     assert any("## Verdict" in t for t in reviews)
 
+    # report: unattended on a release candidate with consent on, attended on a stable
+    # build with consent on, and filing only on request without consent.
+    reports = [t for t in docs if "# Prime: report" in t]
+    assert len(reports) == 3
+    assert any(CANDIDATE_ON in t for t in reports)
+    assert any(STABLE_ON in t and "--unattended" not in t for t in reports)
+    assert any(NOT_OPTED_IN in t and "--unattended" not in t for t in reports)
+
 
 @pytest.mark.parametrize("code", [0, 1, 2])
 def test_the_gate_fails_on_every_nonzero_lint_exit(tmp_path, code):
@@ -174,7 +235,54 @@ def test_the_gate_fails_on_every_nonzero_lint_exit(tmp_path, code):
     assert run_gate(gate, tmp_path / "out").returncode == code
 
 
-REFUSED = 2  # the exit code for an output path the script will not use
+REFUSED = 2  # the exit code for an output path or a render the script will not use
+
+
+@pytest.mark.parametrize(
+    ("fault", "refusal"),
+    [
+        pytest.param("write-minimal:empty", "write-minimal.md is empty", id="empty-write"),
+        pytest.param("write-full:newline", "write-full.md is empty", id="newline-write"),
+        pytest.param(
+            "review-auto-self:newline", "review-auto-self.md is empty", id="newline-review"
+        ),
+        pytest.param(
+            "review-update-self:missing", "review-update-self.md is missing", id="missing"
+        ),
+        pytest.param(
+            "report-stable-unset:empty", "report-stable-unset.md is empty", id="empty-report"
+        ),
+        pytest.param(
+            "report-candidate-on:empty",
+            "report-candidate-on.md is empty",
+            id="empty-candidate",
+        ),
+        # What a binary built from a release-candidate version renders for consent on.
+        pytest.param(
+            "report-stable-on:as-candidate",
+            "report-stable-on.md lacks the text of its branch",
+            id="stable-on-from-a-candidate",
+        ),
+        pytest.param(
+            "report-candidate-on:as-stable",
+            "report-candidate-on.md lacks the text of its branch",
+            id="candidate-on-from-a-stable",
+        ),
+        pytest.param(
+            "report-stable-unset:also-candidate",
+            "report-stable-unset.md holds the text of another branch",
+            id="two-branches",
+        ),
+    ],
+)
+def test_a_render_without_the_text_of_its_own_branch_is_refused_before_lint(
+    tmp_path, fault, refusal
+):
+    gate = stand_in(tmp_path)
+    result = run_gate(gate, tmp_path / "out", {"GATE_FAULT": fault})
+    assert result.returncode == REFUSED, result.stdout + result.stderr
+    assert refusal in result.stderr
+    assert not (tmp_path / "lint-argv").exists()
 
 
 def test_a_non_empty_output_directory_is_refused_and_left_alone(tmp_path):
