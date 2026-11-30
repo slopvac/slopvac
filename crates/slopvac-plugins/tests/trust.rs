@@ -106,12 +106,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
         ("VERSION", version.as_bytes()),
         ("extra", extra.as_bytes()),
     ]);
-    let out = extract_targz(
-        archive.as_slice(),
-        store,
-        Limits::default(),
-    )
-    .unwrap();
+    let out = extract_targz(archive.as_slice(), store, Limits::default()).unwrap();
     VerifiedPlugin {
         name: "fake".into(),
         version: Some(version.into()),
@@ -437,12 +432,7 @@ fn a_trust_record_does_not_cover_the_same_tree_at_another_location() {
         ("VERSION", b"1.0.0"),
         ("extra", b""),
     ]);
-    let out = extract_targz(
-        archive.as_slice(),
-        &s.dir("elsewhere"),
-        Limits::default(),
-    )
-    .unwrap();
+    let out = extract_targz(archive.as_slice(), &s.dir("elsewhere"), Limits::default()).unwrap();
     assert_eq!(out.hash, vp.tree, "the same tree");
     assert_ne!(out.root, vp.root, "at another location");
     let moved = VerifiedPlugin {
@@ -2008,12 +1998,8 @@ mod unix_only {
             .iter()
             .map(|(n, d)| (n.as_str(), d.as_slice()))
             .collect();
-        let out = extract_targz(
-            targz(&refs).as_slice(),
-            &s.dir("cache"),
-            Limits::default(),
-        )
-        .unwrap();
+        let out =
+            extract_targz(targz(&refs).as_slice(), &s.dir("cache"), Limits::default()).unwrap();
         VerifiedPlugin {
             name: "fence-tagger".into(),
             version: Some("0.1.0".into()),
@@ -2372,8 +2358,7 @@ mod unix_only {
             ("VERSION", b"1.0.0"),
             ("slopvac-plugin.toml", common::NATIVE_MANIFEST.as_bytes()),
         ]);
-        let out = extract_targz(archive.as_slice(), &s.dir("cache"), Limits::default())
-        .unwrap();
+        let out = extract_targz(archive.as_slice(), &s.dir("cache"), Limits::default()).unwrap();
         VerifiedPlugin {
             name: "fake".into(),
             version: Some("1.0.0".into()),

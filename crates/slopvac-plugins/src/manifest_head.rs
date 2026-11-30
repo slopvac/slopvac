@@ -100,7 +100,10 @@ impl ManifestHead {
 /// archive's own `manifest`, when `is_file` says it is a regular file of the archive. Any other
 /// manifest, and a missing or unreadable one, gives none. The command is compared byte for byte
 /// with the normalised entry paths, so `./bin/run` names no file.
-pub(crate) fn entry_point(manifest: Option<&[u8]>, is_file: impl Fn(&str) -> bool) -> Option<String> {
+pub(crate) fn entry_point(
+    manifest: Option<&[u8]>,
+    is_file: impl Fn(&str) -> bool,
+) -> Option<String> {
     #[cfg(feature = "test-support")]
     if manifest.is_some() {
         READS.with(|n| n.set(n.get() + 1));

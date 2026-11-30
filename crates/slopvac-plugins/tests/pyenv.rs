@@ -232,12 +232,7 @@ fn install_with(
     for w in wheels {
         files.push((w.path.as_str(), w.bytes.as_slice()));
     }
-    let out = extract_targz(
-        targz(&files).as_slice(),
-        &s.dir("cache"),
-        Limits::default(),
-    )
-    .unwrap();
+    let out = extract_targz(targz(&files).as_slice(), &s.dir("cache"), Limits::default()).unwrap();
     VerifiedPlugin {
         name: "fake".into(),
         version: Some("1.0.0".into()),

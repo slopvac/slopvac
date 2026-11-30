@@ -25,9 +25,7 @@ use std::path::{Path, PathBuf};
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::extract::tree_hash;
-use slopvac_plugins::lock::{
-    ConfiguredPack, ConfiguredSource, LockedPack, parse_version_req,
-};
+use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, LockedPack, parse_version_req};
 use slopvac_plugins::oci::{Anonymous, Client};
 use slopvac_plugins::pyenv::EnvStore;
 use slopvac_plugins::revoke::Revocations;
