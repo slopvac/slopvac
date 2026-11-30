@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use slopvac_plugins::hooks::Document;
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
@@ -411,5 +411,8 @@ pub mod fake_uv;
 #[cfg(target_os = "linux")]
 mod bound;
 #[cfg(target_os = "linux")]
-#[allow(unused_imports, reason = "test support: each test binary uses a subset of the helpers")]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
 pub use bound::EndBound;

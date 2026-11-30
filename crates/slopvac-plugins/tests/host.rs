@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use rstest::rstest;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use slopvac_plugins::hooks::{
     CompleteItem, CompleteRequest, Completion, Document, Finding, FindingsDocument, ProviderTask,
     RecipeAction, RecipeFile, Rendered, Segment, Span,
