@@ -5,8 +5,8 @@
 
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, PackId,
-    PluginContentKind, PluginContentNotAppliedNoticeData,
+    Notice, NoticeData, NoticeLevel, NoticeMessage, PackId, PluginContentKind,
+    PluginContentNotAppliedNoticeData,
 };
 use slopvac_packs::LoadedPack;
 
@@ -51,16 +51,12 @@ pub(crate) fn message(data: &PluginContentNotAppliedNoticeData) -> String {
 
 /// The warning notice for `data`, at the root of the report.
 pub(crate) fn notice(data: &PluginContentNotAppliedNoticeData) -> Notice {
-    let entry = entry(data);
     #[expect(
         clippy::expect_used,
         reason = "the code is a registered kebab-case literal and a rendered template is never empty"
     )]
-    let message = NoticeMessage::new(
-        KebabName::new(entry.code()).expect("the notice code is kebab-case"),
-        NonEmptyString::new(slopvac_messages::render(&entry))
-            .expect("the notice text is not empty"),
-    );
+    let message = NoticeMessage::try_from_catalog(&entry(data))
+        .expect("the registered notice is a valid notice message");
     Notice::from_catalog_data(
         NoticeLevel::Warning,
         message,
