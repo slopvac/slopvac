@@ -239,6 +239,9 @@ fn probe(verb: Verb) -> (String, Limits, String, MatchError) {
 /// verb above the policy keeps the regex's own limit. If the verb raised the limit, the search
 /// would end with no match instead. The regex runs under a limit below the policy value,
 /// because a subject that crosses the policy's 256 MiB heap limit is too costly for a test.
+/// PCRE2 caps all three limits by that one rule, so these cases cover depth and heap, and
+/// `a_limit_verb_above_the_policy_keeps_the_policy_match_limit` covers the match limit at the
+/// shipped values.
 #[rstest]
 #[case::match_limit(Verb::Match)]
 #[case::depth_limit(Verb::Depth)]
@@ -249,8 +252,22 @@ fn a_limit_verb_above_the_policy_does_not_raise_the_regex_limit(#[case] verb: Ve
     assert_eq!(re.is_match(&subject), Err(expected));
 }
 
-/// The wrapper sets no callout function, so PCRE2 passes over a callout and it changes no
-/// match: `ab` is found at bytes 0..2 and 4..6 of `ab xab`, on either engine.
+/// At the shipped limits, a `(*LIMIT_MATCH=…)` verb one above the policy value leaves the
+/// policy match limit in force on the default path.
+#[test]
+fn a_limit_verb_above_the_policy_keeps_the_policy_match_limit() {
+    let pattern = format!("(*LIMIT_MATCH={}){CATASTROPHIC}", Limits::MATCH + 1);
+    let re = Regex::new(&pattern, Options::new()).unwrap();
+    let limit = Limits::POLICY.match_limit;
+    assert_eq!(
+        re.is_match(&catastrophic_subject()),
+        Err(MatchError::MatchLimit { limit })
+    );
+}
+
+/// `pcre2-sys` 0.2.10 has no binding for `pcre2_set_callout`, so the wrapper sets no callout
+/// function, and PCRE2 passes over a callout. It changes no match: `ab` is found at bytes 0..2
+/// and 4..6 of `ab xab`, on either engine.
 #[rstest]
 #[case::numbered_interpreter(r"a(?C1)b", false)]
 #[case::numbered_jit(r"a(?C1)b", true)]
