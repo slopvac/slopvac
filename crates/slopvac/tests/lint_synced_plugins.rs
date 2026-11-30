@@ -1005,6 +1005,54 @@ fn a_plugin_with_rules_and_no_other_lint_content_gets_no_notice(#[case] provides
     assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
 }
 
+/// The terms file of a plugin whose `provides` reaches it through a glob, `terms/*.toml`.
+const TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"Acme\"\n";
+
+/// The notice counts the files that a `provides` glob matches, not the glob itself. A glob that
+/// matches a terms file gives the kind `terms`, and a blocklist glob that matches no file adds no
+/// kind. Lint reads neither list when it loads the plugin, so only the expanded lists can tell
+/// the two apart.
+#[test]
+fn a_glob_counts_the_kinds_of_the_files_it_matches_and_not_a_glob_that_matches_none() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]\nterms = [\"terms/*.toml\"]\n\
+         blocklists = [\"blocklists/*.yml\"]",
+        &[
+            ("categories/c.json", category()),
+            ("terms/t.toml", TERMS.to_owned()),
+        ],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        not_applied_data(&report),
+        [json!({"plugin": "acme", "kinds": ["terms"]})],
+        "{report}\n{stderr}"
+    );
+}
+
+/// A plugin whose only `provides` glob outside its rule categories matches no file gets no
+/// notice, and the exit code follows the gate, not the run-incomplete exit 2.
+#[test]
+fn a_plugin_whose_only_other_glob_matches_no_file_gets_no_notice() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]\nblocklists = [\"blocklists/*.yml\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    let passed = report["summary"]["passed"].as_bool().expect("a verdict");
+    // Exit 0 when the gate passes, 1 when it fails.
+    assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
+}
+
 /// Two plugins that each provide content lint does not apply get one notice each, in the order
 /// the root config lists them, which is not the order of their ids.
 #[test]
