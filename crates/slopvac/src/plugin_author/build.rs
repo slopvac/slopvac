@@ -6,7 +6,9 @@ use std::io::Write;
 use std::path::Path;
 
 use clap::ArgMatches;
+use slopvac_messages::Catalog as _;
 use slopvac_model::RESERVED_ID;
+use slopvac_packs::PackSource as _;
 use slopvac_plugins::author::{self, Subject};
 use slopvac_plugins::oci::Reference;
 
@@ -79,57 +81,97 @@ fn key_id(text: &str) -> Result<String, CliError> {
     }
 }
 
-/// Every file of the plugin under `dir`, by its path relative to `root`, for the layer. Names
-/// that start with a dot, and the top-level `target` directory, are left out.
-fn collect(
-    root: &Path,
-    dir: &Path,
-    cwd: &Path,
-    files: &mut BTreeMap<String, Vec<u8>>,
-) -> Result<(), CliError> {
-    let unreadable = |path: &Path, e: &std::io::Error| {
-        refusal(&AuthorText::DirUnreadable {
-            path: shown(path, cwd),
-            kind: e.kind().to_string(),
-        })
-    };
-    let entries = std::fs::read_dir(dir).map_err(|e| unreadable(dir, &e))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| unreadable(dir, &e))?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            return Err(refusal(&AuthorText::EntryRefused {
-                path: shown(&path, cwd),
-            }));
-        };
-        if name.starts_with('.') || (dir == root && name == TARGET_DIR) {
-            continue;
-        }
-        let kind = entry.file_type().map_err(|e| unreadable(&path, &e))?;
-        if kind.is_dir() {
-            collect(root, &path, cwd, files)?;
-        } else if kind.is_file() {
-            let bytes = std::fs::read(&path).map_err(|e| unreadable(&path, &e))?;
-            let rel = path
-                .strip_prefix(root)
-                .ok()
-                .and_then(Path::to_str)
-                .map(|r| r.replace(std::path::MAIN_SEPARATOR, "/"))
-                .ok_or_else(|| {
-                    refusal(&AuthorText::EntryRefused {
-                        path: shown(&path, cwd),
-                    })
-                })?;
-            files.insert(rel, bytes);
-        } else {
-            // A symbolic link, a socket or a device has no place in a plugin artifact.
-            return Err(refusal(&AuthorText::EntryRefused {
-                path: shown(&path, cwd),
+/// Whether the build leaves `rel` out of the layer: a path with a segment that starts with a
+/// dot, or a path under the top-level `target` directory.
+fn excluded(rel: &str) -> bool {
+    rel.split('/').any(|s| s.starts_with('.')) || rel.split('/').next() == Some(TARGET_DIR)
+}
+
+/// Refuse the build when it would leave out a file that the manifest declares, so the artifact
+/// holds every input that the plugin loads from.
+fn refuse_excluded_inputs(manifest: &slopvac_packs::Manifest) -> Result<(), CliError> {
+    let p = &manifest.provides;
+    let declared = [
+        &p.categories,
+        &p.styles,
+        &p.genres,
+        &p.terms,
+        &p.taggers,
+        &p.configs,
+        &p.prime,
+        &p.blocklists,
+    ]
+    .into_iter()
+    .flatten()
+    .map(slopvac_packs::PackPath::as_str)
+    // A command without a slash is a bare name that the plugin's environment provides.
+    .chain(
+        manifest
+            .plugin
+            .iter()
+            .map(|t| t.command.as_str())
+            .filter(|c| c.contains('/')),
+    );
+    for path in declared {
+        if excluded(path) {
+            return Err(refusal(&AuthorText::InputExcluded {
+                path: path.to_owned(),
             }));
         }
     }
     Ok(())
+}
+
+/// Every file of the plugin in `dir` that goes into the layer, by its relative path: the files
+/// that the load lists, less [`excluded`] ones. Each file is read through a handle on `dir`
+/// that opens every component without following a link, and must be a regular file with one
+/// link, checked on the opened file. The reads together stay within the expanded size that
+/// sync extracts.
+fn collect(dir: &Path, cwd: &Path) -> Result<BTreeMap<String, Vec<u8>>, CliError> {
+    let unreadable = |path: &Path, kind: String| {
+        refusal(&AuthorText::DirUnreadable {
+            path: shown(path, cwd),
+            kind,
+        })
+    };
+    let mut listed = slopvac_packs::DirSource::new(dir)
+        .files()
+        .map_err(|e| match e {
+            slopvac_packs::SourceError::Read(e) => unreadable(dir, e.to_string()),
+            e => {
+                let invalid = AuthorText::Invalid {
+                    path: shown(dir, cwd),
+                    reason: e.to_string(),
+                };
+                CliError::new(
+                    e.code().unwrap_or(invalid.code()),
+                    slopvac_messages::render(&invalid),
+                )
+            }
+        })?;
+    listed.push(slopvac_packs::MANIFEST_FILE.to_owned());
+    let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
+        .map_err(|e| unreadable(dir, e.kind().to_string()))?;
+    let mut budget = slopvac_plugins::extract::Limits::default().expanded_bytes;
+    let mut files = BTreeMap::new();
+    for rel in listed.into_iter().filter(|r| !excluded(r)) {
+        let path = dir.join(&rel);
+        let bytes = slopvac_fs::read_capped_regular_in(&root, Path::new(&rel), budget).map_err(
+            |e| match e.input_kind() {
+                Some(slopvac_fs::InputKind::TooLarge) => refusal(&AuthorText::LayerRefused {
+                    reason: e.to_string(),
+                }),
+                Some(slopvac_fs::InputKind::Io) | None => unreadable(&path, e.to_string()),
+                // A link, a second hard link, a special file or a name that is not UTF-8.
+                Some(_) => refusal(&AuthorText::EntryRefused {
+                    path: shown(&path, cwd),
+                }),
+            },
+        )?;
+        budget -= bytes.len() as u64;
+        files.insert(rel, bytes);
+    }
+    Ok(files)
 }
 
 /// `plugins build [path] --to oci://<host>/<namespace>/<name> --key-id <hex>`.
@@ -159,8 +201,8 @@ pub(super) fn build(
         // The enum is open; every kind but data runs code.
         _ => slopvac_plugins::sync::ARTIFACT_TYPE_CODE,
     };
-    let mut files = BTreeMap::new();
-    collect(dir, dir, cwd, &mut files)?;
+    refuse_excluded_inputs(manifest)?;
+    let files = collect(dir, cwd)?;
     let layout = dir.join(author::LAYOUT_DIR);
     let write_failed = |e: &std::io::Error| {
         refusal(&AuthorText::WriteFailed {
@@ -169,6 +211,11 @@ pub(super) fn build(
         })
     };
     let layer = author::pack_layer(&files).map_err(|e| write_failed(&e))?;
+    author::check_layer(&layer).map_err(|e| {
+        refusal(&AuthorText::LayerRefused {
+            reason: e.to_string(),
+        })
+    })?;
     let unsigned = author::unsigned(
         &Subject {
             id: &id,

@@ -203,7 +203,7 @@ The statement takes its fields from these sources:
 - `keyId` from `--key-id`, in uppercase;
 - `notBefore` from the environment variable `SOURCE_DATE_EPOCH`, in whole seconds since 1970-01-01 UTC.
 
-The pack layer is a gzip-compressed tar archive of every regular file in `path`. It leaves out the top-level `target` directory and every file or directory whose name starts with a dot. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
+The pack layer is a gzip-compressed tar archive of the regular files that the load of the plugin lists, so it holds the tree that `plugins validate` checks. It leaves out the top-level `target` directory and every file or directory whose name starts with a dot. A named pipe, a socket or a device is not a file of the plugin, and the layer leaves it out, as the load does. The build reads each file through a handle on `path`: it opens every directory on the way without following a link, and refuses a file that is a link or has a second hard link, checked on the opened file. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
 
 - mode 0644;
 - owner and group 0, with no user or group name;
@@ -218,7 +218,9 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | `SOURCE_DATE_EPOCH` unset, or not a whole number of seconds from 0 to 253402300799. The message names the variable. | `plugin-build-epoch-required` |
 | A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` | `plugin-destination-invalid` |
 | A `--key-id` that is not 16 hex digits | `plugin-key-id-invalid` |
-| An entry that is not a regular file, a directory or a symbolic link, such as a named pipe, or a name that is not UTF-8 | `plugin-entry-refused` |
+| A file that is a link or has a second hard link, or a name that is not UTF-8 | `plugin-entry-refused` |
+| A file that the manifest declares under `target/` or under a name that starts with a dot. The message names the file. | `plugin-input-excluded` |
+| A layer that `plugins sync` would refuse to extract: an entry name with a colon, two names that collide, or a layer over the extraction limits of sync for compressed size, expanded size, ratio or entries. The build runs the check of the extractor on the layer before it writes anything. | `plugin-layer-refused` |
 
 The load of the plugin refuses a symbolic link anywhere in `path`, `target` included, with `plugin-file-link`, as `plugins validate` does.
 A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2.

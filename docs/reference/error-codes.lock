@@ -995,9 +995,11 @@ plugin-file-not-text error
 plugin-glob-too-complex error
 plugin-hash-mismatch error
 plugin-id-invalid error
+plugin-input-excluded error
 plugin-invalid error
 plugin-key-id-invalid error
 plugin-kind-unsupported error
+plugin-layer-refused error
 plugin-loader-command-unsafe text
 plugin-loader-manifest-invalid text
 plugin-loader-manifest-unreadable text
