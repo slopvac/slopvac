@@ -970,8 +970,8 @@ impl Recorder {
         fs::write(
             &program,
             "#!/bin/sh\nhere=${0%/*}\n\
-             if [ \"${1-}\" = probe ]; then echo probe >> \"$here/starts\" || exit 125; exit 0; fi\n\
-             echo start >> \"$here/starts\" || exit 125\n\
+             if [ \"${1-}\" = probe ]; then echo probe >> \"$here/missing/starts\" || exit 125; exit 0; fi\n\
+             echo start >> \"$here/missing/starts\" || exit 125\n\
              IFS= read -r real < \"$here/real\" || exit 125\nexec \"$real\" \"$@\"\n",
         )
         .unwrap();
