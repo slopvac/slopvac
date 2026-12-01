@@ -125,7 +125,7 @@ fn json(out: &str) {
 }
 
 fn github(out: &str) {
-    assert!(!out.is_empty());
+    assert_ne!(out, "");
     for line in out.lines() {
         assert!(
             ["::error ", "::warning ", "::notice "]
