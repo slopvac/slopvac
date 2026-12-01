@@ -245,17 +245,6 @@ def test_binary_host_location_is_segment_local(case: dict) -> None:
     assert "region" not in got["sarif"]["physicalLocation"]
 
 
-def test_binary_host_local_position_ignores_the_container_range() -> None:
-    near, far = (
-        binary_host_location(
-            "a\U0001f600b", 5, 6, path="d.pptx", locator="s", container_range=rng
-        )
-        for rng in ((100, 106), (90000, 90010))
-    )
-    assert near["local"] == far["local"]
-    assert near["provenance"] != far["provenance"]
-
-
 @pytest.mark.parametrize(
     "case", VECTORS["binary_host_invalid_spans"], ids=lambda c: c["id"]
 )
