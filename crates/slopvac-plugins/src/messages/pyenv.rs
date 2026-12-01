@@ -1167,6 +1167,14 @@ mod tests {
                 "`path-36` has sha256 actual-36; the lock pins pinned-36",
             ),
             (
+                PyenvText::WheelPinConflict {
+                    path: s("path-p"),
+                    first: s("first-p"),
+                    second: s("second-p"),
+                },
+                "`path-p` is pinned to two hashes: first-p and second-p",
+            ),
+            (
                 PyenvText::WheelHolds {
                     path: s("path-37"),
                     name: s("name-37"),
