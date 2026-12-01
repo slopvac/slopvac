@@ -139,46 +139,57 @@ fn write_failed(kind: std::io::ErrorKind) -> CliError {
 
 /// The first line, counted from 1, where the file at `path` differs from `want`. `None` when
 /// the two are equal byte for byte. A missing file differs at line 1.
+///
+/// The path resolves with `slopvac_fs::resolve_stepwise`, as for `--write`, so both options
+/// mean one file. The read stops one byte past the length of `want`, so a file of any size
+/// compares, and memory stays bounded by that length.
 fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usize>, CliError> {
-    let have = match slopvac_fs::read_capped_regular(path, MAX_DOCUMENT_BYTES, ReadOptions::new()) {
-        Ok(bytes) => bytes,
-        Err(e) if e.input_kind() == Some(InputKind::NotFound) => Vec::new(),
-        Err(e) => {
-            let reason = e
-                .input_kind()
-                .map_or_else(|| e.to_string(), |kind| kind.as_str().to_owned());
-            let entry = IoMessage::InputUnreadable {
-                detail: ReferenceText::ReadFailed {
-                    path: shown.to_path_buf(),
-                    reason,
-                }
-                .text(),
-            };
-            return Err(CliError::escaping(entry.code(), &entry.text()));
-        }
+    let unreadable = |reason: String| {
+        let entry = IoMessage::InputUnreadable {
+            detail: ReferenceText::ReadFailed {
+                path: shown.to_path_buf(),
+                reason,
+            }
+            .text(),
+        };
+        CliError::escaping(entry.code(), &entry.text())
     };
-    if have == want {
+    let resolved =
+        match std::env::current_dir().and_then(|cwd| slopvac_fs::resolve_stepwise(&cwd, path)) {
+            Ok(resolved) => Some(resolved.path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => None,
+            Err(e) => return Err(unreadable(e.kind().to_string())),
+        };
+    let limit = u64::try_from(want.len()).map_or(MAX_DOCUMENT_BYTES, |len| len.saturating_add(1));
+    let have =
+        match resolved.map(|p| slopvac_fs::read_regular_prefix(&p, limit, ReadOptions::new())) {
+            Some(Ok(bytes)) => bytes,
+            None => Vec::new(),
+            Some(Err(e)) if e.input_kind() == Some(InputKind::NotFound) => Vec::new(),
+            Some(Err(e)) => {
+                return Err(unreadable(
+                    e.input_kind()
+                        .map_or_else(|| e.to_string(), |kind| kind.as_str().to_owned()),
+                ));
+            }
+        };
+    let same = have.iter().zip(want).take_while(|(a, b)| a == b).count();
+    if same == have.len() && same == want.len() {
         return Ok(None);
     }
-    let mut have_lines = have.split_inclusive(|b| *b == b'\n');
-    let mut want_lines = want.split_inclusive(|b| *b == b'\n');
-    let mut number = 1;
-    loop {
-        match (have_lines.next(), want_lines.next()) {
-            (Some(a), Some(b)) if a == b => number += 1,
-            _ => return Ok(Some(number)),
-        }
-    }
+    let newlines = want.iter().take(same).filter(|b| **b == b'\n').count();
+    Ok(Some(newlines + 1))
 }
 
 /// Write `bytes` to `path` in one atomic replace, creating missing parent directories.
 ///
-/// `.` and `..` resolve lexically against the current directory first. A path under the
-/// current directory is written through a handle on that directory, which follows a link at it
-/// or above it. `slopvac_fs::write_atomic` then opens every directory below it without
-/// following a link, so a symlinked parent there refuses the write. A path outside the current
-/// directory is written through a handle on its parent, which follows links, so only a link at
-/// the file itself is refused there.
+/// The path resolves first with `slopvac_fs::resolve_stepwise`, so `..` after a link leaves
+/// the link's target, as the kernel does, and `--check` means the same file. A link in the
+/// working directory or below it refuses the write. A file under the working directory is then
+/// written through a handle on that directory, and `slopvac_fs::write_atomic` opens every
+/// directory below it without following a link, so a link that appears after the resolution
+/// is refused too. A file outside the working directory is written through a handle on its
+/// parent, so only a link at the file itself is refused there.
 fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
     let failed = |reason: String| {
         let entry = IoMessage::OutputFailed {
@@ -191,7 +202,12 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
         CliError::escaping(entry.code(), &entry.text())
     };
     let cwd = std::env::current_dir().map_err(|e| failed(e.kind().to_string()))?;
-    let full = slopvac_fs::lexical_normalize(&cwd.join(path));
+    let resolved =
+        slopvac_fs::resolve_stepwise(&cwd, path).map_err(|e| failed(e.kind().to_string()))?;
+    if resolved.links.iter().any(|dir| dir.starts_with(&cwd)) {
+        return Err(failed(InputKind::Symlink.as_str().to_owned()));
+    }
+    let full = resolved.path;
     let (base, rel, opts) = if let Ok(rel) = full.strip_prefix(&cwd) {
         (
             cwd.clone(),

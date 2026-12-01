@@ -1,5 +1,6 @@
 //! Lexical path handling: normalise and display with redaction.
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
@@ -150,6 +151,94 @@ pub fn resolve_physical(path: &Path) -> Option<PathBuf> {
         }
     }
     Some(lexical_normalize(&walked))
+}
+
+/// A path that [`resolve_stepwise`] resolved one component at a time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Stepwise {
+    /// The file the path names. Every directory in it is a real directory, apart from a tail
+    /// of names that do not exist yet. The last component is never followed.
+    pub path: PathBuf,
+    /// The directory that holds each link the path went through, in the order followed.
+    pub links: Vec<PathBuf>,
+}
+
+/// The most links one [`resolve_stepwise`] call follows, the `ELOOP` limit of Linux.
+pub const MAX_LINKS: usize = 40;
+
+/// Resolve `path` against the absolute directory `base` the way the kernel opens it, one
+/// component at a time.
+///
+/// `..` leaves the directory reached so far, and a link before the last component is
+/// followed to its target before any later component applies, so `link/../f` names `f` beside
+/// the link's target. [`Stepwise::links`] records where each link sat, so a caller can refuse
+/// links by location. The last component is not followed. Once a directory is missing, the rest
+/// of the path applies to the names alone, because nothing below it exists.
+///
+/// Like [`write_atomic`](crate::write_atomic), the result describes the tree at the time of
+/// the call (residual risk R6); a caller that writes through it confines the write again.
+///
+/// # Errors
+/// `NotADirectory` when a component before the last one is not a directory or a link, the
+/// error of a failed look-up or link read, and `ELOOP` past [`MAX_LINKS`] links.
+pub fn resolve_stepwise(base: &Path, path: &Path) -> std::io::Result<Stepwise> {
+    let mut at = if path.is_absolute() {
+        PathBuf::new()
+    } else {
+        base.to_path_buf()
+    };
+    let mut left: VecDeque<OsString> = component_names(path).collect();
+    let mut missing = false;
+    let mut links = Vec::new();
+    while let Some(name) = left.pop_front() {
+        if name == ".." {
+            at.pop();
+            // `..` out of a missing directory can reach one that exists again.
+            missing = missing && std::fs::symlink_metadata(&at).is_err();
+            continue;
+        }
+        if name == "/" {
+            at = PathBuf::from("/");
+            continue;
+        }
+        let next = at.join(&name);
+        if missing || left.is_empty() {
+            at = next;
+            continue;
+        }
+        match std::fs::symlink_metadata(&next) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                missing = true;
+                at = next;
+            }
+            Err(e) => return Err(e),
+            Ok(meta) if meta.is_dir() => at = next,
+            Ok(meta) if meta.file_type().is_symlink() => {
+                if links.len() == MAX_LINKS {
+                    let eloop = rustix::io::Errno::LOOP.raw_os_error();
+                    return Err(std::io::Error::from_raw_os_error(eloop));
+                }
+                let target = std::fs::read_link(&next)?;
+                for part in component_names(&target).rev() {
+                    left.push_front(part);
+                }
+                links.push(at.clone());
+            }
+            Ok(_) => return Err(std::io::ErrorKind::NotADirectory.into()),
+        }
+    }
+    Ok(Stepwise { path: at, links })
+}
+
+/// The components of `path` as names: `/` for the root, `..` for a parent, and no `.`.
+fn component_names(path: &Path) -> impl DoubleEndedIterator<Item = OsString> + '_ {
+    path.components().filter_map(|c| match c {
+        Component::CurDir => None,
+        Component::RootDir | Component::Prefix(_) => Some("/".into()),
+        Component::ParentDir => Some("..".into()),
+        Component::Normal(name) => Some(name.to_os_string()),
+    })
 }
 
 fn join_slash(rel: &Path) -> String {

@@ -37,10 +37,10 @@ pub use io::{
     MAX_DOCUMENT_BYTES, WriteOptions, read_capped, read_text_capped, write_atomic, write_atomic_if,
 };
 pub use path::{
-    EXTERNAL, display_external, display_physical, display_under_root, lexical_normalize,
-    resolve_physical,
+    EXTERNAL, MAX_LINKS, Stepwise, display_external, display_physical, display_under_root,
+    lexical_normalize, resolve_physical, resolve_stepwise,
 };
 pub use read::{
     ReadOptions, read_capped_regular, read_capped_regular_in, read_capped_regular_in_with,
-    read_capped_regular_to_string, read_capped_regular_to_string_in,
+    read_capped_regular_to_string, read_capped_regular_to_string_in, read_regular_prefix,
 };
