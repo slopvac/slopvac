@@ -21,6 +21,15 @@ reason_helpers! {
 pub(crate) fn detector(name: &str) -> EngineText {
     EngineText::DuplicateDetector { name: name.into() }
 }
+pub(crate) fn rule_match(
+    rule: &slopvac_model::RuleId,
+    source: &slopvac_text::TextError,
+) -> EngineText {
+    EngineText::RuleMatchFailed {
+        rule: rule.as_str().to_owned(),
+        reason: source.reason().to_owned(),
+    }
+}
 pub(crate) fn no_rule(rule: &impl ToString) -> EngineText {
     EngineText::NoRule {
         rule: rule.to_string(),
@@ -167,6 +176,10 @@ pub(crate) enum EngineText {
     #[code("engine-bad-range")]
     #[text("diagram checker returned a bad range: {reason}")]
     BadRange { reason: String },
+    /// A rule's pattern failed while matching, for example at the match limit.
+    #[code("engine-rule-match-failed")]
+    #[text("rule `{rule}` failed while matching: {reason}")]
+    RuleMatchFailed { rule: String, reason: String },
     /// Context lookups passed their work budget.
     #[code("engine-tag-lookup-budget")]
     #[text("context lookups passed their budget of {limit} tag looks: the document is not checked")]
@@ -847,6 +860,14 @@ pub(crate) enum EnginePhrase {
     #[code("engine-git-unreadable")]
     #[text("git output could not be read")]
     GitUnreadable,
+    /// `Engine::with_genres` was called for settings that choose one genre for the run.
+    #[code("engine-genres-need-assignments")]
+    #[text("per-document genres need genre assignments in the settings")]
+    GenresNeedAssignments,
+    /// A preparsed document was handed to the engine with another input.
+    #[code("engine-preparsed-mismatch")]
+    #[text("a preparsed document was read from other text or another kind of file")]
+    PreparsedMismatch,
 }
 
 impl EnginePhrase {
@@ -944,10 +965,19 @@ pub(crate) enum EngineNotice {
     #[code("rst-unchecked")]
     #[notice("{message}")]
     RstUnchecked { message: String },
+    /// `--fix` read a standalone HTML file whose findings would carry a fix, and applied
+    /// none: findings in such a file carry no fix.
+    #[code("fix-html-unavailable")]
+    #[notice("{path}: fixes are not applied in HTML files")]
+    FixHtmlUnavailable { path: String },
     /// Valid diagram content is unsupported.
     #[code($unsupported)]
     #[notice("{reason}; the diagram was not checked")]
     ExtractUnsupported { reason: String },
+    /// A diagram that no diagram rule read, so its labels were not checked.
+    #[code("diagram-unchecked")]
+    #[notice("no diagram rule ran on this `{kind}` diagram, so its labels were not checked")]
+    DiagramUnchecked { kind: String },
     /// A diagram is malformed.
     #[code($malformed)]
     #[notice("{reason}; the diagram was not fully checked")]

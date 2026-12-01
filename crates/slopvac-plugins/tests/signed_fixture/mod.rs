@@ -17,7 +17,12 @@ use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_MANIFEST, Manifest};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, Statement,
 };
-use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
+use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+
+/// The `artifactType` of a data plugin, as the threat model gives it.
+pub(crate) const DATA_TYPE: &str = "application/vnd.slopvac.plugin.data.v1";
+/// The `artifactType` of a code plugin, as the threat model gives it.
+pub(crate) const CODE_TYPE: &str = "application/vnd.slopvac.plugin.code.v1";
 
 /// Test-only key 1, unencrypted.
 const PRIMARY_SECRET: &str = "untrusted comment: rsign encrypted secret key\nRWQAAEIyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcSmBZoUzk5QeROUkudieeZc7nGt0evMg2KDkVzViXMS5p26iDyQMrF4dZfQiksjUwa9hMA1yuN35jOIAQKIimPtv5bjRXTEY1wOfrE8MkYgXtjWcs/PtbNg/ZKoiEo+AYIRTPbrwI4k=\n";
@@ -57,7 +62,7 @@ impl Key {
         PublicKey::from_base64(&self.pk.to_base64()).unwrap()
     }
 
-    fn sign(&self, bytes: &[u8]) -> String {
+    pub(crate) fn sign(&self, bytes: &[u8]) -> String {
         minisign::sign(Some(&self.pk), &self.sk, Cursor::new(bytes), None, None)
             .unwrap()
             .to_string()
@@ -86,9 +91,66 @@ pub(crate) fn targz(files: &[(&str, &[u8])]) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
-/// Sign an artifact of plugin `id` at `version` in `namespace` with `key`.
+/// Sign a data plugin artifact of plugin `id` at `version` in `namespace` with `key`.
 pub(crate) fn publish(
     key: &Key,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
+    publish_as(DATA_TYPE, key, namespace, id, version, not_before, files)
+}
+
+/// As [`publish`], with `artifact_type` as the manifest's and the statement's `artifactType`.
+pub(crate) fn publish_as(
+    artifact_type: &str,
+    key: &Key,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
+    let key_id = key.public().key_id();
+    publish_claiming_as(
+        artifact_type,
+        key,
+        &key_id,
+        namespace,
+        id,
+        version,
+        not_before,
+        files,
+    )
+}
+
+/// As [`publish`], with a statement whose `keyId` is `key_id`, whatever key signs it.
+pub(crate) fn publish_claiming(
+    key: &Key,
+    key_id: &str,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
+    publish_claiming_as(
+        DATA_TYPE, key, key_id, namespace, id, version, not_before, files,
+    )
+}
+
+/// As [`publish_claiming`], with `artifact_type` as the manifest's and the statement's
+/// `artifactType`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "test fixture: one argument per signed field"
+)]
+pub(crate) fn publish_claiming_as(
+    artifact_type: &str,
+    key: &Key,
+    key_id: &str,
     namespace: &str,
     id: &str,
     version: &str,
@@ -99,7 +161,7 @@ pub(crate) fn publish(
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),
-        artifact_type: Some(ARTIFACT_TYPE_PACK.into()),
+        artifact_type: Some(artifact_type.into()),
         config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
         layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
         subject: None,
@@ -108,7 +170,7 @@ pub(crate) fn publish(
             (ANNOTATION_VERSION.to_owned(), version.to_owned()),
         ]),
     };
-    let key_id = key.public().key_id();
+    let key_id = key_id.to_owned();
     let statement = Statement::for_manifest(namespace, id, version, &key_id, not_before, &manifest)
         .canonical_bytes();
     let minisig = key.sign(&statement);
@@ -136,6 +198,36 @@ pub(crate) fn publish(
 }
 
 impl Published {
+    /// This artifact with the statement and signature layers of `other` in place of its own:
+    /// a signature that verifies for the key that made it, over a statement that lists the
+    /// layers of `other`. The blobs of both signature layers are kept, so every cached file
+    /// matches its name.
+    pub(crate) fn signed_as(&self, other: &Self) -> Self {
+        let mut manifest: Manifest = serde_json::from_slice(&self.manifest).unwrap();
+        let theirs: Manifest = serde_json::from_slice(&other.manifest).unwrap();
+        let mut blobs = self.blobs.clone();
+        for layer in &mut manifest.layers {
+            if layer.media_type != MEDIA_STATEMENT && layer.media_type != MEDIA_MINISIG {
+                continue;
+            }
+            let swap = theirs
+                .layers
+                .iter()
+                .find(|t| t.media_type == layer.media_type)
+                .unwrap();
+            let key = swap.digest.to_string();
+            blobs.insert(key.clone(), other.blobs[&key].clone());
+            *layer = swap.clone();
+        }
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        Self {
+            digest: Digest::of(&manifest_bytes).to_string(),
+            key_id: other.key_id.clone(),
+            manifest: manifest_bytes,
+            blobs,
+        }
+    }
+
     /// Write the manifest and every blob into the store at `root`, under their digests.
     pub(crate) fn cache_into(&self, root: &Path) {
         let blobs = root.join("blobs");

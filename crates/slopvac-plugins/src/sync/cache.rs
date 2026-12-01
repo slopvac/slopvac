@@ -41,14 +41,24 @@ pub enum TreeState {
 /// builds one, from bytes it hashed while it wrote them. Dropping it removes the file, so a copy
 /// never outlives the sync that made it, on success or on error.
 #[derive(Debug)]
-pub(super) struct StagedArchive(NamedTempFile);
+pub(crate) struct StagedArchive(NamedTempFile);
 
 impl StagedArchive {
     /// The copy, positioned at its first byte, for extraction. It is read from its own handle,
     /// and no path is opened.
-    pub(super) fn reader(&self) -> &File {
+    pub(crate) fn reader(&self) -> &File {
         self.0.as_file()
     }
+}
+
+/// What a lookup of a cached archive found.
+pub(crate) enum Lookup {
+    /// The archive, copied and verified.
+    Intact(StagedArchive),
+    /// No file.
+    Absent,
+    /// A file over the size cap or with another digest, left where it is.
+    Damaged,
 }
 
 /// What copying a cached archive found.
@@ -328,14 +338,53 @@ impl Store {
         digest: &Digest,
         max: u64,
     ) -> Result<Option<StagedArchive>, SyncError> {
-        match self.copy_verified(id, digest, max)? {
-            Copied::Staged(staged) => Ok(Some(staged)),
-            Copied::Absent => Ok(None),
-            Copied::Wrong(_) => {
+        match self.lookup_blob(id, digest, max)? {
+            Lookup::Intact(staged) => Ok(Some(staged)),
+            Lookup::Absent => Ok(None),
+            Lookup::Damaged => {
                 self.evict_blob(id, digest)?;
                 Ok(None)
             }
         }
+    }
+
+    /// A private copy of the cached archive `digest`, verified while it was copied, or what kept
+    /// it from being one. Nothing is removed: a file over `max` or with another digest stays
+    /// where it is and is [`Lookup::Damaged`].
+    ///
+    /// # Errors
+    /// [`SyncError::CacheUnreadable`] when the file exists and cannot be read or is not a regular
+    /// file.
+    pub(super) fn lookup_blob(
+        &self,
+        id: &PackId,
+        digest: &Digest,
+        max: u64,
+    ) -> Result<Lookup, SyncError> {
+        Ok(match self.copy_verified(id, digest, max)? {
+            Copied::Staged(staged) => Lookup::Intact(staged),
+            Copied::Absent => Lookup::Absent,
+            Copied::Wrong(_) => Lookup::Damaged,
+        })
+    }
+
+    /// A private copy made from the download `tmp`, which must hold the archive `digest`. The
+    /// cache does not change: `tmp` is checked and becomes the copy.
+    ///
+    /// # Errors
+    /// [`SyncError::Store`] when `tmp` cannot be hashed or rewound, or holds other bytes.
+    pub(super) fn stage_download(
+        mut tmp: NamedTempFile,
+        digest: &Digest,
+    ) -> Result<StagedArchive, SyncError> {
+        let actual = hash_file(tmp.path()).map_err(|e| SyncError::Store(e.to_string()))?;
+        if actual != *digest {
+            return Err(SyncError::Store(messages::download_hash(&actual, digest)));
+        }
+        tmp.as_file_mut()
+            .rewind()
+            .map_err(|e| SyncError::Store(e.to_string()))?;
+        Ok(StagedArchive(tmp))
     }
 
     /// A private copy of the archive `digest` that the store has just written. A cached file that

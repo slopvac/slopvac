@@ -53,11 +53,7 @@ use slopvac_rules::{CompileOptions, MatchKind};
 const PROFILES: [&str; 3] = ["strict", "normal", "relaxed"];
 
 /// Inputs that no engine entry point reads yet: input id, the owning bead and why.
-const SKIPPED: [(&str, &str, &str); 1] = [(
-    "format-html",
-    "slopvac-8l4.3.42",
-    "the engine has no standalone HTML file kind (`Kind` stops at Markdown, MDX, RST and diagrams)",
-)];
+const SKIPPED: [(&str, &str, &str); 0] = [];
 
 /// The repository is the project: an interpreter inside it is never used.
 fn rst_options() -> RstOptions {
@@ -137,6 +133,7 @@ fn lint(engine: &Engine, entry: &Entry) -> Option<Value> {
     let input = match entry.language.as_str() {
         "markdown" => Input::markdown(name, &text),
         "mdx" => Input::mdx(name, &text),
+        "html" => Input::html(name, &text),
         "rst" => {
             // RST needs docutils. CI sets the variable, so a missing interpreter fails there.
             if let Err(error) = RstAdapter::new(rst_options()).interpreter() {
@@ -679,59 +676,63 @@ fn check_tier(tier: &str) {
     );
 }
 
-#[test]
-fn rule_examples_agree_with_the_golden() {
-    check_tier("rule-examples");
-}
+mod golden {
+    use super::*;
 
-#[test]
-fn stacklok_pages_agree_with_the_golden() {
-    check_tier("stacklok");
-}
-
-#[test]
-fn issue_samples_agree_with_the_golden() {
-    check_tier("issues");
-}
-
-#[test]
-fn format_samples_agree_with_the_golden() {
-    check_tier("formats");
-}
-
-#[test]
-fn corpus_documents_agree_with_the_golden() {
-    check_tier("corpus");
-}
-
-/// Every recorded difference belongs to a run of the suite and has a reason; every reason
-/// belongs to a recorded difference.
-#[test]
-fn the_divergence_file_matches_the_suite() {
-    let stored = read_json(&divergence_path());
-    let ids: Vec<String> = inputs().into_iter().map(|e| e.id).collect();
-    let mut recorded_inputs = Vec::new();
-    for (key, diff) in stored["runs"].as_object().unwrap() {
-        let (profile, id) = key.split_once('/').unwrap();
-        assert!(PROFILES.contains(&profile), "{key}: unknown profile");
-        assert!(ids.iter().any(|i| i == id), "{key}: not a golden input");
-        assert!(!skipped(id), "{key}: the input is skipped");
-        assert!(!diff.as_object().unwrap().is_empty(), "{key}: empty entry");
-        recorded_inputs.push(id.to_owned());
+    #[test]
+    fn rule_examples_agree_with_the_golden() {
+        check_tier("rule-examples");
     }
-    let reasons = stored["reasons"].as_object().unwrap();
-    for id in &recorded_inputs {
-        let reason = reasons.get(id).and_then(Value::as_str);
-        assert!(
-            reason.is_some_and(|r| !r.is_empty() && !r.starts_with("TODO")),
-            "{id}: no reason"
-        );
+
+    #[test]
+    fn stacklok_pages_agree_with_the_golden() {
+        check_tier("stacklok");
     }
-    for id in reasons.keys() {
-        assert!(
-            recorded_inputs.contains(id),
-            "{id}: a reason without a recorded difference"
-        );
+
+    #[test]
+    fn issue_samples_agree_with_the_golden() {
+        check_tier("issues");
+    }
+
+    #[test]
+    fn format_samples_agree_with_the_golden() {
+        check_tier("formats");
+    }
+
+    #[test]
+    fn corpus_documents_agree_with_the_golden() {
+        check_tier("corpus");
+    }
+
+    /// Every recorded difference belongs to a run of the suite and has a reason; every reason
+    /// belongs to a recorded difference.
+    #[test]
+    fn the_divergence_file_matches_the_suite() {
+        let stored = read_json(&divergence_path());
+        let ids: Vec<String> = inputs().into_iter().map(|e| e.id).collect();
+        let mut recorded_inputs = Vec::new();
+        for (key, diff) in stored["runs"].as_object().unwrap() {
+            let (profile, id) = key.split_once('/').unwrap();
+            assert!(PROFILES.contains(&profile), "{key}: unknown profile");
+            assert!(ids.iter().any(|i| i == id), "{key}: not a golden input");
+            assert!(!skipped(id), "{key}: the input is skipped");
+            assert!(!diff.as_object().unwrap().is_empty(), "{key}: empty entry");
+            recorded_inputs.push(id.to_owned());
+        }
+        let reasons = stored["reasons"].as_object().unwrap();
+        for id in &recorded_inputs {
+            let reason = reasons.get(id).and_then(Value::as_str);
+            assert!(
+                reason.is_some_and(|r| !r.is_empty() && !r.starts_with("TODO")),
+                "{id}: no reason"
+            );
+        }
+        for id in reasons.keys() {
+            assert!(
+                recorded_inputs.contains(id),
+                "{id}: a reason without a recorded difference"
+            );
+        }
     }
 }
 

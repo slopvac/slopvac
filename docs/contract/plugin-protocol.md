@@ -11,7 +11,7 @@ A code plugin is a separate program, and its manifest declares `kind = "code"` (
 ## 1. Constraints from the plan
 
 - The host uses no async runtime. It runs one reader thread per plugin, joined to the work threads by `crossbeam-channel`, and enforces deadlines with `recv_deadline` or `select!`. The spike in `slopvac-8l4.2.17` ran this design with three children, one of which hung, in 49 lines.
-- The host starts a plugin only after `slopvac plugins trust` has recorded the content hash of the plugin. Nothing in this protocol records or implies trust. A code plugin that `slopvac.toml` lists under `[[plugins]]` without trust never starts, and the run reports it with `plugin-untrusted` (section 10) and exits 2.
+- The host starts a plugin only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Nothing in this protocol records or implies trust. Nothing from a code plugin that `slopvac.toml` lists under `[[plugins]]` without trust loads: neither its process nor its data files. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust (section 10). A command that uses neither, such as `lint` for a plugin with only a provider hook and no data files, reports nothing about it, and its exit code does not change.
 - A plugin that may open connections declares it in its trusted manifest (section 4.3). The host spawns it only when offline mode is off, and policies.md sections 1.5 and 1.6 apply.
 - The unknown-field rule of policies.md section 3.3 applies in both directions (section 9).
 
@@ -345,7 +345,7 @@ The config can change the hook timeouts for each plugin. The config bead owns th
 
 A plugin sees no path unless it required or asked for `document-path` and the host granted it. A granted `path` is relative to the project root. For standard input it is `<stdin>`, and for a file outside the root it is `<external>/<file name>`, as in policies.md section 1.7. It is relative, and has no `..` segment, no drive letter and no backslash. The host omits the project root, the home directory and the cache directory.
 
-The working directory of the plugin is its own installed directory, not the project. This sets only where relative paths resolve. It is not containment: 3.0 ships no sandbox, and a plugin can read any file the user can (threat-model.md, residual risk R1).
+The working directory of the plugin is its private copy of the installed tree (threat-model.md, P11), not the project. This sets only where relative paths resolve. It is not containment: 3.0 ships no sandbox, and a plugin can read any file the user can (threat-model.md, residual risk R1).
 
 ### 8.2 Paths the plugin returns
 
@@ -407,7 +407,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `plugin-declaration-mismatch` | The reply disagrees with the hashed manifest (section 4.3). |
 | `request-id-exhausted` | The request counter reached 2^53-1. |
 | `offline-network-needed` | A command that needs the network ran in offline mode. The update commands share this code. |
-| `plugin-usage` | The caller used the plugin wrongly, for example an undeclared hook. |
+| `plugin-usage` | The plugin host refused to start the plugin, or the caller used it wrongly. Before spawn, the host refuses a program file that is missing, is a symlink or is not a file in the plugin tree. It also refuses an environment variable name that is empty, repeated or can load code into the plugin. After start, the code covers wrong use of an open plugin, such as an undeclared hook or a request to a plugin that has shut down. |
 | `binary-format-mismatch` | The signature and the name of a file disagree about its format (section 5.5.1). |
 | `binary-no-source` | A binary extractor found no embedded source in a valid container. The level depends on the name (section 5.5.4). |
 | `binary-input-changed` | A binary file grew between the preflight and the read (section 5.5.6). |

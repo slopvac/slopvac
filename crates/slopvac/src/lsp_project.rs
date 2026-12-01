@@ -7,11 +7,14 @@
 //! defaults, as a file does in a lint run. One engine serves every document whose settings
 //! are equal.
 //!
-//! A reload throws away every loaded config and engine, reads the project config again and
-//! reports what it found. A config that cannot be read leaves no document looking checked:
-//! every document is reported as not linted, with the config error as the reason, until a
-//! later reload succeeds. The earlier settings are not kept, because a result computed from
-//! them would pass for a result of the config on disk.
+//! The rules are those of a lint run in the project root: the core rules, the term-casing rules
+//! and the rules of the synced plugins that the project config lists.
+//!
+//! A reload throws away every loaded config, plugin and engine, reads the project config and the
+//! plugin lock again and reports what it found. A config or a plugin that cannot be loaded leaves
+//! no document looking checked: every document is reported as not linted, with the error as the
+//! reason, until a later reload succeeds. The earlier settings are not kept, because a result
+//! computed from them would pass for a result of the config on disk.
 //!
 //! Every load counts an epoch. Work that began under an earlier epoch (a config read, an
 //! engine build) may finish after a reload, and its result must not enter the caches of the
@@ -29,17 +32,20 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use slopvac_config::frontmatter::Policy;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_engine::{Engine, Input};
 use slopvac_lsp::{
-    Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded,
+    Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded, Server,
 };
-use slopvac_model::{ConfigSource, Notice, RuleId};
-use slopvac_styles::{BuiltinSource, StylePresets};
+use slopvac_model::{BomMode, ConfigSource, GenreResult, Notice, RuleId};
 
-use crate::engine::{config_error, declared_genre, read_block_under, rel_text, settings_for};
+use crate::engine::{
+    config_error, declared_genre, probe_settings, read_block_under, rel_text, rst_roots,
+    settings_for,
+};
 use crate::errors::CliError;
-use crate::lint_settings::{self, Located, Overrides};
+use crate::lint_settings::{self, DocumentLayers, Located, Overrides};
 use crate::lint_terms;
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, RunPlugins};
 
 /// How many directories the config cache holds.
 const MAX_CONFIGS: usize = 256;
@@ -54,8 +60,25 @@ pub(crate) struct ProjectServer {
     pub linter: ProjectLinter,
     /// Warnings about the config.
     pub notices: Vec<Notice>,
+    /// Why the project config could not be loaded at startup.
+    pub failure: Option<ConfigFailure>,
     /// Front-matter validation.
     pub checks: Vec<Arc<dyn Check>>,
+}
+
+impl ProjectServer {
+    /// The language server over this project.
+    pub(crate) fn into_server(self) -> Server {
+        let server = self
+            .checks
+            .into_iter()
+            .fold(Server::new(Arc::new(self.linter)), Server::with_check)
+            .with_startup_notices(self.notices);
+        match self.failure {
+            Some(failure) => server.with_startup_failure(failure),
+            None => server,
+        }
+    }
 }
 
 /// Why the project config could not be loaded, with where to show it.
@@ -65,6 +88,17 @@ struct LoadFailure {
     path: PathBuf,
     /// The text of that file and the byte offset of the error in it.
     position: Option<(String, usize)>,
+}
+
+impl LoadFailure {
+    /// The failure as the language server shows it on the file that failed.
+    fn shown(self) -> ConfigFailure {
+        let shown = ConfigFailure::new(self.error.code, self.error.message, self.path);
+        match self.position {
+            Some((text, offset)) => shown.at_offset(text, offset),
+            None => shown,
+        }
+    }
 }
 
 /// A map that holds at most `cap` entries: a new key that finds it full empties it first.
@@ -102,13 +136,20 @@ impl<K: Eq + Hash, V> Bounded<K, V> {
     }
 }
 
+/// What a probe engine is built for: a config root and the RST roots of the buffer.
+type ProbeKey = (PathBuf, Vec<PathBuf>);
+
 /// What a successful load of the project holds.
 struct Ready {
     catalog: Catalog,
     /// The nearest config of each directory, as `slopvac lint` finds it.
     configs: Bounded<PathBuf, Option<Arc<LoadedConfig>>>,
-    /// One engine for each distinct settings set.
+    /// One engine for each distinct settings set and set of RST roots.
     engines: Bounded<String, Arc<EngineLinter>>,
+    /// One engine for each config root and set of RST roots, built from the settings before
+    /// any genre layer. It reads a buffer and chooses its genre, which the settings of the
+    /// buffer then follow.
+    probes: Box<Bounded<ProbeKey, Arc<EngineLinter>>>,
     /// The warnings shown so far, so a config that several directories share warns once.
     notified: HashSet<(String, String)>,
     /// Warnings from configs that linting found, not yet handed to the server.
@@ -125,8 +166,8 @@ enum State {
 struct Loaded {
     /// Counts loads. Work that began under another value is stale.
     epoch: u64,
-    /// Every config file the active configs read or tried to read, absolute and normalised:
-    /// the files to watch.
+    /// Every config file the active configs read or tried to read, and the plugin lock of the
+    /// project config, absolute and normalised: the files to watch.
     dependencies: BTreeSet<PathBuf>,
     state: State,
 }
@@ -169,38 +210,40 @@ struct ProjectCheck {
 }
 
 /// The language server's linter for the project config found from `root`: the shipped
-/// rules, the term-casing pack, the settings, the project's terms files and the blocklists,
-/// built the same way `slopvac lint` builds an engine. The notices are the warnings about the
-/// config, which the language server shows to the client.
-///
-/// # Errors
-/// The config error, `terms-invalid`, or `rules-unavailable`.
-pub(crate) fn project_linter(root: &Path) -> Result<ProjectServer, CliError> {
+/// rules, the term-casing pack, the synced plugins the config lists, the settings, the
+/// project's terms files and the blocklists, built the same way `slopvac lint` builds an
+/// engine. The notices are the warnings about the config, which the language server shows to
+/// the client. A config or a plugin that fails to load is the failure the server shows, and
+/// every document reads as not linted until a reload succeeds.
+pub(crate) fn project_linter(root: &Path) -> ProjectServer {
     let project = Arc::new(Project {
         root: root.to_path_buf(),
         loaded: Mutex::new(Loaded {
             epoch: 0,
             dependencies: BTreeSet::new(),
-            // Replaced by the load below. A project whose first load fails is never served.
+            // Replaced by the load below.
             state: State::Failed(String::new()),
         }),
         #[cfg(test)]
         pause: Mutex::new(None),
     });
-    let notices = project.load(&[]).map_err(|failure| failure.error)?;
-    Ok(ProjectServer {
+    let (notices, failure) = match project.load(&[]) {
+        Ok(notices) => (notices, None),
+        Err(failure) => (Vec::new(), Some((*failure).shown())),
+    };
+    ProjectServer {
         linter: ProjectLinter {
             project: Arc::clone(&project),
         },
         notices,
+        failure,
         checks: vec![Arc::new(ProjectCheck { project })],
-    })
+    }
 }
 
 /// The nearest config of `dir`, found again from disk.
 fn nearest(dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
-    let presets = StylePresets(BuiltinSource);
-    Discovery::new(&presets).nearest(dir)
+    Discovery::new(lint_settings::presets()).nearest(dir)
 }
 
 /// The text of the config file at `path` and the byte offset of `source` in it. `None` when
@@ -304,21 +347,30 @@ impl Project {
         dependencies: &mut BTreeSet<PathBuf>,
         active: &BTreeSet<PathBuf>,
     ) -> Result<(Ready, Vec<Notice>), Box<LoadFailure>> {
-        let fallback = |error: CliError| {
-            Box::new(LoadFailure {
-                error,
-                path: self.root.join("slopvac.toml"),
-                position: None,
-            })
-        };
-        let catalog = Catalog::load().map_err(fallback)?;
         let config = nearest(&self.root).map_err(|e| {
             watch_all(dependencies, e.dependencies());
             Box::new(self.failure_of(&e))
         })?;
+        let fallback = |error: CliError| {
+            Box::new(LoadFailure {
+                error,
+                path: self.plugins_file(config.as_deref()),
+                position: None,
+            })
+        };
         if let Some(config) = &config {
             watch_all(dependencies, config.dependencies());
+            // The lock pins the plugins the config lists, so a change to it loads them again.
+            watch_all(
+                dependencies,
+                &[config.root.join(slopvac_plugins::update::LOCK_PATH)],
+            );
         }
+        // The plugins of the project config, loaded through the lock, the store and the trust
+        // answers that `slopvac lint` reads (config.md, section 1.3.1).
+        let plugins = RunPlugins::of(config.as_deref()).map_err(fallback)?;
+        let catalog =
+            Catalog::load_with(&plugins, &lint_settings::declared_contexts()).map_err(fallback)?;
         let notices = match &config {
             Some(config) => lint_settings::validate_located(config, &catalog)
                 .map_err(|located| Box::new(self.located_failure(config, *located)))?,
@@ -328,13 +380,13 @@ impl Project {
             catalog,
             configs: Bounded::new(MAX_CONFIGS),
             engines: Bounded::new(MAX_ENGINES),
+            probes: Box::new(Bounded::new(MAX_CONFIGS)),
             notified: notices.iter().map(notice_key).collect(),
             pending: Vec::new(),
         };
         ready.configs.insert(self.root.clone(), config);
         let mut notices = notices;
-        let presets = StylePresets(BuiltinSource);
-        let discovery = Discovery::new(&presets);
+        let discovery = Discovery::new(lint_settings::presets());
         for dir in active.iter().filter(|dir| **dir != self.root) {
             let found = match discovery.nearest(dir) {
                 Ok(found) => found,
@@ -358,6 +410,22 @@ impl Project {
             ready.configs.insert(dir.clone(), found);
         }
         Ok((ready, notices))
+    }
+
+    /// Where a refused plugin load shows: on the file that sets `plugins`, which can be one
+    /// that the nearest config extends. `RunPlugins::of` reads the list from the same file.
+    /// Otherwise it shows on the nearest config, which can sit above the directory the
+    /// server started in. The last fallback is `slopvac.toml` in that directory.
+    fn plugins_file(&self, config: Option<&LoadedConfig>) -> PathBuf {
+        let Some(config) = config else {
+            return self.root.join("slopvac.toml");
+        };
+        config
+            .project_setting(&["plugins"])
+            .and_then(|s| s.source.file.as_deref())
+            .map(|file| slopvac_fs::lexical_normalize(&config.root.join(file)))
+            .or_else(|| config.dependencies().first().cloned())
+            .unwrap_or_else(|| self.root.join("slopvac.toml"))
     }
 
     /// Where a validation failure shows: on the file its key is in, at the key.
@@ -469,6 +537,29 @@ impl Project {
         (path.to_path_buf(), self.root.clone())
     }
 
+    /// The directories an RST interpreter is never taken from, for the buffer at `path`, which
+    /// `locate` placed in `dir`: the directory the server runs in, `dir` and the repository
+    /// root above it, as `slopvac lint` sets them for a file, and the directory that holds
+    /// `path` as it was opened, with every repository above it. A buffer opened through a
+    /// symlink has a repository on each side of the link, and each one outside the server's
+    /// directory is untrusted code: a `python` it ships on `PATH` must not run. A link in a
+    /// directory of the path can itself look like a repository, so the opened side counts
+    /// every `.git` above it, not only the nearest.
+    fn rst_roots(&self, path: &Path, dir: &Path) -> Vec<PathBuf> {
+        let mut starts = vec![dir.to_path_buf()];
+        if let Some(parent) = path.parent() {
+            let opened = self.root.join(parent);
+            starts.extend(
+                opened
+                    .ancestors()
+                    .filter(|d| d.join(".git").exists())
+                    .map(Path::to_path_buf),
+            );
+            starts.push(opened);
+        }
+        rst_roots(&self.root, starts)
+    }
+
     /// The epoch of the loaded project, or why the project cannot lint.
     fn epoch(&self) -> Result<u64, LintError> {
         let loaded = self.loaded();
@@ -484,10 +575,76 @@ impl Project {
         self.resolve_settings(path, text, epoch)
     }
 
+    /// The genre that the engine of `config` chooses for the buffer at `path`, which the
+    /// settings of the buffer then follow. The probe engine reads the buffer with its own RST
+    /// adapter, which is the parse the lint of the buffer needs, under the buffer's `roots`.
+    fn detected_genre(
+        &self,
+        epoch: u64,
+        path: &str,
+        text: &str,
+        config: &LoadedConfig,
+        rel: &Path,
+        roots: &[PathBuf],
+    ) -> Option<GenreResult> {
+        let kind = slopvac_lsp::buffer_kind(path);
+        let probe = self.probe(epoch, config, rel, roots)?;
+        let relative = rel_text(rel);
+        let mut input = Input::new(path, text)
+            .with_kind(kind)
+            .with_bom(BomMode::Buffer)
+            .with_relative_path(&relative);
+        let declared = declared_genre(&read_block_under(text, path, kind, Some(config)));
+        if let Some(genre) = &declared {
+            input = input.with_declared_genre(genre);
+        }
+        let engine = probe.engine();
+        let pre = engine.preparse(&input).ok()?;
+        engine.detect_genre(&input, &pre).ok().flatten()
+    }
+
+    /// The probe engine of `config`, built once for each config root, set of RST roots and
+    /// load.
+    fn probe(
+        &self,
+        epoch: u64,
+        config: &LoadedConfig,
+        rel: &Path,
+        roots: &[PathBuf],
+    ) -> Option<Arc<EngineLinter>> {
+        let key = (config.root.clone(), roots.to_vec());
+        // The probe shares the loaded catalogue: the settings and the rule-set handles are
+        // taken under the lock, and the engine is built outside it.
+        let (settings, sets) = {
+            let loaded = self.loaded();
+            match &loaded.state {
+                State::Ready(ready) => {
+                    if let Some(found) = ready.probes.get(&key) {
+                        return Some(Arc::clone(found));
+                    }
+                    let settings =
+                        probe_settings(&ready.catalog, config, rel, &Overrides::default()).ok()?;
+                    (settings, ready.catalog.shared_sets())
+                }
+                State::Failed(_) => return None,
+            }
+        };
+        let built = Engine::new_shared(sets, settings)
+            .ok()?
+            .with_project_roots(roots.to_vec());
+        let probe = Arc::new(EngineLinter::from_engine(built, HashMap::new()));
+        let mut loaded = self.current(epoch)?;
+        if let State::Ready(ready) = &mut loaded.state {
+            ready.probes.insert(key, Arc::clone(&probe));
+        }
+        Some(probe)
+    }
+
     fn resolve_settings(&self, path: &str, text: &str, epoch: u64) -> Result<Resolved, LintError> {
         let shown = |e: CliError| LintError(e.message);
         let file = Path::new(path);
         let (absolute, dir) = self.locate(file);
+        let roots = self.rst_roots(file, &dir);
         let config = self.config_in(&dir, epoch).map_err(shown)?;
         let none = LoadedConfig::without_files(self.root.clone());
         let (config_ref, rel) = match &config {
@@ -501,26 +658,46 @@ impl Project {
         };
         // The catalog stays in the shared state, so take what the settings need under the
         // lock and build the engine outside it.
-        let (settings, terms, key, cached) = {
+        // The buffer is read and its genre chosen before the lock: both take the lock
+        // themselves, and neither should hold it while it parses.
+        // The layers carry the path into their diagnostics and into the location of a
+        // refused value, so they get it relative to the root (policies.md, section 1.7).
+        let shown_path = slopvac_fs::display_under_root(file, &self.root);
+        let kind = slopvac_lsp::buffer_kind(path);
+        let layers = DocumentLayers::read(text, &shown_path, kind, config.as_deref())
+            .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
+        let (settings, terms, key, cached, sets) = {
             let loaded = self.loaded();
             let ready = match &loaded.state {
                 State::Ready(ready) => ready,
                 State::Failed(why) => return Err(LintError(why.clone())),
             };
-            let (settings, terms, key) =
-                settings_for(&ready.catalog, config_ref, &rel, &Overrides::default())
-                    .map_err(shown)?;
+            let (settings, terms, spelling, key) = settings_for(
+                &ready.catalog,
+                config_ref,
+                &rel,
+                &Overrides::default(),
+                &layers,
+            )
+            .map_err(shown)?;
+            // The engine's RST adapter is told the roots, so they are part of its key.
+            let key = format!("{key}{roots:?}");
             let cached = ready.engines.get(&key).cloned();
-            (settings, terms, key, cached)
+            // The rule-set handles are cloned only when an engine is to be built.
+            let sets = if cached.is_none() {
+                ready.catalog.sets_for(&spelling).map_err(shown)?
+            } else {
+                Vec::new()
+            };
+            (settings, terms, key, cached, sets)
         };
         let engine = if let Some(engine) = cached {
             engine
         } else {
-            // The engine owns its rule sets, and a set does not clone: load them again.
-            let sets = Catalog::load().map_err(shown)?.into_sets();
-            let reasons = slopvac_lsp::exception_names(&sets);
-            let built =
-                lint_terms::build_engine(sets, settings, &terms, &self.root).map_err(shown)?;
+            let reasons = slopvac_lsp::exception_names(sets.iter().map(Arc::as_ref));
+            let built = lint_terms::build_engine(sets, settings, &terms, &self.root)
+                .map_err(shown)?
+                .with_project_roots(roots);
             let engine = Arc::new(EngineLinter::from_engine(built, reasons));
             #[cfg(test)]
             self.paused_at(Stage::EngineBuilt);
@@ -542,7 +719,7 @@ impl Project {
         Ok(Resolved {
             engine,
             relative: config.as_ref().map(|_| rel_text(&rel)),
-            genre: declared_genre(&read_block_under(text, path, config.as_deref())),
+            genre: declared_genre(&read_block_under(text, path, kind, config.as_deref())),
         })
     }
 }
@@ -568,14 +745,7 @@ impl Linter for ProjectLinter {
     fn reload(&self, open: &[String]) -> Reloaded {
         match self.project.load(open) {
             Ok(notices) => Reloaded::new(notices, None),
-            Err(failure) => {
-                let mut shown =
-                    ConfigFailure::new(failure.error.code, failure.error.message, failure.path);
-                if let Some((text, offset)) = failure.position {
-                    shown = shown.at_offset(text, offset);
-                }
-                Reloaded::new(Vec::new(), Some(shown))
-            }
+            Err(failure) => Reloaded::new(Vec::new(), Some((*failure).shown())),
         }
     }
 
@@ -661,7 +831,8 @@ mod tests {
         std::fs::create_dir(root.join("sub")).expect("mkdir");
         std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
         std::fs::write(root.join("sub/slopvac.toml"), LEXICON_OFF).expect("nested config");
-        let server = project_linter(&root).expect("a project");
+        let server = project_linter(&root);
+        assert!(server.failure.is_none(), "a project");
         (dir, root, server)
     }
 
@@ -689,6 +860,131 @@ mod tests {
             .findings
             .iter()
             .any(|f| f.rule_id.to_string() == LEXICON)
+    }
+
+    /// A buffer chooses the same genre whatever its kind: the probe engine reads a
+    /// reStructuredText buffer with its own adapter, as the lint of the buffer does. The path
+    /// `design/` is a weight 3 signal of `internal`, whose minimum score is 3.
+    #[rstest::rstest]
+    #[case::markdown("design/a.md")]
+    #[case::mdx("design/a.mdx")]
+    #[case::restructuredtext("design/a.rst")]
+    fn a_buffer_of_any_kind_gets_the_detected_genre(#[case] path: &str) {
+        let (_dir, root, server) = nested_project();
+        let project = Arc::clone(&server.linter.project);
+        let epoch = project.epoch().expect("a loaded project");
+        let config = LoadedConfig::without_files(root.clone());
+        let detected = project.detected_genre(
+            epoch,
+            path,
+            "# Notes\n\nText.\n",
+            &config,
+            Path::new(path),
+            std::slice::from_ref(&root),
+        );
+        assert_eq!(
+            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            Some("internal")
+        );
+    }
+
+    /// An indented `# Changelog` is a heading only in MDX, where it scores the `change-comms`
+    /// heading signal (3, the minimum), and that genre turns the history rule off. The
+    /// extension decides the kind whatever its case, as discovery in `slopvac lint` reads it.
+    const MDX_CHANGELOG: &str =
+        "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n";
+
+    #[test]
+    fn an_upper_case_mdx_buffer_gets_the_genre_of_mdx() {
+        let (_dir, root, server) = nested_project();
+        let project = Arc::clone(&server.linter.project);
+        let epoch = project.epoch().expect("a loaded project");
+        let config = LoadedConfig::without_files(root.clone());
+        let detected = project.detected_genre(
+            epoch,
+            "doc.MDX",
+            MDX_CHANGELOG,
+            &config,
+            Path::new("doc.MDX"),
+            std::slice::from_ref(&root),
+        );
+        assert_eq!(
+            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            Some("change-comms")
+        );
+    }
+
+    /// A `# Changelog` line is a heading only when the buffer is read as Markdown, where it
+    /// scores the `change-comms` heading signal (3, the minimum). An HTML read makes every
+    /// line a paragraph and scores no heading, so the buffer gets the default genre.
+    const HTML_CHANGELOG: &str = "# Changelog\n\n<p>The retry loop landed.</p>\n";
+
+    #[test]
+    fn an_html_buffer_gets_the_genre_of_html() {
+        let (_dir, root, server) = nested_project();
+        let project = Arc::clone(&server.linter.project);
+        let epoch = project.epoch().expect("a loaded project");
+        let config = LoadedConfig::without_files(root.clone());
+        let detected = project.detected_genre(
+            epoch,
+            "doc.html",
+            HTML_CHANGELOG,
+            &config,
+            Path::new("doc.html"),
+            std::slice::from_ref(&root),
+        );
+        assert_eq!(
+            detected.map(|g| g.id.as_str().to_owned()).as_deref(),
+            Some("consumer")
+        );
+    }
+
+    /// Read as front matter, the block would give the buffer the genre `change-comms`, which
+    /// turns the history rule off. An HTML buffer has no front matter, so the rule reports.
+    const HTML_FRONT_MATTER: &str = "---\nslopvac:\n  v: 3\n  genre: change-comms\n---\n\
+        <p>The retry loop landed in commit 3f9a2c1 after the outage.</p>\n";
+
+    #[test]
+    fn an_html_buffer_ignores_a_front_matter_genre() {
+        let (_dir, root, server) = nested_project();
+        let linted = server
+            .linter
+            .lint(
+                &root.join("doc.html").display().to_string(),
+                HTML_FRONT_MATTER,
+            )
+            .expect("linted");
+        let rules: Vec<String> = linted
+            .findings
+            .iter()
+            .map(|f| f.rule_id.to_string())
+            .collect();
+        assert!(
+            rules
+                .iter()
+                .any(|r| r == "core:docs-discipline.history-internal-reference"),
+            "{rules:?}"
+        );
+    }
+
+    #[test]
+    fn an_upper_case_mdx_buffer_lints_as_mdx() {
+        let (_dir, root, server) = nested_project();
+        let linted = server
+            .linter
+            .lint(&root.join("doc.MDX").display().to_string(), MDX_CHANGELOG)
+            .expect("linted");
+        let rules: Vec<String> = linted
+            .findings
+            .iter()
+            .map(|f| f.rule_id.to_string())
+            .collect();
+        assert!(
+            !rules
+                .iter()
+                .any(|r| r == "core:docs-discipline.history-internal-reference"),
+            "{rules:?}"
+        );
     }
 
     #[test]

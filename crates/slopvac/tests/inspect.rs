@@ -86,6 +86,11 @@ fn fixture_rules() -> Vec<(Vec<String>, String)> {
             let kind = rule["match"]["kind"].as_str().expect("kind").to_owned();
             out.push((genres.clone(), kind));
         }
+        // The catalogue also holds the spelling rule that the engine generates for the
+        // locale, a substitution rule in `ste-words` (docs/contract/profiles.md).
+        if v["id"] == "ste-words" {
+            out.push((genres.clone(), "substitution".to_owned()));
+        }
     }
     out
 }
@@ -102,22 +107,6 @@ fn rules_lists_every_core_rule_with_a_count_line() {
         text.ends_with(&format!("{n} rule(s) in {categories} category(ies)\n")),
         "{text}"
     );
-}
-
-#[test]
-fn rules_text_row_shows_id_kind_severity_scope_and_source() {
-    let text = stdout(&["rules", "--category", "ai-residue"]);
-    let row: Vec<&str> = text.lines().next().unwrap().split_whitespace().collect();
-    assert_eq!(&row[..4], [CHAT_LEAKAGE, "pattern", "error", "prose"]);
-}
-
-#[test]
-fn category_and_kind_filters_combine() {
-    let text = stdout(&["rules", "--category", "orwell", "--kind", "judgement"]);
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 2, "{text}");
-    assert!(lines[0].starts_with("core:orwell.concrete-floor "));
-    assert_eq!(lines[1], "1 rule(s) in 1 category(ies)");
 }
 
 #[test]
@@ -206,27 +195,6 @@ fn rules_markdown_groups_rules_under_category_headings() {
         "{md}"
     );
     assert!(md.contains("- Severity: `error`"), "{md}");
-}
-
-#[test]
-fn explain_text_shows_the_rule_in_full() {
-    let text = stdout(&["explain", CHAT_LEAKAGE]);
-    assert!(
-        text.starts_with("core:ai-residue.chat-leakage -- Delete chat-session leakage\n"),
-        "{text}"
-    );
-    assert!(
-        text.contains("kind: pattern   severity: error   scope: prose"),
-        "{text}"
-    );
-    assert!(
-        text.contains("<!-- slopvac-allow: rule=core:ai-residue.chat-leakage reason=quotation -->"),
-        "{text}"
-    );
-    assert!(
-        text.contains("Page: https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"),
-        "{text}"
-    );
 }
 
 #[test]
@@ -330,8 +298,6 @@ fn bare_2x_rule_id_points_at_migrate() {
 #[test]
 fn removed_options_point_at_the_replacement() {
     for args in [
-        &["rules", "--profile", "strict"][..],
-        &["rules", "--rules-dir", "x"][..],
         &["explain", CHAT_LEAKAGE, "--profile", "strict"][..],
         &["explain", CHAT_LEAKAGE, "--rules-dir", "x"][..],
     ] {
@@ -419,35 +385,12 @@ fn rule_json(args: &[&str], file: &std::path::Path) -> Value {
 }
 
 #[test]
-fn a_rules_entry_changes_the_effective_severity_and_names_its_line() {
-    let (_dir, file) =
-        config("schema_version = 3\n\n[rules]\n\"ai-residue.chat-leakage\" = \"off\"\n");
-    let v = rule_json(&["explain", CHAT_LEAKAGE], &file);
-    assert_eq!(v["severity"], "error", "the shipped level stays visible");
-    assert_eq!(v["effective_severity"], "off");
-    assert_eq!(v["severity_from"], "project slopvac.toml:4:1");
-}
-
-#[test]
 fn a_qualified_rule_key_works_too() {
     let (_dir, file) = config(
         "schema_version = 3\n\n[rules]\n\"core:ai-residue.chat-leakage\" = \"suggestion\"\n",
     );
     let v = rule_json(&["explain", CHAT_LEAKAGE], &file);
     assert_eq!(v["effective_severity"], "suggestion");
-}
-
-#[test]
-fn a_category_entry_sets_every_rule_in_it() {
-    let (_dir, file) = config("schema_version = 3\n\n[categories]\norwell = \"suggestion\"\n");
-    let v = rule_json(&["rules", "--category", "orwell"], &file);
-    let rules = v["rules"].as_array().unwrap();
-    assert_eq!(rules.len(), 5);
-    assert!(
-        rules
-            .iter()
-            .all(|r| r["effective_severity"] == "suggestion")
-    );
 }
 
 #[test]
@@ -565,6 +508,34 @@ fn an_unknown_style_is_named_with_the_styles_that_ship() {
         .stderr(predicate::str::starts_with(
             "error[unknown-style]: unknown style \"chicago\"; the styles that ship are: ",
         ));
+}
+
+/// A judgement rule whose 2.x normal level differs from the level it ships with: it ships at
+/// `suggestion`, and the 2.x normal profile reviews it at `error` (`core:legacy-normal`).
+const CONCRETE_FLOOR: &str = "core:orwell.concrete-floor";
+
+/// A `core:legacy-*` style ships, so `rules` and `explain` read the levels it sets.
+#[test]
+fn rules_lists_the_judgement_rules_of_a_genre_under_a_legacy_style() {
+    let (_dir, file) = config("schema_version = 3\nstyles = [\"core:legacy-normal\"]\n");
+    let v = rule_json(
+        &["rules", "--kind", "judgement", "--genre", "consumer"],
+        &file,
+    );
+    let entry = v["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == CONCRETE_FLOOR)
+        .expect("the judgement rule is listed");
+    assert_eq!(entry["effective_severity"], "error");
+}
+
+#[test]
+fn explain_reads_the_level_that_a_legacy_style_sets() {
+    let (_dir, file) = config("schema_version = 3\nstyles = [\"core:legacy-normal\"]\n");
+    let v = rule_json(&["explain", CONCRETE_FLOOR], &file);
+    assert_eq!(v["effective_severity"], "error");
 }
 
 /// A base config and a project config that extends it, in one directory.
@@ -922,4 +893,80 @@ fn rule_ids(args: &[&str]) -> Vec<String> {
 fn a_qualified_category_filter_lists_the_rules_of_that_plugin() {
     let ids = rule_ids(&["rules", "--category", "core:terms", "--format", "json"]);
     assert_eq!(ids, [CASING]);
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: cmd:rules
+        #[test]
+        fn rules_text_row_shows_id_kind_severity_scope_and_source() {
+            let text = stdout(&["rules", "--category", "ai-residue"]);
+            let row: Vec<&str> = text.lines().next().unwrap().split_whitespace().collect();
+            assert_eq!(&row[..4], [CHAT_LEAKAGE, "pattern", "error", "prose"]);
+        }
+
+        /// Compat: opt:rules:--kind
+        #[test]
+        fn category_and_kind_filters_combine() {
+            let text = stdout(&["rules", "--category", "orwell", "--kind", "judgement"]);
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(lines.len(), 2, "{text}");
+            assert!(lines[0].starts_with("core:orwell.concrete-floor "));
+            assert_eq!(lines[1], "1 rule(s) in 1 category(ies)");
+        }
+
+        /// Compat: cmd:explain
+        #[test]
+        fn explain_text_shows_the_rule_in_full() {
+            let text = stdout(&["explain", CHAT_LEAKAGE]);
+            assert!(
+                text.starts_with("core:ai-residue.chat-leakage -- Delete chat-session leakage\n"),
+                "{text}"
+            );
+            assert!(
+                text.contains("kind: pattern   severity: error   scope: prose"),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "<!-- slopvac-allow: rule=core:ai-residue.chat-leakage reason=quotation -->"
+                ),
+                "{text}"
+            );
+            assert!(
+                text.contains(
+                    "Page: https://slopvac.github.io/slopvac/v3/rules/ai-residue/chat-leakage/"
+                ),
+                "{text}"
+            );
+        }
+
+        /// Compat: opt:explain:--config
+        #[test]
+        fn a_rules_entry_changes_the_effective_severity_and_names_its_line() {
+            let (_dir, file) =
+                config("schema_version = 3\n\n[rules]\n\"ai-residue.chat-leakage\" = \"off\"\n");
+            let v = rule_json(&["explain", CHAT_LEAKAGE], &file);
+            assert_eq!(v["severity"], "error", "the shipped level stays visible");
+            assert_eq!(v["effective_severity"], "off");
+            assert_eq!(v["severity_from"], "project slopvac.toml:4:1");
+        }
+
+        /// Compat: opt:rules:--config
+        #[test]
+        fn a_category_entry_sets_every_rule_in_it() {
+            let (_dir, file) =
+                config("schema_version = 3\n\n[categories]\norwell = \"suggestion\"\n");
+            let v = rule_json(&["rules", "--category", "orwell"], &file);
+            let rules = v["rules"].as_array().unwrap();
+            assert_eq!(rules.len(), 5);
+            assert!(
+                rules
+                    .iter()
+                    .all(|r| r["effective_severity"] == "suggestion")
+            );
+        }
+    }
 }

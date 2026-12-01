@@ -3,25 +3,33 @@
 //! The config decides which plugins load (threat model X6). The lock pins each one. The load
 //! derives the trusted tree hash from the lock and the cached archive (`Store::verified_tree`),
 //! hashes the installed tree again and compares the two before the loader reads a file.
+//! A code plugin loads only when the caller's [`TrustQuery`] trusts that installation. The
+//! trust check runs before any parsing past the manifest, compiling, registering or budget
+//! charge, but not before the integrity pass reads the files from disk.
 //! A plugin the lock lacks, a tree that is absent or differs from its digest, an extension API
-//! this build does not implement and a `requires` loop each stop the run.
+//! this build does not implement, a code plugin without trust and a `requires` loop each stop
+//! the run.
 
-use std::collections::HashSet;
-#[cfg(feature = "test-support")]
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 use semver::Version;
 use slopvac_model::{ApiVersion, PackId};
 #[cfg(feature = "test-support")]
 use slopvac_plugins::extract::tree_hash_capturing_files_observed;
-use slopvac_plugins::extract::{ExtractError, Limits as ExtractLimits, tree_hash_capturing_files};
+use slopvac_plugins::extract::{
+    ExtractError, Limits as ExtractLimits, TreeHash, tree_hash_capturing_files,
+};
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId as LockPackId, PackKind as LockKind};
-use slopvac_plugins::sign::RESERVED_ID;
+use slopvac_plugins::sign::{KeyPolicy, PublicKey, RESERVED_ID};
 use slopvac_plugins::sync::{Store, SyncError};
+use slopvac_plugins::{PluginError, RunError};
+use slopvac_rules::RuleSet;
 
 use crate::messages::PackMessage;
 use crate::source::MemorySource;
-use crate::{Budget, Limits, LoadedPack, PackError, PackKind, Packs, Source, to_lock_id};
+use crate::source_cause::SourceCause;
+use crate::{Budget, Limits, LoadedPack, Manifest, PackError, PackKind, Packs, Source, to_lock_id};
 
 /// What a test hangs on the hash pass of a load: called for each file right after it is read.
 #[cfg(feature = "test-support")]
@@ -48,6 +56,17 @@ pub enum SyncedError {
     NotInstalled {
         /// The plugin id.
         id: String,
+    },
+    /// The OCI source of a signed entry does not parse. Sync parses the source before it
+    /// fetches anything, so it installed nothing: the text and the code are those of
+    /// [`Self::NotInstalled`], and the source keeps the kind of the parse failure only.
+    #[error("{}", PackMessage::NotInstalled { id: String::from(.id) })]
+    SourceUnparsed {
+        /// The plugin id.
+        id: String,
+        /// The kind of the parse failure.
+        #[source]
+        cause: SourceCause,
     },
     /// The stored tree differs from the lock digest. The run exits 2.
     #[error("{}", PackMessage::Tampered { id: String::from(.id) })]
@@ -91,6 +110,10 @@ pub enum SyncedError {
         /// The field that differs: `id`, `version` or `kind`.
         field: &'static str,
     },
+    /// The policy holds no pin for the key that signed the lock entry, on the entry's registry
+    /// host and namespace. The text names the next step: pin a key, or update after a rotation.
+    #[error("{0}")]
+    Signature(#[source] Box<SyncError>),
     /// Plugins require each other in a loop.
     #[error("{}", PackMessage::RequiresCycle { cycle: crate::messages::join_cycle(.cycle) })]
     RequiresCycle {
@@ -107,6 +130,111 @@ pub enum SyncedError {
         /// The version requirement.
         requirement: String,
     },
+    /// A code plugin has no recorded trust, so none of its files load. The run exits 2.
+    #[error("{}", PluginError::Untrusted(String::from(.id)))]
+    Untrusted {
+        /// The plugin id.
+        id: String,
+    },
+    /// A code plugin's tree differs from the one that was trusted, so none of its files load.
+    /// The run exits 2.
+    #[error("{}", PluginError::HashMismatch(String::from(.id)))]
+    ChangedAfterTrust {
+        /// The plugin id.
+        id: String,
+    },
+    /// The trust store could not answer for a code plugin, so none of its files load. A store
+    /// failure is not a missing approval. The run exits 2.
+    #[error("{}", PackMessage::TrustUnchecked { id: String::from(.id) })]
+    TrustUnchecked {
+        /// The plugin id.
+        id: String,
+        /// Why the store could not answer.
+        #[source]
+        source: TrustQueryError,
+    },
+}
+
+/// The trust state of a code plugin's installed tree, as the caller's trust store records it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Trust {
+    /// Trust is recorded for this plugin at this tree hash.
+    Trusted,
+    /// No trust is recorded for this plugin.
+    Untrusted,
+    /// Trust is recorded for this plugin at another tree hash: its files changed after trust.
+    Changed,
+}
+
+/// Why a trust store gave no answer. It carries no path, because the store's own errors can
+/// name one outside the project.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum TrustQueryError {
+    /// The trust store could not be read.
+    #[error("{}", PackMessage::TrustStoreUnreadable)]
+    StoreUnreadable,
+}
+
+/// The installation that a trust answer is about. A load fills it after it has verified the
+/// tree against the lock, from what it holds, so the answer needs no second read of the tree.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub struct TrustSubject<'a> {
+    /// The lock entry of the plugin.
+    pub locked: &'a LockedPack,
+    /// The installed root: the extracted tree directory that the load read.
+    pub root: &'a Path,
+    /// The tree hash that the load verified the root against.
+    pub tree: &'a TreeHash,
+    /// The bytes of `slopvac-plugin.toml` that the integrity pass captured under that hash.
+    pub manifest_bytes: &'a [u8],
+    /// The manifest, parsed from `manifest_bytes`.
+    pub manifest: &'a Manifest,
+    /// The key that the load's pin check verified the entry's signature with, or `None` for an
+    /// entry that is not signed. Trust binds it, as `plugins trust` records it.
+    pub signer: Option<&'a PublicKey>,
+}
+
+impl<'a> TrustSubject<'a> {
+    /// The installation of `locked` at `root`, verified against `tree`, with the captured
+    /// `manifest_bytes`, the `manifest` parsed from them, and the key `signer` that the pin
+    /// check verified it with.
+    #[must_use]
+    pub const fn new(
+        locked: &'a LockedPack,
+        root: &'a Path,
+        tree: &'a TreeHash,
+        manifest_bytes: &'a [u8],
+        manifest: &'a Manifest,
+        signer: Option<&'a PublicKey>,
+    ) -> Self {
+        Self {
+            locked,
+            root,
+            tree,
+            manifest_bytes,
+            manifest,
+            signer,
+        }
+    }
+}
+
+/// Answers the trust state of each code plugin that a load reaches. A load asks only about
+/// code plugins, and a data plugin needs no answer.
+///
+/// The subject holds what the load verified: the lock entry, the root, the tree hash and the
+/// manifest bytes, from which an implementation can rebuild the plugin's launch spec without
+/// opening the tree again. The launch context that a trust hash also covers, such as the
+/// child environment, `PATH` and the publisher fingerprint, belongs to the implementation. It
+/// must come from the same context that recorded trust, or a trusted plugin reads as untrusted.
+pub trait TrustQuery {
+    /// The trust state of the installation `subject`.
+    ///
+    /// # Errors
+    /// [`TrustQueryError`] when the store cannot answer. The load then refuses the plugin.
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError>;
 }
 
 impl SyncedError {
@@ -127,8 +255,11 @@ impl SyncedError {
         use crate::messages::code_of;
         Some(match self {
             Self::Pack(e) => return e.code(),
+            Self::Signature(e) => return Some(e.code()),
             Self::NotLocked { .. } => code_of!(NotLocked { id }),
-            Self::NotInstalled { .. } => code_of!(NotInstalled { id }),
+            Self::NotInstalled { .. } | Self::SourceUnparsed { .. } => {
+                code_of!(NotInstalled { id })
+            }
             Self::Tampered { .. } => code_of!(Tampered { id }),
             Self::TooLarge { .. } => code_of!(TooLarge { id, part, cap }),
             Self::StoreUnreadable { .. } => code_of!(StoreUnreadable { id }),
@@ -142,13 +273,25 @@ impl SyncedError {
                     requirement
                 })
             }
+            Self::Untrusted { id } => return host_code(&PluginError::Untrusted(id.clone())),
+            Self::ChangedAfterTrust { id } => {
+                return host_code(&PluginError::HashMismatch(id.clone()));
+            }
+            // A store that cannot answer reports the code of a trust store failure.
+            Self::TrustUnchecked { .. } => RunError::setup_failed(String::new()).code(),
         })
     }
 }
 
-/// The highest extension API this build implements.
-fn host_api() -> u64 {
-    ApiVersion::SUPPORTED.into_iter().max().map_or(0, u64::from)
+/// The code of a plugin host refusal, read from the host's message catalog, so the trust
+/// refusals of a load report the same code as the host's and no code is written twice.
+// Follow-up: switch to a typed accessor once `slopvac-plugins` publishes one for these codes.
+fn host_code(refusal: &PluginError) -> Option<&'static str> {
+    let code = refusal.slopvac_code();
+    slopvac_plugins::message_entries()
+        .iter()
+        .map(|entry| entry.code)
+        .find(|known| *known == code)
 }
 
 fn lock_id(id: &PackId) -> Result<LockPackId, SyncedError> {
@@ -194,8 +337,7 @@ fn dependency_order(requested: &[PackId], lock: &Lockfile) -> Result<Vec<LockedP
 }
 
 /// Check the installed manifest against the lock entry and the API this build implements.
-fn check_manifest(locked: &LockedPack, pack: &LoadedPack) -> Result<(), SyncedError> {
-    let manifest = pack.manifest();
+fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), SyncedError> {
     let id = locked.id.to_string();
     let kind = match manifest.kind {
         PackKind::Data => LockKind::Data,
@@ -215,10 +357,42 @@ fn check_manifest(locked: &LockedPack, pack: &LoadedPack) -> Result<(), SyncedEr
         return Err(differs("kind"));
     }
     let api = u64::from(manifest.slopvac_api.get());
-    if api > host_api() {
+    if api > u64::from(ApiVersion::highest_supported().get()) {
         return Err(SyncedError::ApiUnsupported { id, api });
     }
+    if api != locked.slopvac_api {
+        return Err(differs("slopvac_api"));
+    }
+    if !same_requires(locked, manifest) {
+        return Err(differs("requires"));
+    }
     Ok(())
+}
+
+/// Whether the manifest requires the plugins whose ids the lock entry lists, compared as sets of
+/// ids: the lock keeps the ids only.
+pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
+    let declared: BTreeSet<&str> = manifest.requires.iter().map(|r| r.id.as_str()).collect();
+    let pinned: BTreeSet<&str> = locked.requires.iter().map(LockPackId::as_str).collect();
+    declared == pinned
+}
+
+/// Refuse a code plugin unless `trust` trusts the installation `subject`. A data plugin needs
+/// no answer, and nor does a code plugin that provides no file this load reads, such as one
+/// with only hooks or `prime` snippets: the load uses nothing of it, and its hooks are checked
+/// for trust when they start (plugin-protocol.md, section 1). Run after [`check_manifest`], so
+/// the manifest kind agrees with the lock kind.
+fn check_trust(subject: &TrustSubject<'_>, trust: &dyn TrustQuery) -> Result<(), SyncedError> {
+    if subject.locked.kind == LockKind::Data || !subject.manifest.provides.needs_data_trust() {
+        return Ok(());
+    }
+    let id = subject.locked.id.to_string();
+    match trust.trust(subject) {
+        Ok(Trust::Trusted) => Ok(()),
+        Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
+        Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
+        Err(source) => Err(SyncedError::TrustUnchecked { id, source }),
+    }
 }
 
 /// Check that each plugin the manifest requires is loaded already, at a satisfying version.
@@ -245,21 +419,41 @@ fn check_requirements(pack: &LoadedPack, loaded: &[LoadedPack]) -> Result<(), Sy
     Ok(())
 }
 
-/// Load the plugins in `requested`, and the plugins they require, from `lock` and `store`.
+/// Load the plugins in `requested`, and the plugins they require, from `lock` and `store`. A
+/// path source that names a directory under `project_root` loads from that directory, which
+/// sync used in place.
 ///
 /// The result is in dependency order. The built-in core is not part of it: put it first with
 /// [`Packs::with_synced`].
 ///
+/// A signed entry loads only while `policy` pins its signing key for the registry host and
+/// namespace of its source. The load checks each plugin before it reads a file of the plugin.
+///
 /// # Errors
-/// [`SyncedError`]: a plugin the lock does not pin ([`SyncedError::NotLocked`]), a tree that is
+/// [`SyncedError`]: a plugin the lock does not pin ([`SyncedError::NotLocked`]), a signing key
+/// with no pin in `policy` for the entry ([`SyncedError::Signature`]), a tree that is
 /// absent or differs from its digest, an unsupported extension API, a manifest that disagrees
-/// with the lock, an unmet requirement, a `requires` cycle, or a file that does not load.
+/// with the lock, a code plugin that `trust` does not trust ([`SyncedError::Untrusted`]),
+/// that changed after trust ([`SyncedError::ChangedAfterTrust`]) or that `trust` cannot answer
+/// for ([`SyncedError::TrustUnchecked`]), an unmet requirement, a
+/// `requires` cycle, or a file that does not load.
 pub fn load_synced(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
+    trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_synced_within(requested, lock, store, &mut Budget::default())
+    load_synced_within(
+        requested,
+        lock,
+        project_root,
+        store,
+        trust,
+        policy,
+        &mut Budget::default(),
+    )
 }
 
 /// Like [`load_synced`], and charges `budget` as each pack loads: file bytes as they are read,
@@ -277,13 +471,19 @@ pub fn load_synced(
 pub fn load_synced_within(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
+    trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     load_inner(
         requested,
         lock,
+        project_root,
         store,
+        trust,
+        policy,
         budget,
         #[cfg(feature = "test-support")]
         None,
@@ -298,36 +498,98 @@ pub fn load_synced_within(
 /// As [`load_synced_within`].
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a load takes its lock, root, store, trust, keys and budget apart"
+)]
 pub fn load_synced_observed(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
+    trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<Vec<LoadedPack>, SyncedError> {
-    load_inner(requested, lock, store, budget, Some(after_hash))
+    load_inner(
+        requested,
+        lock,
+        project_root,
+        store,
+        trust,
+        policy,
+        budget,
+        Some(after_hash),
+    )
 }
 
+// The test seam adds the eighth argument.
+#[cfg_attr(
+    feature = "test-support",
+    expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys and budget apart"
+    )
+)]
 fn load_inner(
     requested: &[PackId],
     lock: &Lockfile,
+    project_root: &Path,
     store: &Store,
+    trust: &dyn TrustQuery,
+    policy: &KeyPolicy,
     budget: &mut Budget,
     #[cfg(feature = "test-support")] mut after_hash: Option<HashObserver<'_>>,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     let mut loaded: Vec<LoadedPack> = Vec::new();
     for locked in dependency_order(requested, lock)? {
         let id = locked.id.to_string();
-        if locked.slopvac_api > host_api() {
+        if locked.slopvac_api > u64::from(ApiVersion::highest_supported().get()) {
             return Err(SyncedError::ApiUnsupported {
                 id,
                 api: locked.slopvac_api,
             });
         }
-        // The hash comes from the lock and the cached archive, never from a store record, and
-        // the tree must hash to it before any file is read (threat model E8).
+        // The pin of the signing key decides whether the entry loads. The check runs before the
+        // load reads a file.
+        let signer = match slopvac_plugins::sync::verified_signer(&locked, store, policy) {
+            Ok(signer) => signer,
+            // Sync parses the source before it fetches anything, so it installed nothing.
+            Err(SyncError::Fetch { source, .. }) => {
+                return Err(SyncedError::SourceUnparsed {
+                    id,
+                    cause: SourceCause::of(&source),
+                });
+            }
+            // A cached manifest that is absent: sync installed nothing.
+            Err(SyncError::OfflinePackMissing { .. }) => {
+                return Err(SyncedError::NotInstalled { id });
+            }
+            Err(
+                e @ (SyncError::Unsigned { .. }
+                | SyncError::Sign { .. }
+                | SyncError::SignatureDiffersFromLock { .. }),
+            ) => return Err(SyncedError::Signature(Box::new(e))),
+            // A cached file that hashes to something other than its name.
+            Err(SyncError::DigestMismatch { .. }) => return Err(SyncedError::Tampered { id }),
+            Err(source) => {
+                return Err(SyncedError::StoreUnreadable {
+                    id,
+                    source: Box::new(source),
+                });
+            }
+        };
+        // The hash comes from the lock and the cached archive, or from the lock alone for a
+        // directory that sync used in place, never from a store record, and the tree must hash
+        // to it before any file is read (threat model E8).
         // STUB(slopvac-8l4.9.28): the executable set is empty until config supplies it.
-        let tree = match store.verified_tree(&locked, &HashSet::new(), ExtractLimits::default()) {
+        let tree = match store.installed_tree(
+            project_root,
+            &locked,
+            &HashSet::new(),
+            ExtractLimits::default(),
+        ) {
             Ok(Some(tree)) => tree,
             Ok(None) => return Err(SyncedError::NotInstalled { id }),
             // The cached archive hashes to something other than the lock pins: a hash was
@@ -378,8 +640,23 @@ fn load_inner(
             LockKind::Data => Source::Pack,
             LockKind::Code => Source::Plugin,
         };
-        let pack = LoadedPack::load_within(&MemorySource::new(files), origin, budget)?;
-        check_manifest(&locked, &pack)?;
+        // The integrity pass above has read every file once. From the captured bytes,
+        // `check_manifest` compares the manifest with the lock, and then `check_trust` runs. The
+        // trust check runs before any parsing past the manifest, compiling, registering or
+        // budget charge, but not before the integrity pass reads the files from disk. An
+        // unreadable file in an untrusted plugin reports `SyncedError::StoreUnreadable`,
+        // because the install is damaged whatever its trust state.
+        let source = MemorySource::new(files);
+        // `load_checked` reads the manifest before it calls the check, so the captured bytes
+        // are there whenever the check runs.
+        let manifest_bytes = source.bytes(crate::MANIFEST_FILE).unwrap_or_default();
+        let pack = LoadedPack::load_checked(&source, origin, budget, |m| {
+            check_manifest(&locked, m)?;
+            check_trust(
+                &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),
+                trust,
+            )
+        })?;
         check_requirements(&pack, &loaded)?;
         loaded.push(pack);
     }
@@ -391,25 +668,55 @@ impl Packs {
     /// order. File kinds and harnesses are not part of a pack, so no data pack can add one.
     ///
     /// # Errors
-    /// [`SyncedError`] as for [`load_synced`], and for the registries of [`Packs::new`].
+    /// [`SyncedError`] as for [`load_synced`], and for the registries of [`Packs::new`]. That
+    /// includes [`PackError::Artifact`] with [`crate::ArtifactFault::Invalid`] for a plugin tagger that
+    /// emits a tag in `reserved`, the context tags the project's config declares, arriving as
+    /// `SyncedError::Pack(PackError::Artifact { .. })`. That refusal has no stable code:
+    /// [`PackError::code`] returns `None`. A caller with no such contexts passes `&[]`.
     pub fn with_synced(
         requested: &[PackId],
         lock: &Lockfile,
+        project_root: &Path,
         store: &Store,
+        trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
+        reserved: &[String],
     ) -> Result<Self, SyncedError> {
-        Self::with_synced_within(requested, lock, store, Limits::default())
+        Self::with_synced_within(
+            requested,
+            lock,
+            project_root,
+            store,
+            trust,
+            policy,
+            Limits::default(),
+            reserved,
+            &[],
+        )
     }
 
     /// Like [`Packs::with_synced`], under `limits` for the run. The core pack counts toward the
-    /// same budget as the synced plugins.
+    /// same budget as the synced plugins. The rules of `built_in`, the sets the caller ships
+    /// beside the core pack such as the term-casing rules, count as the core's: their ids join
+    /// the core's before any plugin rule is checked, so a clash with either is one class, and
+    /// the refusal names the lowest qualified id of that class before any duplicate id.
     ///
     /// # Errors
     /// As [`Packs::with_synced`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys, budget and built-in rules apart"
+    )]
     pub fn with_synced_within(
         requested: &[PackId],
         lock: &Lockfile,
+        project_root: &Path,
         store: &Store,
+        trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
         limits: Limits,
+        reserved: &[String],
+        built_in: &[&RuleSet],
     ) -> Result<Self, SyncedError> {
         let mut budget = Budget::new(limits);
         let mut packs = vec![LoadedPack::load_within(
@@ -417,7 +724,15 @@ impl Packs {
             Source::Core,
             &mut budget,
         )?];
-        packs.extend(load_synced_within(requested, lock, store, &mut budget)?);
-        Ok(Self::new_within(packs, limits)?)
+        packs.extend(load_synced_within(
+            requested,
+            lock,
+            project_root,
+            store,
+            trust,
+            policy,
+            &mut budget,
+        )?);
+        Ok(Self::new_checked(packs, limits, reserved, built_in)?)
     }
 }

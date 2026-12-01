@@ -16,6 +16,9 @@ Every output comes from one snapshot of its source, so the crate cannot drift fr
   2.x ruleset, each profile's per-rule defaults, from
   `docs/contract/compat/profiles/mapping.json`, and each category's own weight, from the
   2.x ruleset.
+- `tests/fixtures/preserve/checklist-2x.json`: the review checklist that 2.x selects for
+  each of its genres at each profile, as 2.x itself prints it for `slopvac rules --kind
+  judgement --genre <genre> --profile <profile> --format json`.
 - `tests/fixtures/preserve/refused-blocklist.json`: the word blocklist layouts that
   `--preserve-behavior` refuses, with the key each refusal names.
 - `tests/fixtures/preserve/vectors.json`: what `expand()` and `build_regions()` in
@@ -25,6 +28,10 @@ Every output comes from one snapshot of its source, so the crate cannot drift fr
   what the 2.x engine (`engine_states` in `scripts/contract/profile_mapping.py`)
   resolves for each scenario on each listed file: the level of every rule and the
   budget and weight of every category, under 2.x names.
+- `tests/fixtures/preserve/migration-e2e.json`: the level the 2.x engine gives every
+  rule in each Markdown document of the fixture repositories listed in
+  `MIGRATION_E2E_MEASURED`, under 3.0 ids, from each fixture's own 2.x config. A rule
+  that 3.0 removed keeps its 2.x level under its 2.x id, in the document's `removed` map.
 
 `--check` regenerates in memory and exits 1, naming each stale or missing file, without
 writing. `--out DIR` writes or checks a copy of the crate layout instead of the crate.
@@ -321,6 +328,13 @@ BLOCKLIST_SCENARIOS = {
     ),
 }
 
+# The fixture repositories of the migration end-to-end suite (crates/slopvac/tests/migration_e2e.rs),
+# and the ones whose 2.x levels it checks after `migrate --preserve-behavior`. The others are
+# refused by `--preserve-behavior` or migrate without it, so 2.x levels do not apply to them.
+MIGRATION_E2E_DIR = ROOT / "crates" / "slopvac" / "tests" / "fixtures" / "migration_e2e"
+MIGRATION_E2E_MEASURED = ("blocklist-guard", "directives-steering", "pyproject")
+
+
 def _load_converter():
     spec = importlib.util.spec_from_file_location(
         "convert_rules_v2_to_v3",
@@ -520,6 +534,55 @@ REFUSED_BLOCKLIST_LAYOUTS = {
         "overrides[0].profile",
     ),
 }
+
+
+def checklist_2x_json() -> str:
+    """The review checklist that 2.x selects for each of its genres at each profile.
+
+    Each entry is what 2.x prints for `slopvac rules --kind judgement --genre <genre>
+    --profile <profile> --format json` (`list_rules` in `slopvac/cli.py`), reduced to each
+    rule's `rule_id` and `tier`. The command keeps the rules of the categories whose
+    `recommended_for` names the genre. Its md form, the checklist an agent reads, drops a rule
+    whose tier is `Tier.EXCLUDED` at the profile, and the JSON form writes that tier as
+    `"tier": "excluded"` (`rule.tier_for(profile).value`). So the checklist is the entries
+    whose tier is not `excluded`.
+    """
+    import os
+    import tempfile
+
+    from click.testing import CliRunner
+    from slopvac.cli import main as cli_main
+    from slopvac.genres import GENRES
+
+    runner = CliRunner()
+    selection: dict[str, dict[str, list[dict[str, str]]]] = {}
+    cwd = os.getcwd()
+    # 2.x reads the nearest config for its locale rule. An empty directory has none, so the
+    # capture does not depend on where the generator runs.
+    with tempfile.TemporaryDirectory() as empty:
+        os.chdir(empty)
+        try:
+            for profile in PROFILES:
+                for genre in GENRES:
+                    args = ["rules", "--kind", "judgement", "--genre", genre.name]
+                    args += ["--profile", profile, "--format", "json"]
+                    result = runner.invoke(cli_main, args)
+                    if result.exit_code != 0:
+                        raise SystemExit(
+                            f"2.x `slopvac {' '.join(args)}` exited {result.exit_code}"
+                        )
+                    rules = json.loads(result.stdout)["rules"]
+                    selection.setdefault(profile, {})[genre.name] = sorted(
+                        ({"rule_id": r["rule_id"], "tier": r["tier"]} for r in rules),
+                        key=lambda r: r["rule_id"],
+                    )
+        finally:
+            os.chdir(cwd)
+    doc = {
+        "_doc": "The review checklist that 2.x selects for each of its genres at each profile: the rules that 2.x `slopvac rules --kind judgement --genre <genre> --profile <profile> --format json` lists, with each rule's tier. A rule whose tier is `excluded` is not on the checklist. Contract test M6 (docs/contract/profiles.md) reads this file.",
+        "selection": selection,
+    }
+    return json.dumps(doc, indent=1, sort_keys=True) + "\n"
 
 
 def refused_blocklist_json() -> str:
@@ -783,6 +846,64 @@ def vectors_json(ruleset, rules: dict[str, str], categories: dict[str, str]) -> 
     return json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def _e2e_config(root: Path) -> Path:
+    """The one 2.x config at the top of a fixture repository."""
+    found = [
+        root / name
+        for name in ("slopvac.toml", ".slopvac.toml", "pyproject.toml")
+        if (root / name).is_file()
+    ]
+    if len(found) != 1:
+        raise AssertionError(f"{root.name}: expected one 2.x config, found {found}")
+    return found[0]
+
+
+def migration_e2e_json(rules: dict[str, str]) -> str:
+    """What 2.x resolves for each document of each measured fixture repository.
+
+    The 2.x engine loads the fixture's own config file (`load_config`, so a
+    `.slopvac.toml` or a `[tool.slopvac]` table reads as 2.x read it) and resolves each
+    Markdown document under the fixture root. The word blocklist counts as set for a
+    file when its resolved `vocabulary.path` is set, as 2.x ran the sweep then. Levels
+    are under 3.0 ids. A rule that 3.0 removed (`REMOVED_RULES`) has no 3.0 id, so its
+    2.x level stays under its 2.x id in `removed`, and the suite checks that 3.0 gives
+    it no level.
+    """
+    from slopvac.config import load_config, resolve_for
+
+    fixtures = {}
+    for name in MIGRATION_E2E_MEASURED:
+        root = MIGRATION_E2E_DIR / name
+        config = load_config(_e2e_config(root))
+        files = {}
+        for path in sorted(root.rglob("*.md")):
+            rel = path.relative_to(root).as_posix()
+            blocklist = resolve_for(config, path).vocabulary.path is not None
+            _, resolved, states = reference.mapping.engine_states(
+                config.profile.value, config, str(path), blocklist=blocklist
+            )
+            files[rel] = {
+                "profile": resolved.profile.value,
+                "levels": {
+                    rules[qid]: state[1]
+                    for qid, state in sorted(states.items())
+                    if qid not in REMOVED_RULES
+                },
+                "removed": {
+                    qid: state[1]
+                    for qid, state in sorted(states.items())
+                    if qid in REMOVED_RULES
+                },
+            }
+        fixtures[name] = {"config": _e2e_config(root).name, "files": files}
+    data = {
+        "_generated": f"Generated by {GENERATOR}. Do not edit.",
+        "_doc": "The level of every rule that the 2.x engine gives each document of the fixture repositories under crates/slopvac/tests/fixtures/migration_e2e, under 3.0 ids, and under `removed` the level of each rule that 3.0 removed, under its 2.x id. crates/slopvac/tests/migration_e2e.rs checks that `migrate --preserve-behavior` keeps the levels and that 3.0 gives each removed rule no level.",
+        "fixtures": fixtures,
+    }
+    return json.dumps(data, indent=1, sort_keys=True) + "\n"
+
+
 def outputs() -> dict[str, str]:
     """Each generated file, keyed by its path relative to the crate."""
     ruleset = reference.mapping.engine_states("normal")[0]
@@ -790,6 +911,8 @@ def outputs() -> dict[str, str]:
     files = {
         "data/renames.toml": renames_toml(rules, categories, rule_less),
         "data/legacy/catalogue.toml": catalogue_toml(ruleset),
+        "tests/fixtures/preserve/checklist-2x.json": checklist_2x_json(),
+        "tests/fixtures/preserve/migration-e2e.json": migration_e2e_json(rules),
         "tests/fixtures/preserve/refused-blocklist.json": refused_blocklist_json(),
         "tests/fixtures/preserve/vectors.json": vectors_json(
             ruleset, rules, categories

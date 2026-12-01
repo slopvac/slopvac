@@ -489,7 +489,7 @@ fn managed_python_environments_are_refused_on_windows() {
         &lock_text(std::slice::from_ref(&w)),
         std::slice::from_ref(&w),
     );
-    let store = EnvStore::open(s.dir("envs"));
+    let store = EnvStore::open(s.dir("envs"), s.dir("project"));
     let installer = Installer {
         uv: PathBuf::from(r"C:\\nonexistent\\uv.exe"),
         python_install_dir: PathBuf::from(r"C:\\nonexistent\\python"),
@@ -1102,7 +1102,7 @@ mod unix_only {
         let wheels = demo();
         let vp = install(s, &lock_text(&wheels), &wheels);
         let uv = fake_uv(&s.dir(&format!("{store}-bin")), fake);
-        let env = EnvStore::open(s.dir(store))
+        let env = EnvStore::open(s.dir(store), s.dir("project"))
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
             .unwrap();
         Built { vp, env }
@@ -1126,6 +1126,7 @@ mod unix_only {
 
     fn gate(s: &Scratch, b: &Built) -> TrustGate {
         TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
+            .with_run_dir(s.dir("runs"))
             .with_managed_python(b.vp.name.clone(), b.env.clone())
     }
 
@@ -1216,7 +1217,7 @@ mod unix_only {
             &[(MANIFEST_FILE, manifest.as_bytes())],
         );
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
-        let store = EnvStore::open(s.dir("envs"));
+        let store = EnvStore::open(s.dir("envs"), s.dir("project"));
         let env = store
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
             .unwrap();
@@ -1225,6 +1226,7 @@ mod unix_only {
 
     fn wired(s: &Scratch, b: &Built, store: &EnvStore) -> TrustGate {
         TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
+            .with_run_dir(s.dir("runs"))
             .with_python_plugins(store)
             .unwrap()
     }
@@ -1281,7 +1283,7 @@ mod unix_only {
         let path = b.vp.root.join(MANIFEST_FILE);
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
         fs::write(&path, manifest("code", "command = \"plugin.py\"\n")).unwrap();
-        let empty = EnvStore::open(s.dir("no-envs"));
+        let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
             .with_python_plugins(&empty)
             .err()
@@ -1297,7 +1299,7 @@ mod unix_only {
         let s = Scratch::new("u-wire-captured-bad");
         let (mut b, _) = manifest_plugin(&s, PY_MANIFEST);
         b.vp.manifest = b"runtime = [".to_vec();
-        let empty = EnvStore::open(s.dir("no-envs"));
+        let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
             .with_python_plugins(&empty)
             .err()
@@ -1309,7 +1311,7 @@ mod unix_only {
     fn wiring_fails_closed_for_a_python_plugin_without_an_environment() {
         let s = Scratch::new("u-wire-missing");
         let (b, _) = manifest_plugin(&s, PY_MANIFEST);
-        let empty = EnvStore::open(s.dir("no-envs"));
+        let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
             .with_python_plugins(&empty)
             .err()
@@ -1331,7 +1333,7 @@ mod unix_only {
             &wheels,
             &[("slopvac-plugin.toml", PY_MANIFEST.as_bytes())],
         );
-        let empty = EnvStore::open(s.dir("no-envs"));
+        let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![vp])
             .with_python_plugins(&empty)
             .err()
@@ -1347,7 +1349,7 @@ mod unix_only {
         let s = Scratch::new("u-wire-native");
         let native = PY_MANIFEST.replace("runtime = \"python\"\npython = \"3.12\"\n", "");
         let (b, _) = manifest_plugin(&s, &native);
-        let empty = EnvStore::open(s.dir("no-envs"));
+        let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let g = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
             .with_python_plugins(&empty)
             .unwrap();
@@ -1374,12 +1376,17 @@ mod unix_only {
         ));
         let vp = install(&s, &lock, &[]);
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
-        let err = EnvStore::open(s.dir("envs"))
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
             .unwrap_err();
         assert!(matches!(err, PyEnvError::SourceOnly { .. }), "{err:?}");
         assert_eq!(log(&s, "envs"), "", "uv never ran");
-        assert_eq!(EnvStore::open(s.dir("envs")).list().unwrap(), []);
+        assert_eq!(
+            EnvStore::open(s.dir("envs"), s.dir("project"))
+                .list()
+                .unwrap(),
+            []
+        );
     }
 
     #[test]
@@ -1455,7 +1462,7 @@ mod unix_only {
                     ..Fake::real()
                 },
             );
-            let err = EnvStore::open(s.dir("envs"))
+            let err = EnvStore::open(s.dir("envs"), s.dir("project"))
                 .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
                 .unwrap_err();
             assert!(
@@ -1463,7 +1470,13 @@ mod unix_only {
                 "{what}: {err:?}"
             );
             assert!(!marker.exists(), "{what}: the replaced interpreter ran");
-            assert_eq!(EnvStore::open(s.dir("envs")).list().unwrap(), [], "{what}");
+            assert_eq!(
+                EnvStore::open(s.dir("envs"), s.dir("project"))
+                    .list()
+                    .unwrap(),
+                [],
+                "{what}"
+            );
         }
     }
 
@@ -1484,7 +1497,7 @@ mod unix_only {
             std::slice::from_ref(&w),
         );
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
-        let err = EnvStore::open(s.dir("envs"))
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
             .unwrap_err();
         assert!(matches!(err, PyEnvError::Wheel { .. }), "{err:?}");
@@ -1497,7 +1510,7 @@ mod unix_only {
         let wheels = demo();
         let vp = install(&s, &lock_text(&wheels), &wheels);
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
-        let store = EnvStore::open(s.dir("envs")).failing_record_writes();
+        let store = EnvStore::open(s.dir("envs"), s.dir("project")).failing_record_writes();
         let err = store
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
             .unwrap_err();
@@ -1511,7 +1524,7 @@ mod unix_only {
         let staging: Vec<_> = fs::read_dir(s.dir("envs/.staging")).unwrap().collect();
         assert!(staging.is_empty(), "staging is left behind: {staging:?}");
         assert!(
-            EnvStore::open(s.dir("envs"))
+            EnvStore::open(s.dir("envs"), s.dir("project"))
                 .load(&vp.tree, "3.12")
                 .unwrap()
                 .is_none()
@@ -1844,6 +1857,286 @@ mod unix_only {
         assert!(matches!(err, PluginError::Untrusted(_)), "{err:?}");
     }
 
+    /// An environment built on a wrapper interpreter at `interp/python` and trusted.
+    fn trusted_on_wrapper(s: &Scratch) -> (Built, TrustGate, PluginSpec, PathBuf) {
+        let w = s.dir("interp/python");
+        write_exec(
+            &w,
+            &format!("#!/bin/sh\nexec '{}' \"$@\"\n", python().display()),
+        );
+        let b = build_with(
+            s,
+            &Fake {
+                interpreter: w.clone(),
+                ..Fake::real()
+            },
+            "envs",
+        );
+        let (g, sp) = trusted(s, &b);
+        (b, g, sp, w)
+    }
+
+    #[rstest::rstest]
+    #[case::target_changed("target", "`<external>/python-other`")]
+    #[case::content_changed("content", "`<external>/python`")]
+    fn a_changed_interpreter_is_reported_without_its_absolute_path(
+        #[case] change: &str,
+        #[case] expected: &str,
+    ) {
+        let s = Scratch::new(&format!("u-interp-shown-{change}"));
+        let (b, g, sp, w) = trusted_on_wrapper(&s);
+        let text = format!(
+            "#!/bin/sh\n# upgraded\nexec '{}' \"$@\"\n",
+            python().display()
+        );
+        if change == "target" {
+            let other = s.dir("interp/python-other");
+            write_exec(&other, &text);
+            fs::remove_file(&w).unwrap();
+            std::os::unix::fs::symlink(&other, &w).unwrap();
+        } else {
+            write_exec(&w, &text);
+        }
+        let full = chain_texts(&b.env.verify_full().unwrap_err()).join("\n");
+        let quick = chain_texts(&g.check(&sp).unwrap_err()).join("\n");
+        for shown in [full, quick] {
+            assert!(!shown.contains(&s.0.display().to_string()), "{shown}");
+            assert!(shown.contains(expected), "{shown}");
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::inside_the_project("", "`interp/python`")]
+    #[case::outside_the_project("project", "`<external>/python`")]
+    fn a_changed_interpreter_shows_under_the_project_root(
+        #[case] project: &str,
+        #[case] expected: &str,
+    ) {
+        let s = Scratch::new(&format!("u-interp-root-{}", project.len()));
+        let root = fs::canonicalize(&s.0).unwrap().join(project);
+        let w = s.dir("interp/python");
+        let text =
+            |tag: &str| format!("#!/bin/sh\n# {tag}\nexec '{}' \"$@\"\n", python().display());
+        write_exec(&w, &text("first"));
+        let wheels = demo();
+        let vp = install(&s, &lock_text(&wheels), &wheels);
+        let fake = Fake {
+            interpreter: w.clone(),
+            ..Fake::real()
+        };
+        let uv = fake_uv(&s.dir("envs-bin"), &fake);
+        let env = EnvStore::open(s.dir("envs"), &root)
+            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .unwrap();
+        let b = Built { vp, env };
+        let (g, sp) = trusted(&s, &b);
+        write_exec(&w, &text("upgraded"));
+        let full = chain_texts(&b.env.verify_full().unwrap_err()).join("\n");
+        let quick = chain_texts(&g.check(&sp).unwrap_err()).join("\n");
+        for shown in [full, quick] {
+            assert!(shown.contains(expected), "{shown}");
+        }
+    }
+
+    /// Build on a wrapper interpreter at `interp/python` under `s`, with a store opened on
+    /// `project`. The environment is not loaded yet.
+    fn built_on_wrapper(s: &Scratch, project: &Path) -> (EnvStore, VerifiedPlugin, PathBuf) {
+        let w = s.dir("interp/python");
+        write_exec(
+            &w,
+            &format!("#!/bin/sh\nexec '{}' \"$@\"\n", python().display()),
+        );
+        let wheels = demo();
+        let vp = install(s, &lock_text(&wheels), &wheels);
+        let uv = fake_uv(
+            &s.dir("envs-bin"),
+            &Fake {
+                interpreter: w.clone(),
+                ..Fake::real()
+            },
+        );
+        let store = EnvStore::open(s.dir("envs"), project);
+        store
+            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .unwrap();
+        (store, vp, w)
+    }
+
+    /// As `built_on_wrapper`, and load the environment back from disk through that store.
+    fn loaded_on_wrapper(s: &Scratch, project: &Path) -> (ManagedEnv, PathBuf) {
+        let (store, vp, w) = built_on_wrapper(s, project);
+        let env = store
+            .load(&vp.tree, "3.12")
+            .unwrap()
+            .expect("the built environment is on disk");
+        (env, w)
+    }
+
+    /// Point `w` at a new interpreter, `interp/python-other`.
+    fn retarget(s: &Scratch, w: &Path) {
+        let other = s.dir("interp/python-other");
+        write_exec(&other, "#!/bin/sh\n# other\n");
+        fs::remove_file(w).unwrap();
+        std::os::unix::fs::symlink(&other, w).unwrap();
+    }
+
+    /// The full and the quick check each refuse with exactly this change, and the error has no
+    /// source to carry another text.
+    fn assert_changed(env: &ManagedEnv, path: &str, why: &str) {
+        for err in [
+            env.verify_full().unwrap_err(),
+            env.check_quick().unwrap_err(),
+        ] {
+            assert_eq!(
+                err.to_string(),
+                format!(
+                    "the Python environment changed: `{path}` {why}; \
+                     rebuild it and run `slopvac plugins trust`"
+                )
+            );
+            assert_eq!(
+                format!("{err:?}"),
+                format!("Changed {{ path: {path:?}, why: {why:?} }}")
+            );
+            assert!(std::error::Error::source(&err).is_none(), "{err:?}");
+        }
+    }
+
+    /// A project root the scratch directory holds, and an alias that points at it.
+    fn alias_to(s: &Scratch, target: &Path) -> PathBuf {
+        let alias = s.dir("alias");
+        std::os::unix::fs::symlink(target, &alias).unwrap();
+        alias
+    }
+
+    #[rstest::rstest]
+    #[case::reloaded_from_disk(false)]
+    #[case::aliased_project_root(true)]
+    fn a_retargeted_interpreter_shows_under_the_project_root(#[case] aliased: bool) {
+        let s = Scratch::new(&format!("u-interp-retarget-{aliased}"));
+        let root = fs::canonicalize(&s.0).unwrap();
+        let project = if aliased {
+            alias_to(&s, &root)
+        } else {
+            root.clone()
+        };
+        let (env, w) = loaded_on_wrapper(&s, &project);
+        retarget(&s, &w);
+        assert_changed(
+            &env,
+            "interp/python-other",
+            "is not the interpreter the build recorded",
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::plain_root(false)]
+    #[case::aliased_project_root(true)]
+    fn a_changed_recorded_interpreter_shows_under_the_project_root(#[case] aliased: bool) {
+        let s = Scratch::new(&format!("u-interp-recorded-{aliased}"));
+        let root = fs::canonicalize(&s.0).unwrap();
+        let project = if aliased {
+            alias_to(&s, &root)
+        } else {
+            root.clone()
+        };
+        let (env, w) = loaded_on_wrapper(&s, &project);
+        write_exec(
+            &w,
+            &format!(
+                "#!/bin/sh\n# upgraded\nexec '{}' \"$@\"\n",
+                python().display()
+            ),
+        );
+        assert_changed(&env, "interp/python", "changed size or modification time");
+    }
+
+    /// Where an alias points. `Root` holds the interpreter, `Project` does not, and `Missing`
+    /// does not exist.
+    #[derive(Clone, Copy)]
+    enum Place {
+        Missing,
+        Project,
+        Root,
+    }
+
+    /// The environment is on disk, built through the real root. A fresh store opens on an alias
+    /// that points at `at_open`, and the alias moves to `at_load` before the load. The
+    /// interpreter shows as `expected`: what the root at open gives, not what the root at load
+    /// would give.
+    #[rstest::rstest]
+    #[case::dangling_at_open(Place::Missing, Place::Root, "<external>/python-other")]
+    #[case::resolved_at_open(Place::Project, Place::Root, "<external>/python-other")]
+    #[case::holding_the_interpreter_at_open(Place::Root, Place::Project, "interp/python-other")]
+    #[case::holding_the_interpreter_then_dangling(
+        Place::Root,
+        Place::Missing,
+        "interp/python-other"
+    )]
+    fn the_alias_is_resolved_when_the_store_opens_not_when_it_loads(
+        #[case] at_open: Place,
+        #[case] at_load: Place,
+        #[case] expected: &str,
+    ) {
+        let s = Scratch::new(&format!(
+            "u-interp-late-{}-{}",
+            at_open as u8, at_load as u8
+        ));
+        let root = fs::canonicalize(&s.0).unwrap();
+        let project = s.dir("project");
+        fs::create_dir_all(&project).unwrap();
+        let place = |p: Place| match p {
+            Place::Missing => s.dir("not-there-yet"),
+            Place::Project => project.clone(),
+            Place::Root => root.clone(),
+        };
+        let (_, vp, w) = built_on_wrapper(&s, &root);
+        let alias = alias_to(&s, &place(at_open));
+        let store = EnvStore::open(s.dir("envs"), &alias);
+        fs::remove_file(&alias).unwrap();
+        std::os::unix::fs::symlink(place(at_load), &alias).unwrap();
+        let env = store.load(&vp.tree, "3.12").unwrap().expect("on disk");
+        retarget(&s, &w);
+        assert_changed(&env, expected, "is not the interpreter the build recorded");
+    }
+
+    #[test]
+    fn an_alias_redirected_after_load_does_not_widen_the_project() {
+        let s = Scratch::new("u-interp-redirected");
+        let root = fs::canonicalize(&s.0).unwrap();
+        let project = s.dir("project");
+        fs::create_dir_all(&project).unwrap();
+        let alias = alias_to(&s, &project);
+        let (env, w) = loaded_on_wrapper(&s, &alias);
+        // The interpreter lies outside the project the store resolved when it opened. The alias
+        // now points at a directory that holds it.
+        fs::remove_file(&alias).unwrap();
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        retarget(&s, &w);
+        assert_changed(
+            &env,
+            "<external>/python-other",
+            "is not the interpreter the build recorded",
+        );
+    }
+
+    #[test]
+    fn an_unreadable_interpreter_is_reported_without_its_absolute_path() {
+        let s = Scratch::new("u-interp-unreadable");
+        let (b, _, _, w) = trusted_on_wrapper(&s);
+        fs::set_permissions(&w, fs::Permissions::from_mode(0o111)).unwrap();
+        let readable = fs::File::open(&w).is_ok();
+        let result = b.env.verify_full();
+        fs::set_permissions(&w, fs::Permissions::from_mode(0o755)).unwrap();
+        if readable {
+            // Root reads a file whatever its mode, so the refusal cannot be provoked.
+            return;
+        }
+        let shown = chain_texts(&result.unwrap_err()).join("\n");
+        assert!(!shown.contains(&s.0.display().to_string()), "{shown}");
+        assert!(shown.contains("reading <external>/python: "), "{shown}");
+    }
+
     #[test]
     fn an_interpreter_changed_after_trust_refuses_the_spawn() {
         let s = Scratch::new("u-interp");
@@ -1898,7 +2191,7 @@ mod unix_only {
                 ..Fake::real()
             },
         );
-        let env = EnvStore::open(s.dir("envs"))
+        let env = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv, InstallNetwork::Offline), &vp.root, &vp.tree)
             .unwrap();
         env.verify_full().unwrap();
@@ -1923,7 +2216,7 @@ mod unix_only {
             },
         );
         // The plain fake environment has about 10 entries, 5 levels and 2 KB.
-        EnvStore::open(s.dir("envs"))
+        EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_test_bounds(40, 8, 100_000, Duration::from_secs(60))
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
     }
@@ -1960,7 +2253,13 @@ mod unix_only {
                 matches!(&err, PyEnvError::Refused(m) if m.contains(message)),
                 "{what}: {err:?}"
             );
-            assert_eq!(EnvStore::open(s.dir("envs")).list().unwrap(), [], "{what}");
+            assert_eq!(
+                EnvStore::open(s.dir("envs"), s.dir("project"))
+                    .list()
+                    .unwrap(),
+                [],
+                "{what}"
+            );
             let staging: Vec<_> = fs::read_dir(s.dir("envs/.staging")).unwrap().collect();
             assert!(staging.is_empty(), "{what}: staging left behind");
         }
@@ -1993,7 +2292,7 @@ mod unix_only {
                     ..Fake::real()
                 },
             );
-            EnvStore::open(s.dir(store))
+            EnvStore::open(s.dir(store), s.dir("project"))
                 .with_test_bounds(20_000, 32, 100_000, Duration::from_secs(60))
                 .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
         };
@@ -2032,7 +2331,7 @@ mod unix_only {
                 ..Fake::real()
             },
         );
-        let err = EnvStore::open(s.dir("envs"))
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
             .unwrap_err();
         assert!(
@@ -2086,7 +2385,7 @@ mod unix_only {
             },
         );
         let started = std::time::Instant::now();
-        let err = EnvStore::open(s.dir("envs"))
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .with_test_bounds(20_000, 32, 1 << 30, Duration::from_secs(1))
             .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
             .unwrap_err();
@@ -2113,7 +2412,7 @@ mod unix_only {
                 ..Fake::real()
             },
         );
-        let err = EnvStore::open(s.dir("envs"))
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv, InstallNetwork::Offline), &vp.root, &vp.tree)
             .unwrap_err();
         assert!(
@@ -2127,7 +2426,7 @@ mod unix_only {
     fn doctor_lists_an_environment_and_removes_it() {
         let s = Scratch::new("u-list");
         let b = build(&s);
-        let store = EnvStore::open(s.dir("envs"));
+        let store = EnvStore::open(s.dir("envs"), s.dir("project"));
         let listed = store.list().unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].path, b.env.root());
@@ -2144,7 +2443,7 @@ mod unix_only {
         let b = build(&s);
         fs::write(site(&b).join("evil.pth"), "import os\n").unwrap();
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
-        let store = EnvStore::open(s.dir("envs"));
+        let store = EnvStore::open(s.dir("envs"), s.dir("project"));
         let again = store
             .ensure(
                 &installer(uv, InstallNetwork::Online),
@@ -2216,7 +2515,7 @@ mod live {
 
     fn build(s: &Scratch, uv: &Path, wheels: &[Wheel<'_>]) -> Built {
         let vp = install(s, &lock_text(wheels), wheels);
-        let env = EnvStore::open(s.dir("envs"))
+        let env = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv.to_owned()), &vp.root, &vp.tree)
             .unwrap_or_else(|e| panic!("uv is present but the build failed: {e}"));
         Built { vp, env }
@@ -2236,6 +2535,7 @@ mod live {
 
     fn gate(s: &Scratch, b: &Built) -> TrustGate {
         TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
+            .with_run_dir(s.dir("runs"))
             .with_managed_python(b.vp.name.clone(), b.env.clone())
     }
 
@@ -2280,7 +2580,7 @@ mod live {
         let vp = install(&s, &lock_text(&wheels), &wheels);
         let request = pep440_specifier("^3.11").unwrap();
         assert_eq!(request, ">=3.11,<4");
-        let env = EnvStore::open(s.dir("envs"))
+        let env = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(
                 &Installer {
                     python: request,
@@ -2321,6 +2621,7 @@ mod live {
                 vec![],
                 vec![changed.vp.clone()],
             )
+            .with_run_dir(s.dir("runs"))
             .with_managed_python(changed.vp.name.clone(), changed.env.clone());
             let (hash, _) = g2.state(&changed.vp, &spec(&changed)).unwrap();
             assert_ne!(hash, trusted, "{what}");
@@ -2346,7 +2647,7 @@ mod live {
             &lock_text(std::slice::from_ref(&w)),
             std::slice::from_ref(&w),
         );
-        let err = EnvStore::open(s.dir("envs"))
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv), &vp.root, &vp.tree)
             .unwrap_err();
         assert!(
@@ -2373,7 +2674,7 @@ mod live {
             &lock_text(std::slice::from_ref(&w)),
             std::slice::from_ref(&w),
         );
-        let err = EnvStore::open(s.dir("envs"))
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
             .build(&installer(uv), &vp.root, &vp.tree)
             .unwrap_err();
         assert!(matches!(err, PyEnvError::Wheel { .. }), "{err:?}");

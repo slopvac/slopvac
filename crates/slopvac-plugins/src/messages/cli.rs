@@ -107,6 +107,42 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-registry")]
     #[text("The registry host. Default: ghcr.io.")]
     ArgRegistry,
+    /// Help for the `--key` option of `pin`.
+    #[code("plugins-help-arg-key")]
+    #[text(
+        "The publisher's minisign.pub file, or a file with only its base64 line. At most 4 KiB."
+    )]
+    ArgKey,
+    /// Help for the fingerprint argument of `rotate`.
+    #[code("plugins-help-arg-new-fingerprint")]
+    #[text("The fingerprint of the new key: 64 lowercase hex digits.")]
+    ArgNewFingerprint,
+    /// Help for the `--statement` option of `rotate`.
+    #[code("plugins-help-arg-statement")]
+    #[text("The rotation statement file. At most 4 KiB.")]
+    ArgStatement,
+    /// Help for the `--old-signature` option of `rotate`.
+    #[code("plugins-help-arg-old-signature")]
+    #[text("The signature of the statement by the pinned key. At most 4 KiB.")]
+    ArgOldSignature,
+    /// Help for the `--new-signature` option of `rotate`.
+    #[code("plugins-help-arg-new-signature")]
+    #[text("The signature of the statement by the new key. At most 4 KiB.")]
+    ArgNewSignature,
+    /// A namespace argument that is not a namespace.
+    #[code("plugins-arg-bad-namespace")]
+    #[text(
+        "a namespace is a lowercase letter followed by up to 63 lowercase letters, digits or hyphens"
+    )]
+    BadNamespace,
+    /// A fingerprint argument that is not 64 lowercase hex digits.
+    #[code("plugins-arg-bad-fingerprint")]
+    #[text("a fingerprint is 64 lowercase hex digits")]
+    BadFingerprint,
+    /// A `--registry` value that is not a registry host.
+    #[code("plugins-arg-bad-registry")]
+    #[text("a registry is a host name with an optional port, such as ghcr.io")]
+    BadRegistry,
     /// Help for the name argument of `new`.
     #[code("plugins-help-arg-name")]
     #[text("The id of the new plugin.")]
@@ -197,6 +233,11 @@ pub(crate) enum CliText {
     #[code("plugins-load-store-unreadable")]
     #[text("cannot read the cached files of plugin `{id}`")]
     LoadStoreUnreadable { id: String },
+    /// A code plugin that the loader does not load, because its installed manifest differs
+    /// from its lock entry in `field`.
+    #[code("plugins-load-manifest-mismatch")]
+    #[text("plugin `{id}`: the installed manifest has another {field} than the lock")]
+    LoadManifestMismatch { id: String, field: String },
     /// Sync extracted the plugin for the first time.
     #[code("plugins-change-installed")]
     #[text("installed")]
@@ -224,6 +265,35 @@ pub(crate) enum CliText {
         id: String,
         from: String,
         to: String,
+    },
+    /// `update` moved a plugin to a version that targets another extension API.
+    #[code("plugins-cli-update-api-changed")]
+    #[text("plugin `{id}`: extension API {from} → {to}")]
+    UpdateApiChanged {
+        id: String,
+        #[count]
+        from: u64,
+        #[count]
+        to: u64,
+    },
+    /// `update` moved a plugin to a version that requires more plugins and drops none. The
+    /// list writes each id in backticks, joined with `, `, for example `` `b`, `c` ``.
+    #[code("plugins-cli-update-requires-added")]
+    #[text("plugin `{id}`: adds {added} to its requirements")]
+    UpdateRequiresAdded { id: String, added: String },
+    /// `update` moved a plugin to a version that drops required plugins and adds none. The
+    /// list writes each id in backticks, joined with `, `, for example `` `b`, `c` ``.
+    #[code("plugins-cli-update-requires-dropped")]
+    #[text("plugin `{id}`: drops {removed} from its requirements")]
+    UpdateRequiresDropped { id: String, removed: String },
+    /// `update` moved a plugin to a version that both adds and drops required plugins. Each
+    /// list writes each id in backticks, joined with `, `, for example `` `b`, `c` ``.
+    #[code("plugins-cli-update-requires-changed")]
+    #[text("plugin `{id}`: adds {added} to its requirements and drops {removed}")]
+    UpdateRequiresChanged {
+        id: String,
+        added: String,
+        removed: String,
     },
     /// `update` found nothing newer in range.
     #[code("plugins-update-unchanged")]
@@ -292,6 +362,27 @@ pub(crate) enum CliText {
     #[code("plugins-why-no-envs")]
     #[text("the managed Python environments are not available")]
     WhyNoEnvs,
+    /// A reason that carries the code of its failure.
+    #[code("plugins-why-coded")]
+    #[text("{code}: {detail}")]
+    WhyCoded { code: String, detail: String },
+    /// A publisher key was pinned.
+    #[code("plugins-pinned")]
+    #[text("pinned key {fingerprint} for namespace `{namespace}` on {registry}")]
+    Pinned {
+        fingerprint: String,
+        namespace: String,
+        registry: String,
+    },
+    /// A key rotation replaced a pin.
+    #[code("plugins-rotated")]
+    #[text("rotated the key for namespace `{namespace}` on {registry} from {old} to {new}")]
+    Rotated {
+        namespace: String,
+        registry: String,
+        old: String,
+        new: String,
+    },
     /// Trust for a plugin was removed.
     #[code("plugins-untrusted")]
     #[text("removed the trust recorded for `{id}`")]

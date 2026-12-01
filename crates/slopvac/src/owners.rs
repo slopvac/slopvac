@@ -11,11 +11,34 @@ use slopvac_agents::claims;
 use slopvac_agents::review::{self, ReviewEnv};
 use slopvac_agents::{AgentsError, prime, setup};
 use slopvac_config::Discovery;
-use slopvac_styles::{BuiltinSource, StylePresets};
+use slopvac_messages::Catalog as _;
 use slopvac_terms::TermsError;
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
+use crate::report::unattended::Channel;
+use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
+
+mod messages;
+use messages::OwnersMessage;
+pub use messages::message_entries;
+
+/// An error with the code and the text of one entry.
+fn owned(message: &OwnersMessage) -> CliError {
+    CliError::new(message.code(), slopvac_messages::render(message))
+}
+
+/// The `output-failed` error of a write that failed, with the sentence that says what.
+fn output_failed(err: &std::io::Error) -> CliError {
+    let sentence = OwnersMessage::OutputFailed {
+        kind: err.kind().to_string(),
+    };
+    let refusal = IoMessage::OutputFailed {
+        detail: slopvac_messages::render(&sentence),
+    };
+    CliError::new(refusal.code(), refusal.text())
+}
 
 fn cwd() -> PathBuf {
     std::env::current_dir().unwrap_or_default()
@@ -24,12 +47,7 @@ fn cwd() -> PathBuf {
 fn write(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
-        .map_err(|err| {
-            CliError::new(
-                "output-failed",
-                format!("cannot write output: {}", err.kind()),
-            )
-        })
+        .map_err(|err| output_failed(&err))
 }
 
 /// A byte code from an owner crate's exit status.
@@ -42,18 +60,28 @@ fn shown(path: &str) -> String {
 }
 
 fn terms_error(err: &TermsError) -> CliError {
-    let (code, path) = match err {
-        TermsError::Io { path, .. } => ("terms-io", path),
-        TermsError::TooLarge { code, path, .. } => (*code, path),
-        TermsError::Parse { path, .. } => ("terms-parse", path),
-        TermsError::MissingSchemaVersion { path } => ("terms-missing-schema-version", path),
-        TermsError::SchemaVersion { path, .. } => ("terms-schema-version", path),
-        TermsError::UnknownKey { path, .. } => ("terms-unknown-key", path),
-        TermsError::Entry { path, .. } => ("terms-entry", path),
-    };
+    let (TermsError::Io { path, .. }
+    | TermsError::TooLarge { path, .. }
+    | TermsError::Parse { path, .. }
+    | TermsError::MissingSchemaVersion { path }
+    | TermsError::SchemaVersion { path, .. }
+    | TermsError::UnknownKey { path, .. }
+    | TermsError::Entry { path, .. }) = err;
     // The owner's own wording, with its path (carried as data) replaced whole.
     let message = err.to_string().replace(path.as_str(), &shown(path));
-    CliError::new(code, redact::redact_root(&message, &cwd()))
+    let detail = redact::redact_root(&message, &cwd());
+    match err {
+        // The terms crate owns the code of an oversized file.
+        TermsError::TooLarge { code, .. } => CliError::new(code, detail),
+        TermsError::Io { .. } => owned(&OwnersMessage::TermsIo { detail }),
+        TermsError::Parse { .. } => owned(&OwnersMessage::TermsParse { detail }),
+        TermsError::MissingSchemaVersion { .. } => {
+            owned(&OwnersMessage::TermsMissingSchemaVersion { detail })
+        }
+        TermsError::SchemaVersion { .. } => owned(&OwnersMessage::TermsSchemaVersion { detail }),
+        TermsError::UnknownKey { .. } => owned(&OwnersMessage::TermsUnknownKey { detail }),
+        TermsError::Entry { .. } => owned(&OwnersMessage::TermsEntry { detail }),
+    }
 }
 
 /// Name an owner's error from its fields. Every path the owner reports is relative to the
@@ -61,15 +89,14 @@ fn terms_error(err: &TermsError) -> CliError {
 /// to the run root or as `<external>/<file name>` outside it (policies.md, 1.7).
 pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
     let error = CliError::new(err.code(), agents_message(err, root));
-    match err.budget() {
-        Some((budget, limit)) => {
-            let mut data = crate::engine::budget_data_of(budget, limit);
-            if let Some(path) = err.input_path() {
-                data.insert("path".into(), path.into());
-            }
-            error.with_data(data)
-        }
-        None => error,
+    // A budget refusal carries its data only with the input it names: the data of
+    // `context-budget-exceeded` is the budget, the limit and the path together, or none.
+    // Without a path the message still names the budget and the limit.
+    match (err.budget(), err.input_path()) {
+        (Some((budget, limit)), Some(path)) => error.with_data(
+            slopvac_model::NoticeData::context_budget_exceeded(budget, limit as u64, path),
+        ),
+        _ => error,
     }
 }
 
@@ -78,47 +105,50 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
     // Every path in an `AgentsError` is relative to the root the caller passed. An absolute
     // path (a file the user named on the command line) replaces the root in `join`.
     let path = |p: &Path| redact::shown_path(&root.join(p), &cwd);
+    let say = |message: OwnersMessage| slopvac_messages::render(&message);
     match err {
-        AgentsError::UnsafeTarget(target) => {
-            format!("unsafe steering target: {}", path(Path::new(target)))
-        }
-        AgentsError::MalformedMarkers(p) => format!(
-            "malformed or ambiguous slopvac markers in {}; repair the begin/end pair first",
-            path(p)
-        ),
-        AgentsError::UnclosedFence(p) => format!(
-            "{} has an unterminated code fence that would hide the slopvac block; close the fence first",
-            path(p)
-        ),
-        AgentsError::Partial { changed, source } => format!(
-            "{}; already changed: {}",
-            agents_message(source, root),
-            changed
+        AgentsError::UnsafeTarget(target) => say(OwnersMessage::UnsafeTarget {
+            path: path(Path::new(target)),
+        }),
+        AgentsError::MalformedMarkers(p) => say(OwnersMessage::MalformedMarkers { path: path(p) }),
+        AgentsError::UnclosedFence(p) => say(OwnersMessage::UnclosedFence { path: path(p) }),
+        AgentsError::Partial { changed, source } => say(OwnersMessage::Partial {
+            message: agents_message(source, root),
+            changed: changed
                 .iter()
                 .map(|c| path(Path::new(c)))
                 .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        AgentsError::Text(e) => format!("text segmentation failed: {e}"),
+                .join(", "),
+        }),
+        AgentsError::Text(e) => say(OwnersMessage::TextFailed {
+            detail: e.to_string(),
+        }),
         AgentsError::Context(e) => e.to_string(),
-        AgentsError::InputBudget { shown, source } => {
-            format!("{}: {source}", slopvac_sanitize::line(shown))
-        }
-        AgentsError::NotUtf8(p) => format!("steering must be UTF-8: {}", path(p)),
-        AgentsError::Conflict(p) => format!("file changed during setup; retry: {}", path(p)),
-        AgentsError::NotManaged(p) => format!(
-            "{} is not a slopvac-managed file; move it aside to install it",
-            path(p)
-        ),
-        AgentsError::Io { path: p, source } => format!("{}: {source}", path(p)),
+        AgentsError::InputBudget { shown, source } => say(OwnersMessage::InputBudget {
+            shown: slopvac_sanitize::line(shown),
+            detail: source.to_string(),
+        }),
+        AgentsError::NotUtf8(p) => say(OwnersMessage::NotUtf8 { path: path(p) }),
+        AgentsError::Conflict(p) => say(OwnersMessage::Conflict { path: path(p) }),
+        AgentsError::NotManaged(p) => say(OwnersMessage::NotManaged { path: path(p) }),
+        AgentsError::Io { path: p, source } => say(OwnersMessage::Io {
+            path: path(p),
+            detail: source.to_string(),
+        }),
         AgentsError::Usage(m) | AgentsError::Coded { message: m, .. } => m.clone(),
         // The config crate's rendered text, which leads with its own `error[code]:` and names
         // paths as the user typed them.
         AgentsError::Config { code, source } => {
             let rendered = source.diagnostics();
-            let body = rendered
-                .strip_prefix(&format!("error[{code}]: "))
-                .unwrap_or(&rendered);
+            // The config crate's text leads with `error[<code>]: `. The same entry gives the
+            // prefix, and the space is layout.
+            let prefix = format!(
+                "{} ",
+                slopvac_messages::render(&SeverityMessage::LaterCode {
+                    code: code.to_string(),
+                })
+            );
+            let body = rendered.strip_prefix(&prefix).unwrap_or(&rendered);
             // Replace each path the owner named, whole, before any text inference.
             let mut body = body.to_owned();
             for named in source.paths() {
@@ -139,8 +169,8 @@ pub fn terms(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
 /// `slopvac genre`.
 pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
-    let presets = StylePresets(BuiltinSource);
-    let discovery = Discovery::new(&presets);
+    let presets = crate::lint_settings::presets();
+    let discovery = Discovery::new(presets);
     // The front matter policy is the project's: the nearest config of the directory of the
     // resolved file, as `lint` finds it. A config that cannot be read stops the command.
     let config_failure = std::cell::RefCell::new(None);
@@ -155,7 +185,8 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         match discovery.nearest(dir) {
             Ok(config) => {
                 let shown = shown(path);
-                let read = engine::read_block_under(text, &shown, config.as_deref());
+                let kind = slopvac_lsp::buffer_kind(&shown);
+                let read = engine::read_block_under(text, &shown, kind, config.as_deref());
                 block_failures
                     .borrow_mut()
                     .extend(engine::block_errors(&shown, text, &read));
@@ -180,19 +211,20 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         }
         match e {
             // The same code and wording as the lint path's refusal of an oversized document.
-            slopvac_context::Error::TooLarge { path, .. } => CliError::new(
-                "document-too-large",
-                format!(
-                    "{}: larger than the 64 MiB document limit",
-                    slopvac_sanitize::line(&shown(&path))
-                ),
-            ),
+            slopvac_context::Error::TooLarge { path, .. } => {
+                IoMessage::stdin_too_large(&slopvac_sanitize::line(&shown(&path)))
+            }
             // The lint path's code and wording for a file it refuses to read.
-            slopvac_context::Error::Unreadable { path } => CliError::new(
-                "input-unreadable",
-                format!("{}: cannot read", slopvac_sanitize::line(&shown(&path))),
-            ),
-            _ => CliError::new("genre-failed", message),
+            slopvac_context::Error::Unreadable { path } => {
+                let refusal = IoMessage::InputUnreadable {
+                    detail: IoMessage::StdinNotReadable {
+                        shown: slopvac_sanitize::line(&shown(&path)),
+                    }
+                    .text(),
+                };
+                CliError::new(refusal.code(), refusal.text())
+            }
+            _ => owned(&OwnersMessage::GenreFailed { detail: message }),
         }
     })?;
     write(out, &text)?;
@@ -210,13 +242,8 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
 
 /// `slopvac validate`.
 pub fn validate(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
-    let presets = StylePresets(BuiltinSource);
-    slopvac_config::validate::run(m, &cwd(), &presets, out).map_err(|err| {
-        CliError::new(
-            "output-failed",
-            format!("cannot write output: {}", err.kind()),
-        )
-    })
+    let presets = crate::lint_settings::presets();
+    slopvac_config::validate::run(m, &cwd(), presets, out).map_err(|err| output_failed(&err))
 }
 
 /// `slopvac setup`.
@@ -232,37 +259,82 @@ pub fn setup(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     Ok(outcome.exit)
 }
 
-/// `slopvac prime`.
-pub fn prime(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
-    let text = prime::run(m, &cli::command(), &cwd()).map_err(|e| agents_error(&e, &cwd()))?;
-    write(out, &text)?;
-    Ok(exit::PASS)
+/// The channel that the `report` topic names for a build of `version`, by the test that
+/// `report --unattended` uses.
+fn report_channel(version: &str) -> prime::ReportChannel {
+    match Channel::of(version) {
+        Channel::Stable => prime::ReportChannel::Stable,
+        Channel::Candidate => prime::ReportChannel::Candidate,
+    }
 }
 
-/// The model that wrote the revision, from `[review] author_model` of the nearest config.
-fn author_model(root: &Path) -> Result<Option<String>, CliError> {
-    let presets = StylePresets(BuiltinSource);
-    let found = Discovery::new(&presets)
-        .nearest(root)
-        .map_err(|e| engine::config_error(&e, root))?;
-    Ok(found
-        .and_then(|config| config.project_value(&["review", "author_model"]))
-        .and_then(|value| value.as_str().map(str::to_owned)))
+/// `slopvac prime`. The `report` topic follows this build's channel, by the test that
+/// `report --unattended` uses, and the consent in the user's record, which prime only reads.
+pub fn prime(
+    m: &ArgMatches,
+    env: &dyn crate::env::Env,
+    out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let channel = report_channel(env!("CARGO_PKG_VERSION"));
+    let consent = crate::report::consent::for_prime(env);
+    let text = prime::run(m, &cli::command(), &cwd(), channel, consent)
+        .map_err(|e| agents_error(&e, &cwd()))?;
+    write(out, &text)?;
+    Ok(exit::PASS)
 }
 
 /// `slopvac review`.
 ///
-/// No model provider is installed yet, so a run without `--dry-run` that needs one fails
-/// with `review-provider-missing`; `--dry-run` and the mechanical type call none.
-pub fn review(m: &ArgMatches, offline: bool, out: &mut dyn Write) -> Result<u8, CliError> {
-    let env = ReviewEnv {
-        offline,
-        author_model: author_model(&cwd())?,
-        ..ReviewEnv::default()
+/// `[review] provider`, `model` and `author_model` come from the resolved project config, and
+/// the flags win over them. The provider plugin starts only when the run calls it. A run that
+/// stops prints no plan; the notices known before it stopped go to `err_out`.
+pub fn review(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn crate::env::Env,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let root = cwd();
+    let presets = crate::lint_settings::presets();
+    let config = Discovery::new(presets)
+        .nearest(&root)
+        .map_err(|e| engine::config_error(&e, &root))?;
+    let value = |key: &str| {
+        config
+            .as_ref()
+            .and_then(|c| c.project_value(&["review", key]))
+            .and_then(|v| v.as_str().map(str::to_owned))
     };
-    let text = review::run(m, &env).map_err(|e| agents_error(&e, &cwd()))?;
-    write(out, &text)?;
-    Ok(exit::PASS)
+    let provider = value("provider").map(|id| {
+        crate::review_provider::PluginProvider::new(id, offline, env, &root, config.as_deref())
+    });
+    let review_env = ReviewEnv {
+        offline: crate::offline::project(offline, env, config.as_deref()),
+        provider: provider.as_ref().map(|p| p as &dyn review::ModelProvider),
+        author_model: value("author_model"),
+        reviewer_model: value("model"),
+    };
+    match review::run(m, &review_env) {
+        Ok(text) => {
+            write(out, &text)?;
+            Ok(exit::PASS)
+        }
+        Err(stopped) => Err(stopped_error(&stopped, err_out, &root)),
+    }
+}
+
+/// The error of a review that stopped, after its notices went to `err_out`. A notice that
+/// cannot be written must not hide the error: the error is what the run reports. The first
+/// failed write ends the notices, because the stream is broken.
+fn stopped_error(stopped: &review::Stopped, err_out: &mut dyn Write, root: &Path) -> CliError {
+    for notice in &stopped.notices {
+        if writeln!(err_out, "{}", slopvac_report::render_notice(notice)).is_err() {
+            // The stream is broken, so the notices after this one cannot reach it either.
+            break;
+        }
+    }
+    agents_error(&stopped.error, root)
 }
 
 /// `slopvac claims`. Reads the two named files and nothing else, so it needs no network.
@@ -281,7 +353,7 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
                     &engine::failure_report(&error),
                     &slopvac_report::NoSources,
                 )
-                .map_err(|err| CliError::new("render-failed", err.to_string()))?;
+                .map_err(|err| IoMessage::render_failed(err.to_string()))?;
                 write(out, &report)?;
             }
             return Err(error);
@@ -295,6 +367,129 @@ pub fn claims(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
 mod tests {
     use super::*;
     use rstest::rstest;
+
+    /// A writer that refuses every write.
+    struct Refusing;
+
+    impl Write for Refusing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        }
+    }
+
+    /// A writer that counts its calls and refuses each one.
+    #[derive(Default)]
+    struct Counting(usize);
+
+    impl Write for Counting {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn warning(code: &str) -> slopvac_model::Notice {
+        slopvac_model::Notice::from_catalog(
+            slopvac_model::NoticeLevel::Warning,
+            slopvac_model::NoticeMessage::new(
+                slopvac_model::KebabName::new(code).unwrap(),
+                slopvac_model::NonEmptyString::new("a notice").unwrap(),
+            ),
+        )
+    }
+
+    /// The first notice that cannot be written ends the notices: the stream is broken, and the
+    /// review error is still the result.
+    #[test]
+    fn a_failed_notice_write_ends_the_notices_and_keeps_the_error() {
+        let stopped = review::Stopped::new(
+            AgentsError::new_coded("review-provider-missing", "no provider"),
+            vec![
+                warning("review-model-unchecked"),
+                warning("review-model-same"),
+            ],
+        );
+        let mut err_out = Counting::default();
+
+        let error = stopped_error(&stopped, &mut err_out, Path::new("proj"));
+
+        assert_eq!(error.code, "review-provider-missing");
+        assert_eq!(err_out.0, 1, "writes after the first failed one");
+    }
+
+    /// A stopped review whose notices cannot be written still reports its own error.
+    #[test]
+    fn a_notice_that_cannot_be_written_leaves_the_review_error() {
+        let notice = slopvac_model::Notice::from_catalog(
+            slopvac_model::NoticeLevel::Warning,
+            slopvac_model::NoticeMessage::new(
+                slopvac_model::KebabName::new("review-model-unchecked").unwrap(),
+                slopvac_model::NonEmptyString::new("a notice").unwrap(),
+            ),
+        );
+        let stopped = review::Stopped::new(
+            AgentsError::new_coded("review-provider-missing", "no provider"),
+            vec![notice],
+        );
+
+        let error = stopped_error(&stopped, &mut Refusing, Path::new("proj"));
+
+        assert_eq!(error.code, "review-provider-missing");
+    }
+
+    /// `slopvac prime report` for a build of `version` whose user turned consent on shows the
+    /// unattended steps only on a release candidate. The record sits in a state directory of
+    /// its own, read through the same path as the command's.
+    #[rstest]
+    #[case::candidate("3.0.0-rc.1", true)]
+    #[case::stable("3.0.0", false)]
+    #[case::development("0.0.0", false)]
+    #[case::build_metadata("3.0.0+abc", false)]
+    fn prime_report_files_unattended_only_for_a_candidate_version(
+        #[case] version: &str,
+        #[case] unattended: bool,
+    ) {
+        let state = tempfile::tempdir().unwrap();
+        let dir = state.path().join("slopvac");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("reporting.json"),
+            br#"{"schema":1,"consent":"on","recorded":1700000000,"unattended":[]}"#,
+        )
+        .unwrap();
+        let env =
+            crate::env::MapEnv::new(&[("XDG_STATE_HOME", state.path().to_str().unwrap())], false);
+        let settings = prime::Settings {
+            report_channel: report_channel(version),
+            report_consent: crate::report::consent::for_prime(&env),
+            ..prime::Settings::default()
+        };
+        let text = prime::render(
+            Some("report"),
+            &settings,
+            &cli::command(),
+            Path::new("/nonexistent"),
+        )
+        .unwrap();
+        assert_eq!(
+            text.contains("--gh --unattended`. It files the issue and prints its URL."),
+            unattended,
+            "{text}"
+        );
+        assert_eq!(
+            text.contains("Unattended filing runs only on a release candidate."),
+            !unattended,
+            "{text}"
+        );
+    }
 
     // Owners report paths relative to the project. With a relative root, each variant shows
     // the root once.
@@ -328,5 +523,42 @@ mod tests {
         assert!(text.starts_with(&format!("error[{code}]: ")), "{text}");
         assert!(text.contains(expected), "{text}");
         assert!(!text.contains("proj/proj"), "{text}");
+    }
+
+    /// The `data` of the notice that a budget refusal reports in the JSON form: exactly the
+    /// budget, its limit and the shown input with an input path, and no `data` key without one.
+    /// Either way the message names the budget and its limit.
+    #[rstest]
+    #[case::with_an_input_path(
+        AgentsError::InputBudget {
+            shown: "new.md".to_owned(),
+            source: Box::new(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        },
+        Some(serde_json::json!({"budget": "sentences", "limit": 4321, "path": "new.md"}))
+    )]
+    #[case::without_an_input_path(
+        AgentsError::Context(slopvac_context::Error::SentenceLimit { limit: 4321 }),
+        None
+    )]
+    fn a_budget_refusal_carries_the_path_budget_data_or_none(
+        #[case] err: AgentsError,
+        #[case] expected: Option<serde_json::Value>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let error = agents_error(&err, Path::new("proj"));
+        let json = slopvac_report::render(
+            slopvac_report::Format::Json,
+            &engine::failure_report(&error),
+            &slopvac_report::NoSources,
+        )?;
+        let report: serde_json::Value = serde_json::from_str(&json)?;
+        let notice = &report["notices"][0];
+        assert_eq!(notice["code"], "context-budget-exceeded", "{report}");
+        assert_eq!(notice.get("data").cloned(), expected, "{report}");
+        // The catalog text of the sentence budget, with the limit of the case.
+        let names = "the text has more than 4321 sentences";
+        let message = notice["message"].as_str().unwrap_or_default();
+        assert!(message.contains(names), "{report}");
+        assert!(error.to_string().contains(names), "{error}");
+        Ok(())
     }
 }

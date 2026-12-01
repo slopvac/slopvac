@@ -15,7 +15,7 @@ use slopvac_plugins::hooks::Document;
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
 use slopvac_plugins::{
-    HookKind, HostConfig, Plugin, PluginDeclaration, PluginError, PluginSpec, SpawnGate,
+    HookKind, HostConfig, Launch, Plugin, PluginDeclaration, PluginError, PluginSpec, SpawnGate,
     StartError, Timeouts,
 };
 
@@ -32,17 +32,32 @@ pub fn manifest_of(root: &Path) -> Vec<u8> {
     }
 }
 
+/// A plugin manifest that meets the manifest schema: plugin `id` at `version`, of `kind`
+/// (`data` or `code`). A code manifest runs the program `plugin` natively, with no hooks.
+pub fn plugin_manifest(id: &str, version: &str, kind: &str) -> String {
+    let mut text = format!(
+        "schema_version = 3\nid = \"{id}\"\nversion = \"{version}\"\nslopvac_api = 1\nkind = \"{kind}\"\n"
+    );
+    if kind == "code" {
+        text.push_str(
+            "\n[plugin]\ncommand = \"plugin\"\nnetwork = false\nhooks = []\n\
+             features = { required = [], optional = [] }\n",
+        );
+    }
+    text
+}
+
 // Fixed-answer gates for the host protocol tests; the trust gate is tested in trust.rs.
 pub struct Allow;
 impl SpawnGate for Allow {
-    fn check(&self, _: &PluginSpec) -> Result<(), PluginError> {
-        Ok(())
+    fn check(&self, spec: &PluginSpec) -> Result<Launch, PluginError> {
+        Ok(Launch::as_named(spec))
     }
 }
 
 pub struct Deny(pub PluginError);
 impl SpawnGate for Deny {
-    fn check(&self, _: &PluginSpec) -> Result<(), PluginError> {
+    fn check(&self, _: &PluginSpec) -> Result<Launch, PluginError> {
         Err(self.0.clone())
     }
 }

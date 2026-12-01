@@ -71,6 +71,7 @@ fn a_catalog_of_only_text_entries_gets_no_table() {
 fn retired_codes_stay_listed_with_their_note() {
     let retired = [Retired {
         code: "old-code",
+        kind: Kind::Error,
         note: "Replaced by new-code.",
     }];
     let page = reference::page(&[], &retired);

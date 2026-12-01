@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 
+use crate::level::Level;
 use crate::load::{BlockKind, LoadedConfig};
 use crate::messages::ConfigText;
 use crate::presets::Presets;
@@ -142,6 +143,8 @@ impl GroupedKey {
 pub struct Resolved {
     entries: BTreeMap<Vec<String>, Vec<Contribution>>,
     scopes: usize,
+    /// Whether a listed style turned the genre layer off.
+    genre_layer_off: bool,
 }
 
 fn is_sticky(path: &[String]) -> bool {
@@ -149,6 +152,13 @@ fn is_sticky(path: &[String]) -> bool {
 }
 
 impl Resolved {
+    /// Whether the genre chain adds its settings. `false` when a listed style sets
+    /// `genre_settings = false` (config.md, section 1.1), whichever genre the document has.
+    #[must_use]
+    pub const fn genre_settings(&self) -> bool {
+        !self.genre_layer_off
+    }
+
     fn apply(&mut self, setting: Setting, scope: usize) {
         let clears_budget = matches!(
             setting.path.as_slice(),
@@ -292,7 +302,7 @@ impl Resolved {
             })
         };
         match (by_rule, by_category) {
-            (Some(r), Some(c)) if r.value != json!("off") && c.scope > r.scope => {
+            (Some(r), Some(c)) if r.value != json!(Level::Off.as_str()) && c.scope > r.scope => {
                 Some(floor(as_level(c, LevelFrom::Category)?))
             }
             (Some(r), _) => as_level(r, LevelFrom::Rule),
@@ -323,6 +333,12 @@ impl Resolved {
     #[must_use]
     pub fn get_by_any<'a>(&'a self, paths: &[Vec<&'a str>]) -> Option<&'a Json> {
         self.newest(paths.iter().cloned()).map(|c| &c.value)
+    }
+
+    /// The layer and location of the value that [`Resolved::get_by_any`] returns for `paths`.
+    #[must_use]
+    pub fn source_by_any<'a>(&'a self, paths: &[Vec<&'a str>]) -> Option<&'a ConfigSource> {
+        self.newest(paths.iter().cloned()).map(|c| &c.source)
     }
 
     fn floored(&self, mut level: ResolvedLevel, categories: &[&str]) -> ResolvedLevel {
@@ -506,20 +522,37 @@ impl ConfigLevel {
     /// The level a config value names, or `None` when it names neither `off` nor a severity.
     #[must_use]
     pub fn from_value(value: &Json) -> Option<Self> {
-        if value == "off" {
-            return Some(Self::Off);
-        }
-        serde_json::from_value(value.clone()).ok().map(Self::On)
+        serde_json::from_value::<Level>(value.clone())
+            .ok()
+            .map(Self::from)
     }
 
-    /// The config spelling: `off`, `suggestion`, `warning` or `error`.
+    /// The config spelling: `off`, `suggestion`, `warning` or `error`. It is the spelling of
+    /// [`Level`], which holds no copy of it here.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
+        self.level().as_str()
+    }
+
+    /// The [`Level`] that declares this level's name.
+    #[must_use]
+    pub const fn level(self) -> Level {
         match self {
-            Self::Off => "off",
-            Self::On(Severity::Suggestion) => "suggestion",
-            Self::On(Severity::Warning) => "warning",
-            Self::On(Severity::Error) => "error",
+            Self::Off => Level::Off,
+            Self::On(Severity::Suggestion) => Level::Suggestion,
+            Self::On(Severity::Warning) => Level::Warning,
+            Self::On(Severity::Error) => Level::Error,
+        }
+    }
+}
+
+impl From<Level> for ConfigLevel {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::Off => Self::Off,
+            Level::Suggestion => Self::On(Severity::Suggestion),
+            Level::Warning => Self::On(Severity::Warning),
+            Level::Error => Self::On(Severity::Error),
         }
     }
 }
@@ -561,6 +594,21 @@ impl LoadedConfig {
     /// Merge every layer for the file at `rel`, a path relative to the project root.
     #[must_use]
     pub fn resolve(&self, rel: &Path, inputs: &Inputs<'_>) -> Resolved {
+        self.resolve_detecting(rel, inputs, None)
+    }
+
+    /// As [`LoadedConfig::resolve`], with the genre that detection chose for the document.
+    /// It supplies the genre layer only when no `[[genres]]` block, front matter, directive
+    /// or flag names a genre: an explicit genre always wins and the layer then comes from it.
+    /// When [`Presets::genre_settings`] is `false` for the `styles` list, the layer is empty
+    /// whichever genre the document has.
+    #[must_use]
+    pub fn resolve_detecting(
+        &self,
+        rel: &Path,
+        inputs: &Inputs<'_>,
+        detected: Option<&str>,
+    ) -> Resolved {
         let mut out = Resolved::default();
         out.apply_all(core_defaults());
 
@@ -583,6 +631,7 @@ impl LoadedConfig {
         for settings in inputs.presets.style_layers(&listed) {
             out.apply_all(settings);
         }
+        out.genre_layer_off = !inputs.presets.genre_settings(&listed);
 
         // The genre can come from any layer above the genre layer, so pick the winner first.
         let genre_blocks = matching
@@ -594,8 +643,11 @@ impl LoadedConfig {
             .chain(inputs.directives)
             .chain(inputs.cli)
             .rfind(|s| s.path == ["genre"])
-            .and_then(|s| s.value.as_str());
-        if let Some(name) = genre {
+            .and_then(|s| s.value.as_str())
+            .or(detected);
+        if let Some(name) = genre
+            && out.genre_settings()
+        {
             for layer in inputs.presets.genre_chain(name) {
                 out.apply_all(layer);
             }
@@ -664,8 +716,5 @@ pub fn render_explain(config: &LoadedConfig, explained: &[Explained], root: &str
             let _ = writeln!(out, "    {replaced}");
         }
     }
-    // STUB(slopvac-8l4.12.70): front matter takes no part in resolution yet. Remove this line
-    // when that bead wires it in.
-    let _ = writeln!(out, "{}", ConfigText::ExplainFrontMatter);
     out
 }

@@ -30,6 +30,7 @@ use lsp_types::{
     TextDocumentSyncSaveOptions, TextEdit, Unregistration, UnregistrationParams, Uri,
     WorkspaceEdit,
 };
+use slopvac_engine::allow_directive;
 use slopvac_model::{Notice, PositionEncoding, Severity, SourceIndex};
 
 use slopvac_messages::render;
@@ -42,6 +43,9 @@ use crate::uri::{file_path, file_uri};
 
 /// How long a clean exit waits for queued diagnostics to reach the client.
 const FLUSH_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the end of a session waits for the lint worker to finish what is queued.
+const WORKER_WAIT: Duration = Duration::from_secs(5);
 
 /// How a served session ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +63,7 @@ pub struct Server {
     checks: Vec<Arc<dyn Check>>,
     hook: Option<PublishHook>,
     startup: Vec<Notice>,
+    startup_failure: Option<ConfigFailure>,
 }
 
 /// Called with the document uri while the document lock is held, after a diagnostics
@@ -74,7 +79,17 @@ impl Server {
             checks: Vec::new(),
             hook: None,
             startup: Vec::new(),
+            startup_failure: None,
         }
+    }
+
+    /// Show `failure` right after the handshake, the way a reload that fails shows it: on the
+    /// file that failed, until a later reload succeeds. It is the failure of the config the
+    /// linter was built from.
+    #[must_use]
+    pub fn with_startup_failure(mut self, failure: ConfigFailure) -> Self {
+        self.startup_failure = Some(failure);
+        self
     }
 
     /// Show `notices` to the client once, as `window/showMessage` warnings, right after the
@@ -164,22 +179,37 @@ impl Server {
             })
             .map_err(|_| ServerError::WorkerPanicked)?;
         let (jobs_tx, jobs_rx) = crossbeam_channel::unbounded::<String>();
+        let (worker_done_tx, worker_done) = crossbeam_channel::bounded::<()>(1);
+        // Joined only when it ends within `WORKER_WAIT`: a lint that does not end keeps it
+        // running until the process exits.
         let worker = {
             let shared = Arc::clone(&shared);
             let out = queue_tx.clone();
             std::thread::Builder::new()
                 .name("slopvac-lsp-lint".to_owned())
-                .spawn(move || worker(&shared, &jobs_rx, &out))
+                .spawn(move || {
+                    worker(&shared, &jobs_rx, &out);
+                    // The send fails only when `serve` stopped waiting, so no one needs it.
+                    let _ = worker_done_tx.send(());
+                })
                 .map_err(|_| ServerError::WorkerPanicked)?
         };
         // `initialize_finish` has taken the client's `initialized`, so the client is ready.
         for notice in &self.startup {
             show_warning(&queue_tx, notice);
         }
+        show_config_failure(&shared, self.startup_failure.as_ref(), &queue_tx);
         sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
         drop(jobs_tx);
-        worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+        // A worker that panicked drops its sender without sending, so the wait ends at once
+        // and the join reports the panic.
+        if !matches!(
+            worker_done.recv_timeout(WORKER_WAIT),
+            Err(crossbeam_channel::RecvTimeoutError::Timeout)
+        ) {
+            worker.join().map_err(|_| ServerError::WorkerPanicked)?;
+        }
         drop(queue_tx);
         if result.is_ok() {
             // Give the writer time to flush what is queued. A client that stopped reading
@@ -828,9 +858,8 @@ fn code_actions(shared: &Shared, p: &CodeActionParams) -> Vec<CodeActionOrComman
                 rule,
             ) {
                 let at = Position::new(line, 0);
-                let directive =
-                    // ast-grep-ignore: user-text-literal
-                    format!("<!-- slopvac-allow: rule={rule} reason={reason} -->{newline}");
+                let mut directive = allow_directive(rule.as_str(), &reason);
+                directive.push_str(newline);
                 actions.push(action(
                     render(&LspMessage::ActionAllow {
                         rule: rule.to_string(),

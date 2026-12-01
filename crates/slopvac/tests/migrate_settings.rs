@@ -209,3 +209,108 @@ fn a_nested_config_assigns_genres_by_paths_relative_to_its_own_directory()
     assert_eq!(sides(dir.path(), false, HISTORY_RULE)?, (1, 1));
     Ok(())
 }
+
+/// The history rule findings that `slopvac lint` itself reports for `path`.
+fn linted_history_count(path: &Path) -> Result<usize, Box<dyn Error>> {
+    let assert = slopvac()
+        .arg("lint")
+        .args(["--format", "json"])
+        .arg(path)
+        .assert();
+    let report: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout)?;
+    let findings = report["documents"][0]["findings"]
+        .as_array()
+        .ok_or("the report has no findings array")?;
+    Ok(findings
+        .iter()
+        .filter(|f| f["rule_id"] == HISTORY_RULE)
+        .count())
+}
+
+/// A document reaches the settings of the after side as it reaches a lint run
+/// (`docs/contract/config.md`, section 1.1): the genre of its `slopvac:` block, or the one that
+/// its content gives, picks the profile. The genre `change-comms` turns the history rule off,
+/// so the comparison counts what `slopvac lint` reports.
+///
+/// The detected case is MDX: an indented `# Changelog` is a heading in MDX, which has no
+/// indented code, and code in Markdown. It scores the `change-comms` heading signal (3, the
+/// minimum) only when the document is read as MDX.
+#[rstest]
+#[case::explicit_genre(
+    "doc.md",
+    "---\nslopvac:\n  v: 3\n  genre: change-comms\n---\n# Title\n\n\
+     The retry loop landed in commit 3f9a2c1 after the outage.\n",
+    0
+)]
+#[case::detected_in_mdx(
+    "doc.mdx",
+    "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
+    0
+)]
+#[case::detected_in_upper_case_mdx(
+    "doc.MDX",
+    "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
+    0
+)]
+#[case::no_block("doc.md", HISTORY, 1)]
+fn the_after_side_lints_a_document_as_slopvac_lint_does(
+    #[case] name: &str,
+    #[case] doc: &str,
+    #[case] expected: usize,
+) -> Result<(), Box<dyn Error>> {
+    // The 2.x root config gives the migration something to plan. `sub` holds a 3.0 config.
+    let dir = project("schema_version = 2\nprofile = \"normal\"\n", "Plain.\n")?;
+    fs::create_dir_all(dir.path().join("sub"))?;
+    fs::write(dir.path().join("sub/slopvac.toml"), "schema_version = 3\n")?;
+    let path = dir.path().join("sub").join(name);
+    fs::write(&path, doc)?;
+    let (_, after) = sides(dir.path(), false, HISTORY_RULE)?;
+    assert_eq!(after, linted_history_count(&path)?);
+    assert_eq!(after, expected);
+    Ok(())
+}
+
+/// One `prose-craft.negative-requirement` finding. 2.x reports it at `warning` under the
+/// normal profile. The `agent-instructions` genre, which `AGENTS.md` takes, turns it off.
+const NEGATIVE_REQUIREMENT: &str = "You cannot deploy without a token.\n";
+const NEGATIVE_REQUIREMENT_RULE: &str = "core:prose-craft.negative-requirement";
+
+/// 2.x had no genres, so `--preserve-behavior` keeps a 2.x level that a genre file changes
+/// (config.md, section 1.1). Without the flag, the migrated config lists no legacy style and the
+/// genre's level applies.
+#[rstest]
+#[case::preserved(true, (1, 1))]
+#[case::plain(false, (1, 0))]
+fn a_legacy_style_keeps_the_2x_level_against_a_genre_rule(
+    #[case] preserve_behavior: bool,
+    #[case] expected: (usize, usize),
+) -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 2\nprofile = \"normal\"\n",
+    )?;
+    fs::write(dir.path().join("AGENTS.md"), NEGATIVE_REQUIREMENT)?;
+    assert_eq!(
+        sides(dir.path(), preserve_behavior, NEGATIVE_REQUIREMENT_RULE)?,
+        expected
+    );
+    Ok(())
+}
+
+/// A directive that `slopvac lint` reports as an error is an error of the comparison too: the
+/// document was not checked as written. `network.offline` is no setting, so the directive is a
+/// `config-unknown-key` at its key, which starts at column 15 of line 1.
+#[test]
+fn a_bad_directive_stops_the_comparison_as_it_stops_a_lint() -> Result<(), Box<dyn Error>> {
+    let dir = project(
+        "schema_version = 2\nprofile = \"normal\"\n",
+        &format!("<!-- slopvac: network.offline=true -->\n{HYPHEN}"),
+    )?;
+    let result = sides(dir.path(), false, HYPHENS);
+    assert!(result.is_err(), "the comparison went on: {result:?}");
+    let text = result.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(text.contains("config-unknown-key"), "{text}");
+    assert!(text.contains("doc.md:1:15:"), "{text}");
+    Ok(())
+}

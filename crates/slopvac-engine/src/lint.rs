@@ -6,6 +6,7 @@
 //! describes. [`Engine::lint_all`] runs many inputs in parallel and keeps their order.
 
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -13,7 +14,8 @@ use frontmatter_spans::{FrontMatter, detect};
 use rayon::prelude::*;
 use slopvac_comments::Language;
 use slopvac_context::{
-    DeclaredContextTagger, DeclaredGenre, GenreRegistry, ResolveOptions, TagIndex, TagRegistry,
+    DeclaredContextTagger, DeclaredGenre, GenreAssignment, GenreRegistry, ResolveOptions, TagIndex,
+    TagRegistry,
 };
 use slopvac_diagrams::{
     Extraction, ExtractionStatus, Format as DiagramFormat, Signal, extract, extract_fenced,
@@ -22,7 +24,7 @@ use slopvac_model::{
     AiSignal, BomMode, CategoryId, CategoryName, ContextTag, Contexts, Document, Edit, Extent,
     Finding, Fix, GenreId, GenreReason, GenreResult, GenreSource, KebabName, LineCol,
     NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError, RuleId, RuleProvenance,
-    Severity, SourceIndex, Span,
+    Severity, SourceIndex, Span, SpanError,
 };
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
 use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
@@ -40,7 +42,7 @@ use crate::matching::{
 };
 use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
-use crate::prepare::{Prepared, Unit, with_html_prose};
+use crate::prepare::{Prepared, Unit, html_file, with_html_prose};
 use crate::rst::{RstAdapter, RstError, RstOptions};
 use crate::score::{CategoryInfo, score_document};
 use crate::settings::{Level, Settings};
@@ -68,6 +70,9 @@ pub enum Kind {
     Mdx,
     /// reStructuredText, read through docutils (see [`crate::rst`]).
     Rst,
+    /// A standalone HTML file. As in 2.x, the visible text of each source line is one
+    /// paragraph, and front matter is not read: see [`Input::html`].
+    Html,
     /// A source file in this language. Only its comments are prose: see
     /// [`Input::comments`].
     Comments(Language),
@@ -98,6 +103,9 @@ pub struct Input<'a> {
     /// project's front matter policy allows. The engine never reads a genre from the raw
     /// front matter; without this, a document declares none.
     pub declared_genre: Option<&'a str>,
+    /// The document read already, for the same text and kind. The engine reads it again
+    /// when unset.
+    pub(crate) preparsed: Option<&'a Preparsed>,
 }
 
 impl<'a> Input<'a> {
@@ -111,7 +119,15 @@ impl<'a> Input<'a> {
             bom: BomMode::Disk,
             relative_path: None,
             declared_genre: None,
+            preparsed: None,
         }
+    }
+
+    /// The same input with the document read already, so the engine does not read it again.
+    #[must_use]
+    pub const fn with_preparsed(mut self, preparsed: &'a Preparsed) -> Self {
+        self.preparsed = Some(preparsed);
+        self
     }
 
     /// The same input with the genre its front matter declares, already validated against
@@ -181,6 +197,23 @@ impl<'a> Input<'a> {
         }
     }
 
+    /// A standalone HTML file read from disk.
+    ///
+    /// The visible text of each source line is one paragraph, whatever elements it comes
+    /// from, so a sentence never runs over a line end. The text of all the elements on one line
+    /// joins, and a tag or comment between two words adds a space that maps to no source
+    /// bytes. `<pre>` is a code block, and inline `<code>`, `<kbd>` and `<samp>` are code
+    /// spans that add no words. `<script>`, `<style>`, `<noscript>`, `<template>`, `<head>`
+    /// and `<title>` give no prose. A decoded entity maps to the whole entity. Front matter
+    /// is not read.
+    #[must_use]
+    pub const fn html(path: &'a str, source: &'a str) -> Self {
+        Self {
+            kind: Kind::Html,
+            ..Self::markdown(path, source)
+        }
+    }
+
     /// A source file read from disk, linted in code-comment mode.
     ///
     /// Only the prose of the comments is read, and a finding points at its exact bytes in
@@ -226,6 +259,15 @@ pub enum EngineError {
     /// A pattern failed while matching, for example on a match limit.
     #[error(transparent)]
     Text(#[from] TextError),
+    /// A rule's pattern failed while matching, for example on a match limit. The text names the
+    /// rule by its qualified id and gives the reason, never the pattern or the document text.
+    #[error("{}", crate::messages::rule_match(.rule, .source))]
+    RuleMatch {
+        /// The qualified id of the rule that was matching.
+        rule: RuleId,
+        /// The failure.
+        source: TextError,
+    },
     /// A context tagger failed. The text is raw: it can hold a pattern, an id or a path, so
     /// `Display` escapes it and a caller that builds its own output escapes it once there.
     #[error("{}", crate::messages::context(&slopvac_sanitize::line(.0)))]
@@ -277,6 +319,10 @@ pub enum EngineError {
     /// A value the engine built broke a model invariant. This is a bug.
     #[error("{}", crate::messages::internal(.0))]
     Internal(String),
+    /// A span the engine built from its own read was reversed. This is a bug, and the span
+    /// error stays the source.
+    #[error("{}", crate::messages::internal(.0))]
+    Span(#[from] SpanError),
 }
 
 /// A rule that runs.
@@ -415,7 +461,7 @@ const fn format_name(format: DiagramFormat) -> &'static str {
 #[derive(Default)]
 struct DiagramResult {
     findings: Vec<Finding>,
-    /// Warnings for diagrams that were malformed or over a limit.
+    /// Warnings for diagrams that were malformed, over a limit or read by no rule.
     unchecked: Vec<Notice>,
     /// Info notices for diagrams of an unsupported type.
     notices: Vec<Notice>,
@@ -502,6 +548,50 @@ pub(crate) fn notice(level: NoticeLevel, message: &EngineNotice) -> Notice {
     let message = slopvac_model::NoticeMessage::try_from_catalog(message)
         .expect("the private engine catalog supplies valid notice messages");
     Notice::from_catalog(level, message)
+}
+
+/// The result of one lint run, as [`Engine::lint_outcome`] returns it.
+pub(crate) struct Linted {
+    /// The report of the document.
+    pub(crate) document: Document,
+    /// The run-level notices, as [`Engine::lint_with_notices`] returns them.
+    pub(crate) notices: Vec<Notice>,
+    /// How many reported findings had a fix that the run dropped, because the input is a
+    /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
+    /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
+    pub(crate) withheld_fixes: usize,
+}
+
+/// Drop the fix of every finding that must not carry one, and return how many fixes it
+/// dropped because the input is a standalone HTML file.
+///
+/// Two rules drop a fix, and they live only here, so the fix run, every report format and
+/// the language server's quick fixes all see no edit for such a finding:
+///
+/// - In every kind, the engine drops a fix whose final text holds a character that
+///   `slopvac-sanitize` treats as unsafe, other than a newline or a tab (policies section 1.8).
+/// - A standalone HTML file keeps no fix. Only the fixes that pass the first rule count, so
+///   the `fix-html-unavailable` count names fixes that another file kind keeps.
+///
+/// It runs on the findings the report keeps, after suppressions and genre settings, so the
+/// count covers only findings the user sees.
+fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
+    for finding in findings.iter_mut() {
+        if finding
+            .fix
+            .as_ref()
+            .is_some_and(|fix| !crate::fix::writes_safe_text(fix))
+        {
+            finding.fix = None;
+        }
+    }
+    if kind != Kind::Html {
+        return 0;
+    }
+    findings
+        .iter_mut()
+        .filter_map(|finding| finding.fix.take())
+        .count()
 }
 
 /// A notice for a typed code. The code comes from `data`, which only a constructor of one
@@ -645,20 +735,6 @@ impl Engine {
     #[must_use]
     pub fn with_taggers(mut self, tagger: TagRegistry) -> Self {
         self.tagger = tagger;
-        self
-    }
-
-    /// Replace the genres that choose each document's levels. A test seam: the engine loads
-    /// only the built-in genres, and they name rules of `core`, so a test that needs a genre
-    /// for the rules of another plugin supplies it here. It takes effect when the settings
-    /// assign genres to documents.
-    #[cfg(feature = "test-counters")]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn with_genres(mut self, genres: GenreRegistry) -> Self {
-        if self.genres.is_some() {
-            self.genres = Some(genres);
-        }
         self
     }
 
@@ -899,12 +975,80 @@ impl Engine {
             .collect()
     }
 
+    /// Read `input` once, with this engine's own RST adapter, so that [`Engine::lint`] over the
+    /// result sees what a lint without it would.
+    ///
+    /// # Errors
+    /// The parse errors that [`Engine::lint`] reports for the same input.
+    pub fn preparse(&self, input: &Input<'_>) -> Result<Preparsed, EngineError> {
+        Preparsed::read(input, &self.rst)
+    }
+
+    /// [`Engine::preparse`] for each of `inputs`, in parallel.
+    #[must_use]
+    pub fn preparse_all(&self, inputs: &[Input<'_>]) -> Vec<Result<Preparsed, EngineError>> {
+        inputs
+            .par_iter()
+            .map(|input| self.preparse(input))
+            .collect()
+    }
+
+    /// The genre of `input` as this engine chooses it for the document: what the document
+    /// declares, then a `[[genres]]` block, then detection, over this engine's own genres. An
+    /// engine whose settings carry no per-document assignments uses the genre of its settings.
+    /// A diagram has none.
+    ///
+    /// # Errors
+    /// [`EngineError`] when `pre` was read from another input or the choice fails.
+    pub fn detect_genre(
+        &self,
+        input: &Input<'_>,
+        pre: &Preparsed,
+    ) -> Result<Option<GenreResult>, EngineError> {
+        pre.check(input)?;
+        if matches!(input.kind, Kind::Diagram(_)) {
+            return Ok(None);
+        }
+        let front_matter = pre
+            .front
+            .clone()
+            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+        // The same text and sentences that the lint of the document detects its genre over.
+        let text = pre
+            .masked
+            .as_ref()
+            .map_or(input.source, |(_, lexical)| lexical.as_str());
+        let prepared = Prepared::new(text, &pre.parsed)?;
+        self.genre_of(input, &pre.parsed, &prepared, front_matter.as_ref())
+            .map(|(genre, _)| Some(genre))
+    }
+
+    /// Use `registry` for the genres of documents, such as one that holds the genres of
+    /// plugins. Call it right after [`Engine::new`], and only for settings that choose a genre
+    /// per document (`genre_assignments` set).
+    ///
+    /// # Errors
+    /// [`EngineError::Internal`] when the settings choose one genre for the run.
+    pub fn with_genres(mut self, registry: GenreRegistry) -> Result<Self, EngineError> {
+        if self.settings.genre_assignments.is_none() {
+            return Err(EngineError::Internal(
+                crate::messages::EnginePhrase::GenresNeedAssignments.text(),
+            ));
+        }
+        self.genres = Some(registry);
+        Ok(self)
+    }
+
     /// Lint one input.
     pub fn lint(&self, input: &Input<'_>) -> Result<Document, EngineError> {
         self.lint_with_notices(input).map(|(document, _)| document)
     }
 
     /// Lint one input and also return its run-level notices.
+    ///
+    /// A finding in a standalone HTML file carries no fix. A finding whose replacement holds a
+    /// character that `slopvac-sanitize` treats as unsafe, other than a newline or a tab,
+    /// carries none either.
     ///
     /// The notices are about the run, not about a check that failed to run. An extractor
     /// emits one at level `info` for unsupported content inside a supported input: the
@@ -916,41 +1060,34 @@ impl Engine {
         &self,
         input: &Input<'_>,
     ) -> Result<(Document, Vec<Notice>), EngineError> {
-        // Front matter is metadata, not prose: the parser reads only what follows it.
-        let front = match input.kind {
-            Kind::Diagram(_) | Kind::Rst | Kind::Comments(_) => None,
-            _ => detect(input.source),
+        self.lint_outcome(input)
+            .map(|linted| (linted.document, linted.notices))
+    }
+
+    /// [`Engine::lint_with_notices`], with the number of fixes the run withheld.
+    pub(crate) fn lint_outcome(&self, input: &Input<'_>) -> Result<Linted, EngineError> {
+        let owned;
+        let pre = if let Some(pre) = input.preparsed {
+            pre.check(input)?;
+            pre
+        } else {
+            owned = Preparsed::read(input, &self.rst)?;
+            &owned
         };
-        let body_start = front.as_ref().map_or(0, |b| b.body_start);
-        let front_span = front
-            .as_ref()
-            .map(|b| Span::new(0, b.body_start).expect("0 <= body start"))
-            .filter(|s| !s.is_empty());
-        let body = Span::new(body_start, input.source.len()).expect("body starts inside the file");
-        let front_matter = front.and_then(|b| FrontMatter::parse_block(input.source, b).ok());
-        let mut extra = Vec::new();
-        // The text rules read: the source, or the source with all but comment text blanked,
-        // and for the directive scan the same with directive text kept.
-        let mut masked = None;
-        let parsed = match input.kind {
-            Kind::Markdown => parse_markdown(input.source, body)?,
-            Kind::Mdx => parse_mdx(input.source, body)?,
-            Kind::Rst => self.parse_rst(input, &mut extra),
-            Kind::Diagram(_) => Parsed::default(),
-            Kind::Comments(language) => {
-                let text = comments::read(input.source, language)?;
-                masked = Some((text.masked, text.lexical));
-                text.parsed
-            }
-        };
+        let front_span = pre.front_span();
+        let front_matter = pre
+            .front
+            .clone()
+            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+        let mut extra = pre.extra.clone();
+        let masked = &pre.masked;
+        let parsed = &pre.parsed;
         let text = masked
             .as_ref()
             .map_or(input.source, |(_, lexical)| lexical.as_str());
         let index = SourceIndex::new(input.source, input.bom);
-        let parsed = with_html_prose(input.source, &index, parsed)?;
-        let prepared = Prepared::new(text, &parsed)?;
-        let (genre, tags) =
-            self.genre_and_tags(input, &parsed, &prepared, front_matter.as_ref())?;
+        let prepared = Prepared::new(text, parsed)?;
+        let (genre, tags) = self.genre_and_tags(input, parsed, &prepared, front_matter.as_ref())?;
         let lines = Lines::new(input.source);
         let lookup = |id: &str| self.directive_target(id);
         let directives = match input.kind {
@@ -960,13 +1097,15 @@ impl Engine {
                 masked.as_ref().map_or("", |(masked, _)| masked.as_str()),
                 lookup,
             ),
-            _ => scan(&parsed, &lines, front_span, lookup),
+            Kind::Markdown | Kind::Mdx | Kind::Rst | Kind::Html => {
+                scan(parsed, &lines, front_span, lookup)
+            }
         };
-        let subject = Subject::new(&prepared, &parsed, &lines, front_span);
+        let subject = Subject::new(&prepared, parsed, &lines, front_span);
         let run = Run {
             engine: self,
             input,
-            parsed: &parsed,
+            parsed,
             prepared: &prepared,
             tags: &tags,
             lines: &lines,
@@ -1000,6 +1139,7 @@ impl Engine {
         }
         findings.sort_by(|a, b| (a.start, a.rule_id.as_str()).cmp(&(b.start, b.rule_id.as_str())));
         self.apply_genre(&genre, &mut findings);
+        let withheld_fixes = withhold_fixes(input.kind, &mut findings);
         // Notices about rules that cannot run come first, then the ones the parse raised.
         // Code-comment mode lists every rule it cannot read in one notice of its own.
         let mut notices = if matches!(input.kind, Kind::Comments(_)) {
@@ -1009,7 +1149,11 @@ impl Engine {
         };
         notices.extend(extra);
         let document = self.document(input, &prepared, seen, genre, findings, notices);
-        Ok((document, diagram_notices))
+        Ok(Linted {
+            document,
+            notices: diagram_notices,
+            withheld_fixes,
+        })
     }
 
     /// The genre of one document and its context tags. The genre comes first: the contexts
@@ -1083,42 +1227,7 @@ impl Engine {
         ) else {
             return Ok((self.settings.genre.clone(), None));
         };
-        let opts = ResolveOptions {
-            assignments,
-            relative_path: input.relative_path,
-            declared: DeclaredGenre::Given(input.declared_genre),
-        };
-        let found = tagging::genre(
-            registry,
-            &opts,
-            input.path,
-            input.source,
-            parsed,
-            prepared,
-            front_matter,
-        )
-        .map_err(|e| EngineError::from_context(&e))?;
-        let assigned = found.assigned.clone();
-        let result = GenreResult {
-            id: GenreId::new(found.id).map_err(|e| EngineError::Internal(e.to_string()))?,
-            source: match found.source {
-                slopvac_context::GenreSource::Explicit => GenreSource::Explicit,
-                slopvac_context::GenreSource::Detected => GenreSource::Detected,
-                slopvac_context::GenreSource::Default => GenreSource::Default,
-            },
-            reasons: found
-                .reasons
-                .into_iter()
-                .map(|r| {
-                    Ok(GenreReason {
-                        signal: KebabName::new(r.signal)
-                            .map_err(|e| EngineError::Internal(e.to_string()))?,
-                        detail: r.detail,
-                    })
-                })
-                .collect::<Result<_, EngineError>>()?,
-        };
-        Ok((result, assigned))
+        choose_genre(registry, assignments, input, parsed, prepared, front_matter)
     }
 
     /// Give the findings of one document the levels of its genre. A rule or category level
@@ -1128,8 +1237,13 @@ impl Engine {
         let Some(registry) = &self.genres else {
             return;
         };
-        // An unreadable genre key leaves the document at the shipped levels.
-        let levels = crate::settings::genre_levels(registry, genre.id.as_str()).unwrap_or_default();
+        // An unreadable genre key leaves the document at the shipped levels. A listed style
+        // that turns the genre settings off leaves them there too.
+        let levels = if self.settings.genre_settings {
+            crate::settings::genre_levels(registry, genre.id.as_str()).unwrap_or_default()
+        } else {
+            std::collections::BTreeMap::new()
+        };
         findings.retain_mut(|f| {
             let loaded = self.loaded(f.rule_id.as_str());
             if loaded
@@ -1241,44 +1355,6 @@ impl Engine {
             out.push(comment_not_run(NoticeLevel::Warning, &named, true));
         }
         out
-    }
-
-    /// Read an RST file. A file that cannot be read is an empty document with a warning
-    /// notice, so the run is incomplete and the file is never skipped silently.
-    fn parse_rst(&self, input: &Input<'_>, extra: &mut Vec<Notice>) -> Parsed {
-        let make = |level, message: &EngineNotice| {
-            let mut notice = notice(level, message);
-            notice.path = Some(input.path.to_owned());
-            notice
-        };
-        match self.rst.parse(input.source) {
-            Ok(parsed) => {
-                for n in parsed.notices {
-                    let level = if n.warning {
-                        NoticeLevel::Warning
-                    } else {
-                        NoticeLevel::Info
-                    };
-                    let message = if n.warning {
-                        EngineNotice::RstUnplaced { message: n.message }
-                    } else {
-                        EngineNotice::RstLinePrecise { message: n.message }
-                    };
-                    extra.push(make(level, &message));
-                }
-                parsed.document
-            }
-            Err(error) => {
-                let message = RstError::message(&error, &[std::path::Path::new(input.path)]);
-                let message = if error.is_missing() {
-                    EngineNotice::RstConverterMissing { message }
-                } else {
-                    EngineNotice::RstUnchecked { message }
-                };
-                extra.push(make(NoticeLevel::Warning, &message));
-                Parsed::default()
-            }
-        }
     }
 
     fn document(
@@ -1646,10 +1722,16 @@ impl Run<'_> {
             };
             for unit in self.prepared.units(scope)? {
                 matcher_work::entered(loaded.kind());
-                let ranges = match &sentence_case {
-                    Some(check) => check.find(unit.text)?.into_iter().collect(),
-                    None => loaded.find_all(unit.text)?,
-                };
+                let ranges: Vec<Range<usize>> = match &sentence_case {
+                    Some(check) => check
+                        .find(unit.text)
+                        .map(|found| found.into_iter().collect()),
+                    None => loaded.find_all(unit.text),
+                }
+                .map_err(|source| EngineError::RuleMatch {
+                    rule: loaded.id().clone(),
+                    source,
+                })?;
                 for range in ranges {
                     if let Some(c) =
                         self.candidate(active, set, loaded, &unit, &range, skip, &detectors)?
@@ -2064,7 +2146,11 @@ impl Run<'_> {
             .map(|(checker, _)| checker.as_ref())
             .collect();
         if checkers.is_empty() {
-            return Ok(DiagramResult::default());
+            // No rule reads these diagrams, so their labels go unchecked. Nothing is extracted.
+            return Ok(DiagramResult {
+                unchecked: self.unchecked_diagrams()?,
+                ..DiagramResult::default()
+            });
         }
         let mut diagrams: Vec<(DiagramFormat, Extraction, Vec<NearbyProse<'_>>)> = Vec::new();
         // Parsed paragraphs and fences are in source order and do not overlap. A diagram file
@@ -2155,6 +2241,44 @@ impl Run<'_> {
             unchecked,
             notices,
         })
+    }
+
+    /// One `diagram-unchecked` warning for each diagram of the input, when no diagram checker
+    /// runs on it: the whole input for a diagram file, with no line, or each fenced diagram
+    /// block, at the line of its opening fence.
+    fn unchecked_diagrams(&self) -> Result<Vec<Notice>, EngineError> {
+        let entry = |format: DiagramFormat, line: Option<NonZeroUsize>| {
+            let mut n = notice_with_data(
+                NoticeLevel::Warning,
+                &EngineNotice::DiagramUnchecked {
+                    kind: format_name(format).into(),
+                },
+                NoticeData::diagram_unchecked(format_name(format), line),
+            );
+            n.path = Some(self.input.path.to_owned());
+            n
+        };
+        if let Kind::Diagram(format) = self.input.kind {
+            return Ok(vec![entry(format, None)]);
+        }
+        let mut out = Vec::new();
+        for block in &self.parsed.blocks {
+            let BlockKind::CodeBlock {
+                lang: Some(lang),
+                fenced: true,
+                ..
+            } = &block.kind
+            else {
+                continue;
+            };
+            let Some(format) = DiagramFormat::from_lang(lang) else {
+                continue;
+            };
+            let line = NonZeroUsize::try_from(self.index.line_col(block.span.start())?.line())
+                .map_err(|e| EngineError::Internal(e.to_string()))?;
+            out.push(entry(format, Some(line)));
+        }
+        Ok(out)
     }
 
     /// The notice for a diagram that was not read in full.
@@ -2401,4 +2525,184 @@ fn preserve_case(original: &str, replacement: &str) -> String {
         }
     }
     replacement.to_owned()
+}
+
+/// Read an RST file. A file that cannot be read is an empty document with a warning
+/// notice, so the run is incomplete and the file is never skipped silently.
+fn parse_rst(adapter: &RstAdapter, input: &Input<'_>, extra: &mut Vec<Notice>) -> Parsed {
+    let make = |level, message: &EngineNotice| {
+        let mut notice = notice(level, message);
+        notice.path = Some(input.path.to_owned());
+        notice
+    };
+    match adapter.parse(input.source) {
+        Ok(parsed) => {
+            for n in parsed.notices {
+                let level = if n.warning {
+                    NoticeLevel::Warning
+                } else {
+                    NoticeLevel::Info
+                };
+                let message = if n.warning {
+                    EngineNotice::RstUnplaced { message: n.message }
+                } else {
+                    EngineNotice::RstLinePrecise { message: n.message }
+                };
+                extra.push(make(level, &message));
+            }
+            parsed.document
+        }
+        Err(error) => {
+            let message = RstError::message(&error, &[std::path::Path::new(input.path)]);
+            let message = if error.is_missing() {
+                EngineNotice::RstConverterMissing { message }
+            } else {
+                EngineNotice::RstUnchecked { message }
+            };
+            extra.push(make(NoticeLevel::Warning, &message));
+            Parsed::default()
+        }
+    }
+}
+
+/// The genre of a document under `assignments`, with the genre a `[[genres]]` block gave when
+/// the document's own declaration chose another one.
+fn choose_genre(
+    registry: &GenreRegistry,
+    assignments: &[GenreAssignment],
+    input: &Input<'_>,
+    parsed: &Parsed,
+    prepared: &Prepared<'_>,
+    front_matter: Option<&FrontMatter<'_>>,
+) -> Result<(GenreResult, Option<String>), EngineError> {
+    let opts = ResolveOptions {
+        assignments,
+        relative_path: input.relative_path,
+        declared: DeclaredGenre::Given(input.declared_genre),
+    };
+    let found = tagging::genre(
+        registry,
+        &opts,
+        input.path,
+        input.source,
+        parsed,
+        prepared,
+        front_matter,
+    )
+    .map_err(|e| EngineError::from_context(&e))?;
+    let assigned = found.assigned.clone();
+    let result = GenreResult {
+        id: GenreId::new(found.id).map_err(|e| EngineError::Internal(e.to_string()))?,
+        source: match found.source {
+            slopvac_context::GenreSource::Explicit => GenreSource::Explicit,
+            slopvac_context::GenreSource::Detected => GenreSource::Detected,
+            slopvac_context::GenreSource::Default => GenreSource::Default,
+        },
+        reasons: found
+            .reasons
+            .into_iter()
+            .map(|r| {
+                Ok(GenreReason {
+                    signal: KebabName::new(r.signal)
+                        .map_err(|e| EngineError::Internal(e.to_string()))?,
+                    detail: r.detail,
+                })
+            })
+            .collect::<Result<_, EngineError>>()?,
+    };
+    Ok((result, assigned))
+}
+
+/// A digest of `text`, to tell that a read belongs to the text it is used with. It is not a
+/// security boundary.
+fn digest(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A document read once: its front matter block, its parse and the notices the parse raised.
+/// Build it with [`Engine::preparse`], choose the genre from it with [`Engine::detect_genre`],
+/// and hand it to the engine with [`Input::with_preparsed`], so the engine does not read the
+/// text again. It is valid only for the text and kind it was read from: [`Engine::lint`]
+/// refuses any other input.
+#[derive(Debug)]
+pub struct Preparsed {
+    /// What the document was read from, so a read can be refused for another input.
+    kind: Kind,
+    len: usize,
+    digest: u64,
+    front: Option<frontmatter_spans::Block>,
+    parsed: Parsed,
+    /// The text of a code-comment file with all but comment text blanked, and the same with
+    /// directive text kept.
+    masked: Option<(String, String)>,
+    extra: Vec<Notice>,
+}
+
+impl Preparsed {
+    /// Read `input`. `rst` reads reStructuredText files.
+    ///
+    /// # Errors
+    /// The parse errors that [`Engine::lint`] reports for the same input.
+    fn read(input: &Input<'_>, rst: &RstAdapter) -> Result<Self, EngineError> {
+        // Front matter is metadata, not prose: the parser reads only what follows it.
+        let front = match input.kind {
+            Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => None,
+            Kind::Markdown | Kind::Mdx => detect(input.source),
+        };
+        let body_start = front.as_ref().map_or(0, |b| b.body_start);
+        let body = Span::new(body_start, input.source.len())?;
+        let mut extra = Vec::new();
+        let mut masked = None;
+        let parsed = match input.kind {
+            Kind::Markdown => parse_markdown(input.source, body)?,
+            Kind::Mdx => parse_mdx(input.source, body)?,
+            Kind::Rst => parse_rst(rst, input, &mut extra),
+            Kind::Html => html_file(input.source, body)?,
+            Kind::Diagram(_) => Parsed::default(),
+            Kind::Comments(language) => {
+                let text = comments::read(input.source, language)?;
+                masked = Some((text.masked, text.lexical));
+                text.parsed
+            }
+        };
+        let index = SourceIndex::new(input.source, input.bom);
+        let parsed = with_html_prose(input.source, &index, parsed)?;
+        Ok(Self {
+            kind: input.kind,
+            len: input.source.len(),
+            digest: digest(input.source),
+            front,
+            parsed,
+            masked,
+            extra,
+        })
+    }
+
+    /// Refuse a read made from other text or another kind of file: its spans would not fit
+    /// the input.
+    fn check(&self, input: &Input<'_>) -> Result<(), EngineError> {
+        if self.kind == input.kind
+            && self.len == input.source.len()
+            && self.digest == digest(input.source)
+        {
+            Ok(())
+        } else {
+            Err(EngineError::Internal(
+                crate::messages::EnginePhrase::PreparsedMismatch.text(),
+            ))
+        }
+    }
+
+    fn front_span(&self) -> Option<Span> {
+        let block = self.front.as_ref()?;
+        #[expect(
+            clippy::expect_used,
+            reason = "a span that starts at 0 cannot end before it starts"
+        )]
+        let span = Span::new(0, block.body_start).expect("0 <= body start");
+        (!span.is_empty()).then_some(span)
+    }
 }

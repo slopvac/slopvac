@@ -17,6 +17,7 @@ pub mod error;
 pub mod files;
 pub mod flatten;
 pub mod frontmatter;
+mod level;
 pub mod load;
 mod messages;
 pub mod presets;
@@ -34,8 +35,11 @@ pub use diag::{BudgetData, Code, ConfigBudget, Diagnostic, SourceFile, render};
 pub use discover::Discovery;
 pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
+pub use level::Level;
 pub use load::{LoadedConfig, load, load_labeled, load_text};
-pub use messages::{document_size_message, error_entries, phrase_entries, text_entries};
+pub use messages::{
+    document_size_message, error_entries, help_migrate, phrase_entries, text_entries,
+};
 pub use presets::{PackFile, PresetFailure, Presets};
 pub use read::{
     MAX_CONFIG_BYTES, MAX_DOCUMENT_BYTES, MAX_EXTENDS_APPLIED_BYTES, MAX_EXTENDS_BYTES,
@@ -45,8 +49,52 @@ pub use resolve::{
     ConfigLevel, Contribution, Explained, GroupedKey, Inputs, LevelFrom, Resolved, ResolvedLevel,
     core_defaults, describe, render_explain,
 };
-pub use schema::{validate_config, validate_frontmatter, validate_style};
+pub use schema::{validate_config, validate_frontmatter, validate_plugin_style, validate_style};
 pub use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 pub use source::{Setting, bare_source, layer_name, located_source};
 pub use unknown_rule::{UnknownRule, unknown_rules};
-pub use wire::{config_schema, frontmatter_schema};
+pub use wire::{MinString, config_schema, frontmatter_schema, style_schema};
+
+/// The spellings of [`Level::ALL`], in the same order: `error`, `warning`, `suggestion` and
+/// `off`. It follows the `Level` declaration, and the config reader and the `RuleLevel`
+/// definition in the schemas read the same list.
+pub const RULE_LEVELS: &[&str] = level::NAMES;
+
+/// The category density budget that clears a budget a lower layer set. This is the one source
+/// for the config and style readers and for the budget definition in the schemas.
+pub const BUDGET_NONE: &str = schema::BUDGET_NONE;
+
+/// The default of a style's `genre_settings`: the genre chain adds its settings. The style
+/// reader and the `default` keyword of the style schema both read this constant.
+pub const DEFAULT_GENRE_SETTINGS: bool = schema::DEFAULT_GENRE_SETTINGS;
+
+/// The spelling target when no layer sets `locale`: `en-US`. The engine's default locale and
+/// the `default` keyword of the `Locale` definition in the schemas both read this constant.
+pub const DEFAULT_LOCALE: &str = schema::DEFAULT_LOCALE;
+
+/// The least value of a density budget. It also bounds a count and a weight. The bound is
+/// inclusive: the value itself is accepted. This is the one source for the config and style
+/// readers and for the `minimum` keyword of the schemas.
+pub const BUDGET_MINIMUM: u32 = schema::MINIMUM;
+
+/// Whether `s` meets the length floor of [`MinString`], the `minLength` of the config, style and
+/// genre schemas. This is the one length check for a string that may not be empty, for the
+/// config reader and every other reader of such a string.
+#[must_use]
+pub fn has_min_length(s: &str) -> bool {
+    schema::has_min_length(s)
+}
+
+/// Whether `s` is a `Ref` of `config.schema.json`: a style or genre name, bare or qualified as
+/// `<plugin>:<name>`. This is the one check for every reader of such a name.
+#[must_use]
+pub fn is_ref(s: &str) -> bool {
+    schema::is_ref(s)
+}
+
+/// Whether `s` is a `RuleKey` of `config.schema.json`: a rule or category name, bare or
+/// qualified as `<plugin>:<id>`. This is the one check for every reader of such a name.
+#[must_use]
+pub fn is_rule_key(s: &str) -> bool {
+    schema::is_rule_key(s)
+}

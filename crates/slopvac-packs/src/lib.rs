@@ -19,6 +19,7 @@ mod problem;
 mod provenance;
 mod registry;
 mod source;
+mod source_cause;
 mod synced;
 
 pub use budget::{
@@ -33,9 +34,12 @@ pub use messages::{TooLargePart, message_entries};
 pub use pack::{LoadedPack, Packs};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
 pub use source::{DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, PackSource, SourceError};
+pub use source_cause::{SourceCause, source_phrase_entries};
 #[cfg(feature = "test-support")]
 pub use synced::load_synced_observed;
-pub use synced::{SyncedError, load_synced, load_synced_within};
+pub use synced::{
+    SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, load_synced, load_synced_within,
+};
 
 pub use manifest::{
     HookDecl, MANIFEST_SCHEMA_VERSION, Manifest, ManifestError, PackKind, PackPath, PluginRuntime,
