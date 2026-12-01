@@ -55,8 +55,8 @@ mod protocol_corpus;
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
 pub use cli::{
-    Dirs, LoadError, PluginLoader, Runner, command, config_id, config_range, config_source,
-    preflight, run,
+    Dirs, IndexSearch, LoadError, PluginLoader, Runner, command, config_id, config_range,
+    config_source, preflight, run, search_command, search_indexes,
 };
 pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};

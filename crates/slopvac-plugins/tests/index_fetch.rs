@@ -383,7 +383,7 @@ fn a_bad_compiled_plugins_key_refuses_the_default_index_and_still_shows_the_extr
         None,
         key,
         vec![
-            IndexSpec::default_index_at_for_tests("oci://127.0.0.1:9/slopvac/plugin-index".into()),
+            IndexSpec::default_index_at_for_tests("oci://127.0.0.1:9/slopvac/plugin-index"),
             IndexSpec::extra("acme", &source),
         ],
         Some(IndexCache::new(dir.path())),

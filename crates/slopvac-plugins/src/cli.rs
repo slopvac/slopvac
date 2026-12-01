@@ -844,31 +844,107 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
     Ok(if complete { 0 } else { 2 })
 }
 
+/// What `plugins search` needs, and nothing more: no plugin execution policy, so a bad
+/// compiled plugins key refuses the default index and still shows the extra indexes
+/// (plugin-index.md, section 5.1).
+#[non_exhaustive]
+pub struct IndexSearch<'a> {
+    network: Network<'a>,
+    revocations: Option<&'a Revocations>,
+    key: Option<IndexKey>,
+    indexes: Vec<IndexSpec>,
+    index_cache: Option<IndexCache>,
+    now: String,
+}
+
+impl<'a> IndexSearch<'a> {
+    /// A search over `indexes`, in search order. `revocations` is the release-root-backed
+    /// source, or `None` when it cannot be set up; `key` is the compiled plugins key, or `None`
+    /// when it does not parse. Either `None` refuses the default index only. Without
+    /// `index_cache`, the search keeps nothing.
+    #[must_use]
+    pub fn new(
+        network: Network<'a>,
+        revocations: Option<&'a Revocations>,
+        key: Option<IndexKey>,
+        indexes: Vec<IndexSpec>,
+        index_cache: Option<IndexCache>,
+        now: impl Into<String>,
+    ) -> Self {
+        Self {
+            network,
+            revocations,
+            key,
+            indexes,
+            index_cache,
+            now: now.into(),
+        }
+    }
+}
+
+/// `plugins search` from its parsed arguments `m`.
+///
+/// # Errors
+/// As [`search_indexes`].
+pub fn search_command(
+    search: &IndexSearch<'_>,
+    m: &ArgMatches,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let query = m.get_one::<String>("query").map_or("", String::as_str);
+    let index = m.get_one::<String>("index").map(String::as_str);
+    search_indexes(search, query, index, out)
+}
+
+fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    let search = IndexSearch::new(
+        runner.network,
+        Some(runner.revocations),
+        IndexKey::compiled().ok(),
+        runner.indexes.clone(),
+        runner.index_cache.clone(),
+        runner.now.clone(),
+    );
+    search_command(&search, m, out)
+}
+
 /// `plugins search`: read the selected indexes, merge their results and print them, then one
 /// notice for each index that could not be read fresh. Exit 2 when any selected index has a
 /// notice, because the results cannot show that no plugin is missing (plugin-index.md,
-/// section 9).
-fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
-    let query = m.get_one::<String>("query").map_or("", String::as_str);
-    let selected = match m.get_one::<String>("index") {
+/// section 9). `index` selects one index by name.
+///
+/// # Errors
+/// `index-unknown` for an `index` that no spec names, `offline-network-needed` when offline
+/// and no selected index has a cache, and output failures.
+pub fn search_indexes(
+    search: &IndexSearch<'_>,
+    query: &str,
+    index: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let selected = match index {
         Some(name) => vec![
-            runner
+            search
                 .indexes
                 .iter()
                 .find(|s| s.name() == name)
                 .cloned()
                 .ok_or_else(|| RunError::IndexUnknown { name: line(name) })?,
         ],
-        None => runner.indexes.clone(),
+        None => search.indexes.clone(),
     };
     // Only the release-root-backed source makes a verified list. A cache miss, a damaged
     // cache or a source with other roots gives none, and then no default index verifies
     // (plugin-index.md, 5.1).
-    let revocations = runner.revocations.verified_cached();
-    let key = IndexKey::compiled().ok();
-    let reads = if let Some(cache) = &runner.index_cache {
-        IndexReader::new(cache, key.as_ref(), revocations.as_ref(), &runner.now)
-            .read_all(&selected, &runner.network)
+    let revocations = search.revocations.and_then(Revocations::verified_cached);
+    let reads = if let Some(cache) = &search.index_cache {
+        IndexReader::new(
+            cache,
+            search.key.as_ref(),
+            revocations.as_ref(),
+            &search.now,
+        )
+        .read_all(&selected, &search.network)
     } else {
         // No cache directory: a cache in a fresh scratch directory holds nothing.
         let scratch = tempfile::tempdir().map_err(|e| RunError::Output {
@@ -876,11 +952,22 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
             source: std::io::Error::from(e.kind()),
         })?;
         let cache = IndexCache::new(scratch.path());
-        IndexReader::new(&cache, key.as_ref(), revocations.as_ref(), &runner.now)
-            .read_all(&selected, &runner.network)
+        IndexReader::new(
+            &cache,
+            search.key.as_ref(),
+            revocations.as_ref(),
+            &search.now,
+        )
+        .read_all(&selected, &search.network)
     };
-    let offline = matches!(runner.network, Network::Offline);
-    if offline && reads.iter().all(|r| r.index().is_none()) {
+    // The aggregate refusal only when every selected index lacks a cache; a refused cache
+    // prints its own notice.
+    let offline = matches!(search.network, Network::Offline);
+    if offline
+        && reads
+            .iter()
+            .all(|r| r.notice() == Some(IndexNotice::OfflineNoCache))
+    {
         return Err(RunError::Offline {
             source: UpdateMessage::OfflineNetworkNeeded {
                 command: "plugins search".to_owned(),

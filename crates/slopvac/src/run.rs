@@ -444,6 +444,9 @@ fn plugins(
     let config = slopvac_config::Discovery::new(presets)
         .nearest(&cwd)
         .map_err(|e| crate::engine::config_error(&e, &cwd))?;
+    if let Some(("search", search)) = m.subcommand() {
+        return plugin_search(search, offline, env, &cwd, config.as_deref(), out);
+    }
     with_plugin_runner(offline, env, &cwd, config.as_deref(), |runner, _| {
         slopvac_plugins::run(m, runner, out).map_err(|e| CliError::new(e.code(), e.to_string()))
     })
@@ -525,6 +528,46 @@ pub(crate) fn with_plugin_runner<T>(
         .with_trusted_env(trusted_env)
         .with_locked(ci);
     f(&runner, &loader)
+}
+
+/// `slopvac plugins search`. It runs no plugin, so it builds no plugin execution policy and
+/// reads no trust store: a compiled plugins key that does not parse, or a revocation source
+/// that cannot be set up, refuses the default index and still shows the extra indexes
+/// (plugin-index.md, section 5.1). The commands that run plugins keep `with_plugin_runner`.
+fn plugin_search(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn Env,
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    use slopvac_plugins::{index, oci, revoke, sync};
+    let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
+    let offline = offline::project(offline, env, config);
+    let dirs = plugin_dirs(env, root.clone())?;
+    let now = utc_now();
+    let revocations = oci::Reference::parse(revoke::DEFAULT_SOURCE)
+        .ok()
+        .and_then(|source| {
+            revoke::Revocations::with_compiled_root(&dirs.state_dir, source, &now).ok()
+        });
+    let client = oci::Client::new(&root);
+    let network = if offline {
+        sync::Network::Offline
+    } else {
+        sync::Network::Online(&client)
+    };
+    let search = slopvac_plugins::IndexSearch::new(
+        network,
+        revocations.as_ref(),
+        index::IndexKey::compiled().ok(),
+        index_specs(config),
+        Some(index::IndexCache::new(index_cache_dir(env)?)),
+        now,
+    );
+    slopvac_plugins::search_command(&search, m, out)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))
 }
 
 /// The indexes that `plugins search` reads, in search order: the default index unless
