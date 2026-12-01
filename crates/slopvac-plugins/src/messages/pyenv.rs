@@ -933,6 +933,10 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-index-cache-encode")]
     #[text("encode its file")]
     IndexCacheEncode,
+    /// The fetch time or floor given to the index cache is malformed.
+    #[code("plugins-index-cache-record")]
+    #[text("the fetch time or floor of the index is malformed")]
+    IndexCacheRecord,
     /// The revocation list names the compiled plugins key.
     #[code("plugins-index-signed-key-revoked")]
     #[text("the revocation list names the plugins key compiled into slopvac")]
@@ -1490,7 +1494,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 118] = [
+        let phrases: [(PyenvPhrase, &str); 119] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1756,6 +1760,10 @@ mod tests {
             (PyenvPhrase::IndexCacheLock, "take its lock"),
             (PyenvPhrase::IndexCacheWrite, "replace its file"),
             (PyenvPhrase::IndexCacheEncode, "encode its file"),
+            (
+                PyenvPhrase::IndexCacheRecord,
+                "the fetch time or floor of the index is malformed",
+            ),
             (
                 PyenvPhrase::SignedKeyRevoked,
                 "the revocation list names the plugins key compiled into slopvac",

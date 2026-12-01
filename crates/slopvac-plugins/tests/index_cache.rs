@@ -349,12 +349,15 @@ fn a_reader_with_a_new_source_never_removes_a_file_written_for_it_meanwhile() {
         .open(dir.path().join(".lock"))
         .unwrap();
     lock.lock().unwrap();
-    // A reader with the new source finds the old file meanwhile.
+    // A reader with the new source has read the old file and waits for the lock.
+    let (seen, waiting) = std::sync::mpsc::channel();
     let reader = {
-        let cache = cache.clone();
+        let cache = cache.clone().with_before_lock_for_tests(move || {
+            seen.send(()).unwrap();
+        });
         std::thread::spawn(move || cache.read("acme", new_src, false))
     };
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    waiting.recv().unwrap();
     // The writer installs the new record and lets go of the lock.
     std::fs::write(cache.file("acme").unwrap(), &fresh).unwrap();
     drop(lock);
@@ -364,4 +367,76 @@ fn a_reader_with_a_new_source_never_removes_a_file_written_for_it_meanwhile() {
         "the fresh file is kept"
     );
     assert_eq!(read.map(|r| r.index().clone()), Some(one()));
+}
+
+#[test]
+fn a_failed_write_for_a_changed_source_keeps_the_old_record_and_its_floor() {
+    let (old_src, new_src) = (
+        "oci://ghcr.io/slopvac/plugin-index",
+        "oci://ghcr.io/x/plugin-index",
+    );
+    let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    let dir = tempfile::tempdir().unwrap();
+    let old = IndexEvidence::for_tests(&Index::default(), floor.clone());
+    IndexCache::new(dir.path())
+        .write_default("slopvac", old_src, EARLIER, &old)
+        .unwrap();
+    let len = std::fs::metadata(dir.path().join("slopvac.json"))
+        .unwrap()
+        .len();
+    // A cap that the old record fits and the new one does not: the write fails late, after the
+    // floor lookup and before the replace.
+    let cache = IndexCache::with_cap_for_tests(dir.path(), len);
+    let newer = IndexEvidence::for_tests(&one(), IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z"));
+    let refused = cache.write_default("slopvac", new_src, NOW, &newer);
+    assert!(
+        matches!(refused, Err(IndexCacheError::TooLarge { .. })),
+        "{refused:?}"
+    );
+    let kept = cache.read("slopvac", old_src, true).unwrap();
+    assert_eq!(
+        (kept.index(), kept.floor(), kept.fetched_at()),
+        (&Index::default(), Some(&floor), EARLIER)
+    );
+}
+
+#[rstest]
+#[case::fetch_time("yesterday", IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z"))]
+#[case::floor_version(NOW, IndexFloor::new("1.0", "2026-11-06T00:00:00Z"))]
+#[case::floor_not_before(NOW, IndexFloor::new("1.0.6", "soon"))]
+fn a_write_with_a_malformed_time_or_floor_is_refused_and_changes_nothing(
+    #[case] now: &str,
+    #[case] floor: IndexFloor,
+) {
+    let src = "oci://ghcr.io/slopvac/plugin-index";
+    let old = IndexEvidence::for_tests(
+        &Index::default(),
+        IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z"),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    cache.write_default("slopvac", src, EARLIER, &old).unwrap();
+    let before = std::fs::read(cache.file("slopvac").unwrap()).unwrap();
+    let new = IndexEvidence::for_tests(&one(), floor);
+    let refused = cache.write_default("slopvac", src, now, &new);
+    assert!(
+        matches!(refused, Err(IndexCacheError::Record)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        std::fs::read(cache.file("slopvac").unwrap()).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn a_write_with_a_malformed_time_for_an_extra_index_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    let refused = cache.write("acme", "https://a.example/i.json", "now", &one());
+    assert!(
+        matches!(refused, Err(IndexCacheError::Record)),
+        "{refused:?}"
+    );
+    assert!(!cache.file("acme").unwrap().exists());
 }
