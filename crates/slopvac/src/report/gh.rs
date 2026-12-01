@@ -373,8 +373,10 @@ fn kill_group(child: &Child) {
 }
 
 /// Run `program` with `args`, no input, in a process group of its own, and kill the group at
-/// the deadline. Standard output is read on a thread while the child runs. Standard error goes
-/// to the null device, so it cannot fill a pipe either.
+/// the deadline. The program name it receives is `gh`, whatever the resolved file is called, so
+/// a shim that picks its tool by that name, such as a mise shim, runs `gh`. Standard output is
+/// read on a thread while the child runs. Standard error goes to the null device, so it cannot
+/// fill a pipe either.
 fn run(
     program: &OsStr,
     args: &[OsString],
@@ -382,6 +384,7 @@ fn run(
     cap: usize,
 ) -> Result<Answer, GhError> {
     let mut child = Command::new(program)
+        .arg0("gh")
         .args(args)
         .env("GH_PROMPT_DISABLED", "1")
         .env_remove("GH_HOST")
