@@ -491,6 +491,34 @@ fn a_per_registry_token_is_sent_to_its_registry_and_never_to_another() {
 }
 
 #[test]
+fn a_per_registry_token_is_not_sent_to_a_realm_on_another_origin() {
+    let realm_host = Server::start(|_| Response::new(200).body(br#"{"token":"t"}"#.to_vec()));
+    let realm = format!("http://{}/token", realm_host.registry());
+    let a = Server::start(move |_| {
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!("Bearer realm=\"{realm}\",service=\"reg\""),
+        )
+    });
+    let key = slopvac_plugins::oci::registry_env_key(&a.registry()).unwrap();
+    let mut env = EnvCredentials::default();
+    env.collect_registry_vars([(
+        format!("SLOPVAC_OCI_TOKEN_{key}").into(),
+        "fake-token-a".into(),
+    )]);
+    let client = Client::with_loopback_http_for_tests(Box::new(DefaultCredentials {
+        env,
+        ..DefaultCredentials::default()
+    }));
+    let err = client.fetch_manifest(&reference(&a, "a/b:1")).unwrap_err();
+    assert!(matches!(err, OciError::RealmRejected(_)), "{err:?}");
+    assert!(
+        realm_host.requests().is_empty(),
+        "the realm on another origin was contacted"
+    );
+}
+
+#[test]
 fn the_token_endpoint_receives_the_basic_credentials_and_the_pull_scope() {
     let body = manifest_json(&Descriptor::for_bytes("x", b"{}"), &[]);
     let server = Server::start(with_auth("reg", Some(("me", "s3cret")), move |_| {

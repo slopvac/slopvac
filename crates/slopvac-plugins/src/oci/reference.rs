@@ -251,9 +251,19 @@ mod tests {
             "user@ghcr.io/a/b:1",
             "ghcr.io/a/b@sha256:xyz",
             "ghcr.io:port/a/b:1",
+            "ghcr.io:0/a/b:1",
+            "ghcr.io:65536/a/b:1",
+            "ghcr.io:99999/a/b:1",
             "/a/b:1",
         ] {
             assert!(Reference::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ports_up_to_65535_are_accepted() {
+        for good in ["ghcr.io:1/a/b:1", "ghcr.io:65535/a/b:1"] {
+            assert!(Reference::parse(good).is_ok(), "{good}");
         }
     }
 }
