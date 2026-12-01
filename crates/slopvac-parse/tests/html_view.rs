@@ -128,6 +128,7 @@ fn a_byte_order_mark_is_not_text() {
 
 #[test]
 fn pieces_say_where_text_runs_on() {
+    // The space after `</b>` is bytes 35 to 36.
     let source = "<p>see http://a.example/<b>path</b> &amp;</p><p>next</p><script>x</script>";
     let view = HtmlView::new(source).expect("the source parses");
     let piece = |needle: &str, decoded: Option<&str>, joined| TextPiece {
@@ -140,7 +141,11 @@ fn pieces_say_where_text_runs_on() {
         [
             piece("see http://a.example/", None, false),
             piece("path", None, true),
-            piece(" ", None, true),
+            TextPiece {
+                src: 35..36,
+                decoded: None,
+                joined: true,
+            },
             piece("&amp;", Some("&"), true),
             piece("next", None, false),
         ]

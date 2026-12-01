@@ -641,8 +641,16 @@ const SAFE: &[&str] = &[
     "<!x>",
 ];
 
+/// Markup around and inside the template under test. A `<template/>` in HTML hides what
+/// follows it, because HTML ignores the slash, so it would swallow the end tag or the
+/// sentinel that the test expects.
 fn safe_soup() -> impl Strategy<Value = String> {
-    prop::collection::vec(prop::sample::select(SAFE), 0..20).prop_map(|v| v.concat())
+    let atoms: Vec<&str> = SAFE
+        .iter()
+        .copied()
+        .filter(|a| !a.contains("<template/>"))
+        .collect();
+    prop::collection::vec(prop::sample::select(atoms), 0..20).prop_map(|v| v.concat())
 }
 
 /// Markup without SVG, `MathML` or templates, for what comes before a context under test.
@@ -655,22 +663,11 @@ fn html_soup() -> impl Strategy<Value = String> {
     prop::collection::vec(prop::sample::select(atoms), 0..20).prop_map(|v| v.concat())
 }
 
-/// The same for inside a template. A `<template/>` there opens a nested template, because
-/// HTML ignores the slash, so it would swallow the end tag that the test expects.
-fn inside_soup() -> impl Strategy<Value = String> {
-    let atoms: Vec<&str> = SAFE
-        .iter()
-        .copied()
-        .filter(|a| !a.contains("<template/>"))
-        .collect();
-    prop::collection::vec(prop::sample::select(atoms), 0..20).prop_map(|v| v.concat())
-}
-
 proptest! {
     #[test]
     fn a_paragraph_after_a_skipped_template_keeps_its_text_and_position(
         before in safe_soup(),
-        inside in inside_soup(),
+        inside in safe_soup(),
         after in safe_soup(),
     ) {
         let source = format!(
