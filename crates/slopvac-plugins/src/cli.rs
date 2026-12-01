@@ -358,8 +358,10 @@ impl<'a> Runner<'a> {
     ) -> Result<(TrustGate, PluginSpec), String> {
         let mut gate = TrustGate::new(self.trust_store(), env.to_vec(), vec![vp.clone()])
             .with_revocation_cache(self.revocations.clone());
-        // The loader read the runtime from the manifest bytes its hash pass read.
-        if vp.runtime.is_some() {
+        // The loader read the runtime from the manifest bytes its hash pass read. A request with
+        // no Python form is refused here, where the managed launch is selected.
+        let managed = vp.runtime.clone().map_err(|_| withheld(code))?;
+        if managed.is_some() {
             let (envs, _) = self.envs.ok_or_else(|| render(&CliText::WhyNoEnvs))?;
             gate = gate.with_python_plugins(envs).map_err(|_| withheld(code))?;
             if let Some((program, args)) = gate.python_launch(&vp.name) {

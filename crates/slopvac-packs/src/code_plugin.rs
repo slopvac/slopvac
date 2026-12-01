@@ -166,18 +166,9 @@ pub fn load_code_plugin(
         return Err(CodePluginError::Command { id });
     }
     // The one read of the managed runtime: the gate takes it from the plugin and parses nothing.
-    let runtime = python_runtime(&table).map_err(|e| CodePluginError::Manifest {
-        id: id.clone(),
-        source: ManifestError::Invalid {
-            pointer: if e == RuntimeError::NotAScript {
-                "/plugin/command"
-            } else {
-                "/plugin/python"
-            }
-            .to_owned(),
-            message: e.unescaped(),
-        },
-    })?;
+    // A request with no Python form is kept as its typed reason: only the selection of a managed
+    // launch enforces it, so trust and the plugin's data files need no Python.
+    let runtime = python_runtime(&table);
     let declaration = PluginDeclaration {
         network: table.network,
         hooks: table
@@ -248,8 +239,33 @@ pub struct ManifestRuntimes;
 
 impl ManifestReader for ManifestRuntimes {
     fn python_runtime(&self, manifest: &[u8]) -> RuntimeResult<Option<PythonRuntime>> {
-        // The manifest error can quote the file, so only its kind crosses into the host.
-        let manifest = Manifest::from_reader(manifest).map_err(|_| RuntimeError::Invalid)?;
-        manifest.plugin.as_ref().map_or(Ok(None), python_runtime)
+        // The manifest error can quote the file, so only its kind crosses into the host: the
+        // field it points at in a Python table, which keeps that field's own reason.
+        let parsed = Manifest::from_reader(manifest).map_err(|e| runtime_reason(&e, manifest))?;
+        parsed.plugin.as_ref().map_or(Ok(None), python_runtime)
+    }
+}
+
+/// The reason a refused manifest gives sync. In a `[plugin]` table with `runtime = "python"`, a
+/// `command` that is not a script inside the plugin is [`RuntimeError::NotAScript`], and a
+/// `python` that is not a plain request, such as one with whitespace, is
+/// [`RuntimeError::NotARequest`]. Every other refusal is [`RuntimeError::Invalid`]. The reason
+/// holds none of the file's text.
+fn runtime_reason(error: &ManifestError, manifest: &[u8]) -> RuntimeError {
+    let python_table = || {
+        std::str::from_utf8(manifest)
+            .ok()
+            .and_then(|text| text.parse::<toml::Table>().ok())
+            .and_then(|doc| {
+                doc.get("plugin")?
+                    .get("runtime")
+                    .map(|r| r.as_str() == Some("python"))
+            })
+            .unwrap_or(false)
+    };
+    match error.pointer() {
+        Some("/plugin/command") if python_table() => RuntimeError::NotAScript,
+        Some("/plugin/python") if python_table() => RuntimeError::NotARequest,
+        _ => RuntimeError::Invalid,
     }
 }

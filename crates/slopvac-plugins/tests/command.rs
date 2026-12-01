@@ -277,7 +277,7 @@ impl PluginLoader for TreeLoader {
             name: self.id.clone(),
             version: Some("1.0.0".into()),
             source: "test".into(),
-            runtime: loaded_runtime(&manifest)?,
+            runtime: Ok(loaded_runtime(&manifest)?),
             manifest,
             root: self.root.clone(),
             tree: tree_hash(&self.root).unwrap(),
@@ -1656,7 +1656,7 @@ mod python_env {
                 name: "py".into(),
                 version: Some("1.0.0".into()),
                 source: "test".into(),
-                runtime: super::loaded_runtime(&manifest).unwrap(),
+                runtime: Ok(super::loaded_runtime(&manifest).unwrap()),
                 manifest,
                 root: self.root.clone(),
                 tree: tree_hash(&self.root).unwrap(),
@@ -1727,7 +1727,7 @@ mod python_env {
             }
             .parts();
             vp.manifest = b"runtime = [".to_vec();
-            vp.runtime = super::loaded_runtime(&vp.manifest)?;
+            vp.runtime = Ok(super::loaded_runtime(&vp.manifest)?);
             Ok((vp, spec))
         }
     }

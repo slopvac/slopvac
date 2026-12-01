@@ -250,6 +250,6 @@ The slopvac repository holds the source of each first-party plugin under `plugin
 | `<=3.12`, `<=3`, `<=3.12.4` | `<3.13`, `<4`, `<=3.12.4` |
 | `>=3.11,<3.13` | the comparators joined with commas |
 
-A bare version inside a list means `=`. A pre-release suffix such as `3.12-rc.1` has no PEP 440 interpreter form, so the host refuses the plugin and names the value.
+A bare version inside a list means `=`. A pre-release suffix such as `3.12-rc.1` has no PEP 440 interpreter form, so the host refuses the plugin and names the value. The refusal applies where the host needs the interpreter: sync, which builds the environment, and the start of the plugin. A trust answer and the plugin's data files need no interpreter. A trusted plugin's rules, styles and taggers therefore load while the request has no PEP 440 form.
 
 The host behaviors in sections 3 to 11 (conflict notices, genre ties, digest mismatch, the command surface and key handling) get tests in the engine and plugin loader, which cite this file.

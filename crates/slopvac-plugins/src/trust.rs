@@ -53,7 +53,7 @@ use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::PluginDeclaration;
-use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime};
+use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime, RuntimeResult};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
 use crate::sign::{
@@ -1234,10 +1234,12 @@ pub struct VerifiedPlugin {
     /// Content of `slopvac-plugin.toml` as the pass that hashed the tree read it. Every verified
     /// plugin is a code plugin, and a code plugin has a manifest, so the field is not optional.
     pub manifest: Vec<u8>,
-    /// The managed Python runtime that the manifest selects, or `None` for a native plugin. The
-    /// pack loader reads it from [`Self::manifest`] when it builds the plugin, so the gate parses
-    /// nothing and never opens the file again.
-    pub runtime: Option<PythonRuntime>,
+    /// The managed Python runtime that the manifest selects, `Ok(None)` for a native plugin, or
+    /// the reason a valid request has no Python form. The pack loader reads it from
+    /// [`Self::manifest`] when it builds the plugin, so the gate parses nothing and never opens
+    /// the file again. Only the selection of a managed launch enforces the reason: a trust answer
+    /// and the plugin's data files need no Python.
+    pub runtime: RuntimeResult<Option<PythonRuntime>>,
 }
 
 /// Whether `name` may not be passed to a plugin: it loads code into the child
@@ -1567,7 +1569,12 @@ impl TrustGate {
         names.sort();
         for name in names {
             let vp = &self.plugins[&name];
-            let Some(runtime) = vp.runtime.clone() else {
+            // The launch of a managed environment is where a request with no Python form fails.
+            let runtime = vp.runtime.clone().map_err(|source| PyEnvError::Manifest {
+                path: vp.root.join(crate::pyenv::MANIFEST_FILE),
+                source,
+            })?;
+            let Some(runtime) = runtime else {
                 continue;
             };
             let env =
@@ -1834,7 +1841,7 @@ mod launch_tests {
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
-            runtime: None,
+            runtime: Ok(None),
         };
         let spec = PluginSpec {
             name: "fake".into(),
@@ -1878,7 +1885,7 @@ mod launch_tests {
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
-            runtime: None,
+            runtime: Ok(None),
         };
         let spec = PluginSpec {
             name: "fake".into(),

@@ -682,7 +682,7 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
         manifest_digest: Some(manifest.into()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some(key_id.into()),
-        runtime: None,
+        runtime: Ok(None),
     }
 }
 

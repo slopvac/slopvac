@@ -246,7 +246,7 @@ fn install_with(
         manifest_digest: Some(Digest::of(b"fake").to_string()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: None,
-        runtime: None,
+        runtime: Ok(None),
     }
 }
 
@@ -1018,7 +1018,7 @@ mod unix_only {
             &wheels,
             &[(MANIFEST_FILE, manifest.as_bytes())],
         );
-        vp.runtime = runtime;
+        vp.runtime = Ok(runtime);
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let store = EnvStore::open(s.dir("envs"), s.dir("project"));
         let env = store
