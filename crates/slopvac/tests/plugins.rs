@@ -1452,8 +1452,8 @@ mod conformance {
 
         assert_eq!(
             String::from_utf8(out.get_output().stderr.clone()).unwrap(),
-            "error[plugin-manifest-mismatch]: plugin `fmt`: the installed manifest has another \
-             kind than the lock\n"
+            "error[plugin-manifest-mismatch]: plugin `fmt`: the manifest has another kind than \
+             the lock\n"
         );
     }
 

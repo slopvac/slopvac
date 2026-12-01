@@ -23,7 +23,9 @@ use slopvac_plugins::lock::LockedPack;
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{Store, SyncError, verified_signer};
-use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
+use slopvac_plugins::trust::{
+    TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
+};
 use slopvac_plugins::{LoadError, PluginLoader};
 
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
@@ -201,20 +203,29 @@ impl<'a> InstalledPlugins<'a> {
 pub(crate) struct RecordedTrust {
     trust_dir: PathBuf,
     revocations: Revocations,
+    trusted_env: TrustEnv,
 }
 
 impl RecordedTrust {
-    /// The trust store in `state_dir` and the revocation cache `revocations`.
-    pub(crate) fn new(state_dir: &Path, revocations: Revocations) -> Self {
+    /// The trust store in `state_dir`, the revocation cache `revocations` and the value of
+    /// `SLOPVAC_TRUST`, which is parsed only when a code plugin asks for a trust answer.
+    pub(crate) fn new(state_dir: &Path, revocations: Revocations, trusted_env: TrustEnv) -> Self {
         Self {
             trust_dir: state_dir.to_path_buf(),
             revocations,
+            trusted_env,
         }
     }
 }
 
 impl TrustQuery for RecordedTrust {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        // `SLOPVAC_TRUST` is checked here, at the first trust answer that a load asks, after
+        // the install's integrity pass. A bad entry gives no answer, and the lint run reports
+        // that failure as `trust-env-invalid`.
+        let Ok(trusted_env) = self.trusted_env.hashes() else {
+            return Err(TrustQueryError::StoreUnreadable);
+        };
         let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH);
         // The key that the load's pin check verified, as `plugins trust` takes it.
         if let Some(key) = subject.signer {
@@ -232,7 +243,7 @@ impl TrustQuery for RecordedTrust {
         };
         let gate = TrustGate::new(
             TrustStore::open(&self.trust_dir),
-            Vec::new(),
+            trusted_env.to_vec(),
             vec![plugin.clone()],
         )
         .with_revocation_cache(self.revocations.clone());
@@ -317,7 +328,10 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let state = dir.path().join("state");
             fs::create_dir_all(&state).unwrap();
-            let (_, revocations) = crate::run::trust_inputs(&state, dir.path()).unwrap();
+            // An empty environment, so the run's `SLOPVAC_TRUST` cannot reach the shared cases.
+            let (_, revocations, _) =
+                crate::run::trust_inputs(&crate::env::MapEnv::new(&[], false), &state, dir.path())
+                    .unwrap();
             Self {
                 _dir: dir,
                 state,
@@ -352,7 +366,8 @@ mod tests {
 
     impl TrustQuery for OwnedTrust {
         fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
-            RecordedTrust::new(&self.state, self.revocations.clone()).trust(subject)
+            RecordedTrust::new(&self.state, self.revocations.clone(), TrustEnv::default())
+                .trust(subject)
         }
     }
 

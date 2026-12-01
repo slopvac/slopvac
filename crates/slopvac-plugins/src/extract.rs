@@ -1115,6 +1115,19 @@ pub fn manifest_reads() -> usize {
     crate::manifest_head::entry_point_reads()
 }
 
+/// The manifest at the root of `archive`, or `None` when it has none, read under every rule and
+/// limit of [`extract_targz`] with nothing written to disk. An archive that extraction would
+/// refuse is refused here too. `plugins update` reads a new version's manifest this way.
+///
+/// # Errors
+/// As [`extract_targz`], except for failures of the file system.
+pub(crate) fn manifest_of_targz(
+    archive: impl Read,
+    limits: Limits,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    scan_archive(archive, None, limits).map(|scanned| scanned.manifest)
+}
+
 /// Write the executable list into the staged tree and return its record.
 fn write_sidecar(
     root: Option<&Path>,

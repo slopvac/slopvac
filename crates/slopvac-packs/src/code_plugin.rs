@@ -14,6 +14,7 @@ use slopvac_plugins::protocol::{self, FeatureSet, PluginDeclaration};
 use slopvac_plugins::trust::VerifiedPlugin;
 
 use crate::messages::{PackMessage, code_of};
+use crate::synced::same_requires;
 use crate::{Manifest, ManifestError, PackKind, PackPath};
 
 /// What the caller knows about an installed tree and the child it will start.
@@ -64,7 +65,7 @@ pub enum CodePluginError {
     Mismatch {
         /// The plugin id.
         id: String,
-        /// The field that differs: `id`, `version` or `kind`.
+        /// The field that differs: `id`, `version`, `kind`, `slopvac_api` or `requires`.
         field: &'static str,
     },
     /// The command of the plugin leaves its tree, or an interpreter would read it as an option.
@@ -119,8 +120,8 @@ type Result<T> = std::result::Result<T, CodePluginError>;
 ///
 /// # Errors
 /// [`CodePluginError`] for a data plugin, a missing manifest, a manifest that breaks the
-/// contract (this includes a `command` that leaves the tree), and a manifest whose id, version
-/// or kind differs from the lock entry.
+/// contract (this includes a `command` that leaves the tree), and a manifest whose id, version,
+/// kind, `slopvac_api` or `requires` ids differ from the lock entry.
 pub fn load_code_plugin(
     locked: &LockedPack,
     root: &Path,
@@ -146,7 +147,16 @@ pub fn load_code_plugin(
     if manifest.version != locked.version {
         return Err(mismatch("version"));
     }
-    let (PackKind::Code, Some(table)) = (manifest.kind, manifest.plugin) else {
+    if !matches!(manifest.kind, PackKind::Code) {
+        return Err(mismatch("kind"));
+    }
+    if u64::from(manifest.slopvac_api.get()) != locked.slopvac_api {
+        return Err(mismatch("slopvac_api"));
+    }
+    if !same_requires(locked, &manifest) {
+        return Err(mismatch("requires"));
+    }
+    let Some(table) = manifest.plugin else {
         return Err(mismatch("kind"));
     };
     // Relative, forward slashes, no `..` segment, and no leading dash: the program is joined

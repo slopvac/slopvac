@@ -57,7 +57,7 @@ mod error;
 mod git;
 mod verified;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -65,9 +65,10 @@ use std::time::Duration;
 
 use semver::{Version, VersionReq};
 
-use cache::{Accepted, StagedArchive};
+pub(crate) use cache::StagedArchive;
+use cache::{Accepted, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
-pub use error::{CacheCause, NoKind, SyncError};
+pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
 pub use verified::VerifiedTree;
 
@@ -253,7 +254,7 @@ pub fn verified_signer<'p>(
 
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
 /// none. The signature layers do not count.
-fn payload_layer<'m>(
+pub(crate) fn payload_layer<'m>(
     manifest: &'m Manifest,
     limits: &Limits,
 ) -> Result<&'m Descriptor, &'static str> {
@@ -271,6 +272,71 @@ fn payload_layer<'m>(
         return Err(SyncPhrase::LayerTooLarge.as_static());
     }
     Ok(layer)
+}
+
+/// A private copy of the pack layer `layer` of plugin `id`: the cached blob when the store holds
+/// it, else the blob pulled from `reference` through the client that `client` gives, committed
+/// to the store under its digest and copied from there. Sync and `plugins update` both get the
+/// layer this way. The caller holds the store lock, and calls this only after the signature and
+/// revocation checks of the manifest that names `layer` have passed, so the store never holds a
+/// layer that no verified manifest names.
+pub(crate) fn cached_layer<'c>(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: impl FnOnce() -> Result<&'c Client, SyncError>,
+) -> Result<StagedArchive, SyncError> {
+    if let Some(staged) = store.blob(id, &layer.digest, layer.size)? {
+        return Ok(staged);
+    }
+    let tmp = pull_layer(store, id, reference, layer, client()?)?;
+    store.commit_blob(tmp, &layer.digest)?;
+    store.stage_written(id, &layer.digest, layer.size)
+}
+
+/// The pack layer `layer` for `plugins update`, which removes nothing from the store. An intact
+/// cached copy is used, and an absent layer is fetched and cached as [`cached_layer`] does. A
+/// cached file that is over the cap or has another digest stays where it is: the layer is
+/// fetched to a private download file that is used once and not cached. Only `plugins sync`
+/// repairs the cache.
+pub(crate) fn update_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<StagedArchive, SyncError> {
+    match store.lookup_blob(id, &layer.digest, layer.size)? {
+        Lookup::Intact(staged) => Ok(staged),
+        Lookup::Absent => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            store.commit_blob(tmp, &layer.digest)?;
+            store.stage_written(id, &layer.digest, layer.size)
+        }
+        Lookup::Damaged => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            Store::stage_download(tmp, &layer.digest)
+        }
+    }
+}
+
+/// Fetch `layer` into a new private download file in the store's staging area.
+fn pull_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<tempfile::NamedTempFile, SyncError> {
+    let mut tmp = store.blob_tempfile()?;
+    client
+        .pull_blob(reference, layer, tmp.as_file_mut())
+        .map_err(|source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        })?;
+    Ok(tmp)
 }
 
 /// The cached files of an OCI entry and the signature gate over them, which sync and every load
@@ -779,17 +845,32 @@ impl<'a> Syncer<'a> {
         Ok(report)
     }
 
-    /// The kind that the accepted manifest declares must be the locked kind. The install checks
-    /// it before it publishes or records a tree, so no Python environment is built either. A
-    /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too.
-    fn check_manifest_kind(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
-        if ManifestHead::parse(&pack.id, manifest)?.kind() == pack.kind.as_str() {
-            Ok(())
-        } else {
-            Err(SyncError::ManifestMismatch {
-                id: pack.id.clone(),
-            })
+    /// The kind, `slopvac_api` and the `requires` ids that the accepted manifest declares must be
+    /// those of the lock entry; `requires` is compared as a set of ids. The install checks them
+    /// before it publishes or records a tree, so no Python environment is built either. A
+    /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too,
+    /// and so is a `slopvac_api` or `requires` that no lock entry can hold.
+    fn check_manifest(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
+        let differs = |field| SyncError::ManifestMismatch {
+            id: pack.id.clone(),
+            field,
+        };
+        let head = ManifestHead::parse(&pack.id, manifest)?;
+        if head.kind() != pack.kind.as_str() {
+            return Err(differs("kind"));
         }
+        let (api, requires) = head.lock_fields(&pack.id).map_err(|e| match e {
+            SyncError::ManifestField { field, .. } => differs(field),
+            other => other,
+        })?;
+        if api != pack.slopvac_api {
+            return Err(differs("slopvac_api"));
+        }
+        let locked: BTreeSet<&PackId> = pack.requires.iter().collect();
+        if requires.iter().collect::<BTreeSet<_>>() != locked {
+            return Err(differs("requires"));
+        }
+        Ok(())
     }
 
     fn python_env(
@@ -848,7 +929,7 @@ impl<'a> Syncer<'a> {
         };
         let archive = match how {
             Acquired::InPlace(dir, manifest) => {
-                Self::check_manifest_kind(pack, manifest.as_deref())?;
+                Self::check_manifest(pack, manifest.as_deref())?;
                 let hash = Self::locked_tree_hash(pack)?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
@@ -856,7 +937,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Stored(dir, manifest) => {
-                Self::check_manifest_kind(pack, manifest.as_deref())?;
+                Self::check_manifest(pack, manifest.as_deref())?;
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(pack)?;
@@ -867,7 +948,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Staged(staged, accepted) => {
-                Self::check_manifest_kind(pack, accepted.manifest.as_deref())?;
+                Self::check_manifest(pack, accepted.manifest.as_deref())?;
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
@@ -888,7 +969,7 @@ impl<'a> Syncer<'a> {
             archive.reader(),
             &self.store.trees(),
             self.limits,
-            |manifest| Self::check_manifest_kind(pack, manifest),
+            |manifest| Self::check_manifest(pack, manifest),
         )
         .map_err(extract)??;
         drop(archive);
@@ -977,10 +1058,6 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why: why.to_owned(),
         };
-        let fetch = |source| SyncError::Fetch {
-            id: id.clone(),
-            source,
-        };
         let (reference, manifest, namespace) = self.gate().oci_manifest(pack, text, true)?;
 
         let key_id = self
@@ -994,20 +1071,10 @@ impl<'a> Syncer<'a> {
         }
 
         let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
-        if let Some(staged) = self.store.blob(&pack.id, &layer.digest, layer.size)? {
-            return Ok(Acquired::Archive(staged));
-        }
-        let client = self.client(pack, SyncPhrase::WhatArchive.as_static())?;
-        let mut tmp = self.store.blob_tempfile()?;
-        client
-            .pull_blob(&reference, layer, tmp.as_file_mut())
-            .map_err(fetch)?;
-        self.store.commit_blob(tmp, &layer.digest)?;
-        Ok(Acquired::Archive(self.store.stage_written(
-            &pack.id,
-            &layer.digest,
-            layer.size,
-        )?))
+        cached_layer(self.store, id, &reference, layer, || {
+            self.client(pack, SyncPhrase::WhatArchive.as_static())
+        })
+        .map(Acquired::Archive)
     }
 
     fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {

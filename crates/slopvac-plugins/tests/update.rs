@@ -35,7 +35,9 @@ use slopvac_plugins::sign::{
     PublicKey, SignError, Statement,
 };
 use slopvac_plugins::sync::{Change, MEDIA_PACK_LAYER, Network, Store, SyncError, Syncer};
-use slopvac_plugins::update::{GUARD_PATH, Outcome, UpdateError, UpdateReport, Updater};
+use slopvac_plugins::update::{
+    GUARD_PATH, Outcome, RequiresChange, UpdateError, UpdateReport, Updater,
+};
 
 const FLOOR: &str = "2026-11-01T00:00:00Z";
 const LATER: &str = "2026-11-10T00:00:00Z";
@@ -112,10 +114,25 @@ fn release_as(
         "data"
     };
     let manifest = common::plugin_manifest(id, version, kind);
-    let layer = targz(&[
-        ("slopvac-plugin.toml", manifest.as_bytes()),
-        ("pack.toml", format!("version = \"{version}\"\n").as_bytes()),
-    ]);
+    release_with(artifact_type, key, id, version, not_before, Some(&manifest))
+}
+
+/// As [`release_as`], with `plugin_manifest` as the text of `slopvac-plugin.toml` in the layer,
+/// or no manifest at all.
+fn release_with(
+    artifact_type: &str,
+    key: &Key,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    plugin_manifest: Option<&str>,
+) -> Release {
+    let pack = format!("version = \"{version}\"\n");
+    let mut files: Vec<(&str, &[u8])> = vec![("pack.toml", pack.as_bytes())];
+    if let Some(text) = plugin_manifest {
+        files.push(("slopvac-plugin.toml", text.as_bytes()));
+    }
+    let layer = targz(&files);
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),
@@ -295,6 +312,22 @@ impl Env {
         fs::write(self.lock_path(), &canonical).unwrap();
         canonical
     }
+    /// The plugin store that update caches verified layers in.
+    fn store(&self) -> Store {
+        Store::new(self.dir.path().join("store"))
+    }
+    /// The names of the files in the store's blob directory, sorted.
+    fn blobs(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(self.dir.path().join("store/blobs"))
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().into_string().unwrap())
+                    .filter(|n| !n.starts_with('.'))
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
     fn lock(&self) -> Lockfile {
         Lockfile::parse(&fs::read_to_string(self.lock_path()).unwrap()).unwrap()
     }
@@ -336,7 +369,7 @@ impl Env {
         only: &[PackId],
     ) -> Result<UpdateReport, UpdateError> {
         let revocations = self.revocations();
-        Updater::new(network, policy, &revocations).update(project, ranges, only)
+        Updater::new(&self.store(), network, policy, &revocations).update(project, ranges, only)
     }
 }
 
@@ -557,6 +590,26 @@ fn a_key_that_is_not_pinned_is_refused_and_the_lock_stays() {
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
 }
 
+/// The hex digest of the pack layer of `r`.
+fn layer_hex(r: &Release) -> String {
+    let manifest: Manifest = serde_json::from_slice(&r.manifest).unwrap();
+    let digest = manifest.layers[0].digest.to_string();
+    digest.split_once(':').unwrap().1.to_owned()
+}
+
+/// Nothing fetched the pack layer of `r`, and the plugin store holds no copy of it.
+fn assert_no_payload(server: &Server, env: &Env, r: &Release) {
+    let layer = layer_hex(r);
+    let fetched: Vec<String> = server
+        .requests()
+        .into_iter()
+        .map(|req| req.path)
+        .filter(|path| path.contains(&layer))
+        .collect();
+    assert!(fetched.is_empty(), "{fetched:?}");
+    assert!(!env.blobs().contains(&layer), "{:?}", env.blobs());
+}
+
 #[test]
 fn a_revoked_artifact_is_refused() {
     let key = Key::new();
@@ -589,6 +642,7 @@ fn a_revoked_artifact_is_refused() {
     );
     assert_eq!(report.exit_code(), 2);
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    assert_no_payload(&server, &env, &v130);
 }
 
 #[test]
@@ -622,6 +676,7 @@ fn a_revoked_signing_key_is_refused() {
         report.packs[0]
     );
     assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+    assert_no_payload(&server, &env, &v130);
 }
 
 #[test]
@@ -1048,7 +1103,7 @@ fn an_update_gives_up_when_another_holds_the_guard() {
     let revocations = env.revocations();
     let pol = policy(&server.registry(), &[&key]);
 
-    let err = Updater::new(Network::Online(&c), &pol, &revocations)
+    let err = Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
         .with_guard_timeout(Duration::from_millis(200))
         .update(env.dir.path(), &ranges(&[("style", "^1.2")]), &[])
         .unwrap_err();
@@ -1110,7 +1165,7 @@ fn a_second_update_cannot_run_while_the_first_is_resolving() {
         );
         // A second update cannot start meanwhile.
         let revocations = env.revocations();
-        let second = Updater::new(Network::Online(&c), &pol, &revocations)
+        let second = Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
             .with_guard_timeout(Duration::from_millis(200))
             .update(
                 env.dir.path(),
@@ -1179,7 +1234,7 @@ fn a_second_update_waits_for_the_first_and_both_changes_survive() {
         reached_rx.recv().unwrap();
         let second = scope.spawn(|| {
             let revocations = env.revocations();
-            Updater::new(Network::Online(&c), &pol, &revocations)
+            Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
                 .with_guard_timeout(Duration::from_secs(60))
                 .with_guard_wait_hook(move || {
                     let _ = waiting_tx.lock().unwrap().send(());
@@ -1277,7 +1332,7 @@ fn the_listing_budget_is_shared_across_repositories() {
 
     // Each list is `{"tags":["1.2.0","1.3.0"]}`, 27 bytes. 40 bytes cover one
     // list and not two. Repositories are listed in name order: `other` first.
-    let report = Updater::new(Network::Online(&c), &pol, &revocations)
+    let report = Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
         .with_listing_budget(40)
         .update(
             env.dir.path(),
@@ -1382,7 +1437,7 @@ fn assert_one_listing_uses_up_the_budget(
     let pol = policy(&reg, &[&key]);
 
     // Repositories are listed in name order: `other` first.
-    let report = Updater::new(Network::Online(&c), &pol, &revocations)
+    let report = Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
         .with_listing_budget(budget)
         .update(
             env.dir.path(),
@@ -1472,7 +1527,7 @@ fn bytes_read_before_a_late_page_failure_still_count_against_the_budget() {
     let pol = policy(&reg, &[&key]);
 
     // One first page and its failing second page use most of the budget; the second repository runs out, so the third gets no request.
-    let report = Updater::new(Network::Online(&c), &pol, &revocations)
+    let report = Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
         .with_listing_budget(1500)
         .update(
             env.dir.path(),
@@ -1549,7 +1604,7 @@ fn windows_refusal(
 fn on_windows_a_lock_write_is_refused_and_the_lock_stays() {
     windows_refusal(|env, c, pol| {
         let revocations = env.revocations();
-        Updater::new(Network::Online(c), pol, &revocations).update_seam(
+        Updater::new(&env.store(), Network::Online(c), pol, &revocations).update_seam(
             env.dir.path(),
             &ranges(&[("style", "^1.2")]),
             &[],
@@ -1577,7 +1632,7 @@ fn off_windows_the_same_update_writes_the_lock() {
     let revocations = env.revocations();
     let pol = policy(&server.registry(), &[&key]);
 
-    let report = Updater::new(Network::Online(&c), &pol, &revocations)
+    let report = Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
         .update_seam(env.dir.path(), &ranges(&[("style", "^1.2")]), &[], false)
         .unwrap();
 
@@ -1713,4 +1768,316 @@ fn a_hostile_project_directory_name_is_escaped_in_a_real_failure() {
     let text = err.to_string();
     assert!(!text.chars().any(char::is_control), "{text:?}");
     assert!(text.contains("\\u{1b}"), "{text}");
+}
+
+// ---- the new version's manifest -----------------------------------------------------
+
+/// The manifest of data plugin `id` at `version`, with `extra` appended.
+fn data_manifest(id: &str, version: &str, extra: &str) -> String {
+    format!("{}{extra}", common::plugin_manifest(id, version, "data"))
+}
+
+/// A data release of `style` 1.3.0 whose manifest is `manifest`.
+fn style_130(key: &Key, manifest: &str) -> Release {
+    release_with(DATA_TYPE, key, "style", "1.3.0", LATER, Some(manifest))
+}
+
+/// Update `style` from 1.2.0 to `v130` with the host API `host_api`; returns the env, the lock
+/// text before and the report.
+fn update_style(v130: &Release, key: &Key, host_api: u64) -> (Env, String, UpdateReport) {
+    let v120 = release(key, "style", "1.2.0", FLOOR);
+    let server = registry(&[("style", &[&v120, v130])]);
+    let env = Env::new();
+    let before = env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+    let c = client();
+    let pol = policy(&server.registry(), &[key]);
+    let revocations = env.revocations();
+    let report = Updater::new(&env.store(), Network::Online(&c), &pol, &revocations)
+        .with_host_api(host_api)
+        .update(env.dir.path(), &ranges(&[("style", "^1.2")]), &[])
+        .unwrap();
+    drop(server);
+    (env, before, report)
+}
+
+#[test]
+fn an_update_records_the_requires_of_the_new_manifest_and_reports_the_change() {
+    let key = Key::new();
+    let v130 = style_130(
+        &key,
+        &data_manifest(
+            "style",
+            "1.3.0",
+            "\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n",
+        ),
+    );
+
+    let (env, _, report) = update_style(&v130, &key, 1);
+
+    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+    let pack = env.lock().get(&pack_id("style")).unwrap().clone();
+    assert_eq!(pack.requires, vec![pack_id("b")]);
+    assert_eq!(
+        report.packs[0].requires_change,
+        Some(RequiresChange {
+            added: vec![pack_id("b")],
+            removed: vec![],
+        })
+    );
+    assert_eq!(report.packs[0].api_change, None);
+}
+
+#[test]
+fn a_new_version_for_an_api_this_build_lacks_is_refused_and_the_lock_stays() {
+    let key = Key::new();
+    let v130 = style_130(
+        &key,
+        &data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 2"),
+    );
+
+    let (env, before, report) = update_style(&v130, &key, 1);
+
+    assert_eq!(report.exit_code(), 2);
+    let Outcome::Refused(e) = &report.packs[0].outcome else {
+        panic!("{:?}", report.packs[0]);
+    };
+    assert_eq!(e.code(), "plugin-api-unsupported");
+    assert_eq!(
+        e.to_string(),
+        "plugin `style`: version 1.3.0 targets extension API 2, which this slopvac does not \
+         implement; the lock keeps 1"
+    );
+    assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+}
+
+#[test]
+fn a_new_version_that_raises_the_api_records_it_when_the_host_implements_it() {
+    let key = Key::new();
+    let v130 = style_130(
+        &key,
+        &data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 2"),
+    );
+
+    let (env, _, report) = update_style(&v130, &key, 2);
+
+    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+    assert_eq!(env.lock().get(&pack_id("style")).unwrap().slopvac_api, 2);
+    assert_eq!(report.packs[0].api_change, Some((1, 2)));
+}
+
+/// A manifest that does not match what update verified, or whose lock fields no entry can hold,
+/// refuses that plugin with its code; the old entry stays.
+#[rstest::rstest]
+#[case::id_differs(
+    Some(data_manifest("other", "1.3.0", "")),
+    "plugin-manifest-mismatch",
+    "plugin `style`: the manifest has another id than the lock"
+)]
+#[case::version_differs(
+    Some(data_manifest("style", "1.3.1", "")),
+    "plugin-manifest-mismatch",
+    "plugin `style`: the manifest has another version than the lock"
+)]
+#[case::kind_differs(
+    Some(common::plugin_manifest("style", "1.3.0", "code")),
+    "plugin-manifest-mismatch",
+    "plugin `style`: the manifest has another kind than the lock"
+)]
+#[case::no_manifest(
+    None,
+    "plugin-manifest-mismatch",
+    "plugin `style`: the installed manifest is missing, is not valid TOML or names no kind, so it \
+     cannot match the lock"
+)]
+#[case::api_zero(
+    Some(data_manifest("style", "1.3.0", "").replace("slopvac_api = 1", "slopvac_api = 0")),
+    "sync-failed",
+    "plugin `style`: the manifest's `slopvac_api` cannot go in the lock: must be between 1 and \
+     9223372036854775807"
+)]
+#[case::requires_id_invalid(
+    Some(data_manifest(
+        "style",
+        "1.3.0",
+        "\n[[requires]]\nid = \"Not An Id\"\nversion = \"^1\"\n"
+    )),
+    "sync-failed",
+    "plugin `style`: the manifest's `requires` cannot go in the lock: must be an array of plugin ids"
+)]
+fn a_manifest_update_cannot_record_refuses_the_plugin(
+    #[case] manifest: Option<String>,
+    #[case] code: &str,
+    #[case] text: &str,
+) {
+    let key = Key::new();
+    let v130 = release_with(
+        DATA_TYPE,
+        &key,
+        "style",
+        "1.3.0",
+        LATER,
+        manifest.as_deref(),
+    );
+
+    let (env, before, report) = update_style(&v130, &key, 1);
+
+    assert_eq!(report.exit_code(), 2);
+    let Outcome::Refused(e) = &report.packs[0].outcome else {
+        panic!("{:?}", report.packs[0]);
+    };
+    assert_eq!((e.code(), e.to_string().as_str()), (code, text));
+    assert_eq!(fs::read_to_string(env.lock_path()).unwrap(), before);
+}
+
+/// The reason of a field that cannot go in the lock is a fixed phrase: no value of the manifest
+/// reaches the text.
+#[rstest::rstest]
+#[case::api("slopvac_api = \"MARK\\u001b[31m\"\n", "slopvac_api")]
+#[case::requires_id(
+    "\n[[requires]]\nid = \"MARK\\u001b[31m\"\nversion = \"^1\"\n",
+    "requires"
+)]
+#[case::requires_not_an_array("requires = \"MARK\\u001b[31m\"\n", "requires")]
+fn the_reason_for_a_field_never_quotes_the_manifest(#[case] field_text: &str, #[case] field: &str) {
+    let key = Key::new();
+    let manifest = format!(
+        "schema_version = 3\nid = \"style\"\nversion = \"1.3.0\"\nkind = \"data\"\n{}{field_text}",
+        if field == "slopvac_api" {
+            ""
+        } else {
+            "slopvac_api = 1\n"
+        }
+    );
+    let v130 = style_130(&key, &manifest);
+
+    let (_, _, report) = update_style(&v130, &key, 1);
+
+    let Outcome::Refused(e) = &report.packs[0].outcome else {
+        panic!("{:?}", report.packs[0]);
+    };
+    let text = e.to_string();
+    assert!(
+        text.starts_with(&format!(
+            "plugin `style`: the manifest's `{field}` cannot go in the lock: "
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("MARK"), "{text}");
+}
+
+#[test]
+fn update_caches_the_verified_layer_so_an_offline_sync_installs_it() {
+    let key = Key::new();
+    let v120 = release(&key, "style", "1.2.0", FLOOR);
+    let v130 = release(&key, "style", "1.3.0", LATER);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let env = Env::new();
+    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+    let c = client();
+    let pol = policy(&server.registry(), &[&key]);
+    let report = env
+        .update(
+            Network::Online(&c),
+            &pol,
+            &ranges(&[("style", "^1.2")]),
+            &[],
+        )
+        .unwrap();
+    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+    drop(server);
+
+    // The manifest and its signature files are cached as an earlier sync would have left them.
+    // The pack layer is not: only update can have stored it.
+    let store = env.store();
+    let blobs = store.root().join("blobs");
+    let hex = |d: &str| d.split_once(':').unwrap().1.to_owned();
+    let manifest: Manifest = serde_json::from_slice(&v130.manifest).unwrap();
+    let layer = hex(&manifest.layers[0].digest.to_string());
+    assert!(env.blobs().contains(&layer), "{:?}", env.blobs());
+    fs::write(blobs.join(hex(&v130.digest)), &v130.manifest).unwrap();
+    for signed in &manifest.layers[1..] {
+        let d = signed.digest.to_string();
+        fs::write(blobs.join(hex(&d)), &v130.blobs[&d]).unwrap();
+    }
+    let revocations = env.revocations();
+    let report = Syncer::new(&store, Network::Offline, &pol, env.dir.path(), &revocations)
+        .sync(&env.lock())
+        .unwrap();
+
+    assert_eq!(report.packs[0].change, Change::Installed);
+    assert_eq!(
+        fs::read(report.packs[0].tree.join("pack.toml")).unwrap(),
+        b"version = \"1.3.0\"\n"
+    );
+}
+
+#[test]
+fn a_refused_signature_leaves_no_layer_in_the_store() {
+    let key = Key::new();
+    let other = Key::new();
+    let v120 = release(&key, "style", "1.2.0", FLOOR);
+    let v130 = release(&other, "style", "1.3.0", LATER);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let env = Env::new();
+    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+    let c = client();
+
+    let report = env
+        .update(
+            Network::Online(&c),
+            &policy(&server.registry(), &[&key]),
+            &ranges(&[("style", "^1.2")]),
+            &[],
+        )
+        .unwrap();
+
+    assert!(
+        matches!(report.packs[0].outcome, Outcome::Refused(_)),
+        "{:?}",
+        report.packs[0]
+    );
+    let manifest: Manifest = serde_json::from_slice(&v130.manifest).unwrap();
+    let layer = manifest.layers[0].digest.to_string();
+    let layer = layer.split_once(':').unwrap().1.to_owned();
+    assert!(!env.blobs().contains(&layer), "{:?}", env.blobs());
+}
+
+#[test]
+fn update_leaves_a_damaged_cached_layer_in_place_and_updates_from_a_fresh_fetch() {
+    let key = Key::new();
+    let v120 = release(&key, "style", "1.2.0", FLOOR);
+    let v130 = release(&key, "style", "1.3.0", LATER);
+    let server = registry(&[("style", &[&v120, &v130])]);
+    let env = Env::new();
+    env.write_lock(&[entry("style", &server.registry(), &v120, true)]);
+    drop(env.store().lock().unwrap());
+    let layer = layer_hex(&v130);
+    let damaged = env.dir.path().join("store/blobs").join(&layer);
+    fs::write(&damaged, b"not the pack layer").unwrap();
+    let c = client();
+
+    let report = env
+        .update(
+            Network::Online(&c),
+            &policy(&server.registry(), &[&key]),
+            &ranges(&[("style", "^1.2")]),
+            &[],
+        )
+        .unwrap();
+
+    assert_eq!(report.exit_code(), 0, "{:?}", report.packs);
+    assert!(
+        matches!(&report.packs[0].outcome, Outcome::Updated { to } if *to == version("1.3.0")),
+        "{:?}",
+        report.packs[0]
+    );
+    assert_eq!(fs::read(&damaged).unwrap(), b"not the pack layer");
+    assert_eq!(
+        server
+            .requests()
+            .iter()
+            .filter(|req| req.path.contains(&layer))
+            .count(),
+        1
+    );
 }

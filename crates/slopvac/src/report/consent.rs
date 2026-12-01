@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use cap_std::fs::Dir;
 use clap::{ArgMatches, Command};
 use serde::{Deserialize, Serialize};
+use slopvac_agents::prime::ReportConsent;
 use slopvac_fs::{InputKind, ReadOptions, WriteOptions};
 use slopvac_messages::Catalog;
 
@@ -285,6 +286,27 @@ fn unchanged(dir: &Dir, name: &OsStr, seen: Option<&[u8]>) -> bool {
         Ok(now) => seen == Some(now.as_slice()),
         Err(e) if e.input_kind() == Some(InputKind::NotFound) => seen.is_none(),
         Err(_) => false,
+    }
+}
+
+/// The consent in the record of `env`, for the text of `slopvac prime report`. It reads the
+/// record and nothing else: it creates no directory, takes no lock and writes nothing. A record
+/// that is missing, cannot be found or cannot be read is [`ReportConsent::Unset`], so a doubt
+/// never shows the unattended steps.
+pub(crate) fn for_prime(env: &dyn Env) -> ReportConsent {
+    let Ok(store) = Store::of(env) else {
+        return ReportConsent::Unset;
+    };
+    match store.read() {
+        Ok(Some(Record {
+            consent: Consent::On,
+            ..
+        })) => ReportConsent::On,
+        Ok(Some(Record {
+            consent: Consent::Off,
+            ..
+        })) => ReportConsent::Off,
+        Ok(None) | Err(_) => ReportConsent::Unset,
     }
 }
 

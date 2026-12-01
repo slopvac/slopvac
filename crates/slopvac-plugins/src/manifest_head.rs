@@ -7,8 +7,10 @@
 //! of another type than the manifest schema gives reads as absent, except `kind`, which must be a
 //! string. The TOML error is never kept, because it can quote the manifest.
 
-use crate::lock::PackId;
-use crate::sync::{NoKind, SyncError};
+use std::collections::BTreeSet;
+
+use crate::lock::{MAX_API_VERSION, MAX_REQUIRES, PackId};
+use crate::sync::{FieldFault, NoKind, SyncError};
 
 /// The fields of a plugin manifest that this crate reads, from the bytes that a hashing pass
 /// captured.
@@ -94,6 +96,60 @@ impl ManifestHead {
     fn plugin(&self) -> Option<&toml::Table> {
         self.table.get("plugin")?.as_table()
     }
+
+    /// The `id` the manifest declares, when it is a string.
+    #[must_use]
+    pub fn id(&self) -> Option<&str> {
+        self.table.get("id")?.as_str()
+    }
+
+    /// The `version` the manifest declares, when it is a string.
+    #[must_use]
+    pub fn version(&self) -> Option<&str> {
+        self.table.get("version")?.as_str()
+    }
+
+    /// `slopvac_api` and the ids in `requires`, checked against the rules of a lock entry, so a
+    /// value the lock refuses never reaches it. The ids come back sorted, each once: the lock
+    /// keeps the set of ids, and two requirements on one id name one plugin. A manifest with no
+    /// `requires` requires nothing.
+    ///
+    /// # Errors
+    /// [`SyncError::ManifestField`] for plugin `id`, naming the field and a [`FieldFault`].
+    /// The error never carries the manifest's text.
+    pub fn lock_fields(&self, id: &PackId) -> Result<(u64, Vec<PackId>), SyncError> {
+        let fault = |field, fault| SyncError::ManifestField {
+            id: id.clone(),
+            field,
+            fault,
+        };
+        let api = self
+            .table
+            .get("slopvac_api")
+            .and_then(toml::Value::as_integer)
+            .and_then(|api| u64::try_from(api).ok())
+            .filter(|api| (1..=MAX_API_VERSION).contains(api))
+            .ok_or_else(|| fault("slopvac_api", FieldFault::ApiRange))?;
+        let entries = match self.table.get("requires") {
+            None => &Vec::new(),
+            Some(toml::Value::Array(entries)) => entries,
+            Some(_) => return Err(fault("requires", FieldFault::IdInvalid)),
+        };
+        let mut ids = BTreeSet::new();
+        for entry in entries {
+            let required = entry
+                .as_table()
+                .and_then(|t| t.get("id"))
+                .and_then(toml::Value::as_str)
+                .and_then(|text| text.parse::<PackId>().ok())
+                .ok_or_else(|| fault("requires", FieldFault::IdInvalid))?;
+            ids.insert(required);
+        }
+        if ids.len() > MAX_REQUIRES {
+            return Err(fault("requires", FieldFault::TooMany));
+        }
+        Ok((api, ids.into_iter().collect()))
+    }
 }
 
 /// The executable set of an archive: the `command` of a native code plugin, named by the
@@ -126,6 +182,8 @@ pub(crate) fn entry_point_reads() -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use rstest::rstest;
 
     use super::*;
@@ -177,5 +235,116 @@ mod tests {
     ) {
         let got = entry_point(manifest, |path| held && path == "bin/run");
         assert_eq!(got.as_deref(), want);
+    }
+
+    fn ids(names: &[&str]) -> Vec<PackId> {
+        names
+            .iter()
+            .map(|n| n.parse().expect("a valid id"))
+            .collect()
+    }
+
+    #[rstest]
+    #[case::none("kind = \"data\"\nslopvac_api = 1\n", 1, &[])]
+    #[case::sorted_once(
+        "kind = \"data\"\nslopvac_api = 3\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n\
+         [[requires]]\nid = \"a\"\nversion = \"^1\"\n[[requires]]\nid = \"b\"\nversion = \"<2\"\n",
+        3,
+        &["a", "b"]
+    )]
+    fn the_lock_fields_are_the_api_and_the_set_of_required_ids(
+        #[case] text: &str,
+        #[case] api: u64,
+        #[case] required: &[&str],
+    ) {
+        let id: PackId = "a".parse().expect("a valid id");
+        assert_eq!(
+            head(text).lock_fields(&id).expect("valid lock fields"),
+            (api, ids(required))
+        );
+    }
+
+    #[rstest]
+    #[case::api_missing("kind = \"data\"\n", "slopvac_api", FieldFault::ApiRange)]
+    #[case::api_zero(
+        "kind = \"data\"\nslopvac_api = 0\n",
+        "slopvac_api",
+        FieldFault::ApiRange
+    )]
+    #[case::api_negative(
+        "kind = \"data\"\nslopvac_api = -1\n",
+        "slopvac_api",
+        FieldFault::ApiRange
+    )]
+    #[case::api_text(
+        "kind = \"data\"\nslopvac_api = \"1\"\n",
+        "slopvac_api",
+        FieldFault::ApiRange
+    )]
+    #[case::requires_not_an_array(
+        "kind = \"data\"\nslopvac_api = 1\nrequires = \"b\"\n",
+        "requires",
+        FieldFault::IdInvalid
+    )]
+    #[case::requires_entry_without_an_id(
+        "kind = \"data\"\nslopvac_api = 1\n[[requires]]\nversion = \"^1\"\n",
+        "requires",
+        FieldFault::IdInvalid
+    )]
+    #[case::requires_id_not_a_plugin_id(
+        "kind = \"data\"\nslopvac_api = 1\n[[requires]]\nid = \"B\"\nversion = \"^1\"\n",
+        "requires",
+        FieldFault::IdInvalid
+    )]
+    fn a_lock_field_that_no_entry_can_hold_is_refused(
+        #[case] text: &str,
+        #[case] want_field: &str,
+        #[case] want_fault: FieldFault,
+    ) {
+        let id: PackId = "a".parse().expect("a valid id");
+        match head(text).lock_fields(&id) {
+            Err(SyncError::ManifestField { field, fault, .. }) => {
+                assert_eq!((field, fault), (want_field, want_fault));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn more_required_ids_than_a_lock_entry_holds_are_refused() {
+        let mut text = String::from("kind = \"data\"\nslopvac_api = 1\n");
+        for i in 0..=MAX_REQUIRES {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` cannot fail"
+            )]
+            let _ = write!(text, "[[requires]]\nid = \"p{i}\"\nversion = \"^1\"\n");
+        }
+        let id: PackId = "a".parse().expect("a valid id");
+        assert!(matches!(
+            head(&text).lock_fields(&id),
+            Err(SyncError::ManifestField {
+                field: "requires",
+                fault: FieldFault::TooMany,
+                ..
+            })
+        ));
+    }
+
+    #[rstest]
+    #[case::declared(
+        "id = \"a\"\nversion = \"1.2.0\"\nkind = \"data\"\n",
+        Some("a"),
+        Some("1.2.0")
+    )]
+    #[case::absent("kind = \"data\"\n", None, None)]
+    #[case::not_strings("id = 1\nversion = [1]\nkind = \"data\"\n", None, None)]
+    fn the_id_and_version_are_the_declared_strings(
+        #[case] text: &str,
+        #[case] id: Option<&str>,
+        #[case] version: Option<&str>,
+    ) {
+        let head = head(text);
+        assert_eq!((head.id(), head.version()), (id, version));
     }
 }

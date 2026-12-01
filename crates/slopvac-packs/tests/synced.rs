@@ -727,6 +727,38 @@ fn a_manifest_that_differs_from_its_lock_entry_is_refused() {
     );
 }
 
+/// The lock keeps the ids that the manifest requires. A lock entry that lists other ids is
+/// refused, naming `requires`.
+#[rstest]
+#[case::manifest_requires_more(vec![("base", ">=1")], vec![])]
+#[case::lock_requires_more(vec![], vec!["base"])]
+fn a_lock_entry_whose_requires_differ_from_the_manifest_is_refused(
+    #[case] requires: Vec<(&'static str, &'static str)>,
+    #[case] locked_requires: Vec<&'static str>,
+) {
+    let mut w = World::new();
+    w.install(&Spec::new("base"));
+    w.install(&Spec {
+        requires,
+        locked_requires,
+        ..Spec::new("top")
+    });
+
+    let err = w.load(&["top"]).unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            SyncedError::ManifestMismatch {
+                ref id,
+                field: "requires"
+            } if id == "top"
+        ),
+        "{err}"
+    );
+    assert_eq!(err.code(), Some("plugin-manifest-mismatch"));
+}
+
 #[rstest]
 #[case::data_locked_code_installed("data", "code")]
 #[case::code_locked_data_installed("code", "data")]

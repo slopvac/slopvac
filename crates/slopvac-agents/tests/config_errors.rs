@@ -11,7 +11,13 @@ use slopvac_agents::prime;
 fn prime_out(root: &Path, args: &[&str]) -> Result<String, AgentsError> {
     let words = std::iter::once("prime").chain(args.iter().copied());
     let m = prime::command().try_get_matches_from(words).unwrap();
-    prime::run(&m, &clap::Command::new("slopvac"), root)
+    prime::run(
+        &m,
+        &clap::Command::new("slopvac"),
+        root,
+        prime::ReportChannel::default(),
+        prime::ReportConsent::default(),
+    )
 }
 
 /// Display and Debug of the error and of every `source()` level.

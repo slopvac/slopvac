@@ -27,8 +27,9 @@ use slopvac_plugins::oci::Digest;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
 use slopvac_plugins::sign::{PinScope, PublicKey};
 use slopvac_plugins::trust::{
-    DeclSummary, FileCause, Revocation, TrustError, TrustGate, TrustInputs, TrustKey, TrustRecord,
-    TrustState, TrustStore, VerifiedPlugin, is_forbidden_env_name, parse_trust_env, trust_hash,
+    DeclSummary, FileCause, Revocation, TrustEnv, TrustError, TrustGate, TrustInputs, TrustKey,
+    TrustRecord, TrustState, TrustStore, VerifiedPlugin, is_forbidden_env_name, parse_trust_env,
+    trust_hash,
 };
 use slopvac_plugins::{PluginDeclaration, PluginError, PluginSpec, SpawnGate};
 
@@ -291,14 +292,39 @@ fn tm28_a_trust_file_in_the_project_grants_nothing() {
 
 #[test]
 fn tm29_slopvac_trust_accepts_content_hashes_only() {
-    assert!(
-        matches!(parse_trust_env("my-plugin"), Err(TrustError::NotAHash(t)) if t == "my-plugin")
-    );
+    assert!(matches!(
+        parse_trust_env("my-plugin"),
+        Err(TrustError::NotAHash(1))
+    ));
     assert!(matches!(
         parse_trust_env("1.0.0, latest"),
-        Err(TrustError::NotAHash(_))
+        Err(TrustError::NotAHash(1))
+    ));
+    let valid = Digest::of(b"x");
+    assert!(matches!(
+        parse_trust_env(&format!("{valid}, latest")),
+        Err(TrustError::NotAHash(2))
+    ));
+    assert!(matches!(
+        parse_trust_env(&format!("{valid},, sha256:abc {valid}")),
+        Err(TrustError::NotAHash(2))
     ));
     assert_eq!(parse_trust_env("").unwrap(), Vec::<Digest>::new());
+}
+
+#[test]
+fn slopvac_trust_is_parsed_on_demand_and_every_clone_gives_the_same_answer() {
+    let valid = Digest::of(b"x");
+    let good = TrustEnv::new(&valid.to_string());
+    assert_eq!(good.hashes().unwrap(), [valid]);
+    assert_eq!(good.clone().hashes().unwrap(), good.hashes().unwrap());
+    assert_eq!(TrustEnv::new("").hashes().unwrap(), []);
+    assert_eq!(TrustEnv::default().hashes().unwrap(), []);
+
+    let bad = TrustEnv::new("sha256:abc");
+    assert!(matches!(bad.hashes(), Err(TrustError::NotAHash(1))));
+    assert!(matches!(bad.clone().hashes(), Err(TrustError::NotAHash(1))));
+    assert!(matches!(bad.hashes(), Err(TrustError::NotAHash(1))));
 }
 
 #[test]
@@ -370,6 +396,23 @@ fn tm26_a_revoked_manifest_digest_or_publisher_key_stops_a_recorded_plugin() {
             matches!(g.check(&spec), Err(PluginError::Untrusted(_))),
             "{what}"
         );
+    }
+}
+
+/// `Debug` of the value shows no part of it: the value can hold a secret that a person pasted.
+#[test]
+fn the_debug_text_of_a_trust_env_shows_no_part_of_the_value() {
+    let secret = "sha256:0123456789abcdefghijklmnopqrstuvwxyz";
+    let env = TrustEnv::new(secret);
+    let before = format!("{env:?}");
+    let _ = env.hashes();
+    let after = format!("{env:?}");
+
+    for text in [before, after] {
+        for window in secret.as_bytes().windows(8) {
+            let window = std::str::from_utf8(window).unwrap();
+            assert!(!text.contains(window), "`{window}` in {text}");
+        }
     }
 }
 

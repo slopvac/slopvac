@@ -638,6 +638,7 @@ engine-rst-unknown-boundaries text
 engine-rst-unplaced-detail text
 engine-rst-world-writable text
 engine-rule-inactive text
+engine-rule-match-failed text
 engine-rule-needs-blocklist text
 engine-rule-not-run text
 engine-sentence-budget text
@@ -1050,6 +1051,10 @@ plugins-change-in-place text
 plugins-change-installed text
 plugins-change-reinstalled text
 plugins-change-unchanged text
+plugins-cli-update-api-changed text
+plugins-cli-update-requires-added text
+plugins-cli-update-requires-changed text
+plugins-cli-update-requires-dropped text
 plugins-command-path text
 plugins-config-id-invalid text
 plugins-config-range-invalid text
@@ -1662,6 +1667,7 @@ plugins-strict-integer-range text
 plugins-strict-nesting text
 plugins-strict-phrase-expecting text
 plugins-strict-phrase-non-finite text
+plugins-sync-api-unsupported text
 plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text
@@ -1710,6 +1716,7 @@ plugins-sync-layer-not-archive text
 plugins-sync-layer-too-large text
 plugins-sync-layout text
 plugins-sync-line text
+plugins-sync-manifest-field text
 plugins-sync-manifest-mismatch text
 plugins-sync-manifest-no-kind text
 plugins-sync-manifest-not-image text
@@ -2167,6 +2174,7 @@ terms-suggest-about text
 terms-unknown-key error
 text-match-failed text
 text-pattern-invalid text
+trust-env-invalid error
 trust-key-mismatch error
 trust-key-missing error
 trust-key-unusable error

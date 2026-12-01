@@ -96,9 +96,10 @@ pub enum TrustError {
         #[source]
         source: io::Error,
     },
-    /// `SLOPVAC_TRUST` named something other than a content hash.
-    #[error("{}", messages::not_a_hash(.0))]
-    NotAHash(String),
+    /// An entry of `SLOPVAC_TRUST` is not a content hash. The value is the entry's one-based
+    /// position, never the entry, which may be a secret (policies.md, section 1.7).
+    #[error("{}", messages::not_a_hash(*.0))]
+    NotAHash(usize),
     /// The pair of registry host and namespace already has a different pinned key.
     #[error("{}", messages::namespace_bound(.registry, .namespace, .existing))]
     NamespaceBound {
@@ -236,6 +237,7 @@ impl TrustError {
             }
             Self::Revoked(_) => Some(codes::ROTATION_KEY_REVOKED),
             Self::RevocationsMissing => Some(codes::ROTATION_REVOCATIONS_MISSING),
+            Self::NotAHash(_) => Some(codes::TRUST_ENV_INVALID),
             _ => None,
         }
     }
@@ -1143,13 +1145,71 @@ fn set_private_file(_: &Path) -> Result<(), TrustError> {
 /// Parse `SLOPVAC_TRUST`: hashes separated by commas or white space.
 ///
 /// # Errors
-/// [`TrustError::NotAHash`] for any token that is not a `sha256:` content hash.
+/// [`TrustError::NotAHash`], with the one-based position of the first entry that is not a
+/// `sha256:` content hash. One bad entry voids the whole value.
 pub fn parse_trust_env(value: &str) -> Result<Vec<Digest>, TrustError> {
+    parse_entries(value).map_err(TrustError::NotAHash)
+}
+
+/// The hashes of `value`, or the one-based position of the first entry that is not one.
+fn parse_entries(value: &str) -> Result<Vec<Digest>, usize> {
     value
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|t| !t.is_empty())
-        .map(|t| Digest::parse(t).map_err(|_| TrustError::NotAHash(t.to_owned())))
+        .enumerate()
+        .map(|(i, t)| Digest::parse(t).map_err(|_| i + 1))
         .collect()
+}
+
+/// The value of `SLOPVAC_TRUST`, parsed once and only when a command asks for a trust answer.
+///
+/// A command that loads or starts no code plugin never asks, so a bad entry cannot stop it.
+/// Clones share one parse, so every caller of a run sees the same answer. One bad entry voids
+/// the whole value.
+#[derive(Clone, Default)]
+pub struct TrustEnv {
+    raw: std::sync::Arc<str>,
+    parsed: std::sync::Arc<std::sync::OnceLock<Result<Vec<Digest>, usize>>>,
+}
+
+impl std::fmt::Debug for TrustEnv {
+    /// Shows whether the value was parsed and nothing of the value: it can hold a secret that a
+    /// person pasted.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrustEnv")
+            .field("parsed", &self.parsed.get().is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl TrustEnv {
+    /// The value of the variable, unparsed. An unset variable is the empty string.
+    #[must_use]
+    pub fn new(raw: &str) -> Self {
+        Self {
+            raw: raw.into(),
+            parsed: std::sync::Arc::default(),
+        }
+    }
+
+    /// The value of the variable as the operating system holds it. A byte sequence of invalid
+    /// UTF-8 becomes U+FFFD, which no content hash holds, so the entry that has it is not a
+    /// hash and its position is reported like any other bad entry.
+    #[must_use]
+    pub fn from_os(raw: &std::ffi::OsStr) -> Self {
+        Self::new(&raw.to_string_lossy())
+    }
+
+    /// The hashes that the variable names, parsed on the first call.
+    ///
+    /// # Errors
+    /// [`TrustError::NotAHash`] with the position of the first entry that is not a content hash.
+    pub fn hashes(&self) -> Result<&[Digest], TrustError> {
+        match self.parsed.get_or_init(|| parse_entries(&self.raw)) {
+            Ok(hashes) => Ok(hashes),
+            Err(position) => Err(TrustError::NotAHash(*position)),
+        }
+    }
 }
 
 /// A plugin that sync verified and extracted.

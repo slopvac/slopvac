@@ -66,6 +66,53 @@ impl Level {
     }
 }
 
+/// The build channel, which the `report` topic names. The binary sets it from its own version;
+/// no flag, variable or config key changes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReportChannel {
+    /// A stable release, a development build or a version that does not parse.
+    #[default]
+    Stable,
+    /// A release candidate.
+    Candidate,
+}
+
+impl ReportChannel {
+    /// The value the `report` topic reads.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Candidate => "candidate",
+        }
+    }
+}
+
+/// The issue reporting consent that `slopvac report consent` recorded, which the `report` topic
+/// names. The binary reads it from the user's record; a record that cannot be read is `Unset`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReportConsent {
+    /// The user ran `slopvac report consent on`.
+    On,
+    /// The user ran `slopvac report consent off`.
+    Off,
+    /// No record, or one that cannot be read.
+    #[default]
+    Unset,
+}
+
+impl ReportConsent {
+    /// The value the `report` topic reads.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Unset => "unset",
+        }
+    }
+}
+
 /// Guidance settings for one render.
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
@@ -75,6 +122,10 @@ pub struct Settings {
     pub level: Level,
     /// Render the review topic for one type; `None` shows how to pick.
     pub review_type: Option<ReviewType>,
+    /// The build channel, for the `report` topic.
+    pub report_channel: ReportChannel,
+    /// The recorded reporting consent, for the `report` topic.
+    pub report_consent: ReportConsent,
 }
 
 /// The topic names, in index order.
@@ -309,6 +360,8 @@ fn render_template(
             ReviewDepth::Adversary => "adversary",
         },
         report => settings.guidance.report == Report::Ask,
+        report_channel => settings.report_channel.name(),
+        report_consent => settings.report_consent.name(),
         commands => commands,
         topics => topics,
     };
@@ -373,24 +426,34 @@ pub fn check_topics(cli: &Command) -> Vec<String> {
         Some(ReviewType::Update),
         Some(ReviewType::Rewrite),
     ];
+    // Every branch of the `report` topic: not opted in, attended and unattended.
+    let reports = [
+        (ReportChannel::Stable, ReportConsent::Unset),
+        (ReportChannel::Stable, ReportConsent::On),
+        (ReportChannel::Candidate, ReportConsent::On),
+    ];
     for topic in names {
         for review_type in variants {
-            let settings = Settings {
-                level: Level::Full,
-                review_type,
-                ..Settings::default()
-            };
-            let Ok(text) = render(topic, &settings, cli, Path::new("/nonexistent")) else {
-                problems.push(
-                    AgentsText::PrimeCheckNotRendered {
-                        topic: quoted(topic),
-                    }
-                    .to_string(),
-                );
-                continue;
-            };
-            for span in text.split('`').skip(1).step_by(2) {
-                problems.extend(check_span(span, cli, topic));
+            for (report_channel, report_consent) in reports {
+                let settings = Settings {
+                    level: Level::Full,
+                    review_type,
+                    report_channel,
+                    report_consent,
+                    ..Settings::default()
+                };
+                let Ok(text) = render(topic, &settings, cli, Path::new("/nonexistent")) else {
+                    problems.push(
+                        AgentsText::PrimeCheckNotRendered {
+                            topic: quoted(topic),
+                        }
+                        .to_string(),
+                    );
+                    continue;
+                };
+                for span in text.split('`').skip(1).step_by(2) {
+                    problems.extend(check_span(span, cli, topic));
+                }
             }
         }
     }
@@ -473,8 +536,15 @@ pub fn command() -> Command {
 }
 
 /// Run the parsed `prime` command. `cli` is the root command, so the base
-/// topic lists its subcommands. `root` is the project directory.
-pub fn run(matches: &ArgMatches, cli: &Command, root: &Path) -> Result<String, AgentsError> {
+/// topic lists its subcommands. `root` is the project directory. The caller supplies the
+/// build channel and the recorded consent that the `report` topic follows.
+pub fn run(
+    matches: &ArgMatches,
+    cli: &Command,
+    root: &Path,
+    report_channel: ReportChannel,
+    report_consent: ReportConsent,
+) -> Result<String, AgentsError> {
     let config = matches.get_one::<PathBuf>("config").map(PathBuf::as_path);
     let guidance = Guidance::load(root, config)?;
     let level = match matches.get_one::<String>("level").map(String::as_str) {
@@ -489,6 +559,8 @@ pub fn run(matches: &ArgMatches, cli: &Command, root: &Path) -> Result<String, A
         review_type: matches
             .get_one::<String>("type")
             .and_then(|t| ReviewType::parse(t)),
+        report_channel,
+        report_consent,
     };
     let mut out = render(
         matches.get_one::<String>("topic").map(String::as_str),
