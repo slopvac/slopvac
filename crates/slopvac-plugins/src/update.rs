@@ -220,6 +220,9 @@ pub struct UpdateReport {
     pub notices: Vec<RevocationNotice>,
     /// Whether the lock file was rewritten.
     pub wrote_lock: bool,
+    /// The new lock entry of each plugin that update moved, whose signature it verified, in
+    /// the order of [`Self::packs`]. `plugins update` records their provenance floors.
+    pub moved: Vec<LockedPack>,
 }
 
 impl UpdateReport {
@@ -411,6 +414,7 @@ impl<'a> Updater<'a> {
                         api_change = (entry.slopvac_api != pack.slopvac_api)
                             .then_some((pack.slopvac_api, entry.slopvac_api));
                         requires_change = RequiresChange::between(&pack.requires, &entry.requires);
+                        report.moved.push(entry.clone());
                         if let Some(slot) = next.iter_mut().find(|p| p.id == pack.id) {
                             *slot = entry;
                         }

@@ -3348,4 +3348,15 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
         (style.version.to_string(), style.digest.to_string()),
         ("1.3.0".to_owned(), digest)
     );
+    // The update verified the signature of the entry it wrote, so it set the id's floor.
+    let floors = slopvac_plugins::provenance::ProvenanceStore::open(f.state())
+        .floors()
+        .unwrap();
+    let floor: Vec<(&str, &str, &str)> = floors
+        .iter()
+        .map(|fl| (fl.id.as_str(), fl.registry.as_str(), fl.namespace.as_str()))
+        .collect();
+    assert_eq!(floor, [("style", reg.as_str(), "acme")]);
 }
+
+mod provenance_floor;

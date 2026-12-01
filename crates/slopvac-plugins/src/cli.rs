@@ -22,6 +22,7 @@ use crate::lock::{
 use crate::messages::cli::{CliText, Redacted, Reported, RunError};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
+use crate::provenance::{ProvenanceError, ProvenanceStore};
 use crate::pyenv::{EnvStore, PythonRuntime};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
@@ -33,7 +34,7 @@ use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
     VerifiedPlugin,
 };
-use crate::update::{LISTING_BUDGET_BYTES, Outcome, Updater, list_candidates};
+use crate::update::{LISTING_BUDGET_BYTES, Outcome, UpdateReport, Updater, list_candidates};
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
 ///
@@ -351,6 +352,10 @@ impl<'a> Runner<'a> {
         TrustStore::open(&self.dirs.state_dir)
     }
 
+    fn provenance_store(&self) -> ProvenanceStore {
+        ProvenanceStore::open(&self.dirs.state_dir)
+    }
+
     /// The gate that the host spawns through, built over `vp`, and the spec to hash. A managed
     /// Python plugin runs the interpreter of its environment, so the gate is wired to that
     /// environment and the spec takes the launch the gate gives: the trust hash then matches
@@ -497,6 +502,17 @@ fn path_arg() -> Arg {
         .help(render(&CliText::ArgPath))
 }
 
+/// The flag that accepts a lock entry below its provenance floor.
+const ALLOW_PROVENANCE_DOWNGRADE: &str = "allow-provenance-downgrade";
+
+/// `--allow-provenance-downgrade`, of `sync` and `trust` (plugins.md, section 7).
+fn allow_provenance_downgrade() -> Arg {
+    Arg::new(ALLOW_PROVENANCE_DOWNGRADE)
+        .long(ALLOW_PROVENANCE_DOWNGRADE)
+        .action(ArgAction::SetTrue)
+        .help(render(&CliText::ArgAllowProvenanceDowngrade))
+}
+
 /// The `plugins` command group.
 #[must_use]
 pub fn command() -> Command {
@@ -514,7 +530,7 @@ pub fn command() -> Command {
                         .help(render(&CliText::ArgIndex)),
                 ),
         )
-        .subcommand(sub("sync", &CliText::HelpSync))
+        .subcommand(sub("sync", &CliText::HelpSync).arg(allow_provenance_downgrade()))
         .subcommand(sub("status", &CliText::HelpStatus))
         .subcommand(sub("outdated", &CliText::HelpOutdated))
         .subcommand(
@@ -525,7 +541,11 @@ pub fn command() -> Command {
                     .help(render(&CliText::ArgIds)),
             ),
         )
-        .subcommand(sub("trust", &CliText::HelpTrust).arg(arg("id", &CliText::ArgId)))
+        .subcommand(
+            sub("trust", &CliText::HelpTrust)
+                .arg(arg("id", &CliText::ArgId))
+                .arg(allow_provenance_downgrade()),
+        )
         .subcommand(sub("untrust", &CliText::HelpUntrust).arg(arg("id", &CliText::ArgId)))
         .subcommand(
             sub("pin", &CliText::HelpPin)
@@ -610,10 +630,11 @@ pub fn preflight(matches: &ArgMatches) -> Result<(), RunError> {
 /// with `plugins-command-unavailable`.
 pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let id_of = |m: &ArgMatches| m.get_one::<String>("id").cloned().unwrap_or_default();
+    let allow = |m: &ArgMatches| m.get_flag(ALLOW_PROVENANCE_DOWNGRADE);
     match matches.subcommand() {
         Some(("list", _)) => run_list(runner, out),
         Some(("status", _)) => run_status(runner, out),
-        Some(("sync", _)) => run_sync(runner, out),
+        Some(("sync", m)) => run_sync(runner, allow(m), out),
         Some(("outdated", _)) => run_outdated(runner, out),
         Some(("update", m)) => {
             let only: Vec<String> = m
@@ -624,7 +645,7 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
                 .collect();
             run_update(runner, &only, out)
         }
-        Some(("trust", m)) => run_trust(runner, &id_of(m), out),
+        Some(("trust", m)) => run_trust(runner, &id_of(m), allow(m), out),
         Some(("untrust", m)) => run_untrust(runner, &id_of(m), out),
         Some(("pin", m)) => run_pin(runner, m, out),
         Some(("rotate", m)) => run_rotate(runner, m, out),
@@ -669,6 +690,30 @@ fn read_lock(runner: &Runner<'_>, required: bool) -> Result<Lockfile, RunError> 
 
 fn kind_name(kind: PackKind) -> String {
     kind.as_str().to_owned()
+}
+
+/// A provenance floor failure: a refused lock entry keeps `lock-provenance-downgrade`, and a
+/// record that cannot be used reports `plugins-store-failed`, with the record named as
+/// `<external>/provenance.json` and no text from the file.
+fn provenance_failed(e: &ProvenanceError) -> RunError {
+    let detail = line(&e.to_string());
+    match e {
+        ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade { detail },
+        _ => RunError::Store {
+            source: Redacted::new(detail.clone()),
+            detail,
+        },
+    }
+}
+
+/// Record the provenance floor of each entry that `report` moved: update verified its
+/// signature before it wrote the entry.
+fn record_updated(runner: &Runner<'_>, report: &UpdateReport) -> Result<(), RunError> {
+    let root = &runner.dirs.project_root;
+    runner
+        .provenance_store()
+        .record(root, &report.moved, false)
+        .map_err(|e| provenance_failed(&e))
 }
 
 /// A trust store failure, with every path shown under `root`, the project root. A failure with
@@ -855,7 +900,11 @@ fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     Ok(0)
 }
 
-fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_sync(
+    runner: &Runner<'_>,
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     let lock = read_lock(runner, runner.locked)?;
     if runner.locked {
         // CI runs from the lock, so a lock that the config has outgrown is a failure
@@ -874,6 +923,14 @@ fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
             });
         }
     }
+    let root = &runner.dirs.project_root;
+    let provenance = runner.provenance_store();
+    // Before any fetch: an entry below its floor installs nothing.
+    if !allow_downgrade {
+        provenance
+            .check(root, lock.packs())
+            .map_err(|e| provenance_failed(&e))?;
+    }
     let store = Store::new(&runner.dirs.cache_dir);
     let mut syncer = Syncer::new(
         &store,
@@ -889,6 +946,10 @@ fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let report = syncer.sync(&lock).map_err(|e| RunError::Failed {
         source: cause::sync(&runner.dirs.project_root, &e),
     })?;
+    // Sync verified the signature of every OCI entry, so each one sets its floor.
+    provenance
+        .record(root, lock.packs(), allow_downgrade)
+        .map_err(|e| provenance_failed(&e))?;
     for p in &report.packs {
         let change = match p.change {
             Change::Installed => CliText::ChangeInstalled,
@@ -966,6 +1027,7 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
         .map_err(|e| RunError::Failed {
             source: cause::update(&runner.dirs.project_root, &e),
         })?;
+    record_updated(runner, &report)?;
     for p in &report.packs {
         let id = line(p.id.as_str());
         let text = match &p.outcome {
@@ -1041,10 +1103,22 @@ fn locked_kind(lock: &Lockfile, id: &str) -> Option<PackKind> {
         .map(|p| p.kind)
 }
 
-fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_trust(
+    runner: &Runner<'_>,
+    id: &str,
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
     let pack = &runner.locked_code(id)?;
+    if !allow_downgrade {
+        let root = &runner.dirs.project_root;
+        runner
+            .provenance_store()
+            .check(root, [pack])
+            .map_err(|e| provenance_failed(&e))?;
+    }
     let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
