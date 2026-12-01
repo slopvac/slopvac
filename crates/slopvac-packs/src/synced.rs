@@ -584,6 +584,37 @@ pub fn load_synced_observed(
     )
 }
 
+/// The key that the pin check of `locked` verified, or the refusal that says why the entry has
+/// no verified signer. The check reads the lock and the store only, no file of the plugin.
+fn pinned_signer<'p>(
+    locked: &LockedPack,
+    store: &Store,
+    policy: &'p KeyPolicy,
+) -> Result<Option<&'p PublicKey>, SyncedError> {
+    let id = locked.id.to_string();
+    match slopvac_plugins::sync::verified_signer(locked, store, policy) {
+        Ok(signer) => Ok(signer),
+        // Sync parses the source before it fetches anything, so it installed nothing.
+        Err(SyncError::Fetch { source, .. }) => Err(SyncedError::SourceUnparsed {
+            id,
+            cause: SourceCause::of(&source),
+        }),
+        // A cached manifest that is absent: sync installed nothing.
+        Err(SyncError::OfflinePackMissing { .. }) => Err(SyncedError::NotInstalled { id }),
+        Err(
+            e @ (SyncError::Unsigned { .. }
+            | SyncError::Sign { .. }
+            | SyncError::SignatureDiffersFromLock { .. }),
+        ) => Err(SyncedError::Signature(Box::new(e))),
+        // A cached file that hashes to something other than its name.
+        Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }),
+        Err(source) => Err(SyncedError::StoreUnreadable {
+            id,
+            source: Box::new(source),
+        }),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "a load takes its lock, root, store, trust, keys, revocations and budget apart"
@@ -614,33 +645,7 @@ fn load_inner(
         }
         // The pin of the signing key decides whether the entry loads. The check runs before the
         // load reads a file.
-        let signer = match slopvac_plugins::sync::verified_signer(&locked, store, policy) {
-            Ok(signer) => signer,
-            // Sync parses the source before it fetches anything, so it installed nothing.
-            Err(SyncError::Fetch { source, .. }) => {
-                return Err(SyncedError::SourceUnparsed {
-                    id,
-                    cause: SourceCause::of(&source),
-                });
-            }
-            // A cached manifest that is absent: sync installed nothing.
-            Err(SyncError::OfflinePackMissing { .. }) => {
-                return Err(SyncedError::NotInstalled { id });
-            }
-            Err(
-                e @ (SyncError::Unsigned { .. }
-                | SyncError::Sign { .. }
-                | SyncError::SignatureDiffersFromLock { .. }),
-            ) => return Err(SyncedError::Signature(Box::new(e))),
-            // A cached file that hashes to something other than its name.
-            Err(SyncError::DigestMismatch { .. }) => return Err(SyncedError::Tampered { id }),
-            Err(source) => {
-                return Err(SyncedError::StoreUnreadable {
-                    id,
-                    source: Box::new(source),
-                });
-            }
-        };
+        let signer = pinned_signer(&locked, store, policy)?;
         // The hash comes from the lock and the cached archive, or from the lock alone for a
         // directory that sync used in place, never from a store record, and the tree must hash
         // to it before any file is read (threat model E8).
