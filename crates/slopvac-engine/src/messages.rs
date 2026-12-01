@@ -21,6 +21,15 @@ reason_helpers! {
 pub(crate) fn detector(name: &str) -> EngineText {
     EngineText::DuplicateDetector { name: name.into() }
 }
+pub(crate) fn rule_match(
+    rule: &slopvac_model::RuleId,
+    source: &slopvac_text::TextError,
+) -> EngineText {
+    EngineText::RuleMatchFailed {
+        rule: rule.as_str().to_owned(),
+        reason: source.reason().to_owned(),
+    }
+}
 pub(crate) fn no_rule(rule: &impl ToString) -> EngineText {
     EngineText::NoRule {
         rule: rule.to_string(),
@@ -167,6 +176,10 @@ pub(crate) enum EngineText {
     #[code("engine-bad-range")]
     #[text("diagram checker returned a bad range: {reason}")]
     BadRange { reason: String },
+    /// A rule's pattern failed while matching, for example at the match limit.
+    #[code("engine-rule-match-failed")]
+    #[text("rule `{rule}` failed while matching: {reason}")]
+    RuleMatchFailed { rule: String, reason: String },
     /// Context lookups passed their work budget.
     #[code("engine-tag-lookup-budget")]
     #[text("context lookups passed their budget of {limit} tag looks: the document is not checked")]

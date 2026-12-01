@@ -30,7 +30,8 @@ use crate::sync::{
     status, status_with_python, update_notices,
 };
 use crate::trust::{
-    NamedFile, RotationFiles, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
+    NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
+    VerifiedPlugin,
 };
 use crate::update::{LISTING_BUDGET_BYTES, Outcome, Updater, list_candidates};
 
@@ -124,8 +125,8 @@ pub enum LoadError {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
         id: PackId,
     },
-    /// The installed manifest differs from the lock entry in `field`: `id`, `version` or
-    /// `kind`. The code is `plugin-manifest-mismatch`.
+    /// The installed manifest differs from the lock entry in `field`: `id`, `version`, `kind`,
+    /// `slopvac_api` or `requires`. The code is `plugin-manifest-mismatch`.
     #[error("{}", render(&CliText::LoadManifestMismatch { id: line(id.as_str()), field: (*field).to_owned() }))]
     ManifestMismatch {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
@@ -208,12 +209,15 @@ pub struct Runner<'a> {
     now: String,
     configured: Vec<ConfiguredPack>,
     core_version: String,
-    trusted_env: Vec<Digest>,
+    trusted_env: TrustEnv,
     loader: Option<&'a dyn PluginLoader>,
     python: Option<PythonBuild<'a>>,
     envs: Option<&'a EnvStore>,
     executables: BTreeMap<PackId, HashSet<String>>,
     locked: bool,
+    /// The highest extension API that `update` takes as implemented, when a test sets one.
+    #[cfg(feature = "test-support")]
+    host_api: Option<u64>,
 }
 
 impl<'a> Runner<'a> {
@@ -235,12 +239,14 @@ impl<'a> Runner<'a> {
             now: now.into(),
             configured: Vec::new(),
             core_version: String::new(),
-            trusted_env: Vec::new(),
+            trusted_env: TrustEnv::default(),
             loader: None,
             python: None,
             envs: None,
             executables: BTreeMap::new(),
             locked: false,
+            #[cfg(feature = "test-support")]
+            host_api: None,
         }
     }
 
@@ -269,11 +275,29 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// The content hashes named in `SLOPVAC_TRUST`.
+    /// The value of `SLOPVAC_TRUST`. It is parsed only when a command asks for a trust answer.
     #[must_use]
-    pub fn with_trusted_env(mut self, hashes: Vec<Digest>) -> Self {
-        self.trusted_env = hashes;
+    pub fn with_trusted_env(mut self, env: TrustEnv) -> Self {
+        self.trusted_env = env;
         self
+    }
+
+    /// The hashes that `SLOPVAC_TRUST` names, or the failure `trust-env-invalid` when it holds an
+    /// entry that is not a content hash.
+    fn trusted_hashes(&self) -> Result<&[Digest], RunError> {
+        self.trusted_env
+            .hashes()
+            .map_err(|e| store_failed(&self.dirs.project_root, &e))
+    }
+
+    /// Fail with `trust-env-invalid` when `SLOPVAC_TRUST` holds an entry that is not a content
+    /// hash. A command that loads or starts a code plugin asks before it loads anything, so the
+    /// failure comes before any failure of the install.
+    ///
+    /// # Errors
+    /// `trust-env-invalid`, with the position of the first bad entry.
+    pub fn require_trust_env(&self) -> Result<(), RunError> {
+        self.trusted_hashes().map(|_| ())
     }
 
     /// The loader of code plugin files.
@@ -313,6 +337,16 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: `update` takes `api` as the highest extension API this build implements
+    /// ([`Updater::with_host_api`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_host_api(mut self, api: u64) -> Self {
+        self.host_api = Some(api);
+        self
+    }
+
     fn trust_store(&self) -> TrustStore {
         TrustStore::open(&self.dirs.state_dir)
     }
@@ -326,16 +360,13 @@ impl<'a> Runner<'a> {
     /// The reason, as one sentence, when the plugin needs an environment that is not there.
     fn prepared(
         &self,
+        env: &[Digest],
         vp: &VerifiedPlugin,
         mut spec: PluginSpec,
         code: &'static str,
     ) -> Result<(TrustGate, PluginSpec), String> {
-        let mut gate = TrustGate::new(
-            self.trust_store(),
-            self.trusted_env.clone(),
-            vec![vp.clone()],
-        )
-        .with_revocation_cache(self.revocations.clone());
+        let mut gate = TrustGate::new(self.trust_store(), env.to_vec(), vec![vp.clone()])
+            .with_revocation_cache(self.revocations.clone());
         // From the manifest bytes the loader's hash pass read, never from the disk again.
         let managed =
             PythonRuntime::from_manifest(&vp.root, &vp.manifest).map_err(|_| withheld(code))?;
@@ -387,8 +418,9 @@ impl<'a> Runner<'a> {
         cfg: &HostConfig,
     ) -> Result<Plugin, RunError> {
         const SPAWN_FAILED: &str = "plugin-spawn-failed";
+        let env = self.trusted_hashes()?;
         let (gate, spec) = self
-            .prepared(vp, spec, SPAWN_FAILED)
+            .prepared(env, vp, spec, SPAWN_FAILED)
             .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
         Plugin::start(&spec, cfg, &gate).map_err(|e| {
             let code = e.error.slopvac_code();
@@ -671,7 +703,7 @@ fn revoked(runner: &Runner<'_>, pack: &LockedPack, list: &crate::revoke::Revocat
 const TRUST_UNKNOWN: &str = "plugins-part-trust-unknown";
 const TRUST_INPUTS: &str = "plugins-trust-inputs-failed";
 
-fn trust_part(runner: &Runner<'_>, pack: &LockedPack) -> CliText {
+fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
     let id = pack.id.clone();
     let Some(loader) = runner.loader else {
         return CliText::PartTrustUnknown {
@@ -683,7 +715,7 @@ fn trust_part(runner: &Runner<'_>, pack: &LockedPack) -> CliText {
         .map_err(|_| withheld(TRUST_UNKNOWN))
         .and_then(|(vp, spec)| {
             runner
-                .prepared(&vp, spec, TRUST_UNKNOWN)
+                .prepared(env, &vp, spec, TRUST_UNKNOWN)
                 .map(|(gate, spec)| (gate, vp, spec))
         })
         .and_then(|(gate, vp, spec)| {
@@ -740,6 +772,13 @@ fn join(parts: &[CliText]) -> String {
 
 fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let lock = read_lock(runner, false)?;
+    // A trust state is reported for each code plugin, so a bad `SLOPVAC_TRUST` stops the report
+    // before the install is read and before it prints a line.
+    let env: &[Digest] = if lock.packs().iter().any(|p| p.kind == PackKind::Code) {
+        runner.trusted_hashes()?
+    } else {
+        &[]
+    };
     let statuses = statuses(runner, &lock)?;
     let current = runner
         .revocations
@@ -756,7 +795,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             parts.push(CliText::PartRevoked);
         }
         if pack.kind == PackKind::Code {
-            parts.push(trust_part(runner, pack));
+            parts.push(trust_part(runner, env, pack));
         }
         match &s.python {
             PythonState::NotChecked => {}
@@ -915,7 +954,14 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
         );
     }
     let ranges = runner.ranges();
-    let report = Updater::new(runner.network, runner.policy, runner.revocations)
+    let store = Store::new(&runner.dirs.cache_dir);
+    let updater = Updater::new(&store, runner.network, runner.policy, runner.revocations);
+    #[cfg(feature = "test-support")]
+    let updater = match runner.host_api {
+        Some(api) => updater.with_host_api(api),
+        None => updater,
+    };
+    let report = updater
         .update(&runner.dirs.project_root, &ranges, &ids)
         .map_err(|e| RunError::Failed {
             source: cause::update(&runner.dirs.project_root, &e),
@@ -938,6 +984,41 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
             },
         };
         say(out, &text)?;
+        if let Some((from, to)) = p.api_change {
+            say(
+                out,
+                &CliText::UpdateApiChanged {
+                    id: id.clone(),
+                    from,
+                    to,
+                },
+            )?;
+        }
+        if let Some(change) = &p.requires_change {
+            let list = |ids: &[PackId]| {
+                let ids: Vec<String> = ids
+                    .iter()
+                    .map(|id| format!("`{}`", line(id.as_str())))
+                    .collect();
+                ids.join(", ")
+            };
+            let text = match (change.added.is_empty(), change.removed.is_empty()) {
+                (false, true) => CliText::UpdateRequiresAdded {
+                    id: id.clone(),
+                    added: list(&change.added),
+                },
+                (true, false) => CliText::UpdateRequiresDropped {
+                    id: id.clone(),
+                    removed: list(&change.removed),
+                },
+                _ => CliText::UpdateRequiresChanged {
+                    id: id.clone(),
+                    added: list(&change.added),
+                    removed: list(&change.removed),
+                },
+            };
+            say(out, &text)?;
+        }
         if let Some(v) = &p.outside_range {
             say(
                 out,
@@ -964,6 +1045,7 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
     let pack = &runner.locked_code(id)?;
+    let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
         detail: line(&detail),
@@ -1036,7 +1118,9 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
         _ => refused(withheld(TRUST_INPUTS)),
     })?;
     let signer = verify_cached()?;
-    let (gate, spec) = runner.prepared(&vp, spec, TRUST_INPUTS).map_err(refused)?;
+    let (gate, spec) = runner
+        .prepared(env, &vp, spec, TRUST_INPUTS)
+        .map_err(refused)?;
     let (_, state) = gate
         .state(&vp, &spec)
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;

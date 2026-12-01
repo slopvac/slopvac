@@ -767,6 +767,75 @@ fn a_path_archive_whose_manifest_has_another_kind_than_the_lock_publishes_nothin
     assert!(!states[0].is_recorded(), "{states:?}");
 }
 
+/// An archive whose manifest gives other lock fields than the lock entry is refused, naming
+/// the field, before its tree reaches the store. `requires` compares the ids as a set.
+#[rstest::rstest]
+#[case::api_differs("slopvac_api = 1\n", "slopvac_api = 2\n", "", "slopvac_api")]
+#[case::lock_requires_more(
+    "slopvac_api = 1\n",
+    "slopvac_api = 1\nrequires = [\"b\"]\n",
+    "",
+    "requires"
+)]
+#[case::manifest_requires_more(
+    "slopvac_api = 1\n",
+    "slopvac_api = 1\n",
+    "\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n",
+    "requires"
+)]
+fn a_path_archive_whose_manifest_has_other_lock_fields_publishes_nothing(
+    #[case] from: &str,
+    #[case] to: &str,
+    #[case] manifest_extra: &str,
+    #[case] field: &str,
+) {
+    let env = Env::new();
+    let manifest = format!(
+        "{}{manifest_extra}",
+        common::plugin_manifest("style", "1.2.0", "data")
+    );
+    let archive = targz(&[("slopvac-plugin.toml", manifest.as_bytes())]);
+    fs::create_dir_all(env.project.path().join("dist")).unwrap();
+    fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
+    let entry = path_archive_entry(&Digest::of(&archive).to_string()).replace(from, to);
+    let lock = lock_text(&[entry]);
+
+    let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+
+    assert_eq!(
+        (err.code(), err.to_string()),
+        (
+            "plugin-manifest-mismatch",
+            format!("plugin `style`: the manifest has another {field} than the lock")
+        )
+    );
+    env.assert_no_trees();
+}
+
+#[test]
+fn a_path_archive_whose_manifest_requires_the_locked_ids_twice_installs() {
+    let env = Env::new();
+    let manifest = format!(
+        "{}\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n\n[[requires]]\nid = \"b\"\nversion = \"<2\"\n",
+        common::plugin_manifest("style", "1.2.0", "data")
+    );
+    let archive = targz(&[("slopvac-plugin.toml", manifest.as_bytes())]);
+    fs::create_dir_all(env.project.path().join("dist")).unwrap();
+    fs::write(env.project.path().join("dist/style.tar.gz"), &archive).unwrap();
+    let entry = path_archive_entry(&Digest::of(&archive).to_string())
+        .replace("slopvac_api = 1\n", "slopvac_api = 1\nrequires = [\"b\"]\n");
+
+    let report = run(
+        &env,
+        Network::Offline,
+        &KeyPolicy::default(),
+        &lock_text(&[entry]),
+    )
+    .unwrap();
+
+    assert_eq!(report.packs[0].change, Change::Installed);
+}
+
 #[test]
 fn a_path_archive_is_installed_by_its_digest_and_cached_for_offline_use() {
     let env = Env::new();
@@ -1824,7 +1893,7 @@ mod python {
         assert_eq!(err.exit_code(), 2);
         assert_eq!(
             err.to_string(),
-            "plugin `py`: the installed manifest has another kind than the lock"
+            "plugin `py`: the manifest has another kind than the lock"
         );
         assert!(
             !t.env.data.path().join("envs").exists(),
