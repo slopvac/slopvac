@@ -273,6 +273,25 @@ pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<()
         .map_err(|e| crate::cause::load_revocation(&e))
 }
 
+/// The `plugin-revoked` refusal of `pack`, for a caller whose own check found the plugin revoked
+/// after the load's list check passed: a refresh cached a list in between, or the store holds a
+/// local revocation. The refusal names the locked artifact and reads no list.
+#[must_use]
+pub fn revoked_refusal(pack: &LockedPack) -> Reported {
+    let refusal = SyncError::Revoked {
+        id: pack.id.clone(),
+        what: messages::revoked_artifact(&pack.digest),
+    };
+    crate::cause::load_revocation(&refusal)
+}
+
+/// The refusal for a revocation failure that a caller met after the load's list check: the
+/// code of the failure, such as `revocation-cache-invalid`, and no path.
+#[must_use]
+pub fn revocation_failure(error: &crate::revoke::RevocationError) -> Reported {
+    crate::cause::revocation(error)
+}
+
 /// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack` or the key id its
 /// lock entry records.
 fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {

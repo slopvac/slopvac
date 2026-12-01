@@ -185,6 +185,10 @@ pub enum TrustQueryError {
     /// The trust store could not be read.
     #[error("{}", PackMessage::TrustStoreUnreadable)]
     StoreUnreadable,
+    /// The cached revocation list stopped verifying, or became unreadable, after the load's own
+    /// check. The load refuses the plugin under the code of that failure.
+    #[error(transparent)]
+    RevocationInvalid(Reported),
 }
 
 /// The installation that a trust answer is about. A load fills it after it has verified the
@@ -406,13 +410,15 @@ fn check_trust(
         Ok(Trust::Trusted) => Ok(()),
         Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
         Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
-        // The store read a list that a refresh cached after the load's own check, so the list
-        // check runs again and gives the refusal. If the list no longer names the plugin, the
-        // plugin stays untrusted, because the store found its records inert.
-        Ok(Trust::Revoked) => match refuse_revoked(subject.locked, revocations) {
-            Err(refusal) => Err(refusal),
-            Ok(()) => Err(SyncedError::Untrusted { id }),
-        },
+        // The store decided that the plugin is revoked, and that decision stands. The list
+        // check runs again only to give the text of the list; if it finds nothing, the refusal
+        // still says revoked and never falls back to untrusted (threat model TM-26).
+        Ok(Trust::Revoked) => Err(refuse_revoked(subject.locked, revocations)
+            .err()
+            .unwrap_or_else(|| {
+                SyncedError::Revoked(slopvac_plugins::sync::revoked_refusal(subject.locked))
+            })),
+        Err(TrustQueryError::RevocationInvalid(refusal)) => Err(SyncedError::Revoked(refusal)),
         Err(source) => Err(SyncedError::TrustUnchecked { id, source }),
     }
 }

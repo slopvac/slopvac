@@ -920,7 +920,7 @@ fn an_untrusted_code_plugin_that_provides_a_file_lint_reads_exits_2_with_plugin_
 enum Damage {
     /// A cached list whose signature does not verify.
     Unverified,
-    /// A cached list in a file that the run cannot read.
+    /// A cached list that the run cannot read: a directory stands where the file belongs.
     Unreadable,
 }
 
@@ -955,13 +955,15 @@ fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
     }
     let cache = sandbox.home().join("state/slopvac/revocations.json");
     fs::create_dir_all(cache.parent().unwrap()).unwrap();
-    fs::write(
-        &cache,
-        r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
-    )
-    .unwrap();
-    if matches!(damage, Damage::Unreadable) {
-        chmod(&cache, 0o000);
+    match damage {
+        Damage::Unverified => fs::write(
+            &cache,
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+        )
+        .unwrap(),
+        // A directory at the cache path fails to read for every user, root included, which
+        // a mode-000 file does not.
+        Damage::Unreadable => fs::create_dir(&cache).unwrap(),
     }
 
     let out = sandbox
@@ -969,7 +971,6 @@ fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
         .args(["lint", "--format", "json", "doc.md"])
         .output()
         .expect("run");
-    chmod(&cache, 0o600);
 
     let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();

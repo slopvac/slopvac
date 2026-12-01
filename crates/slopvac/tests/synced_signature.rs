@@ -697,10 +697,11 @@ impl TrustQuery for AnswersRevoked {
 }
 
 /// When the trust store answers revoked but the cached list, read again, names neither the
-/// artifact nor the key, the load still refuses the code plugin, as untrusted: the store
-/// found its trust records inert, so nothing trusts it.
+/// artifact nor the key, the load still refuses the code plugin as revoked: the answer that
+/// made the decision stands, and the refusal never downgrades to `plugin-untrusted`
+/// (threat model TM-26, section 7.4).
 #[test]
-fn a_code_plugin_the_trust_store_finds_revoked_but_the_list_does_not_name_is_untrusted() {
+fn a_code_plugin_the_trust_store_finds_revoked_but_the_list_does_not_name_is_refused_as_revoked() {
     let publisher = signed_fixture::Key::primary();
     let w = World::signed_as_kind(&publisher, "code");
     let lock = w.lock(&signature_table(&publisher.public().key_id()));
@@ -722,5 +723,5 @@ fn a_code_plugin_the_trust_store_finds_revoked_but_the_list_does_not_name_is_unt
     )
     .unwrap_err();
 
-    assert_eq!(err.code(), Some("plugin-untrusted"), "{err}");
+    assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
 }

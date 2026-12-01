@@ -262,6 +262,11 @@ impl TrustQuery for RecordedTrust {
             // section 5.4, TM-82). A launch that can never be trusted is not trusted either.
             Ok((_, TrustState::Untrusted { .. }))
             | Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
+            // The cache that the load checked stopped verifying since, so the run reports
+            // `revocation-cache-invalid`, as the load's own check does.
+            Err(TrustError::Revocation(error)) => Err(TrustQueryError::RevocationInvalid(
+                slopvac_plugins::sync::revocation_failure(&error),
+            )),
             Err(error) => {
                 tracing::debug!(code = ?error.code(), plugin = %subject.locked.id, "trust store gave no answer");
                 Err(TrustQueryError::StoreUnreadable)
@@ -411,14 +416,34 @@ mod tests {
         case(&RecordedStore);
     }
 
-    /// A trusted code plugin whose manifest digest or signing key the cached revocation list
-    /// names is revoked, not untrusted: its records are inert, and `plugins trust` cannot help.
-    #[rstest]
-    #[case::by_its_manifest_digest(true)]
-    #[case::by_its_signing_key(false)]
-    fn recorded_trust_answers_revoked_for_a_trusted_plugin_the_cached_list_names(
-        #[case] by_digest: bool,
-    ) {
+    /// A trusted code plugin, its lock entry and its revocation cache.
+    struct Revocable {
+        _trees: tempfile::TempDir,
+        root: std::path::PathBuf,
+        tree: slopvac_plugins::extract::TreeHash,
+        locked: slopvac_plugins::lock::LockedPack,
+        manifest: slopvac_packs::Manifest,
+        owned: OwnedTrust,
+        list_root: super::signed_fixture::Key,
+        key_id: String,
+        digest: String,
+    }
+
+    impl Revocable {
+        fn subject(&self) -> TrustSubject<'_> {
+            TrustSubject::new(
+                &self.locked,
+                &self.root,
+                &self.tree,
+                PLUGIN_TOML.as_bytes(),
+                &self.manifest,
+                None,
+            )
+        }
+    }
+
+    /// A code plugin with trust recorded and no list cached yet.
+    fn trusted_revocable() -> Revocable {
         let trees = tempfile::tempdir().unwrap();
         let root = fs::canonicalize(trees.path()).unwrap().join("fmt");
         fs::create_dir_all(root.join("bin")).unwrap();
@@ -436,14 +461,6 @@ mod tests {
         .unwrap();
         let locked = lock.packs()[0].clone();
         let manifest = slopvac_packs::Manifest::parse(PLUGIN_TOML).unwrap();
-        let subject = TrustSubject::new(
-            &locked,
-            &root,
-            &tree,
-            PLUGIN_TOML.as_bytes(),
-            &manifest,
-            None,
-        );
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
         fs::create_dir_all(&state).unwrap();
@@ -463,25 +480,69 @@ mod tests {
             state,
             revocations,
         };
-        owned.record(&subject);
+        let fixture = Revocable {
+            _trees: trees,
+            root,
+            tree,
+            locked,
+            manifest,
+            owned,
+            list_root,
+            key_id,
+            digest,
+        };
+        fixture.owned.record(&fixture.subject());
         assert_eq!(
-            owned.trust(&subject),
+            fixture.owned.trust(&fixture.subject()),
             Ok(Trust::Trusted),
             "trust is recorded"
         );
+        fixture
+    }
+
+    /// A trusted code plugin whose manifest digest or signing key the cached revocation list
+    /// names is revoked, not untrusted: its records are inert, and `plugins trust` cannot help.
+    #[rstest]
+    #[case::by_its_manifest_digest(true)]
+    #[case::by_its_signing_key(false)]
+    fn recorded_trust_answers_revoked_for_a_trusted_plugin_the_cached_list_names(
+        #[case] by_digest: bool,
+    ) {
+        let f = trusted_revocable();
         let (keys, digests) = if by_digest {
-            (vec![], vec![digest.as_str()])
+            (vec![], vec![f.digest.as_str()])
         } else {
-            (vec![key_id.as_str()], vec![])
+            (vec![f.key_id.as_str()], vec![])
         };
         super::signed_fixture::cache_revocations(
-            &owned.revocations.cache_file(),
-            &list_root,
+            &f.owned.revocations.cache_file(),
+            &f.list_root,
             &keys,
             &digests,
         );
 
-        assert_eq!(owned.trust(&subject), Ok(Trust::Revoked));
+        assert_eq!(f.owned.trust(&f.subject()), Ok(Trust::Revoked));
+    }
+
+    /// A cached list that stops verifying between the load's own check and its trust answer
+    /// gives `revocation-cache-invalid`, not a store failure that the run reports as
+    /// `plugins-store-failed`.
+    #[test]
+    fn recorded_trust_reports_a_cached_list_that_stops_verifying_as_revocation_cache_invalid() {
+        let f = trusted_revocable();
+        fs::write(
+            f.owned.revocations.cache_file(),
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+        )
+        .unwrap();
+
+        let Err(TrustQueryError::RevocationInvalid(refusal)) = f.owned.trust(&f.subject()) else {
+            panic!("expected a revocation-cache-invalid answer");
+        };
+        assert_eq!(
+            slopvac_messages::Catalog::code(&refusal),
+            "revocation-cache-invalid"
+        );
     }
 
     /// The tree hash of the fixture below (`bin/fmt` empty, `PLUGIN_TOML` as the manifest),
