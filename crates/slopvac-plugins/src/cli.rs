@@ -1,7 +1,7 @@
 //! The `slopvac plugins` command group: its clap tree, the context the binary builds and the
 //! subcommands that run on the library.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -243,7 +243,6 @@ pub struct Runner<'a> {
     loader: Option<&'a dyn PluginLoader>,
     python: Option<PythonBuild<'a>>,
     envs: Option<&'a EnvStore>,
-    executables: BTreeMap<PackId, HashSet<String>>,
     locked: bool,
     project_config: Option<ProjectConfig>,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
@@ -274,7 +273,6 @@ impl<'a> Runner<'a> {
             loader: None,
             python: None,
             envs: None,
-            executables: BTreeMap::new(),
             locked: false,
             project_config: None,
             #[cfg(feature = "test-support")]
@@ -350,14 +348,6 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_envs(mut self, envs: &'a EnvStore) -> Self {
         self.envs = Some(envs);
-        self
-    }
-
-    /// The files that become executable in each plugin's tree, by plugin id, as the plugin
-    /// manifests declare them. `sync` extracts a native archive plugin with exactly these.
-    #[must_use]
-    pub fn with_executables(mut self, executables: BTreeMap<PackId, HashSet<String>>) -> Self {
-        self.executables = executables;
         self
     }
 
@@ -1146,17 +1136,17 @@ fn updater<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Updater<'r> {
 
 /// The syncer that `sync` and `add` install with.
 fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
-    let mut syncer = Syncer::new(
+    let syncer = Syncer::new(
         store,
         runner.network,
         runner.policy,
         &runner.dirs.project_root,
         runner.revocations,
     );
-    if let Some(python) = runner.python {
-        syncer = syncer.with_python(python);
+    match runner.python {
+        Some(python) => syncer.with_python(python),
+        None => syncer,
     }
-    syncer.with_executables(runner.executables.clone())
 }
 
 /// One line per installed plugin, then the revocation notices.

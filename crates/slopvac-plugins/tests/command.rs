@@ -161,9 +161,7 @@ impl Fixture {
         if let Some(python) = setup.python {
             runner = runner.with_python(python);
         }
-        runner = runner
-            .with_executables(setup.executables)
-            .with_locked(setup.locked);
+        runner = runner.with_locked(setup.locked);
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
         }
@@ -178,7 +176,6 @@ struct Setup<'a> {
     packs: Vec<ConfiguredPack>,
     loader: Option<Box<dyn PluginLoader + 'a>>,
     policy: Option<KeyPolicy>,
-    executables: BTreeMap<PackId, std::collections::HashSet<String>>,
     envs: Option<&'a EnvStore>,
     python: Option<PythonBuild<'a>>,
     locked: bool,
@@ -226,14 +223,6 @@ impl<'a> Setup<'a> {
 
     fn loader(mut self, loader: impl PluginLoader + 'a) -> Self {
         self.loader = Some(Box::new(loader));
-        self
-    }
-
-    fn executables(
-        mut self,
-        executables: BTreeMap<PackId, std::collections::HashSet<String>>,
-    ) -> Self {
-        self.executables = executables;
         self
     }
 
@@ -2498,7 +2487,7 @@ fn every_withheld_sentence_shows_the_code_of_its_failure() {
 
 #[cfg(unix)]
 mod native_archive {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::io::{Cursor, Write};
     use std::os::unix::fs::PermissionsExt;
 
@@ -2727,13 +2716,8 @@ mod native_archive {
             )]),
             ..KeyPolicy::default()
         };
-        let executables = BTreeMap::from([(
-            "style".parse::<PackId>().unwrap(),
-            HashSet::from(["plugin".to_owned()]),
-        )]);
-        let ran = f.run(&["sync"], true, |s| {
-            s.policy(policy).executables(executables)
-        });
+        // The archive's own manifest names `plugin` as its native command.
+        let ran = f.run(&["sync"], true, |s| s.policy(policy));
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
         assert!(
             ran.out.starts_with("style 1.0.0: installed\n"),
