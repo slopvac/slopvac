@@ -29,6 +29,15 @@ impl From<MatchError> for TextError {
     }
 }
 
+impl TextError {
+    /// Why the match failed: the `slopvac-pcre2` text of the limit or fault, such as `match
+    /// limit of 10000000 exceeded`. It holds no document text and no pattern.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Compile a pattern in UTF and Unicode-property mode, as the Python reference's
 /// `regex` module reads it.
 pub(crate) fn re(pattern: &str) -> Regex {

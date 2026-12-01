@@ -1,0 +1,2077 @@
+{
+  "codes": [
+    {
+      "catalog": "slopvac-agents",
+      "code": "agents-notice-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A notice could not be built from its code and message."
+    },
+    {
+      "catalog": "lint options",
+      "code": "ambiguous-category",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "A bare category name that more than one plugin ships."
+    },
+    {
+      "catalog": "lint options",
+      "code": "ambiguous-rule",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "A bare rule id that more than one plugin ships."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "cache-tampered",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "An installed tree changed and offline sync cannot fetch it again."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "cases-rule-unchecked",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "The case runner could not check active rules of a checkable kind."
+    },
+    {
+      "catalog": "engine",
+      "code": "check-incomplete",
+      "kind": "error",
+      "retired": false,
+      "source": "EngineMessage",
+      "summary": "Part of the check of a document did not run. The heading of the error. The notice message follows it, after a space the call site writes."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "claims-text-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The text library failed to segment or tokenize a document."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "command-not-wired",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The subcommand exists in the command tree but has no implementation in this build."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "comment-rule-named-not-run",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Rules the user enabled by name cannot run on comments."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "comment-rules-not-run",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Nonlexical rules do not run on comments."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "config-already-migrated",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "The config already carries `schema_version = 3`."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-budget-exceeded",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "An `extends` graph that passes a budget: depth, files applied or bytes read. The diagnostic data names the budget, the limit and the file."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-duplicate-scope",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "Two `[[overrides]]` or `[[genres]]` blocks with the same `files` set."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-extends-cycle",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "An `extends` chain that loops back on itself."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-extends-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "An `extends` entry that names no readable config."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-frontmatter-field-denied",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A front-matter field that `[frontmatter] allow` does not list."
+    },
+    {
+      "code": "config-invalid-toml",
+      "kind": "error",
+      "retired": true
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-invalid-type",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A value of the wrong type."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-invalid-value",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A value of the right type that the schema refuses."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-io",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A file could not be read."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "config-legacy-dropped",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "Settings with no 3.0 equivalent; nothing is written. The records follow one per line."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-legacy-version",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A 2.x config: no `schema_version`, or version 2."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-missing-key",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A required key is absent."
+    },
+    {
+      "catalog": "severity",
+      "code": "config-not-found",
+      "kind": "error",
+      "retired": false,
+      "source": "SeverityMessage",
+      "summary": "`--config` names a file that does not exist."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-parse",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "The file is not valid TOML or YAML, or its front matter does not parse."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A config file is larger than the config size cap."
+    },
+    {
+      "catalog": "lint options",
+      "code": "config-unknown-category",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "A `categories` key in a config layer names no category that any plugin ships."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-unknown-key",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A key that the schema does not define."
+    },
+    {
+      "catalog": "slopvac-config-text",
+      "code": "config-unknown-rule",
+      "kind": "notice",
+      "retired": false,
+      "source": "ConfigText",
+      "summary": "A rule id in a config layer that no loaded rule has. The run goes on without it."
+    },
+    {
+      "code": "config-unreadable",
+      "kind": "error",
+      "retired": true
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "config-unsupported-version",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A `schema_version` newer than this build supports."
+    },
+    {
+      "catalog": "slopvac-model-errors",
+      "code": "context-budget-exceeded",
+      "kind": "error",
+      "retired": false,
+      "source": "ModelError",
+      "summary": "A document passed a context budget, such as the tags or the sentences of one document. The notice data names the budget, the limit and the document."
+    },
+    {
+      "catalog": "slopvac-context",
+      "code": "context-genre-schema-definition-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "GenreSchemaError",
+      "summary": "A definition that the genre schema takes from the config schema is not a valid schema."
+    },
+    {
+      "catalog": "slopvac-context",
+      "code": "context-genre-schema-definition-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "GenreSchemaError",
+      "summary": "The config schema has no definition of this name, so the genre schema cannot take it."
+    },
+    {
+      "catalog": "slopvac-context",
+      "code": "context-genre-schema-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "GenreSchemaError",
+      "summary": "The config schema is not a valid schema."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "credential-helper-project-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "TransportMessage",
+      "summary": "A helper cannot be checked without the project directory."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "credential-helper-untrusted",
+      "kind": "error",
+      "retired": false,
+      "source": "TransportMessage",
+      "summary": "A helper exists only in an untrusted directory."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "diagram-unchecked",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A diagram that no diagram rule read, so its labels were not checked."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "digest-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "Fetched or read content does not hash to the locked digest."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "document-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered that the document is invalid."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "document-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A document is larger than the document size cap."
+    },
+    {
+      "catalog": "lint terms",
+      "code": "engine-unavailable",
+      "kind": "error",
+      "retired": false,
+      "source": "TermsMessage",
+      "summary": "The engine cannot be built."
+    },
+    {
+      "catalog": "lint options",
+      "code": "explain-config-format-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "`--explain-config` was given with a format other than `text` or `json`."
+    },
+    {
+      "catalog": "lint options",
+      "code": "explain-config-option-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "`--explain-config` was given with an option it would ignore."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "extract-budget",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A diagram extractor reached a limit."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "extract-malformed",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A diagram is malformed."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "extract-output-invalid",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "An extractor plugin returned invalid output."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "extract-unsupported",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Valid diagram content is unsupported."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-acl-present",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target has an access control list."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-changed",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target changed before commit."
+    },
+    {
+      "catalog": "lint fix",
+      "code": "fix-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "LintFixMessage",
+      "summary": "The fix failed for a reason other than a lint error or a refusal."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-group-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A replacement cannot retain the group."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-hardlinked",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target has multiple hard links."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "fix-html-unavailable",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "`--fix` read a standalone HTML file whose findings would carry a fix, and applied none: findings in such a file carry no fix."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-not-owner",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target has a different owner."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-not-regular",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target is not regular."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-outside-root",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target is outside the project root."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-symlink",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target is a symlink."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-unsafe-directory",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "A fix target directory is writable by others."
+    },
+    {
+      "catalog": "slopvac-engine-refusals",
+      "code": "fix-unsupported-platform",
+      "kind": "error",
+      "retired": false,
+      "source": "FixRefusal",
+      "summary": "This platform lacks safe in-place writes."
+    },
+    {
+      "catalog": "owners",
+      "code": "genre-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "`genre` failed for a reason other than a missing or oversized file."
+    },
+    {
+      "catalog": "cli io",
+      "code": "input-not-utf8",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "An input is not valid UTF-8."
+    },
+    {
+      "catalog": "cli io",
+      "code": "input-unreadable",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "An input cannot be read."
+    },
+    {
+      "catalog": "engine",
+      "code": "input-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "EngineMessage",
+      "summary": "No reader handles the input."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "internal-error",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered with a code the contract does not define."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "invalid-params",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered with the JSON-RPC code for invalid parameters."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "invalid-request",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered with the JSON-RPC code for an invalid request."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "key-fingerprint-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The key does not have the fingerprint that the command names: the `--key` file for `plugins pin`, or the statement's `newKey` for `plugins rotate`. The message shows both fingerprints."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "key-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The file that `plugins pin --key` names cannot be read, holds more than 4 KiB, or holds no minisign public key."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "launcher-not-installed",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The running program never installed the plugin launcher."
+    },
+    {
+      "catalog": "engine",
+      "code": "lint-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "EngineMessage",
+      "summary": "The engine failed on a file. A refused budget has the same text under the code of its data."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "lock-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "The resolved plugins differ from the lock."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-binary-unchecked",
+      "kind": "notice",
+      "retired": false,
+      "source": "LspMessage",
+      "summary": "A binary container is not linted in the editor."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-connection-closed",
+      "kind": "error",
+      "retired": false,
+      "source": "ServerError",
+      "summary": "The connection closed while the server was still sending."
+    },
+    {
+      "catalog": "cli io",
+      "code": "lsp-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "The language server stopped with an error."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-initialize-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "ServerError",
+      "summary": "The client sent `initialize` parameters this server cannot read. The message names the failure's category and position only, because the parser's text quotes the rejected value, such as a workspace path."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-io-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The standard streams failed."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-lint-incomplete",
+      "kind": "notice",
+      "retired": false,
+      "source": "LspMessage",
+      "summary": "The lint could not finish, so the buffer must not look clean."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-method-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "LspMessage",
+      "summary": "The client sent a request the server does not handle."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-params-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "LspMessage",
+      "summary": "The client sent request parameters the server cannot read. The message names the failure's category and position only, because the parser's text quotes the rejected value, such as document text or a path."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-protocol-error",
+      "kind": "error",
+      "retired": false,
+      "source": "ServerError",
+      "summary": "The connection broke or the client broke the protocol. The message carries no protocol text, because it can quote a whole client message, document text included."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-setup-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The engine could not be built."
+    },
+    {
+      "catalog": "slopvac-lsp",
+      "code": "lsp-worker-panicked",
+      "kind": "error",
+      "retired": false,
+      "source": "ServerError",
+      "summary": "The lint worker thread panicked or could not start."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "message-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The hook or document does not fit a message and cannot be split."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "method-not-found",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered with the JSON-RPC code for an unknown method."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-category-removed",
+      "kind": "notice",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A category that 3.0 no longer has was dropped. The run goes on."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-config-conflict",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "Two config files in one directory make the result ambiguous."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-file-changed",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A file changed after the migration was planned or written."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-io-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A filesystem operation failed."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-lint-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "The engine could not lint the project."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-not-utf8",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A file is not valid UTF-8."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-output-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A config that the migration would write is refused: it does not load in 3.0, or it would not keep the 2.x levels. Nothing is written."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-override-overlap",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "An override block whose `files` pattern is outside the grammar `--preserve-behavior` reads."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-rename-table",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "The rename table is malformed."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-rule-removed",
+      "kind": "notice",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A rule that 3.0 no longer has was dropped. The run goes on."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-run-limit",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A run read more files or bytes than its limits allow. `what` is `files` or `bytes`."
+    },
+    {
+      "catalog": "slopvac-migrate",
+      "code": "migrate-unsafe-path",
+      "kind": "error",
+      "retired": false,
+      "source": "MigrateMessage",
+      "summary": "A path leaves the project, crosses a link or shares an inode, or a backup is in the way."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "models-eval-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The reviewer model results file is not valid."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "namespace-bound",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The registry host and namespace already have another pinned key. Only `plugins rotate` replaces it."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "namespace-not-pinned",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "`plugins rotate` named a registry host and namespace that have no pinned key."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "namespace-reserved",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "A key cannot be pinned for a reserved or first-party namespace."
+    },
+    {
+      "catalog": "cli io",
+      "code": "no-input",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "`lint` got no path and no `--stdin`."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "not-initialized",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered that it is not initialized."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "offline",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered that it needs the network while offline mode is on."
+    },
+    {
+      "catalog": "self update",
+      "code": "offline-network-needed",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "A command that needs the network ran with offline mode on."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "offline-plugin-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "Offline mode and the cache lacks content the lock needs."
+    },
+    {
+      "catalog": "cli io",
+      "code": "output-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "The output cannot be written."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "pack-name-ambiguous",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A bare name is claimed by more than one plugin."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "parse-error",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin answered with the JSON-RPC code for malformed JSON."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-api-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin targets an extension API that this build does not implement."
+    },
+    {
+      "code": "plugin-category-id-collision",
+      "kind": "error",
+      "retired": true
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-declaration-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The reply disagrees with the hashed manifest."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-exited",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The process ended with requests pending."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-file-link",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin directory holds a link, which a plugin may not contain."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-file-not-text",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin file that must be text is not valid UTF-8."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-glob-too-complex",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A `provides` glob nests, branches or runs past the limits."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-hash-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The installed bytes differ from the hash that trust recorded."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-manifest-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "The installed manifest disagrees with the lock entry."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-not-code",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`trust` or `untrust` named a data plugin."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-not-installed",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "The lock pins a plugin that the store does not hold."
+    },
+    {
+      "catalog": "plugin loader",
+      "code": "plugin-not-loaded",
+      "kind": "error",
+      "retired": false,
+      "source": "PluginLoadMessage",
+      "summary": "The refusal has no code of its own. The text renders nowhere today: the code reaches a debug log and the skip reason of a run."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-not-locked",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "The config lists a plugin that the lock does not pin."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-output-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "A result does not match its schema or breaks a rule such as span bounds."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-protocol-violation",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "A framing error, a limit breach or a duplicate key."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-requirement-unmet",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A required plugin is missing or at a version that does not satisfy the requirement."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-requires-cycle",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "Plugins require each other in a loop."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-revoked",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "The revocation list names the artifact or its signing key."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-rule-id-collision",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin supplies a rule with the id of one that an earlier plugin supplies."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-spawn-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The program did not start."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-store-unreadable",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A cached file of a plugin could not be read, by a load, `plugins trust` or `plugins sync`."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-tampered",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "The stored tree of a plugin differs from its lock digest."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-timeout",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "A timer of the protocol expired."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "The part of a plugin that a load keeps in memory is over its cap."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-too-many-entries",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin directory holds more entries than a plugin may."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-untrusted",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The content hash has no recorded trust."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-usage",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-fetch-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "A registry could not be listed."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-lock-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The lock file is not a valid lock."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-lock-unreadable",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The lock file could not be read."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-output-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "Writing the output failed."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-store-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The trust store failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-trust-inputs-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The files of a code plugin could not be loaded for trust."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-trust-revoked-plugin",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The revocation list names the plugin, so trust is refused."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-unknown-plugin",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The id names no plugin in the lock."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-untrust-not-trusted",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`untrust` named a plugin that has no trust record."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "prime-override-hardlinked",
+      "kind": "notice",
+      "retired": false,
+      "source": "PrimeText",
+      "summary": "The notes file has more than one hard link."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "prime-override-not-regular",
+      "kind": "notice",
+      "retired": false,
+      "source": "PrimeText",
+      "summary": "The notes file is not a regular file."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "prime-override-not-utf8",
+      "kind": "notice",
+      "retired": false,
+      "source": "PrimeText",
+      "summary": "The notes file is not UTF-8."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "prime-override-symlink",
+      "kind": "notice",
+      "retired": false,
+      "source": "PrimeText",
+      "summary": "The notes file, or a directory on its path, is a symlink."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "prime-override-too-large",
+      "kind": "notice",
+      "retired": false,
+      "source": "PrimeText",
+      "summary": "The notes file is larger than the cap."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "prime-override-unknown-topic",
+      "kind": "notice",
+      "retired": false,
+      "source": "PrimeText",
+      "summary": "A marker in the notes file names a topic that does not exist."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "prime-override-unreadable",
+      "kind": "notice",
+      "retired": false,
+      "source": "PrimeText",
+      "summary": "The notes file could not be read."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "protocol-version-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "No common protocol version."
+    },
+    {
+      "catalog": "cli io",
+      "code": "removed-option",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "A 2.x option that 3.0 removed."
+    },
+    {
+      "catalog": "cli io",
+      "code": "render-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "The output cannot be rendered in the requested format."
+    },
+    {
+      "catalog": "report",
+      "code": "render-json",
+      "kind": "error",
+      "retired": false,
+      "source": "RenderError",
+      "summary": "Serialisation failed."
+    },
+    {
+      "catalog": "report",
+      "code": "render-missing-source",
+      "kind": "error",
+      "retired": false,
+      "source": "RenderError",
+      "summary": "The format needs the document text and the caller gave none."
+    },
+    {
+      "catalog": "report",
+      "code": "render-position",
+      "kind": "error",
+      "retired": false,
+      "source": "RenderError",
+      "summary": "A span does not fit the document text."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-body-file",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "The `--body-file` path cannot be used or written."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-ci-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`report consent on` or `off`, or `report --unattended`, ran in CI."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-consent-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran while the consent is unset or off."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-do-not-track",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran while `DO_NOT_TRACK` has a value."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-duplicate",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "An open issue has the same title."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-gh-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`gh issue create` failed or ran longer than 60 seconds."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-gh-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "The GitHub CLI (`gh`) was not found."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-gh-not-logged-in",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "The GitHub CLI is not logged in to github.com."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-incomplete",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "A required form field is missing."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "A title, field or document sample holds a control character, or an argument is malformed."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-private-data",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "Text in an unattended report may hold private data."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-project-off",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran in a project that sets `guidance.report = \"off\"`."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-rate-limited",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "Three unattended reports were filed in the last 24 hours."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-sample-unreadable",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "The `--include-text` file cannot be read."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-search-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "The search for an open issue with the same title failed or timed out."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-state-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "The reporting record cannot be read or written, so it was left as it was."
+    },
+    {
+      "catalog": "report issue",
+      "code": "report-unattended-stable",
+      "kind": "error",
+      "retired": false,
+      "source": "ReportError",
+      "summary": "`--unattended` ran on a build that is not a release candidate."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "request-cancelled",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The host cancelled the request and discarded the answer."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "request-id-exhausted",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The request counter reached its limit."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "required-feature-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The host lacks a feature the plugin requires."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-model-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The review would call a provider, and neither the flag nor the config names the model."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-model-reported-mismatch",
+      "kind": "notice",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The provider reported a model other than the one the review asked for."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-model-same",
+      "kind": "notice",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The reviewer model is the author's model."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-model-unchecked",
+      "kind": "notice",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The reviewer could not be checked against the author's model."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-provider-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The review needs a trusted model provider and none is set."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-provider-reply-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The provider's reply breaks the completion contract: a repeated, unrequested or missing item, or an entry without text or a model."
+    },
+    {
+      "code": "review-same-model",
+      "kind": "error",
+      "retired": true
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-scope-approval",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The review would add more checks than the budget allows without the user's approval."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "review-type-ineligible",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The review type named with --type is lighter than the change needs."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-cache-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The cache file does not hold a signed list, or a file operation on it failed. The detail is the sentence of the failure."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-clock-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The caller's clock is not a UTC time in the expected form."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-list-equivocation",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "Two different signed lists claim the same issue time."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-list-expired",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The fetched list is past its signed expiry."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-list-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The revocation list, its signature or its artifact cannot be used. The detail is the sentence of the failure."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-list-missing",
+      "kind": "notice",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "No revocation list was ever fetched on this machine."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-list-rollback",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The fetched list is older than the cached one."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-list-stale",
+      "kind": "notice",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The cached revocation list is past its signed expiry."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "revocation-list-unavailable",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The registry or the network failed, or withheld the revocation list."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "rotation-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The rotation statement or a signature file cannot be read or is over 4 KiB, the statement is not the canonical rotation format, it names another namespace, its `oldKeyId` is not the pinned key, its `newKeyId` is not the id of `newKey`, or a signature does not verify."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "rotation-key-revoked",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The cached revocation list names the old key id or the new key id of the rotation."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "rotation-revocations-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "No revocation list was ever fetched on this machine, so slopvac cannot rule out a revoked key. An online `plugins sync` fetches it."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "rotation-rollback",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "The rotation's `notBefore` is not later than the `notBefore` of the rotation that set the pin."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "rst-converter-missing",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "No RST converter was available."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "rst-line-precise",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "RST blocks could only be placed by line."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "rst-prose-unplaced",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "RST nodes have no usable source lines."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "rst-unchecked",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "The RST converter failed."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "rule-kind-not-implemented",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Active rules use an unsupported kind."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "rule-style-not-implemented",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Active capitalization rules use an unsupported style."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-budget-exceeded",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A load passed one of the pack budgets: files, entries, bytes, or entries in one rule."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-file-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A rule or category file is larger than the file cap."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-pattern-too-long",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "An authored pattern is longer than the pattern cap."
+    },
+    {
+      "catalog": "rule catalog",
+      "code": "rules-unavailable",
+      "kind": "error",
+      "retired": false,
+      "source": "RuleCatalogError",
+      "summary": "An embedded core rule file fails to load."
+    },
+    {
+      "catalog": "self update",
+      "code": "self-update-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "The download, extraction or replacement of the binary failed."
+    },
+    {
+      "catalog": "self update",
+      "code": "self-update-unmanaged",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "`self update` ran on an install that the slopvac installer does not manage."
+    },
+    {
+      "catalog": "lint settings",
+      "code": "settings-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "LintSettingsText",
+      "summary": "A value that the settings builder takes from a config that passed its checks was refused. No such value can fail, so this code marks a defect in slopvac."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "setup-io",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A file could not be read or written."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "setup-reviewer-model-format",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The reviewer model is not valid for the agent file format."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "setup-reviewer-model-unset",
+      "kind": "notice",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "No reviewer model is set, so the harness picks one."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "setup-usage",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A command was used wrongly or a template or JSON step failed."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "signature-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "The signature gate refused the artifact."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "steering-conflict",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The file changed between read and write."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "steering-malformed",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The managed block or the file around it cannot be edited safely."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "steering-not-managed",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The path holds a file slopvac did not write."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "steering-not-utf8",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "The steering file is not UTF-8."
+    },
+    {
+      "catalog": "slopvac-agents",
+      "code": "steering-unsafe-target",
+      "kind": "error",
+      "retired": false,
+      "source": "AgentsMessage",
+      "summary": "A steering target escapes the project or is not a Markdown file."
+    },
+    {
+      "catalog": "slopvac-styles",
+      "code": "style-conflict",
+      "kind": "notice",
+      "retired": false,
+      "source": "StyleMessage",
+      "summary": "Two active styles declare a conflict. The later style wins."
+    },
+    {
+      "catalog": "slopvac-styles",
+      "code": "style-detect-file-too-large",
+      "kind": "notice",
+      "retired": false,
+      "source": "StyleMessage",
+      "summary": "House-style detection skipped a file over the size limit."
+    },
+    {
+      "catalog": "slopvac-config",
+      "code": "style-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "ConfigMessage",
+      "summary": "A style file is larger than the style size cap."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "sync-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "Any other failure of a sync, status or check."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "sync-fetch",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "A network or registry fetch failed and the source error has no code of its own."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "sync-unsigned",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "The lock has no signature for an OCI entry."
+    },
+    {
+      "catalog": "slopvac-context",
+      "code": "tagger-pattern-too-long",
+      "kind": "error",
+      "retired": false,
+      "source": "ContextMessage",
+      "summary": "A tagger pattern is longer than the pattern cap."
+    },
+    {
+      "catalog": "owners",
+      "code": "terms-entry",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "An entry of a terms file is refused."
+    },
+    {
+      "catalog": "slopvac-terms",
+      "code": "terms-file-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "TermsMessage",
+      "summary": "A terms or blocklist file is larger than the terms file cap."
+    },
+    {
+      "catalog": "lint terms",
+      "code": "terms-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TermsMessage",
+      "summary": "A terms file or blocklist is refused."
+    },
+    {
+      "catalog": "owners",
+      "code": "terms-io",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "A terms file cannot be read."
+    },
+    {
+      "catalog": "owners",
+      "code": "terms-missing-schema-version",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "A terms file has no `schema_version`."
+    },
+    {
+      "catalog": "owners",
+      "code": "terms-parse",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "A terms file does not parse."
+    },
+    {
+      "catalog": "owners",
+      "code": "terms-schema-version",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "A terms file declares a `schema_version` that is not supported."
+    },
+    {
+      "catalog": "owners",
+      "code": "terms-unknown-key",
+      "kind": "error",
+      "retired": false,
+      "source": "OwnersMessage",
+      "summary": "A terms file has a key that is not known."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "trust-env-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "An entry of `SLOPVAC_TRUST` is not a content hash. The message names the entry by its one-based position and never shows the entry, because it may be a secret that was pasted into the variable (policies.md, section 1.7)."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "trust-key-mismatch",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The trust records were made under another key than the store's."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "trust-key-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "Trust records exist but the key they were made under is gone."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "trust-key-unusable",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The trust key file is not private to the user or does not hold a key."
+    },
+    {
+      "catalog": "inspect",
+      "code": "unknown-rule",
+      "kind": "error",
+      "retired": false,
+      "source": "InspectMessage",
+      "summary": "The rule id names no shipped rule. The detail is one of the two `RuleUnknown` texts."
+    },
+    {
+      "catalog": "lint options",
+      "code": "unknown-style",
+      "kind": "error",
+      "retired": false,
+      "source": "LintOptionError",
+      "summary": "`styles` in the project config lists a style that does not ship."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "unsupported-on-windows",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "The lock cannot be written on Windows."
+    },
+    {
+      "catalog": "self update",
+      "code": "update-available",
+      "kind": "notice",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "A newer release exists. The advice names the upgrade command or the releases page."
+    },
+    {
+      "catalog": "self update",
+      "code": "update-check-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "Asking the registry for the newest version failed."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "update-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "Any other failure of `plugins update`."
+    },
+    {
+      "catalog": "self update",
+      "code": "update-in-progress",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "Another `self update` held the update lock for the whole 60-second wait."
+    },
+    {
+      "catalog": "self update",
+      "code": "update-interrupted",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "An earlier update died part-way and the installed binary matches no known build, or the update record is unreadable."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "update-lock-busy",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "Another update holds the guard lock."
+    },
+    {
+      "catalog": "self update",
+      "code": "update-lock-unsafe",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "The update lock file is a symbolic link, has more than one hard link, belongs to another user or has a mode looser than 0600."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "update-plugin-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "SyncMessage",
+      "summary": "`plugins update` named a plugin that the lock does not list."
+    },
+    {
+      "code": "update-policy-too-large",
+      "kind": "error",
+      "retired": true
+    },
+    {
+      "catalog": "self update",
+      "code": "update-prerelease-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "The newest release is a prerelease, which `self update` never installs."
+    },
+    {
+      "catalog": "self update",
+      "code": "update-verification-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "The signature check refused the downloaded archive."
+    },
+    {
+      "catalog": "self update",
+      "code": "update-version-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "UpdateMessage",
+      "summary": "No update record vouches for the installed binary and it did not report a version when run."
+    },
+    {
+      "catalog": "cli io",
+      "code": "usage",
+      "kind": "error",
+      "retired": false,
+      "source": "IoMessage",
+      "summary": "An argument value or a combination of options that slopvac refuses after parsing."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "vocabulary-no-blocklist",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Vocabulary rules lack a blocklist."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "vocabulary-no-taggable-entries",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "The blocklist has no usable entries."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "vocabulary-sweep-shared",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "Vocabulary rules share one sweep."
+    }
+  ]
+}

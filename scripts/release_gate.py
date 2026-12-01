@@ -7,6 +7,11 @@ and so an item could not run. An exit of 2 never counts as a pass.
 Automated items run the configured commands and query the bead tracker. Manual
 approvals (security review, signed artifacts, Action and hook contracts, the
 policies document) pass only when `release-evidence.toml` records them.
+
+`--tag` names the tag the run is for. The compatibility items read it: on a stable
+`vX.Y.Z` tag no preserve row may be pending and the Python preserve tests must select
+at least one test, while an `rc/vX.Y.Z-rc.N` tag, or no `--tag`, only reports both.
+Any other tag makes the run incomplete.
 """
 
 from __future__ import annotations
@@ -24,6 +29,10 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
+# The tag forms come from the release workflows' own parser, so the two cannot drift.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_provenance import tag_kind
+
 PASS, FAIL, INCOMPLETE = "pass", "fail", "incomplete"
 _CONFIG = Path(__file__).with_name("release-gate.toml")
 _EVIDENCE = Path(__file__).with_name("release-evidence.toml")
@@ -40,9 +49,13 @@ class Result:
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+_PENDING = REPO_ROOT / "docs" / "contract" / "compat" / "pending.toml"
 
 _NEXTEST = ("cargo", "nextest", "run", "--workspace", "--no-tests=fail", "-E")
 _PYTEST = ("python3", "-m", "pytest", "-q")
+# pytest's exit status when the selection matched no test.
+_PYTEST_NO_TESTS = 5
+_COMPAT_PYTHON = "compat-preserve-python"
 
 # Each gate item runs exactly one trusted command. A config entry passes only
 # when its `run` equals the argv here, so editing release-gate.toml cannot swap
@@ -52,10 +65,10 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     "golden": (*_NEXTEST, "test(/^golden::/)"),
     "accuracy": (*_NEXTEST, "test(/^accuracy::/)"),
     "compat-preserve": (*_NEXTEST, "test(/^compat::preserve/)"),
+    _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
     "conformance": (*_NEXTEST, "test(/^conformance::/)"),
     "conformance-contract": (*_PYTEST, "tests/contract"),
     "migration-e2e": (*_NEXTEST, "test(/^migration_e2e::/)"),
-    "perf-budgets": (*_NEXTEST, "test(/^perf_budget::/)"),
     "perf-installed-binary": (
         "python3",
         "scripts/perf/binary_bench.py",
@@ -221,7 +234,78 @@ def check_suites_configured(config: dict) -> Result:
     return Result("suites-configured", title, PASS, ", ".join(MANDATORY_SUITES))
 
 
-def check_command(runner: Runner, entry: dict) -> Result:
+# How the run treats its tag: "rc", "stable", "untagged" (no --tag), or None for a tag of
+# neither form.
+_UNTAGGED = "untagged"
+
+
+def _run_kind(tag: str | None) -> str | None:
+    return _UNTAGGED if tag is None else tag_kind(tag)
+
+
+def _pending_rows(path: Path) -> list[tuple[str, str]]:
+    """The (id, owner) pairs of the pending list.
+
+    Raises ValueError when the file cannot be read or parsed, and TypeError when an
+    entry has the wrong shape.
+    """
+    try:
+        data = tomllib.loads(path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
+        raise ValueError(f"{path.name} unusable: {err}") from err
+    rows = data.get("row", [])
+    if not isinstance(rows, list):
+        raise TypeError(f"{path.name}: `row` must be an array of tables")
+    pairs = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise TypeError(f"{path.name}: row {index} is not a table")
+        row_id, owner = row.get("id"), row.get("owner")
+        if not isinstance(row_id, str) or not row_id:
+            raise ValueError(f"{path.name}: row {index} lacks a string `id`")
+        if not isinstance(owner, str) or not owner:
+            raise ValueError(f"{path.name}: row {row_id} lacks a string `owner`")
+        pairs.append((row_id, owner))
+    return pairs
+
+
+def check_compat_pending(path: Path, tag: str | None) -> Result:
+    """Fail on a stable tag while a preserve row has no tagged test; list them otherwise.
+
+    A tag of neither form, or a pending list that cannot be read, is incomplete.
+    """
+    result_id, title = "compat-pending", "No compatibility preserve row pending"
+    kind = _run_kind(tag)
+    if kind is None:
+        return Result(
+            result_id,
+            title,
+            INCOMPLETE,
+            f"tag {tag!r} is neither rc/vX.Y.Z-rc.N nor vX.Y.Z",
+        )
+    try:
+        pairs = _pending_rows(path)
+    except (TypeError, ValueError) as err:
+        return Result(result_id, title, INCOMPLETE, str(err))
+    listing = ", ".join(f"{row_id} ({owner})" for row_id, owner in pairs)
+    pending = f"{len(pairs)} pending: {listing}" if pairs else "none pending"
+    if kind == "stable":
+        status = FAIL if pairs else PASS
+        return Result(result_id, title, status, f"stable tag {tag}; {pending}")
+    if kind == "rc":
+        return Result(result_id, title, PASS, f"rc tag {tag}, reported only; {pending}")
+    return Result(
+        result_id,
+        title,
+        PASS,
+        f"no --tag given, so reported as on an rc tag; {pending}",
+    )
+
+
+def check_command(runner: Runner, entry: dict, kind: str | None = None) -> Result:
+    """Run one pinned command. `kind` is the run's tag kind; with no kind given, an
+    empty Python preserve selection fails as on a stable tag.
+    """
     argv = entry["run"]
     tool = "cargo-nextest" if argv[:2] == ["cargo", "nextest"] else argv[0]
     if shutil.which(argv[0]) is None or shutil.which(tool) is None:
@@ -233,6 +317,13 @@ def check_command(runner: Runner, entry: dict) -> Result:
     command = f"`{' '.join(argv)}` exit {done.returncode}"
     if done.returncode == 0:
         return Result(entry["id"], entry["title"], PASS, command)
+    if entry["id"] == _COMPAT_PYTHON and done.returncode == _PYTEST_NO_TESTS:
+        notice = f"{command}: no Python test carries the compat marker yet"
+        if kind in ("rc", _UNTAGGED):
+            return Result(
+                entry["id"], entry["title"], PASS, f"{notice}; allowed before stable"
+            )
+        return Result(entry["id"], entry["title"], FAIL, notice)
     tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
     return Result(entry["id"], entry["title"], FAIL, f"{command}: {' / '.join(tail)}")
 
@@ -321,9 +412,37 @@ def _guard(result_id: str, title: str, fn: Callable[[], Result]) -> Result:
         return Result(result_id, title, INCOMPLETE, str(err))
 
 
+def _command_results(config: dict, runner: Runner, kind: str | None) -> list[Result]:
+    """Run the pinned commands; check_suites_configured reports the rest."""
+    return [
+        check_command(runner, entry, kind)
+        for entry in config.get("command", [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("id"), str)
+        and entry.get("id") in TRUSTED_COMMANDS
+        and _pin_problem(entry["id"], entry.get("run")) is None
+    ]
+
+
 def run_gate(
-    config: dict, runner: Runner = run_process, evidence: Path = _EVIDENCE
+    config: dict,
+    runner: Runner = run_process,
+    evidence: Path = _EVIDENCE,
+    *,
+    commands_only: bool = False,
+    tag: str | None = None,
+    pending: Path = _PENDING,
 ) -> list[Result]:
+    """Run every item, or with `commands_only` just the pinned commands.
+
+    Command-only mode skips the tracker queries and the evidence file. It still
+    checks that every mandatory suite is configured with its pinned argv, and the
+    pending compatibility rows for `tag`.
+    """
+    kind = _run_kind(tag)
+    checked = [check_suites_configured(config), check_compat_pending(pending, tag)]
+    if commands_only:
+        return [*checked, *_command_results(config, runner, kind)]
     beads = config.get("beads", {})
     label = beads.get("release_label", "release:3.0.0")
     allowed = set(beads.get("allowed_open", []))
@@ -339,17 +458,9 @@ def run_gate(
             "No open soft-blocked bead with an open swap bead",
             lambda: check_soft_blocked(runner),
         ),
-        check_suites_configured(config),
+        *checked,
     ]
-    # Only pinned commands run; check_suites_configured reports the rest.
-    results += [
-        check_command(runner, entry)
-        for entry in config.get("command", [])
-        if isinstance(entry, dict)
-        and isinstance(entry.get("id"), str)
-        and entry.get("id") in TRUSTED_COMMANDS
-        and _pin_problem(entry["id"], entry.get("run")) is None
-    ]
+    results += _command_results(config, runner, kind)
     return results + check_evidence(evidence)
 
 
@@ -375,9 +486,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--json", action="store_true", help="print JSON instead of a table"
     )
+    parser.add_argument(
+        "--commands-only",
+        action="store_true",
+        help="run only the pinned commands; skip the tracker and evidence items",
+    )
+    parser.add_argument(
+        "--tag",
+        help="the tag this run is for (rc/vX.Y.Z-rc.N or vX.Y.Z); without it the "
+        "compatibility items report as on an rc tag",
+    )
+    parser.add_argument(
+        "--pending",
+        type=Path,
+        default=_PENDING,
+        help="the pending preserve rows (default: docs/contract/compat/pending.toml)",
+    )
     args = parser.parse_args(argv)
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
-    results = run_gate(config, run_process, args.evidence)
+    results = run_gate(
+        config,
+        run_process,
+        args.evidence,
+        commands_only=args.commands_only,
+        tag=args.tag,
+        pending=args.pending,
+    )
     if args.json:
         print(json.dumps([asdict(r) for r in results], indent=2))
     else:

@@ -331,7 +331,9 @@
       "disposition": "preserve",
       "note": "Comment extraction for source files.",
       "owner": "slopvac-8l4.3.14",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_comments.rs::compat::preserve::a_comment_finding_over_the_gate_fails_the_run"
+      ]
     },
     {
       "id": "behavior:colour-verbosity",
@@ -411,7 +413,9 @@
       "disposition": "preserve",
       "note": "--fix rewrites only safe substitutions and reports the rest.",
       "owner": "slopvac-8l4.3.17",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_fix.rs::compat::preserve::a_gate_that_still_fails_after_the_fix_exits_1"
+      ]
     },
     {
       "id": "behavior:init-flags",
@@ -461,7 +465,9 @@
       "disposition": "preserve",
       "note": "The JSON report moves from schema version 1 to 3.",
       "owner": "slopvac-8l4.2.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/report.rs::compat::preserve::json_validates_against_the_published_schema"
+      ]
     },
     {
       "id": "behavior:locale-overrides",
@@ -521,7 +527,9 @@
       "disposition": "preserve",
       "note": "--out writes the report; --open shows it.",
       "owner": "slopvac-8l4.12.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/open.rs::compat::preserve::open_with_out_opens_the_written_file"
+      ]
     },
     {
       "id": "behavior:rst-linting",
@@ -611,7 +619,9 @@
       "disposition": "preserve",
       "note": "Invalid UTF-8 on stdin fails with a clear error and exit code.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/stdin.rs::compat::preserve::invalid_utf8_names_stdin_and_the_first_bad_byte"
+      ]
     },
     {
       "id": "behavior:stdin-language",
@@ -621,7 +631,9 @@
       "disposition": "preserve",
       "note": "--language picks the parser for stdin.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_text_html.rs::compat::preserve::stdin_is_linted_with_its_finding_in_place"
+      ]
     },
     {
       "id": "behavior:stdin-name-redaction",
@@ -721,7 +733,9 @@
       "disposition": "preserve",
       "note": "Reports Rust binary, config and plugin health instead of Python and Vale.",
       "owner": "slopvac-8l4.12.5",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/doctor.rs::compat::preserve::a_clean_project_reports_ok_with_the_documented_shape"
+      ]
     },
     {
       "id": "cmd:explain",
@@ -731,7 +745,9 @@
       "disposition": "preserve",
       "note": "Rule explanation.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/inspect.rs::compat::preserve::explain_text_shows_the_rule_in_full"
+      ]
     },
     {
       "id": "cmd:init",
@@ -741,7 +757,9 @@
       "disposition": "preserve",
       "note": "Writes 3.0 config templates.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/init.rs::compat::preserve::init_writes_a_config_that_slopvac_validate_accepts"
+      ]
     },
     {
       "id": "cmd:lint",
@@ -771,7 +789,9 @@
       "disposition": "preserve",
       "note": "Progressive disclosure; same entry point.",
       "owner": "slopvac-8l4.11.1",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/owners.rs::compat::preserve::prime_prints_the_base_guide_and_topics"
+      ]
     },
     {
       "id": "cmd:reference",
@@ -801,7 +821,9 @@
       "disposition": "preserve",
       "note": "Rule listing.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/inspect.rs::compat::preserve::rules_text_row_shows_id_kind_severity_scope_and_source"
+      ]
     },
     {
       "id": "cmd:setup",
@@ -973,7 +995,9 @@
       "disposition": "preserve",
       "note": "Same meaning.",
       "owner": "slopvac-8l4.12.5",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/doctor.rs::compat::preserve::the_config_option_names_one_file_and_skips_discovery"
+      ]
     },
     {
       "id": "opt:doctor:--format",
@@ -1001,7 +1025,9 @@
       "disposition": "preserve",
       "note": "Same meaning.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/inspect.rs::compat::preserve::a_rules_entry_changes_the_effective_severity_and_names_its_line"
+      ]
     },
     {
       "id": "opt:explain:--format",
@@ -1072,7 +1098,9 @@
       "disposition": "preserve",
       "note": "Overwrites an existing file.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/init.rs::compat::preserve::force_overwrites_the_existing_file"
+      ]
     },
     {
       "id": "opt:init:--harness",
@@ -1104,7 +1132,9 @@
       "disposition": "preserve",
       "note": "Stays.",
       "owner": "slopvac-8l4.11.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/init.rs::compat::preserve::no_skills_writes_the_steering_but_no_skill"
+      ]
     },
     {
       "id": "opt:init:--path",
@@ -1116,7 +1146,9 @@
       "disposition": "preserve",
       "note": "Output path.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/init.rs::compat::preserve::path_chooses_the_file_and_creates_its_directories"
+      ]
     },
     {
       "id": "opt:init:--profile",
@@ -1146,7 +1178,9 @@
       "disposition": "preserve",
       "note": "Skips harness setup.",
       "owner": "slopvac-8l4.12.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/init.rs::compat::preserve::skip_agents_writes_no_steering"
+      ]
     },
     {
       "id": "opt:lint:--category",
@@ -1233,7 +1267,9 @@
       "disposition": "preserve",
       "note": "Shows layered provenance for each setting.",
       "owner": "slopvac-8l4.4.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_engine.rs::compat::preserve::explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing"
+      ]
     },
     {
       "id": "opt:lint:--fix",
@@ -1246,7 +1282,9 @@
       "disposition": "preserve",
       "note": "Safe substitutions only.",
       "owner": "slopvac-8l4.3.17",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_fix.rs::compat::preserve::a_fixable_finding_is_written_and_the_report_describes_the_fixed_file"
+      ]
     },
     {
       "id": "opt:lint:--format",
@@ -1277,7 +1315,9 @@
       "disposition": "preserve",
       "note": "Names the stdin format.",
       "owner": "slopvac-8l4.12.9",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_text_html.rs::compat::preserve::stdin_is_linted_with_its_finding_in_place"
+      ]
     },
     {
       "id": "opt:lint:--locale",
@@ -1301,7 +1341,9 @@
       "disposition": "preserve",
       "note": "Density threshold stays.",
       "owner": "slopvac-8l4.3.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_engine.rs::compat::preserve::max_per_100_words_alone_fails_the_gate_with_its_own_reason"
+      ]
     },
     {
       "id": "opt:lint:--min-score",
@@ -1313,7 +1355,9 @@
       "disposition": "preserve",
       "note": "Score threshold stays.",
       "owner": "slopvac-8l4.3.8",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/lint_engine.rs::compat::preserve::min_score_alone_fails_the_gate_with_its_own_reason"
+      ]
     },
     {
       "id": "opt:lint:--mode",
@@ -1368,7 +1412,9 @@
       "disposition": "preserve",
       "note": "Opens the HTML report.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/open.rs::compat::preserve::open_without_out_writes_an_html_page_to_a_temporary_file_and_opens_it"
+      ]
     },
     {
       "id": "opt:lint:--out",
@@ -1380,7 +1426,9 @@
       "disposition": "preserve",
       "note": "Writes the report to a file.",
       "owner": "slopvac-8l4.12.2",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/report.rs::compat::preserve::out_writes_the_chosen_format_to_the_file_and_names_it_on_stdout"
+      ]
     },
     {
       "id": "opt:lint:--profile",
@@ -1562,7 +1610,9 @@
       "disposition": "preserve",
       "note": "Same meaning.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/inspect.rs::compat::preserve::a_category_entry_sets_every_rule_in_it"
+      ]
     },
     {
       "id": "opt:rules:--format",
@@ -1632,7 +1682,9 @@
       "disposition": "preserve",
       "note": "Kinds change with the typed match block.",
       "owner": "slopvac-8l4.12.11",
-      "test": "pending"
+      "test": [
+        "crates/slopvac/tests/inspect.rs::compat::preserve::category_and_kind_filters_combine"
+      ]
     },
     {
       "id": "opt:rules:--profile",

@@ -1,0 +1,128 @@
+//! Contract test M6 (`docs/contract/profiles.md`, section 5): under the config that `slopvac
+//! migrate --preserve-behavior` writes for each 2.x profile, the review checklist that
+//! `slopvac rules --kind judgement --genre <genre>` selects for each 2.x genre equals the one
+//! that 2.x selected.
+//!
+//! The 2.x side is what 2.x itself printed for `slopvac rules --kind judgement --genre
+//! <genre> --profile <profile> --format json`.
+//! `crates/slopvac-migrate/tests/fixtures/generate.py` captures it in
+//! `crates/slopvac-migrate/tests/fixtures/preserve/checklist-2x.json`, and
+//! `tests/contract/test_migrate_fixtures.py` fails when the capture is stale. A rule is on the
+//! 2.x checklist unless its tier is `excluded`, because the md form of that command drops such
+//! a rule. The 3.0 side runs the built binary on the migrated project, and a rule is on its
+//! checklist unless its effective severity is `off`. 2.x selected nothing for a genre that
+//! only 3.0 has, so this test compares the genres that 2.x had.
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use serde_json::Value;
+use slopvac_migrate::{Options, RenameTable, plan};
+use snapbox::cmd::{Command, cargo_bin};
+
+/// The 2.x capture: the rules of each genre's checklist at each profile, with their tier.
+fn capture() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-migrate/tests/fixtures/preserve/checklist-2x.json");
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// A project as `slopvac migrate --preserve-behavior` leaves it for a 2.x config that sets
+/// `profile`.
+fn migrated(profile: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        format!("schema_version = 2\nprofile = \"{profile}\"\n"),
+    )
+    .unwrap();
+    let options = Options {
+        preserve_behavior: true,
+    };
+    let plan = plan(dir.path(), &RenameTable::bundled(), options, "").unwrap();
+    for (path, text) in plan.overlay(dir.path()) {
+        fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+/// The judgement rules that `slopvac rules` puts on the checklist of `genre`, run in `root`.
+fn checklist_3x(root: &Path, genre: &str) -> BTreeSet<String> {
+    let mut cmd = Command::new(cargo_bin!("slopvac"))
+        .current_dir(root)
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1");
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+    ] {
+        cmd = cmd.env_remove(var);
+    }
+    let output = cmd
+        .args(["rules", "--kind", "judgement", "--genre", genre])
+        .args(["--format", "json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "rules --genre {genre}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let listing: Value = serde_json::from_slice(&output.stdout).unwrap();
+    listing["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["effective_severity"] != "off")
+        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
+    let capture = capture();
+    let renames = RenameTable::bundled();
+    let selection = capture["selection"].as_object().unwrap();
+    assert_eq!(
+        selection.keys().collect::<Vec<_>>(),
+        ["normal", "relaxed", "strict"]
+    );
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for (profile, genres) in selection {
+        let project = migrated(profile);
+        for (genre, rules) in genres.as_object().unwrap() {
+            let want: BTreeSet<String> = rules
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["tier"] != "excluded")
+                .filter_map(|r| renames.rule(r["rule_id"].as_str().unwrap()))
+                .collect();
+            let got = checklist_3x(project.path(), genre);
+            compared += want.len();
+            if got != want {
+                wrong.push(format!(
+                    "{profile} {genre}: only 3.0 {:?}, only 2.x {:?}",
+                    got.difference(&want).collect::<Vec<_>>(),
+                    want.difference(&got).collect::<Vec<_>>()
+                ));
+            }
+        }
+    }
+    assert!(compared > 0, "no 2.x checklist holds a rule");
+    assert!(
+        wrong.is_empty(),
+        "{} differences:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}

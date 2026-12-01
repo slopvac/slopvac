@@ -19,6 +19,7 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 - An unknown diagram type in a recognized fence, such as `gitGraph` or `@startmindmap`, is
   unsupported. A broken diagram of a type slopvac reads, such as an unclosed `@startuml`
   block or Mermaid front matter that never closes, is `extract-malformed`.
+- A diagram that no diagram rule reads, such as a `mermaid` fence in a run with no diagram rule on, is an `unchecked` entry with the code `diagram-unchecked` at level `warning`. The run is incomplete and exits 2. A fence with the info string `drawio` is a code block, not a diagram.
 - Content that slopvac skips counts toward no score and no gate. The report shows that it
   was skipped, through the `extract-unsupported` notice.
 - Three cases exit 2 although the input may be valid. A whole input that the user names in a
@@ -48,6 +49,11 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
   Their byte ranges address the original text and never overlap.
 - `gate` is the verdict for one document under its profile. Exit codes still come from
   the run: 0 passes, 1 means that a gate failed, 2 means that the run was incomplete.
+- `summary.passed` is the verdict for the run. It is true only when the run is complete
+  and every document passed its gate, so it is true exactly when `lint` exits 0. An
+  incomplete run, which exits 2, reports `false`, also when it linted no document.
+  With `--out`, the saved file records the verdict of the lint run. If slopvac then fails
+  to print the line that names the file, the run exits 2, and the file keeps its verdict.
 
 ## New in v3
 
@@ -63,7 +69,7 @@ These keys have no 2.x counterpart.
 ## Notice data
 
 A notice may carry `data`, a JSON object whose values may be any JSON value, nested objects and arrays included. A notice with no details
-omits it. Each notice code documents its own keys, and a consumer must ignore keys it does not know. For the codes in the tables below that the engine emits, the schema declares the documented keys and their types. For any other code, the schema does not constrain the keys.
+omits it. Each notice code documents its own keys, and a consumer must ignore keys it does not know. For each code in the tables below, the schema declares the documented keys and their types. For any other code, the schema does not constrain the keys.
 
 These codes list rule ids in `data.rules`, an array of strings in sorted order:
 
@@ -80,6 +86,13 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | `data.document` | The path of the document that holds the skipped content, as shown in the report. |
 | `data.kind` | What was skipped: the format of the diagram, such as `mermaid`, `plantuml`, `excalidraw`, `drawio`, `drawio-svg` or `drawio-png`. |
 
+`diagram-unchecked` has these keys:
+
+| Key | Meaning |
+| --- | --- |
+| `data.kind` | The format of the diagram, with the same values as `extract-unsupported`. |
+| `data.line` | The one-based line of the opening fence. Absent for a diagram file. |
+
 `review-model-same` and `review-model-reported-mismatch` locate a model. A notice carries no `path` and no document text. The keys of each code:
 
 | Key | Codes | Meaning |
@@ -93,7 +106,7 @@ These codes list rule ids in `data.rules`, an array of strings in sorted order:
 | `data.reported` | `review-model-reported-mismatch` | The model the provider reports. |
 | `data.items` | `review-model-same`, `review-model-reported-mismatch` | The payload items the reported model covers, as an array of `{role, line}`. Present when `reviewer_source` is `reported`, and always on the mismatch notice. |
 
-An `items` entry has the `role` of the payload item (`changed`, `added`, `dropped`, `original_document` or `revised_document`) and its `line`. The line sits in the revision, except for `dropped` and `original_document`, which sit in the original.
+An `items` entry has the `role` of the payload item (`changed`, `added`, `dropped`, `original_document` or `revised_document`) and its `line`. The line sits in the revision, except for `dropped` and `original_document`, which sit in the original. `items` has at least one entry.
 
 `extract-budget` has these keys:
 
@@ -130,7 +143,9 @@ same keys.
 | `data.limit` | The integer limit, in the unit of that cap. |
 | `data.path` | The config file at which the budget tripped, relative to the root, or `<external>/<file name>` outside it (policies.md, sections 1.7 and 1.9). Never an absolute path. For the `extends-*` budgets it is the file whose `extends` entry passed the limit; for `extends-depth` that is the last file accepted, because its own entry would nest too deep. For `file-blocks` and `index-extra` it is the file that holds the entries. |
 
-`rules-budget-exceeded` has the same three keys. `data.budget` is `plugin-files`, `plugin-entries`, `plugin-bytes` or `rule-entries`, and `data.limit` is in the unit that policies.md, section 1.9, gives for it. `data.path` is the plugin directory, or for `rule-entries` the rule file, relative to the root, or `<external>/<file name>` outside it.
+`context-budget-exceeded` has the same three keys. `data.budget` names a document budget from policies.md, section 1.9, such as `tags`, and `data.limit` is in the unit that section gives for it. `data.path` is the document as the report shows it.
+
+`rules-budget-exceeded` has the same three keys. Its `data.budget` names a plugin budget from policies.md, section 1.9. The budgets `plugin-files`, `plugin-entries`, `plugin-bytes` and `rule-entries` count one plugin. The budgets `plugin-run-bytes`, `plugin-run-rules` and `plugin-run-pattern-bytes` count every plugin of the run. Its `data.limit` is in the unit that section gives for the budget. Its `data.path` is the directory of the plugin whose load crossed the budget, or for `rule-entries` the rule file. The path is relative to the root, or `<external>/<name>` outside it, such as a plugin in the store. The built-in core has no directory, so its refusal can leave out `data.path`.
 
 The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. The rule loader fills them on its error today, and the report carries them for `config-budget-exceeded`.
 

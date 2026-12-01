@@ -16,10 +16,12 @@ use slopvac_model::{
 };
 
 use crate::MAX_INDEX_EXTRA;
+use crate::schema::DEFAULT_GENRE_SETTINGS;
+use crate::schema::REL_PATH_PATTERN;
 use crate::schema::{
     BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_FRONTMATTER_ENABLED, DEFAULT_GUIDANCE_DEPTH,
     DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT, DEFAULT_GUIDANCE_REVIEW,
-    DEFAULT_GUIDANCE_WRITE, DEFAULT_INDEX_DEFAULT, DEFAULT_MODE, DEFAULT_OFFLINE,
+    DEFAULT_GUIDANCE_WRITE, DEFAULT_INDEX_DEFAULT, DEFAULT_LOCALE, DEFAULT_MODE, DEFAULT_OFFLINE,
     DEFAULT_UPDATE_CHECK, GUIDANCE_DEPTHS, GUIDANCE_LEVELS, GUIDANCE_REPORT, GUIDANCE_REVIEW,
     GUIDANCE_WRITE, INDEX_SOURCE_MAX, INDEX_SOURCE_PATTERN, LEVELS, LOCALES, MIN_FILES, MIN_STRING,
     MINIMUM, MODES, PROFILES, REF_PATTERN, RULE_KEY_PATTERN, SCORE_MAX, SETTINGS_KEYS, SHIFT_MAX,
@@ -123,7 +125,7 @@ pub(crate) struct RuleKey;
 
 /// Spelling target. `und` disables the spelling check.
 #[derive(JsonSchema)]
-#[schemars(with = "String", extend("enum" = LOCALES))]
+#[schemars(with = "String", extend("enum" = LOCALES, "default" = DEFAULT_LOCALE))]
 pub(crate) struct Locale;
 
 /// Document-level gates, evaluated after every finding is collected.
@@ -604,5 +606,81 @@ pub(crate) struct FrontMatterDocument {
 pub fn frontmatter_schema() -> Value {
     generator()
         .into_root_schema_for::<FrontMatterDocument>()
+        .to_value()
+}
+
+/// A path relative to this file: no leading slash or drive letter, no backslash and no .. segment.
+#[derive(JsonSchema)]
+#[schemars(with = "String", extend("minLength" = MIN_STRING, "pattern" = REL_PATH_PATTERN))]
+pub(crate) struct RelPath;
+
+/// A string of at least `MIN_STRING` characters, the floor the readers check. `NonEmptyString`
+/// in `slopvac-model` states a literal 1, so the config, style and genre fields use this type
+/// instead. It is inline, so the generated schema names no definition for it.
+#[derive(JsonSchema)]
+// The empty description overrides the doc comment above, which is for rustdoc. Without it
+// schemars would copy that comment into the description of every field of this type.
+#[schemars(with = "String", inline, description = "", extend("minLength" = MIN_STRING))]
+pub struct MinString;
+
+/// Terms the style brings.
+#[derive(JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct StyleTerms {
+    /// Words the style lets through the spelling check. A list replaces.
+    allow: Option<Vec<MinString>>,
+    /// Blocklist files, relative to this style file.
+    blocklists: Option<Vec<RelPath>>,
+}
+
+/// An ordered preset of category and rule levels and of terms. A config lists styles in order
+/// and the last one wins. A style may extend other styles, which apply first. A style declares
+/// the styles it cannot combine with, and the host reports a conflict when both are active.
+/// Semantics are specified in docs/contract/plugins.md. The style name is the file name without
+/// its extension, qualified by the plugin id. Maps merge by key and lists replace, as in
+/// config.schema.json. Category entries, rule levels and names are the definitions in
+/// config.schema.json.
+#[derive(JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct StyleDocument {
+    schema_version: SchemaVersion,
+    description: Option<MinString>,
+    /// Styles applied before this one, lowest first.
+    #[schemars(extend("uniqueItems" = true))]
+    extends: Option<Vec<Ref>>,
+    /// Styles that must not be active together with this one.
+    #[schemars(extend("uniqueItems" = true))]
+    conflicts: Option<Vec<Ref>>,
+    /// Category dials, keyed by category name. A bare level sets the severity of every rule in
+    /// the category. Keys are data, so the x- convention does not apply: an x- key is a rule or
+    /// category name and takes a level.
+    categories: Option<CategoriesMap>,
+    /// Rule levels, keyed by rule name. A rule entry wins over the category entry. Keys are
+    /// data, so the x- convention does not apply: an x- key is a rule or category name and
+    /// takes a level.
+    rules: Option<RulesMap>,
+    /// Whether the genre chain adds its settings. `false` keeps genre detection and adds no
+    /// genre setting. Only a core style may set it. A plugin style that sets it is refused, as a
+    /// style with an unknown key is.
+    #[schemars(extend("default" = DEFAULT_GENRE_SETTINGS))]
+    genre_settings: Option<bool>,
+    terms: Option<StyleTerms>,
+}
+
+/// The schema of a style preset file, with its `$defs`. The references to config definitions
+/// stay local here, and `slopvac-schemas` points them at the config schema.
+/// `slopvac-schemas` writes it to `schemas/v3/style.schema.json`.
+#[must_use]
+pub fn style_schema() -> Value {
+    generator()
+        .into_root_schema_for::<StyleDocument>()
         .to_value()
 }

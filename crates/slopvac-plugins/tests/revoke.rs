@@ -33,9 +33,13 @@ use slopvac_plugins::revoke::{
     RevocationNotice, Revocations, Revoked,
 };
 use slopvac_plugins::sign::{
-    MEDIA_MINISIG, PublicKey, RotationProof, SignError, plugins_key, verify_rotation,
+    MEDIA_MINISIG, PinScope, PublicKey, RotationCause, RotationProof, SignError, plugins_key,
+    verify_rotation,
 };
-use slopvac_plugins::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
+use slopvac_plugins::trust::{
+    FileCause, NamedFile, RotationFiles, TrustError, TrustGate, TrustState, TrustStore,
+    VerifiedPlugin,
+};
 use slopvac_plugins::{PluginError, PluginSpec, SpawnGate};
 
 const ROOT_PUB: &str = include_str!("fixtures/revoke/root.pub");
@@ -709,6 +713,7 @@ fn gate(env: &Env, vp: &VerifiedPlugin, now: &str) -> TrustGate {
         vec![],
         vec![vp.clone()],
     )
+    .with_run_dir(env.state.path().join("runs"))
     .with_revocation_cache(env.offline(now))
 }
 
@@ -817,6 +822,7 @@ fn a_rotation_signed_by_the_old_and_the_new_key_verifies() {
     let new = key(NEW_PUB);
     let st = verify_rotation(
         &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
+        "ghcr.io",
         "acme",
         &key(OLD_PUB),
         None,
@@ -837,7 +843,14 @@ fn a_rotation_missing_either_signature_is_refused() {
         ("new signature only", ROTATION_NEW_SIG, ROTATION_NEW_SIG),
         ("signatures swapped", ROTATION_NEW_SIG, ROTATION_OLD_SIG),
     ] {
-        let err = verify_rotation(&proof(old_sig, new_sig, &new), "acme", &old, None).unwrap_err();
+        let err = verify_rotation(
+            &proof(old_sig, new_sig, &new),
+            "ghcr.io",
+            "acme",
+            &old,
+            None,
+        )
+        .unwrap_err();
         assert_eq!(err, SignError::BadSignature, "{what}");
     }
 }
@@ -848,12 +861,12 @@ fn a_rotation_for_another_namespace_or_key_is_refused() {
     let old = key(OLD_PUB);
     let p = proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new);
     assert!(matches!(
-        verify_rotation(&p, "other", &old, None),
+        verify_rotation(&p, "ghcr.io", "other", &old, None),
         Err(SignError::Mismatch(_))
     ));
     // The pin holds a key the statement does not name as old.
     assert!(matches!(
-        verify_rotation(&p, "acme", &key(ROOT_PUB), None),
+        verify_rotation(&p, "ghcr.io", "acme", &key(ROOT_PUB), None),
         Err(SignError::KeyNotPinned { .. })
     ));
     // The offered new key is not the one the statement names.
@@ -861,6 +874,7 @@ fn a_rotation_for_another_namespace_or_key_is_refused() {
     assert!(matches!(
         verify_rotation(
             &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &wrong_new),
+            "ghcr.io",
             "acme",
             &old,
             None
@@ -892,6 +906,7 @@ fn k5_a_different_key_that_claims_the_new_key_id_cannot_complete_a_rotation() {
 
     let err = verify_rotation(
         &proof(ROTATION_OLD_SIG, &forged_sig, &forged_key),
+        "ghcr.io",
         "acme",
         &key(OLD_PUB),
         None,
@@ -910,7 +925,7 @@ fn a_rotation_must_be_newer_than_the_pins_not_before() {
         ("2026-11-10T00:00:00Z", false),
         ("2026-12-01T00:00:00Z", false),
     ] {
-        let got = verify_rotation(&p, "acme", &old, Some(floor));
+        let got = verify_rotation(&p, "ghcr.io", "acme", &old, Some(floor));
         if ok {
             got.unwrap();
         } else {
@@ -923,7 +938,7 @@ fn a_rotation_must_be_newer_than_the_pins_not_before() {
 }
 
 fn pinned_ids(store: &TrustStore) -> Vec<String> {
-    store.pinned_map().unwrap()["acme"]
+    store.pinned_map().unwrap()[&PinScope::new("ghcr.io", "acme")]
         .iter()
         .map(PublicKey::key_id)
         .collect()
@@ -934,12 +949,12 @@ fn rotation_replaces_the_pin_and_sets_its_not_before() {
     let state = support::scratch();
     let store = TrustStore::open(state.path());
     store
-        .pin_key("acme", OLD_PUB.lines().nth(1).unwrap(), FETCHED)
+        .pin_key(&PinScope::new("ghcr.io", "acme"), &key(OLD_PUB), FETCHED)
         .unwrap();
     let new = key(NEW_PUB);
     let pin = store
         .rotate_key(
-            "acme",
+            &PinScope::new("ghcr.io", "acme"),
             &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
             &RevocationList::default(),
             "2026-11-14T00:00:00Z",
@@ -951,7 +966,7 @@ fn rotation_replaces_the_pin_and_sets_its_not_before() {
 
     // The same statement again no longer names the pinned key as the old one.
     let again = store.rotate_key(
-        "acme",
+        &PinScope::new("ghcr.io", "acme"),
         &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
         &RevocationList::default(),
         "2026-11-15T00:00:00Z",
@@ -965,6 +980,110 @@ fn rotation_replaces_the_pin_and_sets_its_not_before() {
     );
 }
 
+/// Damage that a read of only the pin a change touches does not see.
+#[derive(Debug, Clone, Copy)]
+enum Hidden {
+    /// A trust record whose hash is not a content hash.
+    RecordHash,
+    /// A pin for `registry.example/other` whose key is not a minisign public key.
+    PinKeyInAnotherScope,
+}
+
+impl Hidden {
+    /// The fixed phrase that names the damage.
+    fn phrase(self) -> &'static str {
+        match self {
+            Self::RecordHash => "a trust record holds a hash that is not a content hash",
+            Self::PinKeyInAnotherScope => "a key pin holds a key that is not a minisign public key",
+        }
+    }
+
+    /// Add the damage to the store file in `state` and return the bytes it now holds.
+    fn apply(self, state: &Path) -> Vec<u8> {
+        let file = state.join("trust.json");
+        let mut doc: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let map = doc.as_object_mut().unwrap();
+        match self {
+            Self::RecordHash => map
+                .entry("records")
+                .or_insert_with(|| serde_json::json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                    "hash": "sha256:not-a-content-hash",
+                    "name": "fmt",
+                    "version": null,
+                    "source": "test",
+                    "key_fingerprint": null,
+                    "declaration": {
+                        "network": false,
+                        "hooks": [],
+                        "required_features": [],
+                        "optional_features": []
+                    },
+                    "recorded_at": FETCHED
+                })),
+            Self::PinKeyInAnotherScope => map
+                .entry("pins")
+                .or_insert_with(|| serde_json::json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                    "registry": "registry.example",
+                    "namespace": "other",
+                    "fingerprint": "0".repeat(64),
+                    "key": "not-a-minisign-key",
+                    "pinned_at": FETCHED
+                })),
+        }
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        fs::write(&file, &bytes).unwrap();
+        bytes
+    }
+}
+
+/// `pin_key` and `rotate_key` read the whole store before they change it. Damage outside the
+/// pair they change refuses the change as a damaged store, and the file keeps its bytes.
+#[rstest::rstest]
+#[case::pin_record_hash(Hidden::RecordHash, false)]
+#[case::pin_key_in_another_scope(Hidden::PinKeyInAnotherScope, false)]
+#[case::rotate_record_hash(Hidden::RecordHash, true)]
+#[case::rotate_key_in_another_scope(Hidden::PinKeyInAnotherScope, true)]
+fn a_change_to_one_pin_is_refused_when_the_store_is_damaged_elsewhere(
+    #[case] damage: Hidden,
+    #[case] rotate: bool,
+) {
+    let state = support::scratch();
+    let store = TrustStore::open(state.path());
+    let acme = PinScope::new("ghcr.io", "acme");
+    store.pin_key(&acme, &key(OLD_PUB), FETCHED).unwrap();
+    let before = damage.apply(state.path());
+
+    let new = key(NEW_PUB);
+    let err = if rotate {
+        store
+            .rotate_key(
+                &acme,
+                &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
+                &RevocationList::default(),
+                "2026-11-14T00:00:00Z",
+            )
+            .map(|_| ())
+            .unwrap_err()
+    } else {
+        store
+            .pin_key(&PinScope::new("ghcr.io", "beta"), &new, FETCHED)
+            .map(|_| ())
+            .unwrap_err()
+    };
+
+    match &err {
+        TrustError::Corrupt { why, .. } => assert_eq!(why, damage.phrase()),
+        other => panic!("not a damaged store: {other:?}"),
+    }
+    assert_eq!(fs::read(state.path().join("trust.json")).unwrap(), before);
+}
+
 #[test]
 fn rotation_needs_an_existing_pin() {
     let state = support::scratch();
@@ -972,14 +1091,62 @@ fn rotation_needs_an_existing_pin() {
     let new = key(NEW_PUB);
     let err = store
         .rotate_key(
-            "acme",
+            &PinScope::new("ghcr.io", "acme"),
             &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
             &RevocationList::default(),
             FETCHED,
         )
         .unwrap_err();
-    assert!(matches!(err, TrustError::NotPinned(_)), "{err:?}");
+    assert!(matches!(err, TrustError::NotPinned { .. }), "{err:?}");
     assert!(store.pinned_map().unwrap().is_empty());
+}
+
+#[rstest::rstest]
+#[case::core("core")]
+#[case::first_party("slopvac")]
+fn k13_a_rotation_for_a_reserved_namespace_is_refused_with_a_code(#[case] namespace: &str) {
+    let state = support::scratch();
+    let store = TrustStore::open(state.path());
+    let new = key(NEW_PUB);
+    let err = store
+        .rotate_key(
+            &PinScope::new("ghcr.io", namespace),
+            &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
+            &RevocationList::default(),
+            FETCHED,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&err, TrustError::ReservedNamespace { namespace: n } if n == namespace),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), Some("namespace-reserved"));
+    assert!(
+        !state.path().join("trust.json").exists(),
+        "nothing was written"
+    );
+}
+
+#[test]
+fn k17_a_rotation_on_a_registry_without_the_pin_is_not_pinned() {
+    let state = support::scratch();
+    let store = TrustStore::open(state.path());
+    let pinned_on = PinScope::new("registry-a.example", "acme");
+    store.pin_key(&pinned_on, &key(OLD_PUB), FETCHED).unwrap();
+    let new = key(NEW_PUB);
+    let err = store
+        .rotate_key(
+            &PinScope::new("registry-b.example", "acme"),
+            &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
+            &RevocationList::default(),
+            "2026-11-14T00:00:00Z",
+        )
+        .unwrap_err();
+    assert!(matches!(err, TrustError::NotPinned { .. }), "{err:?}");
+    assert_eq!(
+        store.pinned_map().unwrap()[&pinned_on][0].key_id(),
+        OLD_KEY_ID
+    );
 }
 
 #[test]
@@ -989,12 +1156,12 @@ fn k5_a_revoked_old_key_cannot_rotate_to_a_new_one() {
     let state = support::scratch();
     let store = TrustStore::open(state.path());
     store
-        .pin_key("acme", OLD_PUB.lines().nth(1).unwrap(), FETCHED)
+        .pin_key(&PinScope::new("ghcr.io", "acme"), &key(OLD_PUB), FETCHED)
         .unwrap();
     let new = key(NEW_PUB);
     let err = store
         .rotate_key(
-            "acme",
+            &PinScope::new("ghcr.io", "acme"),
             &proof(ROTATION_OLD_SIG, ROTATION_NEW_SIG, &new),
             &list,
             "2026-11-14T00:00:00Z",
@@ -1037,7 +1204,12 @@ fn rotate_with(
         new_key: &new_key,
     };
     store
-        .rotate_key("acme", &p, revoked, "2026-12-31T00:00:00Z")
+        .rotate_key(
+            &PinScope::new("ghcr.io", "acme"),
+            &p,
+            revoked,
+            "2026-12-31T00:00:00Z",
+        )
         .map(drop)
 }
 
@@ -1050,7 +1222,7 @@ fn pinned_store(key: &Root) -> (support::Scratch, TrustStore) {
     let state = support::scratch();
     let store = TrustStore::open(state.path());
     store
-        .pin_key("acme", &key.public().to_base64(), FETCHED)
+        .pin_key(&PinScope::new("ghcr.io", "acme"), &key.public(), FETCHED)
         .unwrap();
     (state, store)
 }
@@ -1220,4 +1392,658 @@ fn manifest_of(root: &Path) -> Vec<u8> {
         return NATIVE.as_bytes().to_vec();
     }
     read.expect("the fixture manifest is readable")
+}
+
+// ---- `plugins rotate` from files: the statement and both signatures, checked offline ----
+
+const ACME: (&str, &str) = ("ghcr.io", "acme");
+
+fn acme() -> PinScope {
+    PinScope::new(ACME.0, ACME.1)
+}
+
+/// A scratch state directory with `old` pinned for `acme`, the three rotation files, and a
+/// revocation cache signed by a test root that revokes `revoked` key ids.
+struct Rotation {
+    state: support::Scratch,
+    root: Root,
+}
+
+impl Rotation {
+    fn new(old: &PublicKey) -> Self {
+        let r = Self {
+            state: support::scratch(),
+            root: Root::new(),
+        };
+        r.store().pin_key(&acme(), old, FETCHED).unwrap();
+        r.files(
+            ROTATION,
+            ROTATION_OLD_SIG.as_bytes(),
+            ROTATION_NEW_SIG.as_bytes(),
+        );
+        r
+    }
+    fn store(&self) -> TrustStore {
+        TrustStore::open(self.state.path())
+    }
+    fn path(&self, name: &str) -> std::path::PathBuf {
+        self.state.path().join(name)
+    }
+    fn files(&self, statement: &[u8], old_sig: &[u8], new_sig: &[u8]) {
+        fs::write(self.path("rotation.json"), statement).unwrap();
+        fs::write(self.path("old.minisig"), old_sig).unwrap();
+        fs::write(self.path("new.minisig"), new_sig).unwrap();
+    }
+    fn revocations(&self) -> Revocations {
+        Revocations::new(
+            self.state.path(),
+            vec![self.root.public()],
+            offline_source(),
+            "2026-11-14T00:00:00Z",
+        )
+        .unwrap()
+    }
+    /// Cache a list that revokes `keys`.
+    fn cache(&self, keys: &[&str]) -> Revocations {
+        let list = Signed::by(
+            &self.root,
+            list_json("2026-11-12T00:00:00Z", "2026-12-12T00:00:00Z", keys, &[]),
+        );
+        let revocations = self.revocations();
+        let doc = serde_json::json!({
+            "schema_version": 1,
+            "fetched_at": "2026-11-13T00:00:00Z",
+            "statement": String::from_utf8(list.statement).unwrap(),
+            "minisig": list.minisig,
+        });
+        fs::write(revocations.cache_file(), doc.to_string()).unwrap();
+        revocations
+    }
+    fn rotate(
+        &self,
+        fingerprint: &str,
+        revocations: &Revocations,
+    ) -> Result<slopvac_plugins::trust::Rotated, TrustError> {
+        let (st, old, new) = (
+            self.path("rotation.json"),
+            self.path("old.minisig"),
+            self.path("new.minisig"),
+        );
+        let files = RotationFiles {
+            statement: NamedFile {
+                path: &st,
+                shown: "rotation.json",
+            },
+            old_signature: NamedFile {
+                path: &old,
+                shown: "old.minisig",
+            },
+            new_signature: NamedFile {
+                path: &new,
+                shown: "new.minisig",
+            },
+        };
+        self.store().rotate_key_files(
+            &acme(),
+            fingerprint,
+            &files,
+            revocations,
+            "2026-11-14T00:00:00Z",
+        )
+    }
+    fn pinned_id(&self) -> String {
+        self.store().pinned_map().unwrap()[&acme()][0].key_id()
+    }
+}
+
+fn new_fp() -> String {
+    key(NEW_PUB).fingerprint()
+}
+
+#[test]
+fn k16_a_rotation_from_files_replaces_the_pin_and_records_its_not_before() {
+    let r = Rotation::new(&key(OLD_PUB));
+    let rotated = r.rotate(&new_fp(), &r.cache(&[])).unwrap();
+    assert_eq!(rotated.old_fingerprint, key(OLD_PUB).fingerprint());
+    assert_eq!(rotated.pin.fingerprint, new_fp());
+    assert_eq!(
+        rotated.pin.not_before.as_deref(),
+        Some("2026-11-10T00:00:00Z")
+    );
+    assert_eq!(r.pinned_id(), NEW_KEY_ID);
+}
+
+#[rstest::rstest]
+#[case::only_the_old_key_signs(ROTATION.to_vec(), ROTATION_OLD_SIG, ROTATION_OLD_SIG)]
+#[case::only_the_new_key_signs(ROTATION.to_vec(), ROTATION_NEW_SIG, ROTATION_NEW_SIG)]
+#[case::not_canonical([b" ", ROTATION].concat(), ROTATION_OLD_SIG, ROTATION_NEW_SIG)]
+fn k18_a_rotation_that_does_not_verify_is_invalid_and_the_pin_kept(
+    #[case] statement: Vec<u8>,
+    #[case] old_sig: &str,
+    #[case] new_sig: &str,
+) {
+    let r = Rotation::new(&key(OLD_PUB));
+    r.files(&statement, old_sig.as_bytes(), new_sig.as_bytes());
+    let err = r.rotate(&new_fp(), &r.cache(&[])).unwrap_err();
+    assert_eq!(err.code(), Some("rotation-invalid"), "{err:?}");
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+/// `ROTATION` with `from` replaced by `to`, once.
+fn rotation_with(from: &str, to: &str) -> Vec<u8> {
+    let text = std::str::from_utf8(ROTATION).unwrap();
+    assert_eq!(text.matches(from).count(), 1, "{from}");
+    text.replacen(from, to, 1).into_bytes()
+}
+
+/// Every text in the chain of `err`: its own text and each `source()`.
+fn chain_texts(err: &dyn std::error::Error) -> Vec<String> {
+    let mut texts = vec![err.to_string()];
+    let mut next = err.source();
+    while let Some(e) = next {
+        texts.push(e.to_string());
+        next = e.source();
+    }
+    texts
+}
+
+/// A statement that cannot be a rotation is refused with a fixed cause from the catalog. The
+/// statement holds the marker `LEAKME`, and neither the refusal nor any `source()` quotes it,
+/// so formatting the library error cannot print parser text.
+#[rstest::rstest]
+#[case::not_canonical(
+    rotation_with("{\"namespace\"", "{\"zLEAKME\":1,\"namespace\""),
+    "rotation refused: the signed statement is not canonical JSON: re-encoding differs"
+)]
+#[case::unknown_field(
+    rotation_with("{\"namespace\"", "{\"LEAKME\":1,\"namespace\""),
+    "rotation refused: the signed statement is invalid: not a version 1 rotation statement"
+)]
+#[case::wrong_type(
+    rotation_with("\"schema_version\":1", "\"schema_version\":\"LEAKME\""),
+    "rotation refused: the signed statement is invalid: not a version 1 rotation statement"
+)]
+#[case::malformed_new_key(
+    rotation_with("RWQgs2tDrY1ip2l9SfL958lf2hmUP8UvS/k8OgururPoo9yB2P0Sidyx", "LEAKME"),
+    "rotation refused: the signed statement is invalid: newKey is not a minisign public key"
+)]
+fn a_statement_that_is_not_a_rotation_is_refused_with_a_fixed_cause(
+    #[case] statement: Vec<u8>,
+    #[case] text: &str,
+) {
+    let r = Rotation::new(&key(OLD_PUB));
+    r.files(
+        &statement,
+        ROTATION_OLD_SIG.as_bytes(),
+        ROTATION_NEW_SIG.as_bytes(),
+    );
+    let err = r.rotate(&new_fp(), &r.cache(&[])).unwrap_err();
+    assert_eq!(err.code(), Some("rotation-invalid"), "{err:?}");
+    assert_eq!(err.to_string(), text);
+    for shown in chain_texts(&err) {
+        assert!(!shown.contains("LEAKME"), "{shown}");
+    }
+    assert!(!format!("{err:?}").contains("LEAKME"), "{err:?}");
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+/// `text` padded to exactly `len` bytes inside its first line, the untrusted comment of a
+/// `.minisig` file, so the signature still verifies.
+fn padded_signature(text: &str, len: usize) -> Vec<u8> {
+    let (first, rest) = text.split_once('\n').unwrap();
+    let pad = len - text.len();
+    format!("{first}{}\n{rest}", "p".repeat(pad)).into_bytes()
+}
+
+/// Each file is capped on its own, and the refusal names the file. The signatures are padded
+/// in their untrusted comment, so without the cap the rotation would verify; the statement
+/// cannot be padded and stay canonical, so it is checked by the refusal it gets.
+#[rstest::rstest]
+#[case::statement("rotation.json")]
+#[case::old_signature("old.minisig")]
+#[case::new_signature("new.minisig")]
+fn k18_a_rotation_file_over_4_kib_is_refused_with_its_name(#[case] name: &str) {
+    let r = Rotation::new(&key(OLD_PUB));
+    let statement = if name == "rotation.json" {
+        let mut s = ROTATION.to_vec();
+        s.resize(4097, b' ');
+        s
+    } else {
+        ROTATION.to_vec()
+    };
+    let old = if name == "old.minisig" {
+        padded_signature(ROTATION_OLD_SIG, 4097)
+    } else {
+        ROTATION_OLD_SIG.as_bytes().to_vec()
+    };
+    let new = if name == "new.minisig" {
+        padded_signature(ROTATION_NEW_SIG, 4097)
+    } else {
+        ROTATION_NEW_SIG.as_bytes().to_vec()
+    };
+    r.files(&statement, &old, &new);
+    let err = r.rotate(&new_fp(), &r.cache(&[])).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            TrustError::RotationFile { file, cause }
+                if file == name && *cause == FileCause::Read(slopvac_fs::InputKind::TooLarge)
+        ),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), Some("rotation-invalid"), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains(name), "{text}");
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+#[test]
+fn a_padded_signature_file_of_exactly_4_kib_still_rotates() {
+    let r = Rotation::new(&key(OLD_PUB));
+    r.files(
+        ROTATION,
+        &padded_signature(ROTATION_OLD_SIG, 4096),
+        &padded_signature(ROTATION_NEW_SIG, 4096),
+    );
+    r.rotate(&new_fp(), &r.cache(&[])).unwrap();
+    assert_eq!(r.pinned_id(), NEW_KEY_ID);
+}
+
+#[test]
+fn k18_a_rotation_whose_old_key_is_not_the_pinned_key_is_invalid() {
+    let other = Root::new();
+    let r = Rotation::new(&other.public());
+    let err = r.rotate(&new_fp(), &r.cache(&[])).unwrap_err();
+    assert_eq!(err.code(), Some("rotation-invalid"), "{err:?}");
+    assert_eq!(r.pinned_id(), other.public().key_id());
+}
+
+#[test]
+fn k19_a_rotation_no_later_than_the_pins_is_a_rollback() {
+    let (a, b, c) = (Root::new(), Root::new(), Root::new());
+    let r = Rotation::new(&a.public());
+    let at = "2026-11-10T00:00:00Z";
+    let first = rotation_doc(&a.public(), &b.public(), at, "rotation", 1);
+    r.files(&first, a.sign(&first).as_bytes(), b.sign(&first).as_bytes());
+    r.rotate(&b.public().fingerprint(), &r.cache(&[])).unwrap();
+    let second = rotation_doc(&b.public(), &c.public(), at, "rotation", 1);
+    r.files(
+        &second,
+        b.sign(&second).as_bytes(),
+        c.sign(&second).as_bytes(),
+    );
+    let err = r
+        .rotate(&c.public().fingerprint(), &r.cache(&[]))
+        .unwrap_err();
+    assert_eq!(err.code(), Some("rotation-rollback"), "{err:?}");
+    assert_eq!(r.pinned_id(), b.public().key_id());
+}
+
+#[rstest::rstest]
+#[case::old_key_revoked(Some(OLD_KEY_ID), "rotation-key-revoked")]
+#[case::new_key_revoked(Some(NEW_KEY_ID), "rotation-key-revoked")]
+#[case::never_fetched(None, "rotation-revocations-missing")]
+fn k20_a_rotation_needs_a_cached_list_that_revokes_neither_key(
+    #[case] revoked: Option<&str>,
+    #[case] code: &str,
+) {
+    let r = Rotation::new(&key(OLD_PUB));
+    let revocations = match revoked {
+        Some(id) => r.cache(&[id]),
+        None => r.revocations(),
+    };
+    let err = r.rotate(&new_fp(), &revocations).unwrap_err();
+    assert_eq!(err.code(), Some(code), "{err:?}");
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+/// Whether another holder has the lock file `name` in `state` now: a second open of the file
+/// cannot take the lock. A lock file that does not exist is not held.
+fn held_by_another(state: &Path, name: &str) -> bool {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(state.join(name))
+        .is_ok_and(|f| matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock)))
+}
+
+/// Which locks another holder had at each read of a rotation.
+#[derive(Debug, PartialEq, Eq)]
+struct LocksAtReads {
+    /// The trust store lock, at the read of the revocation list.
+    trust_at_list: bool,
+    /// The revocation cache lock, at the read of the revocation list.
+    cache_at_list: bool,
+    /// The revocation cache lock, at the read of the store that the pin write starts with.
+    cache_at_store: bool,
+}
+
+/// Rotate `r` from its files while the cached list (revoking `revoked`) and the store are
+/// FIFOs. A read of a FIFO blocks until the test opens the other end, so each read is a
+/// rendezvous: there the test records which locks another holder has, then hands over the
+/// bytes. Nothing waits on a clock. The store is a regular file again afterwards, with its
+/// bytes before the rotation when the rotation wrote nothing.
+fn rotate_through_fifos(
+    r: &Rotation,
+    revoked: &[&str],
+) -> (
+    Result<slopvac_plugins::trust::Rotated, TrustError>,
+    LocksAtReads,
+) {
+    let revocations = r.cache(revoked);
+    let (list_path, store_path) = (revocations.cache_file(), r.path("trust.json"));
+    let (list, store) = (
+        fs::read(&list_path).unwrap(),
+        fs::read(&store_path).unwrap(),
+    );
+    for path in [&list_path, &store_path] {
+        fs::remove_file(path).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo");
+    }
+    let state = r.state.path();
+    let (result, seen) = std::thread::scope(|scope| {
+        let rotation = scope.spawn(|| r.rotate(&new_fp(), &revocations));
+        // Each open of the write end returns once the rotation has opened the read end. Only
+        // facts are recorded here: a failed check inside the scope would leave the rotation
+        // blocked on the next FIFO.
+        let mut writer = fs::OpenOptions::new().write(true).open(&list_path).unwrap();
+        let trust_at_list = held_by_another(state, "trust.lock");
+        let cache_at_list = held_by_another(state, "revocations.lock");
+        writer.write_all(&list).unwrap();
+        drop(writer);
+        let mut writer = fs::OpenOptions::new()
+            .write(true)
+            .open(&store_path)
+            .unwrap();
+        let cache_at_store = held_by_another(state, "revocations.lock");
+        writer.write_all(&store).unwrap();
+        drop(writer);
+        let seen = LocksAtReads {
+            trust_at_list,
+            cache_at_list,
+            cache_at_store,
+        };
+        (rotation.join().unwrap(), seen)
+    });
+    {
+        use std::os::unix::fs::FileTypeExt;
+        if fs::symlink_metadata(&store_path)
+            .unwrap()
+            .file_type()
+            .is_fifo()
+        {
+            fs::remove_file(&store_path).unwrap();
+            fs::write(&store_path, &store).unwrap();
+        }
+    }
+    (result, seen)
+}
+
+/// A rotation reads the revocation list while it holds the trust store lock and the cache
+/// lock, and still holds the cache lock when it reads the store for the pin write, so a sync
+/// cannot cache a list between the check and the write. The list it reads revokes the old
+/// key, so the rotation is refused and the pin kept.
+#[test]
+fn k20_a_list_cached_while_the_rotation_waits_for_the_lock_refuses_it() {
+    let r = Rotation::new(&key(OLD_PUB));
+    let (result, seen) = rotate_through_fifos(&r, &[OLD_KEY_ID]);
+    assert_eq!(
+        seen,
+        LocksAtReads {
+            trust_at_list: true,
+            cache_at_list: true,
+            cache_at_store: true,
+        }
+    );
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("rotation-key-revoked"), "{err:?}");
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+/// The same locks hold on a rotation that succeeds: the list is read under both locks, and the
+/// cache lock is still held when the store is read for the write that replaces the pin.
+#[test]
+fn k20_a_rotation_holds_the_cache_lock_from_the_list_read_to_the_pin_write() {
+    let r = Rotation::new(&key(OLD_PUB));
+    let (result, seen) = rotate_through_fifos(&r, &[]);
+    assert_eq!(
+        seen,
+        LocksAtReads {
+            trust_at_list: true,
+            cache_at_list: true,
+            cache_at_store: true,
+        }
+    );
+    assert_eq!(result.unwrap().pin.fingerprint, new_fp());
+    assert_eq!(r.pinned_id(), NEW_KEY_ID);
+}
+
+/// A statement of another version or type is invalid as soon as it is read, so a machine that
+/// never fetched a revocation list still gets `rotation-invalid` for it.
+#[rstest::rstest]
+#[case::version_2(rotation_with("\"schema_version\":1", "\"schema_version\":2"))]
+#[case::another_type(rotation_with("\"type\":\"rotation\"", "\"type\":\"revocations\""))]
+fn a_statement_of_another_version_or_type_is_invalid_before_the_list_is_read(
+    #[case] statement: Vec<u8>,
+) {
+    let r = Rotation::new(&key(OLD_PUB));
+    r.files(
+        &statement,
+        ROTATION_OLD_SIG.as_bytes(),
+        ROTATION_NEW_SIG.as_bytes(),
+    );
+    let err = r.rotate(&new_fp(), &r.revocations()).unwrap_err();
+    assert_eq!(err.code(), Some("rotation-invalid"), "{err:?}");
+    assert_eq!(
+        err.to_string(),
+        "rotation refused: the signed statement is invalid: not a version 1 rotation statement"
+    );
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+/// Write a store that pins the pair `ghcr.io`/`acme` twice, as `ghcr.io` with the old key and
+/// as `ghcr.io:443` with the new key. Both spellings name one pair. Returns the bytes.
+fn store_with_two_spellings_of_one_pair(r: &Rotation) -> Vec<u8> {
+    let pin = |registry: &str, k: &PublicKey| {
+        serde_json::json!({
+            "registry": registry,
+            "namespace": "acme",
+            "fingerprint": k.fingerprint(),
+            "key": k.to_base64(),
+            "pinned_at": FETCHED,
+        })
+    };
+    let doc = serde_json::json!({
+        "schema_version": 2,
+        "records": [],
+        "pins": [pin("ghcr.io", &key(OLD_PUB)), pin("ghcr.io:443", &key(NEW_PUB))],
+    });
+    let bytes = serde_json::to_vec_pretty(&doc).unwrap();
+    fs::write(r.path("trust.json"), &bytes).unwrap();
+    bytes
+}
+
+/// Two pins for one pair would let two keys sign for it. The store is damaged, so verification,
+/// a new pin and a rotation are each refused before anything is checked or changed, and the
+/// file is kept as it is.
+#[rstest::rstest]
+#[case::verify("verify")]
+#[case::pin("pin")]
+#[case::rotate("rotate")]
+fn a_store_that_pins_one_pair_under_two_spellings_is_damaged(#[case] operation: &str) {
+    let r = Rotation::new(&key(OLD_PUB));
+    let revocations = r.cache(&[]);
+    let before = store_with_two_spellings_of_one_pair(&r);
+    let err = match operation {
+        "verify" => r.store().pinned_map().map(drop).unwrap_err(),
+        "pin" => r
+            .store()
+            .pin_key(&acme(), &key(NEW_PUB), FETCHED)
+            .map(drop)
+            .unwrap_err(),
+        _ => r.rotate(&new_fp(), &revocations).map(drop).unwrap_err(),
+    };
+    assert!(
+        matches!(
+            &err,
+            TrustError::Corrupt { why, .. }
+                if why == "two key pins name the same registry host and namespace"
+        ),
+        "{err:?}"
+    );
+    assert_eq!(fs::read(r.path("trust.json")).unwrap(), before);
+}
+
+/// `rotate_key`, given the proof itself, refuses a statement that does not parse as a rotation
+/// with the typed cause: its `source()` is the `RotationCause`, and no text in its chain quotes
+/// the statement.
+#[test]
+fn rotate_key_refuses_a_statement_that_does_not_parse_with_the_typed_cause() {
+    let (a, b) = (Root::new(), Root::new());
+    let (_state, store) = pinned_store(&a);
+    let doc = rotation_doc(
+        &a.public(),
+        &b.public(),
+        "2026-11-10T00:00:00Z",
+        "rotation",
+        1,
+    );
+    let statement = String::from_utf8(doc)
+        .unwrap()
+        .replacen("{\"namespace\"", "{\"LEAKME\":1,\"namespace\"", 1)
+        .into_bytes();
+    let err = rotate_with(&store, &a, &b, &statement, &RevocationList::default()).unwrap_err();
+    assert_eq!(err.code(), Some("rotation-invalid"), "{err:?}");
+    assert_eq!(
+        err.to_string(),
+        "rotation refused: the signed statement is invalid: not a version 1 rotation statement"
+    );
+    assert!(
+        matches!(
+            err,
+            TrustError::RotationStatement {
+                cause: RotationCause::NotRotation
+            }
+        ),
+        "{err:?}"
+    );
+    let source = std::error::Error::source(&err).expect("the refusal keeps its cause");
+    assert_eq!(
+        source.downcast_ref::<RotationCause>(),
+        Some(&RotationCause::NotRotation),
+        "{source:?}"
+    );
+    for shown in chain_texts(&err) {
+        assert!(!shown.contains("LEAKME"), "{shown}");
+    }
+    assert!(!format!("{err:?}").contains("LEAKME"), "{err:?}");
+    assert_eq!(pinned_ids(&store), vec![a.public().key_id()]);
+}
+
+#[test]
+fn k20_a_damaged_revocation_cache_refuses_the_rotation() {
+    let r = Rotation::new(&key(OLD_PUB));
+    let revocations = r.revocations();
+    fs::write(revocations.cache_file(), b"{}").unwrap();
+    let err = r.rotate(&new_fp(), &revocations).unwrap_err();
+    assert!(
+        matches!(&err, TrustError::Revocation(e) if e.code() == "revocation-cache-invalid"),
+        "{err:?}"
+    );
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+#[test]
+fn k21_a_fingerprint_that_is_not_the_new_keys_is_refused_with_both() {
+    let r = Rotation::new(&key(OLD_PUB));
+    let named = "0".repeat(64);
+    let err = r.rotate(&named, &r.cache(&[])).unwrap_err();
+    assert_eq!(err.code(), Some("key-fingerprint-mismatch"), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains(&named) && text.contains(&new_fp()), "{text}");
+    assert!(
+        matches!(
+            &err,
+            TrustError::FingerprintMismatch { expected, actual }
+                if *expected == named && *actual == new_fp()
+        ),
+        "{err:?}"
+    );
+    assert_eq!(r.pinned_id(), OLD_KEY_ID);
+}
+
+#[rstest::rstest]
+#[case::core("core")]
+#[case::first_party("slopvac")]
+fn k13_rotate_from_files_refuses_a_reserved_namespace_before_any_read(#[case] namespace: &str) {
+    let state = support::scratch();
+    let counter = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let revocations = Revocations::new(
+        state.path(),
+        vec![Root::new().public()],
+        offline_source(),
+        FETCHED,
+    )
+    .unwrap()
+    .with_access_counter_for_tests(std::sync::Arc::clone(&counter));
+    let missing = state.path().join("missing");
+    let file = NamedFile {
+        path: &missing,
+        shown: "missing",
+    };
+    let files = RotationFiles {
+        statement: file,
+        old_signature: file,
+        new_signature: file,
+    };
+    let err = TrustStore::open(state.path())
+        .rotate_key_files(
+            &PinScope::new("ghcr.io", namespace),
+            &new_fp(),
+            &files,
+            &revocations,
+            FETCHED,
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), Some("namespace-reserved"), "{err:?}");
+    assert_eq!(
+        counter.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "the revocation source was used"
+    );
+}
+
+/// A FIFO with no writer would block a read forever, so `rotate` refuses it at once.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::statement("rotation.json")]
+#[case::old_signature("old.minisig")]
+#[case::new_signature("new.minisig")]
+fn k18_rotate_refuses_a_fifo_without_waiting_for_a_writer(#[case] name: &str) {
+    let r = Rotation::new(&key(OLD_PUB));
+    let path = r.path(name);
+    fs::remove_file(&path).unwrap();
+    let status = std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let revocations = r.cache(&[]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(r.rotate(&new_fp(), &revocations).map(drop));
+    });
+    let err = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("rotate returned within the deadline")
+        .unwrap_err();
+    assert!(
+        matches!(&err, TrustError::RotationFile { file, .. } if file == name),
+        "{err:?}"
+    );
+    let source = std::error::Error::source(&err).expect("a typed source");
+    assert_eq!(source.to_string(), "not a regular file");
 }

@@ -28,6 +28,15 @@ pub enum LintOptionError {
         /// The names of the shipped styles, comma separated.
         shipped: String,
     },
+    /// A `categories` key in a config layer names no category that any plugin ships.
+    #[code("config-unknown-category")]
+    #[message("{location}: unknown category {category}; use a category from `slopvac rules`")]
+    UnknownCategory {
+        /// Where the key is, as the report shows the config file: `<layer> <file>:<line>:<column>`.
+        location: String,
+        /// The key as written, quoted.
+        category: String,
+    },
     /// A bare category name that more than one plugin ships.
     #[code("ambiguous-category")]
     #[message(
@@ -100,6 +109,33 @@ pub enum LintFixReason {
     #[text("{detail}")]
     Io {
         /// The system's description of the failure, without the path.
+        detail: String,
+    },
+}
+
+/// Why the settings of a document were refused.
+#[derive(Debug, Catalog)]
+pub enum LintSettingsText {
+    /// The `genre` key names no genre the registry holds. The text names where the key is,
+    /// never the value, which is document or config text.
+    #[code("lint-genre-unregistered")]
+    #[text("{location}: `genre` names no registered genre")]
+    GenreUnregistered {
+        /// Where the key is: `<file>:<line>:<column>`.
+        location: String,
+    },
+    /// [`LintSettingsText::GenreUnregistered`] for a value that no file holds.
+    #[code("lint-genre-unregistered-unplaced")]
+    #[text("`genre` names no registered genre")]
+    GenreUnregisteredUnplaced,
+    /// A value that the settings builder takes from a config that passed its checks was refused.
+    /// No such value can fail, so this code marks a defect in slopvac.
+    #[code("settings-invalid")]
+    #[message("{what}: {detail}")]
+    SettingsInvalid {
+        /// The step that failed, one of a fixed list of names.
+        what: String,
+        /// The library's own error text for a fixed or registered identifier.
         detail: String,
     },
 }

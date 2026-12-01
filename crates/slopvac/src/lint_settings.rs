@@ -7,31 +7,41 @@
 //! styles share one layer stack, so the resolver decides every level. An unknown category name
 //! in the config is an error, and an unknown rule id is a warning notice.
 //!
-//! STUB(slopvac-8l4.12.29): the genre is the default `reference` unless config sets it, no
-//! genre chain or pack style is loaded, and `terms.blocklists` files are not read. The swap
-//! bead lists each gap.
+//! Styles, genre chains and pack configs come from the core pack ([`presets`]). A document's
+//! `slopvac:` front-matter block and its inline directives join the stack as the
+//! `front-matter` and `directive` layers ([`DocumentLayers`]), each value with its file, line
+//! and column. The engine chooses the genre of each document, so the genre in the settings
+//! only names the genre of a document that no detection reaches.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
 use serde_json::Value as Json;
+use slopvac_config::frontmatter::{Policy, Read as FrontMatterRead};
 use slopvac_config::{
-    ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, Setting, describe,
+    ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, ResolvedLevel, Setting, describe,
 };
-use slopvac_config::{Inputs, PackFile, Presets, UnknownRule, unknown_rules};
+use slopvac_config::{Inputs, PackFile, PresetFailure, Presets, UnknownRule, unknown_rules};
 use slopvac_context::GenreAssignment;
-use slopvac_engine::{CategoryDials, Level, Settings};
+use slopvac_engine::{CategoryDials, Kind, Level, Settings};
+use slopvac_messages::Catalog as _;
 use slopvac_model::{
     CategoryName, ConfigLayer, ConfigSource, GenreId, GenreResult, GenreSource, KebabName,
-    NonEmptyString, Notice, NoticeLevel, RESERVED_ID, RuleId, Severity,
+    NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
 };
+use slopvac_packs::Packs;
 use slopvac_rules::MatchKind;
-use slopvac_styles::{BuiltinSource, Style, StylePresets};
+use slopvac_styles::{BuiltinSource, Style};
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
-use crate::lint_messages::LintOptionError;
+use crate::lint_messages::{LintOptionError, LintSettingsText};
 use crate::rule_catalog::Catalog;
+
+/// The genre of a document that no assignment, declaration or detection reaches, as the
+/// engine's genre registry defaults it.
+const DEFAULT_GENRE: &str = "consumer";
 
 /// What the command line adds on top of the files.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -44,6 +54,8 @@ pub struct Overrides {
     pub only_categories: Vec<String>,
     /// `--disable`: categories and rule ids that do not run.
     pub disable: Vec<String>,
+    /// `--locale`: the spelling locale, above every layer.
+    pub locale: Option<String>,
 }
 
 const LEGACY: [(&str, &str); 6] = [
@@ -158,12 +170,13 @@ fn check_names(
             [head, key, ..] if head == "categories" => match category_of(rules, key) {
                 Ok(Some(_)) => {}
                 Ok(None) => {
+                    let unknown = LintOptionError::UnknownCategory {
+                        location: describe(&redacted(&setting.source, root)),
+                        category: format!("{key:?}"),
+                    };
                     return Err(located(CliError::escaping(
-                        "config-unknown-category",
-                        &format!(
-                            "{}: unknown category {key:?}; use a category from `slopvac rules`",
-                            describe(&redacted(&setting.source, root))
-                        ),
+                        unknown.code(),
+                        &slopvac_messages::render(&unknown),
                     )));
                 }
                 Err(ambiguous) => return Err(located(ambiguous.into())),
@@ -187,21 +200,18 @@ fn check_names(
 /// report may show it (policies.md, 1.7) and carries `rule`, `line` and `column` in its data.
 fn unknown_rule_notice(unknown: &UnknownRule) -> Result<Notice, CliError> {
     let source = unknown.source();
-    let mut data = serde_json::Map::new();
-    data.insert("rule".into(), unknown.rule().into());
-    if let Some(line) = source.line {
-        data.insert("line".into(), line.get().into());
-    }
-    if let Some(column) = source.column {
-        data.insert("column".into(), column.get().into());
-    }
-    Ok(Notice {
-        code: KebabName::new(unknown.code()).map_err(|e| internal("notice code", e))?,
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new(unknown.message()).map_err(|e| internal("notice", e))?,
-        path: unknown.shown_file(),
-        data,
-    })
+    let message = NoticeMessage::new(
+        KebabName::new(unknown.code()).map_err(|e| internal("notice code", e))?,
+        NonEmptyString::new(unknown.message()).map_err(|e| internal("notice", e))?,
+    );
+    // The notice takes its code from the data, so the two cannot disagree.
+    let mut notice = Notice::from_catalog_data(
+        NoticeLevel::Warning,
+        message,
+        NoticeData::config_unknown_rule(unknown.rule(), source.line, source.column),
+    );
+    notice.path = unknown.shown_file();
+    Ok(notice)
 }
 
 /// A config failure and the place in the config it is about, when it has one. The error
@@ -246,29 +256,21 @@ pub fn validate_located(
     config: &LoadedConfig,
     rules: &Catalog,
 ) -> Result<Vec<Notice>, Box<Located>> {
-    let listed = config.project_value(&["styles"]);
-    for name in listed
-        .iter()
-        .filter_map(Json::as_array)
-        .flatten()
-        .filter_map(Json::as_str)
-    {
-        if legacy_name(name).is_none() && !BuiltinSource::names().any(|known| known == name) {
-            return Err(Box::new(Located {
-                error: LintOptionError::UnknownStyle {
-                    name: format!("{name:?}"),
-                    shipped: shipped_styles(),
-                }
-                .into(),
-                // The `styles` setting that won is the one with the bad name.
-                source: config
-                    .files
-                    .iter()
-                    .flat_map(|file| file.settings.iter())
-                    .rfind(|setting| setting.path == ["styles"])
-                    .map(|setting| setting.source.clone()),
-            }));
-        }
+    if let Some(name) = unknown_style(config) {
+        return Err(Box::new(Located {
+            error: LintOptionError::UnknownStyle {
+                name: format!("{name:?}"),
+                shipped: shipped_styles(),
+            }
+            .into(),
+            // The `styles` setting that won is the one with the bad name.
+            source: config
+                .files
+                .iter()
+                .flat_map(|file| file.settings.iter())
+                .rfind(|setting| setting.path == ["styles"])
+                .map(|setting| setting.source.clone()),
+        }));
     }
     let mut unknown = Vec::new();
     for file in &config.files {
@@ -310,8 +312,21 @@ fn without_repeats(mut unknown: Vec<UnknownRule>) -> Vec<UnknownRule> {
     unknown
 }
 
+/// The first name in the project's `styles` list that names no shipped style. `lint`, `rules`
+/// and `explain` refuse the same names through it.
+pub(crate) fn unknown_style(config: &LoadedConfig) -> Option<String> {
+    config
+        .project_value(&["styles"])
+        .iter()
+        .filter_map(Json::as_array)
+        .flatten()
+        .filter_map(Json::as_str)
+        .find(|name| presets().style(name).is_none())
+        .map(str::to_owned)
+}
+
 /// The names of every style that ships, for the unknown-style message.
-fn shipped_styles() -> String {
+pub(crate) fn shipped_styles() -> String {
     BuiltinSource::names()
         .map(str::to_owned)
         .chain(LEGACY.iter().map(|(name, _)| format!("core:{name}")))
@@ -323,26 +338,12 @@ fn shipped_styles() -> String {
 /// `core:legacy-strict` or `core:legacy-relaxed`, or the vocabulary companion of one, such as
 /// `core:legacy-normal-vocabulary`. `slopvac migrate --preserve-behavior` writes them. Nothing
 /// applies them by default (docs/contract/profiles.md, section 1).
-fn legacy_name(listed: &str) -> Option<&'static Style> {
+pub(crate) fn legacy_name(listed: &str) -> Option<&'static Style> {
     let name = listed.strip_prefix("core:")?;
     LEGACY
         .iter()
         .any(|(known, _)| *known == name)
         .then(|| legacy_style(name))
-}
-
-/// The built-in style presets, plus the `core:legacy-<profile>` styles.
-pub(crate) struct ShippedStyles {
-    styles: StylePresets<BuiltinSource>,
-}
-
-impl ShippedStyles {
-    /// The styles and genres that ship with the binary.
-    pub(crate) fn new() -> Self {
-        Self {
-            styles: StylePresets(BuiltinSource),
-        }
-    }
 }
 
 /// Qualify the bare `categories` and `rules` keys of a shipped layer to the plugin `core`,
@@ -364,11 +365,16 @@ fn qualified_to_core(layer: Vec<Setting>) -> Vec<Setting> {
         .collect()
 }
 
-impl Presets for ShippedStyles {
+/// The core pack's styles, genres and configs, plus the `core:legacy-<profile>` styles.
+struct ShippedPresets {
+    packs: Packs,
+}
+
+impl Presets for ShippedPresets {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
         match legacy_name(name) {
             Some(style) => Some(style.layer().to_vec()),
-            None => self.styles.style(name),
+            None => self.packs.style(name),
         }
         .map(qualified_to_core)
     }
@@ -381,7 +387,7 @@ impl Presets for ShippedStyles {
         for name in listed {
             if let Some(style) = legacy_name(name) {
                 if !run.is_empty() {
-                    layers.extend(self.styles.style_layers(&std::mem::take(&mut run)));
+                    layers.extend(self.packs.style_layers(&std::mem::take(&mut run)));
                 }
                 layers.push(style.layer().to_vec());
             } else {
@@ -389,13 +395,35 @@ impl Presets for ShippedStyles {
             }
         }
         if !run.is_empty() {
-            layers.extend(self.styles.style_layers(&run));
+            layers.extend(self.packs.style_layers(&run));
         }
         layers.into_iter().map(qualified_to_core).collect()
     }
 
+    fn check_styles(&self, listed: &[String]) -> Result<(), PresetFailure> {
+        let ordinary: Vec<String> = listed
+            .iter()
+            .filter(|n| legacy_name(n).is_none())
+            .cloned()
+            .collect();
+        self.packs.check_styles(&ordinary)
+    }
+
+    fn genre_settings(&self, listed: &[String]) -> bool {
+        let ordinary: Vec<String> = listed
+            .iter()
+            .filter(|n| legacy_name(n).is_none())
+            .cloned()
+            .collect();
+        listed
+            .iter()
+            .filter_map(|n| legacy_name(n))
+            .all(|style| style.genre_settings)
+            && self.packs.genre_settings(&ordinary)
+    }
+
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>> {
-        self.styles
+        self.packs
             .genre_chain(name)
             .into_iter()
             .map(qualified_to_core)
@@ -403,7 +431,165 @@ impl Presets for ShippedStyles {
     }
 
     fn pack_config(&self, name: &str) -> Option<PackFile> {
-        self.styles.pack_config(name)
+        self.packs.pack_config(name)
+    }
+}
+
+/// The presets every config load and resolution in the binary uses.
+#[must_use]
+pub fn presets() -> &'static (dyn Presets + Send + Sync) {
+    static PRESETS: OnceLock<ShippedPresets> = OnceLock::new();
+    PRESETS.get_or_init(|| ShippedPresets {
+        #[expect(
+            clippy::expect_used,
+            reason = "the core pack is compiled into the binary, so a failed load is a build defect"
+        )]
+        packs: Packs::core().expect("the embedded core pack loads"),
+    })
+}
+
+/// The genres a document can take: the registry that the engine chooses genres from.
+fn genre_registry() -> &'static slopvac_context::GenreRegistry {
+    static GENRES: OnceLock<slopvac_context::GenreRegistry> = OnceLock::new();
+    GENRES.get_or_init(|| {
+        #[expect(
+            clippy::expect_used,
+            reason = "the built-in genres are compiled into the binary, so a failed load is a build defect"
+        )]
+        slopvac_context::builtin_genres().expect("the built-in genres load")
+    })
+}
+
+/// The context tags that the genres of a run declare. No plugin tagger may emit one.
+#[expect(
+    clippy::expect_used,
+    reason = "the built-in genres are compiled into the binary, so a failed read is a build defect"
+)]
+pub(crate) fn declared_contexts() -> Vec<String> {
+    genre_registry()
+        .declared_context_tags()
+        .expect("the built-in genres declare their contexts")
+}
+
+/// Check that the genre that a layer of `resolved` names is one the registry holds, as the
+/// engine checks it before it lints the document. `slopvac lint`, `--explain-config`, the
+/// language server and `slopvac migrate` all build settings through [`build_with_origins`],
+/// which calls this, so each refuses the same genre.
+///
+/// # Errors
+/// `config-invalid-value` at the location of the `genre` key. The message names the
+/// location and never the value, which is document or config text (policies.md, section
+/// 1.7).
+pub(crate) fn check_genre(resolved: &Resolved) -> Result<(), CliError> {
+    let Some(name) = resolved.get(&["genre"]).and_then(Json::as_str) else {
+        return Ok(());
+    };
+    if genre_registry().spec(name).is_some() {
+        return Ok(());
+    }
+    let source = resolved.source(&["genre"]);
+    let text = match source.and_then(|s| Some((s.file.as_deref()?, s.line?, s.column?))) {
+        Some((file, line, column)) => {
+            slopvac_messages::render(&LintSettingsText::GenreUnregistered {
+                location: format!("{file}:{line}:{column}"),
+            })
+        }
+        None => slopvac_messages::render(&LintSettingsText::GenreUnregisteredUnplaced),
+    };
+    Err(CliError::escaping(
+        slopvac_config::Code::InvalidValue.as_str(),
+        &text,
+    ))
+}
+
+/// What the document's own `slopvac:` front-matter block and inline directives read as, with
+/// their diagnostics.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DocumentBlocks {
+    /// The `slopvac:` front-matter block.
+    pub front_matter: FrontMatterRead,
+    /// The inline directives.
+    pub directives: FrontMatterRead,
+}
+
+impl DocumentBlocks {
+    /// Read the document `text` of the engine kind `kind`, shown as `shown`, under the policy
+    /// of `config` (the core policy when `config` is `None`).
+    ///
+    /// A standalone HTML file has no front matter, as the engine reads it, so a block at its
+    /// top is prose and only its inline directives count. Every reader of a document's own
+    /// settings goes through here, so lint, `--explain-config` and the language server agree.
+    #[must_use]
+    pub fn read(text: &str, shown: &str, kind: Kind, config: Option<&LoadedConfig>) -> Self {
+        let policy = config.map_or_else(Policy::core, Policy::from_config);
+        let front_matter = if kind == Kind::Html {
+            FrontMatterRead::default()
+        } else {
+            slopvac_config::frontmatter::read(text, shown, &policy)
+        };
+        Self {
+            front_matter,
+            directives: slopvac_config::directives::read(text, shown, &policy),
+        }
+    }
+
+    /// The genre the document declares for itself. An inline directive outranks the front
+    /// matter, as the layers do (docs/contract/config.md, section 1.1).
+    #[must_use]
+    pub fn declared_genre(&self) -> Option<String> {
+        [&self.directives, &self.front_matter]
+            .iter()
+            .find_map(|read| {
+                read.settings
+                    .iter()
+                    .rfind(|s| s.path == ["genre"])
+                    .and_then(|s| s.value.as_str().map(str::to_owned))
+            })
+    }
+}
+
+/// The settings a document carries itself: its `slopvac:` front-matter block and its inline
+/// directives, each already limited by the project's `[frontmatter] allow` list. A block with
+/// a diagnostic contributes nothing, and the run reports the diagnostic elsewhere.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DocumentLayers {
+    front_matter: Vec<Setting>,
+    directives: Vec<Setting>,
+    /// The genre that the engine chose for the document, with its source. When no layer names
+    /// a genre, it supplies the genre layer and the genre of the settings.
+    detected_genre: Option<GenreResult>,
+}
+
+impl DocumentLayers {
+    /// Read the layers of the document `text` of the engine kind `kind`, shown as `shown`,
+    /// under the policy of `config` (the core policy when `config` is `None`). See
+    /// [`DocumentBlocks::read`].
+    #[must_use]
+    pub fn read(text: &str, shown: &str, kind: Kind, config: Option<&LoadedConfig>) -> Self {
+        Self::from_blocks(&DocumentBlocks::read(text, shown, kind, config))
+    }
+
+    /// The layers of blocks that were read already.
+    #[must_use]
+    pub fn from_blocks(blocks: &DocumentBlocks) -> Self {
+        Self {
+            front_matter: blocks.front_matter.settings.clone(),
+            directives: blocks.directives.settings.clone(),
+            detected_genre: None,
+        }
+    }
+
+    /// The same layers with the genre that the engine chose for the document.
+    #[must_use]
+    pub fn with_detected_genre(mut self, genre: Option<GenreResult>) -> Self {
+        self.detected_genre = genre;
+        self
+    }
+
+    /// The genre that the engine chose for the document, if it was asked.
+    #[must_use]
+    pub fn detected_genre(&self) -> Option<&GenreResult> {
+        self.detected_genre.as_ref()
     }
 }
 
@@ -484,18 +670,19 @@ fn identity_of(catalog: &Catalog, section: &str, key: &str) -> Option<String> {
     }
 }
 
-/// The merged settings of the file at `rel`.
+/// The merged settings of the file at `rel`, with the layers of its own document.
 #[must_use]
-pub fn resolve(config: &LoadedConfig, rel: &Path) -> Resolved {
-    config.resolve(
+pub fn resolve(config: &LoadedConfig, rel: &Path, layers: &DocumentLayers) -> Resolved {
+    config.resolve_detecting(
         rel,
         &Inputs {
-            presets: &ShippedStyles::new(),
-            front_matter: &[],
-            directives: &[],
+            presets: presets(),
+            front_matter: &layers.front_matter,
+            directives: &layers.directives,
             cli: &[],
             env: &[],
         },
+        layers.detected_genre.as_ref().map(|g| g.id.as_str()),
     )
 }
 
@@ -509,7 +696,8 @@ fn engine_level(level: ConfigLevel) -> Option<Level> {
     }
 }
 
-fn level_of(name: &str) -> Option<Level> {
+/// The level a config word names, or `None` for a word that names none.
+pub(crate) fn level_of(name: &str) -> Option<Level> {
     Some(match name {
         "error" => Level::On(Severity::Error),
         "warning" => Level::On(Severity::Warning),
@@ -536,16 +724,22 @@ fn rank(name: &str) -> Option<usize> {
     RANKS.iter().position(|r| *r == name)
 }
 
+/// The config word for `level`: `off`, `suggestion`, `warning` or `error`.
+pub(crate) fn level_word(level: Level) -> &'static str {
+    match level {
+        Level::Off => "off",
+        Level::On(Severity::Suggestion) => "suggestion",
+        Level::On(Severity::Warning) => "warning",
+        Level::On(Severity::Error) => "error",
+    }
+}
+
 /// Raise `level` to `floor`. `off` as the floor sets none.
 fn floored(level: Level, floor: Option<&str>) -> Level {
-    let (Level::On(severity), Some(floor)) = (level, floor) else {
+    let (Level::On(_), Some(floor)) = (level, floor) else {
         return level;
     };
-    let have = rank(match severity {
-        Severity::Suggestion => "suggestion",
-        Severity::Warning => "warning",
-        Severity::Error => "error",
-    });
+    let have = rank(level_word(level));
     match (have, rank(floor), level_of(floor)) {
         (Some(h), Some(f), Some(raised)) if f > 1 && h < f => raised,
         _ => level,
@@ -553,7 +747,7 @@ fn floored(level: Level, floor: Option<&str>) -> Level {
 }
 
 /// Move `level` along suggestion, warning, error by `shift`. `off` stays off.
-fn shifted(level: Level, shift: i64) -> Level {
+pub(crate) fn shifted(level: Level, shift: i64) -> Level {
     const RANKS: [Severity; 3] = [Severity::Suggestion, Severity::Warning, Severity::Error];
     let Level::On(severity) = level else {
         return level;
@@ -586,7 +780,11 @@ fn apply_thresholds(settings: &mut Settings, profile: &str, resolved: &Resolved,
 }
 
 fn internal(what: &str, err: impl std::fmt::Display) -> CliError {
-    CliError::new("settings-invalid", format!("{what}: {err}"))
+    let text = LintSettingsText::SettingsInvalid {
+        what: what.to_owned(),
+        detail: err.to_string(),
+    };
+    CliError::new(text.code(), slopvac_messages::render(&text))
 }
 
 /// What a `--category` or `--disable` name selects, with the plugin resolved.
@@ -607,10 +805,9 @@ fn selected(rules: &Catalog, names: &[String]) -> Result<Vec<Selected>, CliError
         } else if let Some(id) = rule_id_of(rules, name)? {
             out.push(Selected::Rule(id));
         } else {
-            return Err(CliError::new(
-                "usage",
-                format!("unknown category or rule {name:?}; see `slopvac rules`"),
-            ));
+            return Err(IoMessage::usage(&IoMessage::SelectionUnknown {
+                name: format!("{name:?}"),
+            }));
         }
     }
     Ok(out)
@@ -627,42 +824,185 @@ fn is_inherited(layer: ConfigLayer) -> bool {
 }
 
 /// The settings of a file before any category or rule is set: profile, genre, thresholds and
-/// the severity shift.
+/// the severity shift. A genre that a layer names is `explicit`. Otherwise the genre is the one
+/// the engine chose for the document, `detected` or `default` as it says, and without one the
+/// registry's default genre.
 fn base_settings(
     resolved: &Resolved,
+    detected: Option<&GenreResult>,
     sources: Vec<ConfigSource>,
     cli: &Overrides,
+    key: GenreKey,
 ) -> Result<Settings, CliError> {
     let profile = resolved
         .get(&["profile", "name"])
         .and_then(Json::as_str)
         .unwrap_or("normal");
-    let (genre, source) = match resolved.get(&["genre"]).and_then(Json::as_str) {
-        Some(name) => (name, GenreSource::Explicit),
-        None => ("reference", GenreSource::Default),
+    let named = match key {
+        GenreKey::Checked => resolved.get(&["genre"]).and_then(Json::as_str),
+        GenreKey::Ignored => None,
+    };
+    let genre = match (named, detected) {
+        (Some(name), _) => {
+            check_genre(resolved)?;
+            GenreResult {
+                id: GenreId::new(name).map_err(|e| internal("genre", e))?,
+                source: GenreSource::Explicit,
+                reasons: Vec::new(),
+            }
+        }
+        (None, Some(chosen)) => GenreResult {
+            id: chosen.id.clone(),
+            source: chosen.source,
+            reasons: Vec::new(),
+        },
+        (None, None) => GenreResult {
+            id: GenreId::new(DEFAULT_GENRE).map_err(|e| internal("genre", e))?,
+            source: GenreSource::Default,
+            reasons: Vec::new(),
+        },
     };
     let mut settings = Settings::new(
         NonEmptyString::new(profile).map_err(|e| internal("profile", e))?,
-        GenreResult {
-            id: GenreId::new(genre).map_err(|e| internal("genre", e))?,
-            source,
-            reasons: Vec::new(),
-        },
+        genre,
     );
     settings.config_sources = sources;
+    settings.genre_settings = resolved.genre_settings();
     apply_thresholds(&mut settings, profile, resolved, cli);
-    settings.severity_shift = resolved
+    settings.severity_shift = severity_shift(resolved);
+    Ok(settings)
+}
+
+/// The profile's `severity_shift`, or 0 when no layer sets one.
+pub(crate) fn severity_shift(resolved: &Resolved) -> i64 {
+    resolved
         .get(&["profile", "severity_shift"])
         .and_then(Json::as_i64)
-        .unwrap_or(0);
-    Ok(settings)
+        .unwrap_or(0)
+}
+
+/// The paths of the category's `minimum_severity`, one for each key that names the category.
+fn floor_paths<'k>(category: &CategoryKey<'k>) -> Vec<Vec<&'k str>> {
+    let mut paths = vec![(
+        category.qualified,
+        vec!["categories", category.qualified, "minimum_severity"],
+    )];
+    if let Some(bare) = category.bare {
+        paths.push((bare, vec!["categories", bare, "minimum_severity"]));
+    }
+    by_rank(paths)
+}
+
+/// The category's `minimum_severity`, read by every key that names the category.
+pub(crate) fn category_floor<'r>(
+    resolved: &'r Resolved,
+    category: &CategoryKey<'r>,
+) -> Option<&'r str> {
+    resolved
+        .get_by_any(&floor_paths(category))
+        .and_then(Json::as_str)
+}
+
+/// The layer and location that set the category's `minimum_severity`.
+pub(crate) fn floor_source<'r>(
+    resolved: &'r Resolved,
+    category: &CategoryKey<'r>,
+) -> Option<&'r ConfigSource> {
+    resolved.source_by_any(&floor_paths(category))
 }
 
 /// The config keys that name one category: its qualified key, and the bare key when no other
 /// plugin ships the same id.
-struct CategoryKey<'a> {
-    qualified: &'a str,
-    bare: Option<&'a str>,
+pub(crate) struct CategoryKey<'a> {
+    /// `<plugin>:<category>`.
+    pub(crate) qualified: &'a str,
+    /// The category id, when a bare key may name it.
+    pub(crate) bare: Option<&'a str>,
+}
+
+/// The level that a layer gives one rule, as lint applies it.
+pub(crate) struct LayeredLevel {
+    /// The level after the profile shift and the category floor. `None` when the layer's
+    /// level is one this build does not know, so the rule keeps the level of its definition.
+    pub(crate) level: Option<Level>,
+    /// The entry that won, with its layer and location.
+    pub(crate) named: ResolvedLevel,
+    /// What decided the final level.
+    pub(crate) decided: Decided,
+}
+
+/// What decided the final level of a rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decided {
+    /// The entry that won: its level stands, or the floor gives the same level.
+    Entry,
+    /// The profile's `severity_shift`: the floored level differs from the floored level
+    /// without the shift.
+    Shift,
+    /// The category's `minimum_severity`: the shift changed nothing, and the floor raised the
+    /// level with the shift or without it.
+    Floor,
+}
+
+/// The level that the layers give `rule`, or `None` when no layer names it or its category.
+///
+/// `bare_rule` says whether the rule's local id may name it as a bare key. The order follows
+/// `docs/contract/config.md`, section 1.2: the level the layers pick, unfloored; then the
+/// profile's `severity_shift` when that level comes from a rule definition, a style or the
+/// genre chain; then the category's `minimum_severity` when a category entry set the level. A
+/// level that a config `rules` or `categories` entry sets is final, and the shift leaves it.
+pub(crate) fn layered_level(
+    resolved: &Resolved,
+    rule: &slopvac_rules::LoadedRule,
+    category: &CategoryKey<'_>,
+    bare_rule: bool,
+    shift: i64,
+    floor: Option<&str>,
+) -> Option<LayeredLevel> {
+    let id = rule.id();
+    // A judgement rule has no finding to grade: a category entry never sets its level, only
+    // a `rules` entry does (docs/contract/profiles.md).
+    let mut categories: Vec<(&str, &str)> = Vec::new();
+    if rule.kind() != MatchKind::Judgement {
+        categories.push((category.qualified, category.qualified));
+        if let Some(bare) = category.bare {
+            categories.push((bare, bare));
+        }
+    }
+    let categories = by_rank(categories);
+    let mut keys = vec![(id.as_str(), id.as_str())];
+    if bare_rule {
+        keys.push((id.local(), id.local()));
+    }
+    let keys = by_rank(keys);
+    let named = resolved.level_by_any_unfloored(&keys, &categories)?;
+    let inherited = is_inherited(named.source.layer);
+    let by_category = named.from == LevelFrom::Category;
+    let floor_of = |l: Level| if by_category { floored(l, floor) } else { l };
+    let outcome = engine_level(named.level).map(|base| {
+        let moved = if inherited {
+            shifted(base, shift)
+        } else {
+            base
+        };
+        let level = floor_of(moved);
+        let unshifted = floor_of(base);
+        // The shift decides when the floored level differs without it. Otherwise the floor
+        // decides when it raised the level, shifted or not.
+        let decided = if level != unshifted {
+            Decided::Shift
+        } else if level != moved || unshifted != base {
+            Decided::Floor
+        } else {
+            Decided::Entry
+        };
+        (level, decided)
+    });
+    Some(LayeredLevel {
+        level: outcome.map(|(level, _)| level),
+        named,
+        decided: outcome.map_or(Decided::Entry, |(_, decided)| decided),
+    })
 }
 
 /// What the layers say about the level of one rule.
@@ -687,23 +1027,10 @@ fn rule_level(
     shift: i64,
     floor: Option<&str>,
 ) -> RuleLevel {
-    let id = rule.id();
-    // A judgement rule has no finding to grade: a category entry never sets its level, only
-    // a `rules` entry does (docs/contract/profiles.md).
-    let mut categories: Vec<(&str, &str)> = Vec::new();
-    if rule.kind() != MatchKind::Judgement {
-        categories.push((category.qualified, category.qualified));
-        if let Some(bare) = category.bare {
-            categories.push((bare, bare));
-        }
-    }
-    let categories = by_rank(categories);
-    let mut keys = vec![(id.as_str(), id.as_str())];
-    if rules.rules_named(id.local()).len() == 1 {
-        keys.push((id.local(), id.local()));
-    }
-    let keys = by_rank(keys);
-    let Some(named) = resolved.level_by_any_unfloored(&keys, &categories) else {
+    let bare_rule = rules.rules_named(rule.id().local()).len() == 1;
+    let Some(LayeredLevel { level, named, .. }) =
+        layered_level(resolved, rule, category, bare_rule, shift, floor)
+    else {
         // No layer names the rule: the engine shifts its genre or definition level.
         return RuleLevel {
             level: None,
@@ -712,20 +1039,6 @@ fn rule_level(
         };
     };
     let by_config = named.from == LevelFrom::Rule && !is_inherited(named.source.layer);
-    // `severity_shift` moves levels that come from rule definitions, styles and the genre
-    // chain. A level that the config sets is final. A category floor holds after the shift.
-    let level = engine_level(named.level).map(|l| {
-        let l = if is_inherited(named.source.layer) {
-            shifted(l, shift)
-        } else {
-            l
-        };
-        if named.from == LevelFrom::Category {
-            floored(l, floor)
-        } else {
-            l
-        }
-    });
     RuleLevel {
         named_by_config: by_config && level.is_some(),
         level,
@@ -757,7 +1070,7 @@ pub fn build(
     sources: Vec<ConfigSource>,
     cli: &Overrides,
 ) -> Result<Settings, CliError> {
-    build_with_origins(rules, resolved, sources, cli).map(|(settings, _)| settings)
+    build_with_origins(rules, resolved, None, sources, cli).map(|(settings, _)| settings)
 }
 
 /// [`build`], and the rules whose level a layer set, each with that layer. `--explain-config`
@@ -768,16 +1081,48 @@ pub fn build(
 pub(crate) fn build_with_origins(
     rules: &Catalog,
     resolved: &Resolved,
+    detected: Option<&GenreResult>,
     sources: Vec<ConfigSource>,
     cli: &Overrides,
 ) -> Result<(Settings, Vec<RuleOrigin>), CliError> {
-    let mut settings = base_settings(resolved, sources, cli)?;
+    build_keyed(rules, resolved, detected, sources, cli, GenreKey::Checked)
+}
+
+/// The settings of the probe engine that reads the documents of a config and detects the
+/// genre of each. They come from one file's resolved config, and the genre that a layer names
+/// for that file is left out: it decides neither the parse nor the genres of the other
+/// documents, and each document's own settings still check it through [`build_with_origins`].
+///
+/// # Errors
+/// As [`build`].
+pub(crate) fn build_probe(
+    rules: &Catalog,
+    resolved: &Resolved,
+    sources: Vec<ConfigSource>,
+    cli: &Overrides,
+) -> Result<Settings, CliError> {
+    build_keyed(rules, resolved, None, sources, cli, GenreKey::Ignored).map(|(s, _)| s)
+}
+
+/// Whether the settings take the genre that a layer names, checked, or leave it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GenreKey {
+    Checked,
+    Ignored,
+}
+
+fn build_keyed(
+    rules: &Catalog,
+    resolved: &Resolved,
+    detected: Option<&GenreResult>,
+    sources: Vec<ConfigSource>,
+    cli: &Overrides,
+    key: GenreKey,
+) -> Result<(Settings, Vec<RuleOrigin>), CliError> {
+    let mut settings = base_settings(resolved, detected, sources, cli, key)?;
     let mut origins = Vec::new();
 
-    let shift = resolved
-        .get(&["profile", "severity_shift"])
-        .and_then(Json::as_i64)
-        .unwrap_or(0);
+    let shift = severity_shift(resolved);
     let disabled = selected(rules, &cli.disable)?;
     let only = selected(rules, &cli.only_categories)?;
     let categories = rules
@@ -811,26 +1156,18 @@ pub(crate) fn build_with_origins(
                 .with_max_per_100_words(budget.and_then(Json::as_f64))
                 .with_budget_cleared(budget.is_some_and(Json::is_null)),
         );
-        let floor = resolved
-            .get_by_any(&field("minimum_severity"))
-            .and_then(Json::as_str);
+        let key = CategoryKey {
+            qualified: &qualified,
+            bare: bare_category.then_some(name),
+        };
+        let floor = category_floor(resolved, &key);
         for rule in category.rules() {
             let id = rule.id();
             let RuleLevel {
                 level,
                 named_by_config,
                 source,
-            } = rule_level(
-                rules,
-                resolved,
-                rule,
-                &CategoryKey {
-                    qualified: &qualified,
-                    bare: bare_category.then_some(name),
-                },
-                shift,
-                floor,
-            );
+            } = rule_level(rules, resolved, rule, &key, shift, floor);
             if let Some(level) = level {
                 settings.rule_levels.insert(id.clone(), level);
                 if let Some(source) = source {
@@ -932,7 +1269,7 @@ pub(crate) mod tests {
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
         validate(&loaded, rules)?;
-        let resolved = resolve(&loaded, Path::new("doc.md"));
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
         build(rules, &resolved, Vec::new(), &Overrides::default())
     }
 
@@ -947,7 +1284,7 @@ pub(crate) mod tests {
         let path = dir.path().join("slopvac.toml");
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"));
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
         explain(&resolved, rules)
             .into_iter()
             .map(|e| e.path)
@@ -995,8 +1332,8 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("slopvac.toml");
         std::fs::write(&path, config).expect("write config");
-        let loaded = load(&path, &ShippedStyles::new()).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"));
+        let loaded = load(&path, presets()).expect("the config loads");
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
         explain(&resolved, rules)
     }
 
@@ -1081,7 +1418,7 @@ pub(crate) mod tests {
         let path = dir.path().join("slopvac.toml");
         std::fs::write(&path, HEAD).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"));
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
         build(rules, &resolved, Vec::new(), cli)
     }
 
@@ -1289,7 +1626,7 @@ pub(crate) mod tests {
         let text = format!("{HEAD}[rules]\n\"ste-practices.latin-abbreviation\" = \"error\"\n");
         std::fs::write(&path, text).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"));
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
         let s = build(&rules, &resolved, Vec::new(), &Overrides::default()).unwrap();
         assert_eq!(level(&s, "core:ste-practices.latin-abbreviation"), None);
         assert_eq!(level(&s, "alpha:ste-practices.latin-abbreviation"), None);
@@ -1485,7 +1822,7 @@ pub(crate) mod tests {
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
         validate(&loaded, &rules).expect("the config validates");
-        let resolved = resolve(&loaded, Path::new("doc.md"));
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
         let settings = build(&rules, &resolved, Vec::new(), overrides).expect("settings");
         settings
             .named_rules
@@ -1543,5 +1880,45 @@ pub(crate) mod tests {
             ..Overrides::default()
         };
         assert_eq!(named(HEAD, &overrides), Vec::<String>::new());
+    }
+
+    #[test]
+    fn front_matter_and_directive_values_keep_their_file_line_and_column() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = LoadedConfig::without_files(dir.path().to_path_buf());
+        let text = "---\nslopvac:\n  v: 3\n  terms:\n    allow: [zorblax]\n---\n\n<!-- slopvac: locale=en-GB -->\n";
+        let layers = DocumentLayers::read(text, "doc.md", Kind::Markdown, Some(&config));
+        let resolved = resolve(&config, Path::new("doc.md"), &layers);
+        let at = |path: &[&str]| {
+            let s = resolved.source(path).expect("the key has a source");
+            (s.layer, s.file.clone(), s.line.map(std::num::NonZero::get))
+        };
+        assert_eq!(
+            at(&["terms", "allow"]),
+            (ConfigLayer::FrontMatter, Some("doc.md".to_owned()), Some(5))
+        );
+        assert_eq!(
+            at(&["locale"]),
+            (ConfigLayer::Directive, Some("doc.md".to_owned()), Some(8))
+        );
+    }
+
+    /// No command reaches `settings-invalid` on a config that passed its checks, so this test
+    /// builds the one layer that can: an empty profile name, which the settings builder refuses
+    /// as an internal failure. No contract document states the text; it is the one main printed.
+    #[test]
+    fn an_empty_profile_name_is_refused_as_settings_invalid() {
+        let resolved = Resolved::from_layers([vec![Setting::bare(
+            ConfigLayer::Project,
+            &["profile", "name"],
+            json!(""),
+        )]]);
+        let rules = Catalog::load().expect("the rules load");
+        let error = build(&rules, &resolved, Vec::new(), &Overrides::default())
+            .expect_err("an empty profile name is refused");
+        assert_eq!(
+            error,
+            CliError::new("settings-invalid", "profile: invalid text: empty string")
+        );
     }
 }

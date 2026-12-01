@@ -126,13 +126,26 @@ def test_code_class_runs_the_cla_text_test(path):
 @pytest.mark.parametrize(
     "path",
     [
+        "tests/test_user_text_literal_files.py",
+        "ast-grep/rules/user-text-literal.yml",
+        "ast-grep/tests/user-text-literal-test.yml",
+    ],
+)
+def test_rust_class_runs_the_user_text_literal_coverage_test(path):
+    # The test needs ast-grep, which only the Rust static job has, so the pytest job skips it.
+    # A change to the test or to the rule must select the job that runs it.
+    assert in_class("rust", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "site/astro.config.mjs",
         "docs/site.toml",
         "docs/site-lint.toml",
         "scripts/docs/build_site.py",
         "tests/docs/test_build.py",
         "schemas/v3/common.schema.json",
-        "packages/slopvac-lint/src/slopvac/rules/ai-residue.yml",
         "crates/slopvac-engine/src/lib.rs",
         "Cargo.lock",
         "rust-toolchain.toml",
@@ -320,6 +333,22 @@ HEAVY = ["rust-static", "rust", "rust-msrv", "rust-supply-chain", "test"]
 def test_docs_and_python_changes_skip_the_rust_legs(paths, expected):
     outputs = classes_of(paths)
     assert {job: evaluate(JOBS[job]["if"], outputs) for job in HEAVY} == expected
+
+
+def test_a_starter_config_only_change_reaches_the_prose_gate():
+    # test.yml runs the reusable lint workflow, passes it `docs`, and lint.yml's prose
+    # job runs only when `docs` is set.
+    outputs = classes_of(["crates/slopvac/templates/slopvac.toml"])
+    lint = JOBS["lint"]
+    assert evaluate(lint["if"], outputs) is True
+    docs = evaluate(lint["with"]["docs"], outputs)
+    prose = load("lint.yml")["jobs"]["prose"]
+    assert evaluate_expr(prose["if"], {"inputs.docs": docs}) is True
+
+
+def test_the_generated_error_codes_file_routes_to_rust():
+    # `slopvac-schemas check` regenerates the file from the message registry in the Rust job.
+    assert in_class("rust", "docs/reference/error-codes.json")
 
 
 def test_the_generated_codes_file_routes_to_rust_and_the_docs_site():
@@ -770,6 +799,8 @@ REQUIRED_SUITES = {
     ("test.yml", "test", "Run every discovered pytest suite"),
     ("test.yml", "rust", "Test"),
     ("test.yml", "rust", "Doctests"),
+    ("test.yml", "rust-static", "No-hand-json checker tests"),
+    ("test.yml", "rust-static", "User-text-literal coverage tests"),
     ("docs-site.yml", "build", "Test the generator"),
 }
 

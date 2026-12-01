@@ -1,0 +1,3365 @@
+{
+ "_doc": "The review checklist that 2.x selects for each of its genres at each profile: the rules that 2.x `slopvac rules --kind judgement --genre <genre> --profile <profile> --format json` lists, with each rule's tier. A rule whose tier is `excluded` is not on the checklist. Contract test M6 (docs/contract/profiles.md) reads this file.",
+ "selection": {
+  "normal": {
+   "change-comms": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "advisory"
+    }
+   ],
+   "consumer": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "advisory"
+    }
+   ],
+   "informal": [
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    }
+   ],
+   "internal": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "advisory"
+    }
+   ],
+   "reference": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "advisory"
+    }
+   ]
+  },
+  "relaxed": {
+   "change-comms": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "excluded"
+    }
+   ],
+   "consumer": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "excluded"
+    }
+   ],
+   "informal": [
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "advisory"
+    }
+   ],
+   "internal": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "excluded"
+    }
+   ],
+   "reference": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "excluded"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "excluded"
+    }
+   ]
+  },
+  "strict": {
+   "change-comms": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "enforced"
+    }
+   ],
+   "consumer": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "enforced"
+    }
+   ],
+   "informal": [
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    }
+   ],
+   "internal": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "enforced"
+    }
+   ],
+   "reference": [
+    {
+     "rule_id": "ai-tells-content-shape.elegant-variation",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.epigram-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.fabricated-citations-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.one-point-dilution",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.over-writing-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.padded-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.textbook-connector-runs",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.unasked-for-rationale",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-content-shape.vaporware-description",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-formatting.table-wrapping-one-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.anthropomorphised-justification-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.disclaimed-claim-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.false-agency-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.faux-candor-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.figurative-verb-verdict-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.hedged-symmetry",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.intensifier-tics-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.organic-consequence-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.over-formatting-reflex",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-register.urgency-inflation-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.absolute-assertion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.analogy-stack-authority",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.anaphora-abuse",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.audience-straddle-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.cataphoric-lead-in-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.contrastive-inversion-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-range",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.false-suspense-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.heading-echo",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.hollow-acknowledgment",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.invented-concept-label",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.listicle-in-a-trench-coat",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.meta-narration-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.negative-inventory-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.staccato-negative-parallel-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.summary-closer-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.think-of-it-as-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.tricolon-abuse-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ai-tells-structure.vague-attribution-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "orwell.concrete-floor",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.bare-quantifier-with-figure-available",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.competing-actor-terms",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.hedged-into-uselessness",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.marketing-register",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.negative-guarantee-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.no-longer-change-remainder",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-discipline.overloaded-sentence",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.code-change-prose-scope",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "prose-scope.mixed-content-types",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.information-not-gradual",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.missing-key-word-structure",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-has-multiple-topics",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-descriptive.paragraph-without-related-information",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-nouns.long-domain-term-without-short-form",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.ambiguous-preposition-with",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-practices.word-sense-incorrect",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-practices.word-swap-insufficient",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-punctuation.parentheses-misuse",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-safety.risk-level-word-missing-or-wrong",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.missing-connector-between-related-sentences",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-sentences.sentence-not-short-or-clear",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.gerund-outside-noun-use",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-verbs.past-participle-not-adjectival",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-not-organization-approved",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.domain-noun-too-long-or-unclear",
+     "tier": "advisory"
+    },
+    {
+     "rule_id": "ste-words.domain-verb-category-membership",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.unapproved-word-not-a-domain-noun",
+     "tier": "enforced"
+    },
+    {
+     "rule_id": "ste-words.word-used-outside-permitted-sense",
+     "tier": "enforced"
+    }
+   ]
+  }
+ }
+}

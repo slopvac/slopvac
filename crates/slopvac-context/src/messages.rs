@@ -4,6 +4,8 @@
 //! [`ContextMessage`] holds the wording of each [`crate::Error`] variant. `Error` fills the
 //! text parameters with escaped or raw values and renders the entry.
 
+use std::sync::OnceLock;
+
 use slopvac_messages::{Catalog, Entry};
 
 /// The wording of each [`crate::Error`] variant.
@@ -103,10 +105,42 @@ pub(crate) enum ContextMessage {
     PatternBudgetStopped,
 }
 
-/// The entries of the context catalog.
+/// Why the genre schema could not be generated.
+#[derive(Debug, Catalog)]
+#[non_exhaustive]
+pub enum GenreSchemaError {
+    /// The config schema has no definition of this name, so the genre schema cannot take it.
+    #[code("context-genre-schema-definition-missing")]
+    #[message("config.schema.json defines no `{name}`, which the genre schema takes from it")]
+    MissingConfigDefinition {
+        /// The definition name.
+        name: String,
+    },
+    /// The config schema is not a valid schema.
+    #[code("context-genre-schema-invalid")]
+    #[message("config.schema.json is not a valid schema")]
+    InvalidConfigSchema {
+        /// Why the conversion failed.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// A definition that the genre schema takes from the config schema is not a valid schema.
+    #[code("context-genre-schema-definition-invalid")]
+    #[message("the `{name}` definition of config.schema.json is not a valid schema")]
+    InvalidConfigDefinition {
+        /// The definition name.
+        name: String,
+        /// Why the conversion failed.
+        #[source]
+        source: serde_json::Error,
+    },
+}
+
+/// The entries of the context catalogs.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
-    ContextMessage::entries()
+    static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
+    ENTRIES.get_or_init(|| [ContextMessage::entries(), GenreSchemaError::entries()].concat())
 }
 
 #[cfg(test)]
@@ -208,7 +242,34 @@ mod tests {
                 ("context-file-unreadable", Kind::Text),
                 ("context-data-invalid", Kind::Text),
                 ("context-pattern-budget-stopped", Kind::Text),
+                ("context-genre-schema-definition-missing", Kind::Error),
+                ("context-genre-schema-invalid", Kind::Error),
+                ("context-genre-schema-definition-invalid", Kind::Error),
             ]
         );
+    }
+
+    fn json_error() -> serde_json::Error {
+        serde_json::from_str::<serde_json::Value>("{").unwrap_err()
+    }
+
+    #[rstest]
+    #[case::definition_missing(
+        GenreSchemaError::MissingConfigDefinition { name: "Ref".to_owned() },
+        "config.schema.json defines no `Ref`, which the genre schema takes from it"
+    )]
+    #[case::schema_invalid(
+        GenreSchemaError::InvalidConfigSchema { source: json_error() },
+        "config.schema.json is not a valid schema"
+    )]
+    #[case::definition_invalid(
+        GenreSchemaError::InvalidConfigDefinition { name: "Ref".to_owned(), source: json_error() },
+        "the `Ref` definition of config.schema.json is not a valid schema"
+    )]
+    fn each_genre_schema_error_renders_its_published_text(
+        #[case] error: GenreSchemaError,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(error.to_string(), expected);
     }
 }

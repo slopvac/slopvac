@@ -466,12 +466,14 @@ fn both_comment_notices_list_their_ids_in_sorted_order() {
 #[test]
 fn a_standalone_diagram_has_no_not_run_warning_for_prose_checkers() {
     // `syllables_per_word` is a metric the engine does not run, and no metric reads a diagram.
+    // A diagram checker reads the file, so the diagram itself adds no `diagram-unchecked`.
     let unrun = rule(
         "unrun",
         &json!({"kind": "metric", "metric": "syllables_per_word", "threshold": 2, "comparison": "gt"}),
         &json!({"scope": "sentence"}),
     );
     let doc = engine(&[unrun])
+        .with_diagram_checker(Box::new(Acme))
         .lint(&Input::diagram(
             "d.mmd",
             "flowchart TD\n  A --> B\n",
@@ -517,12 +519,14 @@ fn a_named_diagram_signal_follows_the_genre_filter(
 
 #[test]
 fn a_standalone_diagram_still_warns_for_a_check_nothing_runs() {
+    // A diagram checker reads the file, so the diagram itself adds no `diagram-unchecked`.
     let unknown = rule(
         "mystery",
         &json!({"kind": "structure", "check": "mystery-check"}),
         &json!({}),
     );
     let doc = engine(&[unknown])
+        .with_diagram_checker(Box::new(Acme))
         .lint(&Input::diagram(
             "d.mmd",
             "flowchart TD\n  A --> B\n",

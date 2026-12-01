@@ -315,21 +315,6 @@ impl AgentsError {
         Self::new_coded(message.code(), message.to_string())
     }
 
-    /// A usage failure with the text `message`, caused by `source`.
-    pub(crate) fn usage_from(
-        message: impl Into<String>,
-        source: impl std::error::Error + Send + Sync + 'static,
-    ) -> Self {
-        Self::new_coded(
-            codes::USAGE,
-            AgentsMessage::Usage {
-                message: message.into(),
-            }
-            .to_string(),
-        )
-        .with_source(source)
-    }
-
     /// A usage failure with the text `message`.
     pub(crate) fn usage(message: impl Into<String>) -> Self {
         Self::Usage(

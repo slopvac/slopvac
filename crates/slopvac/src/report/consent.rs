@@ -1,4 +1,6 @@
-//! `slopvac report consent on|off|show` and the per-user record behind it.
+//! `slopvac report consent on|off|show` and the per-user record behind it. The record also holds
+//! the times of the unattended filings, which `report --unattended` reads and writes through
+//! `Store`.
 //!
 //! Contract: `docs/contract/policies.md`, sections 1.4, 1.5 and 1.8. The record is
 //! `reporting.json` in the state directory, mode 0600, at most 64 KiB. Only `consent on` and
@@ -14,6 +16,7 @@ use std::path::{Path, PathBuf};
 use cap_std::fs::Dir;
 use clap::{ArgMatches, Command};
 use serde::{Deserialize, Serialize};
+use slopvac_agents::prime::ReportConsent;
 use slopvac_fs::{InputKind, ReadOptions, WriteOptions};
 use slopvac_messages::Catalog;
 
@@ -63,7 +66,7 @@ struct Record {
 /// Why the record cannot be used. Each variant is a fixed phrase for the `reason` of
 /// `report-state-failed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
-enum StateProblem {
+pub(super) enum StateProblem {
     /// The record does not parse, or it lacks the shape of schema 1.
     #[code("report-state-damaged")]
     #[text("it is damaged")]
@@ -164,7 +167,7 @@ pub fn command() -> Command {
 /// Whether the process runs in CI. `CI` counts with any value, the same test as the update
 /// check (`silenced` in `slopvac-update/src/notice.rs`), and a value that is not UTF-8 counts
 /// too. `GITHUB_ACTIONS` counts the same way: a workflow can override `CI`, but not `GITHUB_*`.
-fn in_ci(env: &dyn Env) -> bool {
+pub(super) fn in_ci(env: &dyn Env) -> bool {
     env.var_is_set("CI") || env.var_is_set("GITHUB_ACTIONS")
 }
 
@@ -200,7 +203,7 @@ pub fn run(
         // Before anything touches the state directory.
         return Err(ReportError::CiRefused.into());
     }
-    let store = Store::new(state_dir(env)?);
+    let store = Store::of(env)?;
     let text = if let Some(consent) = wanted {
         let now = clock().ok_or(StateProblem::Clock)?;
         store.set(consent, now)?;
@@ -286,14 +289,141 @@ fn unchanged(dir: &Dir, name: &OsStr, seen: Option<&[u8]>) -> bool {
     }
 }
 
+/// The consent in the record of `env`, for the text of `slopvac prime report`. It reads the
+/// record and nothing else: it creates no directory, takes no lock and writes nothing. A record
+/// that is missing, cannot be found or cannot be read is [`ReportConsent::Unset`], so a doubt
+/// never shows the unattended steps.
+pub(crate) fn for_prime(env: &dyn Env) -> ReportConsent {
+    let Ok(store) = Store::of(env) else {
+        return ReportConsent::Unset;
+    };
+    match store.read() {
+        Ok(Some(Record {
+            consent: Consent::On,
+            ..
+        })) => ReportConsent::On,
+        Ok(Some(Record {
+            consent: Consent::Off,
+            ..
+        })) => ReportConsent::Off,
+        Ok(None) | Err(_) => ReportConsent::Unset,
+    }
+}
+
+/// The most unattended filings in any rolling 24 hours. A constant: no key or variable changes it.
+pub(super) const UNATTENDED_LIMIT: usize = 3;
+/// The length of the rolling window of [`UNATTENDED_LIMIT`], in seconds.
+const WINDOW_SECONDS: u64 = 24 * 60 * 60;
+
+/// Whether a filing at `at` still counts at `now`. A time in the future counts too, so a clock
+/// that was set back never frees a slot.
+const fn counts(at: u64, now: u64) -> bool {
+    now.saturating_sub(at) < WINDOW_SECONDS
+}
+
+/// Why a slot of the rate limit could not be taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClaimError {
+    /// The record cannot be used.
+    Problem(StateProblem),
+    /// The record holds no consent `on` any more.
+    NoConsent,
+    /// The window already holds [`UNATTENDED_LIMIT`] filings.
+    Limited,
+}
+
+impl From<StateProblem> for ClaimError {
+    fn from(problem: StateProblem) -> Self {
+        Self::Problem(problem)
+    }
+}
+
+/// Whether two paths name one file. Two files that exist are compared by device and inode, which
+/// sees through links and `..`. When one does not exist, the comparison is by file name in the
+/// resolved directory.
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+        return x.dev() == y.dev() && x.ino() == y.ino();
+    }
+    let resolved = |p: &Path| {
+        let parent = p
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        Some((
+            std::fs::canonicalize(parent).ok()?,
+            p.file_name()?.to_owned(),
+        ))
+    };
+    matches!((resolved(a), resolved(b)), (Some(x), Some(y)) if x == y)
+}
+
+/// The clock of a run: the time in Unix seconds, or `None` before 1970.
+pub(super) type Clock<'a> = dyn Fn() -> Option<u64> + 'a;
+
+/// A slot of the rate limit that holds the guard lock until it is recorded. Dropping it records
+/// nothing and releases the lock.
+pub(super) struct Reservation {
+    locked: Locked,
+    record: Record,
+}
+
+impl Reservation {
+    /// Write the slot into the record.
+    pub(super) fn record(self) -> Result<(), StateProblem> {
+        self.locked.commit(&self.record)
+    }
+}
+
 /// The record in one state directory.
-struct Store {
+pub(super) struct Store {
     dir: PathBuf,
+}
+
+/// The record as it was read under the guard lock, with the handle that replaces it.
+struct Locked {
+    dir: Dir,
+    seen: Option<Vec<u8>>,
+    _guard: File,
+}
+
+impl Locked {
+    /// The record, or `None` when no file exists. A damaged one is refused.
+    fn record(&self) -> Result<Option<Record>, StateProblem> {
+        self.seen.as_deref().map(parse).transpose()
+    }
+
+    /// Replace the record, only if it still holds the bytes that were read.
+    fn commit(&self, record: &Record) -> Result<(), StateProblem> {
+        let mut bytes =
+            serde_json::to_vec(record).map_err(unwritable("the record cannot be encoded"))?;
+        bytes.push(b'\n');
+        if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_RECORD_BYTES) {
+            return Err(StateProblem::WouldExceed);
+        }
+        slopvac_fs::write_atomic_if(
+            &self.dir,
+            Path::new(RECORD_FILE),
+            &bytes,
+            WriteOptions::new().forced_mode(0o600),
+            |d, file| Ok(unchanged(d, file, self.seen.as_deref())),
+        )
+        .map_err(|e| match e {
+            slopvac_fs::Error::Precondition { .. } => StateProblem::Changed,
+            other => unwritable("the record cannot be written")(other),
+        })
+    }
 }
 
 impl Store {
     const fn new(dir: PathBuf) -> Self {
         Self { dir }
+    }
+
+    /// The record in the state directory of `env`.
+    pub(super) fn of(env: &dyn Env) -> Result<Self, StateProblem> {
+        state_dir(env).map(Self::new)
     }
 
     /// The record, or `None` when no file exists. Creates nothing.
@@ -306,18 +436,80 @@ impl Store {
         }
     }
 
+    /// Whether the record says `on`. A missing record says no. Creates nothing.
+    pub(super) fn is_on(&self) -> Result<bool, StateProblem> {
+        Ok(self.read()?.is_some_and(|r| r.consent == Consent::On))
+    }
+
+    /// How many unattended filings still count at `now`. Creates nothing.
+    pub(super) fn recent(&self, now: u64) -> Result<usize, StateProblem> {
+        Ok(self.read()?.map_or(0, |r| {
+            r.unattended.iter().filter(|t| counts(**t, now)).count()
+        }))
+    }
+
+    /// Whether `path` is the record or its guard file: by name, through a symlink, through a
+    /// hard link (the same device and inode) or through `..`. A file that does not exist yet
+    /// counts by its name in the directory it would be created in.
+    pub(super) fn is_state_file(&self, path: &Path) -> bool {
+        [RECORD_FILE, LOCK_FILE]
+            .iter()
+            .any(|name| same_file(path, &self.dir.join(name)))
+    }
+
+    /// Reserve one slot of the rate limit, under the guard lock: read the clock, drop the
+    /// entries that no longer count, and refuse at [`UNATTENDED_LIMIT`]. The caller records the
+    /// slot with `Reservation::record` once nothing else can stop the filing. Nothing is
+    /// written before that, and a refusal writes nothing.
+    pub(super) fn reserve(&self, clock: &Clock<'_>) -> Result<Reservation, ClaimError> {
+        let locked = self.lock_and_read()?;
+        let now = clock().ok_or(StateProblem::Clock)?;
+        let record = locked.record()?.ok_or(ClaimError::NoConsent)?;
+        if record.consent != Consent::On {
+            return Err(ClaimError::NoConsent);
+        }
+        let mut unattended: Vec<u64> = record
+            .unattended
+            .iter()
+            .copied()
+            .filter(|t| counts(*t, now))
+            .collect();
+        if unattended.len() >= UNATTENDED_LIMIT {
+            return Err(ClaimError::Limited);
+        }
+        unattended.push(now);
+        Ok(Reservation {
+            locked,
+            record: Record {
+                unattended,
+                ..record
+            },
+        })
+    }
+
     /// Record `consent` at `now`, keeping the `unattended` entries of the current record.
     ///
     /// Under the guard lock: read the record through one directory handle, refuse a damaged
-    /// one, then replace it only if it still holds the bytes that were
-    /// read.
+    /// one, then replace it only if it still holds the bytes that were read.
     fn set(&self, consent: Consent, now: u64) -> Result<(), StateProblem> {
+        let locked = self.lock_and_read()?;
+        let unattended = locked.record()?.map(|r| r.unattended).unwrap_or_default();
+        locked.commit(&Record {
+            schema: SCHEMA,
+            consent,
+            recorded: now,
+            unattended,
+        })
+    }
+
+    /// Create the state directory, take the guard lock and read the record bytes.
+    fn lock_and_read(&self) -> Result<Locked, StateProblem> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.dir)
             .map_err(unwritable("the state directory cannot be created"))?;
-        let _guard = self
+        let guard = self
             .lock()
             .map_err(unwritable("the guard file cannot be locked"))?;
         let dir = Dir::open_ambient_dir(&self.dir, cap_std::ambient_authority())
@@ -330,34 +522,10 @@ impl Store {
                 Some(problem) => return Err(problem),
             },
         };
-        let unattended = seen
-            .as_deref()
-            .map(parse)
-            .transpose()?
-            .map(|r| r.unattended)
-            .unwrap_or_default();
-        let record = Record {
-            schema: SCHEMA,
-            consent,
-            recorded: now,
-            unattended,
-        };
-        let mut bytes =
-            serde_json::to_vec(&record).map_err(unwritable("the record cannot be encoded"))?;
-        bytes.push(b'\n');
-        if u64::try_from(bytes.len()).map_or(true, |n| n > MAX_RECORD_BYTES) {
-            return Err(StateProblem::WouldExceed);
-        }
-        slopvac_fs::write_atomic_if(
-            &dir,
-            name,
-            &bytes,
-            WriteOptions::new().forced_mode(0o600),
-            |d, file| Ok(unchanged(d, file, seen.as_deref())),
-        )
-        .map_err(|e| match e {
-            slopvac_fs::Error::Precondition { .. } => StateProblem::Changed,
-            other => unwritable("the record cannot be written")(other),
+        Ok(Locked {
+            dir,
+            seen,
+            _guard: guard,
         })
     }
 
@@ -371,5 +539,89 @@ impl Store {
             .open(self.dir.join(LOCK_FILE))?;
         file.lock()?;
         Ok(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn the_slot_reads_the_clock_while_it_holds_the_guard_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(dir.path().join(RECORD_FILE), record).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let lock_path = dir.path().join(LOCK_FILE);
+        let held = Cell::new(None);
+        let clock = || {
+            // A second open of the guard file cannot lock it while the claim holds it.
+            let probe = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&lock_path)
+                .unwrap();
+            held.set(Some(probe.try_lock().is_err()));
+            Some(100)
+        };
+        store.reserve(&clock).unwrap().record().unwrap();
+        assert_eq!(
+            held.get(),
+            Some(true),
+            "the clock was read without the guard lock"
+        );
+        let written = std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap();
+        assert!(written.contains("\"unattended\":[100]"), "{written}");
+    }
+
+    #[test]
+    fn a_slot_that_waits_for_the_guard_lock_records_the_time_after_the_wait() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+        use std::time::{Duration, Instant};
+
+        let dir = tempfile::tempdir().unwrap();
+        let record = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(dir.path().join(RECORD_FILE), record).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let time = AtomicU64::new(100);
+        let read = AtomicBool::new(false);
+        let clock = || {
+            // The value first, so a reader of the flag cannot move the time before this read.
+            let now = time.load(SeqCst);
+            read.store(true, SeqCst);
+            Some(now)
+        };
+        // Another run holds the guard while the clock moves on.
+        let guard = store.lock().unwrap();
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| store.reserve(&clock).unwrap().record().unwrap());
+            // A clock read before the lock shows here at once. Code that reads it after the lock
+            // never does, so the wait ends at its bound.
+            let bound = Instant::now() + Duration::from_millis(500);
+            while !read.load(SeqCst) && Instant::now() < bound {
+                std::thread::yield_now();
+            }
+            time.store(200, SeqCst);
+            drop(guard);
+            waiter.join().unwrap();
+        });
+        let written = std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap();
+        assert!(written.contains("\"unattended\":[200]"), "{written}");
+    }
+
+    #[test]
+    fn a_reservation_that_is_dropped_records_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = r#"{"schema":1,"consent":"on","recorded":5,"unattended":[]}"#;
+        std::fs::write(dir.path().join(RECORD_FILE), record).unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        drop(store.reserve(&|| Some(100)).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(RECORD_FILE)).unwrap(),
+            record
+        );
     }
 }

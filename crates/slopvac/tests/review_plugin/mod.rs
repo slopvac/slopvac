@@ -184,6 +184,24 @@ impl World {
         (pair[0].as_u64(), pair[1].as_u64())
     }
 
+    /// The `method` of every message the plugin received, in the order it read them: every
+    /// call the host made, not only the ones the plugin answers.
+    pub(crate) fn methods(&self) -> Vec<String> {
+        fs::read_to_string(self.logs().join("methods"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Run `slopvac lint --format json` on a target in the project.
+    pub(crate) fn lint(&self, target: &str) -> std::process::Output {
+        self.slopvac()
+            .args(["lint", "--format", "json", target])
+            .output()
+            .expect("run")
+    }
+
     /// The params of every `provider/complete` request the plugin received.
     pub(crate) fn requests(&self) -> Vec<Value> {
         fs::read_to_string(self.logs().join("requests"))

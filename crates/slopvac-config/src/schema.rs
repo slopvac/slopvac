@@ -9,7 +9,8 @@ use std::ops::Range;
 use crate::diag::{Code, Diagnostic, closest};
 use crate::messages::{ConfigPhrase, ConfigText};
 use crate::tree::{Entry, Node, Value};
-use slopvac_model::{RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace};
+use crate::version::SUPPORTED;
+use slopvac_model::{RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace, is_slug};
 
 /// The shape a value must have.
 #[derive(Debug, Clone)]
@@ -160,22 +161,16 @@ fn strings() -> Shape {
     list(Shape::NonEmptyStr)
 }
 
-fn is_pack_id(s: &str) -> bool {
-    let mut chars = s.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-fn is_ref(s: &str) -> bool {
+pub(crate) fn is_ref(s: &str) -> bool {
     match s.split_once(':') {
-        Some((pack, name)) => is_pack_id(pack) && is_pack_id(name),
-        None => is_pack_id(s),
+        Some((pack, name)) => is_slug(pack) && is_slug(name),
+        None => is_slug(s),
     }
 }
 
-fn is_rule_key(s: &str) -> bool {
+pub(crate) fn is_rule_key(s: &str) -> bool {
     let name = match s.split_once(':') {
-        Some((pack, name)) if is_pack_id(pack) => name,
+        Some((pack, name)) if is_slug(pack) => name,
         Some(_) => return false,
         None => s,
     };
@@ -187,13 +182,13 @@ fn is_rule_key(s: &str) -> bool {
 fn pack_id() -> Shape {
     Shape::Pattern {
         name: ConfigPhrase::NounPackId.as_static(),
-        check: is_pack_id,
+        check: is_slug,
     }
 }
 
 /// The built-in plugin is compiled into the binary, so no config entry may name it.
 fn is_plugin_id(s: &str) -> bool {
-    is_pack_id(s) && s != RESERVED_ID
+    is_slug(s) && s != RESERVED_ID
 }
 
 fn plugin_id() -> Shape {
@@ -205,7 +200,7 @@ fn plugin_id() -> Shape {
 
 /// No extra index may take a reserved namespace: `slopvac` names the signed first-party index.
 fn is_index_name(s: &str) -> bool {
-    is_pack_id(s) && !is_reserved_namespace(s)
+    is_slug(s) && !is_reserved_namespace(s)
 }
 
 /// The JSON Schema pattern that [`is_ref`] implements.
@@ -301,11 +296,13 @@ fn reference() -> Shape {
 }
 
 /// The levels a rule or category reports at.
-pub(crate) const LEVELS: &[&str] = &["error", "warning", "suggestion", "off"];
+pub(crate) const LEVELS: &[&str] = crate::level::NAMES;
 /// The built-in strictness tiers.
 pub(crate) const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
 /// The spelling targets.
 pub(crate) const LOCALES: &[&str] = &["en-US", "en-GB", "und"];
+/// The spelling target when no layer sets `locale`.
+pub(crate) const DEFAULT_LOCALE: &str = "en-US";
 /// The input surfaces.
 pub(crate) const MODES: &[&str] = &["prose", "code-comments"];
 /// The detail levels of the rendered `prime` topics.
@@ -358,6 +355,8 @@ pub(crate) const DEFAULT_GUIDANCE_DEPTH: &str = "subagent";
 pub(crate) const DEFAULT_GUIDANCE_REPORT: &str = "ask";
 /// The default of `frontmatter.enabled`.
 pub(crate) const DEFAULT_FRONTMATTER_ENABLED: bool = true;
+/// The default of a style's `genre_settings`.
+pub(crate) const DEFAULT_GENRE_SETTINGS: bool = true;
 /// The default of `network.offline`.
 pub(crate) const DEFAULT_OFFLINE: bool = false;
 /// The default of `network.update_check`.
@@ -588,17 +587,29 @@ pub fn config_shape() -> Shape {
     )
 }
 
+/// The pattern of a path relative to the file that names it, as the style schema publishes it:
+/// no leading slash or backslash, no drive letter, no backslash and no `..` segment. A property
+/// test in `schema/patterns.rs` holds `is_rel_path` and this pattern to one verdict.
+pub(crate) const REL_PATH_PATTERN: &str =
+    r"^(?![/\\])(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S])))";
+
+/// Whether `s` has at least [`MIN_STRING`] characters. Only that many are counted, so a long
+/// string costs nothing extra. This is the one length check for a string that may not be empty.
+pub(crate) fn has_min_length(s: &str) -> bool {
+    s.chars().take(MIN_STRING).count() >= MIN_STRING
+}
+
 fn is_rel_path(s: &str) -> bool {
     let drive = s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         && s.as_bytes().get(1) == Some(&b':');
-    !s.is_empty()
+    has_min_length(s)
         && !s.starts_with(['/', '\\'])
         && !drive
         && !s.contains('\\')
         && !s.split('/').any(|seg| seg == "..")
 }
 
-/// The shape of a style preset file.
+/// The shape of a style preset file that the core pack ships.
 #[must_use]
 pub fn style_shape() -> Shape {
     table(
@@ -625,6 +636,7 @@ pub fn style_shape() -> Shape {
             ),
             ("categories", keyed(category_settings())),
             ("rules", keyed(rule_level())),
+            ("genre_settings", Shape::Bool),
             (
                 "terms",
                 table(
@@ -644,6 +656,16 @@ pub fn style_shape() -> Shape {
         ],
         &["schema_version"],
     )
+}
+
+/// The shape of a style preset file that a plugin ships: the core shape without the core-only
+/// key `genre_settings`, which the checker then reports as an unknown key.
+fn plugin_style_shape() -> Shape {
+    let mut shape = style_shape();
+    if let Shape::Table(t) = &mut shape {
+        t.fields.retain(|(name, _)| *name != "genre_settings");
+    }
+    shape
 }
 
 /// The shape of the `slopvac:` block of a document's front matter.
@@ -760,7 +782,7 @@ fn child(path: &[String], seg: &str) -> Vec<String> {
 fn check(ctx: &mut Ctx<'_>, node: &Node, shape: &Shape, path: &[String]) {
     match shape {
         Shape::NonEmptyStr => match &node.value {
-            Value::Str(s) if s.chars().take(MIN_STRING).count() < MIN_STRING => {
+            Value::Str(s) if !has_min_length(s) => {
                 ctx.value_error(
                     node,
                     path,
@@ -864,15 +886,18 @@ fn check_map(
 
 fn check_version_value(ctx: &mut Ctx<'_>, node: &Node, path: &[String]) {
     match node.value {
-        Value::Int(3) => {}
-        Value::Int(n) if n > 3 => ctx.value_error(
+        Value::Int(n) if n == SUPPORTED => {}
+        Value::Int(n) if n > SUPPORTED => ctx.value_error(
             node,
             path,
             ConfigText::VersionNewer {
                 version: n.to_string(),
             }
             .to_string(),
-            ConfigPhrase::LabelReadsVersion3.text(),
+            ConfigText::LabelReadsSupportedVersion {
+                supported: SUPPORTED.to_string(),
+            }
+            .to_string(),
             Some(ConfigPhrase::HelpUpgrade.text()),
         ),
         Value::Int(n) => ctx.value_error(
@@ -880,12 +905,24 @@ fn check_version_value(ctx: &mut Ctx<'_>, node: &Node, path: &[String]) {
             path,
             ConfigText::VersionUnsupported {
                 version: n.to_string(),
+                supported: SUPPORTED.to_string(),
             }
             .to_string(),
-            ConfigPhrase::LabelMustBe3.text(),
+            ConfigText::LabelMustBeSupportedVersion {
+                supported: SUPPORTED.to_string(),
+            }
+            .to_string(),
             Some(ConfigPhrase::HelpMigrateVersion.text()),
         ),
-        _ => ctx.type_error(node, path, ConfigPhrase::KindIntegerThree.as_static(), None),
+        _ => ctx.type_error(
+            node,
+            path,
+            &ConfigText::KindSupportedVersion {
+                supported: SUPPORTED.to_string(),
+            }
+            .to_string(),
+            None,
+        ),
     }
 }
 
@@ -1216,7 +1253,7 @@ pub fn validate_config(root: &Node, text: &str) -> Vec<Diagnostic> {
     ctx.out
 }
 
-/// Check a parsed style preset against the style schema.
+/// Check a parsed style preset that the core pack ships against the style schema.
 #[must_use]
 pub fn validate_style(root: &Node, text: &str) -> Vec<Diagnostic> {
     let mut ctx = Ctx {
@@ -1224,6 +1261,18 @@ pub fn validate_style(root: &Node, text: &str) -> Vec<Diagnostic> {
         out: Vec::new(),
     };
     check(&mut ctx, root, &style_shape(), &[]);
+    ctx.out
+}
+
+/// As [`validate_style`], for a style preset that a plugin ships. `genre_settings` is a
+/// core-only key, so a plugin style that sets it gets the error of an unknown key.
+#[must_use]
+pub fn validate_plugin_style(root: &Node, text: &str) -> Vec<Diagnostic> {
+    let mut ctx = Ctx {
+        text,
+        out: Vec::new(),
+    };
+    check(&mut ctx, root, &plugin_style_shape(), &[]);
     ctx.out
 }
 
@@ -1271,3 +1320,11 @@ pub fn validate_directive(node: &Node, text: &str) -> Vec<Diagnostic> {
 
 #[cfg(test)]
 mod patterns;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_default_locale_is_a_locale() {
+        assert!(super::LOCALES.contains(&super::DEFAULT_LOCALE));
+    }
+}

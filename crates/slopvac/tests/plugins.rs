@@ -6,6 +6,9 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
+mod signed_fixture;
+
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
@@ -63,1146 +66,3014 @@ impl Sandbox {
     }
 }
 
-#[test]
-fn plugins_help_lists_the_group_subcommands() {
-    let sandbox = Sandbox::new();
-    let assert = sandbox
-        .slopvac()
-        .args(["plugins", "--help"])
-        .assert()
-        .success();
-    let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
-    for name in [
-        "list", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
-        "rotate", "new", "validate", "test", "build", "publish",
-    ] {
+/// A data plugin manifest that meets the manifest schema, for plugin `id` at `version`.
+fn data_manifest(id: &str, version: &str) -> String {
+    format!(
+        "schema_version = 3\nid = \"{id}\"\nversion = \"{version}\"\nslopvac_api = 1\nkind = \"data\"\n"
+    )
+}
+
+mod conformance {
+    use super::*;
+    #[test]
+    fn plugins_help_lists_the_group_subcommands() {
+        let sandbox = Sandbox::new();
+        let assert = sandbox
+            .slopvac()
+            .args(["plugins", "--help"])
+            .assert()
+            .success();
+        let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+        for name in [
+            "list", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
+            "rotate", "new", "validate", "test", "build", "publish",
+        ] {
+            assert!(
+                out.lines().any(|l| l.trim_start().starts_with(name)),
+                "{name} missing:\n{out}"
+            );
+        }
+    }
+
+    #[test]
+    fn status_in_a_project_with_no_lockfile_passes() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .args(["plugins", "status"])
+            .assert()
+            .success();
+    }
+
+    /// Conformance: N4
+    #[test]
+    fn sync_exits_0_when_the_lock_is_in_place() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            data_manifest("style", "1.0.0"),
+        )
+        .unwrap();
+        fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/style\"\ndigest = \"{digest}\"\n"
+        ));
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success()
+            .stdout(predicate::str::starts_with("style 1.0.0: in place\n"));
+    }
+
+    /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
+    fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
+        sandbox.dir.path().join("home/state/slopvac/trust.json")
+    }
+
+    /// A version 2 trust store whose one key pin names no registry host.
+    fn write_hostless_pin(sandbox: &Sandbox) -> String {
+        let key = minisign::KeyPair::generate_unencrypted_keypair()
+            .unwrap()
+            .pk
+            .to_base64();
+        let fingerprint = slopvac_plugins::sign::PublicKey::from_base64(&key)
+            .unwrap()
+            .fingerprint();
+        let text = format!(
+            "{{\"schema_version\":2,\"records\":[],\"pins\":[{{\"namespace\":\"acme\",\"fingerprint\":\"{fingerprint}\",\"key\":\"{key}\",\"pinned_at\":\"2026-11-01T00:00:00Z\"}}]}}"
+        );
+        let file = trust_file(sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, &text).unwrap();
+        text
+    }
+
+    /// Every `plugins` command builds its key policy from the trust store's pins, so a store whose
+    /// pins cannot be read stops the command, and is never read as a store without pins.
+    #[rstest::rstest]
+    #[case::status(&["--offline", "plugins", "status"])]
+    #[case::sync(&["--offline", "plugins", "sync"])]
+    fn k23_a_pin_without_a_registry_host_is_a_damaged_store_that_stops_the_command(
+        #[case] args: &[&str],
+    ) {
+        let sandbox = Sandbox::new();
+        let before = write_hostless_pin(&sandbox);
+        let out = sandbox.slopvac().args(args).assert().code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[plugins-store-failed]: the trust store <external>/trust.json is damaged: a key pin names no registry host\n"
+        );
+        assert_eq!(fs::read_to_string(trust_file(&sandbox)).unwrap(), before);
+    }
+
+    /// The store of [`write_hostless_pin`] as version 1, the form before pins named a host.
+    fn write_version_1_pin(sandbox: &Sandbox) -> String {
+        let text =
+            write_hostless_pin(sandbox).replacen("\"schema_version\":2", "\"schema_version\":1", 1);
+        fs::write(trust_file(sandbox), &text).unwrap();
+        text
+    }
+
+    /// A version 1 store with a key pin is a damaged store that stops the command: nothing is
+    /// migrated, and the file is kept as it is.
+    #[rstest::rstest]
+    #[case::status(&["--offline", "plugins", "status"])]
+    #[case::sync(&["--offline", "plugins", "sync"])]
+    fn a_version_1_store_with_a_pin_is_a_damaged_store_that_stops_the_command(
+        #[case] args: &[&str],
+    ) {
+        let sandbox = Sandbox::new();
+        let before = write_version_1_pin(&sandbox);
+        let out = sandbox.slopvac().args(args).assert().code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[plugins-store-failed]: the trust store <external>/trust.json is damaged: unsupported schema_version\n"
+        );
+        assert_eq!(fs::read_to_string(trust_file(&sandbox)).unwrap(), before);
+    }
+
+    /// A version 2 pin of a fresh key on `registry`, as `plugins pin` writes it.
+    fn pin_json(registry: &str, key: &str) -> String {
+        format!(
+            "{{\"registry\":\"{registry}\",\"namespace\":\"acme\",\"fingerprint\":\"LEAKME-SECRET-123\",\"key\":\"{key}\",\"pinned_at\":\"2026-11-01T00:00:00Z\"}}"
+        )
+    }
+
+    fn fresh_key() -> String {
+        minisign::KeyPair::generate_unencrypted_keypair()
+            .unwrap()
+            .pk
+            .to_base64()
+    }
+
+    /// A kind of damage to a trust store that is not a parse failure.
+    #[derive(Debug, Clone, Copy)]
+    enum Damage {
+        OverCap,
+        PinDuplicate,
+        UnknownField,
+        PinKey,
+        RecordHash,
+    }
+
+    /// A damaged store of each kind. Where the kind has a field of its own, that field holds the
+    /// secret-looking marker that the test looks for in the output.
+    fn damaged_store(kind: Damage) -> String {
+        let store = |records: &str, pins: &str| {
+            format!("{{\"schema_version\":2,\"records\":[{records}],\"pins\":[{pins}]}}")
+        };
+        match kind {
+            Damage::OverCap => format!(
+                "{}{}",
+                store("", &pin_json("ghcr.io", &fresh_key())),
+                " ".repeat(8 << 20)
+            ),
+            Damage::PinDuplicate => store(
+                "",
+                &format!(
+                    "{},{}",
+                    pin_json("ghcr.io", &fresh_key()),
+                    pin_json("ghcr.io:443", &fresh_key())
+                ),
+            ),
+            Damage::UnknownField => {
+                "{\"schema_version\":2,\"records\":[],\"pins\":[],\"LEAKME-SECRET-123\":1}"
+                    .to_owned()
+            }
+            Damage::PinKey => store("", &pin_json("ghcr.io", "LEAKME-SECRET-123")),
+            Damage::RecordHash => store(
+                "{\"hash\":\"sha256:LEAKME-SECRET-123\",\"name\":\"fmt\",\"version\":null,\"source\":\"test\",\
+                 \"key_fingerprint\":null,\"declaration\":{\"network\":false,\"hooks\":[],\
+                 \"required_features\":[],\"optional_features\":[]},\"recorded_at\":\"2026-11-01T00:00:00Z\"}",
+                "",
+            ),
+        }
+    }
+
+    /// The command names each kind of damage other than a parse failure with its fixed catalog
+    /// phrase, and no part of the file reaches the output. The command leaves the file as it is.
+    /// The two tests above cover a schema version that this build does not read and a pin with no
+    /// registry host.
+    #[rstest::rstest]
+    #[case::over_cap(Damage::OverCap, &["status"], "larger than 8 MiB")]
+    #[case::pin_duplicate(
+        Damage::PinDuplicate,
+        &["status"],
+        "two key pins name the same registry host and namespace"
+    )]
+    #[case::unknown_field(Damage::UnknownField, &["status"], "it does not hold a valid trust store")]
+    #[case::pin_key(
+        Damage::PinKey,
+        &["status"],
+        "a key pin holds a key that is not a minisign public key"
+    )]
+    #[case::record_hash(
+        Damage::RecordHash,
+        &["untrust", "fmt"],
+        "a trust record holds a hash that is not a content hash"
+    )]
+    fn a_damaged_store_is_named_with_its_fixed_phrase_and_quotes_nothing(
+        #[case] kind: Damage,
+        #[case] command: &[&str],
+        #[case] phrase: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let before = damaged_store(kind);
+        let file = trust_file(&sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, &before).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins"])
+            .args(command)
+            .assert()
+            .code(2);
+
+        let (stdout, stderr) = (
+            String::from_utf8(out.get_output().stdout.clone()).unwrap(),
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+        );
+        assert_eq!(
+            stderr,
+            format!(
+                "error[plugins-store-failed]: the trust store <external>/trust.json is damaged: {phrase}\n"
+            )
+        );
+        for part in ["LEAKME", "SECRET", "-123"] {
+            assert!(
+                !stdout.contains(part) && !stderr.contains(part),
+                "{stdout}{stderr}"
+            );
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    }
+
+    /// `pin` and `rotate` refuse a reserved namespace before the trust store is read, so a damaged
+    /// store does not hide the refusal.
+    #[rstest::rstest]
+    #[case::pin_core(&["plugins", "pin", "core", &"a".repeat(64), "--key", "missing.pub"], "core")]
+    #[case::rotate_slopvac(
+        &["plugins", "rotate", "slopvac", &"a".repeat(64), "--statement", "m", "--old-signature", "m", "--new-signature", "m"],
+        "slopvac"
+    )]
+    fn a_reserved_namespace_is_refused_before_a_damaged_store_is_read(
+        #[case] args: &[&str],
+        #[case] namespace: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let file = trust_file(&sandbox);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "{not json").unwrap();
+        let out = sandbox.slopvac().args(args).assert().code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            format!(
+                "error[namespace-reserved]: namespace `{namespace}` is reserved; no key can be pinned for it\n"
+            )
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{not json");
+    }
+
+    /// The plugin store is the per-user data directory (doctor.md, "Directories"), never the cache.
+    #[test]
+    fn sync_writes_the_plugin_store_to_the_data_directory_and_not_the_cache() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        let home = sandbox.dir.path().join("home");
         assert!(
-            out.lines().any(|l| l.trim_start().starts_with(name)),
-            "{name} missing:\n{out}"
+            home.join("data/slopvac/trees").is_dir(),
+            "no store in the data directory"
+        );
+        assert!(
+            !home.join("cache/slopvac").exists(),
+            "the cache directory holds a store"
         );
     }
-}
 
-#[test]
-fn status_in_a_project_with_no_lockfile_passes() {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .args(["plugins", "status"])
-        .assert()
-        .success();
-}
+    #[test]
+    fn sync_of_an_unsigned_oci_plugin_exits_2_with_its_own_code() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://registry.invalid/acme/style:1.0.0\"\n\
+             digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+        );
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[sync-unsigned]: "));
+    }
 
-#[test]
-fn sync_exits_0_when_the_lock_is_in_place() {
-    let sandbox = Sandbox::new();
-    let plugin = sandbox.project().join("plugins/style");
-    fs::create_dir_all(&plugin).unwrap();
-    fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-    let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
-    sandbox.write_lock(&format!(
-        "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"plugins/style\"\ndigest = \"{digest}\"\n"
-    ));
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success()
-        .stdout(predicate::str::starts_with("style 1.0.0: in place\n"));
-}
+    /// A lock entry with a signature record, for an OCI plugin that no cache holds.
+    const SIGNED_UNCACHED: &str = "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nsource = \"oci://registry.invalid/acme/style:1.0.0\"\n\
+        digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n\
+        [plugins.signature]\nkey_id = \"A1B2C3D4E5F60718\"\nnot_before = \"2026-11-01T00:00:00Z\"\n";
 
-/// The plugin store is the per-user data directory (doctor.md, "Directories"), never the cache.
-#[test]
-fn sync_writes_the_plugin_store_to_the_data_directory_and_not_the_cache() {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success();
-    let home = sandbox.dir.path().join("home");
-    assert!(
-        home.join("data/slopvac/trees").is_dir(),
-        "no store in the data directory"
-    );
-    assert!(
-        !home.join("cache/slopvac").exists(),
-        "the cache directory holds a store"
-    );
-}
+    /// Offline mode from any source stops the run before the registry: the cache has no copy, so
+    /// the failure is the offline one. A run that went online would fail another way.
+    ///
+    /// Conformance: N2
+    #[rstest::rstest]
+    #[case::flag(&["--offline", "plugins", "sync"], &[], None)]
+    #[case::environment(&["plugins", "sync"], &[("SLOPVAC_OFFLINE", "1")], None)]
+    #[case::project_config(
+        &["plugins", "sync"], &[], Some(("slopvac.toml", "schema_version = 3\n[network]\noffline = true\n"))
+    )]
+    #[case::extended_config(
+        &["plugins", "sync"], &[], Some(("slopvac.toml", "schema_version = 3\nextends = [\"base.toml\"]\n"))
+    )]
+    #[case::extended_true_then_project_false(
+        &["plugins", "sync"], &[], Some((
+            "slopvac.toml",
+            "schema_version = 3\nextends = [\"base.toml\"]\n[network]\noffline = false\n"
+        ))
+    )]
+    fn sync_offline_from_any_source_reports_the_missing_cache_entry(
+        #[case] args: &[&str],
+        #[case] vars: &[(&str, &str)],
+        #[case] config: Option<(&str, &str)>,
+    ) {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        if let Some((name, text)) = config {
+            fs::write(sandbox.project().join(name), text).unwrap();
+            fs::write(
+                sandbox.project().join("base.toml"),
+                "schema_version = 3\n[network]\noffline = true\n",
+            )
+            .unwrap();
+        }
+        sandbox
+            .slopvac()
+            .envs(vars.iter().copied())
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[offline-plugin-missing]: ",
+            ));
+    }
 
-#[test]
-fn sync_of_an_unsigned_oci_plugin_exits_2_with_its_own_code() {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(
-        "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"oci://registry.invalid/acme/style:1.0.0\"\n\
-         digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
-    );
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[sync-unsigned]: "));
-}
+    /// The network boundary of a run: a local proxy that counts every connection the binary opens.
+    /// The registry and revocation clients read the proxy settings of the environment, so any
+    /// request, the revocation fetch included, reaches it. It answers nothing.
+    struct NetworkTally {
+        port: u16,
+        listener: Arc<TcpListener>,
+        seen: Arc<AtomicUsize>,
+        stop: Arc<AtomicBool>,
+        worker: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+    }
 
-/// A lock entry with a signature record, for an OCI plugin that no cache holds.
-const SIGNED_UNCACHED: &str = "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
-    slopvac_api = 1\nsource = \"oci://registry.invalid/acme/style:1.0.0\"\n\
-    digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n\
-    [plugins.signature]\nkey_id = \"A1B2C3D4E5F60718\"\nnot_before = \"2026-11-01T00:00:00Z\"\n";
+    impl NetworkTally {
+        fn start() -> Self {
+            let listener = Arc::new(TcpListener::bind("127.0.0.1:0").expect("bind"));
+            listener.set_nonblocking(true).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (seen, stop) = (
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(AtomicBool::new(false)),
+            );
+            let (count, done) = (Arc::clone(&seen), Arc::clone(&stop));
+            let accepting = Arc::clone(&listener);
+            let worker = std::thread::spawn(move || {
+                let listener = accepting;
+                while !done.load(Ordering::Acquire) {
+                    match listener.accept() {
+                        Ok(_) => {
+                            count.fetch_add(1, Ordering::AcqRel);
+                        }
+                        Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                    }
+                }
+            });
+            Self {
+                port,
+                listener,
+                seen,
+                stop,
+                worker: std::sync::Mutex::new(Some(worker)),
+            }
+        }
 
-/// Offline mode from any source stops the run before the registry: the cache has no copy, so
-/// the failure is the offline one. A run that went online would fail another way.
-#[rstest::rstest]
-#[case::flag(&["--offline", "plugins", "sync"], &[], None)]
-#[case::environment(&["plugins", "sync"], &[("SLOPVAC_OFFLINE", "1")], None)]
-#[case::project_config(
-    &["plugins", "sync"], &[], Some(("slopvac.toml", "schema_version = 3\n[network]\noffline = true\n"))
-)]
-#[case::extended_config(
-    &["plugins", "sync"], &[], Some(("slopvac.toml", "schema_version = 3\nextends = [\"base.toml\"]\n"))
-)]
-#[case::extended_true_then_project_false(
-    &["plugins", "sync"], &[], Some((
-        "slopvac.toml",
-        "schema_version = 3\nextends = [\"base.toml\"]\n[network]\noffline = false\n"
-    ))
-)]
-fn sync_offline_from_any_source_reports_the_missing_cache_entry(
-    #[case] args: &[&str],
-    #[case] vars: &[(&str, &str)],
-    #[case] config: Option<(&str, &str)>,
-) {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    if let Some((name, text)) = config {
-        fs::write(sandbox.project().join(name), text).unwrap();
+        /// Every connection opened so far. Call it after the child exits. It stops the background
+        /// thread and joins it, so a connection that thread accepted is in the count, and then
+        /// accepts every connection still waiting in the listen queue. A later call drains the
+        /// queue again.
+        fn requests(&self) -> usize {
+            self.stop.store(true, Ordering::Release);
+            if let Some(worker) = self.worker.lock().unwrap().take() {
+                worker.join().unwrap();
+            }
+            while self.listener.accept().is_ok() {
+                self.seen.fetch_add(1, Ordering::AcqRel);
+            }
+            self.seen.load(Ordering::Acquire)
+        }
+
+        /// Route every request of `cmd` through this proxy.
+        fn route(&self, cmd: &mut Command) {
+            let url = format!("http://127.0.0.1:{}", self.port);
+            for var in [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+            ] {
+                cmd.env(var, &url);
+            }
+            for var in ["NO_PROXY", "no_proxy"] {
+                cmd.env_remove(var);
+            }
+        }
+    }
+
+    impl Drop for NetworkTally {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+        }
+    }
+
+    /// `rotate` through the binary with a signature file over its 4 KiB cap, online, with stdin
+    /// closed and every request routed to the tally: it exits 2 with the `rotation-invalid` refusal
+    /// that names the file, opens no connection, and keeps the pin.
+    #[test]
+    fn rotate_with_a_signature_file_over_its_cap_exits_2_names_the_file_and_opens_no_connection() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let file = sandbox.dir.path().join("acme.pub");
+        fs::write(
+            &file,
+            format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        )
+        .unwrap();
+        let fp = key.public().fingerprint();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "pin", "acme", &fp, "--key"])
+            .arg(&file)
+            .assert()
+            .success();
+        let new = signed_fixture::Key::secondary();
+        let (old_pk, new_pk) = (key.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_pk.to_base64(),
+            new_pk.key_id(),
+            old_pk.key_id()
+        );
+        let dir = sandbox.dir.path();
+        fs::write(dir.join("rotation.json"), &statement).unwrap();
+        fs::write(dir.join("old.minisig"), vec![b'x'; 4097]).unwrap();
+        fs::write(dir.join("new.minisig"), new.sign(statement.as_bytes())).unwrap();
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        let rotated = cmd
+            .args(["plugins", "rotate", "acme", &new_pk.fingerprint()])
+            .arg("--statement")
+            .arg(dir.join("rotation.json"))
+            .arg("--old-signature")
+            .arg(dir.join("old.minisig"))
+            .arg("--new-signature")
+            .arg(dir.join("new.minisig"))
+            .write_stdin(Vec::<u8>::new())
+            .timeout(std::time::Duration::from_secs(20))
+            .assert()
+            .code(2);
+        assert_eq!(
+            String::from_utf8(rotated.get_output().stderr.clone()).unwrap(),
+            "error[rotation-invalid]: rotation refused: <external>/old.minisig cannot be read or holds more than 4 KiB\n"
+        );
+        assert_eq!(tally.requests(), 0, "rotate opened a connection");
+        let pins = slopvac_plugins::trust::TrustStore::open(trust_file(&sandbox).parent().unwrap())
+            .pinned_map()
+            .unwrap();
+        let pinned: Vec<(String, String, Vec<String>)> = pins
+            .iter()
+            .map(|(scope, keys)| {
+                (
+                    scope.registry().to_owned(),
+                    scope.namespace().to_owned(),
+                    keys.iter()
+                        .map(slopvac_plugins::sign::PublicKey::fingerprint)
+                        .collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            pinned,
+            [("ghcr.io".to_owned(), "acme".to_owned(), vec![fp])]
+        );
+    }
+
+    /// Sticky offline: the extended file turns it on, the project turns it off, and the run opens no
+    /// connection at all, the revocation fetch included.
+    #[test]
+    fn sticky_offline_opens_no_connection_when_a_later_layer_says_false() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\nextends = [\"base.toml\"]\n[network]\noffline = false\n",
+        )
+        .unwrap();
         fs::write(
             sandbox.project().join("base.toml"),
             "schema_version = 3\n[network]\noffline = true\n",
         )
         .unwrap();
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        cmd.args(["plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[offline-plugin-missing]: ",
+            ));
+        assert_eq!(tally.requests(), 0, "an offline run opened a connection");
     }
-    sandbox
-        .slopvac()
-        .envs(vars.iter().copied())
-        .args(args)
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[offline-plugin-missing]: ",
-        ));
-}
 
-/// The network boundary of a run: a local proxy that counts every connection the binary opens.
-/// The registry and revocation clients read the proxy settings of the environment, so any
-/// request, the revocation fetch included, reaches it. It answers nothing.
-struct NetworkTally {
-    port: u16,
-    seen: Arc<AtomicUsize>,
-    stop: Arc<AtomicBool>,
-}
+    /// `SLOPVAC_OFFLINE=1` in the environment with `[network] offline = false` in the config stays
+    /// offline: the sync stops at the missing cache entry and never reaches the registry.
+    ///
+    /// Conformance: N3
+    #[test]
+    fn the_environment_stays_offline_when_the_config_says_false() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[network]\noffline = false\n",
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[offline-plugin-missing]: ",
+            ));
+    }
 
-impl NetworkTally {
-    fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        listener.set_nonblocking(true).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (seen, stop) = (
-            Arc::new(AtomicUsize::new(0)),
-            Arc::new(AtomicBool::new(false)),
+    /// The control for the test above: an online run does reach the tally, so a count of zero
+    /// there means the run stayed off the network.
+    #[test]
+    fn an_online_sync_reaches_the_network_tally() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        cmd.args(["plugins", "sync"]).assert().code(2);
+        assert!(
+            tally.requests() > 0,
+            "the tally saw no connection from an online run"
         );
-        let (count, done) = (Arc::clone(&seen), Arc::clone(&stop));
-        std::thread::spawn(move || {
-            while !done.load(Ordering::Acquire) {
-                match listener.accept() {
-                    Ok(_) => {
-                        count.fetch_add(1, Ordering::AcqRel);
-                    }
-                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+    }
+
+    /// A config id longer than the limit passes the config check but is not a valid plugin id. It
+    /// stops the run, and the message names the entry and never the value. (The config check itself
+    /// refuses an id with bad characters.) The code is `config-invalid-value`, as contract ruled.
+    #[test]
+    fn a_too_long_plugin_id_in_the_config_exits_2_and_names_no_value() {
+        let id = "a".repeat(5000);
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            format!(
+                "schema_version = 3\n[[plugins]]\nid = \"{id}\"\nsource = \"oci://registry.invalid/acme/x\"\n"
+            ),
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
+            .stderr(predicate::str::contains("plugin entry 1"))
+            .stderr(predicate::str::contains(&id).not());
+    }
+
+    /// A range that does not parse must stop the run and name the plugin, never the value.
+    #[test]
+    fn an_invalid_version_range_in_the_config_exits_2_and_names_the_plugin() {
+        let sandbox = Sandbox::new();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"oci://registry.invalid/acme/style\"\n\
+             version = \"bogus-range\"\n",
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "list"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
+            .stderr(predicate::str::contains("plugin `style`"))
+            .stderr(predicate::str::contains("bogus-range").not());
+    }
+
+    #[test]
+    fn sync_without_a_lock_passes_outside_ci() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+    }
+
+    /// Conformance: N7
+    #[test]
+    fn sync_in_ci_without_a_lock_exits_2() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[plugins-lock-unreadable]: ",
+            ));
+    }
+
+    const STYLE_CONFIG: &str = "schema_version = 3\n[[plugins]]\nid = \"style\"\n\
+        source = \"oci://registry.invalid/acme/style\"\n";
+
+    #[test]
+    fn sync_in_ci_exits_2_when_a_configured_plugin_is_not_in_the_lock() {
+        let sandbox = Sandbox::new();
+        // A lock needs at least one entry to be valid, so it locks another plugin that the config
+        // also drops. The `unlocked` line is the one under test.
+        sandbox.write_lock(&SIGNED_UNCACHED.replace("\"style\"", "\"other\""));
+        fs::write(sandbox.project().join("slopvac.toml"), STYLE_CONFIG).unwrap();
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
+            .stderr(predicate::str::contains(
+                "the lock does not match the configured plugins:",
+            ))
+            .stderr(predicate::str::contains("unlocked: style"));
+    }
+
+    #[test]
+    fn sync_in_ci_exits_2_when_a_locked_plugin_is_no_longer_configured() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
+            .stderr(predicate::str::contains("removed: style"));
+    }
+
+    /// The lock bytes, to show that a refused CI sync leaves the file as it found it.
+    fn lock_bytes(sandbox: &Sandbox) -> Vec<u8> {
+        fs::read(sandbox.project().join(".slopvac/plugins.lock")).unwrap()
+    }
+
+    /// Writes each `(path, text)` under the project. A path may climb out of it with `..`.
+    fn write_files(sandbox: &Sandbox, files: &[(&str, &str)]) {
+        for (name, text) in files {
+            let path = sandbox.project().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+    }
+
+    /// A config entry for `style` with `source` and an optional version requirement.
+    fn style_entry(source: &str, version: Option<&str>) -> String {
+        let version = version.map_or_else(String::new, |v| format!("version = \"{v}\"\n"));
+        format!("schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"{source}\"\n{version}")
+    }
+
+    /// In CI, a configured source that names another source than the lock, or a locked version
+    /// that the configured requirement does not allow, fails before any fetch. The line names the
+    /// plugin, and the lockfile is unchanged.
+    ///
+    /// Conformance: N7
+    #[rstest::rstest]
+    #[case::other_repository(
+        style_entry("oci://registry.invalid/acme/other", None),
+        "source: style is configured with a different source from its lock entry"
+    )]
+    #[case::other_registry_port(
+        style_entry("oci://registry.invalid:5000/acme/style", None),
+        "source: style is configured with a different source from its lock entry"
+    )]
+    #[case::path_against_oci(
+        style_entry("plugins/style", None),
+        "source: style is configured with a different source from its lock entry"
+    )]
+    #[case::out_of_range(
+        style_entry("oci://registry.invalid/acme/style", Some("^2")),
+        "out of range: style is locked at 1.0.0, which the configured requirement ^2 does not allow"
+    )]
+    fn sync_in_ci_exits_2_on_config_drift_and_leaves_the_lock(
+        #[case] config: String,
+        #[case] line: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+        let before = lock_bytes(&sandbox);
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
+            .stderr(predicate::str::contains(line));
+        assert_eq!(lock_bytes(&sandbox), before);
+    }
+
+    /// The documented config form names an OCI repository with no tag, and the lock pins the tag
+    /// of the version. They match, so the run goes on to the cache, which here has no copy.
+    #[rstest::rstest]
+    #[case::untagged(style_entry("oci://registry.invalid/acme/style", None))]
+    #[case::untagged_with_a_requirement(style_entry(
+        "oci://registry.invalid/acme/style",
+        Some("1.0.0")
+    ))]
+    #[case::other_tag(style_entry("oci://registry.invalid/acme/style:latest", None))]
+    fn sync_in_ci_matches_an_untagged_oci_source_with_the_locked_tag(#[case] config: String) {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[offline-plugin-missing]: ",
+            ));
+    }
+
+    /// Outside CI, sync does not compare the config with the lock.
+    #[test]
+    fn sync_outside_ci_ignores_a_configured_source_that_differs() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            style_entry("oci://registry.invalid/acme/other", Some("^2")),
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[offline-plugin-missing]: ",
+            ));
+    }
+
+    /// A project plugin at `plugins/style`, locked by its tree hash at that root-relative path.
+    fn lock_path_plugin(sandbox: &Sandbox) {
+        let plugin = sandbox.project().join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            data_manifest("style", "1.0.0"),
+        )
+        .unwrap();
+        fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/style\"\ndigest = \"{digest}\"\n"
+        ));
+    }
+
+    /// A config path is relative to the file that declares it. Read that way, each of these names
+    /// the locked `plugins/style`, so CI sync installs it in place.
+    #[rstest::rstest]
+    #[case::root_config(&[("slopvac.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n")])]
+    #[case::extends_from_a_subdirectory(&[
+        ("slopvac.toml", "schema_version = 3\nextends = [\"config/base.toml\"]\n"),
+        ("config/base.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"../plugins/style\"\n"),
+    ])]
+    #[case::extends_from_outside_the_project(&[
+        ("slopvac.toml", "schema_version = 3\nextends = [\"../shared/base.toml\"]\n"),
+        ("../shared/base.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"../project/plugins/style\"\n"),
+    ])]
+    fn sync_in_ci_resolves_a_path_source_against_its_config_file(#[case] files: &[(&str, &str)]) {
+        let sandbox = Sandbox::new();
+        lock_path_plugin(&sandbox);
+        write_files(&sandbox, files);
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success()
+            .stdout(predicate::str::starts_with("style 1.0.0: in place\n"));
+    }
+
+    /// A path that resolves to another directory than the locked one is drift.
+    #[rstest::rstest]
+    #[case::other_directory(&[("slopvac.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/other\"\n")])]
+    #[case::root_path_in_a_subdirectory_file(&[
+        ("slopvac.toml", "schema_version = 3\nextends = [\"config/base.toml\"]\n"),
+        ("config/base.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n"),
+    ])]
+    fn sync_in_ci_exits_2_when_a_path_source_resolves_elsewhere(#[case] files: &[(&str, &str)]) {
+        let sandbox = Sandbox::new();
+        lock_path_plugin(&sandbox);
+        write_files(&sandbox, files);
+        let before = lock_bytes(&sandbox);
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
+            .stderr(predicate::str::contains(
+                "source: style is configured with a different source from its lock entry",
+            ));
+        assert_eq!(lock_bytes(&sandbox), before);
+    }
+
+    /// A source that the lock would refuse makes the config invalid for every `plugins` command,
+    /// in CI or not. The message names the plugin, never the value.
+    #[rstest::rstest]
+    #[case::sync_in_ci(&["--offline", "plugins", "sync"], true)]
+    #[case::sync(&["--offline", "plugins", "sync"], false)]
+    #[case::status(&["--offline", "plugins", "status"], false)]
+    #[case::list(&["--offline", "plugins", "list"], false)]
+    fn an_invalid_source_in_the_config_fails_every_plugins_command(
+        #[case] args: &[&str],
+        #[case] ci: bool,
+    ) {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            style_entry("http://registry.invalid/acme/style.tar.gz", None),
+        )
+        .unwrap();
+        let mut cmd = sandbox.slopvac();
+        if ci {
+            cmd.env("CI", "true");
+        }
+        cmd.args(args)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
+            .stderr(predicate::str::contains("plugin `style`"))
+            .stderr(predicate::str::contains("registry.invalid").not());
+    }
+
+    /// An `oci://` source with no repository, or with an empty tag, is malformed. The config may
+    /// leave out the tag or digest, but not get one wrong.
+    #[rstest::rstest]
+    #[case::host_only("oci://registry.invalid")]
+    #[case::empty_tag("oci://registry.invalid/acme/style:")]
+    #[case::empty_tag_and_a_digest(
+        "oci://registry.invalid/acme/style:@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    )]
+    fn a_malformed_oci_source_in_the_config_is_invalid(#[case] source: &str) {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            style_entry(source, None),
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
+            .stderr(predicate::str::contains("plugin `style`"));
+    }
+
+    /// An online CI sync refuses drift before it opens any connection, the revocation fetch
+    /// included, and leaves the lock as it found it. The control above shows that an online sync
+    /// does reach the tally.
+    #[test]
+    fn an_online_sync_in_ci_refuses_drift_before_any_request() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(SIGNED_UNCACHED);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            style_entry("oci://registry.invalid/acme/other", None),
+        )
+        .unwrap();
+        let before = lock_bytes(&sandbox);
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        cmd.env("CI", "true")
+            .args(["plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[lock-mismatch]: "));
+        assert_eq!(tally.requests(), 0, "a refused sync opened a connection");
+        assert_eq!(lock_bytes(&sandbox), before);
+    }
+
+    /// A configured source can carry a credential, as user-info (an invalid source) or in a query
+    /// (a valid one that differs from the lock). Neither output stream repeats it.
+    #[rstest::rstest]
+    #[case::user_info(
+        "https://reader:hunter2-secret@registry.invalid/style.tar.gz",
+        "error[config-invalid-value]: "
+    )]
+    #[case::query_token(
+        "https://registry.invalid/style.tar.gz?token=hunter2-secret",
+        "error[lock-mismatch]: "
+    )]
+    fn sync_in_ci_never_prints_a_configured_credential(#[case] source: &str, #[case] start: &str) {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(&SIGNED_UNCACHED.replace(
+            "oci://registry.invalid/acme/style:1.0.0",
+            "https://registry.invalid/style.tar.gz",
+        ));
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            style_entry(source, None),
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(start))
+            .stderr(predicate::str::contains("hunter2-secret").not())
+            .stdout(predicate::str::contains("hunter2-secret").not());
+    }
+
+    /// The plugin host starts this executable as the plugin launcher. The binary has to run that
+    /// mode, or no git plugin source can be fetched.
+    #[test]
+    fn the_binary_runs_as_the_plugin_launcher() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .args([
+                "--slopvac-plugin-launcher",
+                "cpu=60",
+                "nofile=256",
+                "fsize=1048576",
+                "data=4294967296",
+                "sweep=100",
+                "--",
+                "/bin/echo",
+                "launched",
+            ])
+            .assert()
+            .success()
+            .stdout("launched\n");
+    }
+
+    /// A launcher call typed by hand with a part missing is a usage error, not a plugin failure.
+    #[test]
+    fn a_malformed_launcher_invocation_exits_2_with_the_usage_line() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .args(["--slopvac-plugin-launcher", "cpu=60"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("slopvac plugin launcher: "))
+            .stderr(predicate::str::contains("usage: slopvac-plugin-launcher"));
+    }
+
+    /// A valid launcher call hands back the status of the program it ran.
+    #[test]
+    fn a_valid_launcher_invocation_relays_the_exit_status_of_the_program() {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .args([
+                "--slopvac-plugin-launcher",
+                "cpu=60",
+                "nofile=256",
+                "fsize=1048576",
+                "data=4294967296",
+                "sweep=100",
+                "--",
+                "/bin/sh",
+                "-c",
+                "exit 3",
+            ])
+            .assert()
+            .code(3);
+    }
+
+    #[rstest::rstest]
+    #[case::search(&["search", "style"])]
+    #[case::new(&["new", "style"])]
+    #[case::publish(&["publish"])]
+    fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
+        let sandbox = Sandbox::new();
+        sandbox
+            .slopvac()
+            .arg("plugins")
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[command-not-wired]: "));
+    }
+
+    /// A code plugin in the project at `plugins/fmt`, locked by its tree hash.
+    fn lock_code_plugin(sandbox: &Sandbox) {
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\
+             [provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\nhooks = []\n\
+             features = { required = [], optional = [] }\n",
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+    }
+
+    /// The trust store that the sandbox's binary writes to.
+    fn trust_records(sandbox: &Sandbox) -> usize {
+        slopvac_plugins::trust::TrustStore::open(sandbox.dir.path().join("home/state/slopvac"))
+            .records()
+            .unwrap()
+            .len()
+    }
+
+    /// The plugin store of the sandbox, which `plugins sync` fills.
+    fn plugin_store(sandbox: &Sandbox) -> std::path::PathBuf {
+        sandbox.dir.path().join("home/data/slopvac")
+    }
+
+    const PLUGIN_MANIFEST: &str = "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\n\
+        args = [\"--serve\"]\nnetwork = false\nhooks = []\n\
+        features = { required = [], optional = [] }\n";
+
+    /// A `.tar.gz` of a code plugin with this manifest and an empty script.
+    fn plugin_targz(manifest: &str) -> Vec<u8> {
+        use std::io::Write as _;
+        let mut tar = tar::Builder::new(Vec::new());
+        for (name, bytes) in [
+            ("bin/fmt", &b""[..]),
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            tar.append_data(&mut header, name, bytes).unwrap();
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&tar.into_inner().unwrap()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    /// Extract `archive` into a new directory under `scratch` and return its tree hash and place.
+    fn extract_plugin(
+        archive: &[u8],
+        store: &std::path::Path,
+    ) -> slopvac_plugins::extract::Extracted {
+        slopvac_plugins::extract::extract_targz(
+            archive,
+            store,
+            &std::collections::HashSet::<String>::new(),
+            slopvac_plugins::extract::Limits::default(),
+        )
+        .unwrap()
+    }
+
+    /// Move the extracted tree `done` to the place that sync keeps the tree `name`.
+    fn move_tree_to(
+        done: &slopvac_plugins::extract::Extracted,
+        trees: &std::path::Path,
+        name: &slopvac_plugins::extract::TreeHash,
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        // A rename to another directory needs write access to the moved directory.
+        fs::set_permissions(&done.root, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(&done.root, trees.join(format!("tree-{}", name.hex()))).unwrap();
+    }
+
+    /// The debug event of a refused load, after its timestamp and level: the fixed message and
+    /// exactly two fields, the stable `code` of the refusal and the plugin id `fmt`, once each. Any
+    /// other text, such as a path or a refusal sentence, fails.
+    fn assert_debug_line(stderr: &str, code: &str) {
+        let events: Vec<&str> = stderr
+            .lines()
+            .filter(|l| l.contains("plugin loader refused"))
+            .collect();
+        assert_eq!(
+            events.len(),
+            1,
+            "one `plugin loader refused` event:\n{stderr}"
+        );
+        let split = events[0].split_once(" DEBUG ");
+        assert!(split.is_some(), "no DEBUG level: {:?}", events[0]);
+        let (timestamp, event) = split.unwrap();
+        assert!(!timestamp.contains(' '), "{:?}", events[0]);
+        assert_eq!(
+            event.trim_start(),
+            format!("plugin loader refused code=\"{code}\" plugin=fmt"),
+            "{:?}",
+            events[0]
+        );
+    }
+
+    /// One entry of a tree, read without following links.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Entry {
+        File(Vec<u8>),
+        Dir,
+        Link(std::path::PathBuf),
+    }
+
+    /// Every entry under `dir`, by relative path. A link is recorded with its target and never
+    /// followed, so swapping a file for a link to the same bytes shows.
+    fn snapshot(dir: &std::path::Path) -> std::collections::BTreeMap<String, Entry> {
+        fn walk(
+            base: &std::path::Path,
+            dir: &std::path::Path,
+            out: &mut std::collections::BTreeMap<String, Entry>,
+        ) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                let rel = path
+                    .strip_prefix(base)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                let kind = fs::symlink_metadata(&path).unwrap().file_type();
+                if kind.is_symlink() {
+                    out.insert(rel, Entry::Link(fs::read_link(&path).unwrap()));
+                } else if kind.is_dir() {
+                    out.insert(rel, Entry::Dir);
+                    walk(base, &path, out);
+                } else {
+                    out.insert(rel, Entry::File(fs::read(&path).unwrap()));
                 }
             }
-        });
-        Self { port, seen, stop }
-    }
-
-    fn requests(&self) -> usize {
-        self.seen.load(Ordering::Acquire)
-    }
-
-    /// Route every request of `cmd` through this proxy.
-    fn route(&self, cmd: &mut Command) {
-        let url = format!("http://127.0.0.1:{}", self.port);
-        for var in [
-            "HTTP_PROXY",
-            "HTTPS_PROXY",
-            "ALL_PROXY",
-            "http_proxy",
-            "https_proxy",
-            "all_proxy",
-        ] {
-            cmd.env(var, &url);
         }
-        for var in ["NO_PROXY", "no_proxy"] {
-            cmd.env_remove(var);
-        }
+        let mut out = std::collections::BTreeMap::new();
+        walk(dir, dir, &mut out);
+        out
     }
-}
 
-impl Drop for NetworkTally {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+    /// Once sync has installed a code plugin, `plugins trust` records trust from the installed
+    /// files, and `plugins status` then reports the plugin as trusted.
+    #[test]
+    fn trust_of_a_synced_code_plugin_records_trust_and_exits_0() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(
+                "trusted `fmt` with content hash sha256:",
+            ));
+        assert_eq!(trust_records(&sandbox), 1);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "status"])
+            .assert()
+            .success()
+            .stdout(predicate::function(|out: &str| {
+                out.lines().any(|line| {
+                    line.starts_with("fmt 1.0.0 (code): ")
+                        && line.ends_with("; trusted")
+                        && !line.contains("not trusted")
+                })
+            }));
     }
-}
 
-/// Sticky offline: the extended file turns it on, the project turns it off, and the run opens no
-/// connection at all, the revocation fetch included.
-#[test]
-fn sticky_offline_opens_no_connection_when_a_later_layer_says_false() {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        "schema_version = 3\nextends = [\"base.toml\"]\n[network]\noffline = false\n",
-    )
-    .unwrap();
-    fs::write(
-        sandbox.project().join("base.toml"),
-        "schema_version = 3\n[network]\noffline = true\n",
-    )
-    .unwrap();
-    let tally = NetworkTally::start();
-    let mut cmd = sandbox.slopvac();
-    tally.route(&mut cmd);
-    cmd.args(["plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[offline-plugin-missing]: ",
-        ));
-    assert_eq!(tally.requests(), 0, "an offline run opened a connection");
-}
-
-/// The control for the test above: an online run does reach the tally, so a count of zero
-/// there means the run stayed off the network.
-#[test]
-fn an_online_sync_reaches_the_network_tally() {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    let tally = NetworkTally::start();
-    let mut cmd = sandbox.slopvac();
-    tally.route(&mut cmd);
-    cmd.args(["plugins", "sync"]).assert().code(2);
-    assert!(
-        tally.requests() > 0,
-        "the tally saw no connection from an online run"
-    );
-}
-
-/// A config id longer than the limit passes the config check but is not a valid plugin id. It
-/// stops the run, and the message names the entry and never the value. (The config check itself
-/// refuses an id with bad characters.) The code is `config-invalid-value`, as contract ruled.
-#[test]
-fn a_too_long_plugin_id_in_the_config_exits_2_and_names_no_value() {
-    let id = "a".repeat(5000);
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        format!(
-            "schema_version = 3\n[[plugins]]\nid = \"{id}\"\nsource = \"oci://registry.invalid/acme/x\"\n"
-        ),
-    )
-    .unwrap();
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
-        .stderr(predicate::str::contains("plugin entry 1"))
-        .stderr(predicate::str::contains(&id).not());
-}
-
-/// A range that does not parse must stop the run and name the plugin, never the value.
-#[test]
-fn an_invalid_version_range_in_the_config_exits_2_and_names_the_plugin() {
-    let sandbox = Sandbox::new();
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"oci://registry.invalid/acme/style\"\n\
-         version = \"bogus-range\"\n",
-    )
-    .unwrap();
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "list"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
-        .stderr(predicate::str::contains("plugin `style`"))
-        .stderr(predicate::str::contains("bogus-range").not());
-}
-
-#[test]
-fn sync_without_a_lock_passes_outside_ci() {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success();
-}
-
-#[test]
-fn sync_in_ci_without_a_lock_exits_2() {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[plugins-lock-unreadable]: ",
-        ));
-}
-
-const STYLE_CONFIG: &str = "schema_version = 3\n[[plugins]]\nid = \"style\"\n\
-    source = \"oci://registry.invalid/acme/style\"\n";
-
-#[test]
-fn sync_in_ci_exits_2_when_a_configured_plugin_is_not_in_the_lock() {
-    let sandbox = Sandbox::new();
-    // A lock needs at least one entry to be valid, so it locks another plugin that the config
-    // also drops. The `unlocked` line is the one under test.
-    sandbox.write_lock(&SIGNED_UNCACHED.replace("\"style\"", "\"other\""));
-    fs::write(sandbox.project().join("slopvac.toml"), STYLE_CONFIG).unwrap();
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
-        .stderr(predicate::str::contains(
-            "the lock does not match the configured plugins:",
-        ))
-        .stderr(predicate::str::contains("unlocked: style"));
-}
-
-#[test]
-fn sync_in_ci_exits_2_when_a_locked_plugin_is_no_longer_configured() {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        "schema_version = 3\n",
-    )
-    .unwrap();
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
-        .stderr(predicate::str::contains("removed: style"));
-}
-
-/// The lock bytes, to show that a refused CI sync leaves the file as it found it.
-fn lock_bytes(sandbox: &Sandbox) -> Vec<u8> {
-    fs::read(sandbox.project().join(".slopvac/plugins.lock")).unwrap()
-}
-
-/// Writes each `(path, text)` under the project. A path may climb out of it with `..`.
-fn write_files(sandbox: &Sandbox, files: &[(&str, &str)]) {
-    for (name, text) in files {
-        let path = sandbox.project().join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+    /// A locked code plugin with no installed tree fails for that reason, not for a missing loader.
+    /// The debug log names the stable text id of the refusal and the plugin, since the command
+    /// withholds the loader's own text.
+    #[test]
+    fn trust_of_a_locked_code_plugin_that_is_not_synced_exits_2() {
+        let sandbox = Sandbox::new();
+        sandbox.write_lock(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://registry.invalid/acme/fmt:1.0.0\"\n\
+             digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
+        );
+        let out = sandbox
+            .slopvac()
+            .env("SLOPVAC_LOG", "debug")
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "error[plugins-trust-inputs-failed]: ",
+            ))
+            .stderr(predicate::str::contains("the plugin files are not loaded").not());
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_debug_line(&stderr, "plugin-not-installed");
     }
-}
 
-/// A config entry for `style` with `source` and an optional version requirement.
-fn style_entry(source: &str, version: Option<&str>) -> String {
-    let version = version.map_or_else(String::new, |v| format!("version = \"{v}\"\n"));
-    format!("schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"{source}\"\n{version}")
-}
-
-/// In CI, a configured source that names another source than the lock, or a locked version
-/// that the configured requirement does not allow, fails before any fetch. The line names the
-/// plugin, and the lockfile is unchanged.
-#[rstest::rstest]
-#[case::other_repository(
-    style_entry("oci://registry.invalid/acme/other", None),
-    "source: style is configured with a different source from its lock entry"
-)]
-#[case::other_registry_port(
-    style_entry("oci://registry.invalid:5000/acme/style", None),
-    "source: style is configured with a different source from its lock entry"
-)]
-#[case::path_against_oci(
-    style_entry("plugins/style", None),
-    "source: style is configured with a different source from its lock entry"
-)]
-#[case::out_of_range(
-    style_entry("oci://registry.invalid/acme/style", Some("^2")),
-    "out of range: style is locked at 1.0.0, which the configured requirement ^2 does not allow"
-)]
-fn sync_in_ci_exits_2_on_config_drift_and_leaves_the_lock(
-    #[case] config: String,
-    #[case] line: &str,
-) {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
-    let before = lock_bytes(&sandbox);
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
-        .stderr(predicate::str::contains(line));
-    assert_eq!(lock_bytes(&sandbox), before);
-}
-
-/// The documented config form names an OCI repository with no tag, and the lock pins the tag
-/// of the version. They match, so the run goes on to the cache, which here has no copy.
-#[rstest::rstest]
-#[case::untagged(style_entry("oci://registry.invalid/acme/style", None))]
-#[case::untagged_with_a_requirement(style_entry(
-    "oci://registry.invalid/acme/style",
-    Some("1.0.0")
-))]
-#[case::other_tag(style_entry("oci://registry.invalid/acme/style:latest", None))]
-fn sync_in_ci_matches_an_untagged_oci_source_with_the_locked_tag(#[case] config: String) {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[offline-plugin-missing]: ",
-        ));
-}
-
-/// Outside CI, sync does not compare the config with the lock.
-#[test]
-fn sync_outside_ci_ignores_a_configured_source_that_differs() {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        style_entry("oci://registry.invalid/acme/other", Some("^2")),
-    )
-    .unwrap();
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[offline-plugin-missing]: ",
-        ));
-}
-
-/// A project plugin at `plugins/style`, locked by its tree hash at that root-relative path.
-fn lock_path_plugin(sandbox: &Sandbox) {
-    let plugin = sandbox.project().join("plugins/style");
-    fs::create_dir_all(&plugin).unwrap();
-    fs::write(plugin.join("rules.yml"), "a: b\n").unwrap();
-    let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
-    sandbox.write_lock(&format!(
-        "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"plugins/style\"\ndigest = \"{digest}\"\n"
-    ));
-}
-
-/// A config path is relative to the file that declares it. Read that way, each of these names
-/// the locked `plugins/style`, so CI sync installs it in place.
-#[rstest::rstest]
-#[case::root_config(&[("slopvac.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n")])]
-#[case::extends_from_a_subdirectory(&[
-    ("slopvac.toml", "schema_version = 3\nextends = [\"config/base.toml\"]\n"),
-    ("config/base.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"../plugins/style\"\n"),
-])]
-#[case::extends_from_outside_the_project(&[
-    ("slopvac.toml", "schema_version = 3\nextends = [\"../shared/base.toml\"]\n"),
-    ("../shared/base.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"../project/plugins/style\"\n"),
-])]
-fn sync_in_ci_resolves_a_path_source_against_its_config_file(#[case] files: &[(&str, &str)]) {
-    let sandbox = Sandbox::new();
-    lock_path_plugin(&sandbox);
-    write_files(&sandbox, files);
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success()
-        .stdout(predicate::str::starts_with("style 1.0.0: in place\n"));
-}
-
-/// A path that resolves to another directory than the locked one is drift.
-#[rstest::rstest]
-#[case::other_directory(&[("slopvac.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/other\"\n")])]
-#[case::root_path_in_a_subdirectory_file(&[
-    ("slopvac.toml", "schema_version = 3\nextends = [\"config/base.toml\"]\n"),
-    ("config/base.toml", "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n"),
-])]
-fn sync_in_ci_exits_2_when_a_path_source_resolves_elsewhere(#[case] files: &[(&str, &str)]) {
-    let sandbox = Sandbox::new();
-    lock_path_plugin(&sandbox);
-    write_files(&sandbox, files);
-    let before = lock_bytes(&sandbox);
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[lock-mismatch]: "))
-        .stderr(predicate::str::contains(
-            "source: style is configured with a different source from its lock entry",
-        ));
-    assert_eq!(lock_bytes(&sandbox), before);
-}
-
-/// A source that the lock would refuse makes the config invalid for every `plugins` command,
-/// in CI or not. The message names the plugin, never the value.
-#[rstest::rstest]
-#[case::sync_in_ci(&["--offline", "plugins", "sync"], true)]
-#[case::sync(&["--offline", "plugins", "sync"], false)]
-#[case::status(&["--offline", "plugins", "status"], false)]
-#[case::list(&["--offline", "plugins", "list"], false)]
-fn an_invalid_source_in_the_config_fails_every_plugins_command(
-    #[case] args: &[&str],
-    #[case] ci: bool,
-) {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        style_entry("http://registry.invalid/acme/style.tar.gz", None),
-    )
-    .unwrap();
-    let mut cmd = sandbox.slopvac();
-    if ci {
-        cmd.env("CI", "true");
+    /// Trust is pinned to the synced tree: a file changed after sync is refused, and nothing is
+    /// recorded. The debug log names the stable text id of the refusal.
+    #[test]
+    fn trust_of_a_code_plugin_changed_since_sync_exits_2_and_records_nothing() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
+        let original = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            original.replace("hooks = []", "args = [\"--extra\"]\nhooks = []"),
+        )
+        .unwrap();
+        let out = sandbox
+            .slopvac()
+            .env("SLOPVAC_LOG", "debug")
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "error[plugins-trust-inputs-failed]: ",
+            ));
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_debug_line(&stderr, "plugin-tampered");
+        // Checked before the manifest is restored, and in the trust store itself.
+        assert_eq!(trust_records(&sandbox), 0);
     }
-    cmd.args(args)
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
-        .stderr(predicate::str::contains("plugin `style`"))
-        .stderr(predicate::str::contains("registry.invalid").not());
-}
 
-/// An `oci://` source with no repository, or with an empty tag, is malformed. The config may
-/// leave out the tag or digest, but not get one wrong.
-#[rstest::rstest]
-#[case::host_only("oci://registry.invalid")]
-#[case::empty_tag("oci://registry.invalid/acme/style:")]
-#[case::empty_tag_and_a_digest(
-    "oci://registry.invalid/acme/style:@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-)]
-fn a_malformed_oci_source_in_the_config_is_invalid(#[case] source: &str) {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        style_entry(source, None),
-    )
-    .unwrap();
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[config-invalid-value]: "))
-        .stderr(predicate::str::contains("plugin `style`"));
-}
-
-/// An online CI sync refuses drift before it opens any connection, the revocation fetch
-/// included, and leaves the lock as it found it. The control above shows that an online sync
-/// does reach the tally.
-#[test]
-fn an_online_sync_in_ci_refuses_drift_before_any_request() {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(SIGNED_UNCACHED);
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        style_entry("oci://registry.invalid/acme/other", None),
-    )
-    .unwrap();
-    let before = lock_bytes(&sandbox);
-    let tally = NetworkTally::start();
-    let mut cmd = sandbox.slopvac();
-    tally.route(&mut cmd);
-    cmd.env("CI", "true")
-        .args(["plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[lock-mismatch]: "));
-    assert_eq!(tally.requests(), 0, "a refused sync opened a connection");
-    assert_eq!(lock_bytes(&sandbox), before);
-}
-
-/// A configured source can carry a credential, as user-info (an invalid source) or in a query
-/// (a valid one that differs from the lock). Neither output stream repeats it.
-#[rstest::rstest]
-#[case::user_info(
-    "https://reader:hunter2-secret@registry.invalid/style.tar.gz",
-    "error[config-invalid-value]: "
-)]
-#[case::query_token(
-    "https://registry.invalid/style.tar.gz?token=hunter2-secret",
-    "error[lock-mismatch]: "
-)]
-fn sync_in_ci_never_prints_a_configured_credential(#[case] source: &str, #[case] start: &str) {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(&SIGNED_UNCACHED.replace(
-        "oci://registry.invalid/acme/style:1.0.0",
-        "https://registry.invalid/style.tar.gz",
-    ));
-    fs::write(
-        sandbox.project().join("slopvac.toml"),
-        style_entry(source, None),
-    )
-    .unwrap();
-    sandbox
-        .slopvac()
-        .env("CI", "true")
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(start))
-        .stderr(predicate::str::contains("hunter2-secret").not())
-        .stdout(predicate::str::contains("hunter2-secret").not());
-}
-
-/// The plugin host starts this executable as the plugin launcher. The binary has to run that
-/// mode, or no git plugin source can be fetched.
-#[test]
-fn the_binary_runs_as_the_plugin_launcher() {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .args([
-            "--slopvac-plugin-launcher",
-            "cpu=60",
-            "nofile=256",
-            "fsize=1048576",
-            "data=4294967296",
-            "sweep=100",
-            "--",
-            "/bin/echo",
-            "launched",
-        ])
-        .assert()
-        .success()
-        .stdout("launched\n");
-}
-
-/// A launcher call typed by hand with a part missing is a usage error, not a plugin failure.
-#[test]
-fn a_malformed_launcher_invocation_exits_2_with_the_usage_line() {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .args(["--slopvac-plugin-launcher", "cpu=60"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("slopvac plugin launcher: "))
-        .stderr(predicate::str::contains("usage: slopvac-plugin-launcher"));
-}
-
-/// A valid launcher call hands back the status of the program it ran.
-#[test]
-fn a_valid_launcher_invocation_relays_the_exit_status_of_the_program() {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .args([
-            "--slopvac-plugin-launcher",
-            "cpu=60",
-            "nofile=256",
-            "fsize=1048576",
-            "data=4294967296",
-            "sweep=100",
-            "--",
-            "/bin/sh",
-            "-c",
-            "exit 3",
-        ])
-        .assert()
-        .code(3);
-}
-
-#[rstest::rstest]
-#[case::search(&["search", "style"])]
-#[case::pin(&["pin", "acme", "abc"])]
-#[case::rotate(&["rotate", "acme"])]
-#[case::new(&["new", "style"])]
-#[case::publish(&["publish"])]
-fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
-    let sandbox = Sandbox::new();
-    sandbox
-        .slopvac()
-        .arg("plugins")
-        .args(args)
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[command-not-wired]: "));
-}
-
-/// A code plugin in the project at `plugins/fmt`, locked by its tree hash.
-fn lock_code_plugin(sandbox: &Sandbox) {
-    let plugin = sandbox.project().join("plugins/fmt");
-    fs::create_dir_all(plugin.join("bin")).unwrap();
-    fs::write(
-        plugin.join("slopvac-plugin.toml"),
-        "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\
-         [provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\nhooks = []\n\
+    /// A manifest whose id, version or kind differs from the lock entry stops `plugins trust`
+    /// with `plugin-manifest-mismatch`, a message that names the field, and nothing is recorded.
+    /// Sync refuses a manifest of another kind, so the kind case runs on the project directory
+    /// that the lock names, without a sync.
+    #[rstest::rstest]
+    #[case::id("id = \"fmt\"", "id = \"other\"", "id", true)]
+    #[case::version("version = \"1.0.0\"", "version = \"1.1.0\"", "version", true)]
+    #[case::kind(
+        "kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\nhooks = []\n\
          features = { required = [], optional = [] }\n",
-    )
-    .unwrap();
-    fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-    let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
-    sandbox.write_lock(&format!(
-        "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
-    ));
-}
-
-/// The trust store that the sandbox's binary writes to.
-fn trust_records(sandbox: &Sandbox) -> usize {
-    slopvac_plugins::trust::TrustStore::open(sandbox.dir.path().join("home/state/slopvac"))
-        .records()
-        .unwrap()
-        .len()
-}
-
-/// The plugin store of the sandbox, which `plugins sync` fills.
-fn plugin_store(sandbox: &Sandbox) -> std::path::PathBuf {
-    sandbox.dir.path().join("home/data/slopvac")
-}
-
-const PLUGIN_MANIFEST: &str = "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\n\
-    slopvac_api = 1\nkind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\n\
-    args = [\"--serve\"]\nnetwork = false\nhooks = []\n\
-    features = { required = [], optional = [] }\n";
-
-/// A `.tar.gz` of a code plugin with this manifest and an empty script.
-fn plugin_targz(manifest: &str) -> Vec<u8> {
-    use std::io::Write as _;
-    let mut tar = tar::Builder::new(Vec::new());
-    for (name, bytes) in [
-        ("bin/fmt", &b""[..]),
-        ("slopvac-plugin.toml", manifest.as_bytes()),
-    ] {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(bytes.len() as u64);
-        header.set_mode(0o644);
-        tar.append_data(&mut header, name, bytes).unwrap();
-    }
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    gz.write_all(&tar.into_inner().unwrap()).unwrap();
-    gz.finish().unwrap()
-}
-
-/// Extract `archive` into a new directory under `scratch` and return its tree hash and place.
-fn extract_plugin(archive: &[u8], store: &std::path::Path) -> slopvac_plugins::extract::Extracted {
-    slopvac_plugins::extract::extract_targz(
-        archive,
-        store,
-        &std::collections::HashSet::<String>::new(),
-        slopvac_plugins::extract::Limits::default(),
-    )
-    .unwrap()
-}
-
-/// Move the extracted tree `done` to the place that sync keeps the tree `name`.
-fn move_tree_to(
-    done: &slopvac_plugins::extract::Extracted,
-    trees: &std::path::Path,
-    name: &slopvac_plugins::extract::TreeHash,
-) {
-    use std::os::unix::fs::PermissionsExt;
-    // A rename to another directory needs write access to the moved directory.
-    fs::set_permissions(&done.root, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::rename(&done.root, trees.join(format!("tree-{}", name.hex()))).unwrap();
-}
-
-/// The debug event of a refused load, after its timestamp and level: the fixed message and
-/// exactly two fields, the stable `code` of the refusal and the plugin id `fmt`, once each. Any
-/// other text, such as a path or a refusal sentence, fails.
-fn assert_debug_line(stderr: &str, code: &str) {
-    let events: Vec<&str> = stderr
-        .lines()
-        .filter(|l| l.contains("plugin loader refused"))
-        .collect();
-    assert_eq!(
-        events.len(),
-        1,
-        "one `plugin loader refused` event:\n{stderr}"
-    );
-    let split = events[0].split_once(" DEBUG ");
-    assert!(split.is_some(), "no DEBUG level: {:?}", events[0]);
-    let (timestamp, event) = split.unwrap();
-    assert!(!timestamp.contains(' '), "{:?}", events[0]);
-    assert_eq!(
-        event.trim_start(),
-        format!("plugin loader refused code=\"{code}\" plugin=fmt"),
-        "{:?}",
-        events[0]
-    );
-}
-
-/// One entry of a tree, read without following links.
-#[derive(Debug, PartialEq, Eq)]
-enum Entry {
-    File(Vec<u8>),
-    Dir,
-    Link(std::path::PathBuf),
-}
-
-/// Every entry under `dir`, by relative path. A link is recorded with its target and never
-/// followed, so swapping a file for a link to the same bytes shows.
-fn snapshot(dir: &std::path::Path) -> std::collections::BTreeMap<String, Entry> {
-    fn walk(
-        base: &std::path::Path,
-        dir: &std::path::Path,
-        out: &mut std::collections::BTreeMap<String, Entry>,
+        "kind = \"data\"\n[provides]\n",
+        "kind",
+        false
+    )]
+    fn trust_of_a_code_plugin_whose_manifest_differs_from_the_lock_reports_plugin_manifest_mismatch(
+        #[case] from: &str,
+        #[case] to: &str,
+        #[case] field: &str,
+        #[case] synced: bool,
     ) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            let rel = path
-                .strip_prefix(base)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
-            let kind = fs::symlink_metadata(&path).unwrap().file_type();
-            if kind.is_symlink() {
-                out.insert(rel, Entry::Link(fs::read_link(&path).unwrap()));
-            } else if kind.is_dir() {
-                out.insert(rel, Entry::Dir);
-                walk(base, &path, out);
-            } else {
-                out.insert(rel, Entry::File(fs::read(&path).unwrap()));
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\
+             [provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\nhooks = []\n\
+             features = { required = [], optional = [] }\n"
+                .replacen(from, to, 1),
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+        if synced {
+            sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "sync"])
+                .assert()
+                .success();
+        }
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            format!(
+                "error[plugin-manifest-mismatch]: plugin `fmt`: the installed manifest has \
+                 another {field} than the lock\n"
+            )
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A plugin whose manifest declares another kind than the lock stops `plugins sync` with
+    /// `plugin-manifest-mismatch` and a message that names the plugin and the field.
+    #[test]
+    fn sync_of_a_plugin_whose_manifest_has_another_kind_than_the_lock_names_it_and_the_field() {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\
+             [provides]\n",
+        )
+        .unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[plugin-manifest-mismatch]: plugin `fmt`: the manifest has another kind than \
+             the lock\n"
+        );
+    }
+
+    /// A plugin whose manifest names no kind, or is not UTF-8, stops `plugins sync` with
+    /// `plugin-manifest-mismatch` and a message that names the plugin. The two cases are two
+    /// error variants that share one text.
+    #[rstest::rstest]
+    #[case::no_kind(
+        &b"schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\n[provides]\n"[..]
+    )]
+    #[case::not_utf8(
+        &b"# \xff\nschema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+           kind = \"data\"\n[provides]\n"[..]
+    )]
+    fn sync_of_a_plugin_whose_manifest_names_no_kind_names_the_plugin(#[case] manifest: &[u8]) {
+        let sandbox = Sandbox::new();
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(&plugin).unwrap();
+        fs::write(plugin.join("slopvac-plugin.toml"), manifest).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[plugin-manifest-mismatch]: plugin `fmt`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock\n"
+        );
+    }
+
+    /// A manifest over 1 MiB stops `plugins trust` before it parses anything. The command reports
+    /// its own code, the debug log names `plugin-too-large`, and nothing is recorded.
+    #[test]
+    fn trust_of_a_code_plugin_with_a_manifest_over_1_mib_exits_2_and_records_nothing() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
+        let mut text = fs::read_to_string(&manifest).unwrap();
+        text.push_str(&"#".repeat(1 << 20));
+        fs::write(&manifest, text).unwrap();
+        let out = sandbox
+            .slopvac()
+            .env("SLOPVAC_LOG", "debug")
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "error[plugins-trust-inputs-failed]: ",
+            ));
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_debug_line(&stderr, "plugin-too-large");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A code plugin in the project at `plugins/fmt` whose manifest is not valid UTF-8, locked
+    /// by its tree hash and never synced, since sync refuses such a manifest. The config lists
+    /// it, and `doc.md` exists, so `lint` loads it.
+    fn lock_code_plugin_whose_manifest_is_not_utf8(sandbox: &Sandbox) {
+        let plugin = sandbox.project().join("plugins/fmt");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        fs::write(
+            plugin.join("slopvac-plugin.toml"),
+            b"# \xff\nschema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+              kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/fmt\"\nnetwork = false\n\
+              hooks = []\nfeatures = { required = [], optional = [] }\n",
+        )
+        .unwrap();
+        fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
+        ));
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"fmt\"\nsource = \"plugins/fmt\"\n",
+        )
+        .unwrap();
+        fs::write(sandbox.project().join("doc.md"), "# Title\n\nText.\n").unwrap();
+    }
+
+    /// `plugins trust` withholds the refusal of a code-plugin manifest that is not UTF-8: it
+    /// reports its own code, the debug log names `plugin-loader-manifest-invalid`, and nothing
+    /// is recorded.
+    #[test]
+    fn trust_of_a_code_plugin_whose_manifest_is_not_utf8_reports_plugins_trust_inputs_failed() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin_whose_manifest_is_not_utf8(&sandbox);
+        let out = sandbox
+            .slopvac()
+            .env("SLOPVAC_LOG", "debug")
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "error[plugins-trust-inputs-failed]: ",
+            ));
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_debug_line(&stderr, "plugin-loader-manifest-invalid");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// `lint` reads a code-plugin manifest as a plugin file, so one that is not UTF-8 stops the
+    /// run with `plugin-file-not-text`.
+    #[test]
+    fn lint_with_a_code_plugin_whose_manifest_is_not_utf8_reports_plugin_file_not_text() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin_whose_manifest_is_not_utf8(&sandbox);
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "lint", "doc.md"])
+            .assert()
+            .code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert!(
+            stderr.starts_with("error[plugin-file-not-text]: "),
+            "{stderr}"
+        );
+    }
+
+    /// An attacker who writes the cache can plant a tree and a record that points at it. The
+    /// trusted hash comes from the lock and the cached archive, so the plant is refused.
+    #[test]
+    fn trust_of_an_archive_plugin_with_a_swapped_tree_and_a_forged_record_exits_2() {
+        let sandbox = Sandbox::new();
+        let honest = plugin_targz(PLUGIN_MANIFEST);
+        fs::create_dir_all(sandbox.project().join("plugins")).unwrap();
+        fs::write(sandbox.project().join("plugins/fmt.tar.gz"), &honest).unwrap();
+        let digest = slopvac_plugins::oci::Digest::of(&honest);
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt.tar.gz\"\ndigest = \"{digest}\"\n"
+        ));
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+
+        let store = plugin_store(&sandbox);
+        let trees = store.join("trees");
+        let record = store.join("refs").join(digest.hex());
+        let honest_hash = slopvac_plugins::extract::TreeHash::from_hex(
+            fs::read_to_string(&record).unwrap().trim(),
+        )
+        .unwrap();
+        // Put the evil tree where the honest one was, and point the record at a second copy.
+        let evil = plugin_targz(&PLUGIN_MANIFEST.replace("--serve", "--evil"));
+        let aside = sandbox.dir.path().join("aside");
+        let old = trees.join(format!("tree-{}", honest_hash.hex()));
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&old, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        fs::create_dir_all(&aside).unwrap();
+        fs::rename(&old, aside.join("honest")).unwrap();
+        let planted = extract_plugin(&evil, &aside.join("scratch"));
+        move_tree_to(&planted, &trees, &honest_hash);
+        let forged = extract_plugin(&evil, &trees);
+        fs::write(&record, forged.hash.hex()).unwrap();
+
+        let before = snapshot(&trees);
+        let out = sandbox
+            .slopvac()
+            .env("SLOPVAC_LOG", "debug")
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains(
+                "error[plugins-trust-inputs-failed]: ",
+            ));
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_debug_line(&stderr, "plugin-tampered");
+        assert_eq!(trust_records(&sandbox), 0);
+        // A read path removes nothing: the trees are byte for byte what they were.
+        assert_eq!(snapshot(&trees), before, "trust changed the store");
+    }
+
+    /// A lock edited to name a planted artifact has no signature that sync ever checked. `trust` is
+    /// the point where a person decides, so it checks the cached signature again.
+    #[test]
+    fn trust_of_a_planted_registry_plugin_without_a_valid_signature_exits_2() {
+        use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
+        use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+        let sandbox = Sandbox::new();
+        let archive = plugin_targz(PLUGIN_MANIFEST);
+        let manifest = Manifest {
+            schema_version: 2,
+            media_type: Some(MEDIA_MANIFEST.to_owned()),
+            artifact_type: Some(signed_fixture::CODE_TYPE.to_owned()),
+            config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
+            layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive)],
+            subject: None,
+            annotations: std::collections::BTreeMap::new(),
+        };
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let digest = Digest::of(&manifest_bytes);
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://registry.invalid/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\
+             [plugins.signature]\nkey_id = \"A1B2C3D4E5F60718\"\nnot_before = \"2026-11-01T00:00:00Z\"\n"
+        ));
+        // The cache as a successful sync leaves it, without a signature layer.
+        let store = plugin_store(&sandbox);
+        fs::create_dir_all(store.join("blobs")).unwrap();
+        fs::write(store.join("blobs").join(digest.hex()), &manifest_bytes).unwrap();
+        fs::write(
+            store.join("blobs").join(Digest::of(&archive).hex()),
+            &archive,
+        )
+        .unwrap();
+        let done = extract_plugin(&archive, &store.join("trees"));
+        fs::create_dir_all(store.join("refs")).unwrap();
+        fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[signature-invalid]: "));
+        // No key is pinned for the entry, and the missing signature still reports as the cached
+        // signature check reports it.
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name paths outside the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A cached signature file that is not what its name says is an input `trust` cannot use, so it
+    /// is reported under the code of the command, as a tree that differs is. The command leaves
+    /// the cache as it found it: it repairs nothing.
+    #[test]
+    fn trust_of_a_registry_plugin_with_a_swapped_signature_file_exits_2_and_changes_nothing() {
+        use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
+        use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
+        use slopvac_plugins::sync::MEDIA_PACK_LAYER;
+        let sandbox = Sandbox::new();
+        let archive = plugin_targz(PLUGIN_MANIFEST);
+        let statement = b"{}".to_vec();
+        let minisig = b"untrusted comment: x\n".to_vec();
+        let manifest = Manifest {
+            schema_version: 2,
+            media_type: Some(MEDIA_MANIFEST.to_owned()),
+            artifact_type: Some(signed_fixture::CODE_TYPE.to_owned()),
+            config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
+            layers: vec![
+                Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive),
+                Descriptor::for_bytes(MEDIA_STATEMENT, &statement),
+                Descriptor::for_bytes(MEDIA_MINISIG, &minisig),
+            ],
+            subject: None,
+            annotations: std::collections::BTreeMap::new(),
+        };
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let digest = Digest::of(&manifest_bytes);
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://registry.invalid/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\
+             [plugins.signature]\nkey_id = \"A1B2C3D4E5F60718\"\nnot_before = \"2026-11-01T00:00:00Z\"\n"
+        ));
+        let store = plugin_store(&sandbox);
+        let blobs = store.join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        fs::write(blobs.join(digest.hex()), &manifest_bytes).unwrap();
+        fs::write(blobs.join(Digest::of(&archive).hex()), &archive).unwrap();
+        // The statement file holds other bytes than its name says.
+        fs::write(blobs.join(Digest::of(&statement).hex()), b"swapped").unwrap();
+        fs::write(blobs.join(Digest::of(&minisig).hex()), &minisig).unwrap();
+        let done = extract_plugin(&archive, &store.join("trees"));
+        fs::create_dir_all(store.join("refs")).unwrap();
+        fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
+        let before = cached_files(&blobs);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with(
+                "error[plugins-trust-inputs-failed]: ",
+            ));
+
+        // No key is pinned for the entry, and the swapped file still reports as a swapped file.
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            format!(
+                "error[plugins-trust-inputs-failed]: cannot load `fmt` to record trust: plugin `fmt`: \
+                 digest mismatch: the lock pins {}, the content is {}\n",
+                Digest::of(&statement),
+                Digest::of(b"swapped")
+            )
+        );
+        assert_eq!(cached_files(&blobs), before, "trust changed the cache");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// `fmt` signed by `key` on `registry.example/acme`, with its manifest, layer, statement and
+    /// signature in the cache and its lock entry. The tree is not installed.
+    fn cache_signed_fmt(sandbox: &Sandbox, key: &signed_fixture::Key) -> signed_fixture::Published {
+        let p = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("bin/fmt", b""),
+                ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+            ],
+        );
+        p.cache_into(&plugin_store(sandbox));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest, p.key_id
+        ));
+        p
+    }
+
+    /// A tree that sync never installed is the input `trust` cannot load, also when the signing key
+    /// has no pin and the cached signature files are intact: the missing tree is reported, not the
+    /// key.
+    #[test]
+    fn trust_of_an_unpinned_signed_plugin_with_no_installed_tree_reports_the_missing_tree() {
+        let sandbox = Sandbox::new();
+        cache_signed_fmt(&sandbox, &signed_fixture::Key::primary());
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[plugins-trust-inputs-failed]: cannot load `fmt` to record trust: \
+             plugins-trust-inputs-failed: details are withheld because they can name paths outside \
+             the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// How [`cache_fmt_signed_wrongly`] breaks the signature of `fmt`.
+    #[derive(Debug, Clone, Copy)]
+    enum BadSignature {
+        /// The manifest has no statement and no signature layer.
+        Missing,
+        /// The signature layer holds a signature by the same key over other bytes.
+        Wrong,
+    }
+
+    /// `fmt` from `registry.example/acme`, cached with its tree installed and every blob matching
+    /// its digest, and with a signature that is broken as `how` says. The lock records `key` as
+    /// the signer.
+    fn cache_fmt_signed_wrongly(sandbox: &Sandbox, key: &signed_fixture::Key, how: BadSignature) {
+        use slopvac_plugins::oci::{Descriptor, Digest, Manifest};
+        use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
+        let files: [(&str, &[u8]); 2] = [
+            ("bin/fmt", b""),
+            ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+        ];
+        let p = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &files,
+        );
+        let mut manifest: Manifest = serde_json::from_slice(&p.manifest).unwrap();
+        let store = plugin_store(sandbox);
+        let blobs = store.join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        for (digest, bytes) in &p.blobs {
+            fs::write(blobs.join(digest.split_once(':').unwrap().1), bytes).unwrap();
+        }
+        match how {
+            BadSignature::Missing => manifest
+                .layers
+                .retain(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG),
+            BadSignature::Wrong => {
+                let other = key.sign(b"other bytes");
+                for layer in &mut manifest.layers {
+                    if layer.media_type == MEDIA_MINISIG {
+                        *layer = Descriptor::for_bytes(MEDIA_MINISIG, other.as_bytes());
+                    }
+                }
+                fs::write(blobs.join(Digest::of(other.as_bytes()).hex()), &other).unwrap();
             }
         }
-    }
-    let mut out = std::collections::BTreeMap::new();
-    walk(dir, dir, &mut out);
-    out
-}
-
-/// Once sync has installed a code plugin, `plugins trust` records trust from the installed
-/// files, and `plugins status` then reports the plugin as trusted.
-#[test]
-fn trust_of_a_synced_code_plugin_records_trust_and_exits_0() {
-    let sandbox = Sandbox::new();
-    lock_code_plugin(&sandbox);
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success();
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "trust", "fmt"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains(
-            "trusted `fmt` with content hash sha256:",
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let digest = Digest::of(&manifest_bytes);
+        fs::write(blobs.join(digest.hex()), &manifest_bytes).unwrap();
+        let archive = signed_fixture::targz(&files);
+        let done = extract_plugin(&archive, &store.join("trees"));
+        fs::create_dir_all(store.join("refs")).unwrap();
+        fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            key.public().key_id()
         ));
-    assert_eq!(trust_records(&sandbox), 1);
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "status"])
-        .assert()
-        .success()
-        .stdout(predicate::function(|out: &str| {
-            out.lines().any(|line| {
-                line.starts_with("fmt 1.0.0 (code): ")
-                    && line.ends_with("; trusted")
-                    && !line.contains("not trusted")
+    }
+
+    /// With the signing key pinned, every blob matching its name and the tree installed, only the
+    /// signature check stands between the cache and a trust record. A signature that is missing or
+    /// does not verify is refused, and nothing is recorded.
+    #[rstest::rstest]
+    #[case::missing(BadSignature::Missing)]
+    #[case::wrong(BadSignature::Wrong)]
+    fn trust_with_the_key_pinned_refuses_a_cached_signature_that_does_not_verify(
+        #[case] how: BadSignature,
+    ) {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        pin_through_the_binary(&sandbox, &key);
+        cache_fmt_signed_wrongly(&sandbox, &key, how);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// Every file in `dir`, by name, with its bytes.
+    fn cached_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.path().is_file())
+            .map(|e| {
+                (
+                    e.file_name().to_string_lossy().into_owned(),
+                    fs::read(e.path()).unwrap(),
+                )
             })
-        }));
-}
-
-/// A locked code plugin with no installed tree fails for that reason, not for a missing loader.
-/// The debug log names the stable text id of the refusal and the plugin, since the command
-/// withholds the loader's own text.
-#[test]
-fn trust_of_a_locked_code_plugin_that_is_not_synced_exits_2() {
-    let sandbox = Sandbox::new();
-    sandbox.write_lock(
-        "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"oci://registry.invalid/acme/fmt:1.0.0\"\n\
-         digest = \"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"\n",
-    );
-    let out = sandbox
-        .slopvac()
-        .env("SLOPVAC_LOG", "debug")
-        .args(["--offline", "plugins", "trust", "fmt"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "error[plugins-trust-inputs-failed]: ",
-        ))
-        .stderr(predicate::str::contains("the plugin files are not loaded").not());
-    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
-    assert_debug_line(&stderr, "plugin-not-installed");
-}
-
-/// Trust is pinned to the synced tree: a file changed after sync is refused, and nothing is
-/// recorded. The debug log names the stable text id of the refusal.
-#[test]
-fn trust_of_a_code_plugin_changed_since_sync_exits_2_and_records_nothing() {
-    let sandbox = Sandbox::new();
-    lock_code_plugin(&sandbox);
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success();
-    let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
-    let original = fs::read_to_string(&manifest).unwrap();
-    fs::write(
-        &manifest,
-        original.replace("hooks = []", "args = [\"--extra\"]\nhooks = []"),
-    )
-    .unwrap();
-    let out = sandbox
-        .slopvac()
-        .env("SLOPVAC_LOG", "debug")
-        .args(["--offline", "plugins", "trust", "fmt"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "error[plugins-trust-inputs-failed]: ",
-        ));
-    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
-    assert_debug_line(&stderr, "plugin-tampered");
-    // Checked before the manifest is restored, and in the trust store itself.
-    assert_eq!(trust_records(&sandbox), 0);
-}
-
-/// A manifest over 1 MiB stops `plugins trust` before it parses anything. The command reports
-/// its own code, the debug log names `plugin-too-large`, and nothing is recorded.
-#[test]
-fn trust_of_a_code_plugin_with_a_manifest_over_1_mib_exits_2_and_records_nothing() {
-    let sandbox = Sandbox::new();
-    lock_code_plugin(&sandbox);
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success();
-    let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
-    let mut text = fs::read_to_string(&manifest).unwrap();
-    text.push_str(&"#".repeat(1 << 20));
-    fs::write(&manifest, text).unwrap();
-    let out = sandbox
-        .slopvac()
-        .env("SLOPVAC_LOG", "debug")
-        .args(["--offline", "plugins", "trust", "fmt"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "error[plugins-trust-inputs-failed]: ",
-        ));
-    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
-    assert_debug_line(&stderr, "plugin-too-large");
-    assert_eq!(trust_records(&sandbox), 0);
-}
-
-/// An attacker who writes the cache can plant a tree and a record that points at it. The
-/// trusted hash comes from the lock and the cached archive, so the plant is refused.
-#[test]
-fn trust_of_an_archive_plugin_with_a_swapped_tree_and_a_forged_record_exits_2() {
-    let sandbox = Sandbox::new();
-    let honest = plugin_targz(PLUGIN_MANIFEST);
-    fs::create_dir_all(sandbox.project().join("plugins")).unwrap();
-    fs::write(sandbox.project().join("plugins/fmt.tar.gz"), &honest).unwrap();
-    let digest = slopvac_plugins::oci::Digest::of(&honest);
-    sandbox.write_lock(&format!(
-        "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"plugins/fmt.tar.gz\"\ndigest = \"{digest}\"\n"
-    ));
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "sync"])
-        .assert()
-        .success();
-
-    let store = plugin_store(&sandbox);
-    let trees = store.join("trees");
-    let record = store.join("refs").join(digest.hex());
-    let honest_hash =
-        slopvac_plugins::extract::TreeHash::from_hex(fs::read_to_string(&record).unwrap().trim())
-            .unwrap();
-    // Put the evil tree where the honest one was, and point the record at a second copy.
-    let evil = plugin_targz(&PLUGIN_MANIFEST.replace("--serve", "--evil"));
-    let aside = sandbox.dir.path().join("aside");
-    let old = trees.join(format!("tree-{}", honest_hash.hex()));
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&old, fs::Permissions::from_mode(0o755)).unwrap();
+            .collect()
     }
-    fs::create_dir_all(&aside).unwrap();
-    fs::rename(&old, aside.join("honest")).unwrap();
-    let planted = extract_plugin(&evil, &aside.join("scratch"));
-    move_tree_to(&planted, &trees, &honest_hash);
-    let forged = extract_plugin(&evil, &trees);
-    fs::write(&record, forged.hash.hex()).unwrap();
 
-    let before = snapshot(&trees);
-    let out = sandbox
-        .slopvac()
-        .env("SLOPVAC_LOG", "debug")
-        .args(["--offline", "plugins", "trust", "fmt"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "error[plugins-trust-inputs-failed]: ",
+    /// With the update check off, each command that has no network path finishes while a proxy
+    /// that counts and answers nothing stands in for the network, and it sees no connection. The
+    /// run has 60 seconds, so a command that waits on a refused connection fails the test.
+    #[rstest::rstest]
+    #[case::lint(&["lint", "doc.md"])]
+    #[case::validate(&["validate", "--config", "slopvac.toml"])]
+    #[case::rules(&["rules"])]
+    #[case::explain(&["explain", "core:ai-residue.chat-leakage"])]
+    #[case::prime(&["prime"])]
+    #[case::reference(&["reference"])]
+    #[case::claims(&["claims", "doc.md", "--original", "doc.md"])]
+    fn a_command_with_no_network_path_finishes_when_every_connection_is_refused(
+        #[case] args: &[&str],
+    ) {
+        let sandbox = Sandbox::new();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nPlain words here.\n",
+        )
+        .unwrap();
+        let tally = NetworkTally::start();
+        let mut cmd = sandbox.slopvac();
+        tally.route(&mut cmd);
+        let out = cmd
+            .args(args)
+            .timeout(std::time::Duration::from_secs(60))
+            .output()
+            .expect("the command finishes within 60 seconds");
+        assert!(
+            matches!(out.status.code(), Some(0..=2)),
+            "the command did not exit normally: {:?}",
+            out.status
+        );
+        assert_eq!(tally.requests(), 0, "the command opened a connection");
+    }
+
+    /// The long flags that one help page lists.
+    fn long_flags(help: &str) -> Vec<String> {
+        help.split_whitespace()
+            .filter(|word| word.starts_with("--"))
+            .map(|word| {
+                word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+                    .split('=')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// `--offline` is on every help page, and no page lists a flag whose name turns the network
+    /// on. Only `--offline` itself is a network flag.
+    ///
+    /// Conformance: N3
+    #[rstest::rstest]
+    #[case::root(&["--help"])]
+    #[case::lint(&["lint", "--help"])]
+    #[case::plugins_sync(&["plugins", "sync", "--help"])]
+    #[case::review(&["review", "--help"])]
+    fn the_help_lists_no_flag_that_turns_offline_mode_off(#[case] args: &[&str]) {
+        let sandbox = Sandbox::new();
+        let out = sandbox.slopvac().args(args).assert().success();
+        let help = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let flags = long_flags(&help);
+        assert!(
+            flags.iter().any(|f| f == "--offline"),
+            "--offline is missing:\n{help}"
+        );
+        let turn_on: Vec<&String> = flags
+            .iter()
+            .filter(|f| f.contains("online") || f.contains("network") || f.contains("no-offline"))
+            .collect();
+        assert!(turn_on.is_empty(), "{turn_on:?} in:\n{help}");
+    }
+
+    /// `plugins sync` installs a code plugin and records no trust for it.
+    ///
+    /// Conformance: N8
+    #[test]
+    fn sync_never_records_trust_for_a_code_plugin() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// An offline `plugins update` stops before it reads the lock and leaves the trust store as it
+    /// found it. The N8 test that runs a real update is in `slopvac-plugins`, in `command.rs`.
+    #[test]
+    fn an_offline_update_records_no_trust_for_a_code_plugin() {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "update"])
+            .assert()
+            .code(2);
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// Neither command takes `--yes`, and each refuses it as a usage error.
+    ///
+    /// Conformance: N8
+    #[rstest::rstest]
+    #[case::sync(&["--offline", "plugins", "sync", "--yes"])]
+    #[case::update(&["--offline", "plugins", "update", "--yes"])]
+    fn sync_and_update_refuse_a_yes_flag(#[case] args: &[&str]) {
+        let sandbox = Sandbox::new();
+        lock_code_plugin(&sandbox);
+        sandbox
+            .slopvac()
+            .args(args)
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--yes"));
+    }
+
+    /// In CI, a locked path plugin whose files no longer hash to the lock's digest stops the run
+    /// with exit 2, and the lock stays as it was.
+    ///
+    /// Conformance: N7
+    #[test]
+    fn sync_in_ci_exits_2_on_a_digest_mismatch_and_leaves_the_lock() {
+        let sandbox = Sandbox::new();
+        lock_path_plugin(&sandbox);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n",
+        )
+        .unwrap();
+        fs::write(sandbox.project().join("plugins/style/rules.yml"), "a: c\n").unwrap();
+        let before = lock_bytes(&sandbox);
+        sandbox
+            .slopvac()
+            .env("CI", "true")
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::starts_with("error[digest-mismatch]: "));
+        assert_eq!(lock_bytes(&sandbox), before);
+    }
+
+    // ---- A pin that `plugins pin` writes is the key a signed `plugins sync` verifies with ----
+
+    const SIGNED_NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
+    const SIGNED_REGISTRY: &str = "registry.example";
+
+    /// A data plugin `style` signed by `key` in namespace `acme`, cached in the sandbox's plugin
+    /// store the way an earlier online sync leaves it, and locked with its signature.
+    fn cache_signed_style(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
+        let p = signed_fixture::publish(
+            key,
+            "acme",
+            "style",
+            "1.2.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                (
+                    "slopvac-plugin.toml",
+                    data_manifest("style", "1.2.0").as_bytes(),
+                ),
+                ("pack.toml", b"id = \"style\"\n"),
+                ("rules/a.yml", b"rule: a\n"),
+            ],
+        );
+        p.cache_into(&sandbox.dir.path().join("home/data/slopvac"));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/style:1.2.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest, p.key_id
         ));
-    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
-    assert_debug_line(&stderr, "plugin-tampered");
-    assert_eq!(trust_records(&sandbox), 0);
-    // A read path removes nothing: the trees are byte for byte what they were.
-    assert_eq!(snapshot(&trees), before, "trust changed the store");
-}
+        p
+    }
 
-/// A lock edited to name a planted artifact has no signature that sync ever checked. `trust` is
-/// the point where a person decides, so it checks the cached signature again.
-#[test]
-fn trust_of_a_planted_registry_plugin_without_a_valid_signature_exits_2() {
-    use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
-    use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
-    let sandbox = Sandbox::new();
-    let archive = plugin_targz(PLUGIN_MANIFEST);
-    let manifest = Manifest {
-        schema_version: 2,
-        media_type: Some(MEDIA_MANIFEST.to_owned()),
-        artifact_type: Some(ARTIFACT_TYPE_PACK.to_owned()),
-        config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
-        layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive)],
-        subject: None,
-        annotations: std::collections::BTreeMap::new(),
-    };
-    let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
-    let digest = Digest::of(&manifest_bytes);
-    sandbox.write_lock(&format!(
-        "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"oci://registry.invalid/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\
-         [plugins.signature]\nkey_id = \"A1B2C3D4E5F60718\"\nnot_before = \"2026-11-01T00:00:00Z\"\n"
-    ));
-    // The cache as a successful sync leaves it, without a signature layer.
-    let store = plugin_store(&sandbox);
-    fs::create_dir_all(store.join("blobs")).unwrap();
-    fs::write(store.join("blobs").join(digest.hex()), &manifest_bytes).unwrap();
-    fs::write(
-        store.join("blobs").join(Digest::of(&archive).hex()),
-        &archive,
-    )
-    .unwrap();
-    let done = extract_plugin(&archive, &store.join("trees"));
-    fs::create_dir_all(store.join("refs")).unwrap();
-    fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
+    /// The hash of the tree in the pack layer that the manifest of `published` names, worked out
+    /// from the layer bytes and not from the store.
+    fn locked_tree(published: &signed_fixture::Published) -> slopvac_plugins::extract::TreeHash {
+        let manifest: serde_json::Value = serde_json::from_slice(&published.manifest).unwrap();
+        let layer = manifest["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["mediaType"] == "application/vnd.slopvac.pack.layer.v1.tar+gzip")
+            .and_then(|l| l["digest"].as_str())
+            .unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        extract_plugin(&published.blobs[layer], scratch.path()).hash
+    }
 
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "trust", "fmt"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with("error[signature-invalid]: "));
-    assert_eq!(trust_records(&sandbox), 0);
-}
+    /// Pin `key` for `acme` on [`SIGNED_REGISTRY`] through the binary.
+    fn pin_through_the_binary(sandbox: &Sandbox, key: &signed_fixture::Key) {
+        pin_for_namespace(sandbox, key, "acme");
+    }
 
-/// A cached signature file that is not what its name says is an input `trust` cannot use, so it
-/// is reported under the code of the command, as a tree that differs is. The command leaves
-/// the cache as it found it: it repairs nothing.
-#[test]
-fn trust_of_a_registry_plugin_with_a_swapped_signature_file_exits_2_and_changes_nothing() {
-    use slopvac_plugins::oci::{Descriptor, Digest, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest};
-    use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
-    use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
-    let sandbox = Sandbox::new();
-    let archive = plugin_targz(PLUGIN_MANIFEST);
-    let statement = b"{}".to_vec();
-    let minisig = b"untrusted comment: x\n".to_vec();
-    let manifest = Manifest {
-        schema_version: 2,
-        media_type: Some(MEDIA_MANIFEST.to_owned()),
-        artifact_type: Some(ARTIFACT_TYPE_PACK.to_owned()),
-        config: Descriptor::for_bytes(MEDIA_EMPTY, b"{}"),
-        layers: vec![
-            Descriptor::for_bytes(MEDIA_PACK_LAYER, &archive),
-            Descriptor::for_bytes(MEDIA_STATEMENT, &statement),
-            Descriptor::for_bytes(MEDIA_MINISIG, &minisig),
-        ],
-        subject: None,
-        annotations: std::collections::BTreeMap::new(),
-    };
-    let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
-    let digest = Digest::of(&manifest_bytes);
-    sandbox.write_lock(&format!(
-        "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-         source = \"oci://registry.invalid/acme/fmt:1.0.0\"\ndigest = \"{digest}\"\n\
-         [plugins.signature]\nkey_id = \"A1B2C3D4E5F60718\"\nnot_before = \"2026-11-01T00:00:00Z\"\n"
-    ));
-    let store = plugin_store(&sandbox);
-    let blobs = store.join("blobs");
-    fs::create_dir_all(&blobs).unwrap();
-    fs::write(blobs.join(digest.hex()), &manifest_bytes).unwrap();
-    fs::write(blobs.join(Digest::of(&archive).hex()), &archive).unwrap();
-    // The statement file holds other bytes than its name says.
-    fs::write(blobs.join(Digest::of(&statement).hex()), b"swapped").unwrap();
-    fs::write(blobs.join(Digest::of(&minisig).hex()), &minisig).unwrap();
-    let done = extract_plugin(&archive, &store.join("trees"));
-    fs::create_dir_all(store.join("refs")).unwrap();
-    fs::write(store.join("refs").join(digest.hex()), done.hash.hex()).unwrap();
-    let before = cached_files(&blobs);
+    /// Pin `key` for `namespace` on the signed registry, through the binary.
+    fn pin_for_namespace(sandbox: &Sandbox, key: &signed_fixture::Key, namespace: &str) {
+        let file = sandbox.dir.path().join(format!("{namespace}.pub"));
+        fs::write(
+            &file,
+            format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        )
+        .unwrap();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "pin", namespace])
+            .arg(key.public().fingerprint())
+            .arg("--key")
+            .arg(&file)
+            .args(["--registry", SIGNED_REGISTRY])
+            .assert()
+            .success();
+    }
 
-    sandbox
-        .slopvac()
-        .args(["--offline", "plugins", "trust", "fmt"])
-        .assert()
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[plugins-trust-inputs-failed]: ",
+    fn stderr_code(out: &assert_cmd::assert::Assert) -> String {
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        stderr
+            .strip_prefix("error[")
+            .and_then(|rest| rest.split_once(']'))
+            .map(|(code, _)| code.to_owned())
+            .expect("stderr starts with an error code")
+    }
+
+    #[test]
+    fn a_key_pinned_with_plugins_pin_verifies_a_signed_sync() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let published = cache_signed_style(&sandbox, &key);
+        let before = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+        assert_eq!(
+            stderr_code(&before),
+            "signature-invalid",
+            "no pin, no verification"
+        );
+        pin_through_the_binary(&sandbox, &key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        assert!(
+            sandbox.dir.path().join("home/data/slopvac/trees").is_dir(),
+            "sync installed the plugin"
+        );
+        // The one installed tree is the tree of the pack layer that the locked manifest names, and
+        // it holds the files that the signed artifact carries, byte for byte. Trees are named
+        // relative to the store, so a failure shows no temporary path.
+        let trees_dir = plugin_store(&sandbox).join("trees");
+        let expected = format!("tree-{}", locked_tree(&published).hex());
+        let trees: Vec<String> = fs::read_dir(&trees_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("tree-"))
+            .collect();
+        assert_eq!(trees, std::slice::from_ref(&expected));
+        assert_eq!(
+            snapshot(&trees_dir.join(&expected)),
+            std::collections::BTreeMap::from([
+                (
+                    "pack.toml".to_owned(),
+                    Entry::File(b"id = \"style\"\n".to_vec())
+                ),
+                ("rules".to_owned(), Entry::Dir),
+                ("rules/a.yml".to_owned(), Entry::File(b"rule: a\n".to_vec())),
+                (
+                    "slopvac-plugin.toml".to_owned(),
+                    Entry::File(
+                        b"schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+                          kind = \"data\"\n"
+                            .to_vec()
+                    )
+                ),
+            ])
+        );
+    }
+
+    /// Pin the key `b64` with fingerprint `fingerprint` for `acme` on `registry` through the binary.
+    fn pin_text_through_the_binary(
+        sandbox: &Sandbox,
+        b64: &str,
+        fingerprint: &str,
+        registry: &str,
+    ) {
+        let file = sandbox.dir.path().join(format!("acme-{registry}.pub"));
+        fs::write(&file, format!("untrusted comment: test key\n{b64}\n")).unwrap();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "pin", "acme", fingerprint, "--key"])
+            .arg(&file)
+            .args(["--registry", registry])
+            .assert()
+            .success();
+    }
+
+    /// Pin the key `b64` with fingerprint `fingerprint` for `namespace` on `registry` through the
+    /// binary.
+    fn pin_text_in(
+        sandbox: &Sandbox,
+        namespace: &str,
+        b64: &str,
+        fingerprint: &str,
+        registry: &str,
+    ) {
+        let file = sandbox
+            .dir
+            .path()
+            .join(format!("{namespace}-{registry}.pub"));
+        fs::write(&file, format!("untrusted comment: test key\n{b64}\n")).unwrap();
+        sandbox
+            .slopvac()
+            .args([
+                "--offline",
+                "plugins",
+                "pin",
+                namespace,
+                fingerprint,
+                "--key",
+            ])
+            .arg(&file)
+            .args(["--registry", registry])
+            .assert()
+            .success();
+    }
+
+    /// Two pairs pin keys that share one minisign key id, and the key of the other pair is pinned
+    /// first: on another registry, or on the same registry in a namespace that sorts before
+    /// `acme`, so a lookup by registry alone would find it first. `plugins trust` of a signed code
+    /// plugin from [`SIGNED_REGISTRY`] records, in the trust store itself, the fingerprint of the
+    /// key that its own registry and namespace pin.
+    #[rstest::rstest]
+    #[case::another_registry("ghcr.io", "acme")]
+    #[case::another_namespace_on_the_same_registry(SIGNED_REGISTRY, "able")]
+    fn trust_records_the_fingerprint_of_the_key_pinned_on_the_plugins_own_registry(
+        #[case] twin_registry: &str,
+        #[case] twin_namespace: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let scoped = key.public();
+        let twin = {
+            let mut bytes = minisign::PublicKey::from_base64(&scoped.to_base64())
+                .unwrap()
+                .to_bytes();
+            let last = bytes.len() - 1;
+            bytes[last] ^= 0x01;
+            minisign::PublicKey::from_bytes(&bytes).unwrap().to_base64()
+        };
+        let twin_pk = slopvac_plugins::sign::PublicKey::from_base64(&twin).unwrap();
+        assert_eq!(twin_pk.key_id(), scoped.key_id());
+        assert_ne!(twin_pk.fingerprint(), scoped.fingerprint());
+        pin_text_in(
+            &sandbox,
+            twin_namespace,
+            &twin,
+            &twin_pk.fingerprint(),
+            twin_registry,
+        );
+        pin_text_through_the_binary(
+            &sandbox,
+            &scoped.to_base64(),
+            &scoped.fingerprint(),
+            SIGNED_REGISTRY,
+        );
+
+        let p = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            &key,
+            "acme",
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("bin/fmt", b""),
+                ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+            ],
+        );
+        p.cache_into(&plugin_store(&sandbox));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest, p.key_id
         ));
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .success();
 
-    assert_eq!(cached_files(&blobs), before, "trust changed the cache");
-    assert_eq!(trust_records(&sandbox), 0);
-}
+        let records =
+            slopvac_plugins::trust::TrustStore::open(sandbox.dir.path().join("home/state/slopvac"))
+                .records()
+                .unwrap();
+        let recorded: Vec<(&str, Option<&str>)> = records
+            .iter()
+            .map(|r| (r.name.as_str(), r.key_fingerprint.as_deref()))
+            .collect();
+        assert_eq!(recorded, [("fmt", Some(scoped.fingerprint().as_str()))]);
+    }
 
-/// Every file in `dir`, by name, with its bytes.
-fn cached_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
-    fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap())
-        .filter(|e| e.path().is_file())
-        .map(|e| {
-            (
-                e.file_name().to_string_lossy().into_owned(),
-                fs::read(e.path()).unwrap(),
+    /// K16: once a rotation replaces the pin, the cached entry that the old key signed no longer
+    /// verifies, and sync refuses it with `signature-invalid`.
+    #[test]
+    fn k16_after_a_rotation_sync_refuses_the_entry_the_old_key_signed() {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        cache_signed_style(&sandbox, &old);
+        pin_through_the_binary(&sandbox, &old);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+
+        rotate_acme(&sandbox, &old, &new);
+
+        let after = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .code(2);
+        assert_eq!(stderr_code(&after), "signature-invalid");
+    }
+
+    /// Replace the pin of `old` for `acme` on [`SIGNED_REGISTRY`] with `new`, by the rotation that
+    /// `plugins rotate` accepts, recorded in the sandbox's trust store. The binary takes its
+    /// revocation list from the compiled root only, so this hands the store an empty list itself.
+    fn rotate_acme(sandbox: &Sandbox, old: &signed_fixture::Key, new: &signed_fixture::Key) {
+        use slopvac_plugins::revoke::RevocationList;
+        use slopvac_plugins::sign::{PinScope, RotationProof};
+        use slopvac_plugins::trust::TrustStore;
+
+        let (old_pk, new_pk) = (old.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_pk.to_base64(),
+            new_pk.key_id(),
+            old_pk.key_id()
+        );
+        let (old_sig, new_sig) = (
+            old.sign(statement.as_bytes()),
+            new.sign(statement.as_bytes()),
+        );
+        TrustStore::open(sandbox.dir.path().join("home/state/slopvac"))
+            .rotate_key(
+                &PinScope::new(SIGNED_REGISTRY, "acme"),
+                &RotationProof {
+                    statement: statement.as_bytes(),
+                    old_signature: &old_sig,
+                    new_signature: &new_sig,
+                    new_key: &new_pk,
+                },
+                &RevocationList::default(),
+                "2026-11-14T00:00:00Z",
             )
-        })
-        .collect()
+            .unwrap();
+    }
+
+    // ---- `lint` loads a signed entry only while its signing key is pinned (TM-84, TM-85) ----
+
+    const RULEPACK_MANIFEST: &str = "schema_version = 3\nid = \"rulepack\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n";
+    /// One rule, `rulepack:c.hit`, on a word that no core rule matches.
+    const RULEPACK_CATEGORY: &str = r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"tokens","tokens":["zorbleflux"]},"citation":{"source":"s"}}]}"#;
+
+    /// The lock entry of `rulepack` as `published`, with a signature table naming `key_id`, or
+    /// with none.
+    fn rulepack_lock(published: &signed_fixture::Published, key_id: Option<&str>) -> String {
+        let signature = key_id.map_or_else(String::new, |key_id| {
+            format!(
+                "\n[plugins.signature]\nkey_id = \"{key_id}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n"
+            )
+        });
+        format!(
+            "\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/rulepack:1.0.0\"\ndigest = \"{}\"\n{signature}",
+            published.digest
+        )
+    }
+
+    /// `rulepack` signed by `key` in namespace `acme`, with `key` pinned through the binary and
+    /// the tree installed by an offline sync. The config lists the plugin, `doc.md` holds the word
+    /// its rule matches, and a lint run reports that rule.
+    fn install_signed_rulepack(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
+        let published = signed_fixture::publish(
+            key,
+            "acme",
+            "rulepack",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("slopvac-plugin.toml", RULEPACK_MANIFEST.as_bytes()),
+                ("categories/c.json", RULEPACK_CATEGORY.as_bytes()),
+            ],
+        );
+        published.cache_into(&sandbox.dir.path().join("home/data/slopvac"));
+        sandbox.write_lock(&rulepack_lock(&published, Some(&published.key_id)));
+        pin_through_the_binary(sandbox, key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"rulepack\"\n\
+                 source = \"oci://{SIGNED_REGISTRY}/acme/rulepack:1.0.0\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nA zorbleflux here.\n",
+        )
+        .unwrap();
+        let (code, rules, stderr) = lint_doc(sandbox);
+        assert!(
+            rules.iter().any(|rule| rule == "rulepack:c.hit"),
+            "with its key pinned, the plugin's rule reports: {code:?} {rules:?}\n{stderr}"
+        );
+        published
+    }
+
+    /// `slopvac lint --format json doc.md`: the exit code, the rule id of each finding, and
+    /// stderr.
+    fn lint_doc(sandbox: &Sandbox) -> (Option<i32>, Vec<String>, String) {
+        let out = sandbox
+            .slopvac()
+            .args(["lint", "--format", "json", "doc.md"])
+            .output()
+            .unwrap();
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null);
+        let rules = report["documents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+            .filter_map(|f| f["rule_id"].as_str().map(str::to_owned))
+            .collect();
+        (
+            out.status.code(),
+            rules,
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    }
+
+    /// The lockfile bytes and every entry of the plugin store, to show that a run left them as
+    /// it found them.
+    fn lock_and_store(sandbox: &Sandbox) -> (Vec<u8>, std::collections::BTreeMap<String, Entry>) {
+        (
+            lock_bytes(sandbox),
+            snapshot(&sandbox.dir.path().join("home/data/slopvac")),
+        )
+    }
+
+    /// Take every pin out of the sandbox's trust store, as a user who edits the store does.
+    fn remove_pins(sandbox: &Sandbox) {
+        let file = sandbox.dir.path().join("home/state/slopvac/trust.json");
+        let mut store: serde_json::Value =
+            serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert!(
+            store["pins"]
+                .as_array()
+                .is_some_and(|pins| !pins.is_empty()),
+            "the store holds the pin: {store}"
+        );
+        store["pins"] = serde_json::Value::Array(Vec::new());
+        fs::write(&file, serde_json::to_vec(&store).unwrap()).unwrap();
+    }
+
+    /// How the key that signed an installed entry stops being pinned.
+    #[derive(Debug, Clone, Copy)]
+    enum Unpinned {
+        Removed,
+        Rotated,
+    }
+
+    /// TM-84: a data plugin synced under a pinned key loads in `lint` only while that key is
+    /// pinned. Once the user removes the pin, or `plugins rotate` replaces it, the run refuses the
+    /// entry with `signature-invalid` and exits 2, and the plugin adds no rule. The run leaves the
+    /// lockfile and the plugin store as it found them.
+    #[rstest::rstest]
+    #[case::pin_removed(Unpinned::Removed)]
+    #[case::pin_rotated(Unpinned::Rotated)]
+    fn tm84_lint_refuses_an_entry_whose_signing_key_is_no_longer_pinned(#[case] how: Unpinned) {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        install_signed_rulepack(&sandbox, &old);
+        match how {
+            Unpinned::Removed => remove_pins(&sandbox),
+            Unpinned::Rotated => rotate_acme(&sandbox, &old, &new),
+        }
+        let before = lock_and_store(&sandbox);
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.starts_with("error[signature-invalid]: "), "{stderr}");
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("rulepack:")),
+            "{rules:?}"
+        );
+        assert_eq!(
+            lock_and_store(&sandbox),
+            before,
+            "lint changed the lock or store"
+        );
+    }
+
+    /// How a lock edit changes the signature table of an installed entry.
+    #[derive(Debug, Clone, Copy)]
+    enum SignatureEdit {
+        Deleted,
+        KeyIdOfAnotherKey,
+    }
+
+    /// TM-85: with its signing key still pinned, an entry whose lock drops its `signature` loads
+    /// in `lint` as `sync-unsigned`, and one whose `key_id` names another key as
+    /// `signature-invalid`. Each run exits 2, the plugin adds no rule, and the run leaves the
+    /// lockfile and the plugin store as it found them.
+    #[rstest::rstest]
+    #[case::signature_deleted(SignatureEdit::Deleted, "sync-unsigned")]
+    #[case::key_id_changed(SignatureEdit::KeyIdOfAnotherKey, "signature-invalid")]
+    fn tm85_lint_refuses_an_entry_whose_lock_drops_or_swaps_its_signature(
+        #[case] edit: SignatureEdit,
+        #[case] refusal: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let published = install_signed_rulepack(&sandbox, &signed_fixture::Key::primary());
+        let key_id = match edit {
+            SignatureEdit::Deleted => None,
+            SignatureEdit::KeyIdOfAnotherKey => {
+                Some(signed_fixture::Key::secondary().public().key_id())
+            }
+        };
+        sandbox.write_lock(&rulepack_lock(&published, key_id.as_deref()));
+        let before = lock_and_store(&sandbox);
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with(&format!("error[{refusal}]: ")),
+            "{stderr}"
+        );
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("rulepack:")),
+            "{rules:?}"
+        );
+        assert_eq!(
+            lock_and_store(&sandbox),
+            before,
+            "lint changed the lock or store"
+        );
+    }
+
+    const RULECODE_MANIFEST: &str = "schema_version = 3\nid = \"rulecode\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"code\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n\n\
+        [plugin]\ncommand = \"bin/rulecode\"\nnetwork = false\nhooks = []\n\
+        features = { required = [], optional = [] }\n";
+
+    /// A code plugin signed by a key pinned for its namespace and trusted with `plugins trust`
+    /// loads in `lint`: the trust answer binds the key that signed it, as `plugins trust`
+    /// recorded it, and the plugin's rule reports.
+    #[test]
+    fn a_pinned_signed_trusted_code_plugin_rule_reports_in_lint() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let published = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            &key,
+            "acme",
+            "rulecode",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                ("slopvac-plugin.toml", RULECODE_MANIFEST.as_bytes()),
+                ("bin/rulecode", b""),
+                ("categories/c.json", RULEPACK_CATEGORY.as_bytes()),
+            ],
+        );
+        published.cache_into(&plugin_store(&sandbox));
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"rulecode\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/acme/rulecode:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            published.digest, published.key_id
+        ));
+        pin_through_the_binary(&sandbox, &key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "rulecode"])
+            .assert()
+            .success();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"rulecode\"\n\
+                 source = \"oci://{SIGNED_REGISTRY}/acme/rulecode:1.0.0\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nA zorbleflux here.\n",
+        )
+        .unwrap();
+
+        let (code, rules, stderr) = lint_doc(&sandbox);
+
+        assert!(
+            rules.iter().any(|rule| rule == "rulecode:c.hit"),
+            "{code:?} {rules:?}\n{stderr}"
+        );
+    }
+
+    /// `fmt` signed by `key`, with `key` pinned through the binary and the tree installed by an
+    /// offline sync: what a person holds before `plugins trust`.
+    fn install_signed_fmt(
+        sandbox: &Sandbox,
+        key: &signed_fixture::Key,
+    ) -> signed_fixture::Published {
+        pin_through_the_binary(sandbox, key);
+        let published = cache_signed_fmt(sandbox, key);
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        published
+    }
+
+    /// The pair holds a pin, or holds none.
+    #[derive(Debug, Clone, Copy)]
+    enum Pin {
+        Present,
+        Absent,
+    }
+
+    /// With the tree installed, a cached statement or signature file that is gone while the
+    /// manifest still names it is what the load refuses, whether the pair has a pin or not:
+    /// `trust` reports that refusal, with its code, and records nothing.
+    #[rstest::rstest]
+    #[case::pinned_signature(Pin::Present, slopvac_plugins::sign::MEDIA_MINISIG)]
+    #[case::pinned_statement(Pin::Present, slopvac_plugins::sign::MEDIA_STATEMENT)]
+    #[case::unpinned_signature(Pin::Absent, slopvac_plugins::sign::MEDIA_MINISIG)]
+    #[case::unpinned_statement(Pin::Absent, slopvac_plugins::sign::MEDIA_STATEMENT)]
+    fn trust_reports_the_loads_refusal_for_a_cached_signature_file_that_is_gone(
+        #[case] pin: Pin,
+        #[case] gone: &str,
+    ) {
+        use slopvac_plugins::oci::Manifest;
+        let sandbox = Sandbox::new();
+        let published = install_signed_fmt(&sandbox, &signed_fixture::Key::primary());
+        if let Pin::Absent = pin {
+            // The store held only the pin, so without the file the pair has no pin.
+            fs::remove_file(trust_file(&sandbox)).unwrap();
+        }
+        let manifest: Manifest = serde_json::from_slice(&published.manifest).unwrap();
+        let layer = manifest
+            .layers
+            .iter()
+            .find(|l| l.media_type == gone)
+            .unwrap();
+        fs::remove_file(
+            plugin_store(&sandbox)
+                .join("blobs")
+                .join(layer.digest.hex()),
+        )
+        .unwrap();
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// After a rotation the pair pins only the new key, and the installed tree is the one the old
+    /// key signed. `trust` reports the load's refusal with its code and its next step, to update.
+    #[test]
+    fn trust_after_a_rotation_reports_the_loads_refusal_with_the_update_hint() {
+        let sandbox = Sandbox::new();
+        let (old, new) = (
+            signed_fixture::Key::primary(),
+            signed_fixture::Key::secondary(),
+        );
+        install_signed_fmt(&sandbox, &old);
+        rotate_acme(&sandbox, &old, &new);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        assert_eq!(
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            format!(
+                "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not \
+                 pinned for namespace `acme`, which pins another key; run `slopvac plugins update` \
+                 for a release that key signs\n",
+                old.public().key_id()
+            )
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// The pair pins `pinned`, and the lock names it, but the cached statement claims the key id
+    /// `claimed` in the namespace `namespace`, and no key the policy holds for that namespace has
+    /// that id. The tree is installed and every blob matches its name. Sync would refuse the
+    /// entry, so the cache is filled the way a planted one is.
+    fn cache_fmt_claiming(
+        sandbox: &Sandbox,
+        pinned: &signed_fixture::Key,
+        claimed: &str,
+        namespace: &str,
+    ) {
+        pin_through_the_binary(sandbox, pinned);
+        cache_fmt_planted(
+            sandbox,
+            pinned,
+            claimed,
+            namespace,
+            "acme",
+            &pinned.public().key_id(),
+        );
+    }
+
+    /// The cache holds `fmt` the way [`cache_fmt_claiming`] leaves it, signed by `signer`, with a
+    /// statement that claims `claimed` in `namespace`, and a lock entry in `lock_namespace` that
+    /// names the key id `lock_key_id`. The caller pins what the case needs.
+    fn cache_fmt_planted(
+        sandbox: &Sandbox,
+        signer: &signed_fixture::Key,
+        claimed: &str,
+        namespace: &str,
+        lock_namespace: &str,
+        lock_key_id: &str,
+    ) {
+        let files: [(&str, &[u8]); 2] = [
+            ("bin/fmt", b""),
+            ("slopvac-plugin.toml", PLUGIN_MANIFEST.as_bytes()),
+        ];
+        let p = signed_fixture::publish_claiming_as(
+            signed_fixture::CODE_TYPE,
+            signer,
+            claimed,
+            namespace,
+            "fmt",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &files,
+        );
+        let store = plugin_store(sandbox);
+        p.cache_into(&store);
+        let done = extract_plugin(&signed_fixture::targz(&files), &store.join("trees"));
+        fs::create_dir_all(store.join("refs")).unwrap();
+        fs::write(
+            store.join("refs").join(p.digest.split_once(':').unwrap().1),
+            done.hash.hex(),
+        )
+        .unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{SIGNED_REGISTRY}/{lock_namespace}/fmt:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{lock_key_id}\"\nnot_before = \"{SIGNED_NOT_BEFORE}\"\n",
+            p.digest,
+        ));
+    }
+
+    /// A key id that the cached statement claims, and that is not 16 uppercase hex digits, is not
+    /// shown: `trust` reports the refusal with the withheld sentence, and stderr holds no control
+    /// byte.
+    #[rstest::rstest]
+    #[case::terminal_control("\u{1b}[31m0123456789AB")]
+    #[case::malformed_printable("not-a-key-id")]
+    #[case::sixteen_bytes_with_a_control("\u{1b}123456789ABCDEF")]
+    #[case::sixteen_bytes_with_a_non_hex_digit("0123456789ABCDEG")]
+    #[case::sixteen_bytes_of_lowercase_hex("0123456789abcdef")]
+    fn trust_withholds_a_claimed_key_id_that_is_not_a_key_id(#[case] claimed: &str) {
+        let sandbox = Sandbox::new();
+        cache_fmt_claiming(&sandbox, &signed_fixture::Key::secondary(), claimed, "acme");
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = out.get_output().stderr.clone();
+        assert_eq!(
+            String::from_utf8(stderr.clone()).unwrap(),
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert!(
+            stderr
+                .iter()
+                .all(|&b| (b >= 0x20 || b == b'\n') && b != 0x7f),
+            "stderr holds a control byte: {stderr:?}"
+        );
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A cached statement that claims another namespace than the lock entry's, with a well-formed
+    /// key id, never gets that namespace into the message. A key id that the entry's own pair pins
+    /// is not a key replacement, so the refusal is withheld. Any other key id is a key other than
+    /// the one the entry's namespace pins, so the message gives that reason for the entry's own
+    /// namespace, also when another namespace pins that key.
+    #[rstest::rstest]
+    #[case::the_key_the_pair_pins(
+        signed_fixture::Key::secondary().public().key_id(),
+        None,
+        "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+         paths outside the project\n".to_owned()
+    )]
+    #[case::another_key(
+        signed_fixture::Key::primary().public().key_id(),
+        None,
+        format!(
+            "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
+             for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
+             release that key signs\n",
+            signed_fixture::Key::primary().public().key_id()
+        )
+    )]
+    #[case::another_key_pinned_for_a_third_namespace(
+        signed_fixture::Key::primary().public().key_id(),
+        Some("third"),
+        format!(
+            "error[signature-invalid]: plugin `fmt`: signature check failed: key {} is not pinned \
+             for namespace `acme`, which pins another key; run `slopvac plugins update` for a \
+             release that key signs\n",
+            signed_fixture::Key::primary().public().key_id()
+        )
+    )]
+    fn trust_never_names_a_namespace_that_only_the_statement_claims(
+        #[case] claimed: String,
+        #[case] pinned_for: Option<&str>,
+        #[case] expected: String,
+    ) {
+        let sandbox = Sandbox::new();
+        cache_fmt_claiming(
+            &sandbox,
+            &signed_fixture::Key::secondary(),
+            &claimed,
+            "elsewhere",
+        );
+        if let Some(namespace) = pinned_for {
+            pin_for_namespace(&sandbox, &signed_fixture::Key::primary(), namespace);
+        }
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(stderr, expected);
+        assert!(!stderr.contains("elsewhere"), "{stderr}");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// The first-party namespace takes no user pin: its pair holds only the compiled key. A cached
+    /// statement that names another namespace and claims another well-formed key id is therefore not
+    /// a key replacement, and `trust` withholds the refusal. The text neither names the statement's
+    /// namespace nor says that `slopvac` pins another key. The same holds when the statement names
+    /// `slopvac` itself.
+    #[rstest::rstest]
+    #[case::another_namespace("elsewhere")]
+    #[case::the_same_namespace("slopvac")]
+    fn trust_does_not_say_the_first_party_namespace_pins_another_key(#[case] statement_ns: &str) {
+        let sandbox = Sandbox::new();
+        let compiled = slopvac_plugins::sign::KeyPolicy::compiled()
+            .unwrap()
+            .first_party[0]
+            .key_id();
+        let signer = signed_fixture::Key::secondary();
+        cache_fmt_planted(
+            &sandbox,
+            &signer,
+            &signer.public().key_id(),
+            statement_ns,
+            "slopvac",
+            &compiled,
+        );
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert!(!stderr.contains("elsewhere"), "{stderr}");
+        assert!(!stderr.contains("pins another key"), "{stderr}");
+        assert!(!stderr.contains("plugins update"), "{stderr}");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// A lock entry in the first-party namespace that names a well-formed key id other than the
+    /// compiled key is refused before any cached file is read. The pair has no user pin, so `trust`
+    /// withholds the refusal and does not say that `slopvac` pins another key.
+    #[test]
+    fn trust_withholds_a_first_party_lock_entry_that_names_another_key() {
+        let sandbox = Sandbox::new();
+        let signer = signed_fixture::Key::secondary();
+        let named = signer.public().key_id();
+        cache_fmt_planted(&sandbox, &signer, &named, "slopvac", "slopvac", &named);
+
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .code(2);
+
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr,
+            "error[signature-invalid]: signature-invalid: details are withheld because they can name \
+             paths outside the project\n"
+        );
+        assert!(!stderr.contains("pins another key"), "{stderr}");
+        assert!(!stderr.contains("plugins update"), "{stderr}");
+        assert_eq!(trust_records(&sandbox), 0);
+    }
+
+    /// K22: `pin` and `rotate` run online with stdin closed and every request routed to a tally
+    /// that answers nothing. Each finishes within the deadline with its own result, prompts for
+    /// nothing, and opens no connection.
+    #[test]
+    fn k22_pin_and_rotate_finish_with_stdin_closed_and_open_no_connection() {
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        let file = sandbox.dir.path().join("acme.pub");
+        fs::write(
+            &file,
+            format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        )
+        .unwrap();
+        // A rotation from the pinned key to another that passes every check of its files, so
+        // rotate gets as far as the revocation list, which this machine never fetched.
+        let new = signed_fixture::Key::secondary();
+        let (old_pk, new_pk) = (key.public(), new.public());
+        let statement = format!(
+            "{{\"namespace\":\"acme\",\"newKey\":\"{}\",\"newKeyId\":\"{}\",\"notBefore\":\"2026-11-10T00:00:00Z\",\"oldKeyId\":\"{}\",\"schema_version\":1,\"type\":\"rotation\"}}",
+            new_pk.to_base64(),
+            new_pk.key_id(),
+            old_pk.key_id()
+        );
+        let dir = sandbox.dir.path();
+        fs::write(dir.join("rotation.json"), &statement).unwrap();
+        fs::write(dir.join("old.minisig"), key.sign(statement.as_bytes())).unwrap();
+        fs::write(dir.join("new.minisig"), new.sign(statement.as_bytes())).unwrap();
+        let tally = NetworkTally::start();
+        let run = |args: Vec<std::ffi::OsString>| {
+            let mut cmd = sandbox.slopvac();
+            tally.route(&mut cmd);
+            cmd.args(["plugins"])
+                .args(args)
+                .write_stdin(Vec::<u8>::new())
+                .timeout(std::time::Duration::from_secs(20))
+                .assert()
+        };
+        let fp = key.public().fingerprint();
+        run(vec![
+            "pin".into(),
+            "acme".into(),
+            fp.clone().into(),
+            "--key".into(),
+            file.into(),
+        ])
+        .success()
+        .stdout(format!("pinned key {fp} for namespace `acme` on ghcr.io\n"));
+        assert_eq!(tally.requests(), 0, "pin opened a connection");
+        let rotated = run(vec![
+            "rotate".into(),
+            "acme".into(),
+            new_pk.fingerprint().into(),
+            "--statement".into(),
+            dir.join("rotation.json").into(),
+            "--old-signature".into(),
+            dir.join("old.minisig").into(),
+            "--new-signature".into(),
+            dir.join("new.minisig").into(),
+        ])
+        .code(2);
+        assert_eq!(stderr_code(&rotated), "rotation-revocations-missing");
+        assert_eq!(
+            String::from_utf8(rotated.get_output().stderr.clone()).unwrap(),
+            "error[rotation-revocations-missing]: rotation refused: no revocation list has been fetched, so a revoked key cannot be ruled out; run `slopvac plugins sync` online\n"
+        );
+        assert_eq!(tally.requests(), 0, "pin or rotate opened a connection");
+    }
 }

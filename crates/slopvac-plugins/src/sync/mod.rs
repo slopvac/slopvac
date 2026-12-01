@@ -57,7 +57,7 @@ mod error;
 mod git;
 mod verified;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -65,21 +65,25 @@ use std::time::Duration;
 
 use semver::{Version, VersionReq};
 
-use cache::{Accepted, StagedArchive};
+pub(crate) use cache::StagedArchive;
+use cache::{Accepted, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
-pub use error::{CacheCause, SyncError};
+pub use error::{CacheCause, FieldFault, NoKind, SyncError};
 use verified::Cached;
 pub use verified::VerifiedTree;
 
 use crate::extract::{
-    ExtractError, Limits, StagedTree, TreeHash, extract_targz, tree_hash_capturing,
+    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
     verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, PackId, ResolvedPack, SourceKind, diff, outdated as lock_outdated,
+    LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
+    outdated as lock_outdated,
 };
+use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
+use crate::messages::trust::SignPhrase;
 use crate::oci::{
     Client, Descriptor, Digest, MAX_MANIFEST_BYTES, MEDIA_MANIFEST, Manifest, OciError, Reference,
     Target,
@@ -87,22 +91,170 @@ use crate::oci::{
 use crate::pyenv::{EnvStore, InstallNetwork, Installer, MANIFEST_FILE, PythonRuntime};
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
-    Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT, signature_layers,
-    verify,
+    Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT, SignError,
+    signature_layers, verify,
 };
 
-/// `artifactType` of a pack artifact. Provisional: the contract names the
-/// field but not yet its value (`slopvac-8l4.9.5`).
-pub const ARTIFACT_TYPE_PACK: &str = "application/vnd.slopvac.pack.v1";
+/// `artifactType` of a data plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_DATA: &str = "application/vnd.slopvac.plugin.data.v1";
+/// `artifactType` of a code plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_CODE: &str = "application/vnd.slopvac.plugin.code.v1";
+
+/// The `artifactType` that names `kind`.
+#[must_use]
+pub fn artifact_type(kind: PackKind) -> &'static str {
+    match kind {
+        PackKind::Data => ARTIFACT_TYPE_DATA,
+        PackKind::Code => ARTIFACT_TYPE_CODE,
+    }
+}
+
+/// The plugin kind that `artifact_type` names, or `None` for a type that names no kind.
+#[must_use]
+pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
+    match artifact_type {
+        ARTIFACT_TYPE_DATA => Some(PackKind::Data),
+        ARTIFACT_TYPE_CODE => Some(PackKind::Code),
+        _ => None,
+    }
+}
 /// Media type of the layer that holds the pack as a `.tar.gz`.
 pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
 const MAX_MINISIG_BYTES: u64 = 4 * 1024;
 /// Longest the git commands of one pack may take together.
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// The key that signed `pack`, as the policy holds it now for the registry host and namespace
+/// of its OCI source. `None` for an entry with no signature or a source that is not OCI.
+///
+/// Every load of a synced plugin calls this before it reads the plugin's tree: a verification at
+/// sync time does not outlast the pin.
+///
+/// # Errors
+/// [`SyncError::Fetch`] when the OCI source does not parse, as sync reports it, and
+/// [`SyncError::Sign`] with [`crate::sign::SignError::KeyNotPinned`] or
+/// [`crate::sign::SignError::KeyReplaced`] when the policy holds no key with the entry's key id
+/// for the pair.
+pub fn pinned_signer<'p>(
+    pack: &LockedPack,
+    policy: &'p KeyPolicy,
+) -> Result<Option<&'p crate::sign::PublicKey>, SyncError> {
+    let Some(signature) = pack.signature.as_ref() else {
+        return Ok(None);
+    };
+    let SourceKind::Oci(text) = pack.source.kind() else {
+        return Ok(None);
+    };
+    let reference =
+        Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
+            SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            }
+        })?;
+    let namespace = reference.repository.split('/').next().unwrap_or_default();
+    policy
+        .pinned_signer(&reference.registry, namespace, signature.key_id.as_str())
+        .map(Some)
+        .map_err(|source| SyncError::Sign {
+            id: pack.id.clone(),
+            source,
+        })
+}
+
+/// The key that signed `pack`, for a load. For an OCI entry whose registry host and namespace
+/// have a key in `policy`, the cached statement and signature that sync stored must verify
+/// against that key, with the checks of [`Syncer::verify_cached_signature`], and the key comes
+/// from the verified bytes. An entry with no key for its pair is checked as [`pinned_signer`]
+/// checks it. `None` for a source that is not OCI, and for an unsigned entry with no key for its
+/// pair.
+///
+/// Every load of a synced plugin calls this before it reads the plugin's tree. It reads the
+/// cache only, and never the network.
+///
+/// # Errors
+/// As [`pinned_signer`], and for a pair with a key: [`SyncError::Unsigned`] when the lock
+/// records no signature, [`SyncError::Sign`] or [`SyncError::SignatureDiffersFromLock`] when the
+/// cached signature is missing or does not verify, or names another key than the lock, and the
+/// cache failures of [`Syncer::verify_cached_signature`].
+pub fn verified_signer<'p>(
+    pack: &LockedPack,
+    store: &Store,
+    policy: &'p KeyPolicy,
+) -> Result<Option<&'p crate::sign::PublicKey>, SyncError> {
+    let SourceKind::Oci(text) = pack.source.kind() else {
+        return Ok(None);
+    };
+    let reference =
+        Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
+            SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            }
+        })?;
+    let namespace = reference.repository.split('/').next().unwrap_or_default();
+    if !policy.holds_keys_for(&reference.registry, namespace) {
+        return pinned_signer(pack, policy);
+    }
+    if pack.signature.is_none() {
+        return Err(SyncError::Unsigned {
+            id: pack.id.clone(),
+        });
+    }
+    // The key id the lock names must be pinned for the pair, before any cached file is read.
+    pinned_signer(pack, policy)?;
+    let gate = Gate {
+        store,
+        network: Network::Offline,
+        policy,
+    };
+    let sign = |source| SyncError::Sign {
+        id: pack.id.clone(),
+        source,
+    };
+    let key_id = match gate.verify_cached_signature(pack) {
+        Ok(key_id) => key_id,
+        // A pair with a user pin that does not hold the signer's key id had its key replaced.
+        // The namespace is the entry's own: the statement's is not verified. A statement whose
+        // key id the pair holds names another namespace, so it is a statement for another
+        // artifact. A pair with no user pin, the first-party namespace, was not replaced: its
+        // key selection refused the claimed key id.
+        Err(SyncError::Sign {
+            source: SignError::KeyNotPinned { key_id, .. },
+            ..
+        }) => {
+            return Err(sign(
+                if policy
+                    .signing_key(&reference.registry, namespace, &key_id)
+                    .is_some()
+                {
+                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
+                } else if policy.is_first_party(namespace) {
+                    SignError::FirstPartyKeyRefused
+                } else {
+                    SignError::KeyReplaced {
+                        key_id,
+                        namespace: namespace.to_owned(),
+                    }
+                },
+            ));
+        }
+        // A cached statement or signature file that is absent is a missing signature. A
+        // missing manifest stays what it is: sync installed nothing.
+        Err(SyncError::OfflinePackMissing { what, .. })
+            if what == SyncPhrase::WhatStatement.as_static()
+                || what == SyncPhrase::WhatSignature.as_static() =>
+        {
+            return Err(sign(SignError::MissingSignature));
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
+}
+
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
 /// none. The signature layers do not count.
-fn payload_layer<'m>(
+pub(crate) fn payload_layer<'m>(
     manifest: &'m Manifest,
     limits: &Limits,
 ) -> Result<&'m Descriptor, &'static str> {
@@ -120,6 +272,325 @@ fn payload_layer<'m>(
         return Err(SyncPhrase::LayerTooLarge.as_static());
     }
     Ok(layer)
+}
+
+/// A private copy of the pack layer `layer` of plugin `id`: the cached blob when the store holds
+/// it, else the blob pulled from `reference` through the client that `client` gives, committed
+/// to the store under its digest and copied from there. Sync and `plugins update` both get the
+/// layer this way. The caller holds the store lock, and calls this only after the signature and
+/// revocation checks of the manifest that names `layer` have passed, so the store never holds a
+/// layer that no verified manifest names.
+pub(crate) fn cached_layer<'c>(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: impl FnOnce() -> Result<&'c Client, SyncError>,
+) -> Result<StagedArchive, SyncError> {
+    if let Some(staged) = store.blob(id, &layer.digest, layer.size)? {
+        return Ok(staged);
+    }
+    let tmp = pull_layer(store, id, reference, layer, client()?)?;
+    store.commit_blob(tmp, &layer.digest)?;
+    store.stage_written(id, &layer.digest, layer.size)
+}
+
+/// The pack layer `layer` for `plugins update`, which removes nothing from the store. An intact
+/// cached copy is used, and an absent layer is fetched and cached as [`cached_layer`] does. A
+/// cached file that is over the cap or has another digest stays where it is: the layer is
+/// fetched to a private download file that is used once and not cached. Only `plugins sync`
+/// repairs the cache.
+pub(crate) fn update_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<StagedArchive, SyncError> {
+    match store.lookup_blob(id, &layer.digest, layer.size)? {
+        Lookup::Intact(staged) => Ok(staged),
+        Lookup::Absent => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            store.commit_blob(tmp, &layer.digest)?;
+            store.stage_written(id, &layer.digest, layer.size)
+        }
+        Lookup::Damaged => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            Store::stage_download(tmp, &layer.digest)
+        }
+    }
+}
+
+/// Fetch `layer` into a new private download file in the store's staging area.
+fn pull_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<tempfile::NamedTempFile, SyncError> {
+    let mut tmp = store.blob_tempfile()?;
+    client
+        .pull_blob(reference, layer, tmp.as_file_mut())
+        .map_err(|source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        })?;
+    Ok(tmp)
+}
+
+/// The cached files of an OCI entry and the signature gate over them, which sync and every load
+/// share. It needs only the store, the key policy and the network.
+#[derive(Clone, Copy)]
+struct Gate<'a> {
+    store: &'a Store,
+    network: Network<'a>,
+    policy: &'a KeyPolicy,
+}
+
+impl<'a> Gate<'a> {
+    fn client(&self, pack: &LockedPack, what: &str) -> Result<&'a Client, SyncError> {
+        match self.network {
+            Network::Online(client) => Ok(client),
+            Network::Offline => Err(SyncError::OfflinePackMissing {
+                id: pack.id.clone(),
+                digest: pack.digest.to_string(),
+                what: what.to_owned(),
+            }),
+        }
+    }
+
+    /// The reference, the manifest and the namespace of an OCI entry: the manifest comes by the
+    /// locked digest, from the cache when it holds it. An unsigned entry costs no request.
+    fn oci_manifest(
+        &self,
+        pack: &LockedPack,
+        text: &str,
+        may_fetch: bool,
+    ) -> Result<(Reference, Manifest, String), SyncError> {
+        let id = &pack.id;
+        let layout = |why: &str| SyncError::Layout {
+            id: id.clone(),
+            why: why.to_owned(),
+        };
+        let fetch = |source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        };
+        // Checked first so an unsigned entry costs no request.
+        if pack.signature.is_none() {
+            return Err(SyncError::Unsigned { id: id.clone() });
+        }
+        let locked = Syncer::locked_digest(pack)?;
+        let parsed =
+            Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(fetch)?;
+        if let Target::Digest(named) = &parsed.target
+            && *named != locked
+        {
+            return Err(SyncError::DigestMismatch {
+                id: id.clone(),
+                expected: locked.to_string(),
+                actual: named.to_string(),
+            });
+        }
+        let reference = parsed.with_target(Target::Digest(locked.clone()));
+        let namespace = reference
+            .repository
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+
+        let body = self.manifest_bytes(pack, &reference, &locked, may_fetch)?;
+        let manifest: Manifest =
+            serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
+        if manifest
+            .media_type
+            .as_deref()
+            .is_some_and(|m| m != MEDIA_MANIFEST)
+        {
+            return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
+        }
+
+        Ok((reference, manifest, namespace))
+    }
+
+    /// [`Syncer::verify_cached_signature`].
+    fn verify_cached_signature(&self, pack: &LockedPack) -> Result<Option<String>, SyncError> {
+        let SourceKind::Oci(text) = pack.source.kind() else {
+            return Ok(None);
+        };
+        let (reference, manifest, namespace) = self.oci_manifest(pack, text, false)?;
+        self.verify_signature(pack, &reference, &manifest, &namespace, false)
+            .map(Some)
+    }
+
+    /// The signature gate: the statement is signed by a policy key, names this
+    /// artifact and is the one the lock records. Returns the signing key id.
+    fn verify_signature(
+        &self,
+        pack: &LockedPack,
+        reference: &Reference,
+        manifest: &Manifest,
+        namespace: &str,
+        fetch: bool,
+    ) -> Result<String, SyncError> {
+        let id = &pack.id;
+        let layout = |why: &str| SyncError::Layout {
+            id: id.clone(),
+            why: why.to_owned(),
+        };
+        let lock_signature = pack
+            .signature
+            .as_ref()
+            .ok_or_else(|| SyncError::Unsigned { id: id.clone() })?;
+        let (statement, minisig) =
+            signature_layers(manifest).map_err(|source| SyncError::Sign {
+                id: id.clone(),
+                source,
+            })?;
+        let statement_bytes = self.small_blob(
+            pack,
+            reference,
+            statement,
+            MAX_STATEMENT_BYTES as u64,
+            SyncPhrase::WhatStatement.as_static(),
+            fetch,
+        )?;
+        let minisig_bytes = self.small_blob(
+            pack,
+            reference,
+            minisig,
+            MAX_MINISIG_BYTES,
+            SyncPhrase::WhatSignature.as_static(),
+            fetch,
+        )?;
+        let minisig_text = String::from_utf8(minisig_bytes)
+            .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
+        let version = pack.version.to_string();
+        // The signed type carries the kind, so an artifact of another kind than the lock fails
+        // here, before anything is extracted.
+        let expect = Expectation {
+            id: id.as_str(),
+            registry: &reference.registry,
+            namespace,
+            version: &version,
+            artifact_types: &[artifact_type(pack.kind)],
+            floor: Some((&version, lock_signature.not_before.as_str())),
+            allow_downgrade: false,
+        };
+        let verified = verify(
+            manifest,
+            &statement_bytes,
+            &minisig_text,
+            self.policy,
+            &expect,
+        )
+        .map_err(|source| SyncError::Sign {
+            id: id.clone(),
+            source,
+        })?;
+        let differs = |why: String| SyncError::SignatureDiffersFromLock {
+            id: id.clone(),
+            why,
+        };
+        if verified.key().key_id() != lock_signature.key_id.as_str() {
+            return Err(differs(messages::signed_key(
+                &verified.key().key_id(),
+                &lock_signature.key_id,
+            )));
+        }
+        if verified.statement().not_before != lock_signature.not_before.as_str() {
+            return Err(differs(messages::signed_not_before(
+                &verified.statement().not_before,
+                &lock_signature.not_before,
+            )));
+        }
+
+        Ok(verified.key().key_id())
+    }
+
+    /// The cached bytes of a small blob, or `None` when it is absent or, under `repair`, was
+    /// removed because it was wrong. Only sync repairs (`repair`): a blob that is over `max` or
+    /// not what its name says is removed, so the caller fetches it again, and the repair is
+    /// recorded. Inspection (`repair` false) deletes nothing: a wrong digest is
+    /// [`SyncError::DigestMismatch`], and any other failure is [`SyncError::CacheUnreadable`].
+    fn cached_small(
+        &self,
+        pack: &LockedPack,
+        digest: &Digest,
+        max: u64,
+        repair: bool,
+    ) -> Result<Option<Vec<u8>>, SyncError> {
+        match self.store.read_cached(digest, max) {
+            Ok(Cached::Bytes(bytes)) => Ok(Some(bytes)),
+            Ok(Cached::Absent) => Ok(None),
+            Ok(Cached::Mismatch(_)) if repair => {
+                self.store.evict_blob(&pack.id, digest).map(|()| None)
+            }
+            Ok(Cached::Mismatch(actual)) => Err(SyncError::DigestMismatch {
+                id: pack.id.clone(),
+                expected: digest.to_string(),
+                actual: actual.to_string(),
+            }),
+            // Slopvac never writes a cached file over its cap, so an oversize file is as wrong
+            // as one with the wrong digest.
+            Err(CacheCause::TooLarge { .. }) if repair => {
+                self.store.evict_blob(&pack.id, digest).map(|()| None)
+            }
+            Err(cause) => Err(self.store.unreadable(&pack.id, digest, cause)),
+        }
+    }
+
+    fn manifest_bytes(
+        &self,
+        pack: &LockedPack,
+        reference: &Reference,
+        locked: &Digest,
+        fetch: bool,
+    ) -> Result<Vec<u8>, SyncError> {
+        if let Some(bytes) = self.cached_small(pack, locked, MAX_MANIFEST_BYTES as u64, fetch)? {
+            return Ok(bytes);
+        }
+        if !fetch {
+            return Err(Syncer::missing(pack, SyncPhrase::WhatManifest.as_static()));
+        }
+        let client = self.client(pack, SyncPhrase::WhatManifest.as_static())?;
+        let fetched = client
+            .fetch_manifest(reference)
+            .map_err(|source| SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            })?;
+        self.store.put_blob(locked, &fetched.body)?;
+        Ok(fetched.body)
+    }
+
+    fn small_blob(
+        &self,
+        pack: &LockedPack,
+        reference: &Reference,
+        desc: &Descriptor,
+        max: u64,
+        what: &str,
+        fetch: bool,
+    ) -> Result<Vec<u8>, SyncError> {
+        if let Some(bytes) = self.cached_small(pack, &desc.digest, max, fetch)? {
+            return Ok(bytes);
+        }
+        if !fetch {
+            return Err(Syncer::missing(pack, what));
+        }
+        let client = self.client(pack, what)?;
+        let bytes = client
+            .fetch_blob_bytes(reference, desc, max)
+            .map_err(|source| SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            })?;
+        self.store.put_blob(&desc.digest, &bytes)?;
+        Ok(bytes)
+    }
 }
 
 /// Whether sync may use the network.
@@ -386,6 +857,34 @@ impl<'a> Syncer<'a> {
         Ok(report)
     }
 
+    /// The kind, `slopvac_api` and the `requires` ids that the accepted manifest declares must be
+    /// those of the lock entry; `requires` is compared as a set of ids. The install checks them
+    /// before it publishes or records a tree, so no Python environment is built either. A
+    /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too,
+    /// and so is a `slopvac_api` or `requires` that no lock entry can hold.
+    fn check_manifest(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
+        let differs = |field| SyncError::ManifestMismatch {
+            id: pack.id.clone(),
+            field,
+        };
+        let head = ManifestHead::parse(&pack.id, manifest)?;
+        if head.kind() != pack.kind.as_str() {
+            return Err(differs("kind"));
+        }
+        let (api, requires) = head.lock_fields(&pack.id).map_err(|e| match e {
+            SyncError::ManifestField { field, .. } => differs(field),
+            other => other,
+        })?;
+        if api != pack.slopvac_api {
+            return Err(differs("slopvac_api"));
+        }
+        let locked: BTreeSet<&PackId> = pack.requires.iter().collect();
+        if requires.iter().collect::<BTreeSet<_>>() != locked {
+            return Err(differs("requires"));
+        }
+        Ok(())
+    }
+
     fn python_env(
         &self,
         pack: &LockedPack,
@@ -442,6 +941,7 @@ impl<'a> Syncer<'a> {
         };
         let archive = match how {
             Acquired::InPlace(dir, manifest) => {
+                Self::check_manifest(pack, manifest.as_deref())?;
                 let hash = Self::locked_tree_hash(pack)?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
@@ -449,6 +949,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Stored(dir, manifest) => {
+                Self::check_manifest(pack, manifest.as_deref())?;
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(pack)?;
@@ -459,6 +960,7 @@ impl<'a> Syncer<'a> {
                 ));
             }
             Acquired::Staged(staged, accepted) => {
+                Self::check_manifest(pack, accepted.manifest.as_deref())?;
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
@@ -476,8 +978,14 @@ impl<'a> Syncer<'a> {
         // The copy was verified when acquisition made it. It is extracted from its own handle, and
         // dropped (removed) when this function returns.
         let exec = self.executables.get(&pack.id).cloned().unwrap_or_default();
-        let done = extract_targz(archive.reader(), &self.store.trees(), &exec, self.limits)
-            .map_err(extract)?;
+        let done = extract_targz_accepting(
+            archive.reader(),
+            &self.store.trees(),
+            &exec,
+            self.limits,
+            |manifest| Self::check_manifest(pack, manifest),
+        )
+        .map_err(extract)??;
         drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
@@ -506,13 +1014,15 @@ impl<'a> Syncer<'a> {
     }
 
     fn client(&self, pack: &LockedPack, what: &str) -> Result<&'a Client, SyncError> {
-        match self.network {
-            Network::Online(client) => Ok(client),
-            Network::Offline => Err(SyncError::OfflinePackMissing {
-                id: pack.id.clone(),
-                digest: pack.digest.to_string(),
-                what: what.to_owned(),
-            }),
+        self.gate().client(pack, what)
+    }
+
+    /// The cache reads and the signature gate of this syncer.
+    fn gate(&self) -> Gate<'a> {
+        Gate {
+            store: self.store,
+            network: self.network,
+            policy: self.policy,
         }
     }
 
@@ -521,61 +1031,6 @@ impl<'a> Syncer<'a> {
             id: pack.id.clone(),
             why,
         })
-    }
-
-    /// The reference, the manifest and the namespace of an OCI entry: the manifest comes by the
-    /// locked digest, from the cache when it holds it. An unsigned entry costs no request.
-    fn oci_manifest(
-        &self,
-        pack: &LockedPack,
-        text: &str,
-        may_fetch: bool,
-    ) -> Result<(Reference, Manifest, String), SyncError> {
-        let id = &pack.id;
-        let layout = |why: &str| SyncError::Layout {
-            id: id.clone(),
-            why: why.to_owned(),
-        };
-        let fetch = |source| SyncError::Fetch {
-            id: id.clone(),
-            source,
-        };
-        // Checked first so an unsigned entry costs no request.
-        if pack.signature.is_none() {
-            return Err(SyncError::Unsigned { id: id.clone() });
-        }
-        let locked = Self::locked_digest(pack)?;
-        let parsed =
-            Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(fetch)?;
-        if let Target::Digest(named) = &parsed.target
-            && *named != locked
-        {
-            return Err(SyncError::DigestMismatch {
-                id: id.clone(),
-                expected: locked.to_string(),
-                actual: named.to_string(),
-            });
-        }
-        let reference = parsed.with_target(Target::Digest(locked.clone()));
-        let namespace = reference
-            .repository
-            .split('/')
-            .next()
-            .unwrap_or_default()
-            .to_owned();
-
-        let body = self.manifest_bytes(pack, &reference, &locked, may_fetch)?;
-        let manifest: Manifest =
-            serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
-        if manifest
-            .media_type
-            .as_deref()
-            .is_some_and(|m| m != MEDIA_MANIFEST)
-        {
-            return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
-        }
-
-        Ok((reference, manifest, namespace))
     }
 
     /// Check the signature of a cached OCI entry again. The cache is not trusted (threat model
@@ -594,12 +1049,7 @@ impl<'a> Syncer<'a> {
     /// and [`SyncError::Sign`] or [`SyncError::SignatureDiffersFromLock`] when the signature
     /// does not verify.
     pub fn verify_cached_signature(&self, pack: &LockedPack) -> Result<Option<String>, SyncError> {
-        let SourceKind::Oci(text) = pack.source.kind() else {
-            return Ok(None);
-        };
-        let (reference, manifest, namespace) = self.oci_manifest(pack, text, false)?;
-        self.verify_signature(pack, &reference, &manifest, &namespace, false)
-            .map(Some)
+        self.gate().verify_cached_signature(pack)
     }
 
     /// The failure for content that only the network could supply.
@@ -622,13 +1072,11 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why: why.to_owned(),
         };
-        let fetch = |source| SyncError::Fetch {
-            id: id.clone(),
-            source,
-        };
-        let (reference, manifest, namespace) = self.oci_manifest(pack, text, true)?;
+        let (reference, manifest, namespace) = self.gate().oci_manifest(pack, text, true)?;
 
-        let key_id = self.verify_signature(pack, &reference, &manifest, &namespace, true)?;
+        let key_id = self
+            .gate()
+            .verify_signature(pack, &reference, &manifest, &namespace, true)?;
         if revoked.revokes_key(&key_id) {
             return Err(SyncError::Revoked {
                 id: id.clone(),
@@ -637,184 +1085,10 @@ impl<'a> Syncer<'a> {
         }
 
         let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
-        if let Some(staged) = self.store.blob(&pack.id, &layer.digest, layer.size)? {
-            return Ok(Acquired::Archive(staged));
-        }
-        let client = self.client(pack, SyncPhrase::WhatArchive.as_static())?;
-        let mut tmp = self.store.blob_tempfile()?;
-        client
-            .pull_blob(&reference, layer, tmp.as_file_mut())
-            .map_err(fetch)?;
-        self.store.commit_blob(tmp, &layer.digest)?;
-        Ok(Acquired::Archive(self.store.stage_written(
-            &pack.id,
-            &layer.digest,
-            layer.size,
-        )?))
-    }
-
-    /// The signature gate: the statement is signed by a policy key, names this
-    /// artifact and is the one the lock records. Returns the signing key id.
-    fn verify_signature(
-        &self,
-        pack: &LockedPack,
-        reference: &Reference,
-        manifest: &Manifest,
-        namespace: &str,
-        fetch: bool,
-    ) -> Result<String, SyncError> {
-        let id = &pack.id;
-        let layout = |why: &str| SyncError::Layout {
-            id: id.clone(),
-            why: why.to_owned(),
-        };
-        let lock_signature = pack
-            .signature
-            .as_ref()
-            .ok_or_else(|| SyncError::Unsigned { id: id.clone() })?;
-        let (statement, minisig) =
-            signature_layers(manifest).map_err(|source| SyncError::Sign {
-                id: id.clone(),
-                source,
-            })?;
-        let statement_bytes = self.small_blob(
-            pack,
-            reference,
-            statement,
-            MAX_STATEMENT_BYTES as u64,
-            SyncPhrase::WhatStatement.as_static(),
-            fetch,
-        )?;
-        let minisig_bytes = self.small_blob(
-            pack,
-            reference,
-            minisig,
-            MAX_MINISIG_BYTES,
-            SyncPhrase::WhatSignature.as_static(),
-            fetch,
-        )?;
-        let minisig_text = String::from_utf8(minisig_bytes)
-            .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
-        let version = pack.version.to_string();
-        let expect = Expectation {
-            id: id.as_str(),
-            namespace,
-            version: &version,
-            artifact_type: ARTIFACT_TYPE_PACK,
-            floor: Some((&version, lock_signature.not_before.as_str())),
-            allow_downgrade: false,
-        };
-        let verified = verify(
-            manifest,
-            &statement_bytes,
-            &minisig_text,
-            self.policy,
-            &expect,
-        )
-        .map_err(|source| SyncError::Sign {
-            id: id.clone(),
-            source,
-        })?;
-        let differs = |why: String| SyncError::SignatureDiffersFromLock {
-            id: id.clone(),
-            why,
-        };
-        if verified.key().key_id() != lock_signature.key_id.as_str() {
-            return Err(differs(messages::signed_key(
-                &verified.key().key_id(),
-                &lock_signature.key_id,
-            )));
-        }
-        if verified.statement().not_before != lock_signature.not_before.as_str() {
-            return Err(differs(messages::signed_not_before(
-                &verified.statement().not_before,
-                &lock_signature.not_before,
-            )));
-        }
-
-        Ok(verified.key().key_id())
-    }
-
-    /// The cached bytes of a small blob, or `None` when it is absent or, under `repair`, was
-    /// removed because it was wrong. Only sync repairs (`repair`): a blob that is over `max` or
-    /// not what its name says is removed, so the caller fetches it again, and the repair is
-    /// recorded. Inspection (`repair` false) deletes nothing: a wrong digest is
-    /// [`SyncError::DigestMismatch`], and any other failure is [`SyncError::CacheUnreadable`].
-    fn cached_small(
-        &self,
-        pack: &LockedPack,
-        digest: &Digest,
-        max: u64,
-        repair: bool,
-    ) -> Result<Option<Vec<u8>>, SyncError> {
-        match self.store.read_cached(digest, max) {
-            Ok(Cached::Bytes(bytes)) => Ok(Some(bytes)),
-            Ok(Cached::Absent) => Ok(None),
-            Ok(Cached::Mismatch(_)) if repair => {
-                self.store.evict_blob(&pack.id, digest).map(|()| None)
-            }
-            Ok(Cached::Mismatch(actual)) => Err(SyncError::DigestMismatch {
-                id: pack.id.clone(),
-                expected: digest.to_string(),
-                actual: actual.to_string(),
-            }),
-            // Slopvac never writes a cached file over its cap, so an oversize file is as wrong
-            // as one with the wrong digest.
-            Err(CacheCause::TooLarge { .. }) if repair => {
-                self.store.evict_blob(&pack.id, digest).map(|()| None)
-            }
-            Err(cause) => Err(self.store.unreadable(&pack.id, digest, cause)),
-        }
-    }
-
-    fn manifest_bytes(
-        &self,
-        pack: &LockedPack,
-        reference: &Reference,
-        locked: &Digest,
-        fetch: bool,
-    ) -> Result<Vec<u8>, SyncError> {
-        if let Some(bytes) = self.cached_small(pack, locked, MAX_MANIFEST_BYTES as u64, fetch)? {
-            return Ok(bytes);
-        }
-        if !fetch {
-            return Err(Self::missing(pack, SyncPhrase::WhatManifest.as_static()));
-        }
-        let client = self.client(pack, SyncPhrase::WhatManifest.as_static())?;
-        let fetched = client
-            .fetch_manifest(reference)
-            .map_err(|source| SyncError::Fetch {
-                id: pack.id.clone(),
-                source,
-            })?;
-        self.store.put_blob(locked, &fetched.body)?;
-        Ok(fetched.body)
-    }
-
-    fn small_blob(
-        &self,
-        pack: &LockedPack,
-        reference: &Reference,
-        desc: &Descriptor,
-        max: u64,
-        what: &str,
-        fetch: bool,
-    ) -> Result<Vec<u8>, SyncError> {
-        if let Some(bytes) = self.cached_small(pack, &desc.digest, max, fetch)? {
-            return Ok(bytes);
-        }
-        if !fetch {
-            return Err(Self::missing(pack, what));
-        }
-        let client = self.client(pack, what)?;
-        let bytes = client
-            .fetch_blob_bytes(reference, desc, max)
-            .map_err(|source| SyncError::Fetch {
-                id: pack.id.clone(),
-                source,
-            })?;
-        self.store.put_blob(&desc.digest, &bytes)?;
-        Ok(bytes)
+        cached_layer(self.store, id, &reference, layer, || {
+            self.client(pack, SyncPhrase::WhatArchive.as_static())
+        })
+        .map(Acquired::Archive)
     }
 
     fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {
@@ -982,23 +1256,7 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why,
         };
-        let mut path = self.project_root.to_path_buf();
-        for part in rel.split('/') {
-            path.push(part);
-            let meta =
-                fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
-            if meta.file_type().is_symlink() {
-                return Err(source(messages::path_link(rel)));
-            }
-        }
-        // Defence in depth after the segment walk: the resolved path must stay inside
-        // the project root, whatever the platform makes of the segments.
-        let inside = fs::canonicalize(self.project_root)
-            .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
-            .map_err(|e| source(messages::path_io(rel, &e)))?;
-        if !inside {
-            return Err(source(messages::path_outside(rel)));
-        }
+        let path = confined_path(self.project_root, id, rel)?;
         let mismatch = |actual: &str| SyncError::DigestMismatch {
             id: id.clone(),
             expected: pack.digest.to_string(),
@@ -1283,4 +1541,33 @@ pub fn available_versions(
     versions.sort();
     versions.dedup();
     Ok(versions)
+}
+
+/// The project path `rel` of plugin `id` under `project_root`. No segment may be a symbolic
+/// link, and the resolved path must stay inside the root.
+///
+/// # Errors
+/// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
+fn confined_path(project_root: &Path, id: &PackId, rel: &str) -> Result<PathBuf, SyncError> {
+    let source = |why: String| SyncError::Source {
+        id: id.clone(),
+        why,
+    };
+    let mut path = project_root.to_path_buf();
+    for part in rel.split('/') {
+        path.push(part);
+        let meta = fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
+        if meta.file_type().is_symlink() {
+            return Err(source(messages::path_link(rel)));
+        }
+    }
+    // Defence in depth after the segment walk: the resolved path must stay inside
+    // the project root, whatever the platform makes of the segments.
+    let inside = fs::canonicalize(project_root)
+        .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
+        .map_err(|e| source(messages::path_io(rel, &e)))?;
+    if !inside {
+        return Err(source(messages::path_outside(rel)));
+    }
+    Ok(path)
 }

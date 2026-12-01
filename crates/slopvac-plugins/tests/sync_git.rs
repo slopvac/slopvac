@@ -15,6 +15,7 @@
 mod common;
 mod oci_server;
 mod revocations;
+mod signed_fixture;
 mod support;
 
 use std::fs;
@@ -27,7 +28,7 @@ use slopvac_plugins::PluginError;
 use slopvac_plugins::extract::{Limits, tree_hash};
 use slopvac_plugins::launch::Launcher;
 use slopvac_plugins::lock::Lockfile;
-use slopvac_plugins::oci::{Anonymous, Client};
+use slopvac_plugins::oci::{Anonymous, Client, Digest};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::KeyPolicy;
 use slopvac_plugins::sync::{Change, Network, Store, SyncError, SyncReport, Syncer, status};
@@ -36,7 +37,12 @@ const NOW: &str = "2026-11-14T00:00:00Z";
 /// The locked URL of every test repository; the seam maps it to a directory.
 const LOCKED_HOST: &str = "https://git.test/";
 
+/// The manifest of the data plugin `style` 1.0.0 that [`Remote::lock`] locks.
+const STYLE_MANIFEST: &[u8] =
+    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n";
+
 const FILES: &[(&str, &[u8])] = &[
+    ("slopvac-plugin.toml", STYLE_MANIFEST),
     ("pack.toml", b"id = \"style\"\n"),
     ("rules/a.yml", b"rule: a\n"),
 ];
@@ -346,9 +352,65 @@ fn a_commit_whose_tree_matches_the_lock_is_installed_without_git_metadata() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names, ["pack.toml", "rules"]);
+    assert_eq!(names, ["pack.toml", "rules", "slopvac-plugin.toml"]);
     let states = status(&env.store(), env.project.path(), &lock).unwrap();
     assert!(states[0].is_recorded(), "{states:?}");
+}
+
+/// The files of a plugin whose manifest declares the code kind.
+const CODE_FILES: &[(&str, &[u8])] = &[(
+    "slopvac-plugin.toml",
+    b"schema_version = 3\nid = \"style\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n\
+      [plugin]\ncommand = \"plugin\"\nnetwork = false\nhooks = []\n\
+      features = { required = [], optional = [] }\n",
+)];
+
+/// A commit whose manifest declares another kind than the lock is refused before its tree
+/// reaches the store: no tree and no record are left.
+#[test]
+fn a_git_tree_whose_manifest_has_another_kind_than_the_lock_publishes_nothing() {
+    let remote = Remote::with_files(CODE_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(CODE_FILES));
+
+    let err = env.sync(Network::Online(&c), &remote, &lock).unwrap_err();
+
+    assert!(
+        matches!(&err, SyncError::ManifestMismatch { .. }),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+}
+
+/// A stored tree whose manifest declares another kind than the lock is refused before sync
+/// records it for the locked digest.
+#[test]
+fn a_stored_git_tree_whose_manifest_has_another_kind_than_the_lock_is_not_recorded() {
+    let remote = Remote::with_files(CODE_FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let as_data = remote.lock(&expected_digest(CODE_FILES));
+    let as_code = Lockfile::parse(
+        &as_data
+            .to_toml()
+            .replace("kind = \"data\"", "kind = \"code\""),
+    )
+    .unwrap();
+    env.sync(Network::Online(&c), &remote, &as_code).unwrap();
+    // The record is lost, so only the refused sync below could write it again.
+    fs::remove_dir_all(env.data.path().join("slopvac/refs")).unwrap();
+
+    let err = env
+        .sync(Network::Online(&c), &remote, &as_data)
+        .unwrap_err();
+
+    assert_eq!(err.code(), "plugin-manifest-mismatch");
+    let states = status(&env.store(), env.project.path(), &as_data).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
 }
 
 /// A git tree changed after the pass that checked it against the lock is refused, and nothing is
@@ -393,6 +455,132 @@ const PY_FILES: &[(&str, &[u8])] = &[
     ),
 ];
 
+/// Where the tree of a plugin under test comes from.
+#[derive(Clone, Copy, Debug)]
+enum Source {
+    /// An archive in the project, `dist/py.tar.gz`.
+    Archive,
+    /// A commit of a git repository.
+    Git,
+}
+
+/// A manifest that is missing, is not UTF-8, is not TOML or names no kind cannot match the locked
+/// kind. Sync refuses the plugin before it publishes or records the tree, from an archive and
+/// from git alike, so no environment is built, though the lock names a Python code plugin.
+/// Only a manifest that is not UTF-8 keeps a source: it is `ManifestNotUtf8`, whose source is the
+/// `Utf8Error`, which holds offsets only. The other cases are `ManifestNoKind`, with no source.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::missing(None, false)]
+#[case::not_utf8(
+    Some(
+        &b"# \xff\nschema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+           kind = \"code\"\n"[..]
+    ),
+    true
+)]
+#[case::not_toml(Some(&b"kind = \"code\"\nthis line is not toml\n"[..]), false)]
+#[case::no_kind(
+    Some(&b"schema_version = 3\nid = \"py\"\nversion = \"1.0.0\"\nslopvac_api = 1\n"[..]),
+    false
+)]
+fn a_manifest_that_names_no_kind_is_refused_before_the_tree_is_published(
+    #[case] manifest: Option<&[u8]>,
+    #[case] not_utf8: bool,
+    #[values(Source::Archive, Source::Git)] source: Source,
+) {
+    use common::fake_uv::{Fake, fake_uv};
+    use slopvac_plugins::pyenv::EnvStore;
+    use slopvac_plugins::sync::PythonBuild;
+
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("plugin.py", b"print('plugin')\n"),
+        (
+            "pylock.toml",
+            b"lock-version = \"1.0\"\ncreated-by = \"test\"\n",
+        ),
+    ];
+    if let Some(manifest) = manifest {
+        files.push(("slopvac-plugin.toml", manifest));
+    }
+    let env = Env::new();
+    let remote = Remote::with_files(&files, &[]);
+    let (locked_source, digest) = match source {
+        Source::Archive => {
+            let archive = signed_fixture::targz(&files);
+            fs::create_dir_all(env.project.path().join("dist")).unwrap();
+            fs::write(env.project.path().join("dist/py.tar.gz"), &archive).unwrap();
+            (
+                "dist/py.tar.gz".to_owned(),
+                Digest::of(&archive).to_string(),
+            )
+        }
+        Source::Git => (
+            format!("git+{LOCKED_HOST}repo@{}", remote.commit),
+            expected_digest(&files),
+        ),
+    };
+    let lock = Lockfile::parse(&format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"py\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
+         slopvac_api = 1\nsource = \"{locked_source}\"\ndigest = \"{digest}\"\n",
+    ))
+    .unwrap();
+    let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
+    let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
+    let build = PythonBuild {
+        envs: &envs,
+        uv: &uv,
+        python_install_dir: Path::new("/nonexistent/uv-python"),
+    };
+
+    let result = env.sync_in(&env.store(), &remote, &lock, Some(build));
+
+    let err = result.as_ref().err();
+    assert_eq!(err.map(SyncError::code), Some("plugin-manifest-mismatch"));
+    assert_eq!(
+        err.map(ToString::to_string).as_deref(),
+        Some(
+            "plugin `py`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock"
+        )
+    );
+    let source = err.and_then(std::error::Error::source);
+    if not_utf8 {
+        assert!(
+            matches!(err, Some(SyncError::ManifestNotUtf8 { .. })),
+            "{err:?}"
+        );
+        assert!(
+            source.is_some_and(|s| s.downcast_ref::<std::str::Utf8Error>().is_some()),
+            "{source:?}"
+        );
+    } else {
+        assert!(
+            matches!(err, Some(SyncError::ManifestNoKind { .. })),
+            "{err:?}"
+        );
+        assert!(source.is_none(), "{source:?}");
+    }
+    env.assert_no_trees();
+    let states = status(&env.store(), env.project.path(), &lock).unwrap();
+    assert!(!states[0].is_recorded(), "{states:?}");
+    // A record without its tree also reads as not recorded, so the file itself is checked. The
+    // store keeps it at `refs/<hex of the locked digest>` under its root.
+    let digest = lock.packs()[0].digest.to_string();
+    let record = env
+        .store()
+        .root()
+        .join("refs")
+        .join(digest.strip_prefix("sha256:").unwrap());
+    assert!(
+        matches!(fs::symlink_metadata(&record), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "a record was written for the locked digest"
+    );
+    assert!(
+        !env.data.path().join("envs").exists(),
+        "an environment directory was made"
+    );
+}
+
 /// A stored git tree whose manifest changes after the pass that checked it is still synced from
 /// the manifest that was checked.
 #[cfg(unix)]
@@ -414,7 +602,7 @@ fn a_stored_git_tree_is_synced_from_the_manifest_that_was_checked() {
     ))
     .unwrap();
     let uv = fake_uv(&env.data.path().join("uv-bin"), &Fake::real());
-    let envs = EnvStore::open(env.data.path().join("envs"));
+    let envs = EnvStore::open(env.data.path().join("envs"), env.project.path());
     let build = || PythonBuild {
         envs: &envs,
         uv: &uv,
@@ -597,7 +785,11 @@ fn e8_a_modified_stored_tree_is_refused_offline_and_repaired_online() {
 #[test]
 fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     use std::os::unix::fs::PermissionsExt;
-    let files: &[(&str, &[u8])] = &[("bin/run", b"#!/bin/sh\n"), (".slopvac-exec", b"bin/run\n")];
+    let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("bin/run", b"#!/bin/sh\n"),
+        (".slopvac-exec", b"bin/run\n"),
+    ];
     let remote = Remote::with_files(files, &["bin/run"]);
     // The expected digest comes from a plain directory with the same mode.
     let dir = support::scratch();
@@ -609,6 +801,7 @@ fn an_executable_file_keeps_its_bit_when_the_commit_lists_it() {
     )
     .unwrap();
     fs::write(dir.path().join(".slopvac-exec"), b"bin/run\n").unwrap();
+    fs::write(dir.path().join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
     let digest = tree_hash(dir.path()).unwrap().to_string();
     let env = Env::new();
     let c = client();
@@ -684,6 +877,7 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     let marker_text = marker.display().to_string();
     let script = format!("#!/bin/sh\ntouch '{marker_text}'\n");
     let remote = Remote::build(|work| {
+        fs::write(work.join("slopvac-plugin.toml"), STYLE_MANIFEST).unwrap();
         fs::write(work.join("pack.toml"), b"id = \"style\"\n").unwrap();
         fs::write(work.join("stamp.txt"), b"$Format:%H$\n").unwrap();
         fs::write(
@@ -723,6 +917,7 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
         git(&work, &["config", key, &value]);
     }
     let files: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
         ("pack.toml", b"id = \"style\"\n"),
         ("stamp.txt", b"$Format:%H$\n"),
         (".gitattributes", b"* filter=evil\nstamp.txt export-subst\n"),
@@ -750,13 +945,89 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     );
 }
 
+/// A launcher that appends a line to `starts` for each start and then runs
+/// the package's launcher. The script finds both files from its own path, so
+/// no path is part of its text, and it sits in a directory whose name holds
+/// an apostrophe.
+#[cfg(unix)]
+struct Recorder {
+    _dir: support::Scratch,
+    program: PathBuf,
+    starts: PathBuf,
+}
+
+#[cfg(unix)]
+impl Recorder {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = support::scratch();
+        let home = dir.path().join("it's");
+        fs::create_dir(&home).unwrap();
+        fs::write(home.join("real"), format!("{}\n", launcher())).unwrap();
+        let program = home.join("launcher");
+        fs::write(
+            &program,
+            "#!/bin/sh\nhere=${0%/*}\necho start >> \"$here/starts\"\n\
+             IFS= read -r real < \"$here/real\"\nexec \"$real\" \"$@\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        Self {
+            starts: home.join("starts"),
+            program,
+            _dir: dir,
+        }
+    }
+
+    fn launcher(&self) -> Launcher {
+        Launcher::Program(self.program.clone())
+    }
+}
+
+/// The control for the refusals below: the same recorder logs the starts of
+/// git on the `file://` URL that the seam accepts, so a recorder that logs
+/// nothing fails here.
+#[cfg(unix)]
 #[test]
-fn a_transport_other_than_https_is_refused_before_git_starts() {
+fn the_recording_launcher_logs_git_on_an_allowed_transport() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    let recorder = Recorder::new();
+
+    env.sync_through(
+        recorder.launcher(),
+        Network::Online(&c),
+        &remote.served_from(),
+        &lock,
+        Limits::default(),
+        None,
+    )
+    .unwrap();
+
+    // A missing file reads as no start, so a recorder that logs nothing fails the assertion.
+    let starts = fs::read_to_string(&recorder.starts).unwrap_or_default();
+    assert_ne!(starts, "", "no start logged");
+    assert!(starts.lines().all(|l| l == "start"), "{starts:?}");
+}
+
+/// Threat model N10 and TM-40: neither `ext::` nor `file::` reaches git. The
+/// `file::` case wraps the `file://` URL that the seam otherwise accepts.
+/// Every git command starts through the launcher, so a launcher that records
+/// each start shows that no git ran in either case.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::ext("ext")]
+#[case::file("file")]
+fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: &str) {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
     let lock = remote.lock(&expected_digest(FILES));
     let marker = env.project.path().join("ran");
+    let recorder = Recorder::new();
+    let starts = &recorder.starts;
     let store = env.store();
     let revocations = Revocations::new(
         env.data.path().join("state"),
@@ -766,7 +1037,11 @@ fn a_transport_other_than_https_is_refused_before_git_starts() {
     )
     .unwrap();
     let policy = KeyPolicy::default();
-    let hostile = format!("ext::sh -c 'touch {}' #", marker.display());
+    let hostile = match transport {
+        "ext" => format!("ext::sh -c 'touch {}' #", marker.display()),
+        "file" => format!("file::{}", remote.served_from()),
+        other => panic!("no case for {other}"),
+    };
 
     let err = Syncer::new(
         &store,
@@ -775,11 +1050,16 @@ fn a_transport_other_than_https_is_refused_before_git_starts() {
         env.project.path(),
         &revocations,
     )
-    .with_launcher(Launcher::Program(launcher().into()))
+    .with_launcher(recorder.launcher())
     .with_git_rewrite_for_tests(LOCKED_HOST, &hostile)
     .sync(&lock)
     .unwrap_err();
 
+    assert!(
+        !starts.exists(),
+        "git started: {:?}",
+        fs::read_to_string(starts)
+    );
     assert!(git_error(&err).contains("https"), "{err}");
     assert!(!marker.exists());
     env.assert_no_trees();
@@ -886,8 +1166,15 @@ fn a_commit_with_more_nodes_than_the_limit_installs_nothing() {
 
 #[test]
 fn the_pinned_commit_is_installed_even_when_the_branch_moved_on() {
-    let first: &[(&str, &[u8])] = &[("pack.toml", b"id = \"old\"\n")];
-    let second: &[(&str, &[u8])] = &[("pack.toml", b"id = \"new\"\n"), ("extra.yml", b"x\n")];
+    let first: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("pack.toml", b"id = \"old\"\n"),
+    ];
+    let second: &[(&str, &[u8])] = &[
+        ("slopvac-plugin.toml", STYLE_MANIFEST),
+        ("pack.toml", b"id = \"new\"\n"),
+        ("extra.yml", b"x\n"),
+    ];
     let (remote, earlier) = Remote::history(first, second);
     let env = Env::new();
     let c = client();

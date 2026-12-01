@@ -1,0 +1,48 @@
+<!-- slopvac-disable -->
+### `core:ai-tells-agentic.formulaic-universal-heading`: Replace a universal slogan with a title
+
+- Category: `ai-tells-agentic`
+- Scope: `paragraph`
+- Kind: `pattern`
+- Severity: `warning`
+- Message: universal slogan: <match> -- title it with a noun phrase, or state one scoped fact
+- Fix: Name the section with a noun phrase, or scope the claim and state it as a sentence.
+- Example 1, `bad`:
+
+  ```text
+  Every Number Traces To A Record
+  ```
+
+  `good`:
+
+  ```text
+  Every number in the ledger traces to a source record.
+  ```
+
+  Note: The rewrite scopes the subject with a prepositional phrase, so the predicate no longer sits against the bare noun. The loader proves the non-match, which is the body invariant this rule must never claim.
+- Example 2, `bad`:
+
+  ```text
+  Every Change Tells A Story
+  ```
+
+  `good`:
+
+  ```text
+  Every change requires a changelog entry.
+  ```
+- Example 3, `bad`:
+
+  ```text
+  Every Request Finds Its Way
+  ```
+
+  `good`:
+
+  ```text
+  Request routing
+  ```
+- Source: retired review guidance ("Read the headings alone, in order")
+- Source note: Three shape conditions carry this rule, and each one alone is what keeps a real invariant out of it. The predicate must sit IMMEDIATELY against the bare subject noun, so a scoped invariant is not a match ("Every request TO THIS ENDPOINT requires authentication", "Every file IN THIS DIRECTORY contains a header"). The complement must be at least two words, so a terse invariant with a one-word object is not a match ("Every request requires authentication"). And the match runs to the end of the block through word characters only, so any terminal punctuation excludes it -- a heading carries none, a body sentence does. Together they select the title-shaped universal claim and leave the class invariant, which is the one construction "every" is genuinely for. `scope: paragraph`, not `heading`: the native engine's paragraph scope covers every rendered block INCLUDING headings, list items, and quotes, whereas heading scope compiles to a Vale `heading` payload and Vale then owns the rule, leaving it unchecked under `--no-vale`. See compile_vale.PARAGRAPH_SCOPE_REASON. The comma-joined pair form is prose-scope.formulaic-subject-verb-slogan; the judgement remainder for a slogan carrying no fixed frame is ai-tells-content-shape.epigram-closer-remainder.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/ai-tells-agentic/formulaic-universal-heading/>
+<!-- slopvac-enable -->

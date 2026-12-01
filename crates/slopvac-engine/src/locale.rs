@@ -42,6 +42,13 @@ struct Example {
 #[derive(Deserialize)]
 struct Data {
     locales: Vec<String>,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the drift test reads it: the default comes from slopvac-config"
+        )
+    )]
     default: String,
     variants: Vec<[String; 2]>,
     allowlist: Vec<String>,
@@ -66,7 +73,7 @@ impl Locale {
     /// The locale used when none is set.
     #[must_use]
     pub fn default_locale() -> Self {
-        Self::parse(&TABLE.default).unwrap_or(Self::EnUs)
+        Self::parse(slopvac_config::DEFAULT_LOCALE).unwrap_or(Self::EnUs)
     }
 
     /// The locale with this tag, or `None` for a tag the table does not know.
@@ -307,6 +314,11 @@ pub fn spelling_rules(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bundled_default_is_the_config_default() {
+        assert_eq!(TABLE.default, slopvac_config::DEFAULT_LOCALE);
+    }
 
     fn pairs(locale: Locale) -> Vec<(String, String)> {
         spelling(locale, &[]).unwrap().substitutions

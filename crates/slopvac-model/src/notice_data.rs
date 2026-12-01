@@ -4,12 +4,16 @@
 //! engine writes a type, so the keys and their value types are fixed in one place and the
 //! published `lint-report.schema.json` declares them per notice code.
 
-use schemars::JsonSchema;
+use std::num::NonZeroUsize;
+
+use schemars::{JsonSchema, Schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::NoticeError;
 use crate::report::Count;
-use crate::schema::if_then;
+use crate::schema::{absent_not_null, if_then};
+use crate::values::present;
 
 const RULE_KIND_NOT_IMPLEMENTED: &str = "rule-kind-not-implemented";
 const RULE_STYLE_NOT_IMPLEMENTED: &str = "rule-style-not-implemented";
@@ -18,6 +22,13 @@ const COMMENT_RULE_NAMED_NOT_RUN: &str = "comment-rule-named-not-run";
 const CASES_RULE_UNCHECKED: &str = "cases-rule-unchecked";
 const EXTRACT_UNSUPPORTED: &str = "extract-unsupported";
 const EXTRACT_BUDGET: &str = "extract-budget";
+const RULES_BUDGET_EXCEEDED: &str = "rules-budget-exceeded";
+const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
+const CONTEXT_BUDGET_EXCEEDED: &str = "context-budget-exceeded";
+const CONFIG_BUDGET_EXCEEDED: &str = "config-budget-exceeded";
+const CONFIG_UNKNOWN_RULE: &str = "config-unknown-rule";
+const REVIEW_MODEL_SAME: &str = "review-model-same";
+const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 
 /// Notice codes whose `data` is a [`RulesNoticeData`].
 const RULES_CODES: &[&str] = &[
@@ -31,8 +42,23 @@ const RULES_CODES: &[&str] = &[
 /// Notice codes whose `data` is an [`UnsupportedNoticeData`].
 const UNSUPPORTED_CODES: &[&str] = &[EXTRACT_UNSUPPORTED];
 
+/// Notice codes whose `data` is a [`DiagramUncheckedNoticeData`].
+const DIAGRAM_UNCHECKED_CODES: &[&str] = &[DIAGRAM_UNCHECKED];
+
 /// Notice codes whose `data` is a [`BudgetNoticeData`].
-const BUDGET_CODES: &[&str] = &[EXTRACT_BUDGET];
+const BUDGET_CODES: &[&str] = &[EXTRACT_BUDGET, RULES_BUDGET_EXCEEDED];
+
+/// Notice codes whose `data` is a [`PathBudgetNoticeData`].
+const PATH_BUDGET_CODES: &[&str] = &[CONTEXT_BUDGET_EXCEEDED, CONFIG_BUDGET_EXCEEDED];
+
+/// Notice codes whose `data` is an [`UnknownRuleNoticeData`].
+const UNKNOWN_RULE_CODES: &[&str] = &[CONFIG_UNKNOWN_RULE];
+
+/// Notice codes whose `data` is a [`ModelSameNoticeData`].
+const MODEL_SAME_CODES: &[&str] = &[REVIEW_MODEL_SAME];
+
+/// Notice codes whose `data` is a [`ModelMismatchNoticeData`].
+const MODEL_MISMATCH_CODES: &[&str] = &[REVIEW_MODEL_REPORTED_MISMATCH];
 
 /// The rules a notice is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -52,6 +78,22 @@ pub struct UnsupportedNoticeData {
     pub kind: String,
 }
 
+/// The diagram that no diagram rule read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct DiagramUncheckedNoticeData {
+    /// The diagram's format, with the same values as `extract-unsupported`'s `kind`.
+    pub kind: String,
+    /// One-based line of the opening fence. Absent for a diagram file.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub line: Option<NonZeroUsize>,
+}
+
 /// The cap that stopped an extraction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
@@ -61,6 +103,388 @@ pub struct BudgetNoticeData {
     /// Value of the cap: a count, or a number of bytes, as the cap name says.
     #[schemars(with = "Count")]
     pub limit: u64,
+}
+
+/// A budget that stopped work at a path, such as a document or a config file.
+///
+/// A sibling of `BudgetNoticeData`: an extraction budget never names a path, and a budget
+/// code that dropped its path must not match the schema.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct PathBudgetNoticeData {
+    /// Name of the budget that was passed. The list of names grows in 3.x.
+    pub budget: String,
+    /// Limit of the budget, in the unit that policies.md, section 1.9, gives for it.
+    #[schemars(with = "Count")]
+    pub limit: u64,
+    /// The document or config file at which the budget tripped, as the report shows it:
+    /// relative to the root, `<external>/<file name>` outside it, or `<stdin>`.
+    pub path: String,
+}
+
+/// A rule id that a config layer names and no rule has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct UnknownRuleNoticeData {
+    /// The id as the config wrote it, qualified or bare.
+    pub rule: String,
+    /// One-based line of the key. Absent without a line.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub line: Option<NonZeroUsize>,
+    /// One-based column of the key. Absent without a column.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null)]
+    pub column: Option<NonZeroUsize>,
+}
+
+/// What a review payload item is.
+///
+/// The review plan's payload items and the `items` of the review notices share this list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+#[non_exhaustive]
+pub enum ItemRole {
+    /// A sentence the revision changed.
+    Changed,
+    /// A sentence the revision added.
+    Added,
+    /// An original sentence the revision dropped.
+    Dropped,
+    /// The whole original document.
+    OriginalDocument,
+    /// The whole revised document.
+    RevisedDocument,
+}
+
+impl ItemRole {
+    /// Every role, in the order the schema lists them.
+    pub const ALL: &'static [Self] = &[
+        Self::Changed,
+        Self::Added,
+        Self::Dropped,
+        Self::OriginalDocument,
+        Self::RevisedDocument,
+    ];
+
+    /// The name the role has on the wire.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Changed => "changed",
+            Self::Added => "added",
+            Self::Dropped => "dropped",
+            Self::OriginalDocument => "original_document",
+            Self::RevisedDocument => "revised_document",
+        }
+    }
+}
+
+/// Where a payload item sits, as a review notice names it under `items`.
+// It is read from an object with `role` and `line`, and a positional array is refused, as
+// the schema refuses it. The note is a comment so it stays out of the published schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[non_exhaustive]
+pub struct ItemLocation {
+    /// The payload item's role.
+    pub role: ItemRole,
+    /// The payload item's one-based line: in the revision, except for `dropped` and
+    /// `original_document`, which sit in the original.
+    pub line: NonZeroUsize,
+}
+
+/// The fields of an [`ItemLocation`]. `flatten` makes serde read a map and never a sequence.
+#[derive(Deserialize)]
+struct ItemLocationFields {
+    role: ItemRole,
+    line: NonZeroUsize,
+}
+
+/// Wraps [`ItemLocationFields`] so that serde reads it with `deserialize_map` only.
+#[derive(Deserialize)]
+struct ItemLocationMap {
+    #[serde(flatten)]
+    fields: ItemLocationFields,
+}
+
+impl<'de> Deserialize<'de> for ItemLocation {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let ItemLocationMap { fields } = ItemLocationMap::deserialize(deserializer)?;
+        Ok(Self {
+            role: fields.role,
+            line: fields.line,
+        })
+    }
+}
+
+impl ItemLocation {
+    /// A location with its role and line.
+    #[must_use]
+    pub const fn new(role: ItemRole, line: NonZeroUsize) -> Self {
+        Self { role, line }
+    }
+}
+
+/// Where the author model of a review came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthorSource {
+    /// The `--author-model` flag.
+    Flag,
+    /// The config.
+    Config,
+    /// No author model is set.
+    #[serde(rename = "none")]
+    Unset,
+}
+
+/// Where the reviewer model that matches the author came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewerSource {
+    /// The `--reviewer-model` flag.
+    Flag,
+    /// The config.
+    Config,
+    /// The model the provider declares.
+    Provider,
+    /// The model the provider reported for the items.
+    Reported,
+}
+
+/// Where the model a review asked for came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestedSource {
+    /// The `--reviewer-model` flag.
+    Flag,
+    /// The config.
+    Config,
+}
+
+/// A reviewer that is the author's model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(transform = model_same_conditions)]
+#[non_exhaustive]
+pub struct ModelSameNoticeData {
+    /// The author model name.
+    pub author: String,
+    /// Where the author model came from.
+    pub author_source: AuthorSource,
+    /// The reviewer model name that matches the author.
+    pub reviewer: String,
+    /// Where the reviewer model came from.
+    pub reviewer_source: ReviewerSource,
+    /// The payload items the reported model covers. Present when `reviewer_source` is
+    /// `reported`, and absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(transform = absent_not_null, length(min = 1))]
+    pub items: Option<Vec<ItemLocation>>,
+}
+
+/// The wire shape of [`ModelSameNoticeData`], before its `items` rule is checked.
+#[derive(Deserialize)]
+struct ModelSameWire {
+    author: String,
+    author_source: AuthorSource,
+    reviewer: String,
+    reviewer_source: ReviewerSource,
+    #[serde(default, deserialize_with = "present")]
+    items: Option<Vec<ItemLocation>>,
+}
+
+impl<'de> Deserialize<'de> for ModelSameNoticeData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ModelSameWire::deserialize(deserializer)?;
+        let data = Self {
+            author: wire.author,
+            author_source: wire.author_source,
+            reviewer: wire.reviewer,
+            reviewer_source: wire.reviewer_source,
+            items: wire.items,
+        };
+        if data.items_agree() {
+            Ok(data)
+        } else {
+            Err(serde::de::Error::custom(NoticeError::DataShape(
+                REVIEW_MODEL_SAME.to_owned(),
+            )))
+        }
+    }
+}
+
+/// A reported model that is not the model the review asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[non_exhaustive]
+pub struct ModelMismatchNoticeData {
+    /// The reviewer model the review asked for.
+    pub requested: String,
+    /// Where the requested model came from.
+    pub requested_source: RequestedSource,
+    /// The model the provider reports.
+    pub reported: String,
+    /// The payload items the reported model covers.
+    #[schemars(length(min = 1))]
+    pub items: Vec<ItemLocation>,
+}
+
+/// The wire shape of [`ModelMismatchNoticeData`], before its `items` rule is checked.
+#[derive(Deserialize)]
+struct ModelMismatchWire {
+    requested: String,
+    requested_source: RequestedSource,
+    reported: String,
+    items: Vec<ItemLocation>,
+}
+
+impl<'de> Deserialize<'de> for ModelMismatchNoticeData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ModelMismatchWire::deserialize(deserializer)?;
+        Self::new(
+            wire.requested,
+            wire.requested_source,
+            wire.reported,
+            wire.items,
+        )
+        .map_err(serde::de::Error::custom)
+    }
+}
+
+impl PathBudgetNoticeData {
+    /// The data of a budget that stopped work at `path`.
+    #[must_use]
+    pub fn new(budget: impl Into<String>, limit: u64, path: impl Into<String>) -> Self {
+        Self {
+            budget: budget.into(),
+            limit,
+            path: path.into(),
+        }
+    }
+}
+
+impl DiagramUncheckedNoticeData {
+    /// The data of a diagram of format `kind` that no diagram rule read, with the line of its
+    /// opening fence, or no line for a diagram file.
+    #[must_use]
+    pub fn new(kind: impl Into<String>, line: Option<NonZeroUsize>) -> Self {
+        Self {
+            kind: kind.into(),
+            line,
+        }
+    }
+}
+
+impl UnknownRuleNoticeData {
+    /// The data of a rule id that no rule has, with the position of the key when known.
+    #[must_use]
+    pub fn new(
+        rule: impl Into<String>,
+        line: Option<NonZeroUsize>,
+        column: Option<NonZeroUsize>,
+    ) -> Self {
+        Self {
+            rule: rule.into(),
+            line,
+            column,
+        }
+    }
+}
+
+impl ModelMismatchNoticeData {
+    /// The data of a reported model that is not the requested one. `items` lists the payload
+    /// items the reported model covers, at least one.
+    ///
+    /// # Errors
+    /// [`NoticeError::DataShape`] when `items` is empty.
+    pub fn new(
+        requested: impl Into<String>,
+        requested_source: RequestedSource,
+        reported: impl Into<String>,
+        items: Vec<ItemLocation>,
+    ) -> Result<Self, NoticeError> {
+        if items.is_empty() {
+            return Err(NoticeError::DataShape(
+                REVIEW_MODEL_REPORTED_MISMATCH.to_owned(),
+            ));
+        }
+        Ok(Self {
+            requested: requested.into(),
+            requested_source,
+            reported: reported.into(),
+            items,
+        })
+    }
+}
+
+/// `items` is required when the reviewer is the reported model, and absent otherwise.
+fn model_same_conditions(schema: &mut Schema) {
+    let conditions = schemars::json_schema!({"allOf": [
+        {
+            "if": {
+                "properties": {"reviewer_source": {"const": "reported"}},
+                "required": ["reviewer_source"],
+            },
+            "then": {"required": ["items"]},
+        },
+        {
+            "if": {
+                "properties": {"reviewer_source": {"enum": ["flag", "config", "provider"]}},
+                "required": ["reviewer_source"],
+            },
+            "then": {"not": {"required": ["items"]}},
+        },
+    ]});
+    if let Some(all_of) = conditions.get("allOf") {
+        schema.insert("allOf".into(), all_of.clone());
+    }
+}
+
+impl ModelSameNoticeData {
+    /// The data of a reviewer that is the author's model. `items` lists the payload items the
+    /// reported model covers: at least one when `reviewer_source` is
+    /// [`ReviewerSource::Reported`], and empty otherwise.
+    ///
+    /// # Errors
+    /// [`NoticeError::DataShape`] when `items` and `reviewer_source` do not agree.
+    pub fn new(
+        author: impl Into<String>,
+        author_source: AuthorSource,
+        reviewer: impl Into<String>,
+        reviewer_source: ReviewerSource,
+        items: Vec<ItemLocation>,
+    ) -> Result<Self, NoticeError> {
+        let data = Self {
+            author: author.into(),
+            author_source,
+            reviewer: reviewer.into(),
+            reviewer_source,
+            items: (!items.is_empty()).then_some(items),
+        };
+        if data.items_agree() {
+            Ok(data)
+        } else {
+            Err(NoticeError::DataShape(REVIEW_MODEL_SAME.to_owned()))
+        }
+    }
+
+    /// Whether `items` agrees with `reviewer_source`: at least one item for a reported
+    /// reviewer, none for any other.
+    fn items_agree(&self) -> bool {
+        match (&self.reviewer_source, &self.items) {
+            (ReviewerSource::Reported, Some(items)) => !items.is_empty(),
+            (ReviewerSource::Reported, None) => false,
+            (_, items) => items.is_none(),
+        }
+    }
 }
 
 /// The data of a typed notice code, with that code. Each constructor serves one code, so a
@@ -78,7 +502,12 @@ pub struct NoticeData {
 enum Shape {
     Rules(RulesNoticeData),
     Unsupported(UnsupportedNoticeData),
+    DiagramUnchecked(DiagramUncheckedNoticeData),
     Budget(BudgetNoticeData),
+    PathBudget(PathBudgetNoticeData),
+    UnknownRule(UnknownRuleNoticeData),
+    ModelSame(ModelSameNoticeData),
+    ModelMismatch(ModelMismatchNoticeData),
 }
 
 impl NoticeData {
@@ -159,6 +588,16 @@ impl NoticeData {
         }
     }
 
+    /// Data for `diagram-unchecked`: a diagram of format `kind` that no diagram rule read.
+    /// `line` is the line of its opening fence, and `None` for a diagram file.
+    #[must_use]
+    pub fn diagram_unchecked(kind: impl Into<String>, line: Option<NonZeroUsize>) -> Self {
+        Self {
+            code: DIAGRAM_UNCHECKED,
+            shape: Shape::DiagramUnchecked(DiagramUncheckedNoticeData::new(kind, line)),
+        }
+    }
+
     /// Data for `extract-budget`: an extraction that stopped at a cap.
     #[must_use]
     pub fn extract_budget(budget: impl Into<String>, limit: u64) -> Self {
@@ -169,6 +608,119 @@ impl NoticeData {
                 limit,
             }),
         }
+    }
+
+    /// Data for `rules-budget-exceeded`: a plugin load that passed a rules budget (policies.md,
+    /// section 1.9). `budget` is one of the `PackBudget` names, such as `plugin-files` or
+    /// `plugin-run-rules`, and `path` is the plugin directory as the report shows it: relative
+    /// to the root, or `<external>/<directory name>` outside it.
+    ///
+    /// The schema holds the code's `data` to [`BudgetNoticeData`], so `budget` and `limit` are
+    /// required. `path` is a key that shape allows beside them, written when the refusal names
+    /// a plugin directory. Every synced plugin's refusal names one; a pack no directory holds,
+    /// such as the embedded core, has none.
+    #[must_use]
+    pub fn rules_budget_exceeded(
+        budget: impl Into<String>,
+        limit: u64,
+        path: Option<String>,
+    ) -> Self {
+        match path {
+            Some(path) => Self::path_budget(RULES_BUDGET_EXCEEDED, budget, limit, path),
+            None => Self {
+                code: RULES_BUDGET_EXCEEDED,
+                shape: Shape::Budget(BudgetNoticeData {
+                    budget: budget.into(),
+                    limit,
+                }),
+            },
+        }
+    }
+
+    /// Data for `context-budget-exceeded`: a document that passed a context budget. `path` is
+    /// the document as the report shows it.
+    #[must_use]
+    pub fn context_budget_exceeded(
+        budget: impl Into<String>,
+        limit: u64,
+        path: impl Into<String>,
+    ) -> Self {
+        Self::path_budget(CONTEXT_BUDGET_EXCEEDED, budget, limit, path)
+    }
+
+    /// Data for `config-budget-exceeded`: a config load that passed a budget. `path` is the
+    /// config file as the report shows it.
+    #[must_use]
+    pub fn config_budget_exceeded(
+        budget: impl Into<String>,
+        limit: u64,
+        path: impl Into<String>,
+    ) -> Self {
+        Self::path_budget(CONFIG_BUDGET_EXCEEDED, budget, limit, path)
+    }
+
+    fn path_budget(
+        code: &'static str,
+        budget: impl Into<String>,
+        limit: u64,
+        path: impl Into<String>,
+    ) -> Self {
+        Self {
+            code,
+            shape: Shape::PathBudget(PathBudgetNoticeData::new(budget, limit, path)),
+        }
+    }
+
+    /// Data for `config-unknown-rule`: a rule id that a config layer names and no rule has.
+    #[must_use]
+    pub fn config_unknown_rule(
+        rule: impl Into<String>,
+        line: Option<NonZeroUsize>,
+        column: Option<NonZeroUsize>,
+    ) -> Self {
+        Self {
+            code: CONFIG_UNKNOWN_RULE,
+            shape: Shape::UnknownRule(UnknownRuleNoticeData::new(rule, line, column)),
+        }
+    }
+
+    /// Data for `review-model-same`: a reviewer that is the author's model. `items` lists
+    /// the payload items the reported model covers, and is empty unless `reviewer_source` is
+    /// [`ReviewerSource::Reported`], when it needs at least one.
+    ///
+    /// # Errors
+    /// [`NoticeError::DataShape`] when `items` and `reviewer_source` do not agree.
+    pub fn review_model_same(
+        author: impl Into<String>,
+        author_source: AuthorSource,
+        reviewer: impl Into<String>,
+        reviewer_source: ReviewerSource,
+        items: Vec<ItemLocation>,
+    ) -> Result<Self, NoticeError> {
+        let data =
+            ModelSameNoticeData::new(author, author_source, reviewer, reviewer_source, items)?;
+        Ok(Self {
+            code: REVIEW_MODEL_SAME,
+            shape: Shape::ModelSame(data),
+        })
+    }
+
+    /// Data for `review-model-reported-mismatch`: a reported model that is not the requested
+    /// one. `items` lists the payload items the reported model covers, at least one.
+    ///
+    /// # Errors
+    /// [`NoticeError::DataShape`] when `items` is empty.
+    pub fn review_model_reported_mismatch(
+        requested: impl Into<String>,
+        requested_source: RequestedSource,
+        reported: impl Into<String>,
+        items: Vec<ItemLocation>,
+    ) -> Result<Self, NoticeError> {
+        let data = ModelMismatchNoticeData::new(requested, requested_source, reported, items)?;
+        Ok(Self {
+            code: REVIEW_MODEL_REPORTED_MISMATCH,
+            shape: Shape::ModelMismatch(data),
+        })
     }
 
     /// The notice code this data belongs to.
@@ -193,6 +745,16 @@ impl NoticeData {
             UnsupportedNoticeData::deserialize(data).is_ok()
         } else if BUDGET_CODES.contains(&code) {
             BudgetNoticeData::deserialize(data).is_ok()
+        } else if PATH_BUDGET_CODES.contains(&code) {
+            PathBudgetNoticeData::deserialize(data).is_ok()
+        } else if UNKNOWN_RULE_CODES.contains(&code) {
+            UnknownRuleNoticeData::deserialize(data).is_ok()
+        } else if DIAGRAM_UNCHECKED_CODES.contains(&code) {
+            DiagramUncheckedNoticeData::deserialize(data).is_ok()
+        } else if MODEL_SAME_CODES.contains(&code) {
+            ModelSameNoticeData::deserialize(data).is_ok()
+        } else if MODEL_MISMATCH_CODES.contains(&code) {
+            ModelMismatchNoticeData::deserialize(data).is_ok()
         } else {
             true
         }
@@ -220,16 +782,28 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<RulesNoticeData>();
     generator.subschema_for::<UnsupportedNoticeData>();
     generator.subschema_for::<BudgetNoticeData>();
+    generator.subschema_for::<PathBudgetNoticeData>();
+    generator.subschema_for::<UnknownRuleNoticeData>();
+    generator.subschema_for::<ModelSameNoticeData>();
+    generator.subschema_for::<ModelMismatchNoticeData>();
+    generator.subschema_for::<ItemLocation>();
+    generator.subschema_for::<DiagramUncheckedNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
 /// The `allOf` entries of the notice schema: for each typed code, `if code then data` is the
-/// shape. A code with no typed shape keeps the generic object.
+/// shape. A code with no typed shape keeps the generic object. New groups go last, so the
+/// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 3] = [
+    let groups: [(&[&str], &str); 8] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
+        (PATH_BUDGET_CODES, "PathBudgetNoticeData"),
+        (UNKNOWN_RULE_CODES, "UnknownRuleNoticeData"),
+        (MODEL_SAME_CODES, "ModelSameNoticeData"),
+        (MODEL_MISMATCH_CODES, "ModelMismatchNoticeData"),
+        (DIAGRAM_UNCHECKED_CODES, "DiagramUncheckedNoticeData"),
     ];
     Value::Array(
         groups

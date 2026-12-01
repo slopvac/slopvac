@@ -6,6 +6,8 @@
 
 use clap::{Arg, ArgAction, Command, value_parser};
 
+use crate::cli_messages::CliPhrase;
+
 /// Output formats accepted by `lint --format`.
 pub const LINT_FORMATS: [&str; 10] = [
     "text",
@@ -27,19 +29,10 @@ pub const INSPECT_FORMATS: [&str; 3] = ["text", "json", "md"];
 ///
 /// They are declared hidden so the error is specific, not a generic usage error.
 pub const REMOVED_LINT_OPTIONS: [(&str, &str); 4] = [
-    (
-        "profile",
-        "--profile is removed in 3.0. Set the style preset in slopvac.toml; `slopvac migrate` writes it from the 2.x profile.",
-    ),
-    (
-        "rules-dir",
-        "--rules-dir is removed in 3.0. Declare a local plugin in slopvac.toml; `slopvac migrate` writes the entry.",
-    ),
-    ("no-vale", "--no-vale is removed in 3.0. Vale is gone."),
-    (
-        "comments",
-        "--comments is removed in 3.0. Use --mode code-comments.",
-    ),
+    ("profile", CliPhrase::RemovedProfile.as_static()),
+    ("rules-dir", CliPhrase::RemovedRulesDir.as_static()),
+    ("no-vale", CliPhrase::RemovedNoVale.as_static()),
+    ("comments", CliPhrase::RemovedComments.as_static()),
 ];
 
 /// The names in [`REMOVED_LINT_OPTIONS`].
@@ -68,8 +61,8 @@ fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
 /// Commands whose implementation another crate has not exposed yet.
 // STUB(slopvac-8l4.12.13): replace each placeholder with the owner's `command()`.
 pub const PLACEHOLDERS: [(&str, &str); 2] = [
-    ("onboard", "Print the agent onboarding text."),
-    ("reference", "Generate or check the rules reference."),
+    ("onboard", CliPhrase::HelpOnboardAbout.as_static()),
+    ("reference", CliPhrase::HelpReferenceAbout.as_static()),
 ];
 
 fn placeholder(name: &'static str, about: &'static str) -> Command {
@@ -97,64 +90,67 @@ fn config_arg() -> Arg {
         .long("config")
         .value_name("FILE")
         .value_parser(value_parser!(std::path::PathBuf))
-        .help("Use this slopvac.toml instead of the nearest one.")
+        .help(CliPhrase::HelpConfig.as_static())
 }
 
 fn lint() -> Command {
     let cmd = Command::new("lint")
-        .about("Lint prose and source comments. Bare paths run this command.")
+        .about(CliPhrase::HelpLintAbout.as_static())
         .arg(
             Arg::new("targets")
                 .value_name("PATH")
                 .num_args(0..)
                 .value_parser(value_parser!(std::path::PathBuf))
-                .help("Files or directories to lint."),
+                .help(CliPhrase::HelpLintTargets.as_static()),
         )
         .arg(
             Arg::new("stdin")
                 .long("stdin")
                 .action(ArgAction::SetTrue)
-                .help("Lint one document from standard input."),
+                .help(CliPhrase::HelpLintStdin.as_static()),
         )
         .arg(
             Arg::new("language")
                 .long("language")
                 .value_name("LANG")
                 .requires("stdin")
-                .help("Name the parser for standard input."),
+                .help(CliPhrase::HelpLintLanguage.as_static()),
         )
         .arg(
             Arg::new("mode")
                 .long("mode")
                 .value_parser(["prose", "code-comments"])
-                .help("Input surface."),
+                .help(CliPhrase::HelpLintMode.as_static()),
         )
         .arg(config_arg())
         .arg(
             Arg::new("category")
                 .long("category")
                 .action(ArgAction::Append)
-                .help("Run only these categories. Repeatable."),
+                .help(CliPhrase::HelpLintCategory.as_static()),
         )
         .arg(
             Arg::new("disable")
                 .long("disable")
                 .action(ArgAction::Append)
-                .help("Disable a category or a qualified rule ID. Repeatable."),
+                .help(CliPhrase::HelpLintDisable.as_static()),
         )
-        .arg(format_arg(&LINT_FORMATS, "Report format."))
+        .arg(format_arg(
+            &LINT_FORMATS,
+            CliPhrase::HelpLintFormat.as_static(),
+        ))
         .arg(
             Arg::new("out")
                 .long("out")
                 .value_name("FILE")
                 .value_parser(value_parser!(std::path::PathBuf))
-                .help("Write the report here instead of standard output."),
+                .help(CliPhrase::HelpLintOut.as_static()),
         )
         .arg(
             Arg::new("open")
                 .long("open")
                 .action(ArgAction::SetTrue)
-                .help("Open the HTML report in a browser."),
+                .help(CliPhrase::HelpLintOpen.as_static()),
         );
     lint_run_args(cmd)
 }
@@ -165,108 +161,120 @@ fn lint_run_args(cmd: Command) -> Command {
             Arg::new("min-score")
                 .long("min-score")
                 .value_parser(value_parser!(f64))
-                .help("Fail below this 0-100 score."),
+                .help(CliPhrase::HelpLintMinScore.as_static()),
         )
         .arg(
             Arg::new("max-per-100-words")
                 .long("max-per-100-words")
                 .value_parser(value_parser!(f64))
-                .help("Fail above this severity-weighted density."),
+                .help(CliPhrase::HelpLintMaxPer100Words.as_static()),
         )
         .arg(
             Arg::new("locale")
                 .long("locale")
                 .value_name("TAG")
-                .help("Spelling target: en-US, en-GB, or und to disable."),
+                .value_parser(clap::builder::PossibleValuesParser::new(
+                    slopvac_engine::locale::Locale::known()
+                        .iter()
+                        .map(String::as_str),
+                ))
+                .hide_possible_values(true)
+                .help(CliPhrase::HelpLintLocale.as_static()),
         )
         .arg(
             Arg::new("diff-base")
                 .long("diff-base")
                 .value_name("REV")
-                .help("Scope findings to lines added in REV...HEAD."),
+                .help(CliPhrase::HelpLintDiffBase.as_static()),
         )
         .arg(
             Arg::new("diff-working-tree")
                 .long("diff-working-tree")
                 .action(ArgAction::SetTrue)
-                .help("Scope findings to staged, unstaged and untracked changes."),
+                .help(CliPhrase::HelpLintDiffWorkingTree.as_static()),
         )
         .arg(
             Arg::new("fix")
                 .long("fix")
                 .action(ArgAction::SetTrue)
-                .help("Apply safe replacements."),
+                .help(CliPhrase::HelpLintFix.as_static()),
         )
         .arg(
             Arg::new("verbose")
                 .long("verbose")
                 .action(ArgAction::SetTrue)
-                .help("Show categories with no findings."),
+                .help(CliPhrase::HelpLintVerbose.as_static()),
         )
         .arg(
             Arg::new("explain-config")
                 .long("explain-config")
                 .action(ArgAction::SetTrue)
-                .help("Print each resolved setting with its source, then exit. Takes --format text or json."),
+                .help(CliPhrase::HelpLintExplainConfig.as_static()),
         );
     with_removed(cmd, &REMOVED_LINT_NAMES)
 }
 
 fn explain() -> Command {
     let cmd = Command::new("explain")
-        .about("Explain a rule.")
+        .about(CliPhrase::HelpExplainAbout.as_static())
         .arg(
             Arg::new("rule")
                 .value_name("RULE")
                 .required(true)
-                .help("Qualified rule ID."),
+                .help(CliPhrase::HelpExplainRule.as_static()),
         )
-        .arg(format_arg(&INSPECT_FORMATS, "Output format."))
+        .arg(format_arg(
+            &INSPECT_FORMATS,
+            CliPhrase::HelpOutputFormat.as_static(),
+        ))
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
 
 fn rules() -> Command {
     let cmd = Command::new("rules")
-        .about("List rules.")
+        .about(CliPhrase::HelpRulesAbout.as_static())
         .arg(
             Arg::new("category")
                 .long("category")
                 .action(ArgAction::Append)
-                .help("Only this category. Repeatable."),
+                .help(CliPhrase::HelpRulesCategory.as_static()),
         )
         .arg(
             Arg::new("kind")
                 .long("kind")
                 .value_name("KIND")
                 .value_parser(crate::inspect::kind_names())
-                .help("Only this match kind."),
+                .help(CliPhrase::HelpRulesKind.as_static()),
         )
         .arg(
             Arg::new("genre")
                 .long("genre")
                 .value_name("GENRE")
-                .help("Only rules in categories recommended for this genre."),
+                .help(CliPhrase::HelpRulesGenre.as_static()),
         )
         .arg(
             Arg::new("include-excluded")
                 .long("include-excluded")
                 .action(ArgAction::SetTrue)
-                .help("With --genre, keep rules whose applies_to excludes the genre."),
+                .help(CliPhrase::HelpRulesIncludeExcluded.as_static()),
         )
-        .arg(format_arg(&INSPECT_FORMATS, "Output format."))
+        .arg(format_arg(
+            &INSPECT_FORMATS,
+            CliPhrase::HelpOutputFormat.as_static(),
+        ))
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
 
 fn init() -> Command {
     let cmd = Command::new("init")
-        .about("Write a commented slopvac.toml and set up agent steering.")
+        .about(CliPhrase::HelpInitAbout.as_static())
         .arg(
             Arg::new("force")
                 .long("force")
                 .action(ArgAction::SetTrue)
-                .help("Overwrite an existing config file."),
+                .help(CliPhrase::HelpInitForce.as_static()),
         )
         .arg(
             Arg::new("path")
@@ -274,13 +282,13 @@ fn init() -> Command {
                 .value_name("FILE")
                 .value_parser(value_parser!(std::path::PathBuf))
                 .default_value("slopvac.toml")
-                .help("Config file to write."),
+                .help(CliPhrase::HelpInitPath.as_static()),
         )
         .arg(
             Arg::new("skip-agents")
                 .long("skip-agents")
                 .action(ArgAction::SetTrue)
-                .help("Write the config only: no steering block and no skill."),
+                .help(CliPhrase::HelpInitSkipAgents.as_static()),
         )
         .arg(
             Arg::new("harness")
@@ -288,13 +296,13 @@ fn init() -> Command {
                 .value_name("HARNESS")
                 .action(ArgAction::Append)
                 .value_parser(crate::init::harness_names())
-                .help("Set up steering for this harness. Repeatable. Default: agents."),
+                .help(CliPhrase::HelpInitHarness.as_static()),
         )
         .arg(
             Arg::new("no-skills")
                 .long("no-skills")
                 .action(ArgAction::SetTrue)
-                .help("Write the steering blocks but no slopvac-prose skill."),
+                .help(CliPhrase::HelpInitNoSkills.as_static()),
         );
     // Removed in 3.0; `init::run` prints the pointer.
     with_removed(cmd, &["profile"])
@@ -302,8 +310,11 @@ fn init() -> Command {
 
 fn doctor() -> Command {
     Command::new("doctor")
-        .about("Check the binary, configuration and plugin health.")
-        .arg(format_arg(&["text", "json"], "Output format."))
+        .about(CliPhrase::HelpDoctorAbout.as_static())
+        .arg(format_arg(
+            &["text", "json"],
+            CliPhrase::HelpOutputFormat.as_static(),
+        ))
         .arg(config_arg())
 }
 
@@ -313,7 +324,7 @@ fn self_cmd() -> Command {
 
 fn completions() -> Command {
     Command::new("completions")
-        .about("Print a shell completion script.")
+        .about(CliPhrase::HelpCompletionsAbout.as_static())
         .arg(
             Arg::new("shell")
                 .value_name("SHELL")
@@ -323,13 +334,15 @@ fn completions() -> Command {
 }
 
 fn man() -> Command {
-    Command::new("man").about("Write man pages.").arg(
-        Arg::new("out-dir")
-            .long("out-dir")
-            .value_name("DIR")
-            .value_parser(value_parser!(std::path::PathBuf))
-            .help("Write one page per command into this directory. Default: print the main page."),
-    )
+    Command::new("man")
+        .about(CliPhrase::HelpManAbout.as_static())
+        .arg(
+            Arg::new("out-dir")
+                .long("out-dir")
+                .value_name("DIR")
+                .value_parser(value_parser!(std::path::PathBuf))
+                .help(CliPhrase::HelpManOutDir.as_static()),
+        )
 }
 
 /// Build the full command tree.
@@ -337,18 +350,15 @@ fn man() -> Command {
 pub fn command() -> Command {
     let mut cmd = Command::new("slopvac")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Lint prose for AI-generated text patterns.")
-        .long_about(
-            "Lint prose and source comments. `slopvac PATH...` lints, as does `slopvac lint PATH...`.\n\n\
-             Exit codes: 0 pass, 1 a gate failed, 2 the run was incomplete or the invocation was invalid.",
-        )
+        .about(CliPhrase::HelpRootAbout.as_static())
+        .long_about(CliPhrase::HelpRootLongAbout.as_static())
         .subcommand_required(false)
         .arg(
             Arg::new("offline")
                 .long("offline")
                 .global(true)
                 .action(ArgAction::SetTrue)
-                .help("Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off."),
+                .help(CliPhrase::HelpOffline.as_static()),
         )
         .arg(
             Arg::new("color")
@@ -356,14 +366,14 @@ pub fn command() -> Command {
                 .global(true)
                 .value_name("WHEN")
                 .value_parser(["auto", "always", "never"])
-                .help("Colour output. NO_COLOR is honoured."),
+                .help(CliPhrase::HelpColor.as_static()),
         )
         .arg(
             Arg::new("no-color")
                 .long("no-color")
                 .global(true)
                 .action(ArgAction::SetTrue)
-                .help("Alias for --color never."),
+                .help(CliPhrase::HelpNoColor.as_static()),
         )
         .subcommand(lint())
         .subcommand(explain())
@@ -384,7 +394,11 @@ pub fn command() -> Command {
         .subcommand(slopvac_plugins::command())
         .subcommand(completions())
         .subcommand(man())
-        .subcommand(Command::new("cli-reference").about("Print the Markdown CLI reference.").hide(true));
+        .subcommand(
+            Command::new("cli-reference")
+                .about(CliPhrase::HelpCliReferenceAbout.as_static())
+                .hide(true),
+        );
     for (name, about) in PLACEHOLDERS {
         cmd = cmd.subcommand(placeholder(name, about));
     }

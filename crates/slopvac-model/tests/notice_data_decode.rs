@@ -29,6 +29,14 @@ fn decodes(code: &str, data: Option<Value>) -> bool {
 #[case::budget_limit_negative("extract-budget", json!({"budget": "fragments", "limit": -1}))]
 #[case::budget_limit_fraction("extract-budget", json!({"budget": "fragments", "limit": 1.5}))]
 #[case::budget_name_wrong_type("extract-budget", json!({"budget": 3, "limit": 1}))]
+#[case::diagram_kind_missing("diagram-unchecked", json!({"line": 5}))]
+#[case::diagram_kind_not_a_string("diagram-unchecked", json!({"kind": 5}))]
+#[case::diagram_line_null("diagram-unchecked", json!({"kind": "mermaid", "line": null}))]
+#[case::diagram_line_zero("diagram-unchecked", json!({"kind": "mermaid", "line": 0}))]
+#[case::diagram_line_negative("diagram-unchecked", json!({"kind": "mermaid", "line": -1}))]
+#[case::diagram_line_fraction("diagram-unchecked", json!({"kind": "mermaid", "line": 1.5}))]
+#[case::rules_budget_limit_missing("rules-budget-exceeded", json!({"budget": "plugin-files", "path": "plugins/a"}))]
+#[case::rules_budget_name_missing("rules-budget-exceeded", json!({"limit": 256, "path": "plugins/a"}))]
 fn a_typed_code_with_data_off_its_shape_is_refused(#[case] code: &str, #[case] data: Value) {
     assert!(!decodes(code, Some(data)));
 }
@@ -37,6 +45,10 @@ fn a_typed_code_with_data_off_its_shape_is_refused(#[case] code: &str, #[case] d
 #[case::rules("comment-rule-named-not-run", json!({"rules": ["core:a.b"], "x-extra": 1, "more": {"a": [1]}}))]
 #[case::unsupported("extract-unsupported", json!({"document": "a.md", "kind": "mermaid", "extra": true}))]
 #[case::budget("extract-budget", json!({"budget": "segments", "limit": 10, "extra": "k"}))]
+#[case::rules_budget_with_its_path("rules-budget-exceeded", json!({"budget": "plugin-files", "limit": 256, "path": "plugins/a"}))]
+#[case::diagram_kind_only("diagram-unchecked", json!({"kind": "drawio"}))]
+#[case::diagram_with_line("diagram-unchecked", json!({"kind": "mermaid", "line": 5}))]
+#[case::diagram_with_an_extra_key("diagram-unchecked", json!({"kind": "plantuml", "line": 5, "extra": [1]}))]
 fn a_typed_code_with_its_shape_and_extra_keys_is_read(#[case] code: &str, #[case] data: Value) {
     assert!(decodes(code, Some(data)));
 }
@@ -51,12 +63,12 @@ fn a_typed_code_without_data_is_read(#[case] code: &str) {
 
 #[test]
 fn a_code_without_a_shape_keeps_any_object() {
-    assert!(decodes("config-unknown-rule", Some(json!({"rule": 5}))));
+    assert!(decodes("lint-failed", Some(json!({"rule": 5}))));
 }
 
 #[rstest]
 #[case::typed("extract-budget")]
-#[case::untyped("config-unknown-rule")]
+#[case::untyped("lint-failed")]
 fn data_null_is_refused_not_read_as_absent(#[case] code: &str) {
     assert!(!decodes(code, Some(Value::Null)));
 }

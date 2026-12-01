@@ -20,15 +20,19 @@ use crate::lock::{
     read_project_lock,
 };
 use crate::messages::cli::{CliText, Redacted, Reported, RunError};
+use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
 use crate::pyenv::{EnvStore, PythonRuntime};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
-use crate::sign::KeyPolicy;
+use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
     Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, Syncer,
     status, status_with_python, update_notices,
 };
-use crate::trust::{TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin};
+use crate::trust::{
+    NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
+    VerifiedPlugin,
+};
 use crate::update::{LISTING_BUDGET_BYTES, Outcome, Updater, list_candidates};
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
@@ -121,6 +125,24 @@ pub enum LoadError {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
         id: PackId,
     },
+    /// The installed manifest differs from the lock entry in `field`: `id`, `version`, `kind`,
+    /// `slopvac_api` or `requires`. The code is `plugin-manifest-mismatch`.
+    #[error("{}", render(&CliText::LoadManifestMismatch { id: line(id.as_str()), field: (*field).to_owned() }))]
+    ManifestMismatch {
+        /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
+        id: PackId,
+        /// The field that differs.
+        field: &'static str,
+    },
+    /// The signature check of the load refused the entry: its signing key has no pin for its
+    /// registry host and namespace, the pair pins another key, or its cached signature is
+    /// missing or does not verify. The refusal keeps its code. Its text shows only where it
+    /// names no path and gives the next step, and is withheld otherwise.
+    #[error("{refusal}")]
+    KeyRefused {
+        /// The code and the text that `plugins trust` reports.
+        refusal: Reported,
+    },
     /// Any other refusal. Its detail can name a path, so it is not kept.
     #[error("{}", withheld(TRUST_INPUTS))]
     Refused,
@@ -133,11 +155,36 @@ impl LoadError {
         Self::StoreUnreadable { id: id.clone() }
     }
 
+    /// The installed manifest of plugin `id` differs from its lock entry in `field`.
+    #[must_use]
+    pub fn manifest_mismatch(id: &PackId, field: &'static str) -> Self {
+        Self::ManifestMismatch {
+            id: id.clone(),
+            field,
+        }
+    }
+
+    /// A load that the signature check refused with `e`. A failure that is not a signature
+    /// refusal is [`Self::Refused`], whose detail is withheld.
+    #[must_use]
+    pub fn key_refused(e: &SyncError) -> Self {
+        match e {
+            SyncError::Unsigned { .. }
+            | SyncError::Sign { .. }
+            | SyncError::SignatureDiffersFromLock { .. } => Self::KeyRefused {
+                refusal: cause::signature(e),
+            },
+            _ => Self::Refused,
+        }
+    }
+
     /// The stable code of the refusal, when it has one of its own.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::StoreUnreadable { .. } => Some("plugin-store-unreadable"),
+            Self::ManifestMismatch { .. } => Some("plugin-manifest-mismatch"),
+            Self::KeyRefused { refusal } => Some(refusal.code()),
             Self::Refused => None,
         }
     }
@@ -162,12 +209,15 @@ pub struct Runner<'a> {
     now: String,
     configured: Vec<ConfiguredPack>,
     core_version: String,
-    trusted_env: Vec<Digest>,
+    trusted_env: TrustEnv,
     loader: Option<&'a dyn PluginLoader>,
     python: Option<PythonBuild<'a>>,
     envs: Option<&'a EnvStore>,
     executables: BTreeMap<PackId, HashSet<String>>,
     locked: bool,
+    /// The highest extension API that `update` takes as implemented, when a test sets one.
+    #[cfg(feature = "test-support")]
+    host_api: Option<u64>,
 }
 
 impl<'a> Runner<'a> {
@@ -189,12 +239,14 @@ impl<'a> Runner<'a> {
             now: now.into(),
             configured: Vec::new(),
             core_version: String::new(),
-            trusted_env: Vec::new(),
+            trusted_env: TrustEnv::default(),
             loader: None,
             python: None,
             envs: None,
             executables: BTreeMap::new(),
             locked: false,
+            #[cfg(feature = "test-support")]
+            host_api: None,
         }
     }
 
@@ -223,11 +275,29 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// The content hashes named in `SLOPVAC_TRUST`.
+    /// The value of `SLOPVAC_TRUST`. It is parsed only when a command asks for a trust answer.
     #[must_use]
-    pub fn with_trusted_env(mut self, hashes: Vec<Digest>) -> Self {
-        self.trusted_env = hashes;
+    pub fn with_trusted_env(mut self, env: TrustEnv) -> Self {
+        self.trusted_env = env;
         self
+    }
+
+    /// The hashes that `SLOPVAC_TRUST` names, or the failure `trust-env-invalid` when it holds an
+    /// entry that is not a content hash.
+    fn trusted_hashes(&self) -> Result<&[Digest], RunError> {
+        self.trusted_env
+            .hashes()
+            .map_err(|e| store_failed(&self.dirs.project_root, &e))
+    }
+
+    /// Fail with `trust-env-invalid` when `SLOPVAC_TRUST` holds an entry that is not a content
+    /// hash. A command that loads or starts a code plugin asks before it loads anything, so the
+    /// failure comes before any failure of the install.
+    ///
+    /// # Errors
+    /// `trust-env-invalid`, with the position of the first bad entry.
+    pub fn require_trust_env(&self) -> Result<(), RunError> {
+        self.trusted_hashes().map(|_| ())
     }
 
     /// The loader of code plugin files.
@@ -267,6 +337,16 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: `update` takes `api` as the highest extension API this build implements
+    /// ([`Updater::with_host_api`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_host_api(mut self, api: u64) -> Self {
+        self.host_api = Some(api);
+        self
+    }
+
     fn trust_store(&self) -> TrustStore {
         TrustStore::open(&self.dirs.state_dir)
     }
@@ -280,16 +360,13 @@ impl<'a> Runner<'a> {
     /// The reason, as one sentence, when the plugin needs an environment that is not there.
     fn prepared(
         &self,
+        env: &[Digest],
         vp: &VerifiedPlugin,
         mut spec: PluginSpec,
         code: &'static str,
     ) -> Result<(TrustGate, PluginSpec), String> {
-        let mut gate = TrustGate::new(
-            self.trust_store(),
-            self.trusted_env.clone(),
-            vec![vp.clone()],
-        )
-        .with_revocation_cache(self.revocations.clone());
+        let mut gate = TrustGate::new(self.trust_store(), env.to_vec(), vec![vp.clone()])
+            .with_revocation_cache(self.revocations.clone());
         // From the manifest bytes the loader's hash pass read, never from the disk again.
         let managed =
             PythonRuntime::from_manifest(&vp.root, &vp.manifest).map_err(|_| withheld(code))?;
@@ -341,8 +418,9 @@ impl<'a> Runner<'a> {
         cfg: &HostConfig,
     ) -> Result<Plugin, RunError> {
         const SPAWN_FAILED: &str = "plugin-spawn-failed";
+        let env = self.trusted_hashes()?;
         let (gate, spec) = self
-            .prepared(vp, spec, SPAWN_FAILED)
+            .prepared(env, vp, spec, SPAWN_FAILED)
             .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
         Plugin::start(&spec, cfg, &gate).map_err(|e| {
             let code = e.error.slopvac_code();
@@ -366,7 +444,51 @@ fn registry() -> Arg {
     Arg::new("registry")
         .long("registry")
         .value_name("HOST")
+        .default_value(DEFAULT_REGISTRY)
+        .value_parser(|v: &str| {
+            if crate::oci::valid_registry(v) {
+                Ok(v.to_owned())
+            } else {
+                Err(render(&CliText::BadRegistry))
+            }
+        })
         .help(render(&CliText::ArgRegistry))
+}
+
+/// A namespace: a lowercase letter, then up to 63 lowercase letters, digits or hyphens.
+fn namespace_arg() -> Arg {
+    arg("namespace", &CliText::ArgNamespace).value_parser(|v: &str| {
+        let mut chars = v.chars();
+        let ok = v.len() <= 64
+            && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if ok {
+            Ok(v.to_owned())
+        } else {
+            Err(render(&CliText::BadNamespace))
+        }
+    })
+}
+
+/// A key fingerprint: 64 lowercase hex digits (threat-model.md, section 5.2).
+fn fingerprint_arg(help: &CliText) -> Arg {
+    arg("fingerprint", help).value_parser(|v: &str| {
+        if v.len() == 64 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            Ok(v.to_owned())
+        } else {
+            Err(render(&CliText::BadFingerprint))
+        }
+    })
+}
+
+/// A required `--<id> <FILE>` option.
+fn file_option(id: &'static str, help: &CliText) -> Arg {
+    Arg::new(id)
+        .long(id)
+        .value_name("FILE")
+        .required(true)
+        .value_parser(clap::value_parser!(PathBuf))
+        .help(render(help))
 }
 
 fn path_arg() -> Arg {
@@ -407,13 +529,18 @@ pub fn command() -> Command {
         .subcommand(sub("untrust", &CliText::HelpUntrust).arg(arg("id", &CliText::ArgId)))
         .subcommand(
             sub("pin", &CliText::HelpPin)
-                .arg(arg("namespace", &CliText::ArgNamespace))
-                .arg(arg("fingerprint", &CliText::ArgFingerprint))
+                .arg(namespace_arg())
+                .arg(fingerprint_arg(&CliText::ArgFingerprint))
+                .arg(file_option("key", &CliText::ArgKey))
                 .arg(registry()),
         )
         .subcommand(
             sub("rotate", &CliText::HelpRotate)
-                .arg(arg("namespace", &CliText::ArgNamespace))
+                .arg(namespace_arg())
+                .arg(fingerprint_arg(&CliText::ArgNewFingerprint))
+                .arg(file_option("statement", &CliText::ArgStatement))
+                .arg(file_option("old-signature", &CliText::ArgOldSignature))
+                .arg(file_option("new-signature", &CliText::ArgNewSignature))
                 .arg(registry()),
         )
         .subcommand(sub("new", &CliText::HelpNew).arg(arg("name", &CliText::ArgName)))
@@ -436,6 +563,14 @@ impl RunError {
         }
     }
 
+    /// A trust store failure while the group is set up, such as reading the pinned keys for
+    /// the key policy. It reports the code of the failure, or `plugins-store-failed`, with
+    /// every path shown as the commands of the group show it, under `project_root`.
+    #[must_use]
+    pub fn trust_store(project_root: &Path, e: &TrustError) -> Self {
+        store_failed(project_root, e)
+    }
+
     /// The code that the failure reports: the code of its cause when it has one. It is the
     /// same code that a lookup through [`Catalog`] gives.
     #[must_use]
@@ -448,6 +583,21 @@ impl RunError {
     pub fn exit_code(&self) -> u8 {
         2
     }
+}
+
+/// Checks that need no runner, for the binary to call before it reads any store: `pin` and
+/// `rotate` of the reserved namespaces `slopvac` and `core` are refused here, so a damaged trust
+/// store cannot hide `namespace-reserved`.
+///
+/// # Errors
+/// [`RunError`] with the code `namespace-reserved`.
+pub fn preflight(matches: &ArgMatches) -> Result<(), RunError> {
+    if let Some(("pin" | "rotate", m)) = matches.subcommand() {
+        let (scope, _) = pin_args(m);
+        // The refusal names no path, so no project root is needed to show it.
+        crate::trust::reject_reserved(&scope).map_err(|e| store_failed(Path::new(""), &e))?;
+    }
+    Ok(())
 }
 
 /// Run the subcommand that `matches` selects, writing its report to `out`. Returns the exit
@@ -476,9 +626,9 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
         }
         Some(("trust", m)) => run_trust(runner, &id_of(m), out),
         Some(("untrust", m)) => run_untrust(runner, &id_of(m), out),
+        Some(("pin", m)) => run_pin(runner, m, out),
+        Some(("rotate", m)) => run_rotate(runner, m, out),
         // STUB(slopvac-8l4.9.62): `search` needs the index fetch, verify, cache and merge.
-        // STUB(slopvac-8l4.9.61): `pin` and `rotate` need per-registry pins, and the library
-        // pins a key, not a fingerprint.
         // STUB(slopvac-8l4.9.63): the authoring commands.
         Some((name, _)) => Err(RunError::NotWired {
             command: render(&CliText::CommandPath {
@@ -521,10 +671,10 @@ fn kind_name(kind: PackKind) -> String {
     kind.as_str().to_owned()
 }
 
-/// A trust store failure, with every path shown under the project root. A failure with a code
-/// keeps it.
-fn store_failed(e: &TrustError) -> RunError {
-    match cause::store(e) {
+/// A trust store failure, with every path shown under `root`, the project root. A failure with
+/// a code keeps it.
+fn store_failed(root: &Path, e: &TrustError) -> RunError {
+    match cause::store(root, e) {
         Ok(source) => RunError::Failed { source },
         Err(detail) => RunError::Store {
             source: Redacted::new(detail.clone()),
@@ -553,7 +703,7 @@ fn revoked(runner: &Runner<'_>, pack: &LockedPack, list: &crate::revoke::Revocat
 const TRUST_UNKNOWN: &str = "plugins-part-trust-unknown";
 const TRUST_INPUTS: &str = "plugins-trust-inputs-failed";
 
-fn trust_part(runner: &Runner<'_>, pack: &LockedPack) -> CliText {
+fn trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
     let id = pack.id.clone();
     let Some(loader) = runner.loader else {
         return CliText::PartTrustUnknown {
@@ -565,13 +715,21 @@ fn trust_part(runner: &Runner<'_>, pack: &LockedPack) -> CliText {
         .map_err(|_| withheld(TRUST_UNKNOWN))
         .and_then(|(vp, spec)| {
             runner
-                .prepared(&vp, spec, TRUST_UNKNOWN)
+                .prepared(env, &vp, spec, TRUST_UNKNOWN)
                 .map(|(gate, spec)| (gate, vp, spec))
         })
         .and_then(|(gate, vp, spec)| {
-            gate.state(&vp, &spec)
-                .map(|(_, s)| s)
-                .map_err(|e| store_failed(&e).to_string())
+            gate.state(&vp, &spec).map(|(_, s)| s).map_err(|e| {
+                let detail = store_failed(&runner.dirs.project_root, &e).to_string();
+                // A failure of the plugin's own inputs keeps its code, as `trust` reports it.
+                match cause::input_code(&e) {
+                    Some(code) => render(&CliText::WhyCoded {
+                        code: code.to_owned(),
+                        detail,
+                    }),
+                    None => detail,
+                }
+            })
         });
     match state {
         Ok(TrustState::Trusted) => CliText::PartTrusted,
@@ -614,6 +772,13 @@ fn join(parts: &[CliText]) -> String {
 
 fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let lock = read_lock(runner, false)?;
+    // A trust state is reported for each code plugin, so a bad `SLOPVAC_TRUST` stops the report
+    // before the install is read and before it prints a line.
+    let env: &[Digest] = if lock.packs().iter().any(|p| p.kind == PackKind::Code) {
+        runner.trusted_hashes()?
+    } else {
+        &[]
+    };
     let statuses = statuses(runner, &lock)?;
     let current = runner
         .revocations
@@ -630,7 +795,7 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             parts.push(CliText::PartRevoked);
         }
         if pack.kind == PackKind::Code {
-            parts.push(trust_part(runner, pack));
+            parts.push(trust_part(runner, env, pack));
         }
         match &s.python {
             PythonState::NotChecked => {}
@@ -789,7 +954,14 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
         );
     }
     let ranges = runner.ranges();
-    let report = Updater::new(runner.network, runner.policy, runner.revocations)
+    let store = Store::new(&runner.dirs.cache_dir);
+    let updater = Updater::new(&store, runner.network, runner.policy, runner.revocations);
+    #[cfg(feature = "test-support")]
+    let updater = match runner.host_api {
+        Some(api) => updater.with_host_api(api),
+        None => updater,
+    };
+    let report = updater
         .update(&runner.dirs.project_root, &ranges, &ids)
         .map_err(|e| RunError::Failed {
             source: cause::update(&runner.dirs.project_root, &e),
@@ -812,6 +984,41 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
             },
         };
         say(out, &text)?;
+        if let Some((from, to)) = p.api_change {
+            say(
+                out,
+                &CliText::UpdateApiChanged {
+                    id: id.clone(),
+                    from,
+                    to,
+                },
+            )?;
+        }
+        if let Some(change) = &p.requires_change {
+            let list = |ids: &[PackId]| {
+                let ids: Vec<String> = ids
+                    .iter()
+                    .map(|id| format!("`{}`", line(id.as_str())))
+                    .collect();
+                ids.join(", ")
+            };
+            let text = match (change.added.is_empty(), change.removed.is_empty()) {
+                (false, true) => CliText::UpdateRequiresAdded {
+                    id: id.clone(),
+                    added: list(&change.added),
+                },
+                (true, false) => CliText::UpdateRequiresDropped {
+                    id: id.clone(),
+                    removed: list(&change.removed),
+                },
+                _ => CliText::UpdateRequiresChanged {
+                    id: id.clone(),
+                    added: list(&change.added),
+                    removed: list(&change.removed),
+                },
+            };
+            say(out, &text)?;
+        }
         if let Some(v) = &p.outside_range {
             say(
                 out,
@@ -838,6 +1045,7 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
     let pack = &runner.locked_code(id)?;
+    let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
         detail: line(&detail),
@@ -855,7 +1063,41 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
     if revoked(runner, pack, &current.list) {
         return Err(RunError::Revoked { id: line(id) });
     }
-    let (vp, spec) = loader.load(pack).map_err(|e| match e {
+    // The cache is not trusted (threat model E8), so the signature is checked again, from the
+    // cached files only, before a person's trust is recorded for what they hold.
+    let store = Store::new(&runner.dirs.cache_dir);
+    let verify_cached = || {
+        Syncer::new(
+            &store,
+            Network::Offline,
+            runner.policy,
+            &runner.dirs.project_root,
+            runner.revocations,
+        )
+        .verify_cached_signature(pack)
+        .map_err(|e| {
+            let reported = cause::sync(&runner.dirs.project_root, &e);
+            match e {
+                // A cached file that is not what its name says is an input that `trust` cannot
+                // use: the command reports it under its own code, as for a tree that differs.
+                SyncError::DigestMismatch { .. } => refused(reported.to_string()),
+                _ => RunError::Failed { source: reported },
+            }
+        })
+    };
+    // A signature refusal of the load is reported as the load gives it, with its code and its
+    // next step. A cached file that is not what its name says is reported first, as for a key
+    // with a pin, because the cache is not trusted.
+    let load = match loader.load(pack) {
+        Err(LoadError::KeyRefused { refusal }) => {
+            if let Err(e @ RunError::TrustInputs { .. }) = verify_cached() {
+                return Err(e);
+            }
+            return Err(RunError::Failed { source: refusal });
+        }
+        load => load,
+    };
+    let (vp, spec) = load.map_err(|e| match e {
         // The sentence names the plugin from the locked entry that was loaded, never an id that
         // the loader supplies.
         LoadError::StoreUnreadable { .. } => RunError::Failed {
@@ -864,36 +1106,30 @@ fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, R
                 render(&CliText::LoadStoreUnreadable { id: line(id) }),
             ),
         },
+        LoadError::ManifestMismatch { field, .. } => RunError::Failed {
+            source: Reported::new(
+                "plugin-manifest-mismatch",
+                render(&CliText::LoadManifestMismatch {
+                    id: line(id),
+                    field: field.to_owned(),
+                }),
+            ),
+        },
         _ => refused(withheld(TRUST_INPUTS)),
     })?;
-    // The cache is not trusted (threat model E8), so the signature is checked again here, from
-    // the cached files only, before a person's trust is recorded for what they hold.
-    let store = Store::new(&runner.dirs.cache_dir);
-    let signer = Syncer::new(
-        &store,
-        Network::Offline,
-        runner.policy,
-        &runner.dirs.project_root,
-        runner.revocations,
-    )
-    .verify_cached_signature(pack)
-    .map_err(|e| {
-        let reported = cause::sync(&runner.dirs.project_root, &e);
-        match e {
-            // A cached file that is not what its name says is an input that `trust` cannot use:
-            // the command reports it under its own code, as for a tree that differs.
-            SyncError::DigestMismatch { .. } => refused(reported.to_string()),
-            _ => RunError::Failed { source: reported },
-        }
-    })?;
-    let (gate, spec) = runner.prepared(&vp, spec, TRUST_INPUTS).map_err(refused)?;
-    let (_, state) = gate.state(&vp, &spec).map_err(|e| store_failed(&e))?;
+    let signer = verify_cached()?;
+    let (gate, spec) = runner
+        .prepared(env, &vp, spec, TRUST_INPUTS)
+        .map_err(refused)?;
+    let (_, state) = gate
+        .state(&vp, &spec)
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
     if state == TrustState::Revoked {
         return Err(RunError::Revoked { id: line(id) });
     }
     let record = gate
         .record_trust(&vp, &spec, &runner.now)
-        .map_err(|e| store_failed(&e))?;
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
     say(
         out,
         &CliText::Trusted {
@@ -932,6 +1168,90 @@ fn provenance(project_root: &Path, pack: &LockedPack) -> (String, String) {
     (kind.name().to_owned(), line(&source))
 }
 
+/// The pair of registry host and namespace, and the fingerprint, that `pin` or `rotate` names.
+/// The argument parser has checked each one.
+fn pin_args(m: &ArgMatches) -> (PinScope, String) {
+    let text = |id: &str| m.get_one::<String>(id).cloned().unwrap_or_default();
+    (
+        PinScope::new(&text("registry"), &text("namespace")),
+        text("fingerprint"),
+    )
+}
+
+fn path_of<'m>(m: &'m ArgMatches, id: &str) -> &'m Path {
+    m.get_one::<PathBuf>(id)
+        .map_or(Path::new(""), PathBuf::as_path)
+}
+
+/// `plugins pin`: pin the key in `--key` for one registry host and namespace. Reads local
+/// files only.
+fn run_pin(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    let (scope, fingerprint) = pin_args(m);
+    let key = path_of(m, "key");
+    let shown = display_under_root(key, &runner.dirs.project_root);
+    let pin = runner
+        .trust_store()
+        .pin_key_file(&scope, &fingerprint, key, &shown, &runner.now)
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+    say(
+        out,
+        &CliText::Pinned {
+            fingerprint: pin.fingerprint,
+            namespace: line(scope.namespace()),
+            registry: line(scope.registry()),
+        },
+    )?;
+    Ok(0)
+}
+
+/// `plugins rotate`: replace a pin with the new key of a rotation statement that the pinned
+/// key and the new key both sign. Reads local files and the cached revocation list only.
+fn run_rotate(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    let (scope, fingerprint) = pin_args(m);
+    let root = &runner.dirs.project_root;
+    let (statement, old_signature, new_signature) = (
+        path_of(m, "statement"),
+        path_of(m, "old-signature"),
+        path_of(m, "new-signature"),
+    );
+    let shown = [statement, old_signature, new_signature].map(|p| display_under_root(p, root));
+    let files = RotationFiles {
+        statement: NamedFile {
+            path: statement,
+            shown: &shown[0],
+        },
+        old_signature: NamedFile {
+            path: old_signature,
+            shown: &shown[1],
+        },
+        new_signature: NamedFile {
+            path: new_signature,
+            shown: &shown[2],
+        },
+    };
+    let rotated = runner
+        .trust_store()
+        .rotate_key_files(
+            &scope,
+            &fingerprint,
+            &files,
+            runner.revocations,
+            &runner.now,
+        )
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+    notices(out, &rotated.notices)?;
+    say(
+        out,
+        &CliText::Rotated {
+            namespace: line(scope.namespace()),
+            registry: line(scope.registry()),
+            old: rotated.old_fingerprint,
+            new: rotated.pin.fingerprint,
+        },
+    )?;
+    Ok(0)
+}
+
 fn run_untrust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, RunError> {
     let lock = read_lock(runner, false)?;
     if locked_kind(&lock, id) == Some(PackKind::Data) {
@@ -940,7 +1260,7 @@ fn run_untrust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8,
     let store = runner.trust_store();
     let hashes: Vec<String> = store
         .records()
-        .map_err(|e| store_failed(&e))?
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?
         .into_iter()
         .filter(|r| r.name == id)
         .map(|r| r.hash)
@@ -949,13 +1269,20 @@ fn run_untrust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8,
         return Err(RunError::NotTrusted { id: line(id) });
     }
     for hash in hashes {
-        let digest = Digest::parse(&hash).map_err(|e| {
-            store_failed(&TrustError::Corrupt {
-                path: runner.dirs.state_dir.join("trust.json"),
-                why: e.to_string(),
-            })
+        // The parser's text quotes the hash from the file, so the refusal keeps a fixed reason.
+        let digest = Digest::parse(&hash).map_err(|_| {
+            store_failed(
+                &runner.dirs.project_root,
+                &TrustError::Corrupt {
+                    path: runner.dirs.state_dir.join("trust.json"),
+                    why: TrustPhrase::StoreRecordHash.as_static().into(),
+                    not_json: false,
+                },
+            )
         })?;
-        store.forget(&digest).map_err(|e| store_failed(&e))?;
+        store
+            .forget(&digest)
+            .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
     }
     say(out, &CliText::Untrusted { id: line(id) })?;
     Ok(0)

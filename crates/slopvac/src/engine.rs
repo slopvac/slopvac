@@ -12,27 +12,32 @@ use std::sync::Arc;
 
 use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
-use slopvac_config::frontmatter::{Policy, Read, read as read_front_matter};
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
 use slopvac_engine::discover::{DiscoverError, FileKind, Options, Selection, discover};
 use slopvac_engine::{
-    AclCheckFailed, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind, Root,
-    RootChanged, fix_file_in,
+    AclCheckFailed, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind, Preparsed,
+    Root, RootChanged, fix_file_in,
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    Document, KebabName, NonEmptyString, Notice, NoticeLevel, Report, SchemaVersion,
+    Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, Report, SchemaVersion,
 };
 use slopvac_sanitize::line;
-use slopvac_styles::{BuiltinSource, StylePresets};
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
-use crate::lint_settings::{self, Overrides};
+use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::redact;
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, RunPlugins};
+use crate::severity::messages::SeverityMessage;
+use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
+
+mod messages;
+use messages::{EngineMessage, InputPhrase};
+pub use messages::{message_entries, phrase_entries};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
@@ -76,19 +81,22 @@ impl Default for RunOutcome {
             documents: 0,
             gate_failed: false,
             incomplete: Vec::new(),
-            report: assemble(&[], Vec::new()),
+            report: assemble(&[], Vec::new(), true),
             sources: HashMap::new(),
         }
     }
 }
 
-/// The report of `documents`, with run-level `notices`.
-fn assemble(documents: &[Document], notices: Vec<Notice>) -> Report {
+/// The report of `documents`, with run-level `notices`. The run passes only when it is
+/// `complete` and every document passed its gate, so an incomplete run never reports a pass.
+fn assemble(documents: &[Document], notices: Vec<Notice>, complete: bool) -> Report {
+    let mut summary = summarize(documents);
+    summary.passed &= complete;
     Report {
         schema_version: SchemaVersion,
         slopvac_version: NonEmptyString::new(env!("CARGO_PKG_VERSION"))
             .expect("the package version is not empty"),
-        summary: summarize(documents),
+        summary,
         documents: documents.to_vec(),
         notices,
     }
@@ -148,25 +156,47 @@ impl Run {
     /// for their own output, so the notice keeps it raw. The error goes to stderr as it is,
     /// so it carries the message escaped once.
     fn skip(&mut self, code: &'static str, shown: &str, message: String) {
-        self.skip_with_data(code, shown, message, serde_json::Map::new());
+        let error = CliError::new(code, line(&message));
+        self.notices.push(Self::skip_notice(code, shown, message));
+        self.incomplete.push(error);
     }
 
-    /// `skip` with the machine-readable detail of the refusal in the notice.
-    fn skip_with_data(
-        &mut self,
-        code: &'static str,
-        shown: &str,
-        message: String,
-        data: serde_json::Map<String, serde_json::Value>,
-    ) {
-        let error = CliError::new(code, line(&message)).with_data(data.clone());
-        self.notices.push(Notice {
+    /// `skip` with the typed detail of the refusal in the notice and the error. The code is
+    /// the code of `data`.
+    fn skip_with_data(&mut self, shown: &str, message: String, data: NoticeData) {
+        let code = data.code();
+        let error = CliError::new(code, line(&message)).with_data(data);
+        self.notices
+            .push(error.notice_with_data(Self::skip_notice(code, shown, message)));
+        self.incomplete.push(error);
+    }
+
+    /// The warning notice of a skipped input, with no data.
+    fn skip_notice(code: &'static str, shown: &str, message: String) -> Notice {
+        Notice {
             code: KebabName::new(code).expect("skip codes are kebab-case"),
             level: NoticeLevel::Warning,
             message: NonEmptyString::new(message).expect("messages are not empty"),
             path: Some(shown.to_owned()),
-            data,
-        });
+            data: serde_json::Map::new(),
+        }
+    }
+
+    /// Record a document whose settings were refused: an exit-2 error and a report notice
+    /// with the error's own code. The document is not linted.
+    fn refuse(&mut self, shown: &str, error: CliError) {
+        let raw = error
+            .report_message
+            .clone()
+            .unwrap_or_else(|| error.message.clone());
+        let notice = Notice {
+            code: KebabName::new(error.code).expect("error codes are kebab-case"),
+            level: NoticeLevel::Warning,
+            message: NonEmptyString::new(raw).expect("messages are not empty"),
+            path: Some(shown.to_owned()),
+            data: serde_json::Map::new(),
+        };
+        self.notices.push(error.notice_with_data(notice));
         self.incomplete.push(error);
     }
 
@@ -174,8 +204,8 @@ impl Run {
     /// notice for each diagnostic. The block then contributes nothing and the document is
     /// still linted. The error text is escaped for a terminal; the notice keeps the raw
     /// text, which each report format escapes for itself.
-    fn front_matter_errors(&mut self, item: &Item, read: &Read) {
-        for e in block_errors(&item.shown, &item.text, read) {
+    fn front_matter_errors(&mut self, item: &Item, blocks: &DocumentBlocks) {
+        for e in block_errors(&item.shown, &item.text, blocks) {
             self.notices.push(Notice {
                 code: KebabName::new(e.code).expect("diagnostic codes are kebab-case"),
                 level: NoticeLevel::Warning,
@@ -187,32 +217,55 @@ impl Run {
         }
     }
 
+    /// Record an input that no reader handles.
+    fn skip_unsupported(&mut self, shown: &str, reason: &str) {
+        let unsupported = EngineMessage::InputUnsupported {
+            shown: shown.to_owned(),
+            reason: reason.to_owned(),
+        };
+        self.skip(
+            unsupported.code(),
+            shown,
+            slopvac_messages::render(&unsupported),
+        );
+    }
+
+    /// Record an input that is not UTF-8.
+    fn skip_not_utf8(&mut self, shown: &str) {
+        let sentence = EngineMessage::InputNotUtf8 {
+            shown: shown.to_owned(),
+        };
+        let refusal = IoMessage::InputNotUtf8 {
+            detail: slopvac_messages::render(&sentence),
+        };
+        self.skip(refusal.code(), shown, refusal.text());
+    }
+
+    /// Record an input that cannot be read, with the sentence that says why.
+    fn skip_unreadable(&mut self, shown: &str, sentence: String) {
+        let refusal = IoMessage::InputUnreadable { detail: sentence };
+        self.skip(refusal.code(), shown, refusal.text());
+    }
+
     /// Record a file the engine could not lint: not checked, so the run exits 2.
     fn skip_engine_error(&mut self, shown: &str, err: &EngineError) {
         // `EngineError` is `#[non_exhaustive]`, so a new variant lands in `lint-failed` until
         // it gets a code of its own.
         // Every refused budget has this code. The `budget` and `limit` keys say which one.
-        let (code, data) = match err.budget() {
-            Some((budget, limit)) => {
-                let mut data = budget_data_of(budget, limit);
-                data.insert("path".into(), shown.into());
-                ("context-budget-exceeded", data)
-            }
-            None => ("lint-failed", serde_json::Map::new()),
+        let failed = EngineMessage::LintFailed {
+            shown: shown.to_owned(),
+            detail: err.raw_message(),
         };
-        self.skip_with_data(code, shown, format!("{shown}: {}", err.raw_message()), data);
+        let message = slopvac_messages::render(&failed);
+        match err.budget() {
+            Some((budget, limit)) => self.skip_with_data(
+                shown,
+                message,
+                NoticeData::context_budget_exceeded(budget, limit as u64, shown),
+            ),
+            None => self.skip(failed.code(), shown, message),
+        }
     }
-}
-
-/// The `budget` and `limit` keys of a context budget diagnostic.
-pub(crate) fn budget_data_of(
-    budget: &str,
-    limit: usize,
-) -> serde_json::Map<String, serde_json::Value> {
-    let mut data = serde_json::Map::new();
-    data.insert("budget".into(), budget.into());
-    data.insert("limit".into(), limit.into());
-    data
 }
 
 /// The engine kind for a discovered file, or why there is none.
@@ -221,15 +274,15 @@ pub(crate) fn budget_data_of(
 /// `.tsx`.
 fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> {
     match kind {
-        FileKind::Markdown => Ok(Kind::Markdown),
+        // Plain text is read as Markdown, as 2.x reads it.
+        FileKind::Markdown | FileKind::Text => Ok(Kind::Markdown),
         FileKind::Mdx => Ok(Kind::Mdx),
         FileKind::Rst => Ok(Kind::Rst),
+        FileKind::Html => Ok(Kind::Html),
         FileKind::Toml => Ok(Kind::Comments(Language::Toml)),
         FileKind::Source(name) => Language::from_name(name)
             .map(|language| Kind::Comments(language.refine(file_name)))
-            .ok_or("this language has no engine parser yet"),
-        // STUB(slopvac-8l4.3.84): HTML and plain text have no engine parser yet.
-        FileKind::Html | FileKind::Text => Err("this file type has no engine parser yet"),
+            .ok_or(InputPhrase::NoParser.as_static()),
     }
 }
 
@@ -249,13 +302,15 @@ fn kind_of_language(plan: &StdinPlan) -> Result<Kind, &'static str> {
         // Stdin has no file name, so no dialect is refined.
         return Language::from_name(&plan.language)
             .map(Kind::Comments)
-            .ok_or("this language has no engine parser yet");
+            .ok_or(InputPhrase::NoParser.as_static());
     }
     match plan.language.as_str() {
-        "markdown" => Ok(Kind::Markdown),
+        // Plain text is read as Markdown, as 2.x reads it.
+        "markdown" | "text" => Ok(Kind::Markdown),
         "mdx" => Ok(Kind::Mdx),
         "rst" => Ok(Kind::Rst),
-        _ => Err("this language has no engine parser yet"),
+        "html" => Ok(Kind::Html),
+        _ => Err(InputPhrase::NoParser.as_static()),
     }
 }
 
@@ -302,7 +357,6 @@ fn describe_rejected(
     root: &Path,
     esc: &dyn Fn(&str) -> String,
 ) -> String {
-    use std::fmt::Write as _;
     rejected
         .diagnostics
         .iter()
@@ -312,12 +366,24 @@ fn describe_rejected(
             let mut text = if i == 0 {
                 String::new()
             } else {
-                format!("error[{}]: ", d.code.as_str())
+                // The separator is layout: the template holds no edge space.
+                let mut lead = slopvac_messages::render(&SeverityMessage::LaterCode {
+                    code: d.code.as_str().to_owned(),
+                });
+                lead.push(' ');
+                lead
             };
             text.push_str(&esc(&redact_quoted(&d.message, root)));
-            let _ = write!(text, "\n --> {}:{line}:{column}", esc(&rejected.file));
+            text.push_str("\n ");
+            text.push_str(&slopvac_messages::render(&SeverityMessage::Location {
+                file: esc(&rejected.file),
+                line,
+                column,
+            }));
             if let Some(help) = &d.help {
-                text.push_str("\nhelp: ");
+                text.push('\n');
+                text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+                text.push(' ');
                 text.push_str(&esc(&redact_quoted(help, root)));
             }
             text
@@ -331,15 +397,25 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
     let mut message = match err {
         ConfigError::Rejected(rejected) => describe_rejected(rejected, root, esc),
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
-            // The path is the label the caller gave, which may be absolute. The rest of the
+            // The path is the label the caller gave, which may be absolute. Discovery labels
+            // the nearest config with its file name alone, which would show a config above the
+            // root as one inside it, so such a label shows the file it names. The rest of the
             // message is fixed wording, so escaping the whole line escapes the path.
-            esc(&err
-                .to_string()
-                .replace(path.as_str(), &redact::shown_path(Path::new(path), root)))
+            let label = Path::new(path.as_str());
+            let file = err
+                .source_file()
+                .filter(|_| label.parent() == Some(Path::new("")));
+            esc(&err.to_string().replace(
+                path.as_str(),
+                &redact::shown_path(file.unwrap_or(label), root),
+            ))
         }
     };
     if err.is_legacy() {
-        message.push_str("\nhelp: run `slopvac migrate` to convert it");
+        message.push('\n');
+        message.push_str(&slopvac_messages::render(&SeverityMessage::Help));
+        message.push(' ');
+        message.push_str(&slopvac_config::help_migrate());
     }
     message
 }
@@ -354,13 +430,35 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
     }
 }
 
+/// The `data.budget`, `data.limit` and `data.path` of a synced plugin load that passed a rules
+/// budget (`rules-budget-exceeded`), the same way [`budget_data`] reports them for a config
+/// budget. `None` for any other [`slopvac_packs::SyncedError`].
+///
+/// `data.path` is the plugin tree the load read, shown through [`redact::shown_path`]: relative
+/// to `root` when the tree sits under it, as a directory that sync used in place does, or as a
+/// plugin store under `XDG_DATA_HOME` does when that points inside the project; otherwise
+/// `<external>/<directory name>`, as for a store tree in the default data directory. A refusal
+/// with no tree, which only a pack no directory holds can give, writes none.
+pub(crate) fn synced_budget_data(
+    err: &slopvac_packs::SyncedError,
+    root: &Path,
+) -> Option<NoticeData> {
+    let (budget, limit) = err.budget()?;
+    let path = err.budget_tree().map(|tree| redact::shown_path(tree, root));
+    Some(NoticeData::rules_budget_exceeded(
+        budget.as_str(),
+        limit,
+        path,
+    ))
+}
+
 /// The `budget`, `limit` and `path` keys of a refused config's budget diagnostic.
 ///
 /// Only `ConfigError::Rejected` carries budget data, and the loader builds it with exactly one
 /// diagnostic per refusal, so the first diagnostic with data is the only one. The path needs no
 /// further redaction: `slopvac-config` already shows it root-relative, or `<external>/<name>`
 /// outside the root, and a test pins that for an `extends` target outside the project.
-fn budget_data(err: &ConfigError) -> Option<serde_json::Map<String, serde_json::Value>> {
+fn budget_data(err: &ConfigError) -> Option<NoticeData> {
     let ConfigError::Rejected(rejected) = err else {
         return None;
     };
@@ -368,11 +466,26 @@ fn budget_data(err: &ConfigError) -> Option<serde_json::Map<String, serde_json::
         .diagnostics
         .iter()
         .find_map(|d| d.data.as_deref())?;
-    let mut data = serde_json::Map::new();
-    data.insert("budget".into(), budget.budget.as_str().into());
-    data.insert("limit".into(), budget.limit.into());
-    data.insert("path".into(), budget.path.as_str().into());
-    Some(data)
+    Some(NoticeData::config_budget_exceeded(
+        budget.budget.as_str(),
+        budget.limit,
+        budget.path.as_str(),
+    ))
+}
+
+/// The refusal of a `--config` file that does not exist, with the path as given, relative to
+/// `root` when it is absolute.
+pub(crate) fn config_not_found(given: &Path, root: &Path) -> CliError {
+    let refusal = SeverityMessage::ConfigNotFound {
+        shown: redact::shown_path(given, root),
+    };
+    CliError::escaping(refusal.code(), &slopvac_messages::render(&refusal))
+}
+
+/// The outcome of a run that could not start because of `error`: no documents, and a notice
+/// that marks the report unsuccessful.
+pub(crate) fn refused(request: &LintRequest, error: &CliError) -> RunOutcome {
+    failed(request, Run::default(), error)
 }
 
 /// Finds the config of each directory once.
@@ -416,14 +529,28 @@ impl Linter for EngineLinter {
             }
         };
         let none = LoadedConfig::without_files(request.root.clone());
+        let reads = preparse(request, &items, &catalog);
         let mut text = String::new();
         let mut inputs = Vec::new();
-        for item in &items {
+        for (index, item) in items.iter().enumerate() {
             let (config, rel) = match &item.config {
                 Some((config, rel)) => (config.as_ref(), rel.clone()),
                 None => (&none, PathBuf::from(&item.shown)),
             };
-            let resolved = lint_settings::resolve(config, &rel);
+            // The same document inputs as the lint of the file takes, and the same errors in
+            // them: a block that a lint run refuses makes the explanation incomplete.
+            let blocks = read_block(item);
+            for e in block_errors(&item.shown, &item.text, &blocks) {
+                run.incomplete.push(CliError::new(e.code, e.escaped));
+            }
+            let layers = DocumentLayers::from_blocks(&blocks)
+                .with_detected_genre(reads.detected[index].clone());
+            let resolved = lint_settings::resolve(config, &rel, &layers);
+            // A genre that lint refuses gets the same refusal here, and no record.
+            if let Err(err) = lint_settings::check_genre(&resolved) {
+                run.incomplete.push(err);
+                continue;
+            }
             let mut explained = lint_settings::explain(&resolved, &catalog);
             for entry in &mut explained {
                 redact_urls(&mut entry.value);
@@ -442,18 +569,24 @@ impl Linter for EngineLinter {
             match lint_settings::build_with_origins(
                 &catalog,
                 &resolved,
+                layers.detected_genre(),
                 lint_settings::config_sources(&config_files(config)),
                 &Overrides::default(),
             ) {
-                Ok((settings, origins)) => inputs.push(crate::explain_config::ExplainInput::new(
-                    &item.shown,
-                    &root,
-                    &config.root,
-                    &settings,
-                    &explained,
-                    &origins,
-                    &catalog,
-                )),
+                Ok((settings, origins)) => inputs.push(
+                    crate::explain_config::ExplainInput::new(
+                        &item.shown,
+                        &root,
+                        &config.root,
+                        &settings,
+                        &explained,
+                        &origins,
+                        &catalog,
+                    )
+                    .with_front_matter_resolved(front_matter_resolved(
+                        item.config.as_ref().map(|(c, _)| &**c),
+                    )),
+                ),
                 Err(err) => run.incomplete.push(err),
             }
         }
@@ -464,6 +597,17 @@ impl Linter for EngineLinter {
             refusal: None,
         }
     }
+}
+
+/// Whether the front matter and inline directives of an input under `config` take part in
+/// resolution: the policy of `config`, or the core policy when no config applies.
+fn front_matter_resolved(config: Option<&LoadedConfig>) -> bool {
+    config
+        .map_or_else(
+            slopvac_config::frontmatter::Policy::core,
+            slopvac_config::frontmatter::Policy::from_config,
+        )
+        .enabled
 }
 
 /// Strip user-info and query strings from every URL in a config value before it is printed.
@@ -478,18 +622,13 @@ fn redact_urls(value: &mut serde_json::Value) {
 
 /// Load the configs, the rules and the inputs of a run, or say why it cannot start.
 fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>), CliError> {
-    let presets = StylePresets(BuiltinSource);
     let mut configs = Configs {
-        discovery: Discovery::new(&presets),
+        discovery: Discovery::new(lint_settings::presets()),
         explicit: None,
     };
     if let Some(given) = &request.config {
-        let shown = redact::shown_path(given, &request.root);
         if !request.root.join(given).is_file() {
-            return Err(CliError::escaping(
-                "config-not-found",
-                &format!("--config {shown}: no such file"),
-            ));
+            return Err(config_not_found(given, &request.root));
         }
         // A config that cannot be read lints nothing (policies V7).
         let config = configs
@@ -498,7 +637,13 @@ fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>),
             .map_err(|err| config_error(&err, &request.root))?;
         configs.explicit = Some(config);
     }
-    let rules = Catalog::load()?;
+    // One plugin set per run, from the root config: the `--config` file, or the nearest config
+    // of the project root (config.md, section 1.3.1).
+    let root_config = configs
+        .of(&request.root)
+        .map_err(|err| config_error(&err, &request.root))?;
+    let plugins = RunPlugins::of(root_config.as_deref())?;
+    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts())?;
     run.notices
         .extend(validate_configs(request, &configs, &rules)?);
     let items = collect(request, &configs, run)?;
@@ -564,21 +709,42 @@ fn validate_configs(
 fn failure_notice(error: &CliError) -> Notice {
     // The notice keeps the raw text when the error text was escaped for stderr.
     let notice_message = error.report_message.as_deref().unwrap_or(&error.message);
-    Notice {
-        code: KebabName::new(error.code)
-            .unwrap_or_else(|_| KebabName::new("lint-failed").expect("lint-failed is kebab-case")),
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new(notice_message.to_owned())
-            .unwrap_or_else(|_| NonEmptyString::new("lint failed").expect("not empty")),
-        path: None,
-        data: error.data.clone(),
+    // The fallbacks are out of reach for an error from `CliError::new`, but the constructor
+    // accepts an empty message, so they stay. The code is the registered `lint-failed` code.
+    let fallback_code = EngineMessage::LintFailed {
+        shown: String::new(),
+        detail: String::new(),
     }
+    .code();
+    let notice = Notice {
+        code: KebabName::new(error.code).unwrap_or_else(|_| {
+            #[expect(
+                clippy::expect_used,
+                reason = "the registry rejects a code that is not kebab-case, so `lint-failed` is"
+            )]
+            let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
+            code
+        }),
+        level: NoticeLevel::Warning,
+        message: NonEmptyString::new(notice_message.to_owned()).unwrap_or_else(|_| {
+            #[expect(
+                clippy::expect_used,
+                reason = "a registered text template is never empty, so its text is not"
+            )]
+            let text = NonEmptyString::new(InputPhrase::FailureNoticeFallback.as_static())
+                .expect("the fallback phrase is not empty");
+            text
+        }),
+        path: None,
+        data: serde_json::Map::new(),
+    };
+    error.notice_with_data(notice)
 }
 
 /// The report of a command that was refused before it produced one: no documents, and a
 /// notice that carries the error, as a refused lint run reports it.
 pub(crate) fn failure_report(error: &CliError) -> Report {
-    assemble(&[], vec![failure_notice(error)])
+    assemble(&[], vec![failure_notice(error)], false)
 }
 
 /// An outcome for a run that could not start.
@@ -588,7 +754,7 @@ fn failed(_request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome 
     run.incomplete.push(error.clone());
     RunOutcome {
         incomplete: run.incomplete,
-        report: assemble(&[], run.notices),
+        report: assemble(&[], run.notices, false),
         ..RunOutcome::default()
     }
 }
@@ -638,26 +804,28 @@ fn unique_identities(items: &mut [Item]) {
 /// A discovery failure as one line, with paths in the form every other message uses.
 fn discover_message(err: &DiscoverError, root: &Path) -> String {
     let shown = |path: &Path| redact::shown_path(path, root);
-    match err {
-        DiscoverError::NoSuchTarget(target) => {
-            format!("{}: not found", shown(Path::new(target)))
-        }
+    let message = match err {
+        DiscoverError::NoSuchTarget(target) => EngineMessage::DiscoverNotFound {
+            path: shown(Path::new(target)),
+        },
         DiscoverError::UnsupportedSource { path, message } => {
-            format!("{}: {message}", shown(path))
+            EngineMessage::DiscoverSourceUnsupported {
+                path: shown(path),
+                reason: message.clone(),
+            }
         }
         DiscoverError::TooManyAlternatives { pattern, limit } => {
-            format!(
-                "glob {} expands to more than {limit} alternatives",
-                shown(Path::new(pattern))
-            )
+            EngineMessage::DiscoverGlobTooMany {
+                pattern: shown(Path::new(pattern)),
+                limit: *limit,
+            }
         }
-        DiscoverError::InvalidGlob { pattern, .. } => {
-            format!("invalid glob {}", shown(Path::new(pattern)))
-        }
-        DiscoverError::Walk { path, .. } => {
-            format!("{}: cannot walk the directory", shown(path))
-        }
-    }
+        DiscoverError::InvalidGlob { pattern, .. } => EngineMessage::DiscoverGlobInvalid {
+            pattern: shown(Path::new(pattern)),
+        },
+        DiscoverError::Walk { path, .. } => EngineMessage::DiscoverWalkFailed { path: shown(path) },
+    };
+    slopvac_messages::render(&message)
 }
 
 fn collect_stdin(
@@ -681,8 +849,8 @@ fn collect_stdin(
             dir: None,
             path: None,
         }),
-        (Err(why), _) => run.skip("input-unsupported", shown, format!("{shown}: {why}")),
-        (_, Err(_)) => run.skip("input-not-utf8", shown, format!("{shown}: not valid UTF-8")),
+        (Err(why), _) => run.skip_unsupported(shown, why),
+        (_, Err(_)) => run.skip_not_utf8(shown),
     }
     Ok(())
 }
@@ -698,15 +866,25 @@ fn read_document(path: &Path, shown: &str, run: &mut Run) -> Option<Vec<u8>> {
     ) {
         Ok(bytes) => Some(bytes),
         Err(e) if e.input_kind() == Some(slopvac_fs::InputKind::TooLarge) => {
+            // The sentence is the one of standard input, which has the same wording.
             run.skip(
-                "document-too-large",
+                slopvac_config::Code::DocumentTooLarge.as_str(),
                 shown,
-                format!("{shown}: larger than the 64 MiB document limit"),
+                IoMessage::StdinDocumentTooLarge {
+                    shown: shown.to_owned(),
+                }
+                .text(),
             );
             None
         }
         Err(_) => {
-            run.skip("input-unreadable", shown, format!("{shown}: cannot read"));
+            run.skip_unreadable(
+                shown,
+                IoMessage::StdinNotReadable {
+                    shown: shown.to_owned(),
+                }
+                .text(),
+            );
             None
         }
     }
@@ -733,11 +911,7 @@ fn collect_targets(
         ) {
             Ok(found) => found,
             Err(err) => {
-                run.skip(
-                    "input-unreadable",
-                    &shown_target,
-                    discover_message(&err, &request.root),
-                );
+                run.skip_unreadable(&shown_target, discover_message(&err, &request.root));
                 continue;
             }
         };
@@ -745,11 +919,7 @@ fn collect_targets(
         after_discovery::run();
         for skipped in found.skipped {
             let shown = redact::shown_path(&skipped.path, &request.root);
-            run.skip(
-                "input-unsupported",
-                &shown,
-                format!("{shown}: {}", skipped.reason),
-            );
+            run.skip_unsupported(&shown, &skipped.reason);
         }
         for file in found.files {
             let resolved = std::fs::canonicalize(&file.path).ok();
@@ -769,7 +939,7 @@ fn collect_targets(
             let kind = match kind_of_path(&file.kind, &file.path) {
                 Ok(kind) => kind,
                 Err(why) => {
-                    run.skip("input-unsupported", &shown, format!("{shown}: {why}"));
+                    run.skip_unsupported(&shown, why);
                     continue;
                 }
             };
@@ -777,11 +947,7 @@ fn collect_targets(
                 continue;
             };
             let Ok(text) = String::from_utf8(bytes) else {
-                run.skip(
-                    "input-not-utf8",
-                    &shown,
-                    format!("{shown}: not valid UTF-8"),
-                );
+                run.skip_not_utf8(&shown);
                 continue;
             };
             items.push(Item {
@@ -864,9 +1030,14 @@ fn schema_pointer(path: &[String]) -> String {
     let owned = (1..=path.len())
         .take_while(|&n| {
             SCHEMA_PATHS.iter().any(|known| {
-                known
-                    .iter()
-                    .copied()
+                // A directive names the same fields as the block, under its own root.
+                let root = if path[0] == "directive" {
+                    "directive"
+                } else {
+                    known[0]
+                };
+                std::iter::once(root)
+                    .chain(known[1..].iter().copied())
                     .eq(path[..n].iter().map(String::as_str))
             })
         })
@@ -884,45 +1055,79 @@ fn schema_pointer(path: &[String]) -> String {
 /// The problems that `read` found in the block of the document `text`, shown as `shown`. Only
 /// the code, the position and the key path are reported: a diagnostic's own message quotes
 /// the offending value, and front matter values stay out of error output (policies 1.7).
-pub(crate) fn block_errors(shown: &str, text: &str, read: &Read) -> Vec<BlockError> {
-    read.diagnostics
-        .iter()
+pub(crate) fn block_errors(shown: &str, text: &str, blocks: &DocumentBlocks) -> Vec<BlockError> {
+    let lines = slopvac_config::tree::LineIndex::new(text);
+    [&blocks.front_matter, &blocks.directives]
+        .into_iter()
+        .flat_map(|read| &read.diagnostics)
         .map(|d| {
-            let (line, column) = d.location(text);
+            let (line, column) = d.location_in(&lines);
             let pointer = schema_pointer(&d.path);
+            // The limit refusal says only how many entries fit, so its message is safe to
+            // show. Every other message may quote a value of the document.
+            let limit = slopvac_config::directives::is_over_cap(d).then_some(&d.message);
             BlockError {
                 code: d.code.as_str(),
-                raw: format!("{shown}:{line}:{column}: {pointer}"),
-                escaped: format!(
-                    "{}:{line}:{column}: {}",
-                    slopvac_sanitize::line(shown),
-                    slopvac_sanitize::line(&pointer)
+                raw: block_message(shown, line, column, &pointer, limit.map(String::as_str)),
+                escaped: block_message(
+                    &slopvac_sanitize::line(shown),
+                    line,
+                    column,
+                    &slopvac_sanitize::line(&pointer),
+                    limit.map(|m| slopvac_sanitize::line(m)).as_deref(),
                 ),
             }
         })
         .collect()
 }
 
-/// The `slopvac:` block of the item's front matter, read under the project's front matter
-/// policy. A top-level `genre` key is ordinary data and never counts.
-fn read_block(item: &Item) -> Read {
+/// The text of one problem in a `slopvac:` block. `limit` is the message of a cap refusal.
+fn block_message(
+    shown: &str,
+    line: usize,
+    column: usize,
+    pointer: &str,
+    limit: Option<&str>,
+) -> String {
+    let (shown, pointer) = (shown.to_owned(), pointer.to_owned());
+    match limit {
+        Some(limit) => slopvac_messages::render(&EngineMessage::BlockErrorLimit {
+            shown,
+            line,
+            column,
+            pointer,
+            limit: limit.to_owned(),
+        }),
+        None => slopvac_messages::render(&EngineMessage::BlockError {
+            shown,
+            line,
+            column,
+            pointer,
+        }),
+    }
+}
+
+/// The `slopvac:` block and the inline directives of the item, read under the project's front
+/// matter policy. A top-level `genre` key is ordinary data and never counts.
+fn read_block(item: &Item) -> DocumentBlocks {
     let config = item.config.as_ref().map(|(config, _)| &**config);
-    read_block_under(&item.text, &item.shown, config)
+    read_block_under(&item.text, &item.shown, item.kind, config)
 }
 
-/// Read the `slopvac:` block of `text` under the policy of `config`, or the core defaults
-/// when no config applies.
-pub(crate) fn read_block_under(text: &str, shown: &str, config: Option<&LoadedConfig>) -> Read {
-    let policy = config.map_or_else(Policy::core, Policy::from_config);
-    read_front_matter(text, shown, &policy)
+/// Read the `slopvac:` block and the inline directives of `text`, a document of the engine
+/// kind `kind`, under the policy of `config`, or the core defaults when `config` is `None`.
+pub(crate) fn read_block_under(
+    text: &str,
+    shown: &str,
+    kind: Kind,
+    config: Option<&LoadedConfig>,
+) -> DocumentBlocks {
+    DocumentBlocks::read(text, shown, kind, config)
 }
 
-/// The genre that a read block sets, when the policy allows it and the block is valid.
-pub(crate) fn declared_genre(read: &Read) -> Option<String> {
-    read.settings
-        .iter()
-        .rfind(|s| s.path == ["genre"])
-        .and_then(|s| s.value.as_str().map(str::to_owned))
+/// The genre that a document sets, when the policy allows it and the block is valid.
+pub(crate) fn declared_genre(blocks: &DocumentBlocks) -> Option<String> {
+    blocks.declared_genre()
 }
 
 /// A config-relative path as the forward-slash text that `files` patterns match against.
@@ -933,8 +1138,8 @@ pub(crate) fn rel_text(rel: &Path) -> String {
         .join("/")
 }
 
-/// Settings and the indexes of the items that share them.
-type Groups = BTreeMap<String, (slopvac_engine::Settings, TermInputs, Vec<usize>)>;
+/// Settings, term inputs and spelling choice, and the indexes of the items that share them.
+type Groups = BTreeMap<String, (slopvac_engine::Settings, TermInputs, Spelling, Vec<usize>)>;
 
 /// The engine settings of the file at `rel`, relative to the root of `config`, and the
 /// resolved config they came from. `slopvac lint` and the before and after sides of
@@ -947,55 +1152,204 @@ pub(crate) fn file_settings(
     config: &LoadedConfig,
     rel: &Path,
     overrides: &Overrides,
+    layers: &DocumentLayers,
 ) -> Result<(slopvac_engine::Settings, slopvac_config::Resolved), CliError> {
-    let resolved = lint_settings::resolve(config, rel);
+    let resolved = lint_settings::resolve(config, rel, layers);
+    settings_of(rules, config, resolved, overrides, layers)
+}
+
+/// [`file_settings`] from the config that `config` and `layers` already resolved to.
+fn settings_of(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    resolved: slopvac_config::Resolved,
+    overrides: &Overrides,
+    layers: &DocumentLayers,
+) -> Result<(slopvac_engine::Settings, slopvac_config::Resolved), CliError> {
     let files = config_files(config);
-    let mut settings = lint_settings::build(
+    let (mut settings, _) = lint_settings::build_with_origins(
+        rules,
+        &resolved,
+        layers.detected_genre(),
+        lint_settings::config_sources(&files),
+        overrides,
+    )?;
+    settings.genre_assignments = Some(lint_settings::genre_assignments(config));
+    // `und` turns the spelling check off, whatever level a layer gives the rule.
+    if Spelling::of(&resolved, overrides.locale.as_deref()).is_off() {
+        settings
+            .rule_levels
+            .insert(spelling::rule_id(), slopvac_engine::Level::Off);
+    }
+    Ok((settings, resolved))
+}
+
+/// The settings of the probe engine for the documents of `config`, from the config that `rel`
+/// resolves to without document layers. The genre that a layer names for `rel` is left out,
+/// so a file whose genre is refused does not take the probe from the files beside it.
+///
+/// # Errors
+/// As [`lint_settings::build`].
+pub(crate) fn probe_settings(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    rel: &Path,
+    overrides: &Overrides,
+) -> Result<slopvac_engine::Settings, CliError> {
+    let resolved = lint_settings::resolve(config, rel, &DocumentLayers::default());
+    let files = config_files(config);
+    let mut settings = lint_settings::build_probe(
         rules,
         &resolved,
         lint_settings::config_sources(&files),
         overrides,
     )?;
     settings.genre_assignments = Some(lint_settings::genre_assignments(config));
-    Ok((settings, resolved))
+    Ok(settings)
 }
 
-/// Group the items by their settings: one engine per distinct settings.
+/// The engine input of `item`, as the lint of the item builds it.
+fn input_of<'a>(item: &'a Item, rel: Option<&'a str>, declared: Option<&'a str>) -> Input<'a> {
+    let mut input = Input::new(&item.shown, &item.text).with_kind(item.kind);
+    if let Some(rel) = rel {
+        input = input.with_relative_path(rel);
+    }
+    if let Some(genre) = declared {
+        input = input.with_declared_genre(genre);
+    }
+    input
+}
+
+/// What reading the items once gives, for each item: its read, and the genre the engine
+/// chooses for it. Both are `None` for a document that cannot be read.
+struct Reads {
+    preparsed: Vec<Option<Preparsed>>,
+    detected: Vec<Option<slopvac_model::GenreResult>>,
+}
+
+/// Read each item once, and ask the engine of its config for the genre of each.
+///
+/// The settings of an item follow its genre, and the engine needs the settings, so a probe
+/// engine per config reads and detects first. It is built from the settings of the config
+/// before any genre layer, which decide neither the genres nor the parse, and it is the only
+/// thing in the run that reads these documents: the engines of the groups take the reads.
+fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
+    let none = LoadedConfig::without_files(request.root.clone());
+    let roots = project_roots(request, items);
+    let mut reads = Reads {
+        preparsed: items.iter().map(|_| None).collect(),
+        detected: vec![None; items.len()],
+    };
+    let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
+        by_config.entry(key).or_default().push(index);
+    }
+    for indexes in by_config.into_values() {
+        let first = &items[indexes[0]];
+        let (config, rel) = match &first.config {
+            Some((config, rel)) => (config.as_ref(), rel.clone()),
+            None => (&none, PathBuf::from(&first.shown)),
+        };
+        // The probe shares the run's one catalogue, as the engines of the groups do.
+        let probe = probe_settings(rules, config, &rel, &request.overrides)
+            .ok()
+            .and_then(|settings| {
+                Engine::new_shared(rules.shared_sets(), settings)
+                    .ok()
+                    .map(|engine| engine.with_project_roots(roots.clone()))
+            });
+        let Some(probe) = probe else {
+            continue;
+        };
+        let relatives: Vec<Option<String>> = indexes
+            .iter()
+            .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
+            .collect();
+        let declared: Vec<Option<String>> = indexes
+            .iter()
+            .map(|&i| declared_genre(&read_block(&items[i])))
+            .collect();
+        let inputs: Vec<Input<'_>> = indexes
+            .iter()
+            .zip(relatives.iter().zip(&declared))
+            .map(|(&i, (rel, genre))| input_of(&items[i], rel.as_deref(), genre.as_deref()))
+            .collect();
+        for ((&i, input), read) in indexes.iter().zip(&inputs).zip(probe.preparse_all(&inputs)) {
+            if let Ok(pre) = read {
+                reads.detected[i] = probe.detect_genre(input, &pre).ok().flatten();
+                reads.preparsed[i] = Some(pre);
+            }
+        }
+    }
+    reads
+}
+
+/// Group the items by their settings: one engine per distinct settings. Each item is read
+/// once, to choose the genre its settings follow, and the read comes back for the engine.
 fn group_by_settings(
     request: &LintRequest,
     items: &[Item],
     rules: &Catalog,
-) -> Result<Groups, CliError> {
+    run: &mut Run,
+) -> Result<(Groups, Vec<Option<Preparsed>>), CliError> {
     let mut groups = Groups::new();
     let none = LoadedConfig::without_files(request.root.clone());
+    let reads = preparse(request, items, rules);
     for (index, item) in items.iter().enumerate() {
         let (config, rel) = match &item.config {
             Some((config, rel)) => (config.as_ref(), rel.clone()),
             None => (&none, PathBuf::from(&item.shown)),
         };
-        let (settings, terms, key) = settings_for(rules, config, &rel, &request.overrides)?;
+        let blocks = read_block(item);
+        let layers =
+            DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.detected[index].clone());
+        let resolved = lint_settings::resolve(config, &rel, &layers);
+        // A document whose genre no registry holds is not linted, and the run goes on. Its
+        // other block errors are still reported, as a linted document's are.
+        if let Err(err) = lint_settings::check_genre(&resolved) {
+            run.front_matter_errors(item, &blocks);
+            run.refuse(&item.shown, err);
+            continue;
+        }
+        let (settings, terms, spelling, key) =
+            settings_for_resolved(rules, config, resolved, &request.overrides, &layers)?;
         groups
             .entry(key)
-            .or_insert_with(|| (settings, terms, Vec::new()))
-            .2
+            .or_insert_with(|| (settings, terms, spelling, Vec::new()))
+            .3
             .push(index);
     }
-    Ok(groups)
+    Ok((groups, reads.preparsed))
 }
 
-/// The engine settings and term inputs for the file at `rel` under `config`, and the key
-/// that two files share exactly when one engine serves both. `slopvac lint` and the language
-/// server both resolve a file's settings here.
+/// The engine settings, term inputs and spelling choice for the file at `rel` under `config`,
+/// and the key that two files share exactly when one engine serves both. `slopvac lint` and
+/// the language server both resolve a file's settings here.
 pub(crate) fn settings_for(
     rules: &Catalog,
     config: &LoadedConfig,
     rel: &Path,
     cli: &Overrides,
-) -> Result<(slopvac_engine::Settings, TermInputs, String), CliError> {
-    let (settings, resolved) = file_settings(rules, config, rel, cli)?;
+    layers: &DocumentLayers,
+) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
+    let resolved = lint_settings::resolve(config, rel, layers);
+    settings_for_resolved(rules, config, resolved, cli, layers)
+}
+
+/// [`settings_for`] from the config that `config` and `layers` already resolved to.
+fn settings_for_resolved(
+    rules: &Catalog,
+    config: &LoadedConfig,
+    resolved: slopvac_config::Resolved,
+    cli: &Overrides,
+    layers: &DocumentLayers,
+) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
+    let (settings, resolved) = settings_of(rules, config, resolved, cli, layers)?;
     let terms = lint_terms::inputs(&resolved, &config.root);
-    let key = format!("{settings:?}{terms:?}");
-    Ok((settings, terms, key))
+    let spelling = Spelling::of(&resolved, cli.locale.as_deref());
+    let key = format!("{settings:?}{terms:?}{spelling:?}");
+    Ok((settings, terms, spelling, key))
 }
 
 /// The directories an RST interpreter is never taken from: the working directory, the
@@ -1003,7 +1357,6 @@ pub(crate) fn settings_for(
 /// A repository outside the working directory is untrusted code, and a `python` it ships on
 /// `PATH` must not run.
 fn project_roots(request: &LintRequest, items: &[Item]) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = vec![request.root.clone()];
     let mut starts: Vec<PathBuf> = items.iter().filter_map(|i| i.dir.clone()).collect();
     for target in &request.targets {
         let absolute = request.root.join(target);
@@ -1013,6 +1366,14 @@ fn project_roots(request: &LintRequest, items: &[Item]) -> Vec<PathBuf> {
             starts.push(dir);
         }
     }
+    rst_roots(&request.root, starts)
+}
+
+/// The directories an RST interpreter is never taken from, for a run in `cwd` that reads files
+/// in the directories `starts`: `cwd`, each start, and the repository root above each start,
+/// sorted and without duplicates.
+pub(crate) fn rst_roots(cwd: &Path, starts: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = vec![cwd.to_path_buf()];
     for start in starts {
         if let Some(repo) = start.ancestors().find(|d| d.join(".git").exists()) {
             roots.push(repo.to_path_buf());
@@ -1122,7 +1483,11 @@ fn fix_group(
             Ok(FileFix::Done(result)) => {
                 // The fix read the file again, so its text is the one to report even when
                 // nothing was written.
+                let result = *result;
                 item.text = result.report.text;
+                // Notices of the fix run, such as a fix that a standalone HTML file does not
+                // get: shown, never a failure.
+                run.notices.extend(result.notices);
                 keep.push(true);
             }
             Ok(FileFix::Refused(refusal)) => {
@@ -1159,15 +1524,23 @@ fn lint_items(
     rules: &Catalog,
     mut run: Run,
 ) -> RunOutcome {
-    let groups = match group_by_settings(request, &items, rules) {
-        Ok(groups) => groups,
+    let (groups, mut preparsed) = match group_by_settings(request, &items, rules, &mut run) {
+        Ok(found) => found,
         Err(err) => return failed(request, run, &err),
     };
 
+    // A fix changes the text, so what was read of it no longer holds.
+    if root.is_some() {
+        preparsed.fill_with(|| None);
+    }
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
-    for (settings, terms, indexes) in groups.into_values() {
-        // Every group's engine shares the run's one catalogue.
-        let sets = rules.shared_sets();
+    for (settings, terms, spelling, indexes) in groups.into_values() {
+        // Every group's engine shares the run's one catalogue, with the spelling rule of the
+        // group's locale and `terms.allow` words.
+        let sets = match rules.sets_for(&spelling) {
+            Ok(sets) => sets,
+            Err(err) => return failed(request, run, &err),
+        };
         let engine = match lint_terms::build_engine(sets, settings, &terms, &request.root) {
             Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
             Err(err) => return failed(request, run, &err),
@@ -1194,24 +1567,21 @@ fn lint_items(
         } else {
             (indexes, relatives)
         };
-        let reads: Vec<Read> = indexes.iter().map(|&i| read_block(&items[i])).collect();
+        let reads: Vec<DocumentBlocks> = indexes.iter().map(|&i| read_block(&items[i])).collect();
         for (&i, read) in indexes.iter().zip(&reads) {
             run.front_matter_errors(&items[i], read);
         }
-        let declared: Vec<Option<String>> = reads.iter().map(declared_genre).collect();
+        let declared: Vec<Option<String>> =
+            reads.iter().map(DocumentBlocks::declared_genre).collect();
         let inputs: Vec<Input<'_>> = indexes
             .iter()
             .zip(relatives.iter().zip(&declared))
             .map(|(&i, (rel, genre))| {
-                let mut input =
-                    Input::new(&items[i].shown, &items[i].text).with_kind(items[i].kind);
-                if let Some(rel) = rel {
-                    input = input.with_relative_path(rel);
+                let input = input_of(&items[i], rel.as_deref(), genre.as_deref());
+                match &preparsed[i] {
+                    Some(pre) => input.with_preparsed(pre),
+                    None => input,
                 }
-                if let Some(genre) = genre {
-                    input = input.with_declared_genre(genre);
-                }
-                input
             })
             .collect();
         for (&index, result) in indexes.iter().zip(engine.lint_all_with_notices(&inputs)) {
@@ -1235,14 +1605,17 @@ fn lint_items(
                 // Part of the check did not run, so the result cannot establish a pass.
                 // The notice keeps raw text for the report formats. The error reaches stderr, so
                 // it gets the project root redacted and the whole text escaped once.
-                let raw = format!(
-                    "{}: {}: {}",
-                    document.path,
-                    notice.code.as_str(),
-                    notice.message
-                );
+                let heading = EngineMessage::CheckIncomplete {
+                    path: document.path.to_string(),
+                    notice: notice.code.as_str().to_owned(),
+                };
+                // The notice message follows the heading, after a space, and is never an
+                // argument: it can quote the document.
+                let mut raw = slopvac_messages::render(&heading);
+                raw.push(' ');
+                raw.push_str(&notice.message.to_string());
                 run.incomplete.push(CliError::new(
-                    "check-incomplete",
+                    heading.code(),
                     line(&redact::redact_root(&raw, &request.root)),
                 ));
             }
@@ -1252,11 +1625,12 @@ fn lint_items(
         .into_iter()
         .map(|item| (item.shown, item.text))
         .collect();
+    let complete = run.incomplete.is_empty();
     RunOutcome {
         documents: documents.len(),
         gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
         incomplete: run.incomplete,
-        report: assemble(&documents, run.notices),
+        report: assemble(&documents, run.notices, complete),
         sources,
     }
 }
@@ -1584,10 +1958,10 @@ mod kind_tests {
     }
 
     #[rstest]
-    #[case::html(FileKind::Html)]
-    #[case::text(FileKind::Text)]
-    fn html_and_text_stay_unsupported(#[case] kind: FileKind) {
-        assert!(kind_of_file(&kind, "a").is_err());
+    #[case::html(FileKind::Html, Kind::Html)]
+    #[case::text(FileKind::Text, Kind::Markdown)]
+    fn html_reads_as_html_and_text_as_markdown(#[case] kind: FileKind, #[case] want: Kind) {
+        assert_eq!(kind_of_file(&kind, "a"), Ok(want));
     }
 
     #[rstest]
@@ -1599,6 +1973,8 @@ mod kind_tests {
     )]
     #[case::unknown("code-comments", "no-such-language", None)]
     #[case::markdown("prose", "markdown", Some(Kind::Markdown))]
+    #[case::html("prose", "html", Some(Kind::Html))]
+    #[case::text("prose", "text", Some(Kind::Markdown))]
     #[case::prose_python("prose", "python", None)]
     fn stdin_kind_follows_mode_and_language(
         #[case] mode: &'static str,
@@ -1627,6 +2003,13 @@ mod skip_tests {
     #[case::parse(EngineError::from(ParseError::Mdx("x".into())), "lint-failed")]
     #[case::text(
         EngineError::from(TextError::from(MatchError::MatchLimit { limit: 1 })),
+        "lint-failed"
+    )]
+    #[case::rule_match(
+        EngineError::RuleMatch {
+            rule: slopvac_model::RuleId::new("core:cat.bomb").expect("a valid rule id"),
+            source: TextError::from(MatchError::MatchLimit { limit: 1 }),
+        },
         "lint-failed"
     )]
     #[case::context(EngineError::Context("x".into()), "lint-failed")]
@@ -1683,7 +2066,15 @@ mod skip_tests {
         assert_eq!(data["limit"], limit);
         assert_eq!(data["path"], "docs/a.md");
         // The error the run returns carries the same detail as the notice.
-        assert_eq!(&run.incomplete[0].data, data);
+        let bare = Notice {
+            data: serde_json::Map::new(),
+            ..run.notices[0].clone()
+        };
+        let carried = run.incomplete[0].notice_with_data(bare).data;
+        assert_eq!(
+            serde_json::Value::Object(carried),
+            serde_json::json!({"budget": budget, "limit": limit, "path": "docs/a.md"})
+        );
     }
 
     /// A context failure holds a pattern with a backslash and a newline. The engine error keeps
@@ -1838,5 +2229,35 @@ mod fix_tests {
             notice.message.as_str(),
             "a.md: not fixed: the project root was replaced while it was opened"
         );
+    }
+}
+
+#[cfg(test)]
+mod input_phrase_tests {
+    use super::*;
+
+    /// A discovered source language with no engine parser is not reachable from the command
+    /// line, because discovery and the engine share one list. The sentence is the one main
+    /// holds at `kind_of_file`.
+    #[test]
+    fn a_language_without_a_parser_is_refused_with_its_sentence() {
+        assert_eq!(
+            kind_of_file(&FileKind::Source("nonesuch"), "a.nonesuch").err(),
+            Some("this language has no engine parser yet")
+        );
+    }
+
+    #[test]
+    fn a_failure_notice_with_an_empty_message_reads_lint_failed() {
+        let notice = failure_notice(&CliError::new("input-unreadable", ""));
+        assert_eq!(notice.message.to_string(), "lint failed");
+        assert_eq!(notice.code.to_string(), "input-unreadable");
+    }
+
+    #[test]
+    fn a_failure_notice_with_a_code_that_is_not_kebab_case_takes_the_lint_failed_code() {
+        let notice = failure_notice(&CliError::new("Not Kebab", "refused"));
+        assert_eq!(notice.code.to_string(), "lint-failed");
+        assert_eq!(notice.message.to_string(), "refused");
     }
 }

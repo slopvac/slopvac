@@ -5,6 +5,7 @@
 //! during lint or offline, and receives only the text the review type needs.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -12,7 +13,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use slopvac_messages::Catalog;
-use slopvac_model::{Notice, NoticeLevel, SchemaVersion};
+use slopvac_model::{
+    AuthorSource, ItemLocation, ItemRole, Notice, NoticeData, NoticeError, NoticeLevel,
+    RequestedSource, ReviewerSource, SchemaVersion,
+};
 use slopvac_plugins::hooks::{CompleteItem, CompleteRequest, ProviderTask};
 use slopvac_update::messages::UpdateMessage;
 
@@ -237,8 +241,7 @@ pub fn compare_models(author: Option<&str>, reviewer: &str) -> ModelCheck {
 pub struct PayloadItem {
     /// What the text is: `changed`, `added`, `dropped`, `original_document` or
     /// `revised_document`.
-    #[schemars(extend("type" = "string", "enum" = ["changed", "added", "dropped", "original_document", "revised_document"]))]
-    pub role: &'static str,
+    pub role: ItemRole,
     /// Line of `text` in its document: the revision, except for `dropped` and
     /// `original_document`, which sit in the original.
     #[schemars(range(min = 1))]
@@ -281,9 +284,9 @@ pub fn payload(kind: ReviewType, report: &Report, original: &str, revised: &str)
                 .iter()
                 .map(|c| PayloadItem {
                     role: if c.change == "added" {
-                        "added"
+                        ItemRole::Added
                     } else {
-                        "changed"
+                        ItemRole::Changed
                     },
                     line: c.line,
                     text: c.text.clone(),
@@ -291,7 +294,7 @@ pub fn payload(kind: ReviewType, report: &Report, original: &str, revised: &str)
                 })
                 .collect();
             items.extend(report.dropped.iter().map(|d| PayloadItem {
-                role: "dropped",
+                role: ItemRole::Dropped,
                 line: d.line,
                 text: d.text.clone(),
                 original: None,
@@ -305,13 +308,13 @@ pub fn payload(kind: ReviewType, report: &Report, original: &str, revised: &str)
             kind: "document",
             items: vec![
                 PayloadItem {
-                    role: "original_document",
+                    role: ItemRole::OriginalDocument,
                     line: 1,
                     text: original.to_owned(),
                     original: None,
                 },
                 PayloadItem {
-                    role: "revised_document",
+                    role: ItemRole::RevisedDocument,
                     line: 1,
                     text: revised.to_owned(),
                     original: None,
@@ -503,14 +506,16 @@ pub fn not_a_provider() -> AgentsError {
 /// The items a provider receives for `payload`: each payload item's text in an item of its
 /// own, and the sentence before a change in a context item right after it. Each item carries a
 /// fixed instruction, so no document text reaches the instructions.
-#[must_use]
-pub fn provider_items(payload: &Payload) -> Vec<SentItem> {
+///
+/// # Errors
+/// A payload item has a role this build does not know. That is a coding mistake.
+pub fn provider_items(payload: &Payload) -> Result<Vec<SentItem>, AgentsError> {
     let mut items = Vec::new();
     for (index, item) in payload.items.iter().enumerate() {
         let position = index + 1;
         items.push(SentItem {
             id: position.to_string(),
-            instruction: instruction(item.role, item.original.is_some()).as_static(),
+            instruction: instruction(item.role, item.original.is_some())?.as_static(),
             text: item.text.clone(),
             item: index,
             context: false,
@@ -525,7 +530,7 @@ pub fn provider_items(payload: &Payload) -> Vec<SentItem> {
             });
         }
     }
-    items
+    Ok(items)
 }
 
 /// The `provider/complete` request for `items`, or `None` when nothing would be sent: a type
@@ -552,17 +557,30 @@ pub fn provider_request(
     Some(CompleteRequest::new(task, model.map(str::to_owned), sent))
 }
 
-/// The instruction for a payload item of `role`. The roles are the closed set that
-/// [`payload`] builds.
-fn instruction(role: &str, with_original: bool) -> AgentsPhrase {
-    match (role, with_original) {
-        ("changed", true) => AgentsPhrase::InstructionChangedWithOriginal,
-        ("changed", false) => AgentsPhrase::InstructionChanged,
-        ("added", _) => AgentsPhrase::InstructionAdded,
-        ("dropped", _) => AgentsPhrase::InstructionDropped,
-        ("original_document", _) => AgentsPhrase::InstructionOriginalDocument,
-        _ => AgentsPhrase::InstructionRevisedDocument,
-    }
+/// The instruction for a payload item of `role`.
+///
+/// # Errors
+/// The role is one this build does not know. `ItemRole` is `#[non_exhaustive]`, so the compiler
+/// cannot prove the match complete. No caller can build such a role, so this is a coding
+/// mistake and never a silent default.
+fn instruction(role: ItemRole, with_original: bool) -> Result<AgentsPhrase, AgentsError> {
+    Ok(match (role, with_original) {
+        (ItemRole::Changed, true) => AgentsPhrase::InstructionChangedWithOriginal,
+        (ItemRole::Changed, false) => AgentsPhrase::InstructionChanged,
+        (ItemRole::Added, _) => AgentsPhrase::InstructionAdded,
+        (ItemRole::Dropped, _) => AgentsPhrase::InstructionDropped,
+        (ItemRole::OriginalDocument, _) => AgentsPhrase::InstructionOriginalDocument,
+        (ItemRole::RevisedDocument, _) => AgentsPhrase::InstructionRevisedDocument,
+        (_, _) => return Err(payload_invalid(AgentsPhrase::PayloadItemRoleUnknown)),
+    })
+}
+
+/// The error for a payload that breaks an invariant of this crate.
+fn payload_invalid(reason: AgentsPhrase) -> AgentsError {
+    AgentsError::coded(&AgentsMessage::NoticeInvalid {
+        notice_code: "review-payload".to_owned(),
+        reason: reason.as_static().to_owned(),
+    })
 }
 
 /// Everything about the environment that review depends on.
@@ -762,30 +780,29 @@ pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stop
     )?;
     let uses_provider = review_type != ReviewType::Mechanical;
     // A mechanical review calls no reviewer, so the models and their rule do not apply.
-    let (author, reviewer, author_source, reviewer_source) = if uses_provider {
-        models(matches, env)
+    let (author, reviewer, sources) = if uses_provider {
+        let (author, reviewer, sources) = models(matches, env);
+        (author, reviewer, Some(sources))
     } else {
-        (None, None, "none", "none")
+        (None, None, None)
     };
-    let (checked, notices) = if uses_provider {
-        precall_notices(
+    let (checked, notices) = match &sources {
+        Some(sources) => precall_notices(
             author.as_deref(),
-            author_source,
             reviewer.as_deref(),
-            reviewer_source,
+            sources,
             env.provider,
-        )?
-    } else {
-        (false, Vec::new())
+        )?,
+        None => (false, Vec::new()),
     };
     let payload = payload(review_type, &report, &original, &revised);
     // The model a call names: only the flag or the config, never one the provider declares.
-    let call_model = match reviewer_source {
-        "flag" | "config" => reviewer.as_deref(),
-        _ => None,
-    };
+    let call_model = sources
+        .as_ref()
+        .and_then(Sources::requested)
+        .and(reviewer.as_deref());
     let request = if uses_provider {
-        provider_request(review_type, &provider_items(&payload), call_model)
+        provider_request(review_type, &provider_items(&payload)?, call_model)
     } else {
         None
     };
@@ -804,12 +821,10 @@ pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stop
         notices,
         report: None,
     };
-    if plan.uses_provider && !matches.get_flag("dry-run") {
-        let sources = Sources {
-            author: author_source,
-            reviewer: reviewer_source,
-        };
-        match call_provider(env, &mut plan, &sources) {
+    if let Some(sources) = &sources
+        && !matches.get_flag("dry-run")
+    {
+        match call_provider(env, &mut plan, sources) {
             Ok(report) => plan.report = report,
             Err(error) => {
                 return Err(Box::new(Stopped {
@@ -835,66 +850,67 @@ pub fn run(matches: &ArgMatches, env: &ReviewEnv<'_>) -> Result<String, Box<Stop
 /// The author and reviewer models with where each came from: the flag, then the config. A
 /// blank reviewer model counts as unset, so the next source decides; with neither, the model
 /// the provider declares stands in.
-fn models(
-    matches: &ArgMatches,
-    env: &ReviewEnv<'_>,
-) -> (Option<String>, Option<String>, &'static str, &'static str) {
-    let pick = |flag: Option<String>, config: Option<String>| match (flag, config) {
-        (Some(v), _) => (Some(v), "flag"),
-        (None, Some(v)) => (Some(v), "config"),
-        (None, None) => (None, "none"),
+fn models(matches: &ArgMatches, env: &ReviewEnv<'_>) -> (Option<String>, Option<String>, Sources) {
+    let author_flag = matches.get_one::<String>("author-model").cloned();
+    let (author, author_source) = match (author_flag, env.author_model.clone()) {
+        (Some(v), _) => (Some(v), AuthorSource::Flag),
+        (None, Some(v)) => (Some(v), AuthorSource::Config),
+        (None, None) => (None, AuthorSource::Unset),
     };
-    let (author, author_source) = pick(
-        matches.get_one::<String>("author-model").cloned(),
-        env.author_model.clone(),
-    );
     let named = |v: Option<String>| v.filter(|m| !m.trim().is_empty());
-    let (reviewer, reviewer_source) = match pick(
+    let (reviewer, reviewer_source) = match (
         named(matches.get_one::<String>("reviewer-model").cloned()),
         named(env.reviewer_model.clone()),
     ) {
-        (None, _) => (
+        (Some(v), _) => (Some(v), ReviewerSource::Flag),
+        (None, Some(v)) => (Some(v), ReviewerSource::Config),
+        (None, None) => (
             env.provider.and_then(|p| p.model()).map(str::to_owned),
-            "provider",
+            ReviewerSource::Provider,
         ),
-        found => found,
     };
-    (author, reviewer, author_source, reviewer_source)
+    let sources = Sources {
+        author: author_source,
+        reviewer: reviewer_source,
+    };
+    (author, reviewer, sources)
 }
 
+/// Where the author and reviewer models of a review that calls a provider came from.
 struct Sources {
-    author: &'static str,
-    reviewer: &'static str,
+    author: AuthorSource,
+    reviewer: ReviewerSource,
 }
 
-/// Where a payload item sits, as a notice names it under `items`.
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct ItemLocation {
-    /// The payload item's role.
-    role: &'static str,
-    /// The payload item's line.
-    line: usize,
+impl Sources {
+    /// Where the model a call names came from: the flag or the config. A model the provider
+    /// declares is never named in a call, so it has none.
+    fn requested(&self) -> Option<RequestedSource> {
+        match self.reviewer {
+            ReviewerSource::Flag => Some(RequestedSource::Flag),
+            ReviewerSource::Config => Some(RequestedSource::Config),
+            ReviewerSource::Provider | ReviewerSource::Reported => None,
+        }
+    }
 }
 
 /// The `{role, line}` locations of payload items, for a notice's `items` key.
-fn item_locations(payload: &Payload, indexes: &[usize]) -> Result<serde_json::Value, AgentsError> {
-    let locations: Vec<ItemLocation> = indexes
-        .iter()
-        .filter_map(|&i| payload.items.get(i))
-        .map(|item| ItemLocation {
-            role: item.role,
-            line: item.line,
-        })
-        .collect();
-    serde_json::to_value(locations).map_err(|e| {
-        AgentsError::usage_from(
-            AgentsText::ReviewJsonFailed {
-                detail: e.to_string(),
-            }
-            .to_string(),
-            e,
-        )
-    })
+///
+/// # Errors
+/// An index names no payload item, or an item sits at line 0. A payload line is one-based, so
+/// both are coding mistakes. No item is dropped.
+fn item_locations(payload: &Payload, indexes: &[usize]) -> Result<Vec<ItemLocation>, AgentsError> {
+    let mut locations = Vec::with_capacity(indexes.len());
+    for &index in indexes {
+        let item = payload
+            .items
+            .get(index)
+            .ok_or_else(|| payload_invalid(AgentsPhrase::PayloadItemMissing))?;
+        let line = NonZeroUsize::new(item.line)
+            .ok_or_else(|| payload_invalid(AgentsPhrase::PayloadItemLineZero))?;
+        locations.push(ItemLocation::new(item.role, line));
+    }
+    Ok(locations)
 }
 
 /// The notices known before any call, and whether the reviewer was compared with the author.
@@ -904,9 +920,8 @@ fn item_locations(payload: &Payload, indexes: &[usize]) -> Result<serde_json::Va
 /// hide it. A dry run reports both at no cost.
 fn precall_notices(
     author: Option<&str>,
-    author_source: &str,
     reviewer: Option<&str>,
-    reviewer_source: &str,
+    sources: &Sources,
     provider: Option<&dyn ModelProvider>,
 ) -> Result<(bool, Vec<Notice>), AgentsError> {
     let comparison = match (author, reviewer) {
@@ -919,10 +934,10 @@ fn precall_notices(
     if let (ModelCheck::Same, Some(a), Some(r)) = (comparison, author, reviewer) {
         notices.push(same_model_notice(
             a,
-            author_source,
+            sources.author,
             r,
-            reviewer_source,
-            None,
+            sources.reviewer,
+            Vec::new(),
         )?);
     }
     if let (ModelCheck::Different, Some(a), Some(declared)) =
@@ -931,23 +946,23 @@ fn precall_notices(
     {
         notices.push(same_model_notice(
             a,
-            author_source,
+            sources.author,
             declared,
-            "provider",
-            None,
+            ReviewerSource::Provider,
+            Vec::new(),
         )?);
     }
     Ok((comparison != ModelCheck::Unchecked, notices))
 }
 
-/// The notice for a reviewer that is the author's model. `items` is set only when the
+/// The notice for a reviewer that is the author's model. `items` is empty unless the
 /// provider reported the model for those payload items.
 fn same_model_notice(
     author: &str,
-    author_source: &str,
+    author_source: AuthorSource,
     reviewer: &str,
-    reviewer_source: &str,
-    items: Option<serde_json::Value>,
+    reviewer_source: ReviewerSource,
+    items: Vec<ItemLocation>,
 ) -> Result<Notice, AgentsError> {
     same_model_notice_shown(
         author,
@@ -963,27 +978,38 @@ fn same_model_notice(
 /// already escaped.
 fn same_model_notice_shown(
     author: &str,
-    author_source: &str,
+    author_source: AuthorSource,
     reviewer: &str,
     shown: &str,
-    reviewer_source: &str,
-    items: Option<serde_json::Value>,
+    reviewer_source: ReviewerSource,
+    items: Vec<ItemLocation>,
 ) -> Result<Notice, AgentsError> {
-    let mut data = serde_json::Map::new();
-    data.insert("author".into(), author.into());
-    data.insert("author_source".into(), author_source.into());
-    data.insert("reviewer".into(), reviewer.into());
-    data.insert("reviewer_source".into(), reviewer_source.into());
-    if let Some(items) = items {
-        data.insert("items".into(), items);
-    }
-    Ok(notice(
+    let notice = notice(
         NoticeLevel::Warning,
         &AgentsMessage::ModelSame {
             reviewer: shown.to_owned(),
         },
-    )?
-    .with_data(data))
+    )?;
+    with_typed_data(
+        notice,
+        NoticeData::review_model_same(author, author_source, reviewer, reviewer_source, items),
+    )
+}
+
+/// `notice` with its typed `data`. A shape that does not fit, or a code that `data` does not
+/// serve, is a coding mistake and reports as an invalid notice.
+fn with_typed_data(
+    notice: Notice,
+    data: Result<NoticeData, NoticeError>,
+) -> Result<Notice, AgentsError> {
+    let code = notice.code.as_str().to_owned();
+    data.and_then(|data| notice.with(data)).map_err(|e| {
+        AgentsError::coded(&AgentsMessage::NoticeInvalid {
+            notice_code: code,
+            reason: e.to_string(),
+        })
+        .with_source(e)
+    })
 }
 
 /// The notice for a run whose "different model" rule could not be checked.
@@ -1033,8 +1059,11 @@ fn call_provider(
         .model
         .as_deref()
         .ok_or_else(|| AgentsError::coded(&AgentsMessage::ModelMissing))?;
-    let model_source = sources.reviewer;
-    let items = provider_items(&plan.payload);
+    // A call names a model only when it came from the flag or the config.
+    let model_source = sources
+        .requested()
+        .ok_or_else(|| AgentsError::coded(&AgentsMessage::ModelMissing))?;
+    let items = provider_items(&plan.payload)?;
     let reply = provider.review(&ProviderRequest {
         task: call.task.as_str(),
         model,
@@ -1064,9 +1093,9 @@ fn call_provider(
 /// compared as reported, and a reported model is escaped where a notice shows it.
 fn reported_notices(
     plan: &Plan,
-    author_source: &str,
+    author_source: AuthorSource,
     requested: &str,
-    requested_source: &str,
+    requested_source: RequestedSource,
     answered: &[(&SentItem, &str, &str)],
 ) -> Result<Vec<Notice>, AgentsError> {
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
@@ -1095,26 +1124,27 @@ fn reported_notices(
                 author_source,
                 &reported,
                 &quote_escaped(&reported),
-                "reported",
-                Some(items.clone()),
+                ReviewerSource::Reported,
+                items.clone(),
             )?);
         }
         if model_key(requested) != model_key(&raw) {
-            let mut data = serde_json::Map::new();
-            data.insert("requested".into(), requested.into());
-            data.insert("requested_source".into(), requested_source.into());
-            data.insert("reported".into(), reported.clone().into());
-            data.insert("items".into(), items);
-            notices.push(
-                notice(
-                    NoticeLevel::Info,
-                    &AgentsMessage::ModelReportedMismatch {
-                        requested: quoted(requested),
-                        reported: quote_escaped(&reported),
-                    },
-                )?
-                .with_data(data),
-            );
+            let notice = notice(
+                NoticeLevel::Info,
+                &AgentsMessage::ModelReportedMismatch {
+                    requested: quoted(requested),
+                    reported: quote_escaped(&reported),
+                },
+            )?;
+            notices.push(with_typed_data(
+                notice,
+                NoticeData::review_model_reported_mismatch(
+                    requested,
+                    requested_source,
+                    reported.clone(),
+                    items,
+                ),
+            )?);
         }
     }
     Ok(notices)
@@ -1195,7 +1225,7 @@ fn assemble_report(payload: &Payload, answered: &[(&SentItem, &str, &str)]) -> S
             let item = payload.items.get(sent.item)?;
             let heading = AgentsText::ReportItem {
                 position: sent.item + 1,
-                role: item.role.to_owned(),
+                role: item.role.as_str().to_owned(),
                 line: item.line,
             }
             .to_string();
@@ -1212,4 +1242,35 @@ fn assemble_report(payload: &Payload, answered: &[(&SentItem, &str, &str)]) -> S
         AgentsText::ReportUntrusted,
         blocks.join("\n\n")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Notice data that does not fit is refused as an invalid notice, and the refusal keeps
+    /// the shape error as its source.
+    ///
+    /// No public input reaches this refusal. Both callers build the data from typed values:
+    /// the reviewer source and the item list always agree, and the reported path lists at
+    /// least one item. So this unit test calls `with_typed_data` directly. It guards the
+    /// error chain that the engineering rule "`map_err` keeps the source error" requires.
+    #[test]
+    fn a_shape_error_is_the_source_of_the_invalid_notice() -> Result<(), AgentsError> {
+        let bare = notice(
+            NoticeLevel::Warning,
+            &AgentsMessage::ModelSame {
+                reviewer: "\"gpt-5\"".to_owned(),
+            },
+        )?;
+        let shape = NoticeError::DataShape("review-model-same".to_owned());
+        let refused = with_typed_data(bare, Err(shape.clone()))
+            .err()
+            .ok_or_else(|| AgentsError::usage("the data was accepted"))?;
+        assert_eq!(refused.code(), "agents-notice-invalid");
+        let source =
+            std::error::Error::source(&refused).and_then(|s| s.downcast_ref::<NoticeError>());
+        assert_eq!(source, Some(&shape));
+        Ok(())
+    }
 }

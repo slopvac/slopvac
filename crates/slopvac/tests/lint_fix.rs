@@ -56,38 +56,6 @@ fn entries(dir: &std::path::Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-#[test]
-fn a_fixable_finding_is_written_and_the_report_describes_the_fixed_file() -> TestResult {
-    let dir = project(FIXABLE)?;
-    slopvac(dir.path())?
-        .args(["lint", "--fix", "a.md"])
-        .assert()
-        // The error finding on "leverage" is gone with the word, so the gate now passes.
-        .code(0)
-        .stdout(predicate::str::contains("first-person-plural"))
-        .stdout(predicate::str::contains("approved-word-substitution").not())
-        .stdout(predicate::str::contains("slop-lexicon").not());
-    assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXED);
-    assert_eq!(entries(dir.path())?, ["a.md"], "no temporary file is left");
-    Ok(())
-}
-
-#[test]
-fn a_gate_that_still_fails_after_the_fix_exits_1() -> TestResult {
-    // "robust" is a slop word with no substitution, so it stays and keeps the gate failed.
-    let dir = project("# Title\n\nWe leverage a robust parser.\n")?;
-    slopvac(dir.path())?
-        .args(["lint", "--fix", "a.md"])
-        .assert()
-        .code(1)
-        .stdout(predicate::str::contains("robust"));
-    assert_eq!(
-        fs::read_to_string(dir.path().join("a.md"))?,
-        "# Title\n\nWe use a robust parser.\n"
-    );
-    Ok(())
-}
-
 #[rstest]
 #[case::nothing_to_fix(FIXED)]
 #[case::finding_without_a_replacement("# Title\n\nWe wrote the parser in a week.\n")]
@@ -237,6 +205,34 @@ fn too_many_tags() -> (String, &'static str, usize) {
     (text, "tags", limit)
 }
 
+/// The data of a refused budget is exactly `budget`, `limit` and `path`, with the path shown
+/// relative to the project root, and the report validates against the published schema.
+#[test]
+fn a_refused_budget_notice_carries_exactly_budget_limit_and_the_relative_path() -> TestResult {
+    let dir = empty_project()?;
+    fs::create_dir(dir.path().join("docs"))?;
+    // 150000 sentences of 8 bytes joined by one space, and a newline: 1_350_000 bytes. The
+    // tag ceiling is one tag for every 64 bytes, plus 65_536: 21_093 + 65_536.
+    fs::write(dir.path().join("docs/a.md"), over_budget())?;
+    slopvac(dir.path())?
+        .args(["lint", "--format", "json", "--out", "r.json", "docs/a.md"])
+        .assert()
+        .code(2);
+    let report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("r.json"))?)?;
+    assert_eq!(
+        report["notices"][0]["data"],
+        serde_json::json!({"budget": "tags", "limit": 86_629, "path": "docs/a.md"}),
+        "{report}"
+    );
+    let errors: Vec<String> = support::report_validator()
+        .iter_errors(&report)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    Ok(())
+}
+
 #[rstest]
 #[case::tags(too_many_tags())]
 #[case::sentences(too_many_sentences())]
@@ -263,4 +259,44 @@ fn each_refused_budget_is_named_in_the_notice_data(
         "{message}"
     );
     Ok(())
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: opt:lint:--fix
+        #[test]
+        fn a_fixable_finding_is_written_and_the_report_describes_the_fixed_file() -> TestResult {
+            let dir = project(FIXABLE)?;
+            slopvac(dir.path())?
+                .args(["lint", "--fix", "a.md"])
+                .assert()
+                // The error finding on "leverage" is gone with the word, so the gate now passes.
+                .code(0)
+                .stdout(predicate::str::contains("first-person-plural"))
+                .stdout(predicate::str::contains("approved-word-substitution").not())
+                .stdout(predicate::str::contains("slop-lexicon").not());
+            assert_eq!(fs::read_to_string(dir.path().join("a.md"))?, FIXED);
+            assert_eq!(entries(dir.path())?, ["a.md"], "no temporary file is left");
+            Ok(())
+        }
+
+        /// Compat: behavior:fix-safe-substitutions
+        #[test]
+        fn a_gate_that_still_fails_after_the_fix_exits_1() -> TestResult {
+            // "robust" is a slop word with no substitution, so it stays and keeps the gate failed.
+            let dir = project("# Title\n\nWe leverage a robust parser.\n")?;
+            slopvac(dir.path())?
+                .args(["lint", "--fix", "a.md"])
+                .assert()
+                .code(1)
+                .stdout(predicate::str::contains("robust"));
+            assert_eq!(
+                fs::read_to_string(dir.path().join("a.md"))?,
+                "# Title\n\nWe use a robust parser.\n"
+            );
+            Ok(())
+        }
+    }
 }
