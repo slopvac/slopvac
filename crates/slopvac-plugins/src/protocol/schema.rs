@@ -1097,11 +1097,13 @@ mod tests {
 
     const DOC: &str = include_str!("../../../../docs/contract/plugin-protocol.md");
 
-    /// Section 5.1 of plugin-protocol.md, whose method table the drift test checks.
+    /// Section 5.1 of plugin-protocol.md, whose method table the drift test checks. Its prefix
+    /// differs from the `generated` blocks of section 10, whose reader refuses a block with its
+    /// own prefix anywhere else in the document.
     const SECTION_5_1: Section = Section {
         level: 3,
         title: "5.1 Methods",
-        prefix: "generated",
+        prefix: "method-table",
         label: "section 5.1",
         indents: &[""],
     };
@@ -1148,9 +1150,9 @@ mod tests {
     fn the_committed_method_table_matches_the_generated_one() {
         let expected = hook_method_table();
         assert_eq!(
-            doc_blocks::block_in(DOC, &SECTION_5_1, "hook-methods"),
+            doc_blocks::block_in(DOC, &SECTION_5_1, "hooks"),
             Ok(expected.clone()),
-            "plugin-protocol.md section 5.1 is out of date; replace the `hook-methods` block with:\n{expected}"
+            "plugin-protocol.md section 5.1 is out of date; replace the `hooks` block with:\n{expected}"
         );
         let scan = doc_blocks::scan(DOC, &SECTION_5_1).unwrap();
         assert_eq!(
