@@ -113,7 +113,16 @@ accept_exits = [0, 1]
 name = "startup review plugin"
 project = "scripts/perf/fixtures/plugin"
 setup = [
-  ["--offline", "plugins", "sync"],
-  ["--offline", "plugins", "trust", "provider"],
+  [
+    "--offline",
+    "plugins",
+    "sync",
+  ],
+  [
+    "--offline",
+    "plugins",
+    "trust",
+    "provider",
+  ],
 ]
 args = ["review", "new.md", "--original", "old.md"]
