@@ -454,6 +454,14 @@ pub(crate) enum CliPhrase {
     #[code("cli-help-reference-about")]
     #[text("Generate or check the rules reference.")]
     HelpReferenceAbout,
+    /// Help for `reference --check`.
+    #[code("cli-help-reference-check")]
+    #[text("Compare the --write file with the reference; exit 1 when it is missing or differs.")]
+    HelpReferenceCheck,
+    /// Help for `reference --write`.
+    #[code("cli-help-reference-write")]
+    #[text("Write the reference to this file instead of standard output.")]
+    HelpReferenceWrite,
     /// Command help for the root command.
     #[code("cli-help-root-about")]
     #[text("Lint prose for AI-generated text patterns.")]

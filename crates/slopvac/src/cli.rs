@@ -1,8 +1,7 @@
 //! The clap command tree.
 //!
 //! The CLI epic owns this tree. Other epics expose `command()` and `run()`
-//! for their commands and get wired in here. Until then a command is a
-//! placeholder that accepts any arguments (see [`PLACEHOLDERS`]).
+//! for their commands and get wired in here.
 
 use clap::{Arg, ArgAction, Command, value_parser};
 
@@ -51,29 +50,11 @@ pub fn removed_message(name: &str) -> Option<&'static str> {
 }
 
 /// Declare removed options hidden, so using one gets the pointer.
-fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
+pub(crate) fn with_removed(mut cmd: Command, names: &[&'static str]) -> Command {
     for name in names {
         cmd = cmd.arg(Arg::new(*name).long(*name).num_args(0..=1).hide(true));
     }
     cmd
-}
-
-/// Commands whose implementation another crate has not exposed yet.
-// STUB(slopvac-8l4.12.13): replace each placeholder with the owner's `command()`.
-pub const PLACEHOLDERS: [(&str, &str); 2] = [
-    ("onboard", CliPhrase::HelpOnboardAbout.as_static()),
-    ("reference", CliPhrase::HelpReferenceAbout.as_static()),
-];
-
-fn placeholder(name: &'static str, about: &'static str) -> Command {
-    Command::new(name).about(about).arg(
-        Arg::new("args")
-            .num_args(0..)
-            .trailing_var_arg(true)
-            .allow_hyphen_values(true)
-            .value_parser(value_parser!(std::ffi::OsString))
-            .hide(true),
-    )
 }
 
 fn format_arg(values: &'static [&'static str], help: &'static str) -> Arg {
@@ -348,7 +329,7 @@ fn man() -> Command {
 /// Build the full command tree.
 #[must_use]
 pub fn command() -> Command {
-    let mut cmd = Command::new("slopvac")
+    Command::new("slopvac")
         .version(env!("CARGO_PKG_VERSION"))
         .about(CliPhrase::HelpRootAbout.as_static())
         .long_about(CliPhrase::HelpRootLongAbout.as_static())
@@ -398,11 +379,9 @@ pub fn command() -> Command {
             Command::new("cli-reference")
                 .about(CliPhrase::HelpCliReferenceAbout.as_static())
                 .hide(true),
-        );
-    for (name, about) in PLACEHOLDERS {
-        cmd = cmd.subcommand(placeholder(name, about));
-    }
-    cmd
+        )
+        .subcommand(crate::onboard::command())
+        .subcommand(crate::reference::command())
 }
 
 /// Options that take a value before the subcommand and so must be skipped
