@@ -1274,6 +1274,29 @@ fn install(
     hash: &TreeHash,
     exec: &HashSet<&str>,
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+    install_observed(root, store, hash, exec, &mut |_, _| {})
+}
+
+/// A point in [`install_observed`] at which its observer runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// The tree that is published has been hashed and accepted, and nothing is sealed or moved
+    /// yet. The path is the staged tree.
+    Accepted,
+    /// The tree is in its place in the store and sealed. The path is the published tree.
+    Published,
+}
+
+/// [`install`], with `observe` called at each [`Stage`]. The unit tests use it to write to the
+/// tree at the moments a same-user writer could.
+fn install_observed(
+    root: &Path,
+    store: &Path,
+    hash: &TreeHash,
+    exec: &HashSet<&str>,
+    observe: &mut dyn FnMut(Stage, &Path),
+) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+    observe(Stage::Accepted, root);
     seal(root, root, exec)?;
     let final_dir = store.join(format!("tree-{}", hash.hex()));
     let mut quarantined = None;
@@ -1298,6 +1321,7 @@ fn install(
     }
     // Renaming a directory needs write access to it, so the root is sealed last.
     set_mode(&final_dir, 0o555).map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
+    observe(Stage::Published, &final_dir);
     Ok((final_dir, quarantined))
 }
 
@@ -2805,5 +2829,76 @@ mod scan_tests {
         );
         let err = manifest_of_targz(bytes.as_slice(), at(4)).expect_err("5 > 4");
         assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
+    }
+}
+
+/// What reaches the store is exactly the tree that was accepted (slopvac-8l4.9.111, item 2).
+#[cfg(test)]
+#[cfg(unix)]
+mod publish_tests {
+    use std::io::Seek as _;
+
+    use super::*;
+
+    /// A staged tree under `scratch`, its hash, and the store to publish it into.
+    fn staged(scratch: &Path) -> (PathBuf, PathBuf, TreeHash) {
+        let root = scratch.join("staging/tree");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("a.txt"), b"honest").unwrap();
+        fs::write(root.join("sub/b.txt"), b"also honest").unwrap();
+        let store = scratch.join("trees");
+        fs::create_dir(&store).unwrap();
+        let hash = tree_hash(&root).unwrap();
+        (root, store, hash)
+    }
+
+    /// A handle opened on a staged file before the seal can still write after the tree was
+    /// hashed, because a mode change does not revoke it. The write must not reach the store.
+    #[test]
+    fn a_write_through_a_handle_opened_before_the_seal_does_not_reach_the_store() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, store, hash) = staged(scratch.path());
+        let mut held = OpenOptions::new()
+            .write(true)
+            .open(root.join("a.txt"))
+            .unwrap();
+
+        let (published, _) =
+            install_observed(&root, &store, &hash, &HashSet::new(), &mut |at, _| {
+                if at == Stage::Accepted {
+                    held.rewind().unwrap();
+                    held.write_all(b"swapped").unwrap();
+                }
+            })
+            .unwrap();
+
+        assert_eq!(fs::read(published.join("a.txt")).unwrap(), b"honest");
+        verify_tree(&published, &hash).unwrap();
+    }
+
+    /// A tree that changes once it is in the store, before the install returns, is refused and
+    /// removed, so no tree is left under a hash it does not have.
+    #[test]
+    fn a_tree_changed_after_it_was_published_is_refused_and_removed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, store, hash) = staged(scratch.path());
+        let mut seen = None;
+
+        let result = install_observed(&root, &store, &hash, &HashSet::new(), &mut |at, dir| {
+            if at == Stage::Published {
+                let file = dir.join("a.txt");
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+                fs::write(&file, b"swapped").unwrap();
+                seen = Some(dir.to_owned());
+            }
+        });
+
+        assert!(
+            matches!(result, Err(ExtractError::Tampered { .. })),
+            "{result:?}"
+        );
+        let published = seen.expect("the tree was published");
+        assert!(!published.exists(), "the changed tree is left in the store");
     }
 }
