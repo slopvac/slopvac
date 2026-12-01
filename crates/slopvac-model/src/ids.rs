@@ -381,6 +381,13 @@ impl ApiVersion {
     pub const fn get(self) -> u32 {
         self.0
     }
+
+    /// The highest of the [`SUPPORTED`](Self::SUPPORTED) versions: the extension API this build
+    /// implements. A plugin or lock entry that targets a higher one is refused.
+    #[must_use]
+    pub fn highest_supported() -> Self {
+        Self(Self::SUPPORTED.into_iter().fold(1, u32::max))
+    }
 }
 
 impl TryFrom<u32> for ApiVersion {
@@ -455,5 +462,18 @@ impl JsonSchema for Contexts {
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let item = generator.subschema_for::<ContextTag>();
         schemars::json_schema!({ "type": "array", "items": item, "uniqueItems": true })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ApiVersion;
+
+    #[test]
+    fn the_highest_supported_api_is_supported_and_no_supported_api_is_higher() {
+        let host = ApiVersion::highest_supported().get();
+
+        assert!(ApiVersion::SUPPORTED.contains(&host), "{host}");
+        assert!(ApiVersion::SUPPORTED.iter().all(|v| *v <= host), "{host}");
     }
 }

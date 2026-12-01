@@ -259,6 +259,15 @@ pub enum EngineError {
     /// A pattern failed while matching, for example on a match limit.
     #[error(transparent)]
     Text(#[from] TextError),
+    /// A rule's pattern failed while matching, for example on a match limit. The text names the
+    /// rule by its qualified id and gives the reason, never the pattern or the document text.
+    #[error("{}", crate::messages::rule_match(.rule, .source))]
+    RuleMatch {
+        /// The qualified id of the rule that was matching.
+        rule: RuleId,
+        /// The failure.
+        source: TextError,
+    },
     /// A context tagger failed. The text is raw: it can hold a pattern, an id or a path, so
     /// `Display` escapes it and a caller that builds its own output escapes it once there.
     #[error("{}", crate::messages::context(&slopvac_sanitize::line(.0)))]
@@ -1713,10 +1722,16 @@ impl Run<'_> {
             };
             for unit in self.prepared.units(scope)? {
                 matcher_work::entered(loaded.kind());
-                let ranges = match &sentence_case {
-                    Some(check) => check.find(unit.text)?.into_iter().collect(),
-                    None => loaded.find_all(unit.text)?,
-                };
+                let ranges: Vec<Range<usize>> = match &sentence_case {
+                    Some(check) => check
+                        .find(unit.text)
+                        .map(|found| found.into_iter().collect()),
+                    None => loaded.find_all(unit.text),
+                }
+                .map_err(|source| EngineError::RuleMatch {
+                    rule: loaded.id().clone(),
+                    source,
+                })?;
                 for range in ranges {
                     if let Some(c) =
                         self.candidate(active, set, loaded, &unit, &range, skip, &detectors)?

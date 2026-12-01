@@ -78,6 +78,7 @@ const SYNC_TRUST_EXCLUDED: &[(&str, &str)] = &[
 /// The `PackMessage` codes that the sync-trust table lists.
 const PACK_MESSAGE_SUBSET: &[&str] = &[
     "plugin-manifest-mismatch",
+    "plugin-api-unsupported",
     "plugin-tampered",
     "plugin-store-unreadable",
     "plugin-too-large",

@@ -2011,6 +2011,13 @@ mod skip_tests {
         EngineError::from(TextError::from(MatchError::MatchLimit { limit: 1 })),
         "lint-failed"
     )]
+    #[case::rule_match(
+        EngineError::RuleMatch {
+            rule: slopvac_model::RuleId::new("core:cat.bomb").expect("a valid rule id"),
+            source: TextError::from(MatchError::MatchLimit { limit: 1 }),
+        },
+        "lint-failed"
+    )]
     #[case::context(EngineError::Context("x".into()), "lint-failed")]
     #[case::position(EngineError::from(PositionError::PastEnd(9)), "lint-failed")]
     #[case::bad_range(EngineError::BadRange("x".into()), "lint-failed")]

@@ -694,7 +694,7 @@ fn an_answer_that_is_not_utf8_refuses_takes_no_slot_and_runs_no_create() {
 }
 
 #[test]
-fn text_that_looks_private_refuses_and_names_the_field_and_never_the_text() {
+fn text_that_looks_private_refuses_and_names_the_kind_and_field_and_never_the_text() {
     let w = World::candidate();
     let token = format!("{}{}", "ghp_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8");
     let mut args = w.args("crash on empty input", &["--unattended"]);
@@ -702,7 +702,12 @@ fn text_that_looks_private_refuses_and_names_the_field_and_never_the_text() {
     let before = w.record();
     let err = refused(w.run(&args));
     assert_eq!(err.code, "report-private-data", "{err}");
-    assert!(err.message.contains("output"), "{err}");
+    // A GitHub token prefix is the kind `credential` (docs/contract/policies.md:117, section 1.5),
+    // and the message names it with its field.
+    assert!(
+        err.message.contains("credential in field `output`"),
+        "{err}"
+    );
     assert!(!err.message.contains(&token), "{err}");
     assert_eq!(w.gh.calls(), 0);
     assert_eq!(w.record(), before);
