@@ -1216,6 +1216,14 @@
       "summary": "No common protocol version."
     },
     {
+      "catalog": "reference",
+      "code": "reference-stale",
+      "kind": "error",
+      "retired": false,
+      "source": "ReferenceText",
+      "summary": "`--check` found the file missing or different from the generated reference."
+    },
+    {
       "catalog": "cli io",
       "code": "removed-option",
       "kind": "error",

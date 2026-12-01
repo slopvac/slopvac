@@ -395,6 +395,11 @@ fn dispatch(
             out,
             generate::markdown_reference(&cli::command()).as_bytes(),
         ),
+        Some(("onboard", _)) => write_stdout(out, crate::onboard::output().as_bytes()),
+        Some(("reference", m)) => {
+            reject_removed(m, &crate::reference::REMOVED_OPTIONS)?;
+            crate::reference::run(m, out, err_out)
+        }
         Some((name, _)) => Err(not_wired(name)),
         None => {
             let mut cmd = cli::command();
@@ -783,7 +788,8 @@ fn cache_dir_failed(reason: &str) -> CliError {
     CliError::new(code, text)
 }
 
-fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
+/// Write `bytes` to `out` and flush it. A failure is `output-failed` with the I/O error kind.
+pub(crate) fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
     out.write_all(bytes)
         .and_then(|()| out.flush())
         .map_err(|err| {
