@@ -62,6 +62,9 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
   file's path, and the run exits 2.
 - `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
   place.
+- `--out` must name a file apart from every lint input. Slopvac does not refuse a
+  collision yet: when `--out` names an input, the report overwrites that file once the
+  lint run ends, after the fix pass with `--fix`, so the input's text is lost.
 - `--fix` with `--stdin` is a usage error (`usage`). The run exits 2, writes nothing to
   stdout, and changes no file.
 
