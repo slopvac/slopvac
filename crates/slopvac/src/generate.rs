@@ -79,3 +79,29 @@ fn section(out: &mut String, cmd: &Command, path: &str, depth: usize) {
         section(out, sub, &format!("{path} {}", sub.get_name()), depth + 1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Arg;
+
+    #[test]
+    fn an_option_named_version_is_listed_and_the_built_in_flag_is_not() {
+        let cmd = Command::new("tool").version("1.0").subcommand(
+            Command::new("add").arg(
+                Arg::new("version")
+                    .long("version")
+                    .help("The version requirement."),
+            ),
+        );
+        let out = markdown_reference(&cmd);
+        let (root, add) = out
+            .split_once("### `tool add`")
+            .expect("a section for `add`");
+        assert!(!root.contains("`--version`"), "{out}");
+        assert!(
+            add.contains("| `--version` | The version requirement. |"),
+            "{out}"
+        );
+    }
+}
