@@ -233,6 +233,66 @@ mod tests {
         );
     }
 
+    /// Presets with one style, `house`, whose `terms.files` and `terms.blocklists` come from a
+    /// style file inside a plugin, in layer `style`.
+    struct HouseStyle;
+
+    impl slopvac_config::Presets for HouseStyle {
+        fn style(&self, name: &str) -> Option<Vec<slopvac_config::Setting>> {
+            let setting = |key: &str, value: &str| slopvac_config::Setting {
+                path: vec!["terms".to_owned(), key.to_owned()],
+                value: serde_json::json!([value]),
+                source: slopvac_config::ConfigSource {
+                    layer: ConfigLayer::Style,
+                    file: Some("plugin:acme/styles/house.toml".to_owned()),
+                    line: std::num::NonZeroUsize::new(1),
+                    column: std::num::NonZeroUsize::new(1),
+                },
+            };
+            (name == "house").then(|| {
+                vec![
+                    setting("files", "terms.toml"),
+                    setting("blocklists", "block.toml"),
+                ]
+            })
+        }
+
+        fn genre_chain(&self, _name: &str) -> Vec<Vec<slopvac_config::Setting>> {
+            Vec::new()
+        }
+
+        fn pack_config(&self, _name: &str) -> Option<slopvac_config::PackFile> {
+            None
+        }
+    }
+
+    /// A style lives in a plugin, outside the project root, so the `terms.files` and
+    /// `terms.blocklists` that a style sets name no files.
+    #[test]
+    fn the_terms_files_and_blocklists_of_a_style_are_skipped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let config = root.join("slopvac.toml");
+        std::fs::write(&config, "schema_version = 3\nstyles = [\"house\"]\n").expect("config");
+        let presets = HouseStyle;
+        let loaded = slopvac_config::load(&config, &presets).expect("the config loads");
+        let resolved = loaded.resolve(
+            Path::new("doc.md"),
+            &slopvac_config::Inputs {
+                presets: &presets,
+                front_matter: &[],
+                directives: &[],
+                cli: &[],
+                env: &[],
+            },
+        );
+        for key in ["files", "blocklists"] {
+            let source = resolved.source(&["terms", key]).expect("the style sets it");
+            assert_eq!(source.layer, ConfigLayer::Style, "terms.{key}");
+        }
+        assert_eq!(inputs(&resolved, &root), TermInputs::default());
+    }
+
     #[test]
     fn a_validated_terms_file_is_not_read_again() {
         let dir = tempfile::tempdir().expect("tempdir");
