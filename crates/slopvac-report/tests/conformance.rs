@@ -348,12 +348,19 @@ mod conformance {
             ),
             (Some("slopvac"), Some("1"), Some("0"))
         );
-        let notice: String = suites[2]
-            .descendants()
-            .filter(roxmltree::Node::is_text)
-            .filter_map(|n| n.text())
+        let cases: Vec<_> = suites[2]
+            .children()
+            .filter(|n| n.has_tag_name("testcase"))
             .collect();
-        assert_eq!(notice, "info directory-entries-skipped: Skipped 4 files.");
+        assert_eq!(cases.len(), 1, "{xml}");
+        let notice = cases[0]
+            .children()
+            .find(|n| n.has_tag_name("system-out"))
+            .and_then(|n| n.text());
+        assert_eq!(
+            notice,
+            Some("info directory-entries-skipped: Skipped 4 files.")
+        );
         assert_eq!(suites[0].attribute("name"), Some(DOC1_PATH));
         assert_eq!(
             (
