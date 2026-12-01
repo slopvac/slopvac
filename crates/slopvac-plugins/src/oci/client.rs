@@ -1122,10 +1122,13 @@ mod tests {
     use std::io::Read as _;
     use std::sync::{Arc, Mutex, mpsc};
 
+    /// Each registry a login was asked for, with the secret it got back.
+    type Asked = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
     /// Records each registry the client asks a login for, and what it got back.
     struct Recording {
         inner: DefaultCredentials,
-        asked: Arc<Mutex<Vec<(String, Option<String>)>>>,
+        asked: Asked,
     }
 
     impl CredentialSource for Recording {
@@ -1141,10 +1144,7 @@ mod tests {
 
     /// A client with one per-registry login, `SLOPVAC_OCI_TOKEN_<key>` set to
     /// `fake-scoped-token` for `registry`, that sends through `proxy`.
-    fn scoped_client(
-        registry: &str,
-        proxy: Option<String>,
-    ) -> (Client, Arc<Mutex<Vec<(String, Option<String>)>>>) {
+    fn scoped_client(registry: &str, proxy: Option<String>) -> (Client, Asked) {
         let key = crate::oci::registry_env_key(registry).unwrap();
         let mut env = EnvCredentials::default();
         env.collect_registry_vars([(
