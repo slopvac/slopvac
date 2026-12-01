@@ -268,18 +268,51 @@ pub struct HookDecl {
     pub kind: String,
     /// Plugin-local hook id.
     pub id: String,
+    /// The binary formats a `binary-extractor` hook reads, at least one and each once, from
+    /// [`BINARY_FORMATS`]. Empty for every other kind, which may not set the key.
+    pub formats: Vec<String>,
 }
 
 impl HookDecl {
-    /// Declare a hook of `kind` with the plugin-local `id`.
+    /// Declare a hook of `kind` with the plugin-local `id` and no formats.
     #[must_use]
     pub fn new(kind: impl Into<String>, id: impl Into<String>) -> Self {
         Self {
             kind: kind.into(),
             id: id.into(),
+            formats: Vec::new(),
         }
     }
 }
+
+/// The hook kind that must list the binary formats it reads.
+pub const BINARY_EXTRACTOR_KIND: &str = "binary-extractor";
+
+/// The binary format ids a manifest may declare: the `BinaryFormat` list of the plugin protocol
+/// (plugin-protocol.md, section 5.5.1). The manifest applies the list strictly, so an id outside
+/// it is refused.
+pub const BINARY_FORMATS: &[&str] = &[
+    "docx",
+    "docm",
+    "dotx",
+    "dotm",
+    "pptx",
+    "pptm",
+    "ppsx",
+    "ppsm",
+    "potx",
+    "potm",
+    "xlsx",
+    "xlsm",
+    "xltx",
+    "xltm",
+    "odt",
+    "odp",
+    "ods",
+    "drawio-png",
+    "excalidraw-png",
+    "plantuml-png",
+];
 
 /// How the host runs a plugin's `command`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, JsonSchema)]
@@ -920,6 +953,41 @@ fn parse_runtime(obj: &Obj<'_>, command: &str) -> Result<(PluginRuntime, Option<
     }
 }
 
+/// One `[[plugin.hooks]]` entry at `pointer`. Only a `binary-extractor` hook takes `formats`,
+/// and it must: the protocol's `HookDecl` requires the list for that kind, and the manifest
+/// closes every hook entry, so the key is unknown on any other kind.
+fn parse_hook(hook: &Value, pointer: String) -> Result<HookDecl> {
+    let binary = hook.get("kind").and_then(Value::as_str) == Some(BINARY_EXTRACTOR_KIND);
+    let allowed: &[&str] = if binary {
+        &["kind", "id", "formats"]
+    } else {
+        &["kind", "id"]
+    };
+    let h = Obj::new(hook, pointer, allowed)?;
+    let kind = slug(h.string("kind")?).map_err(|m| err(&h.at("kind"), m))?;
+    let id = slug(h.string("id")?).map_err(|m| err(&h.at("id"), m))?;
+    let formats = if binary {
+        h.required("formats")?;
+        let formats = h.strings("formats", binary_format)?;
+        if formats.is_empty() {
+            return Err(err(&h.at("formats"), "must list at least one format"));
+        }
+        formats
+    } else {
+        Vec::new()
+    };
+    Ok(HookDecl { kind, id, formats })
+}
+
+/// A format id from [`BINARY_FORMATS`].
+fn binary_format(s: &str) -> std::result::Result<String, String> {
+    if BINARY_FORMATS.contains(&s) {
+        Ok(s.to_owned())
+    } else {
+        Err("not a binary format that this slopvac reads".to_owned())
+    }
+}
+
 fn parse_plugin(value: &Value, pointer: String) -> Result<PluginTable> {
     let obj = Obj::new(
         value,
@@ -959,12 +1027,7 @@ fn parse_plugin(value: &Value, pointer: String) -> Result<PluginTable> {
         .ok_or_else(|| err(&obj.at("hooks"), "must be an array"))?
         .iter()
         .enumerate()
-        .map(|(i, hook)| {
-            let h = Obj::new(hook, format!("{}/{i}", obj.at("hooks")), &["kind", "id"])?;
-            let kind = slug(h.string("kind")?).map_err(|m| err(&h.at("kind"), m))?;
-            let id = slug(h.string("id")?).map_err(|m| err(&h.at("id"), m))?;
-            Ok(HookDecl { kind, id })
-        })
+        .map(|(i, hook)| parse_hook(hook, format!("{}/{i}", obj.at("hooks"))))
         .collect::<Result<Vec<_>>>()?;
     let features = Obj::new(
         features_value,
