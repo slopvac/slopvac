@@ -10,7 +10,6 @@
 //! It also answers the trust question that a lint run's load of synced plugins asks for each
 //! code plugin, from the same trust store.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use slopvac_messages::Catalog as _;
@@ -132,14 +131,10 @@ impl<'a> InstalledPlugins<'a> {
     /// synced load resolves them ([`Store::installed_tree`]).
     fn synced_tree(&self, locked: &LockedPack) -> Result<(PathBuf, TreeHash), LoadRefusal> {
         let id = locked.id.to_string();
-        // STUB(slopvac-8l4.9.28): no executable set is configured yet, so sync and the loader
-        // both use the empty one.
-        match self.store.installed_tree(
-            &self.project_root,
-            locked,
-            &HashSet::new(),
-            Limits::default(),
-        ) {
+        match self
+            .store
+            .installed_tree(&self.project_root, locked, Limits::default())
+        {
             Ok(Some(tree)) => Ok((tree.dir, tree.hash)),
             Ok(None) => Err(SyncedError::NotInstalled { id }.into()),
             Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }.into()),
@@ -310,7 +305,6 @@ mod trust_conformance;
 )]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
     use std::fs;
     use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt;
@@ -502,7 +496,7 @@ mod tests {
     }
 
     fn extract(archive: &[u8], store: &Path) -> Extracted {
-        extract_targz(archive, store, &HashSet::<String>::new(), Limits::default()).unwrap()
+        extract_targz(archive, store, Limits::default()).unwrap()
     }
 
     /// A `.tar.gz` of a plugin with this manifest and an empty script.

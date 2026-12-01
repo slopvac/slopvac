@@ -594,13 +594,7 @@ fn load_inner(
         // The hash comes from the lock and the cached archive, or from the lock alone for a
         // directory that sync used in place, never from a store record, and the tree must hash
         // to it before any file is read (threat model E8).
-        // STUB(slopvac-8l4.9.28): the executable set is empty until config supplies it.
-        let tree = match store.installed_tree(
-            project_root,
-            &locked,
-            &HashSet::new(),
-            ExtractLimits::default(),
-        ) {
+        let tree = match store.installed_tree(project_root, &locked, ExtractLimits::default()) {
             Ok(Some(tree)) => tree,
             Ok(None) => return Err(SyncedError::NotInstalled { id }),
             // The cached archive hashes to something other than the lock pins: a hash was
