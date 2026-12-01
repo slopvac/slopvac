@@ -162,9 +162,17 @@ fn syntax(path: &PackPath, text: &str, error: &slopvac_config::tree::ParseError)
 fn rule_problems(errors: &slopvac_rules::LoadErrors) -> PackError {
     use slopvac_rules::LoadErrorKind as K;
     // A budget the loader refused, per plugin or per run, outranks the problems found before it
-    // and keeps its code and data (`rules-budget-exceeded`, `data.budget`, `data.limit`).
+    // and keeps its code and data (`rules-budget-exceeded`, `data.budget`, `data.limit`). A
+    // `rule-entries` refusal also keeps its rule file, which is its `data.path`.
     let crossed = errors.errors().iter().find_map(|e| match &e.kind {
-        K::BudgetExceeded { budget, limit, .. } => Some(refusal(*budget, *limit)),
+        K::BudgetExceeded { budget, limit, .. } => {
+            let refused = refusal(*budget, *limit);
+            Some(if *budget == PackBudget::RuleEntries {
+                refused.at_file(&e.file)
+            } else {
+                refused
+            })
+        }
         _ => None,
     });
     if let Some(refusal) = crossed {

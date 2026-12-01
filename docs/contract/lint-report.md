@@ -145,7 +145,7 @@ same keys.
 
 `context-budget-exceeded` has the same three keys. `data.budget` names a document budget from policies.md, section 1.9, such as `tags`, and `data.limit` is in the unit that section gives for it. `data.path` is the document as the report shows it.
 
-`rules-budget-exceeded` has the same three keys. `data.budget` is `plugin-files`, `plugin-entries`, `plugin-bytes` or `rule-entries`, and `data.limit` is in the unit that policies.md, section 1.9, gives for it. `data.path` is the plugin directory, or for `rule-entries` the rule file, relative to the root, or `<external>/<file name>` outside it.
+`rules-budget-exceeded` has the same three keys. Its `data.budget` names a plugin budget from policies.md, section 1.9. The budgets `plugin-files`, `plugin-entries`, `plugin-bytes` and `rule-entries` count one plugin. The budgets `plugin-run-bytes`, `plugin-run-rules` and `plugin-run-pattern-bytes` count every plugin of the run. Its `data.limit` is in the unit that section gives for the budget. Its `data.path` is the directory of the plugin whose load crossed the budget, or for `rule-entries` the rule file. The path is relative to the root, or `<external>/<name>` outside it, such as a plugin in the store. The built-in core has no directory, so its refusal can leave out `data.path`.
 
 The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. The rule loader fills them on its error today, and the report carries them for `config-budget-exceeded`.
 

@@ -38,6 +38,10 @@ enum Message {
     #[code("config-budget-exceeded")]
     #[notice("config budget")]
     ConfigBudget,
+    /// A notice for a refused rules budget.
+    #[code("rules-budget-exceeded")]
+    #[notice("rules budget")]
+    RulesBudget,
     /// A notice for a rule id no rule has.
     #[code("config-unknown-rule")]
     #[notice("unknown rule")]
@@ -150,6 +154,10 @@ fn a_notice_built_from_data_takes_its_code_from_the_data_and_its_text_from_the_m
     "extract-unsupported"
 )]
 #[case::budget(NoticeData::extract_budget("fragments", 1), "extract-budget")]
+#[case::rules_budget(
+    NoticeData::rules_budget_exceeded("plugin-files", 256, Some("plugins/acme".to_owned())),
+    "rules-budget-exceeded"
+)]
 fn each_constructor_serves_one_code_and_builds_a_notice_that_reads_back(
     #[case] data: NoticeData,
     #[case] code: &str,
@@ -238,6 +246,16 @@ fn data_json(message: &Message, data: NoticeData) -> String {
     &Message::ConfigBudget,
     NoticeData::config_budget_exceeded("extends-depth", 32, "<external>/b.toml"),
     r#"{"budget":"extends-depth","limit":32,"path":"<external>/b.toml"}"#
+)]
+#[case::rules_budget_with_its_plugin_directory(
+    &Message::RulesBudget,
+    NoticeData::rules_budget_exceeded("plugin-files", 256, Some("<external>/tree-ab".to_owned())),
+    r#"{"budget":"plugin-files","limit":256,"path":"<external>/tree-ab"}"#
+)]
+#[case::rules_budget_without_a_directory_omits_the_path(
+    &Message::RulesBudget,
+    NoticeData::rules_budget_exceeded("plugin-run-rules", 20_000, None),
+    r#"{"budget":"plugin-run-rules","limit":20000}"#
 )]
 #[case::unknown_rule_with_position(
     &Message::UnknownRule,
