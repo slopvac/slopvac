@@ -106,7 +106,7 @@ fn a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_t
     let output = run.get_output();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let _report: Value = serde_json::from_str(&stdout).expect("a JSON report");
+    let report: Value = serde_json::from_str(&stdout).expect("a JSON report");
 
     assert_eq!(output.status.code(), Some(2), "{stderr}\n{stdout}");
     let rule = format!("rule `{RULE_ID}`");
@@ -123,9 +123,50 @@ fn a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_t
         named,
         "want one lint-failed line for doc.md with {rule} and {limit}: {stderr}"
     );
-    for (name, text) in [("stderr", &stderr), ("report", &stdout)] {
-        for secret in [PATTERN, MARKER, run_of_a.as_str()] {
-            assert!(!text.contains(secret), "{name} carries {secret:?}: {text}");
+    let notices = report["notices"].as_array().expect("a notices array");
+    let reported: Vec<&Value> = notices
+        .iter()
+        .filter(|notice| notice["code"] == "lint-failed")
+        .collect();
+    let one_notice = reported.len() == 1
+        && reported[0]["path"] == "doc.md"
+        && reported[0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains(&rule) && message.contains(&limit));
+    assert!(
+        one_notice,
+        "want one lint-failed notice for doc.md with {rule} and {limit}: {notices:?}"
+    );
+    let mut decoded = Vec::new();
+    strings(&report, &mut decoded);
+    let fixtures = [
+        ("the pattern", PATTERN),
+        ("the marker", MARKER),
+        ("the run of a", run_of_a.as_str()),
+    ];
+    for (stream, texts) in [
+        ("stderr", vec![stderr.as_str()]),
+        ("the raw report", vec![stdout.as_str()]),
+        ("a decoded report string", decoded),
+    ] {
+        for (fixture, needle) in fixtures {
+            let leaked = texts.iter().any(|text| text.contains(needle));
+            assert!(!leaked, "{stream} carries {fixture}");
         }
+    }
+}
+
+/// Push every object key and string value in `value` onto `out`, depth first.
+fn strings<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => out.push(text),
+        Value::Array(items) => items.iter().for_each(|item| strings(item, out)),
+        Value::Object(map) => {
+            for (key, item) in map {
+                out.push(key);
+                strings(item, out);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }

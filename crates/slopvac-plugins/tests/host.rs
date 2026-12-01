@@ -181,7 +181,8 @@ fn h13_a_request_past_its_deadline_that_ignores_cancel_kills_the_plugin() {
     let p = Plugin::start(&spec("hang"), &tight(), &Allow).unwrap();
     let started = Instant::now();
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-timeout");
-    // hook 800 ms + grace 400 ms, against a plugin that would hang for 300 s
+    // The hook timeout and the cancel grace of `tight` end it, against a plugin that would
+    // hang for 300 s.
     assert!(started.elapsed() < NO_HANG);
     assert_eq!(
         p.failure().map(|e| e.slopvac_code().to_owned()),
@@ -695,7 +696,7 @@ fn h33_a_frame_that_stops_halfway_ends_in_a_timeout() {
 
 #[test]
 fn h1_a_body_over_the_limit_is_refused_before_it_is_read() {
-    // The body never comes and the hook timer is 30 s: a host that waited
+    // The fixture sends no body and the hook timer is 30 s: a host that waited
     // for it would report a timeout, not a violation.
     let p = start("oversize");
     assert_eq!(code(&p.tag("main", &docs(1))), "plugin-protocol-violation");
@@ -734,7 +735,7 @@ fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
     drop(p);
 
     assert_eq!(code(&first), "plugin-protocol-violation");
-    // The length check refused it, not a parse or read of what followed.
+    // The length check refused it before any parse or read of what followed.
     let Err(PluginError::ProtocolViolation(why)) = &first else {
         panic!("{first:?}");
     };
@@ -1186,7 +1187,7 @@ fn a_plugin_that_acknowledges_shutdown_and_then_exits_3_has_not_shut_down_cleanl
 #[test]
 fn a_plugin_killed_at_shutdown_reports_the_kill_as_its_exit_status() {
     use std::os::unix::process::ExitStatusExt;
-    // The plugin never reads, so `shutdown` gets no answer and the exit timer kills it.
+    // The plugin reads no input, so `shutdown` gets no answer and the exit timer kills it.
     let p = Plugin::start(&spec("no-read"), &tight(), &Allow).unwrap();
     let out = p.shutdown();
     assert!(!out.left, "{out:?}");
