@@ -115,7 +115,8 @@ pub(crate) enum PackMessage {
         "plugin `{plugin}` is refused: its rule `{rule}` has the id of a rule that another plugin supplies, and nothing from the plugin loads"
     )]
     RuleIdCollision { plugin: String, rule: String },
-    /// A plugin tagger takes the id or the context tag of a core, built-in or earlier tagger.
+    /// A plugin tagger takes the id of a core, built-in or other plugin tagger, or sets a context
+    /// tag that a core or built-in tagger sets or that a built-in genre or the config declares.
     #[code("plugin-tagger-collision")]
     #[message(
         "plugin `{plugin}` is refused: its tagger `{tagger}` takes the id of another tagger or a context tag that the core, a built-in genre or the config sets, and nothing from the plugin loads"

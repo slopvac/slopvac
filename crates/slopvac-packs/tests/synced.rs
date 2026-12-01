@@ -1938,6 +1938,45 @@ fn a_synced_tagger_that_takes_an_earlier_plugin_tagger_id_is_refused() {
     assert_tagger_collision(&pack_error(err), "top", "shared-t");
 }
 
+/// A plugin `acme` with two tagger files, `a.yaml` and `b.yaml`.
+fn with_two_taggers(first: String, second: String) -> Spec {
+    let mut spec = Spec::new("acme");
+    spec.provides = "taggers = [\"taggers/a.yaml\", \"taggers/b.yaml\"]".into();
+    spec.files.push(("taggers/a.yaml", first));
+    spec.files.push(("taggers/b.yaml", second));
+    spec
+}
+
+// Two tagger files in one plugin that declare the same id collide too: the second is refused.
+#[test]
+fn two_taggers_of_one_plugin_with_the_same_id_are_refused() {
+    let mut w = World::new();
+    w.install(&with_two_taggers(
+        tagger_yaml("acme-t", "acme-one"),
+        tagger_yaml("acme-t", "acme-two"),
+    ));
+
+    let err = synced(&w, &["acme"], &[]).err().unwrap();
+
+    assert_tagger_collision(&pack_error(err), "acme", "acme-t");
+}
+
+// Only ids collide among plugin taggers: two taggers may set the same context tag, in one
+// plugin or across a plugin and the plugin it requires.
+#[test]
+fn plugin_taggers_that_share_a_context_tag_load() {
+    let mut w = World::new();
+    w.install(&with_two_taggers(
+        tagger_yaml("acme-a", "acme-shared"),
+        tagger_yaml("acme-b", "acme-shared"),
+    ));
+    w.install(&with_tagger("top", &tagger_yaml("top-t", "acme-shared")).requires("acme"));
+
+    let packs = synced(&w, &["top"], &[]);
+
+    assert!(packs.is_ok(), "{:?}", packs.err());
+}
+
 // A tagger id and an emitted tag are two namespaces. A built-in tagger id reserves only ids and
 // a built-in emitted tag reserves only tags, whether or not the core is loaded: `procedure-heading`
 // is the id of a core tagger that emits `procedure`, and `change-note` is emitted by the lead-in

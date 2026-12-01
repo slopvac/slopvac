@@ -1037,7 +1037,7 @@
       "kind": "error",
       "retired": false,
       "source": "PackMessage",
-      "summary": "A plugin tagger takes the id or the context tag of a core, built-in or earlier tagger."
+      "summary": "A plugin tagger takes the id of a core, built-in or other plugin tagger, or sets a context tag that a core or built-in tagger sets or that a built-in genre or the config declares."
     },
     {
       "catalog": "slopvac-packs",
