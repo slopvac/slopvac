@@ -1,5 +1,5 @@
 //! Filesystem and path primitives that every crate shares: normalise, display, redact, locate,
-//! read within a cap and write atomically.
+//! find a program in trusted `PATH` directories, read within a cap and write atomically.
 //!
 //! The crate is a leaf. It knows no slopvac domain types and depends only on the standard
 //! library, `cap-std`, `cap-fs-ext`, `etcetera`, `rustix` and `thiserror`. It targets Unix; 3.0
@@ -26,6 +26,7 @@ mod error;
 mod io;
 mod path;
 mod read;
+mod trusted_path;
 
 pub use dirs::{
     CACHE_DIR_VAR, DirKind, HomeFallback, Lookup, ResolvedDir, cache_dir, cache_dir_with,
@@ -44,3 +45,4 @@ pub use read::{
     ReadOptions, read_capped_regular, read_capped_regular_in, read_capped_regular_in_with,
     read_capped_regular_to_string, read_capped_regular_to_string_in,
 };
+pub use trusted_path::find_trusted;

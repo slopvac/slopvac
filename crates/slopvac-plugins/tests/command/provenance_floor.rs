@@ -1,6 +1,6 @@
 //! The lock provenance floor: `sync` and `trust` refuse a lock entry that drops the verified
 //! signature of an id or changes its source kind, registry or namespace, unless the user passes
-//! `--allow-provenance-downgrade` (plugins.md, section 7; threat model TM-94 and TM-95).
+//! `--allow-provenance-downgrade` (plugins.md, section 7; threat model TM-95 and TM-96).
 
 use super::*;
 use slopvac_plugins::provenance::{Floor, ProvenanceStore};
