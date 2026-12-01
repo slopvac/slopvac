@@ -34,6 +34,7 @@
     {"input": "We use YAML. The parser reads JSON; it does not read YAML; it emits XML.\n", "want": 0},
     {"input": "We use XML. The parser reads JSON; it does not read YAML (it emits XML).\n", "want": 1},
     {"input": "We ship YAML. The parser reads JSON; it does not read \"YAML\".\n", "want": 0},
+    {"input": "We read files. The parser reads JSON; it does not read \"YAML\".\n", "want": 1},
     {"input": "We ship YAML. The parser reads JSON; we do not read YAML.\n", "want": 0},
     {"input": "We ship YAML. The parser reads JSON; it really does not read YAML.\n", "want": 1}
   ],

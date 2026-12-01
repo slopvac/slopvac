@@ -161,10 +161,14 @@ A built-in name takes precedence over a context tag of the same name.
 A detector only removes a finding. It never changes the span or the message of the finding it keeps.
 When a detector cannot reach a verdict, the finding stays.
 
-`code-span` holds when the source span of the match lies wholly inside one inline code span of the document.
-In Markdown and MDX an inline code span is a backtick span, backticks included. In HTML it is a `<code>`, `<kbd>` or `<samp>` element, tags included.
-A match that only overlaps an inline code span stays.
-A fenced or indented code block, and an HTML `<pre>` element, is not an inline code span.
+`code-span` holds when the source span of the match lies wholly inside one of the spans that the parser records in `Document::code_spans`.
+A match that only overlaps a recorded span stays.
+The parser records these spans:
+
+- In Markdown and MDX, each inline code span, backticks included. Code inside an image description is not recorded.
+- In HTML, each `<code>`, `<kbd>` or `<samp>` element, tags included. The parser does not visit the children of a `<pre>` element, so a `<code>` inside `<pre>` is not recorded.
+
+A fenced or indented code block, and an HTML `<pre>` element, is a block, not a recorded span.
 The `prose` scope already leaves out inline code, so this detector matters to a rule whose scope reads inline code, such as `raw`.
 
 `negated-antecedent` is for a contrast of the form `X does A; it does not B`.
@@ -175,7 +179,7 @@ The detector finds the negated term in the matched text, as follows:
 
 1. The negated clause is the text after the first `;` or `,` of the match. A match with neither has no term.
 2. The clause ends at the first `;`, `:`, `,`, em dash (U+2014), en dash (U+2013), `(`, `)`, `[`, `]`, `{` or `}` in it.
-3. A word is a run of Unicode letters, digits, `-` and `_`, with leading and trailing `-` and `_` removed, in lowercase. Quote marks are not part of a word, so a quoted object such as `"YAML"` is the word `yaml`.
+3. A word is a run of characters that are Unicode Alphabetic or Numeric (Rust's `char::is_alphanumeric`), `-` or `_`, with leading and trailing `-` and `_` removed, in lowercase. A run that is empty after the trim is discarded. Quote marks are not part of a word, so a quoted object such as `"YAML"` is the word `yaml`.
 4. `not` must be one of the first three words of the clause, as in `not`, `it is not` or `it does not`. Otherwise the match has no term.
 5. The words after `not` count up to the first clause opener: `and`, `because`, `but`, `if`, `or`, `so`, `than`, `that`, `unless`, `when`, `where`, `which`, `while`, `who`, `whom` or `whose`.
 6. The term is the last counted word that is not a function word. The function words are `a`, `all`, `also`, `always`, `an`, `and`, `any`, `anymore`, `are`, `as`, `at`, `be`, `by`, `each`, `even`, `ever`, `every`, `for`, `from`, `here`, `his`, `her`, `in`, `into`, `is`, `it`, `its`, `itself`, `just`, `more`, `most`, `much`, `never`, `of`, `on`, `one`, `only`, `onto`, `other`, `our`, `over`, `same`, `some`, `still`, `such`, `that`, `the`, `their`, `them`, `there`, `these`, `they`, `this`, `those`, `to`, `under`, `very`, `with`, `yet` and `your`. In `not the old XML format` the term is `format`, the head of the closing phrase. A clause with no such word has no term.
