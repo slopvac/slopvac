@@ -22,6 +22,7 @@ const COMMENT_RULE_NAMED_NOT_RUN: &str = "comment-rule-named-not-run";
 const CASES_RULE_UNCHECKED: &str = "cases-rule-unchecked";
 const EXTRACT_UNSUPPORTED: &str = "extract-unsupported";
 const EXTRACT_BUDGET: &str = "extract-budget";
+const RULES_BUDGET_EXCEEDED: &str = "rules-budget-exceeded";
 const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
 const CONTEXT_BUDGET_EXCEEDED: &str = "context-budget-exceeded";
 const CONFIG_BUDGET_EXCEEDED: &str = "config-budget-exceeded";
@@ -46,7 +47,7 @@ const UNSUPPORTED_CODES: &[&str] = &[EXTRACT_UNSUPPORTED];
 const DIAGRAM_UNCHECKED_CODES: &[&str] = &[DIAGRAM_UNCHECKED];
 
 /// Notice codes whose `data` is a [`BudgetNoticeData`].
-const BUDGET_CODES: &[&str] = &[EXTRACT_BUDGET];
+const BUDGET_CODES: &[&str] = &[EXTRACT_BUDGET, RULES_BUDGET_EXCEEDED];
 
 /// Notice codes whose `data` is a [`PathBudgetNoticeData`].
 const PATH_BUDGET_CODES: &[&str] = &[CONTEXT_BUDGET_EXCEEDED, CONFIG_BUDGET_EXCEEDED];
@@ -762,6 +763,33 @@ impl NoticeData {
                 budget: budget.into(),
                 limit,
             }),
+        }
+    }
+
+    /// Data for `rules-budget-exceeded`: a plugin load that passed a rules budget (policies.md,
+    /// section 1.9). `budget` is one of the `PackBudget` names, such as `plugin-files` or
+    /// `plugin-run-rules`, and `path` is the plugin directory as the report shows it: relative
+    /// to the root, or `<external>/<directory name>` outside it.
+    ///
+    /// The schema holds the code's `data` to [`BudgetNoticeData`], so `budget` and `limit` are
+    /// required. `path` is a key that shape allows beside them, written when the refusal names
+    /// a plugin directory. Every synced plugin's refusal names one; a pack no directory holds,
+    /// such as the embedded core, has none.
+    #[must_use]
+    pub fn rules_budget_exceeded(
+        budget: impl Into<String>,
+        limit: u64,
+        path: Option<String>,
+    ) -> Self {
+        match path {
+            Some(path) => Self::path_budget(RULES_BUDGET_EXCEEDED, budget, limit, path),
+            None => Self {
+                code: RULES_BUDGET_EXCEEDED,
+                shape: Shape::Budget(BudgetNoticeData {
+                    budget: budget.into(),
+                    limit,
+                }),
+            },
         }
     }
 
