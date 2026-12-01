@@ -93,7 +93,8 @@ mod tests {
 
     #[test]
     fn an_option_named_version_is_listed_and_the_built_in_flag_is_not() {
-        let cmd = Command::new("tool").version("1.0").subcommand(
+        // The reference names the root `slopvac` whatever the command is called.
+        let cmd = Command::new("slopvac").version("1.0").subcommand(
             Command::new("add").arg(
                 Arg::new("version")
                     .long("version")
@@ -102,7 +103,7 @@ mod tests {
         );
         let out = markdown_reference(&cmd);
         let (root, add) = out
-            .split_once("### `tool add`")
+            .split_once("### `slopvac add`")
             .expect("a section for `add`");
         assert!(!root.contains("`--version`"), "{out}");
         assert!(
