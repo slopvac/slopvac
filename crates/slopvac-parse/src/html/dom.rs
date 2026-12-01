@@ -133,6 +133,15 @@ impl Handle {
     pub(super) fn is_html_table(&self) -> bool {
         self.name.ns == ns!(html) && &*self.name.local == "table"
     }
+
+    /// Whether text appended to this element is in table context.
+    fn holds_table_text(&self) -> bool {
+        self.name.ns == ns!(html)
+            && matches!(
+                &*self.name.local,
+                "table" | "tbody" | "thead" | "tfoot" | "tr"
+            )
+    }
 }
 
 /// Counters for the work the tree builder did, so a test can bound it.
@@ -206,6 +215,13 @@ pub(super) struct Dom {
     /// character reference there as written. A section the source never closes ends at
     /// [`usize::MAX`].
     pub(super) cdata: RefCell<Vec<Range<usize>>>,
+    /// The source of text the tree builder put in table context: into a `<table>`,
+    /// `<tbody>`, `<thead>`, `<tfoot>` or `<tr>`, or before a table by foster parenting.
+    /// Where a browser puts such text depends on whether its decoded text is white space,
+    /// which the stand-ins the tree builder sees do not show.
+    pub(super) table_text: RefCell<Vec<Range<usize>>>,
+    /// Whether the tree builder is foster parenting the node it inserts.
+    fostering: Cell<bool>,
     /// Elements the tree builder created. Every open element was created, so the count of
     /// created elements bounds how much the open stack can have grown.
     pub(super) created: Cell<usize>,
@@ -238,6 +254,8 @@ impl Dom {
             stats: Cell::new(Stats::default()),
             tags: RefCell::new(Vec::new()),
             cdata: RefCell::new(Vec::new()),
+            table_text: RefCell::new(Vec::new()),
+            fostering: Cell::new(false),
             created: Cell::new(0),
             work: Cell::new(0),
             budget: Cell::new(usize::MAX),
@@ -389,6 +407,13 @@ impl Dom {
         }
     }
 
+    /// Record the source of `segs` as text in table context.
+    fn note_table_text(&self, segs: &[Seg]) {
+        self.table_text
+            .borrow_mut()
+            .extend(segs.iter().map(|seg| seg.src.clone()));
+    }
+
     fn add_text(&self, segs: Vec<Seg>, place: Place) {
         if segs.is_empty() {
             return;
@@ -523,6 +548,9 @@ impl TreeSink for Sink {
             }
             NodeOrText::AppendText(text) => {
                 let segs = dom.segments(&text);
+                if parent.holds_table_text() || dom.fostering.get() {
+                    dom.note_table_text(&segs);
+                }
                 dom.add_text(segs, Place::Last(parent.id));
             }
         }
@@ -535,11 +563,13 @@ impl TreeSink for Sink {
         child: NodeOrText<Handle>,
     ) {
         let has_parent = self.0.nodes.borrow()[element.id].parent.is_some();
+        self.0.fostering.set(true);
         if has_parent {
             self.append_before_sibling(element, child);
         } else {
             self.append(prev_element, child);
         }
+        self.0.fostering.set(false);
     }
 
     fn append_doctype_to_document(&self, _: StrTendril, _: StrTendril, _: StrTendril) {}
@@ -570,6 +600,9 @@ impl TreeSink for Sink {
             }
             NodeOrText::AppendText(text) => {
                 let segs = dom.segments(&text);
+                if dom.fostering.get() {
+                    dom.note_table_text(&segs);
+                }
                 dom.add_text(segs, Place::Before(sibling.id));
             }
         }

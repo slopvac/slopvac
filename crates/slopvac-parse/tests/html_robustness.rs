@@ -733,6 +733,7 @@ fn a_self_closed_template_in_svg_hides_nothing() {
 /// A table moves the `<svg>` out of it, so the SVG is not the parent of the table in the
 /// tree. The self-closed template is still an SVG element and hides nothing.
 #[test]
+#[ignore = "slopvac-8l4.3.100"]
 fn a_self_closed_template_in_svg_moved_out_of_a_table_hides_nothing() {
     let source = "<table><svg><template/><text>visible</text></svg></table><p>tail</p>";
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();

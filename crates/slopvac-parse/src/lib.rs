@@ -42,7 +42,7 @@ mod work;
 
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use counters::scan_work;
+pub use counters::{cdata_work, scan_work};
 pub use document::{
     Admonition, AdmonitionSyntax, Block, BlockKind, Container, Document, HtmlBlock, ParseError,
 };

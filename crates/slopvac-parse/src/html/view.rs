@@ -200,6 +200,16 @@ impl HtmlView {
         for ranges in [&mut view.editable, &mut view.undecoded, &mut view.plain] {
             *ranges = merged(std::mem::take(ranges));
         }
+        // No fix edits text in table context: see `Dom::table_text`.
+        let table: Vec<Range<usize>> = dom
+            .table_text
+            .borrow()
+            .iter()
+            .map(|r| r.start + base..r.end + base)
+            .collect();
+        let table = merged(table);
+        view.editable = without(&view.editable, &table);
+        view.undecoded = without(&view.undecoded, &table);
         view
     }
 
@@ -219,7 +229,7 @@ impl HtmlView {
                     push(&mut self.plain, src.clone());
                     if !ctx.hidden && !ctx.code {
                         push(&mut self.editable, src.clone());
-                        let in_cdata = overlaps(cdata, &seg.src);
+                        let in_cdata = overlaps(cdata, &seg.src, crate::counters::count_cdata);
                         if ctx.undecoded || in_cdata {
                             push(&mut self.undecoded, src.clone());
                         }
@@ -329,9 +339,15 @@ impl HtmlView {
     }
 }
 
-/// Whether `range` overlaps one of `sorted`, ranges in order that do not overlap.
-fn overlaps(sorted: &[Range<usize>], range: &Range<usize>) -> bool {
-    let after = sorted.partition_point(|r| r.start < range.end);
+/// Whether `range` overlaps one of `sorted`, ranges in order that do not overlap. `count`
+/// hears how many ranges the search looked at.
+fn overlaps(sorted: &[Range<usize>], range: &Range<usize>, count: fn(usize)) -> bool {
+    let mut looked = 0;
+    let after = sorted.partition_point(|r| {
+        looked += 1;
+        r.start < range.end
+    });
+    count(looked);
     after
         .checked_sub(1)
         .and_then(|i| sorted.get(i))
@@ -376,6 +392,26 @@ fn plain_parts(text: &str) -> Vec<Range<usize>> {
     }
     parts.push(from..text.len());
     parts
+}
+
+/// `ranges` less `cut`, both sorted and merged.
+fn without(ranges: &[Range<usize>], cut: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut out = Vec::with_capacity(ranges.len());
+    let mut next = 0;
+    for range in ranges {
+        let mut at = range.start;
+        while next < cut.len() && cut[next].end <= at {
+            next += 1;
+        }
+        let mut i = next;
+        while i < cut.len() && cut[i].start < range.end {
+            push(&mut out, at..cut[i].start.max(at));
+            at = at.max(cut[i].end);
+            i += 1;
+        }
+        push(&mut out, at..range.end);
+    }
+    out
 }
 
 /// Add `range` to `ranges`, dropping it when it is empty.
