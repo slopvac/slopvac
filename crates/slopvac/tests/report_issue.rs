@@ -10,6 +10,9 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(unix)]
+mod gh_layout;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +24,9 @@ use slopvac_cli::env::MapEnv;
 use slopvac_cli::report::gh::{Found, Gh, GhError};
 use slopvac_cli::report::github::{Opener, prefilled_url};
 use slopvac_cli::report::{Deps, run};
+
+#[cfg(unix)]
+use gh_layout::{Layout, Untrusted, call_names, calls};
 
 const COMPLETE_BUG: [&str; 12] = [
     "--field",
@@ -1405,6 +1411,101 @@ mod conformance {
                 "gh issue create -R github.com/slopvac/slopvac --title",
             ))
             .stderr(predicate::str::contains("error[report-gh-missing]"));
+    }
+
+    /// The error line of `report-gh-missing`, with its text from the message catalog.
+    #[cfg(unix)]
+    const GH_MISSING_LINE: &str = "error[report-gh-missing]: the GitHub CLI `gh` was not found in a trusted PATH directory. Nothing was created. Install it in a directory that only you or root can write, from https://cli.github.com/, or run the printed command yourself.";
+
+    /// `report --gh --yes` of the complete bug in `layout`, with `path` as `PATH`.
+    #[cfg(unix)]
+    fn gh_yes_in(layout: &Layout, path: &std::ffi::OsStr) -> assert_cmd::assert::Assert {
+        let body = layout.body();
+        let args = bug(&["--body-file", body.to_str().unwrap(), "--gh", "--yes"]);
+        slopvac()
+            .env("PATH", path)
+            .current_dir(layout.cwd())
+            .arg("report")
+            .args(&args)
+            .assert()
+    }
+
+    /// TM-94: an untrusted `gh` comes before a trusted one on `PATH`. Only the trusted one
+    /// starts, for every call, with the arguments of the printed command.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::relative(Untrusted::Relative)]
+    #[case::project(Untrusted::Project)]
+    #[case::others(Untrusted::Others)]
+    #[case::group(Untrusted::Group)]
+    fn the_binary_gh_yes_runs_only_the_trusted_gh_after_an_untrusted_one(
+        #[case] kind: Untrusted,
+    ) {
+        let layout = Layout::new();
+        let (entry, untrusted_log) = layout.untrusted(kind, &layout.cwd());
+        let (trusted, trusted_log) = layout.trusted("trusted");
+        let path = std::env::join_paths([entry, trusted.into_os_string()]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        let body = layout.body().display().to_string();
+        assert_eq!(
+            calls(&trusted_log),
+            [
+                vec!["auth", "status", "--hostname", "github.com"],
+                vec![
+                    "issue",
+                    "create",
+                    "-R",
+                    "github.com/slopvac/slopvac",
+                    "--title",
+                    "[bug]: crash on empty input",
+                    "--body-file",
+                    body.as_str(),
+                ],
+            ]
+        );
+        assert!(calls(&untrusted_log).is_empty(), "the untrusted gh ran");
+    }
+
+    /// TM-94: with only an untrusted `gh` on `PATH`, nothing starts and the run exits 2 with
+    /// `report-gh-missing`.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::relative(Untrusted::Relative)]
+    #[case::project(Untrusted::Project)]
+    #[case::others(Untrusted::Others)]
+    #[case::group(Untrusted::Group)]
+    fn the_binary_gh_yes_with_only_an_untrusted_gh_exits_two_with_report_gh_missing(
+        #[case] kind: Untrusted,
+    ) {
+        let layout = Layout::new();
+        let (entry, log) = layout.untrusted(kind, &layout.cwd());
+        gh_yes_in(&layout, &entry)
+            .code(2)
+            .stderr(predicate::str::contains(GH_MISSING_LINE));
+        assert!(calls(&log).is_empty(), "the untrusted gh ran");
+    }
+
+    /// One lookup per run: a `gh` that appears earlier on `PATH` after the first call does not
+    /// serve a later call.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_starts_the_same_gh_for_every_call() {
+        let layout = Layout::new();
+        let (late, late_log) = layout.trusted("late");
+        let spare = layout.base.join("spare-gh");
+        std::fs::rename(late.join("gh"), &spare).unwrap();
+        let (first, first_log) = layout.trusted_planting("first", &spare, &late);
+        let path = std::env::join_paths([&late, &first]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        assert!(
+            late.join("gh").is_file(),
+            "the first call planted no second gh"
+        );
+        assert_eq!(call_names(&first_log), ["auth status", "issue create"]);
+        assert!(
+            calls(&late_log).is_empty(),
+            "a gh that appeared during the run started"
+        );
     }
 
     #[test]

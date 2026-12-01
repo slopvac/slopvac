@@ -8,7 +8,7 @@
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -230,6 +230,26 @@ impl SystemGh {
             program: program.into(),
             timeout,
         }
+    }
+
+    /// The `gh` of one run, looked up once in `search` (default: the `PATH` variable), so
+    /// every call starts the same file. `project_root` anchors the check that `gh` is not in
+    /// the project.
+    #[must_use]
+    pub fn find(search: Option<&OsStr>, project_root: &Path, timeout: Duration) -> Self {
+        // A plain lookup with no trust check, so the new tests fail on their assertions
+        // first. The next commit replaces it with the trusted lookup.
+        let _ = project_root;
+        let path = search
+            .map(OsStr::to_owned)
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default();
+        let program = std::env::split_paths(&path)
+            .map(|dir| dir.join("gh"))
+            .find(|candidate| candidate.is_file())
+            .map(PathBuf::into_os_string)
+            .unwrap_or_default();
+        Self { program, timeout }
     }
 }
 

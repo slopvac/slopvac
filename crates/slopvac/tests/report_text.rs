@@ -41,7 +41,7 @@ fn a_failed_write_to_the_output_names_the_error_kind() {
 }
 
 #[rstest]
-#[case::missing(GhError::Missing, "the GitHub CLI `gh` was not found on PATH")]
+#[case::missing(GhError::Missing, "the GitHub CLI `gh` was not found in a trusted PATH directory")]
 #[case::login(GhError::NotLoggedIn, "`gh auth status` failed; run `gh auth login`")]
 #[case::exit(GhError::Failed(Some(4)), "`gh issue create` failed (exit 4)")]
 #[case::timeout(GhError::Failed(None), "`gh issue create` failed or timed out")]
@@ -93,6 +93,12 @@ fn finish(cmd: Command) -> Run {
 
 fn run(dir: &Path, args: &[String]) -> Run {
     finish(command(dir).arg("report").args(args))
+}
+
+/// Like [`run`], with `bin` as the only place to find a program. `bin` lies outside the project
+/// `dir`, because a `gh` inside the project never starts.
+fn run_with_gh(dir: &Path, bin: &Path, args: &[String]) -> Run {
+    finish(command(dir).env("PATH", bin).arg("report").args(args))
 }
 
 fn strings(args: &[&str]) -> Vec<String> {
@@ -325,10 +331,12 @@ fn a_body_file_path_that_is_not_utf8_cannot_be_printed_in_a_command() {
 #[case::killed("[ \"$1\" = auth ] && exit 0\nkill -9 $$", "it failed or timed out")]
 fn a_failed_gh_create_gives_its_reason(#[case] script: &str, #[case] reason: &str) {
     let dir = tempfile::tempdir().unwrap();
-    fake_gh(dir.path(), script);
+    let bin = tempfile::tempdir().unwrap();
+    fake_gh(bin.path(), script);
     let body = dir.path().join("body.md");
-    let out = run(
+    let out = run_with_gh(
         dir.path(),
+        bin.path(),
         &full_bug(&["--body-file", body.to_str().unwrap(), "--gh", "--yes"]),
     );
     assert_eq!(
@@ -418,13 +426,15 @@ fn a_body_file_with_gh_prints_the_heading_then_the_command() {
 #[test]
 fn a_created_issue_prints_what_gh_printed() {
     let dir = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
     fake_gh(
-        dir.path(),
+        bin.path(),
         "[ \"$1\" = auth ] && exit 0\necho https://github.com/slopvac/slopvac/issues/7",
     );
     let body = dir.path().join("body.md");
-    let out = run(
+    let out = run_with_gh(
         dir.path(),
+        bin.path(),
         &full_bug(&["--body-file", body.to_str().unwrap(), "--gh", "--yes"]),
     );
     assert_eq!(out.code, Some(0), "{}", out.stderr);
