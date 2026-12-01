@@ -268,6 +268,14 @@ impl Catalog {
         }
     }
 
+    /// This catalogue with `off` as the categories whose rules ship off.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn with_off_by_default(mut self, off: BTreeSet<CategoryName>) -> Self {
+        self.off_by_default = off;
+        self
+    }
+
     /// The categories whose rules ship off: the experimental diagram rules. A config
     /// `categories` or `rules` entry, or a genre level, turns one on.
     #[must_use]

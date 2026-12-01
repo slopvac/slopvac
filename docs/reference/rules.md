@@ -676,7 +676,7 @@ Weight **1.0**. Recommended for `consumer`.
 Keep a diagram label to a short noun phrase
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Cut the label to a noun phrase of at most four words and put the rest in the surrounding text.
 - **AI register signal.** `none` (unmeasured)
@@ -686,7 +686,7 @@ Keep a diagram label to a short noun phrase
 Keep the name in the label and the description in the text
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **Fix.** Keep the component name and move the description to the text.
 - **AI register signal.** `none` (unmeasured)
@@ -696,7 +696,7 @@ Keep the name in the label and the description in the text
 Do not point at the diagram
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Say what the system does and let the diagram show the shape.
 - **AI register signal.** `none` (unmeasured)
@@ -706,7 +706,7 @@ Do not point at the diagram
 Keep a diagram note to a few words
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Name the component, or cut the note to a few words.
 - **AI register signal.** `none` (unmeasured)
@@ -716,7 +716,7 @@ Keep a diagram note to a few words
 Add what the diagram cannot show
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Delete the walk-through. Keep reasons, limits, numbers and failure modes.
 - **AI register signal.** `none` (unmeasured)
@@ -2630,7 +2630,7 @@ Weight **1.0**. Recommended for `consumer`.
 Judge whether a note adds anything
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** document
 - **Fix.** Delete the note, or say what the name and the neighbours leave out.
 - **Question.** Does each note or annotation on a component tell the reader something that is not obvious from the component's name and its neighbours?
@@ -2641,7 +2641,7 @@ Judge whether a note adds anything
 Judge whether a label carries more than a noun phrase needs
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** document
 - **Fix.** Replace each quoted label with a short noun phrase.
 - **Question.** For each node, edge and note in this diagram, would a short noun phrase of at most 4 words carry the same meaning for the intended reader? Quote any label that bundles a name with a description, any note that explains something the component name already says, and any edge label that is a sentence. Exempt sequence-diagram message verbs and legends. Answer yes/no per quoted item.
@@ -2652,7 +2652,7 @@ Judge whether a label carries more than a noun phrase needs
 Judge whether the text only walks through the diagram
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
-- **Ships as.** suggestion
+- **Ships as.** off (suggestion when enabled)
 - **Scope.** document
 - **Fix.** Delete the quoted sentences, or replace them with one sentence that adds the insight.
 - **Question.** Does the paragraph before or after this diagram only walk through the nodes and edges in the diagram's own order, or enumerate the components that the diagram already names, without adding a reason, constraint, number, failure mode or decision? If yes, quote the sentences that can be deleted or replaced by one sentence of added insight.
