@@ -125,8 +125,8 @@ pub enum LoadError {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
         id: PackId,
     },
-    /// The installed manifest differs from the lock entry in `field`: `id`, `version` or
-    /// `kind`. The code is `plugin-manifest-mismatch`.
+    /// The installed manifest differs from the lock entry in `field`: `id`, `version`, `kind`,
+    /// `slopvac_api` or `requires`. The code is `plugin-manifest-mismatch`.
     #[error("{}", render(&CliText::LoadManifestMismatch { id: line(id.as_str()), field: (*field).to_owned() }))]
     ManifestMismatch {
         /// The plugin id. `plugins trust` names the locked plugin and ignores this value.
@@ -215,6 +215,9 @@ pub struct Runner<'a> {
     envs: Option<&'a EnvStore>,
     executables: BTreeMap<PackId, HashSet<String>>,
     locked: bool,
+    /// The highest extension API that `update` takes as implemented, when a test sets one.
+    #[cfg(feature = "test-support")]
+    host_api: Option<u64>,
 }
 
 impl<'a> Runner<'a> {
@@ -242,6 +245,8 @@ impl<'a> Runner<'a> {
             envs: None,
             executables: BTreeMap::new(),
             locked: false,
+            #[cfg(feature = "test-support")]
+            host_api: None,
         }
     }
 
@@ -329,6 +334,16 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_locked(mut self, locked: bool) -> Self {
         self.locked = locked;
+        self
+    }
+
+    /// Test seam: `update` takes `api` as the highest extension API this build implements
+    /// ([`Updater::with_host_api`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_host_api(mut self, api: u64) -> Self {
+        self.host_api = Some(api);
         self
     }
 
@@ -939,7 +954,14 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
         );
     }
     let ranges = runner.ranges();
-    let report = Updater::new(runner.network, runner.policy, runner.revocations)
+    let store = Store::new(&runner.dirs.cache_dir);
+    let updater = Updater::new(&store, runner.network, runner.policy, runner.revocations);
+    #[cfg(feature = "test-support")]
+    let updater = match runner.host_api {
+        Some(api) => updater.with_host_api(api),
+        None => updater,
+    };
+    let report = updater
         .update(&runner.dirs.project_root, &ranges, &ids)
         .map_err(|e| RunError::Failed {
             source: cause::update(&runner.dirs.project_root, &e),
@@ -962,6 +984,41 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
             },
         };
         say(out, &text)?;
+        if let Some((from, to)) = p.api_change {
+            say(
+                out,
+                &CliText::UpdateApiChanged {
+                    id: id.clone(),
+                    from,
+                    to,
+                },
+            )?;
+        }
+        if let Some(change) = &p.requires_change {
+            let list = |ids: &[PackId]| {
+                let ids: Vec<String> = ids
+                    .iter()
+                    .map(|id| format!("`{}`", line(id.as_str())))
+                    .collect();
+                ids.join(", ")
+            };
+            let text = match (change.added.is_empty(), change.removed.is_empty()) {
+                (false, true) => CliText::UpdateRequiresAdded {
+                    id: id.clone(),
+                    added: list(&change.added),
+                },
+                (true, false) => CliText::UpdateRequiresDropped {
+                    id: id.clone(),
+                    removed: list(&change.removed),
+                },
+                _ => CliText::UpdateRequiresChanged {
+                    id: id.clone(),
+                    added: list(&change.added),
+                    removed: list(&change.removed),
+                },
+            };
+            say(out, &text)?;
+        }
         if let Some(v) = &p.outside_range {
             say(
                 out,

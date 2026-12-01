@@ -34,6 +34,7 @@ pub mod host;
 pub mod index;
 pub mod launch;
 pub mod lock;
+mod manifest_head;
 mod messages;
 pub mod oci;
 pub mod process;
@@ -63,6 +64,7 @@ pub use host::{
     DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,
     StderrLog, Timeouts,
 };
+pub use manifest_head::ManifestHead;
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;
 pub use process::{Teardown, kill_all_live};

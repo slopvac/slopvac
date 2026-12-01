@@ -19,6 +19,7 @@ mod support;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use std::collections::BTreeMap;
 use std::error::Error as _;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -163,6 +164,9 @@ impl Fixture {
         runner = runner
             .with_executables(setup.executables)
             .with_locked(setup.locked);
+        if let Some(api) = setup.host_api {
+            runner = runner.with_host_api(api);
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         run(&matches, &runner, out)
@@ -178,6 +182,7 @@ struct Setup<'a> {
     envs: Option<&'a EnvStore>,
     python: Option<PythonBuild<'a>>,
     locked: bool,
+    host_api: Option<u64>,
 }
 
 impl<'a> Setup<'a> {
@@ -234,6 +239,11 @@ impl<'a> Setup<'a> {
 
     fn policy(mut self, policy: KeyPolicy) -> Self {
         self.policy = Some(policy);
+        self
+    }
+
+    fn host_api(mut self, api: u64) -> Self {
+        self.host_api = Some(api);
         self
     }
 }
@@ -1181,6 +1191,207 @@ fn update_offline_fails_with_the_update_error_as_its_cause() {
     let err = f.run(&["update"], false, |s| s).result.unwrap_err();
     assert_eq!(err.code(), "offline-network-needed");
     assert_eq!(err.to_string(), "offline: plugins update needs the network");
+}
+
+/// A registry that serves the signed `style` 1.3.0 in `p` and lists the tags 1.2.0 and 1.3.0.
+fn style_registry(p: &signed_fixture::Published) -> Server {
+    let digest = p.digest.clone();
+    let manifest = p.manifest.clone();
+    let blobs = p.blobs.clone();
+    Server::start(move |req| {
+        let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
+            return Response::new(404);
+        };
+        if rest.starts_with("tags/list") {
+            return Response::new(200).json(&serde_json::json!({ "tags": ["1.2.0", "1.3.0"] }));
+        }
+        if let Some(reference) = rest.strip_prefix("manifests/") {
+            return if reference == "1.3.0" || reference == digest {
+                Response::new(200)
+                    .header("Content-Type", slopvac_plugins::oci::MEDIA_MANIFEST)
+                    .body(manifest.clone())
+            } else {
+                Response::new(404)
+            };
+        }
+        let wanted = rest.rsplit('/').next().unwrap_or_default();
+        blobs.get(wanted).map_or_else(
+            || Response::new(404),
+            |b| Response::new(200).body(b.clone()),
+        )
+    })
+}
+
+/// `style` 1.3.0, signed by the primary key, whose manifest targets extension API 2 and
+/// requires `b`.
+fn style_130() -> (signed_fixture::Key, signed_fixture::Published) {
+    let key = signed_fixture::Key::primary();
+    let manifest = format!(
+        "{}\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n",
+        common::plugin_manifest("style", "1.3.0", "data")
+            .replace("slopvac_api = 1", "slopvac_api = 2")
+    );
+    let p = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.3.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    (key, p)
+}
+
+fn pinned(registry: &str, key: &signed_fixture::Key) -> KeyPolicy {
+    KeyPolicy {
+        pinned: BTreeMap::from([(PinScope::new(registry, "acme"), vec![key.public()])]),
+        ..KeyPolicy::default()
+    }
+}
+
+#[test]
+fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
+    let f = Fixture::new();
+    let (key, p) = style_130();
+    let server = style_registry(&p);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let policy = pinned(&server.registry(), &key);
+
+    let ran = f.run(&["update"], true, |s| {
+        s.range("style", "^1.2").policy(policy).host_api(2)
+    });
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        ran.out,
+        "style: updated 1.2.0 to 1.3.0\n\
+         plugin `style`: extension API 1 \u{2192} 2\n\
+         plugin `style`: adds `b` to its requirements\n"
+    );
+}
+
+/// `style` 1.3.0, signed by the primary key, whose manifest has one `[[requires]]` entry for
+/// each id in `requires`.
+fn style_130_requiring(requires: &[&str]) -> (signed_fixture::Key, signed_fixture::Published) {
+    let key = signed_fixture::Key::primary();
+    let mut manifest = common::plugin_manifest("style", "1.3.0", "data");
+    for id in requires {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "writing to a `String` cannot fail"
+        )]
+        let _ = write!(
+            manifest,
+            "\n[[requires]]\nid = \"{id}\"\nversion = \"^1\"\n"
+        );
+    }
+    let p = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.3.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    (key, p)
+}
+
+/// Update `style` from a 1.2.0 entry that requires `locked` to a 1.3.0 whose manifest requires
+/// `requires`; returns the exit code, the output and the lock text after.
+fn update_requires(locked: &[&str], requires: &[&str]) -> (u8, String, String) {
+    let f = Fixture::new();
+    let (key, p) = style_130_requiring(requires);
+    let server = style_registry(&p);
+    let ids: Vec<String> = locked.iter().map(|id| format!("\"{id}\"")).collect();
+    let entry = oci_entry("style", "data", "1.2.0", &server.registry(), OTHER_HASH).replace(
+        "slopvac_api = 1\n",
+        &format!("slopvac_api = 1\nrequires = [{}]\n", ids.join(", ")),
+    );
+    f.write_lock(&[entry]);
+    let policy = pinned(&server.registry(), &key);
+
+    let ran = f.run(&["update"], true, |s| {
+        s.range("style", "^1.2").policy(policy)
+    });
+
+    let lock = fs::read_to_string(f.project().join(".slopvac/plugins.lock")).unwrap();
+    (ran.result.unwrap(), ran.out, lock)
+}
+
+/// The update line for a change of `requires` names only the side that changed, each id in
+/// backticks.
+#[rstest::rstest]
+#[case::added_one(&[], &["b"], "plugin `style`: adds `b` to its requirements")]
+#[case::added_two(&[], &["b", "c"], "plugin `style`: adds `b`, `c` to its requirements")]
+#[case::dropped_one(&["b"], &[], "plugin `style`: drops `b` from its requirements")]
+#[case::dropped_two(&["b", "c"], &[], "plugin `style`: drops `b`, `c` from its requirements")]
+#[case::changed_one(&["b"], &["c"], "plugin `style`: adds `c` to its requirements and drops `b`")]
+#[case::changed_two(
+    &["b", "c"],
+    &["d", "e"],
+    "plugin `style`: adds `d`, `e` to its requirements and drops `b`, `c`"
+)]
+fn update_names_the_requires_that_the_new_version_adds_or_drops(
+    #[case] locked: &[&str],
+    #[case] requires: &[&str],
+    #[case] line: &str,
+) {
+    let (code, out, _) = update_requires(locked, requires);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, format!("style: updated 1.2.0 to 1.3.0\n{line}\n"));
+}
+
+#[test]
+fn update_prints_no_requires_line_when_the_ids_stay_the_same() {
+    let (code, out, _) = update_requires(&["b"], &["b"]);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "style: updated 1.2.0 to 1.3.0\n");
+}
+
+#[test]
+fn two_requirements_on_one_id_record_and_name_the_id_once() {
+    let (code, out, lock) = update_requires(&[], &["b", "b"]);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out,
+        "style: updated 1.2.0 to 1.3.0\nplugin `style`: adds `b` to its requirements\n"
+    );
+    let lock = slopvac_plugins::lock::Lockfile::parse(&lock).unwrap();
+    let entry = lock.get(&"style".parse().unwrap()).unwrap();
+    assert_eq!(entry.requires, vec!["b".parse::<PackId>().unwrap()]);
+}
+
+#[test]
+fn outdated_leaves_the_plugin_store_unchanged() {
+    let f = Fixture::new();
+    let (key, p) = style_130();
+    let server = style_registry(&p);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let policy = pinned(&server.registry(), &key);
+    assert!(!f.cache().exists());
+
+    let ran = f.run(&["outdated"], true, |s| {
+        s.range("style", "^1.2").policy(policy)
+    });
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(ran.out.contains("1.3.0"), "{}", ran.out);
+    assert!(!f.cache().exists(), "outdated wrote into the plugin store");
 }
 
 // ---- trust and untrust --------------------------------------------------------------
@@ -2786,7 +2997,13 @@ mod conformance {
             "style",
             "1.0.0",
             FLOOR,
-            &[("plugin", b"#!/bin/sh\n")],
+            &[
+                ("plugin", b"#!/bin/sh\n"),
+                (
+                    "slopvac-plugin.toml",
+                    common::plugin_manifest("style", "1.0.0", "code").as_bytes(),
+                ),
+            ],
         );
         let new = signed_fixture::publish_as(
             signed_fixture::CODE_TYPE,
@@ -2795,7 +3012,13 @@ mod conformance {
             "style",
             "1.1.0",
             LATER,
-            &[("plugin", b"#!/bin/sh\nexit 0\n")],
+            &[
+                ("plugin", b"#!/bin/sh\nexit 0\n"),
+                (
+                    "slopvac-plugin.toml",
+                    common::plugin_manifest("style", "1.1.0", "code").as_bytes(),
+                ),
+            ],
         );
         let server = style_registry(&[("1.0.0", &old), ("1.1.0", &new)]);
         f.write_lock(&[format!(
@@ -3058,15 +3281,32 @@ fn signed_registry(releases: Vec<(&'static str, signed_fixture::Published)>) -> 
 fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
     let f = Fixture::new();
     let key = signed_fixture::Key::primary();
-    let files: &[(&str, &[u8])] = &[("pack.toml", b"id = \"style\"\n")];
-    let v120 = signed_fixture::publish(&key, "acme", "style", "1.2.0", NOT_BEFORE, files);
+    let (m120, m130) = (
+        common::plugin_manifest("style", "1.2.0", "data"),
+        common::plugin_manifest("style", "1.3.0", "data"),
+    );
+    let pack: &[u8] = b"id = \"style\"\n";
+    let v120 = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.2.0",
+        NOT_BEFORE,
+        &[
+            ("pack.toml", pack),
+            ("slopvac-plugin.toml", m120.as_bytes()),
+        ],
+    );
     let v130 = signed_fixture::publish(
         &key,
         "acme",
         "style",
         "1.3.0",
         "2026-11-05T00:00:00Z",
-        files,
+        &[
+            ("pack.toml", pack),
+            ("slopvac-plugin.toml", m130.as_bytes()),
+        ],
     );
     let digest = v130.digest.clone();
     let entry = format!(

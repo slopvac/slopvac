@@ -37,15 +37,17 @@
 //! through a directory handle that never follows a link, reads at most 1 MiB,
 //! and holds an exclusive lock on a guard file ([`GUARD_PATH`]) from read to
 //! write.
-//! Update does not extract anything; `plugins sync` installs the new lock.
+//! Update does not extract anything; `plugins sync` installs the new lock. It caches the
+//! verified pack layer, as sync does, and reads its manifest from that copy.
 //!
-//! `slopvac_api` and `requires` are carried over from the old entry. The kind is the one that
-//! the verified artifact type names, so a new version may change it.
-// STUB(slopvac-8l4.9.36): the new version's values come from its pack manifest,
-// and no manifest reader exists yet. Until the swap lands, an update that
-// changes them needs a hand edit of the lock.
+//! The kind is the one that the verified artifact type names, so a new version may change it.
+//! `slopvac_api` and the `requires` ids come from the manifest of the new version, after its id,
+//! version and kind are checked against what was verified ([`SyncError::ManifestMismatch`]).
+//! A version whose `slopvac_api` this build does not implement is refused
+//! ([`SyncError::ApiUnsupported`]), and the old entry stays. The report names each change of
+//! `slopvac_api` or `requires` ([`PackUpdate::api_change`], [`PackUpdate::requires_change`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -57,25 +59,26 @@ use std::time::{Duration, Instant};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
+use slopvac_model::ApiVersion;
 use thiserror::Error;
 
 use crate::apply::ApplyError;
 use crate::apply::fs::{self, Current, Expect, nonblocking};
 
+use crate::extract::{Limits, manifest_of_targz};
 use crate::lock::{
     LockError, LockedPack, Lockfile, MAX_LOCK_BYTES, PackId, PackKind, Signature, Source,
     SourceKind, Version, VersionReq, outdated,
 };
+use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
-use crate::oci::{Client, MEDIA_MANIFEST, Reference, Target, valid_tag};
+use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_tag};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
-use crate::sign::{
-    Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, SignError, fetch_and_verify,
-};
+use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, MEDIA_PACK_LAYER, Network, SyncError,
-    kind_of_artifact_type,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, kind_of_artifact_type,
+    payload_layer, update_layer,
 };
 
 /// The lock file, relative to the project root.
@@ -181,6 +184,31 @@ pub struct PackUpdate {
     /// The newest stable version above the lock that the range excludes, when
     /// it is newer than what update chose. Changing the range is up to the user.
     pub outside_range: Option<Version>,
+    /// The `slopvac_api` of the old entry and of the new one, when the update changed it.
+    pub api_change: Option<(u64, u64)>,
+    /// What the update changed in `requires`, when it changed anything.
+    pub requires_change: Option<RequiresChange>,
+}
+
+/// The ids that the new version of a plugin requires and the old one did not, and the reverse.
+/// Each list is sorted, and at least one is not empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiresChange {
+    /// Ids that only the new version requires.
+    pub added: Vec<PackId>,
+    /// Ids that the installed version requires and the new one does not.
+    pub removed: Vec<PackId>,
+}
+
+impl RequiresChange {
+    /// The change from `old` to `new`, or `None` when both hold the same ids.
+    fn between(old: &[PackId], new: &[PackId]) -> Option<Self> {
+        let old: BTreeSet<&PackId> = old.iter().collect();
+        let new: BTreeSet<&PackId> = new.iter().collect();
+        let added: Vec<PackId> = new.difference(&old).map(|id| (*id).clone()).collect();
+        let removed: Vec<PackId> = old.difference(&new).map(|id| (*id).clone()).collect();
+        (!added.is_empty() || !removed.is_empty()).then_some(Self { added, removed })
+    }
 }
 
 /// What update did, sorted by pack id.
@@ -214,27 +242,47 @@ type GuardWaitHook = Arc<dyn Fn() + Send + Sync>;
 
 /// Resolves newer pack versions and rewrites the lock.
 pub struct Updater<'a> {
+    store: &'a Store,
     network: Network<'a>,
     policy: &'a KeyPolicy,
     revocations: &'a Revocations,
     guard_timeout: Duration,
     listing_budget: u64,
     guard_wait_hook: Option<GuardWaitHook>,
+    host_api: u64,
 }
 
 impl<'a> Updater<'a> {
-    /// `policy` carries the keys; `revocations` says where the revocation list
-    /// comes from and is cached.
+    /// `store` is the plugin store, where update caches the verified pack layer of each new
+    /// version. `policy` carries the keys; `revocations` says where the revocation list comes
+    /// from and is cached.
     #[must_use]
-    pub fn new(network: Network<'a>, policy: &'a KeyPolicy, revocations: &'a Revocations) -> Self {
+    pub fn new(
+        store: &'a Store,
+        network: Network<'a>,
+        policy: &'a KeyPolicy,
+        revocations: &'a Revocations,
+    ) -> Self {
         Self {
+            store,
             network,
             policy,
             revocations,
             guard_timeout: GUARD_TIMEOUT,
             listing_budget: LISTING_BUDGET_BYTES,
             guard_wait_hook: None,
+            host_api: u64::from(ApiVersion::highest_supported().get()),
         }
+    }
+
+    /// Test seam: take `api` as the highest extension API this build implements, so a test can
+    /// update to a version that raises `slopvac_api`. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_host_api(mut self, api: u64) -> Self {
+        self.host_api = api;
+        self
     }
 
     /// Test seam: `hook` runs each time update finds the guard held and is
@@ -353,11 +401,16 @@ impl<'a> Updater<'a> {
                     .clone()
                     .filter(|n| *n > o.update.clone().unwrap_or_else(|| pack.version.clone()))
             });
+            let mut api_change = None;
+            let mut requires_change = None;
             let outcome = if let Some(e) = results.remove(&pack.id) {
                 Outcome::Refused(e)
             } else if let (Some(version), Some(repo)) = (target, repos.get(&pack.id)) {
-                match resolve(client, self.policy, &current.list, pack, repo, &version) {
+                match self.resolve(client, &current.list, pack, repo, &version) {
                     Ok(entry) => {
+                        api_change = (entry.slopvac_api != pack.slopvac_api)
+                            .then_some((pack.slopvac_api, entry.slopvac_api));
+                        requires_change = RequiresChange::between(&pack.requires, &entry.requires);
                         if let Some(slot) = next.iter_mut().find(|p| p.id == pack.id) {
                             *slot = entry;
                         }
@@ -373,6 +426,8 @@ impl<'a> Updater<'a> {
                 locked: pack.version.clone(),
                 outcome,
                 outside_range,
+                api_change,
+                requires_change,
             });
         }
 
@@ -621,116 +676,170 @@ fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError
     })
 }
 
-/// Fetches, verifies and checks `version` of `pack`; returns the new entry.
-fn resolve(
-    client: &Client,
-    policy: &KeyPolicy,
-    revoked: &RevocationList,
-    pack: &LockedPack,
-    repository: &Reference,
-    version: &Version,
-) -> Result<LockedPack, SyncError> {
-    let id = &pack.id;
-    let layout = |why: &str| SyncError::Layout {
-        id: id.clone(),
-        why: why.to_owned(),
-    };
-    let fetch = |source| SyncError::Fetch {
-        id: id.clone(),
-        source,
-    };
-    let tag = version.to_string();
-    let fetched = client
-        .fetch_manifest(&repository.with_target(Target::Tag(tag.clone())))
-        .map_err(fetch)?;
-    if fetched.media_type != MEDIA_MANIFEST {
-        return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
-    }
-    if revoked.revokes_digest(fetched.digest.as_str()) {
-        return Err(SyncError::Revoked {
+impl Updater<'_> {
+    /// Fetches, verifies and checks `version` of `pack`; returns the new entry.
+    fn resolve(
+        &self,
+        client: &Client,
+        revoked: &RevocationList,
+        pack: &LockedPack,
+        repository: &Reference,
+        version: &Version,
+    ) -> Result<LockedPack, SyncError> {
+        let id = &pack.id;
+        let layout = |why: &str| SyncError::Layout {
             id: id.clone(),
-            what: messages::revoked_artifact(&fetched.digest),
-        });
-    }
-    let manifest = fetched
-        .manifest()
-        .map_err(|e| layout(&messages::manifest_parse(&e)))?;
-    let mut payload = manifest
-        .layers
-        .iter()
-        .filter(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG);
-    let (Some(layer), None) = (payload.next(), payload.next()) else {
-        return Err(layout(SyncPhrase::OneLayer.as_static()));
-    };
-    if layer.media_type != MEDIA_PACK_LAYER {
-        return Err(layout(SyncPhrase::LayerNotArchive.as_static()));
+            why: why.to_owned(),
+        };
+        let fetch = |source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        };
+        let tag = version.to_string();
+        let fetched = client
+            .fetch_manifest(&repository.with_target(Target::Tag(tag.clone())))
+            .map_err(fetch)?;
+        if fetched.media_type != MEDIA_MANIFEST {
+            return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
+        }
+        if revoked.revokes_digest(fetched.digest.as_str()) {
+            return Err(SyncError::Revoked {
+                id: id.clone(),
+                what: messages::revoked_artifact(&fetched.digest),
+            });
+        }
+        let manifest = fetched
+            .manifest()
+            .map_err(|e| layout(&messages::manifest_parse(&e)))?;
+        let layer = payload_layer(&manifest, &Limits::default()).map_err(layout)?;
+
+        let namespace = repository.repository.split('/').next().unwrap_or_default();
+        let by_digest = repository.with_target(Target::Digest(fetched.digest.clone()));
+        let locked_version = pack.version.to_string();
+        let expect = Expectation {
+            id: id.as_str(),
+            registry: &repository.registry,
+            namespace,
+            version: &tag,
+            // A new version may change kind: the lock records the kind that the signed type names.
+            artifact_types: &[ARTIFACT_TYPE_DATA, ARTIFACT_TYPE_CODE],
+            floor: pack
+                .signature
+                .as_ref()
+                .map(|s| (locked_version.as_str(), s.not_before.as_str())),
+            allow_downgrade: false,
+        };
+        let verified = fetch_and_verify(client, &by_digest, &manifest, self.policy, &expect)
+            .map_err(|source| SyncError::Sign {
+                id: id.clone(),
+                source,
+            })?;
+        let kind = verified_kind(id, &verified.statement().artifact_type)?;
+        let key_id = verified.key().key_id();
+        if revoked.revokes_key(&key_id) {
+            return Err(SyncError::Revoked {
+                id: id.clone(),
+                what: messages::revoked_key(&key_id),
+            });
+        }
+
+        let (slopvac_api, requires) =
+            self.manifest_fields(client, &by_digest, layer, pack, version, kind)?;
+
+        let source_text = match &repository.target {
+            Target::Digest(_) => format!(
+                "oci://{}/{}@{}",
+                repository.registry, repository.repository, fetched.digest
+            ),
+            Target::Tag(_) => format!(
+                "oci://{}/{}:{tag}",
+                repository.registry, repository.repository
+            ),
+        };
+        let invalid = |why: String| SyncError::Source {
+            id: id.clone(),
+            why,
+        };
+        Ok(LockedPack {
+            id: id.clone(),
+            kind,
+            version: version.clone(),
+            slopvac_api,
+            source: Source::from_str(&source_text).map_err(|e| invalid(e.to_string()))?,
+            digest: fetched
+                .digest
+                .as_str()
+                .parse()
+                .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
+            signature: Some(Signature {
+                key_id: key_id
+                    .parse()
+                    .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
+                not_before: verified
+                    .statement()
+                    .not_before
+                    .parse()
+                    .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
+            }),
+            requires,
+        })
     }
 
-    let namespace = repository.repository.split('/').next().unwrap_or_default();
-    let by_digest = repository.with_target(Target::Digest(fetched.digest.clone()));
-    let locked_version = pack.version.to_string();
-    let expect = Expectation {
-        id: id.as_str(),
-        registry: &repository.registry,
-        namespace,
-        version: &tag,
-        // A new version may change kind: the lock records the kind that the signed type names.
-        artifact_types: &[ARTIFACT_TYPE_DATA, ARTIFACT_TYPE_CODE],
-        floor: pack
-            .signature
-            .as_ref()
-            .map(|s| (locked_version.as_str(), s.not_before.as_str())),
-        allow_downgrade: false,
-    };
-    let verified =
-        fetch_and_verify(client, &by_digest, &manifest, policy, &expect).map_err(|source| {
-            SyncError::Sign {
+    /// `slopvac_api` and the `requires` ids of `version` of `pack`, from the manifest in its pack
+    /// layer `layer`. The caller has verified the manifest that names `layer` and checked it
+    /// against the revocation list. The layer comes from [`update_layer`] under the store lock,
+    /// which removes nothing from the store, and the manifest is read from the private copy,
+    /// under every extraction rule and limit. Its id, version and kind must be those that update
+    /// verified.
+    fn manifest_fields(
+        &self,
+        client: &Client,
+        by_digest: &Reference,
+        layer: &Descriptor,
+        pack: &LockedPack,
+        version: &Version,
+        kind: PackKind,
+    ) -> Result<(u64, Vec<PackId>), SyncError> {
+        let id = &pack.id;
+        let staged = {
+            let _lock = self.store.lock()?;
+            update_layer(self.store, id, by_digest, layer, client)?
+        };
+        let bytes = manifest_of_targz(staged.reader(), Limits::default()).map_err(|source| {
+            SyncError::Extract {
                 id: id.clone(),
                 source,
             }
         })?;
-    let kind = verified_kind(id, &verified.statement().artifact_type)?;
-    let key_id = verified.key().key_id();
-    if revoked.revokes_key(&key_id) {
-        return Err(SyncError::Revoked {
+        drop(staged);
+        let head = ManifestHead::parse(id, bytes.as_deref())?;
+        let differs = |field| SyncError::ManifestMismatch {
             id: id.clone(),
-            what: messages::revoked_key(&key_id),
-        });
+            field,
+        };
+        if head.id() != Some(id.as_str()) {
+            return Err(differs("id"));
+        }
+        if head
+            .version()
+            .and_then(|v| v.parse::<Version>().ok())
+            .as_ref()
+            != Some(version)
+        {
+            return Err(differs("version"));
+        }
+        if head.kind() != kind.as_str() {
+            return Err(differs("kind"));
+        }
+        let (slopvac_api, requires) = head.lock_fields(id)?;
+        if slopvac_api > self.host_api {
+            return Err(SyncError::ApiUnsupported {
+                id: id.clone(),
+                version: version.clone(),
+                api: slopvac_api,
+                locked: pack.slopvac_api,
+            });
+        }
+        Ok((slopvac_api, requires))
     }
-
-    let source_text = match &repository.target {
-        Target::Digest(_) => format!(
-            "oci://{}/{}@{}",
-            repository.registry, repository.repository, fetched.digest
-        ),
-        Target::Tag(_) => format!(
-            "oci://{}/{}:{tag}",
-            repository.registry, repository.repository
-        ),
-    };
-    let invalid = |why: String| SyncError::Source {
-        id: id.clone(),
-        why,
-    };
-    Ok(LockedPack {
-        version: version.clone(),
-        source: Source::from_str(&source_text).map_err(|e| invalid(e.to_string()))?,
-        digest: fetched
-            .digest
-            .as_str()
-            .parse()
-            .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
-        signature: Some(Signature {
-            key_id: key_id
-                .parse()
-                .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
-            not_before: verified
-                .statement()
-                .not_before
-                .parse()
-                .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
-        }),
-        kind,
-        ..pack.clone()
-    })
 }
