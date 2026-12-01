@@ -382,7 +382,7 @@ pub(crate) fn update_layer(
         }
         Lookup::Damaged => {
             let tmp = pull_layer(store, id, reference, layer, client)?;
-            Store::stage_download(tmp, &layer.digest)
+            store.stage_download(id, tmp, &layer.digest, layer.size)
         }
     }
 }
@@ -1024,15 +1024,15 @@ impl<'a> Syncer<'a> {
             }
             Acquired::Archive(archive) => archive,
         };
-        // The copy was verified when acquisition made it. It is extracted from its own handle, and
-        // dropped (removed) when this function returns.
-        let done = extract_targz_accepting(
-            archive.reader(),
-            &self.store.trees(),
-            self.limits,
-            |manifest| Self::check_manifest(pack, manifest),
-        )
+        // The copy was verified when acquisition made it and closed. It is reopened and checked
+        // again through the staging handle, extracted from that handle, and dropped (removed)
+        // when this function returns.
+        let file = archive.open()?;
+        let done = extract_targz_accepting(&file, &self.store.trees(), self.limits, |manifest| {
+            Self::check_manifest(pack, manifest)
+        })
         .map_err(extract)??;
+        drop(file);
         drop(archive);
         #[cfg(feature = "test-support")]
         self.store.observe(&done.root);
