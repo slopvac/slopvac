@@ -1786,6 +1786,7 @@ pub fn tree_hash_capturing_probed(
             after_read: Some(after_read),
         },
         tree_budget,
+        None,
     )?;
     Ok((hash, kept.remove(name)))
 }
@@ -1813,6 +1814,7 @@ pub fn tree_hash_capturing_files_probed(
             after_read: Some(after_read),
         },
         tree_budget,
+        None,
     )
 }
 
@@ -1927,7 +1929,14 @@ fn hash_walk(
     keep: &Keep<'_>,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    hash_walk_with(dir, keep, after_hash, &mut Hooks::default(), MAX_TREE_BYTES)
+    hash_walk_with(
+        dir,
+        keep,
+        after_hash,
+        &mut Hooks::default(),
+        MAX_TREE_BYTES,
+        None,
+    )
 }
 
 /// [`hash_walk`] with the tree byte budget given, and `before_read` called for each file after its
@@ -1943,6 +1952,7 @@ fn hash_walk_with(
     after_hash: &mut dyn FnMut(&str, &Path),
     hooks: &mut Hooks<'_>,
     tree_budget: u64,
+    mut digests: Option<&mut FileDigests>,
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
     let dir = normalised(dir);
     let dir = dir.as_path();
@@ -2082,6 +2092,9 @@ fn hash_walk_with(
                 };
                 after_hash(&rel, &child);
                 budget -= len;
+                if let Some(d) = digests.as_deref_mut() {
+                    d.insert(rel.clone(), sha);
+                }
                 files.push(FileRecord {
                     path: rel,
                     executable: false,
@@ -2173,8 +2186,42 @@ pub(crate) fn verify_tree_keeping(
     expected: &TreeHash,
     keep: Option<(&str, u64)>,
 ) -> Result<Option<Vec<u8>>, ExtractError> {
+    verify_tree_inner(dir, expected, keep, None)
+}
+
+/// The sha256 of each file of a tree, by relative path, as one hash pass read it.
+pub(crate) type FileDigests = std::collections::BTreeMap<String, [u8; 32]>;
+
+/// [`verify_tree_keeping`], and the sha256 of every file as the verifying pass read it. A caller
+/// that checks a file it reads again against these digests uses only bytes the tree hash covers.
+///
+/// # Errors
+/// As [`verify_tree_keeping`].
+pub(crate) fn verify_tree_recording(
+    dir: &Path,
+    expected: &TreeHash,
+    keep: Option<(&str, u64)>,
+) -> Result<(Option<Vec<u8>>, FileDigests), ExtractError> {
+    let mut digests = FileDigests::new();
+    let kept = verify_tree_inner(dir, expected, keep, Some(&mut digests))?;
+    Ok((kept, digests))
+}
+
+fn verify_tree_inner(
+    dir: &Path,
+    expected: &TreeHash,
+    keep: Option<(&str, u64)>,
+    digests: Option<&mut FileDigests>,
+) -> Result<Option<Vec<u8>>, ExtractError> {
     let rule = keep.map_or(Keep::Nothing, |(name, cap)| Keep::Sized(name, cap));
-    match hash_walk(dir, &rule, &mut |_, _| {}) {
+    match hash_walk_with(
+        dir,
+        &rule,
+        &mut |_, _| {},
+        &mut Hooks::default(),
+        MAX_TREE_BYTES,
+        digests,
+    ) {
         Ok((actual, mut kept)) if actual == *expected => {
             Ok(keep.and_then(|(name, _)| kept.remove(name)))
         }

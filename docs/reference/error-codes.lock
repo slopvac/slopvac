@@ -1592,6 +1592,7 @@ plugins-pyenv-wheel-holds text
 plugins-pyenv-wheel-no-path text
 plugins-pyenv-wheel-not-regular text
 plugins-pyenv-wheel-not-table text
+plugins-pyenv-wheel-pin-conflict text
 plugins-pyenv-wheel-refused text
 plugins-pyenv-wheels-too-big text
 plugins-pyenv-writing-record text

@@ -86,7 +86,7 @@ pub use runtime::{
     MANIFEST_FILE, PythonRuntime, RuntimeError, RuntimeResult, TomlCause, pep440_specifier,
 };
 
-use crate::extract::{Evicted, ExtractError, TreeHash, evict, verify_tree_keeping};
+use crate::extract::{Evicted, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 use crate::sign::canonical_json;
@@ -806,14 +806,20 @@ impl EnvStore {
     /// that the verifying pass hashed. The build then installs only private copies of the
     /// wheels, each checked against this lock, so nothing the build uses is read from the tree
     /// again (slopvac-8l4.9.111).
-    fn verified_lock(&self, plugin_root: &Path, tree: &TreeHash) -> Result<PyLock, PyEnvError> {
-        let kept = verify_tree_keeping(plugin_root, tree, Some((LOCK_FILE, MAX_LOCK_BYTES)))
-            .map_err(|e| match e {
-                ExtractError::CaptureLimit { .. } => {
-                    PyEnvError::Lock(PyenvPhrase::LockTooLarge.as_static().into())
-                }
-                e => e.into(),
-            })?;
+    fn verified_lock(
+        &self,
+        plugin_root: &Path,
+        tree: &TreeHash,
+    ) -> Result<(PyLock, FileDigests), PyEnvError> {
+        let (kept, digests) =
+            verify_tree_recording(plugin_root, tree, Some((LOCK_FILE, MAX_LOCK_BYTES))).map_err(
+                |e| match e {
+                    ExtractError::CaptureLimit { .. } => {
+                        PyEnvError::Lock(PyenvPhrase::LockTooLarge.as_static().into())
+                    }
+                    e => e.into(),
+                },
+            )?;
         #[cfg(feature = "test-support")]
         if let Some(AfterVerify(hook)) = &self.after_verify {
             hook(plugin_root);
@@ -824,7 +830,7 @@ impl EnvStore {
                 &self.project,
             ))(io::Error::from(io::ErrorKind::NotFound))
         })?;
-        PyLock::from_bytes(bytes)
+        PyLock::from_bytes(bytes).map(|lock| (lock, digests))
     }
 
     /// Build the environment for the verified plugin tree at `plugin_root`,
@@ -844,7 +850,7 @@ impl EnvStore {
         supported_platform()?;
         installer.check()?;
         let project = self.project.as_path();
-        let lock = self.verified_lock(plugin_root, tree)?;
+        let (lock, digests) = self.verified_lock(plugin_root, tree)?;
         lock.verify_wheels(plugin_root)?;
 
         create_private_dir(&self.root, project)?;
@@ -870,7 +876,7 @@ impl EnvStore {
         );
         let env = staging.0.join("env");
         let wheels = staging.0.join("wheels");
-        lock.stage_wheels(plugin_root, &wheels)?;
+        lock.stage_wheels(plugin_root, &wheels, &digests)?;
         lock.verify_wheels(&wheels)?;
 
         let final_root = self.root.join(&key);

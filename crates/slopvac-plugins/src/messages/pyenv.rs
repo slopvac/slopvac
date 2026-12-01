@@ -239,6 +239,15 @@ pub(crate) enum PyenvText {
         actual: String,
         pinned: String,
     },
+    /// The lock pins one wheel path to two different hashes.
+    #[code("plugins-pyenv-wheel-pin-conflict")]
+    #[text("`{path}` is pinned to two hashes: {first} and {second}")]
+    WheelPinConflict {
+        #[display_path]
+        path: String,
+        first: String,
+        second: String,
+    },
     /// A wheel holds an entry that may not be installed.
     #[code("plugins-pyenv-wheel-holds")]
     #[text("`{path}` holds `{name}`, {why}")]
