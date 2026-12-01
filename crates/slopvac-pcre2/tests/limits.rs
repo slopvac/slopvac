@@ -2,11 +2,16 @@
 //! and neither depends on wall-clock time. Each test asserts the error, not how long it
 //! took to arrive.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::print_stderr,
+    reason = "test code: it prints diagnostics to the test log"
+)]
 
 use rstest::rstest;
 use slopvac_pcre2::{Limits, MatchError, Options, Regex};
 
 /// Targets where PCRE2's JIT is available and the build must have produced it, as in `jit.rs`.
+/// Another target may have a JIT too, such as musl with the bundled PCRE2.
 const JIT_EXPECTED: bool = cfg!(all(
     any(target_arch = "x86_64", target_arch = "aarch64"),
     any(target_os = "macos", target_os = "linux"),
@@ -306,8 +311,10 @@ fn a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_polic
 
 /// `pcre2-sys` 0.2.10 has no binding for `pcre2_set_callout`, so the wrapper sets no callout
 /// function, and PCRE2 passes over a callout. It changes no match: `ab` is found at bytes 0..2
-/// and 4..6 of `ab xab`, on either engine. A JIT case checks that the pattern has JIT code on a
-/// target that has a JIT, so it cannot pass on the interpreter.
+/// and 4..6 of `ab xab`, on either engine. An interpreter case checks that the regex has no JIT
+/// code. A JIT case checks that it has JIT code, so it cannot pass on the interpreter. JIT code
+/// is required on the targets of `JIT_EXPECTED` and accepted on any other target; where a target
+/// has no JIT, the JIT case prints that it did not run and returns.
 #[rstest]
 #[case::numbered_interpreter(r"a(?C1)b", false)]
 #[case::numbered_jit(r"a(?C1)b", true)]
@@ -315,7 +322,21 @@ fn a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_polic
 #[case::string_jit(r#"a(?C"tag")b"#, true)]
 fn a_callout_changes_no_match(#[case] pattern: &str, #[case] jit: bool) {
     let re = Regex::new(pattern, Options::new().jit(jit)).unwrap();
-    assert_eq!(re.is_jit(), jit && JIT_EXPECTED, "JIT code for {pattern:?}");
+    if jit {
+        assert!(
+            re.is_jit() || !JIT_EXPECTED,
+            "this target must have a PCRE2 JIT, but {pattern:?} compiled without JIT code"
+        );
+        if !re.is_jit() {
+            eprintln!("skipped: this target has no PCRE2 JIT");
+            return;
+        }
+    } else {
+        assert!(
+            !re.is_jit(),
+            "{pattern:?} has JIT code without the JIT option"
+        );
+    }
     assert_eq!(re.find_all("ab xab"), Ok(vec![0..2, 4..6]));
 }
 

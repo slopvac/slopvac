@@ -353,8 +353,8 @@ impl Drop for OwnedChild {
 
 /// Split a fixture's pids, where `pids[0]` is in the plugin's process group and
 /// the rest left it, into those the host kills and those it only reports.
-/// Only Linux binds a process outside the group to its id (a pidfd). Elsewhere
-/// the host leaves it to the test to end (residual risk R2).
+/// Only Linux binds a process outside the group to its id (a pidfd). Without a
+/// pidfd, on Linux too, the host leaves it to the test to end (residual risk R2).
 pub fn reach(pids: &[i32]) -> (&[i32], &[i32]) {
     pids.split_at(if cfg!(target_os = "linux") {
         pids.len()
