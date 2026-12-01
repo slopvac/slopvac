@@ -195,6 +195,22 @@ pub fn tight() -> HostConfig {
     }
 }
 
+/// `c` with a teardown that leaves every process outside the plugin's group
+/// running: the table helper prints nothing, which the host refuses, so the
+/// walk finds no descendant, and the launcher gets no time to clear what is
+/// left below it.
+pub fn blind_teardown(mut c: HostConfig) -> HostConfig {
+    c.process_table = Some(slopvac_plugins::process::TableSource {
+        program: "/bin/true".into(),
+        args: Vec::new(),
+        deadline: Duration::from_secs(2),
+        max_held: 1024,
+        signals: None,
+    });
+    c.launcher_sweep = Duration::ZERO;
+    c
+}
+
 /// A bound for "the host did not hang": the hanging fixtures sleep 300 s.
 pub const NO_HANG: Duration = Duration::from_secs(20);
 
@@ -237,11 +253,18 @@ pub fn code<T: std::fmt::Debug, E: Coded>(r: &Result<T, E>) -> String {
         .to_owned()
 }
 
+/// Whether a process with id `pid` exists, a zombie included, from a signal-0
+/// probe. Only "no such process" reads as gone: any other answer fails the
+/// test, so a probe that cannot run never passes for a dead process.
 pub fn alive(pid: i32) -> bool {
-    Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .output()
-        .is_ok_and(|o| o.status.success())
+    let Some(target) = rustix::process::Pid::from_raw(pid) else {
+        panic!("cannot probe process {pid}: not a process id");
+    };
+    match rustix::process::test_kill_process(target) {
+        Ok(()) => true,
+        Err(rustix::io::Errno::SRCH) => false,
+        Err(e) => panic!("cannot probe process {pid}: {e}"),
+    }
 }
 
 pub fn wait_gone(pids: &[i32]) -> bool {
@@ -263,6 +286,68 @@ pub fn wait_gone_within(pids: &[i32], limit: Duration) -> bool {
 pub fn end(pids: &[i32]) {
     for p in pids {
         let _ = Command::new("kill").args(["-9", &p.to_string()]).status();
+    }
+}
+
+/// Ends `pids` when it drops during a panic, so a failed probe or check never
+/// skips the test's own process cleanup. A test that runs to its end cleans
+/// up as before, so the guard changes nothing on that path.
+#[must_use = "the guard ends the processes only while it is held"]
+pub struct EndOnPanic(pub Vec<i32>);
+
+impl EndOnPanic {
+    /// Ends the guard's duty once the test has ended its processes itself, so
+    /// a later failed check never signals an id that another process may hold.
+    pub fn disarm(mut self) {
+        self.0.clear();
+    }
+}
+
+impl Drop for EndOnPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            end(&self.0);
+        }
+    }
+}
+
+/// A child that the test spawned and owns. Its id stays bound to it until
+/// the reap, so `finish` and the drop, on unwind too, signal only this child,
+/// and nothing signals it after the reap.
+pub struct OwnedChild(Option<std::process::Child>);
+
+impl OwnedChild {
+    pub fn new(child: std::process::Child) -> Self {
+        Self(Some(child))
+    }
+
+    /// The child, until `finish` reaps it.
+    pub fn get_mut(&mut self) -> &mut std::process::Child {
+        self.0
+            .as_mut()
+            .expect("the child is held until it is reaped")
+    }
+
+    /// Kill and reap the child now. `kill` succeeds on a child that has
+    /// exited already, so any error from it or from the reap fails the test.
+    /// A second call does nothing.
+    pub fn finish(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            child.kill().expect("cannot kill the owned child");
+            child.wait().expect("cannot reap the owned child");
+        }
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            // Best effort: the drop runs when the test did not call `finish`,
+            // which is on unwind, where the test has failed already and a
+            // second panic would abort the whole run.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -338,3 +423,12 @@ pub fn scratch(name: &str) -> PathBuf {
 
 #[cfg(unix)]
 pub mod fake_uv;
+
+#[cfg(target_os = "linux")]
+mod bound;
+#[cfg(target_os = "linux")]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
+pub use bound::EndBound;
