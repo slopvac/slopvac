@@ -170,7 +170,7 @@ fn sync_with_the_flag_accepts_the_change_and_clears_the_floor() {
         "{}",
         ran.out
     );
-    assert!(floors(&f).is_empty());
+    assert_eq!(floors(&f), Vec::<Floor>::new());
 
     // The floor is gone, so the next sync needs no flag.
     let ran = f.run(&["sync"], false, |s| s.policy(first_party()));
@@ -231,7 +231,7 @@ fn trust_refuses_a_lock_that_moves_a_signed_id_to_a_git_source_and_records_nothi
             .contains("and the lock entry now has a git source;"),
         "{err}"
     );
-    assert!(TrustStore::open(f.state()).records().unwrap().is_empty());
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
 }
 
 #[test]
