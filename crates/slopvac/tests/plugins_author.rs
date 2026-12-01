@@ -291,6 +291,59 @@ fn validate_exits_1_for_a_provided_file_that_breaks_its_schema(
     assert!(ran.out.starts_with("error["), "{}", ran.out);
 }
 
+#[rstest::rstest]
+#[case::extends("schema_version = 3\nextends = [\"other:base\"]\n")]
+#[case::style("schema_version = 3\nstyles = [\"other:house\"]\n")]
+fn validate_does_not_resolve_the_names_a_provided_config_refers_to(#[case] text: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(&plugin, "configs", "configs/strict.toml", text);
+    sandbox.plugins(&["validate", "acme"]).code(0);
+}
+
+#[test]
+fn validate_checks_a_provided_config_that_shares_a_name_with_another_on_its_own() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        "[provides]\nconfigs = [\"a/strict.toml\", \"b/strict.toml\"]\n",
+    );
+    for (rel, text) in [
+        ("a/strict.toml", "schema_version = 3\n"),
+        ("b/strict.toml", "schema_version = 3\nbogus = 1\n"),
+    ] {
+        let path = plugin.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(ran.out.starts_with("error["), "{}", ran.out);
+}
+
+#[test]
+fn validate_refuses_two_provided_configs_with_the_same_name() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        "[provides]\nconfigs = [\"a/strict.toml\", \"b/strict.toml\"]\n",
+    );
+    for rel in ["a/strict.toml", "b/strict.toml"] {
+        let path = plugin.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "schema_version = 3\n").unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-invalid]: ") && ran.out.contains("acme:strict"),
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn validate_exits_1_for_a_rule_that_takes_the_id_of_a_core_rule() {
     let sandbox = Sandbox::new();
