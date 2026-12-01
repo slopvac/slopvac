@@ -4,7 +4,7 @@ Status: contract for 3.0. Threat model: `threat-model.md`, section 5.2 and the K
 
 The plugin index is a JSON document that lists data plugins and code plugins for discovery. `slopvac plugins search` reads it. The index tells a user which plugins exist and where to fetch them. It decides nothing about trust. The shape is [`plugin-index`](../../schemas/v3/plugin-index.schema.json), and the schema holds the field descriptions.
 
-2.x has no plugins and no index. Each statement below is a 3.0 requirement. Sections 1 to 4 specify one index document: its shape, its search and its untrusted input. Sections 5 to 10 specify how a search combines the default first-party index with the extra indexes that a project configures: where each comes from, how results merge, the cache, and failures. The code that fetches indexes belongs to `slopvac-8l4.9.62`, so the four `index-` codes of section 9 are reserved until that code emits them (policies.md, section 3.5).
+2.x has no plugins and no index. Each statement below is a 3.0 requirement. Sections 1 to 4 specify one index document: its shape, its search and its untrusted input. Sections 5 to 10 specify how a search combines the default first-party index with the extra indexes that a project configures: where each comes from, how results merge, the cache, and failures.
 
 ## 1. Document
 
@@ -102,7 +102,7 @@ Every index has its own cache file in the per-user cache directory (policies.md,
 
 ## 9. Failure and offline behaviour
 
-The exit codes are those of policies.md, section 3.5. A search that could not read every selected index is incomplete and exits 2, because the results cannot show that no plugin is missing. The four `index-` codes in this table are reserved and nothing emits them yet.
+The exit codes are those of policies.md, section 3.5. A search that could not read every selected index is incomplete and exits 2, because the results cannot show that no plugin is missing.
 
 | Situation | Behaviour |
 |---|---|
@@ -158,6 +158,16 @@ Adding an index grants nothing. An entry in an index, in any index, is a claim.
 | I24 | A cached extra index after its `source` changes in the config | The old cache is discarded and not shown. |
 | I25 | A config with 16 extra indexes, then 17, also when the 17 sit in an extended file | 16 loads. 17 exits 2 with `config-budget-exceeded`, `data.budget = "index-extra"` and `data.limit = 16`, before the duplicate-name check and any fetch. |
 | I26 | A refused `source` that holds `user:SECRET@` or `?token=SECRET`, and a wrong `name` in the same file | No rendered output, message or log holds `SECRET`. The field, the reason, the line and the column survive. |
-| I27 | An extra index that stalls or trickles its body, next to a good one | The stalled one is a failed fetch with the cache, the reserved `index-fetch-failed` notice and exit 2. The good one answers. |
+| I27 | An extra index that stalls or trickles its body, next to a good one | The stalled one is a failed fetch with the cache, the `index-fetch-failed` notice and exit 2. The good one answers. |
 
-The schema harness runs I1 and I2 in `tests/contract/test_schemas.py`. The Rust tests in `crates/slopvac-plugins/tests/index.rs` run I3 to I9 and repeat I1 and I2 against the reader. The config parts of I13, I23, I25 and I26 run in `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus). `crates/slopvac-plugins/tests/index_signed.rs` runs the verification parts of I10 to I12 with test keys in place of the compiled ones. The cache and search parts of I11 and I12, and I14 to I22, I24 and I27, wait for the index fetch code (`slopvac-8l4.9.62`), which adds their tests.
+These tests run the cases:
+
+- `tests/contract/test_schemas.py`, the schema harness: I1 and I2.
+- `crates/slopvac-plugins/tests/index.rs`: I3 to I9, and I1 and I2 again against the reader.
+- `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus): the config parts of I13, I23, I25 and I26.
+- `crates/slopvac-plugins/tests/index_signed.rs`: I10 to I12, with test keys in place of the compiled ones, and the cache and search parts of I11 and I12.
+- `crates/slopvac-plugins/tests/index_cache.rs`: I15 to I18 and I24.
+- `crates/slopvac-plugins/tests/index_fetch.rs`: I20 to I22 and I27.
+- `crates/slopvac/tests/plugins.rs`: I13, I14 and the offline cases of I21, through `slopvac plugins search`.
+
+I19 has no test of its own, because no index code path reads or writes the key policy (section 10).

@@ -516,11 +516,53 @@ pub(crate) fn with_plugin_runner<T>(
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy);
     let runner = Runner::new(dirs, network, &policy, &revocations, now)
         .with_configured_packs(configured)
+        .with_indexes(index_specs(config))
+        .with_index_cache(slopvac_plugins::index::IndexCache::new(index_cache_dir(
+            env,
+        )?))
         .with_core_version(env!("CARGO_PKG_VERSION"))
         .with_loader(&loader)
         .with_trusted_env(trusted_env)
         .with_locked(ci);
     f(&runner, &loader)
+}
+
+/// The indexes that `plugins search` reads, in search order: the default index unless
+/// `[index] default = false`, then each `[[index.extra]]` entry in config order
+/// (plugin-index.md, section 6). The config loader has already checked the table, so an entry
+/// without a name or a source cannot reach here.
+fn index_specs(
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> Vec<slopvac_plugins::index::IndexSpec> {
+    use slopvac_plugins::index::IndexSpec;
+    let table = config.and_then(|c| c.project_value(&["index"]));
+    let table = table.as_ref();
+    let default = table
+        .and_then(|t| t.get("default"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let mut specs = Vec::new();
+    if default {
+        specs.push(IndexSpec::default_index());
+    }
+    if let Some(serde_json::Value::Array(extras)) = table.and_then(|t| t.get("extra")) {
+        for extra in extras {
+            let field = |k: &str| extra.get(k).and_then(serde_json::Value::as_str);
+            if let (Some(name), Some(source)) = (field("name"), field("source")) {
+                specs.push(IndexSpec::extra(name, source));
+            }
+        }
+    }
+    specs
+}
+
+/// The cache of the plugin indexes: `plugin-index` in the per-user cache directory
+/// (policies.md, section 1.8).
+fn index_cache_dir(env: &dyn Env) -> Result<PathBuf, CliError> {
+    let lookup = |name: &str| env.var(name).ok_or(std::env::VarError::NotPresent);
+    slopvac_fs::cache_dir_with(&lookup, &std::env::home_dir)
+        .map(|dir| dir.join("plugin-index"))
+        .map_err(|e| plugins_setup_failed(&e.to_string()))
 }
 
 /// The current time in the form the plugins library reads.

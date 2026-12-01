@@ -530,7 +530,7 @@ A `fix` that fails for any other reason, such as an I/O error during the write, 
 
 The `slopvac plugins` group reports `plugin-not-code` when `plugins trust` or `plugins untrust` names a data plugin. Plugin-protocol.md, section 10, lists it with the other plugin host codes.
 
-The binary runs the `plugins` group. The subcommands `search`, `new`, `validate`, `test`, `build` and `publish` are not available yet: each reports `command-not-wired` and exits 2. The codes below are errors that the `slopvac-plugins` library returns. Each one exits 2, because slopvac did not finish the part of the run that it names. The `Raised by` column names the command that reports the code. Plugin-protocol.md, section 10, lists the codes of the plugin host, including `trust-key-missing`, `trust-key-mismatch`, `trust-key-unusable` and `plugin-usage`.
+The binary runs the `plugins` group. The subcommands `new`, `validate`, `test`, `build` and `publish` are not available yet: each reports `command-not-wired` and exits 2. The codes below are errors that the `slopvac-plugins` library returns. Each one exits 2, because slopvac did not finish the part of the run that it names. The `Raised by` column names the command that reports the code. Plugin-protocol.md, section 10, lists the codes of the plugin host, including `trust-key-missing`, `trust-key-mismatch`, `trust-key-unusable` and `plugin-usage`.
 
 <!-- codes:sync-trust begin -->
 | Code | Meaning | Raised by |
@@ -572,18 +572,15 @@ The binary runs the `plugins` group. The subcommands `search`, `new`, `validate`
 | `rotation-rollback` | The rotation's `notBefore` is not later than the `notBefore` of the rotation that set the pin. | `plugins rotate` |
 | `rotation-key-revoked` | The cached revocation list names the old key id or the new key id of the rotation. | `plugins rotate` |
 | `rotation-revocations-missing` | No revocation list was ever fetched on this machine, so slopvac cannot rule out a revoked key. An online `plugins sync` fetches it. | `plugins rotate` |
+| `index-fetch-failed` | A notice: an index could not be fetched or read. The cause is a network or HTTP error, a document over 32 MiB, or a document that fails the checks of plugin-index.md, section 4. The search shows that index's cache, if any, and exits 2. The notice names the index and never its source. | `plugins search` |
+| `index-signature-invalid` | A notice: the default index failed `sign::verify` against the compiled plugins key, or the build has no usable plugins key. The search shows the cache, if any, and exits 2. | `plugins search` |
+| `index-rollback` | A notice: the default index has an earlier version or an earlier `notBefore` than the cached floor. The search ignores it, shows the cache and exits 2. | `plugins search` |
+| `index-unknown` | `--index` named an index that the config does not define. The search reads no index. | `plugins search` |
 <!-- codes:sync-trust end -->
 
 Two notices come from the same revocation list. Neither blocks the run, so each leaves it complete. `revocation-list-missing` means that no list was ever fetched on this machine. `revocation-list-stale` means that the cached list is past its `expires`. Both appear in the report of an offline `plugins sync`. Threat-model.md, section 5.3, gives the freshness rules.
 
-Four codes of `plugins search` are reserved for the index fetch code (`slopvac-8l4.9.62`) and are not registered yet. Each joins this table in the change that first emits it, with its kind and exit. [plugin-index.md](plugin-index.md), section 9, gives the cases:
-
-- `index-fetch-failed`: an index could not be fetched or read. The search shows that index's cache, if any, and exits 2.
-- `index-signature-invalid`: the default index failed `sign::verify`. Same outcome.
-- `index-rollback`: the default index is older than the cached floor. Same outcome.
-- `index-unknown`: `--index` named an index that the config does not define. Exit 2.
-
-The search also reports `offline-network-needed` (section 1.3) for an index with no cache while offline.
+`plugins search` prints its three `index-` notices as `notice[<code>]` lines after its results, one for each index that it could not read fresh. [plugin-index.md](plugin-index.md), section 9, gives the cases. The search also reports `offline-network-needed` (section 1.3) for an index with no cache while offline.
 
 Owners: `slopvac-8l4.2.6` for the protocol, `slopvac-8l4.4.7` for config diagnostics, `slopvac-8l4.12.1` for the CLI.
 

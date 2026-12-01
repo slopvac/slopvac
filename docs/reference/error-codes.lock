@@ -676,6 +676,10 @@ fix-symlink error
 fix-unsafe-directory error
 fix-unsupported-platform error
 genre-failed error
+index-fetch-failed notice
+index-rollback notice
+index-signature-invalid notice
+index-unknown error
 input-not-utf8 error
 input-unreadable error
 input-unsupported error
@@ -1638,6 +1642,11 @@ plugins-revoke-root-key-unusable text
 plugins-revoke-too-large text
 plugins-rotated text
 plugins-run-copy-cleanup-failed text
+plugins-search-cached-name text
+plugins-search-conflicting text
+plugins-search-listed-by text
+plugins-search-not-in-default text
+plugins-search-offline-index text
 plugins-sign-invalid-key text
 plugins-sign-invalid-statement text
 plugins-sign-key-not-pinned text

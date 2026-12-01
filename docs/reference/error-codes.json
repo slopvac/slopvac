@@ -483,6 +483,38 @@
       "summary": "`genre` failed for a reason other than a missing or oversized file."
     },
     {
+      "catalog": "slopvac-plugins",
+      "code": "index-fetch-failed",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "The index could not be fetched or read."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-rollback",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "The default index is older than the one already accepted."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-signature-invalid",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "The default index failed the signature check."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`plugins search --index` named an index that the config does not define."
+    },
+    {
       "catalog": "cli io",
       "code": "input-not-utf8",
       "kind": "error",

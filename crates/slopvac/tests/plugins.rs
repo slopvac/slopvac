@@ -1114,7 +1114,6 @@ mod conformance {
     }
 
     #[rstest::rstest]
-    #[case::search(&["search", "style"])]
     #[case::new(&["new", "style"])]
     #[case::publish(&["publish"])]
     fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
@@ -1126,6 +1125,93 @@ mod conformance {
             .assert()
             .code(2)
             .stderr(predicate::str::starts_with("error[command-not-wired]: "));
+    }
+
+    const FETCHED: &str = "2026-11-30T09:00:00Z";
+
+    /// Cache index `name` from `source` as a fetch at [`FETCHED`] would, with one listing.
+    fn cache_index(sandbox: &Sandbox, name: &str, source: &str) {
+        let dir = sandbox.dir.path().join("home/cache/slopvac/plugin-index");
+        let index = slopvac_plugins::index::Index::parse(include_bytes!(
+            "../../../schemas/v3/conformance/plugin-index/valid/one-data-plugin.json"
+        ))
+        .unwrap();
+        slopvac_plugins::index::IndexCache::new(dir)
+            .write(name, source, FETCHED, &index, None)
+            .unwrap();
+    }
+
+    const TWO_EXTRAS: &str = "schema_version = 3\n[index]\ndefault = false\n\
+        [[index.extra]]\nname = \"one\"\nsource = \"https://one.example/index.json\"\n\
+        [[index.extra]]\nname = \"two\"\nsource = \"https://two.example/index.json\"\n";
+
+    fn search_offline(sandbox: &Sandbox, args: &[&str]) -> assert_cmd::assert::Assert {
+        sandbox
+            .slopvac()
+            .env("SLOPVAC_OFFLINE", "1")
+            .args(["plugins", "search"])
+            .args(args)
+            .assert()
+    }
+
+    #[test]
+    fn i13_a_search_reads_the_extra_indexes_in_config_order_and_not_the_default() {
+        let sandbox = Sandbox::new();
+        fs::write(sandbox.project().join("slopvac.toml"), TWO_EXTRAS).unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        cache_index(&sandbox, "two", "https://two.example/index.json");
+        let listed = format!("  listed by one (cached {FETCHED}), two (cached {FETCHED})\n");
+        search_offline(&sandbox, &["acme"])
+            .code(0)
+            .stdout(predicate::str::contains("acme/acme-style 1.2.0"))
+            .stdout(predicate::str::contains(listed))
+            .stdout(predicate::str::contains("notice[").not());
+    }
+
+    #[test]
+    fn i14_index_reads_only_the_named_index_and_an_unknown_name_is_refused() {
+        let sandbox = Sandbox::new();
+        fs::write(sandbox.project().join("slopvac.toml"), TWO_EXTRAS).unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        cache_index(&sandbox, "two", "https://two.example/index.json");
+        search_offline(&sandbox, &["acme", "--index", "two"])
+            .code(0)
+            .stdout(predicate::str::contains(format!(
+                "  listed by two (cached {FETCHED})\n"
+            )));
+        search_offline(&sandbox, &["acme", "--index", "missing"])
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::starts_with("error[index-unknown]: "));
+    }
+
+    #[test]
+    fn i21_offline_an_index_without_a_cache_adds_a_notice_and_exits_2() {
+        let sandbox = Sandbox::new();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[[index.extra]]\nname = \"one\"\n\
+             source = \"https://one.example/index.json\"\n",
+        )
+        .unwrap();
+        cache_index(&sandbox, "one", "https://one.example/index.json");
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout(predicate::str::contains("acme/acme-style 1.2.0"))
+            .stdout(predicate::str::contains(
+                "notice[offline-network-needed]: index `slopvac` has no cache",
+            ));
+    }
+
+    #[test]
+    fn i21_offline_with_no_cache_at_all_is_offline_network_needed() {
+        let sandbox = Sandbox::new();
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::starts_with(
+                "error[offline-network-needed]: ",
+            ));
     }
 
     /// A code plugin in the project at `plugins/fmt`, locked by its tree hash.
