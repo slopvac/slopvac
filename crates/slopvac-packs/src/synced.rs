@@ -262,6 +262,17 @@ impl SyncedError {
         }
     }
 
+    /// The directory of the plugin tree whose load crossed a budget, as [`PackError::tree`]
+    /// reports it for a wrapped pack error. Every budget refusal of a synced plugin's load
+    /// names it. `None` for any other error. Redact it before it leaves the process.
+    #[must_use]
+    pub fn budget_tree(&self) -> Option<&Path> {
+        match self {
+            Self::Pack(e) => e.tree(),
+            _ => None,
+        }
+    }
+
     /// The stable code of this error, read from the message catalog. A wrapped [`PackError`]
     /// reports its own code, and `None` when it has none.
     #[must_use]
@@ -707,6 +718,12 @@ fn load_inner(
                 trust,
                 revocations,
             )
+        })
+        // Every budget refusal of this load, the manifest charge included, names the plugin
+        // and the tree the load read for it.
+        .map_err(|e| match e {
+            SyncedError::Pack(e) => SyncedError::Pack(e.in_tree(&id, &tree.dir)),
+            other => other,
         })?;
         check_requirements(&pack, &loaded)?;
         loaded.push(pack);

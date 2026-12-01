@@ -1677,6 +1677,7 @@ fn every_budget_refusal_has_one_code_and_names_its_budget(
         budget,
         limit: 1,
         plugin: None,
+        tree: None,
     };
 
     assert_eq!(error.code(), Some("rules-budget-exceeded"));
@@ -1699,11 +1700,13 @@ fn a_budget_refusal_exposes_its_budget_name_and_limit(
         budget,
         limit,
         plugin: None,
+        tree: None,
     };
     let synced = SyncedError::Pack(PackError::Budget {
         budget,
         limit,
         plugin: None,
+        tree: None,
     });
 
     for (got, code) in [
@@ -1717,8 +1720,36 @@ fn a_budget_refusal_exposes_its_budget_name_and_limit(
     assert!(PackError::NotCore.budget().is_none());
 }
 
+/// A synced load's budget refusal keeps the tree its load read for the caller only: the text,
+/// every source in the chain and `Debug` name neither the absolute path nor its directory name
+/// (policies.md, section 1.7).
+#[test]
+fn a_budget_refusal_renders_no_tree_path() {
+    let dir = "/srv/elsewhere/slopvac-store/trees/tree-0f1e2d3c4b5a";
+    let err = SyncedError::Pack(PackError::Budget {
+        budget: PackBudget::RunBytes,
+        limit: 134_217_728,
+        plugin: Some("e".to_owned()),
+        tree: Some(slopvac_packs::TreePath::new(dir)),
+    });
+    assert_eq!(err.budget_tree(), Some(std::path::Path::new(dir)));
+
+    let mut texts = vec![err.to_string(), format!("{err:?}")];
+    let mut source = std::error::Error::source(&err);
+    while let Some(cause) = source {
+        texts.push(cause.to_string());
+        texts.push(format!("{cause:?}"));
+        source = cause.source();
+    }
+
+    for text in &texts {
+        assert!(!text.contains(dir), "{text}");
+        assert!(!text.contains("tree-0f1e2d3c4b5a"), "{text}");
+    }
+}
+
 #[rstest]
-#[case::pack_error(SyncedError::Pack(PackError::Budget { budget: PackBudget::Files, limit: 1, plugin: None }), Some("rules-budget-exceeded"))]
+#[case::pack_error(SyncedError::Pack(PackError::Budget { budget: PackBudget::Files, limit: 1, plugin: None, tree: None }), Some("rules-budget-exceeded"))]
 #[case::pack_glob(
     SyncedError::Pack(PackError::GlobTooComplex),
     Some("plugin-glob-too-complex")
@@ -2780,7 +2811,8 @@ fn a_malformed_manifest_over_the_run_byte_allowance_is_a_run_byte_refusal(
             PackError::Budget {
                 budget: PackBudget::RunBytes,
                 limit: 10,
-                plugin: None
+                plugin: None,
+                tree: None
             }
         ),
         "{e:?}"
@@ -2818,7 +2850,8 @@ fn a_malformed_manifest_keeps_its_charge_so_the_next_plugin_crosses_the_run_byte
             Err(PackError::Budget {
                 budget: PackBudget::RunBytes,
                 limit: l,
-                plugin: None
+                plugin: None,
+                tree: None
             }) if l == limit
         ),
         "{second:?}"

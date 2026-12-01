@@ -6,6 +6,10 @@ use std::sync::LazyLock;
 
 use serde_json::Value;
 
+#[allow(
+    dead_code,
+    reason = "not every test binary that declares `mod support;` needs a neutral cwd"
+)]
 static NEUTRAL: LazyLock<PathBuf> = LazyLock::new(|| {
     // A static is never dropped, so a `TempDir` here would stay behind after every test
     // process. One fixed empty directory, shared by all of them, leaves a single entry.
@@ -16,6 +20,10 @@ static NEUTRAL: LazyLock<PathBuf> = LazyLock::new(|| {
 
 /// A directory with no `slopvac.toml` on its path to the root. Cargo runs tests inside the
 /// repository, whose own config would otherwise apply to every `--stdin` run.
+#[allow(
+    dead_code,
+    reason = "not every test binary that declares `mod support;` needs a neutral cwd"
+)]
 pub(crate) fn neutral_dir() -> &'static Path {
     NEUTRAL.as_path()
 }

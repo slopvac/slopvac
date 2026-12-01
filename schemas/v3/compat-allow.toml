@@ -2468,3 +2468,45 @@ pointer = "/$defs/Block/properties/locale/$ref(config.schema.json#/$defs/Setting
 kind = "unverified"
 reason = "Input schema annotation: Locale now declares en-US, the locale slopvac applies when no layer sets one. In a genre block, an override or front matter, a missing locale still inherits the lower layer. No accepted value changes."
 approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf"
+kind = "list-reordered"
+reason = "The generator puts the new typed branch for `rules-budget-exceeded` beside `extract-budget`, so every later branch of the Notice allOf moves down one place. JSON Schema evaluates allOf without regard to order, so no document's validity changes. slopvac-1kw4 makes the check compare allOf as a set."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf"
+kind = "list-reordered"
+reason = "The generator puts the new typed branch for `rules-budget-exceeded` beside `extract-budget`, so every later branch of the Notice allOf moves down one place. JSON Schema evaluates allOf without regard to order, so no document's validity changes. slopvac-1kw4 makes the check compare allOf as a set."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf"
+kind = "list-reordered"
+reason = "The generator puts the new typed branch for `rules-budget-exceeded` beside `extract-budget`, so every later branch of the Notice allOf moves down one place. JSON Schema evaluates allOf without regard to order, so no document's validity changes. slopvac-1kw4 makes the check compare allOf as a set."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "`rules-budget-exceeded` gains a typed data branch: its `data` must hold `budget` and `limit`, which every site that writes the code fills (contract's ruling on slopvac-8l4.9.82, policies.md section 1.9). The lint report is an output that slopvac writes, so no producer outside slopvac is affected."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf"
+kind = "list-reordered"
+reason = "The generator puts the new typed branch for `rules-budget-exceeded` beside `extract-budget`, so every later branch of the Notice allOf moves down one place. JSON Schema evaluates allOf without regard to order, so no document's validity changes. slopvac-1kw4 makes the check compare allOf as a set."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf"
+kind = "list-reordered"
+reason = "The generator puts the new typed branch for `rules-budget-exceeded` beside `extract-budget`, so every later branch of the Notice allOf moves down one place. JSON Schema evaluates allOf without regard to order, so no document's validity changes. slopvac-1kw4 makes the check compare allOf as a set."
+approved_by = "contract owner (8l4.2)"
