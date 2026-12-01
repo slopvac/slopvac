@@ -17,6 +17,7 @@ use slopvac_plugins::index::{
     MEDIA_PLUGIN_INDEX,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest};
+use slopvac_plugins::revoke::RevocationList;
 use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
 use slopvac_plugins::sync::Network;
 
@@ -45,7 +46,7 @@ fn https_index(status: u16, body: Vec<u8>) -> (Server, String) {
 }
 
 fn read(cache: &IndexCache, spec: &IndexSpec, network: &Network<'_>) -> IndexRead {
-    IndexReader::new(cache, None, NOW).read(spec, network)
+    IndexReader::new(cache, None, &RevocationList::default(), NOW).read(spec, network)
 }
 
 #[test]
@@ -232,7 +233,7 @@ fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick:
     let client = Client::with_recv_timeout_for_tests(Box::new(Anonymous), Duration::from_secs(1));
     let network = Network::Online(&client);
     let started = Instant::now();
-    let reads = IndexReader::new(&cache, None, NOW).read_all(
+    let reads = IndexReader::new(&cache, None, &RevocationList::default(), NOW).read_all(
         &[
             IndexSpec::extra("slow", &slow),
             IndexSpec::extra("good", &good),

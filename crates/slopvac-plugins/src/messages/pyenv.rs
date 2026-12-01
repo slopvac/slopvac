@@ -933,6 +933,14 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-index-cache-encode")]
     #[text("encode its file")]
     IndexCacheEncode,
+    /// The revocation list names the compiled plugins key.
+    #[code("plugins-index-signed-key-revoked")]
+    #[text("the revocation list names the plugins key compiled into slopvac")]
+    SignedKeyRevoked,
+    /// The `.minisig` layer is over 4 KiB.
+    #[code("plugins-index-signed-signature-too-large")]
+    #[text("its signature layer is over 4 KiB")]
+    SignedSignatureTooLarge,
 }
 
 /// Names a path in the `what` of an I/O failure as policies section 1.7 shows it: relative to
@@ -1476,7 +1484,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 115] = [
+        let phrases: [(PyenvPhrase, &str); 117] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1742,6 +1750,14 @@ mod tests {
             (PyenvPhrase::IndexCacheLock, "take its lock"),
             (PyenvPhrase::IndexCacheWrite, "replace its file"),
             (PyenvPhrase::IndexCacheEncode, "encode its file"),
+            (
+                PyenvPhrase::SignedKeyRevoked,
+                "the revocation list names the plugins key compiled into slopvac",
+            ),
+            (
+                PyenvPhrase::SignedSignatureTooLarge,
+                "its signature layer is over 4 KiB",
+            ),
         ];
         let registered = PyenvPhrase::entries();
         for (phrase, expected) in phrases {
