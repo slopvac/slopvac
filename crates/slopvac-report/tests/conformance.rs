@@ -151,7 +151,7 @@ mod conformance {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert_eq!(lines.len(), 6);
+        assert_eq!(lines.len(), 5);
         for (i, line) in lines.iter().enumerate() {
             assert_valid(&validator, line, &format!("rdjsonl line {i}"));
         }
@@ -161,20 +161,22 @@ mod conformance {
             .collect();
         assert_eq!(
             severities,
-            ["ERROR", "WARNING", "INFO", "WARNING", "WARNING", "INFO"]
+            ["ERROR", "WARNING", "INFO", "WARNING", "WARNING"]
         );
         assert_eq!(lines[3]["location"]["range"], json!({"start": {"line": 1}}));
         assert_eq!(lines[1]["suggestions"][0]["text"], "X");
-        // The root notice names no file, so it points at the project root and has no range.
-        assert_eq!(lines[5]["code"]["value"], "directory-entries-skipped");
-        assert_eq!(lines[5]["location"], json!({"path": "."}));
+        // The root notice names no file, so rdjsonl leaves it out.
+        assert!(
+            !rendered.contains("directory-entries-skipped"),
+            "{rendered}"
+        );
     }
 
     #[test]
     fn codeclimate_validates_and_keeps_descriptions_on_one_line() {
         let validator = jsonschema::draft7::new(&fixture("codeclimate-issue.schema.json")).unwrap();
         let issues: Vec<Value> = serde_json::from_str(&out(Format::CodeClimate)).unwrap();
-        assert_eq!(issues.len(), 6);
+        assert_eq!(issues.len(), 5);
         for (i, issue) in issues.iter().enumerate() {
             assert_valid(&validator, issue, &format!("codeclimate issue {i}"));
         }
@@ -182,16 +184,146 @@ mod conformance {
             .iter()
             .map(|i| i["severity"].as_str().unwrap())
             .collect();
-        assert_eq!(
-            severities,
-            ["major", "minor", "info", "minor", "minor", "info"]
-        );
+        assert_eq!(severities, ["major", "minor", "info", "minor", "minor"]);
         assert!(!issues[0]["description"].as_str().unwrap().contains('\n'));
-        // The root notice names no file, so it points at the project root.
-        assert_eq!(issues[5]["check_name"], "directory-entries-skipped");
+        // The root notice names no file, so Code Climate leaves it out.
+        assert!(
+            issues
+                .iter()
+                .all(|i| i["check_name"] != "directory-entries-skipped")
+        );
+    }
+
+    /// The report with two `extract-unsupported` notices for `DOC1_PATH` after its root notice
+    /// that names no file.
+    fn report_with_file_notices() -> Report {
+        let mut value = serde_json::to_value(report()).unwrap();
+        let notices = value["notices"].as_array_mut().unwrap();
+        for kind in ["mermaid", "plantuml"] {
+            notices.push(json!({
+                "code": "extract-unsupported",
+                "level": "info",
+                "message": format!("Skipped a {kind} diagram."),
+                "path": DOC1_PATH,
+                "data": {"document": DOC1_PATH, "kind": kind},
+            }));
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn render_file_notices(format: Format) -> String {
+        render(format, &report_with_file_notices(), &sources()).unwrap()
+    }
+
+    #[test]
+    fn rdjsonl_puts_a_file_notice_at_line_1_column_1() {
+        let validator =
+            jsonschema::draft7::new(&fixture("reviewdog-diagnostic.schema.json")).unwrap();
+        let rendered = render_file_notices(Format::Rdjsonl);
+        let lines: Vec<Value> = rendered
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        for (i, line) in lines.iter().enumerate() {
+            assert_valid(&validator, line, &format!("rdjsonl line {i}"));
+        }
+        let notices: Vec<(&Value, &Value)> = lines
+            .iter()
+            .filter(|l| l["code"]["value"] == "extract-unsupported")
+            .map(|l| (&l["severity"], &l["location"]))
+            .collect();
+        let at = json!({"path": DOC1_PATH, "range": {"start": {"column": 1, "line": 1}}});
+        let info = json!("INFO");
+        assert_eq!(notices, [(&info, &at), (&info, &at)], "{rendered}");
+        assert!(
+            !rendered.contains("directory-entries-skipped"),
+            "{rendered}"
+        );
+    }
+
+    #[test]
+    fn codeclimate_puts_a_file_notice_on_line_1_of_its_file() {
+        let validator = jsonschema::draft7::new(&fixture("codeclimate-issue.schema.json")).unwrap();
+        let issues: Vec<Value> =
+            serde_json::from_str(&render_file_notices(Format::CodeClimate)).unwrap();
+        for (i, issue) in issues.iter().enumerate() {
+            assert_valid(&validator, issue, &format!("codeclimate issue {i}"));
+        }
+        let notices: Vec<&Value> = issues
+            .iter()
+            .filter(|i| i["check_name"] == "extract-unsupported")
+            .collect();
+        assert_eq!(notices.len(), 2);
+        for n in &notices {
+            assert_eq!(
+                n["location"],
+                json!({"lines": {"begin": 1, "end": 1}, "path": DOC1_PATH})
+            );
+            assert_eq!(n["severity"], "info");
+        }
+        assert_ne!(notices[0]["fingerprint"], notices[1]["fingerprint"]);
+        assert!(issues.iter().all(|i| i["location"]["path"] != "."));
+    }
+
+    #[test]
+    fn checkstyle_puts_a_file_notice_in_a_file_of_its_own() {
+        let xml = render_file_notices(Format::Checkstyle);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let notices: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.attribute("source") == Some("extract-unsupported"))
+            .map(|e| {
+                (
+                    e.parent_element().and_then(|f| f.attribute("name")),
+                    e.attribute("severity"),
+                    e.attribute("line"),
+                )
+            })
+            .collect();
+        let at = (Some(DOC1_PATH), Some("info"), None);
+        assert_eq!(notices, [at, at], "{xml}");
+        assert!(!xml.contains("directory-entries-skipped"), "{xml}");
+        assert!(!xml.contains("<file name=\".\">"), "{xml}");
+    }
+
+    #[test]
+    fn junit_names_each_notice_case_apart() {
+        let xml = render_file_notices(Format::Junit);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let cases: Vec<(Option<&str>, Option<&str>, String)> = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("testsuite") && n.attribute("name") == Some("slopvac"))
+            .flat_map(|s| s.children().filter(|n| n.has_tag_name("testcase")))
+            .map(|c| {
+                (
+                    c.attribute("classname"),
+                    c.attribute("name"),
+                    c.descendants()
+                        .filter(roxmltree::Node::is_text)
+                        .filter_map(|n| n.text())
+                        .collect(),
+                )
+            })
+            .collect();
         assert_eq!(
-            issues[5]["location"],
-            json!({"lines": {"begin": 1, "end": 1}, "path": "."})
+            cases,
+            [
+                (
+                    Some("."),
+                    Some("directory-entries-skipped 1"),
+                    "info directory-entries-skipped: Skipped 4 files.".to_owned()
+                ),
+                (
+                    Some(DOC1_PATH),
+                    Some("extract-unsupported 1"),
+                    "info extract-unsupported: Skipped a mermaid diagram.".to_owned()
+                ),
+                (
+                    Some(DOC1_PATH),
+                    Some("extract-unsupported 2"),
+                    "info extract-unsupported: Skipped a plantuml diagram.".to_owned()
+                ),
+            ]
         );
     }
 
@@ -288,21 +420,9 @@ mod conformance {
             .descendants()
             .filter(|n| n.has_tag_name("file"))
             .collect();
-        assert_eq!(files.len(), 3);
-        // The root notice names no file, so its `<file>` is the project root.
-        assert_eq!(files[2].attribute("name"), Some("."));
-        let notice = files[2]
-            .children()
-            .find(roxmltree::Node::is_element)
-            .unwrap();
-        assert_eq!(
-            (
-                notice.attribute("severity"),
-                notice.attribute("source"),
-                notice.attribute("line")
-            ),
-            (Some("info"), Some("directory-entries-skipped"), None)
-        );
+        // The root notice names no file, so checkstyle leaves it out.
+        assert_eq!(files.len(), 2);
+        assert!(!xml.contains("directory-entries-skipped"), "{xml}");
         assert_eq!(files[0].attribute("name"), Some(DOC1_PATH));
         let errors: Vec<_> = files[0]
             .children()

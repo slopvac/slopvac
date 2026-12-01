@@ -102,10 +102,12 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
         }
     }
     // A root notice is one issue at the notice's level, `info` for an `info` notice, on line 1
-    // of the file it names. The spec requires a path, so a notice that names no file points
-    // at the project root, `.`.
+    // of the file it names. The spec requires a file path, so a notice that names no file
+    // has no place in Code Climate and is left out.
     for n in &report.notices {
-        let path = n.path.as_deref().unwrap_or(".");
+        let Some(path) = n.path.as_deref() else {
+            continue;
+        };
         issues.push(Issue {
             categories: ["Style"],
             check_name: n.code.as_str(),

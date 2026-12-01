@@ -30,17 +30,17 @@ struct Code<'a> {
 #[derive(Serialize)]
 struct Location<'a> {
     path: &'a str,
-    /// Absent for a root notice, which concerns a file and no place in it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    range: Option<Range>,
+    range: Range,
 }
 
 /// The range of a finding: both ends, or the start line alone when it has no source range.
+/// A root notice that names a file starts at line 1, column 1.
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Range {
     Span(Span),
     Line { start: Line },
+    Point { start: Position },
 }
 
 #[derive(Serialize)]
@@ -140,7 +140,7 @@ pub(crate) fn render(
                 },
                 location: Location {
                     path: document.path.as_str(),
-                    range: Some(range),
+                    range,
                 },
                 message: f.message.as_str(),
                 severity,
@@ -151,17 +151,23 @@ pub(crate) fn render(
             out.push('\n');
         }
     }
-    // A root notice is one diagnostic with its code, at INFO for an `info` notice. It has no
-    // range. A notice that names no file points at the project root, `.`.
+    // A root notice that names a file is one diagnostic with its code at line 1, column 1 of
+    // that file, at INFO for an `info` notice, so reviewdog filters it like any other
+    // diagnostic on line 1. A notice that names no file has no place in rdjsonl.
     for n in &report.notices {
+        let Some(path) = n.path.as_deref() else {
+            continue;
+        };
         let diagnostic = Diagnostic {
             code: Code {
                 url: None,
                 value: n.code.as_str(),
             },
             location: Location {
-                path: n.path.as_deref().unwrap_or("."),
-                range: None,
+                path,
+                range: Range::Point {
+                    start: Position { column: 1, line: 1 },
+                },
             },
             message: n.message.as_str(),
             severity: match n.level {

@@ -87,22 +87,5 @@ expression: "rendered(Format::CodeClimate)"
     },
     "severity": "minor",
     "type": "issue"
-  },
-  {
-    "categories": [
-      "Style"
-    ],
-    "check_name": "directory-entries-skipped",
-    "description": "Skipped 4 files under node_modules.",
-    "fingerprint": "14cf2ff450ce6435",
-    "location": {
-      "lines": {
-        "begin": 1,
-        "end": 1
-      },
-      "path": "."
-    },
-    "severity": "info",
-    "type": "issue"
   }
 ]

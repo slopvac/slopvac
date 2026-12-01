@@ -22,6 +22,6 @@ expression: "rendered(Format::Junit)"
     <testcase classname="dossiers/ça &amp; &lt;é&gt;.md" name="gate"></testcase>
   </testsuite>
   <testsuite name="slopvac" tests="1" failures="0">
-    <testcase classname="." name="directory-entries-skipped"><system-out>info directory-entries-skipped: Skipped 4 files under node_modules.</system-out></testcase>
+    <testcase classname="." name="directory-entries-skipped 1"><system-out>info directory-entries-skipped: Skipped 4 files under node_modules.</system-out></testcase>
   </testsuite>
 </testsuites>

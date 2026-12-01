@@ -3,16 +3,17 @@
 //! One run per format lints a standalone HTML page with `--fix`. The page has an error
 //! finding, and its fix is withheld, so the report has a finding and the root notice
 //! `fix-html-unavailable` at level `info` for `page.html`. Each case checks the exit code,
-//! that the output parses in its format and validates against its schema where one is
-//! pinned, and that the finding and the notice are there. The notice checks cover the
-//! formats that docs/contract/plugin-protocol.md section 5.5.4 lists for root notices.
+//! that the output parses in its format, and that the finding is there. The JSON formats
+//! (json, sarif, rdjsonl, codeclimate) also validate against their pinned schemas. junit and
+//! checkstyle are parsed as XML and not validated against a schema. Every format except
+//! `github` must carry the notice, as docs/contract/lint-report.md maps it. `github` prints
+//! findings only, so its check covers the finding alone.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
@@ -193,7 +194,7 @@ fn rdjsonl(out: &str) {
         notices,
         [(
             &Value::from("INFO"),
-            &serde_json::json!({"path": PATH}),
+            &serde_json::json!({"path": PATH, "range": {"start": {"column": 1, "line": 1}}}),
             &Value::from(MESSAGE)
         )],
         "{out}"
@@ -247,7 +248,7 @@ fn junit(out: &str) {
     );
     let notices: Vec<(Option<&str>, String, usize)> = cases
         .iter()
-        .filter(|c| c.attribute("name") == Some(NOTICE))
+        .filter(|c| c.attribute("name") == Some(&format!("{NOTICE} 1")))
         .map(|c| {
             (
                 c.attribute("classname"),
@@ -317,37 +318,36 @@ fn html(out: &str) {
     );
 }
 
-/// The `--format` values the cases below cover, in help order.
-const COVERED: [&str; 10] = [
-    "text",
-    "json",
-    "github",
-    "sarif",
-    "rdjsonl",
-    "codeclimate",
-    "junit",
-    "checkstyle",
-    "markdown",
-    "html",
+/// Every `--format` value with the check of its output, in help order. Both tests below read
+/// this one table.
+const CASES: [(&str, Check); 10] = [
+    ("text", text),
+    ("json", json),
+    ("github", github),
+    ("sarif", sarif),
+    ("rdjsonl", rdjsonl),
+    ("codeclimate", codeclimate),
+    ("junit", junit),
+    ("checkstyle", checkstyle),
+    ("markdown", markdown),
+    ("html", html),
 ];
 
 #[test]
 fn the_cases_cover_every_lint_format() {
-    assert_eq!(COVERED, slopvac_cli::cli::LINT_FORMATS);
+    let names: Vec<&str> = CASES.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, slopvac_cli::cli::LINT_FORMATS);
 }
 
-#[rstest]
-#[case::text("text", text as Check)]
-#[case::json("json", json as Check)]
-#[case::github("github", github as Check)]
-#[case::sarif("sarif", sarif as Check)]
-#[case::rdjsonl("rdjsonl", rdjsonl as Check)]
-#[case::codeclimate("codeclimate", codeclimate as Check)]
-#[case::junit("junit", junit as Check)]
-#[case::checkstyle("checkstyle", checkstyle as Check)]
-#[case::markdown("markdown", markdown as Check)]
-#[case::html("html", html as Check)]
-fn a_format_carries_the_finding_and_the_root_notice(#[case] format: &str, #[case] check: Check) {
-    assert!(COVERED.contains(&format), "{format}");
-    check(&lint(format));
+#[test]
+fn every_format_carries_the_finding_and_the_root_notice() {
+    let failed: Vec<&str> = CASES
+        .iter()
+        .filter(|(format, check)| {
+            let out = lint(format);
+            std::panic::catch_unwind(|| check(&out)).is_err()
+        })
+        .map(|(format, _)| *format)
+        .collect();
+    assert!(failed.is_empty(), "the checks failed for {failed:?}");
 }

@@ -7,6 +7,7 @@
 //!
 //! Root notices follow the documents in one `slopvac` suite of passing test cases.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use slopvac_model::{Document, Notice, Report};
@@ -43,7 +44,8 @@ pub(crate) fn render(report: &Report) -> String {
 /// The root notices, as one `slopvac` suite with a passing test case for each notice, so a
 /// notice never fails a build. The class name is the file the notice names, or `.` (the
 /// project root) when it names none, and `system-out` carries the level, the code and the
-/// message.
+/// message. The case name is the code and the ordinal of the notice among the notices with
+/// that code and file, from 1, so two such notices make two cases.
 fn notices(out: &mut String, notices: &[Notice]) {
     if notices.is_empty() {
         return;
@@ -54,12 +56,16 @@ fn notices(out: &mut String, notices: &[Notice]) {
         "  <testsuite name=\"slopvac\" tests=\"{}\" failures=\"0\">",
         notices.len()
     );
+    let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
     for n in notices {
+        let file = n.path.as_deref().unwrap_or(".");
+        let ordinal = seen.entry((n.code.as_str(), file)).or_default();
+        *ordinal += 1;
         // ast-grep-ignore: user-text-literal
         let _ = writeln!(
             out,
-            "    <testcase classname=\"{}\" name=\"{}\"><system-out>{} {}: {}</system-out></testcase>",
-            xml_attr(n.path.as_deref().unwrap_or(".")),
+            "    <testcase classname=\"{}\" name=\"{} {ordinal}\"><system-out>{} {}: {}</system-out></testcase>",
+            xml_attr(file),
             xml_attr(n.code.as_str()),
             notice_level_name(n.level),
             xml(n.code.as_str()),
