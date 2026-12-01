@@ -6,7 +6,11 @@
 //!
 //! Each benchmark lints one input with an engine built once, outside the timed loop, so the
 //! numbers hold the lint alone and not the rule compilation.
-#![allow(clippy::expect_used, reason = "bench code: a panic is a failed run")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "bench code: a panic is a failed run"
+)]
 
 use std::path::{Path, PathBuf};
 
