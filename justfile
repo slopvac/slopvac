@@ -58,7 +58,7 @@ mutants PACKAGE="":
 
 # Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs). Local only; extra ARGS go to divan.
 bench *ARGS:
-    cargo bench --locked -p slopvac-engine --bench lint -- {{ ARGS }}
+    cargo bench --locked -p slopvac-engine --bench lint -- "$@"
 
 # Fuzz TARGET (see fuzz/fuzz_targets) for SECONDS on nightly. Needs cargo-fuzz.
 fuzz TARGET SECONDS="60":

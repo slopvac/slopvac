@@ -27,10 +27,10 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The core rules as the binary embeds them: every category file of
-/// `crates/slopvac-rules/tests/fixtures/core-v3`, compiled as the `core` pack
-/// (`crates/slopvac/src/rule_catalog.rs`, `core`).
-fn core_rules() -> RuleSet {
+/// The core category files as the binary embeds them: every file of
+/// `crates/slopvac-rules/tests/fixtures/core-v3`, read before any timed loop starts, because
+/// the binary compiles them in and reads no file.
+fn core_sources() -> Vec<(PathBuf, String)> {
     let dir = repo_root().join("crates/slopvac-rules/tests/fixtures/core-v3");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .expect("read the core-v3 directory")
@@ -38,17 +38,22 @@ fn core_rules() -> RuleSet {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     files.sort();
-    let sources = files.into_iter().map(|path| {
-        let text = std::fs::read_to_string(&path).expect("read a core category file");
-        let name = PathBuf::from(path.file_name().expect("a file name"));
-        (name, text)
-    });
-    let pack = PackId::new(CORE_PACK).expect("core is a valid pack id");
-    RuleSet::from_sources(&pack, sources, &CompileOptions::default()).expect("compile core")
+    files
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).expect("read a core category file");
+            let name = PathBuf::from(path.file_name().expect("a file name"));
+            (name, text)
+        })
+        .collect()
 }
 
-/// An engine with the core rules at the `normal` profile and the default `reference` genre.
-fn core_engine() -> Engine {
+/// An engine with `sources` compiled as the `core` pack (`crates/slopvac/src/rule_catalog.rs`,
+/// `core`) at the `normal` profile and the default `reference` genre.
+fn core_engine(sources: Vec<(PathBuf, String)>) -> Engine {
+    let pack = PackId::new(CORE_PACK).expect("core is a valid pack id");
+    let rules =
+        RuleSet::from_sources(&pack, sources, &CompileOptions::default()).expect("compile core");
     let settings = Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
@@ -57,7 +62,7 @@ fn core_engine() -> Engine {
             reasons: Vec::new(),
         },
     );
-    Engine::new(vec![core_rules()], settings).expect("build the engine")
+    Engine::new(vec![rules], settings).expect("build the engine")
 }
 
 fn fixture(name: &str) -> String {
@@ -69,7 +74,7 @@ fn fixture(name: &str) -> String {
 /// (27 KB), the inputs of the binary scenarios `lint fixture` and `lint README`.
 #[divan::bench(args = ["clean.md", "readme.md"], sample_count = 20)]
 fn lint_markdown(bencher: Bencher<'_, '_>, name: &str) {
-    let engine = core_engine();
+    let engine = core_engine(core_sources());
     let text = fixture(name);
     bencher.bench_local(|| {
         black_box(
@@ -80,8 +85,11 @@ fn lint_markdown(bencher: Bencher<'_, '_>, name: &str) {
     });
 }
 
-/// Build the engine: compile the core rules and set up the engine.
+/// Build the engine: compile the core rules and set up the engine. The category files are
+/// read outside the timer, so the number holds no file I/O.
 #[divan::bench(sample_count = 10)]
-fn build_core_engine() -> Engine {
-    core_engine()
+fn build_core_engine(bencher: Bencher<'_, '_>) {
+    bencher
+        .with_inputs(core_sources)
+        .bench_local_values(core_engine);
 }
