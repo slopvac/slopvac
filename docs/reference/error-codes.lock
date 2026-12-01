@@ -1309,6 +1309,7 @@ plugins-index-signed-layout text
 plugins-index-signed-no-key text
 plugins-index-signed-not-plugins-key text
 plugins-index-signed-refused text
+plugins-index-signed-revocations-unavailable text
 plugins-index-signed-rollback text
 plugins-index-signed-signature-too-large text
 plugins-index-signed-version-form text
