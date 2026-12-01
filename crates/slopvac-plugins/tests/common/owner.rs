@@ -182,6 +182,20 @@ impl Marker {
             Ok(None)
         }
     }
+    /// `hold`, tried again until `within` ends, for a process that may not
+    /// show its environment yet, as during its exec. A pidfd or poll error
+    /// stops the wait and is returned.
+    #[cfg(target_os = "linux")]
+    pub fn hold_within(&self, pid: i32, within: Duration) -> io::Result<Option<Held>> {
+        let end = Instant::now() + within;
+        loop {
+            let held = self.hold(pid)?;
+            if held.is_some() || Instant::now() >= end {
+                return Ok(held);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 /// Whether this test should not run because `pidfd_open` is unsupported or

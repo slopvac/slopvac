@@ -380,7 +380,7 @@ fn the_unwind_guard_ends_a_held_process_that_the_teardown_left_running() {
     // pids[0] stays in the plugin's group; pids[1] left it with `setsid`.
     let pids = pids_from(&pidfile);
     let watched = marker
-        .hold(pids[1])
+        .hold_within(pids[1], NO_HANG)
         .expect("cannot bind the detached child")
         .expect("the detached child carries the marker");
     let guard = EndBound::fixture(&pidfile, &pids);
@@ -462,7 +462,7 @@ fn a_held_process_reads_as_exited_while_it_is_a_zombie() {
     );
     let id = i32::try_from(child.get_mut().id()).unwrap();
     let held = marker
-        .hold(id)
+        .hold_within(id, NO_HANG)
         .expect("cannot bind the child")
         .expect("the child carries the marker");
     let target = rustix::process::Pid::from_raw(id).unwrap();
