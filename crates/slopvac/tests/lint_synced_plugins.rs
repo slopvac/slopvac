@@ -437,7 +437,84 @@ fn a_trusted_code_plugin_rule_reports_its_finding() {
     );
 }
 
-/// A plugin tagger may not emit a context tag that a genre of the run declares, here the
+impl Sandbox {
+    /// `slopvac doctor --format json`: the exit code and the `load` of the entry of `acme`.
+    fn doctor_load_of_acme(&self) -> (Option<i32>, Value) {
+        let out = self
+            .slopvac()
+            .args(["doctor", "--format", "json"])
+            .output()
+            .expect("run");
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        let entry = doc["plugins"]["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|p| p["id"] == "acme"))
+            .cloned();
+        assert!(entry.is_some(), "no acme entry: {doc}");
+        let entry = entry.unwrap_or_default();
+        (out.status.code(), entry["load"].clone())
+    }
+}
+
+/// Doctor loads each installed plugin as a run would: a synced data plugin loads, and its entry
+/// says so.
+#[test]
+fn doctor_reports_that_a_synced_data_plugin_loads() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (code, load) = sandbox.doctor_load_of_acme();
+
+    assert_eq!(code, Some(0));
+    assert_eq!(load, serde_json::json!({"status": "loaded", "code": null}));
+}
+
+/// An untrusted code plugin that provides a rule file is refused with the code a run reports,
+/// `plugin-untrusted`, and doctor still exits 0. Once `plugins trust` records it, it loads.
+#[test]
+fn doctor_reports_the_refusal_code_of_an_untrusted_code_plugin_until_it_is_trusted() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, load) = sandbox.doctor_load_of_acme();
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        load,
+        serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
+    );
+
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    let (_, load) = sandbox.doctor_load_of_acme();
+    assert_eq!(load, serde_json::json!({"status": "loaded", "code": null}));
+}
+
+/// A project directory plugin that differs from its lock has no `load`: its state already says
+/// why it cannot load.
+#[test]
+fn doctor_gives_a_changed_plugin_no_load() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    fs::write(sandbox.project().join("plugins/acme/extra.txt"), "x").unwrap();
+
+    let (_, load) = sandbox.doctor_load_of_acme();
+
+    assert_eq!(load, Value::Null);
+}
 /// `security` context of the built-in `security` genre. The plugin does not load, and the run
 /// exits 2 with `plugin-not-loaded`.
 #[test]

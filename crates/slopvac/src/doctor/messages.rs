@@ -166,6 +166,36 @@ pub(super) enum Doctor {
         /// The state id.
         state: String,
     },
+    /// One locked plugin that loads. The report indents it by two spaces under the lockfile
+    /// line.
+    #[code("cli-doctor-line-plugin-item-loaded")]
+    #[text("{id} {version} ({kind}) {state}, loads")]
+    LinePluginItemLoaded {
+        /// The plugin id.
+        id: String,
+        /// The locked version.
+        version: String,
+        /// The kind id: `data` or `code`.
+        kind: String,
+        /// The state id.
+        state: String,
+    },
+    /// One locked plugin that the load refuses, with the code of the refusal. The report
+    /// indents it by two spaces under the lockfile line.
+    #[code("cli-doctor-line-plugin-item-refused")]
+    #[text("{id} {version} ({kind}) {state}, refused: {code}")]
+    LinePluginItemRefused {
+        /// The plugin id.
+        id: String,
+        /// The locked version.
+        version: String,
+        /// The kind id: `data` or `code`.
+        kind: String,
+        /// The state id.
+        state: String,
+        /// The stable code of the refusal.
+        code: String,
+    },
     /// The trust store line.
     #[code("cli-doctor-line-trust")]
     #[text("trust: {status} ({approvals} plugin approvals, {pins} pinned keys)")]

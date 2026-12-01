@@ -62,6 +62,11 @@ fn not_installed(id: &str) -> SyncedError {
     SyncedError::NotInstalled { id: id.to_owned() }
 }
 
+/// The code of a plugin refusal that has no code of its own, `plugin-not-loaded`.
+pub(crate) fn not_loaded_code() -> &'static str {
+    PluginLoadMessage::NotLoaded.code()
+}
+
 impl LoadRefusal {
     /// The stable code of the text of this refusal.
     pub(crate) fn code(&self) -> &'static str {

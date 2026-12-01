@@ -27,7 +27,7 @@ The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like ev
 | `update` | Whether update checks run, why not, and the cached answer. |
 | `offline` | Whether offline mode is on, and which sources turned it on. |
 | `config` | Each configuration source with a status. |
-| `plugins` | The lockfile status and each locked plugin with its state. |
+| `plugins` | The lockfile status, and each locked plugin with its state and whether it loads. |
 | `trust` | The trust store status, the number of plugin approvals and the pinned keys. |
 | `directories` | The cache, data and state directories. |
 
@@ -83,6 +83,8 @@ A file that an `extends` entry names and that cannot be read for any reason but 
 The lockfile is `.slopvac/plugins.lock` in the directory of the configuration file, or in the working directory if the search finds none. `plugins.lockfile.status` is `absent` when there is no lockfile, which is not a problem. It is `invalid` when the file does not parse, and `unreadable` when the file or the plugin store cannot be read. The `invalid` error holds the location only, such as `invalid value at /plugins/0/digest`, or `not a valid lockfile` for a syntax error. It repeats nothing the file said, because a parser message can echo a rejected value. A pointer segment that is not a lockfile key or an array index shows as `*`.
 
 Each entry in `plugins.items` has the plugin `id`, `version` and `kind` (`data` or `code`), and a `state`: `recorded`, `in-place`, `changed`, `tampered` or `not-installed`. Doctor reports the state without repairing it. `plugins sync` repairs a tampered plugin.
+
+An entry whose state is `recorded` or `in-place` also has a `load`. Doctor loads the plugin, and each plugin that it requires, as a `lint` run whose root config lists that plugin alone (config.md, section 1.3.1). The load checks the same things as in a run: the lock, the store, the pinned keys, the cached revocation list, trust and `SLOPVAC_TRUST`. It also checks every budget and refuses rule ids and taggers that collide with the built-in ones. It reads files only. `load.status` is `loaded` when the load succeeds, and `code` is then null. It is `refused` when the load fails, and `code` is the code a run reports for the refusal, such as `plugin-untrusted` or `plugin-revoked`. Doctor checks each plugin on its own, whether or not a config lists it, so a plugin that collides only with another plugin still shows `loaded`. An entry in any other state has no `load`, because its state already says why it cannot load. The set of statuses can grow. A refused load does not make `ok` false: a code plugin that awaits `plugins trust` is not a broken install.
 
 Doctor reads the trust file like every other project file: without blocking, only as a regular file, and under the 8 MiB limit of the store. A missing file is `absent`. A permission error, a non-regular file, an oversize file or a damaged file is `unreadable`. `trust.trusted_plugins` counts the approvals in the trust store. `trust.pinned_keys` lists each pinned namespace with the SHA-256 fingerprint of its key. Doctor prints no stored text as it stands. It parses each stored key and derives the fingerprint itself, so a stored fingerprint that disagrees fails. The namespace must match `^[a-z][a-z0-9-]{0,63}$`. A store with an invalid pin is `unreadable` with the fixed error `the trust store holds an invalid pinned key`, and `pinned_keys` is empty.
 

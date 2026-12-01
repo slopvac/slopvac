@@ -229,6 +229,20 @@ impl Catalog {
         Ok(catalog)
     }
 
+    /// Load the synced plugins in `plugins` against this catalogue's rules, as
+    /// [`Catalog::load_with`] does, and keep nothing.
+    ///
+    /// # Errors
+    /// The refusal of a plugin that does not load, under its own code.
+    pub(crate) fn check_plugins(
+        &self,
+        plugins: &RunPlugins,
+        reserved: &[String],
+    ) -> Result<(), CliError> {
+        let built_in: Vec<&RuleSet> = self.sets.iter().map(AsRef::as_ref).collect();
+        plugins.load(reserved, &built_in).map(drop)
+    }
+
     /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule.
     #[must_use]
     pub fn from_sets<S: Into<Arc<RuleSet>>>(sets: Vec<S>) -> Self {

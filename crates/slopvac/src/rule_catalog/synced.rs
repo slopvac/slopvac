@@ -59,6 +59,12 @@ impl RunPlugins {
         })
     }
 
+    /// The plugins `ids`, pinned by the lock of the project at `root`, as a run whose root
+    /// config listed them would load them. Doctor checks each locked plugin this way.
+    pub(crate) const fn listed(root: PathBuf, ids: Vec<PackId>) -> Self {
+        Self { root, ids }
+    }
+
     /// The rule set of each listed plugin and of each plugin it requires, in dependency order.
     /// The core pack loads first under the same run budget, and a plugin tagger may not emit a
     /// tag in `reserved`, the context tags that the run's genres declare. The rules of
