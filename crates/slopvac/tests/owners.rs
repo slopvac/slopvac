@@ -12,6 +12,8 @@ use predicates::prelude::*;
 use std::fs;
 use std::path::Path;
 
+mod stderr_mode;
+
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
     // Tests stay off the network: the update notice may refresh its cache after lint, doctor and prime.
@@ -21,9 +23,10 @@ fn slopvac(dir: &Path) -> Command {
         "SLOPVAC_LOG",
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
-        // Under GitHub Actions the binary escapes its stderr for the job log.
-        "GITHUB_ACTIONS",
     ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1").current_dir(dir);

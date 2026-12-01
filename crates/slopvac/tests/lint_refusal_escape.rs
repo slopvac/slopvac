@@ -10,6 +10,8 @@ use std::time::Duration;
 use rstest::rstest;
 use snapbox::cmd::{Command, cargo_bin};
 
+mod stderr_mode;
+
 const CAP: u64 = 64 * 1024 * 1024;
 
 /// An OSC title sequence: ESC, then text, then BEL.
@@ -28,10 +30,11 @@ fn slopvac(dir: &Path) -> Command {
         "SLOPVAC_LOG",
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
-        // Under GitHub Actions the binary escapes its stderr for the job log.
-        "GITHUB_ACTIONS",
         "SLOPVAC_RST_CONVERTER",
     ] {
+        cmd = cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd = cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1")

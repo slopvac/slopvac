@@ -5,6 +5,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod stderr_mode;
 mod support;
 
 use assert_cmd::Command;
@@ -23,9 +24,10 @@ fn slopvac() -> Command {
         "NO_COLOR",
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
-        // Under GitHub Actions the binary escapes its stderr for the job log.
-        "GITHUB_ACTIONS",
     ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
     cmd

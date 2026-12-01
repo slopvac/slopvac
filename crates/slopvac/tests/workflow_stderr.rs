@@ -4,9 +4,60 @@
 //! out escaped once by `slopvac_sanitize::workflow_data` and never start a workflow command.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+use std::io::Write as _;
 use std::time::Duration;
 
+use serde_json::Value;
+use slopvac_cli::workflow_stderr::LineEscaper;
 use snapbox::cmd::{Command, cargo_bin};
+
+const VECTORS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../tests/fixtures/workflow-escape-vectors.json"
+));
+
+/// What the Action's relay (`_relay_stderr` in `scripts/action_v3.py`) prints for `raw`:
+/// split at LF, drop the empty record after a final LF, strip one CR at the end of each
+/// record, escape it and end it with LF.
+fn relay(raw: &str) -> String {
+    let mut records: Vec<&str> = raw.split('\n').collect();
+    if records.last() == Some(&"") {
+        records.pop();
+    }
+    records
+        .iter()
+        .map(|r| slopvac_sanitize::workflow_data(r.strip_suffix('\r').unwrap_or(r)) + "\n")
+        .collect()
+}
+
+fn escaped(raw: &str) -> String {
+    let mut out = Vec::new();
+    {
+        let mut w = LineEscaper::new(&mut out);
+        w.write_all(raw.as_bytes()).expect("write");
+    }
+    String::from_utf8(out).expect("UTF-8")
+}
+
+/// The escaped stderr of the binary equals the output of the relay for every shared vector,
+/// so a run of the binary straight in GitHub Actions shows what the Action showed. A vector
+/// that is one record also checks the bytes against its `expected` text.
+#[test]
+fn the_binary_escapes_each_shared_vector_as_the_relay_does() {
+    let file: Value = serde_json::from_str(VECTORS).expect("the vector file is JSON");
+    let vectors = file["workflow_data"].as_array().expect("an array");
+    assert!(vectors.len() >= 50, "the vector file lost its cases");
+    for vector in vectors {
+        let name = vector["name"].as_str().expect("a name");
+        let input = vector["input"].as_str().expect("an input");
+        let expected = vector["expected"].as_str().expect("an expected");
+        let got = escaped(input);
+        assert_eq!(got, relay(input), "{name}");
+        if !input.is_empty() && !input.contains('\n') && !input.ends_with('\r') {
+            assert_eq!(got, format!("{expected}\n"), "{name}");
+        }
+    }
+}
 
 /// A `--format` value that clap rejects and echoes on stderr.
 const HOSTILE: &str = "a%b\rc\n::error::d";

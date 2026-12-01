@@ -11,12 +11,15 @@ use std::time::Duration;
 use rstest::rstest;
 use snapbox::cmd::{Command, cargo_bin};
 
+mod stderr_mode;
+
 fn slopvac(dir: &Path) -> Command {
-    Command::new(cargo_bin!("slopvac"))
-        .env("NO_COLOR", "1")
+    let mut cmd = Command::new(cargo_bin!("slopvac"));
+    for var in stderr_mode::TERMINAL_STDERR {
+        cmd = cmd.env_remove(var);
+    }
+    cmd.env("NO_COLOR", "1")
         .env_remove("SLOPVAC_LOG")
-        // Under GitHub Actions the binary escapes its stderr for the job log.
-        .env_remove("GITHUB_ACTIONS")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .timeout(Duration::from_secs(60))

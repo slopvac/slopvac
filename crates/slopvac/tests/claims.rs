@@ -8,6 +8,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::net::TcpListener;
 
+mod stderr_mode;
 mod support;
 
 fn slopvac(dir: &std::path::Path) -> Command {
@@ -20,9 +21,10 @@ fn slopvac(dir: &std::path::Path) -> Command {
         "SLOPVAC_LOG",
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
-        // Under GitHub Actions the binary escapes its stderr for the job log.
-        "GITHUB_ACTIONS",
     ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1");

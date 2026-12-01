@@ -3,6 +3,8 @@
 use assert_cmd::Command;
 use std::fs;
 
+mod stderr_mode;
+
 #[test]
 fn stderr_carries_no_raw_escape_from_a_file_name() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -12,10 +14,11 @@ fn stderr_carries_no_raw_escape_from_a_file_name() {
         "<!-- slopvac-allow: rule=no.such-rule reason=x -->\n",
     )
     .expect("write");
-    let out = Command::cargo_bin("slopvac")
-        .expect("binary builds")
-        // Under GitHub Actions the binary escapes its stderr for the job log.
-        .env_remove("GITHUB_ACTIONS")
+    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    for var in stderr_mode::TERMINAL_STDERR {
+        cmd.env_remove(var);
+    }
+    let out = cmd
         .arg("migrate")
         .arg(dir.path())
         .assert()

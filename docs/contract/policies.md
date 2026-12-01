@@ -90,6 +90,7 @@ Owners: `slopvac-8l4.12.1` for the global flag and environment, `slopvac-8l4.4.2
 
   For a plugin that is locked only as another plugin's requirement, the comparison checks only that a configured plugin still requires it. The message lists each difference by plugin id. For a source, it says that the source differs and does not repeat the configured value (section 1.7). Outside CI, `plugins sync` does not make this comparison.
 - A GitHub Action run that needs plugins runs `plugins sync` as a separate, named step. The lint step runs with `--offline`.
+- When `GITHUB_ACTIONS` is set, with any value, the binary escapes each line it writes to stderr for the job log with the workflow-command escape of the Action. `%` becomes `%25`, CR `%0D`, LF `%0A` and `::` `%3A%3A`, `##[` is neutralised, and a backslash is doubled, so a visible escape such as `\u{1b}` reads `\\u{1b}`. A CR just before the LF that ends a line is dropped. Through the Action, the job log shows the same text as before. A workflow that runs the binary directly, without the Action, now gets the same escaped stderr that the Action shows. Stdout and the report files do not change.
 
 Owners: `slopvac-8l4.9.3` for lockfile behavior, `slopvac-8l4.13.6` for the Action.
 
