@@ -20,7 +20,14 @@
 //! with no text but white space, which moves it in a table. So a group holds no two edits
 //! closer than [`NEAR`] bytes, and a fix that leaves its text run with only white space is
 //! checked alone. A group that keeps the markup then keeps it for each of its fixes alone.
+//! A group that fails is split in halves, and each half is checked on its own, never with
+//! fixes another check accepted. Only [`HtmlFixes::together`], for the fix run, checks fixes
+//! on top of the ones it accepted.
+//!
+//! The checks of one file parse at most [`REPARSES`] times its size, with a floor of
+//! [`MIN_BUDGET`] bytes. A fix that is not verified when the budget runs out is withheld.
 
+use std::cell::Cell;
 use std::ops::Range;
 
 use slopvac_model::Fix;
@@ -32,12 +39,20 @@ use crate::protect::{addresses, runs};
 /// reference name is 32 bytes, and a tag or comment opener is at most 4.
 const NEAR: usize = 64;
 
+/// How many times over the checks of one file may parse its text.
+const REPARSES: usize = 16;
+
+/// The parse budget of a small file, in bytes.
+const MIN_BUDGET: usize = 1024 * 1024;
+
 /// What a fix may change in one standalone HTML file.
 pub(crate) struct HtmlFixes<'a> {
     source: &'a str,
     view: HtmlView,
     /// The addresses in the decoded text, as source ranges, sorted and merged.
     addresses: Vec<Range<usize>>,
+    /// Bytes the checks may still parse.
+    budget: Cell<usize>,
 }
 
 impl<'a> HtmlFixes<'a> {
@@ -52,6 +67,7 @@ impl<'a> HtmlFixes<'a> {
             source,
             view,
             addresses,
+            budget: Cell::new(REPARSES.saturating_mul(source.len()).max(MIN_BUDGET)),
         })
     }
 
@@ -94,8 +110,32 @@ impl<'a> HtmlFixes<'a> {
         }
         for members in groups.into_iter().map(|(_, m)| m).chain(alone) {
             let group: Vec<&Fix> = members.iter().map(|&i| fixes[i]).collect();
-            for (&i, keep) in members.iter().zip(self.together(&group)) {
+            for (&i, keep) in members.iter().zip(self.each_in(&group)) {
                 kept[i] = keep;
+            }
+        }
+        kept
+    }
+
+    /// Which of `fixes`, one check group, are safe alone. The group is checked as one, and a
+    /// group that fails is split in halves that are each checked on their own.
+    fn each_in(&self, fixes: &[&Fix]) -> Vec<bool> {
+        let mut kept = vec![false; fixes.len()];
+        let mut pending = Vec::new();
+        pending.push(0..fixes.len());
+        while let Some(run) = pending.pop() {
+            if run.is_empty() {
+                continue;
+            }
+            match self.keeps(&fixes[run.clone()]) {
+                Some(true) => kept[run].fill(true),
+                Some(false) if run.len() > 1 => {
+                    let mid = run.start + run.len() / 2;
+                    pending.push(mid..run.end);
+                    pending.push(run.start..mid);
+                }
+                // A single fix that fails, or a check past the budget, is withheld.
+                Some(false) | None => {}
             }
         }
         kept
@@ -115,20 +155,25 @@ impl<'a> HtmlFixes<'a> {
             }
             let mut trial = taken.clone();
             trial.extend_from_slice(&fixes[run.clone()]);
-            if self.keeps(&trial) {
-                taken = trial;
-                kept[run].fill(true);
-            } else if run.len() > 1 {
-                let mid = run.start + run.len() / 2;
-                pending.push(mid..run.end);
-                pending.push(run.start..mid);
+            match self.keeps(&trial) {
+                Some(true) => {
+                    taken = trial;
+                    kept[run].fill(true);
+                }
+                Some(false) if run.len() > 1 => {
+                    let mid = run.start + run.len() / 2;
+                    pending.push(mid..run.end);
+                    pending.push(run.start..mid);
+                }
+                Some(false) | None => {}
             }
         }
         kept
     }
 
-    /// Whether the text that `fixes` make together keeps the markup of the file.
-    fn keeps(&self, fixes: &[&Fix]) -> bool {
+    /// Whether the text that `fixes` make together keeps the markup of the file, or `None`
+    /// when parsing it would pass the budget.
+    fn keeps(&self, fixes: &[&Fix]) -> Option<bool> {
         let mut edits: Vec<(Range<usize>, &str)> = fixes
             .iter()
             .flat_map(|fix| fix.edits())
@@ -136,7 +181,7 @@ impl<'a> HtmlFixes<'a> {
             .collect();
         edits.sort_by_key(|(range, _)| (range.start, range.end));
         if edits.windows(2).any(|w| w[1].0.start < w[0].0.end) {
-            return false;
+            return Some(false);
         }
         let mut made = String::with_capacity(self.source.len());
         let mut at = 0;
@@ -146,7 +191,9 @@ impl<'a> HtmlFixes<'a> {
             at = range.end;
         }
         made.push_str(&self.source[at..]);
-        HtmlView::new(&made).is_ok_and(|after| self.view.keeps_markup(&after, &edits))
+        let left = self.budget.get().checked_sub(made.len())?;
+        self.budget.set(left);
+        Some(HtmlView::new(&made).is_ok_and(|after| self.view.keeps_markup(&after, &edits)))
     }
 
     /// Whether an edit of `fix` leaves the text run it is in with nothing but white space.

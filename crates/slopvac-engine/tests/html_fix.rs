@@ -151,6 +151,48 @@ fn the_fix_run_applies_offered_fixes_that_keep_the_markup_together() -> TestResu
     Ok(())
 }
 
+/// Two fixes 64 spaces apart in one table text fall in one check group. Together they leave
+/// only white space, which a table keeps, so the group fails. Each is safe alone, so the
+/// lint offers both: a check of one fix never carries the other.
+#[test]
+fn fixes_in_one_group_are_offered_when_each_is_safe_alone() -> TestResult {
+    let html = format!(
+        "<table><tr><td>a</td></tr>delta{}omega</table>",
+        " ".repeat(64)
+    );
+    let engine = engine(&json!({"delta": " ", "omega": " "}))?;
+    let input = Input::html("page.html", &html);
+    let doc = engine.lint(&input)?;
+    assert_eq!(offered(&doc), [true, true]);
+    let report = fix_document(&engine, &input, &doc, None)?;
+    assert_eq!(report.applied, 1);
+    assert_eq!(report.text, html.replacen("delta", " ", 1));
+    Ok(())
+}
+
+/// The checks of one page parse it again at most a few times over. A page of ten thousand
+/// paragraphs finishes in bounded time: when its fixes are safe the lint offers them all,
+/// and when every fix breaks the markup the checks stop at the budget and offer none.
+#[rstest]
+#[case::safe_fixes("<p>We use delta now.</p>\n", "delta", "d", true)]
+#[case::fixes_that_make_a_tag("<p>a <1delta x</p>\n", "1delta", "b", false)]
+fn a_large_page_is_checked_in_bounded_time(
+    #[case] paragraph: &str,
+    #[case] word: &str,
+    #[case] to: &str,
+    #[case] safe: bool,
+) -> TestResult {
+    let html = paragraph.repeat(10_000);
+    let engine = engine(&json!({ word: to }))?;
+    let start = std::time::Instant::now();
+    let doc = engine.lint(&Input::html("page.html", &html))?;
+    assert!(start.elapsed() < std::time::Duration::from_secs(60));
+    let fixes = offered(&doc);
+    assert_eq!(fixes.len(), 10_000);
+    assert!(fixes.iter().all(|&fix| fix == safe));
+    Ok(())
+}
+
 const FRAGMENTS: &[&str] = &[
     "<p>",
     "</p>",
