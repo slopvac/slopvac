@@ -7,14 +7,36 @@
     reason = "test code: a panic is a failed test"
 )]
 
-use assert_cmd::Command;
-use predicates::prelude::*;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use snapbox::cmd::{Command, cargo_bin};
 
 /// A working directory and per-user directories that belong to one test.
 struct Sandbox {
     dir: tempfile::TempDir,
+}
+
+/// What one run of the binary gave.
+struct Ran {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+impl Ran {
+    /// Assert the exit code, and return the run for its streams.
+    fn code(self, want: i32) -> Self {
+        assert_eq!(
+            self.code,
+            Some(want),
+            "stdout:\n{}\nstderr:\n{}",
+            self.out,
+            self.err
+        );
+        self
+    }
 }
 
 impl Sandbox {
@@ -28,26 +50,33 @@ impl Sandbox {
         self.dir.path().join("work")
     }
 
-    fn plugins(&self, args: &[&str]) -> assert_cmd::assert::Assert {
+    fn plugins(&self, args: &[&str]) -> Ran {
         let home = self.dir.path().join("home");
-        let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
-        cmd.current_dir(self.work())
+        let mut cmd = Command::new(cargo_bin!("slopvac"))
+            .current_dir(self.work())
             .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
-            .env("NO_COLOR", "1");
+            .env("NO_COLOR", "1")
+            .timeout(Duration::from_secs(60));
         for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "SLOPVAC_TRUST", "CI"] {
-            cmd.env_remove(var);
+            cmd = cmd.env_remove(var);
         }
-        cmd.arg("plugins").args(args).assert()
+        let assert = cmd.arg("plugins").args(args).assert();
+        let output = assert.get_output();
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
     }
 
     /// A plugin `acme` at `work/acme` made by `plugins new`.
     fn new_plugin(&self) -> PathBuf {
-        self.plugins(&["new", "acme"]).success();
+        self.plugins(&["new", "acme"]).code(0);
         self.work().join("acme")
     }
 }
@@ -64,23 +93,48 @@ fn edit(path: &Path, from: &str, to: &str) {
     fs::write(path, text.replacen(from, to, 1)).unwrap();
 }
 
+/// Add `line` to the top-level table of the plugin's manifest.
+fn manifest_line(plugin: &Path, line: &str) {
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "kind = \"data\"\n",
+        &format!("kind = \"data\"\n{line}\n"),
+    );
+}
+
+/// Add one `provides` entry of `kind` to the manifest, naming `rel`, and write `text` there.
+fn provide(plugin: &Path, kind: &str, rel: &str, text: &str) {
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        &format!("[provides]\n{kind} = [\"{rel}\"]\n"),
+    );
+    let path = plugin.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
 #[test]
 fn a_new_plugin_validates_and_its_tests_pass() {
     let sandbox = Sandbox::new();
-    sandbox
-        .plugins(&["new", "acme"])
-        .code(0)
-        .stdout(predicate::str::contains("wrote acme/slopvac-plugin.toml"))
-        .stdout(predicate::str::contains("next: slopvac plugins test acme"));
+    let ran = sandbox.plugins(&["new", "acme"]).code(0);
+    assert!(
+        ran.out.contains("wrote acme/slopvac-plugin.toml"),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains("next: slopvac plugins test acme"),
+        "{}",
+        ran.out
+    );
     let plugin = sandbox.work().join("acme");
     let manifest = fs::read_to_string(plugin.join("slopvac-plugin.toml")).unwrap();
     assert!(manifest.contains("id = \"acme\""), "{manifest}");
     assert!(manifest.contains("kind = \"data\""), "{manifest}");
     assert!(plugin.join("CHANGELOG.md").is_file());
-    sandbox
-        .plugins(&["validate", "acme"])
-        .code(0)
-        .stdout("acme 0.1.0 (data) is valid; rules: 1.\n");
+    let ran = sandbox.plugins(&["validate", "acme"]).code(0);
+    assert_eq!(ran.out, "acme 0.1.0 (data) is valid; rules: 1.\n");
     sandbox.plugins(&["test", "acme"]).code(0);
 }
 
@@ -94,15 +148,31 @@ fn validate_and_test_default_to_the_working_directory() {
 }
 
 #[test]
+fn the_authoring_commands_ignore_a_malformed_config_around_the_plugin() {
+    let sandbox = Sandbox::new();
+    fs::write(
+        sandbox.dir.path().join("slopvac.toml"),
+        "schema_version = [\n",
+    )
+    .unwrap();
+    fs::write(sandbox.work().join("slopvac.toml"), "not toml at all [\n").unwrap();
+    sandbox.plugins(&["new", "acme"]).code(0);
+    sandbox.plugins(&["validate", "acme"]).code(0);
+    sandbox.plugins(&["test", "acme"]).code(0);
+}
+
+#[test]
 fn new_refuses_a_directory_that_holds_files_and_writes_nothing() {
     let sandbox = Sandbox::new();
     let target = sandbox.work().join("acme");
     fs::create_dir_all(&target).unwrap();
     fs::write(target.join("notes.md"), "mine\n").unwrap();
-    sandbox
-        .plugins(&["new", "acme"])
-        .code(2)
-        .stderr(predicate::str::starts_with("error[plugin-dir-exists]: "));
+    let ran = sandbox.plugins(&["new", "acme"]).code(2);
+    assert!(
+        ran.err.starts_with("error[plugin-dir-exists]: "),
+        "{}",
+        ran.err
+    );
     let names: Vec<_> = fs::read_dir(&target)
         .unwrap()
         .map(|e| e.unwrap().file_name())
@@ -116,10 +186,12 @@ fn new_refuses_a_directory_that_holds_files_and_writes_nothing() {
 #[case::code_kind(&["new", "acme", "--kind", "code"], "plugin-kind-unsupported")]
 fn new_refuses_what_it_cannot_create(#[case] args: &[&str], #[case] code: &str) {
     let sandbox = Sandbox::new();
-    sandbox
-        .plugins(args)
-        .code(2)
-        .stderr(predicate::str::starts_with(format!("error[{code}]: ")));
+    let ran = sandbox.plugins(args).code(2);
+    assert!(
+        ran.err.starts_with(&format!("error[{code}]: ")),
+        "{}",
+        ran.err
+    );
     assert_eq!(fs::read_dir(sandbox.work()).unwrap().count(), 0);
 }
 
@@ -128,12 +200,12 @@ fn new_refuses_what_it_cannot_create(#[case] args: &[&str], #[case] code: &str) 
 #[case::test("test")]
 fn a_missing_directory_cannot_be_checked(#[case] command: &str) {
     let sandbox = Sandbox::new();
-    sandbox
-        .plugins(&[command, "absent"])
-        .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[plugin-dir-unreadable]: ",
-        ));
+    let ran = sandbox.plugins(&[command, "absent"]).code(2);
+    assert!(
+        ran.err.starts_with("error[plugin-dir-unreadable]: "),
+        "{}",
+        ran.err
+    );
 }
 
 #[test]
@@ -146,10 +218,77 @@ fn validate_exits_1_for_a_plugin_whose_manifest_breaks_the_contract() {
         "kind = \"data\"",
         "kind = \"code\"",
     );
-    sandbox
-        .plugins(&["validate", "acme"])
-        .code(1)
-        .stdout(predicate::str::starts_with("error[").and(predicate::str::contains("acme: ")));
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[") && ran.out.contains("acme: "),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn validate_exits_1_for_a_manifest_that_is_not_utf8() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    let mut bytes = fs::read(plugin.join("slopvac-plugin.toml")).unwrap();
+    bytes.extend_from_slice(b"# \xff\n");
+    fs::write(plugin.join("slopvac-plugin.toml"), bytes).unwrap();
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-file-not-text]: "),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn validate_exits_1_for_an_api_this_slopvac_does_not_implement() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "slopvac_api = 1",
+        "slopvac_api = 99",
+    );
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-api-unsupported]: "),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn validate_exits_1_for_a_core_version_this_slopvac_does_not_meet() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    manifest_line(
+        &plugin,
+        "requires = [{ id = \"core\", version = \">=999.0.0\" }]",
+    );
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-requirement-unmet]: "),
+        "{}",
+        ran.out
+    );
+}
+
+#[rstest::rstest]
+#[case::style("styles", "styles/house.toml", "schema_version = 3\nbogus = 1\n")]
+#[case::terms("terms", "terms/words.toml", "schema_version = 1\nbogus = 1\n")]
+#[case::blocklist("blocklists", "lists/words.toml", "schema_version = 1\nbogus = 1\n")]
+#[case::config("configs", "configs/strict.toml", "schema_version = 3\nbogus = 1\n")]
+fn validate_exits_1_for_a_provided_file_that_breaks_its_schema(
+    #[case] kind: &str,
+    #[case] rel: &str,
+    #[case] text: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    provide(&plugin, kind, rel, text);
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(ran.out.starts_with("error["), "{}", ran.out);
 }
 
 #[test]
@@ -159,12 +298,12 @@ fn validate_exits_1_for_a_rule_that_takes_the_id_of_a_core_rule() {
     let file = category(&plugin);
     edit(&file, "\"id\": \"words\"", "\"id\": \"ai-residue\"");
     edit(&file, "\"id\": \"utilize\"", "\"id\": \"chat-leakage\"");
-    sandbox
-        .plugins(&["validate", "acme"])
-        .code(1)
-        .stdout(predicate::str::starts_with(
-            "error[plugin-rule-id-collision]: ",
-        ));
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-rule-id-collision]: "),
+        "{}",
+        ran.out
+    );
 }
 
 #[test]
@@ -176,10 +315,8 @@ fn test_refuses_a_plugin_that_does_not_load_with_exit_2() {
         "kind = \"data\"",
         "kind = \"code\"",
     );
-    sandbox
-        .plugins(&["test", "acme"])
-        .code(2)
-        .stderr(predicate::str::starts_with("error["));
+    let ran = sandbox.plugins(&["test", "acme"]).code(2);
+    assert!(ran.err.starts_with("error["), "{}", ran.err);
 }
 
 #[test]
@@ -201,8 +338,6 @@ fn test_exits_2_for_a_rule_with_nothing_to_check() {
     rule.as_object_mut().unwrap().remove("cases");
     rule.as_object_mut().unwrap().remove("examples");
     fs::write(&file, serde_json::to_string(&value).unwrap()).unwrap();
-    sandbox
-        .plugins(&["test", "acme"])
-        .code(2)
-        .stdout(predicate::str::contains("cases-rule-unchecked"));
+    let ran = sandbox.plugins(&["test", "acme"]).code(2);
+    assert!(ran.out.contains("cases-rule-unchecked"), "{}", ran.out);
 }
