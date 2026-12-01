@@ -85,6 +85,9 @@ if os.environ.get("FAKE_LOG"):
         handle.write(json.dumps(args) + "\\n")
 if os.environ.get("FAKE_SHOW_GITHUB_ACTIONS"):
     sys.stderr.write("GITHUB_ACTIONS=" + os.environ.get("GITHUB_ACTIONS", "") + "\\n")
+if os.environ.get("FAKE_SHOW_RELAYED"):
+    relayed = os.environ.get("SLOPVAC_STDERR_RELAYED", "")
+    sys.stderr.write("SLOPVAC_STDERR_RELAYED=" + relayed + "\\n")
 if os.environ.get("FAKE_STDERR"):
     sys.stderr.buffer.write(os.environ["FAKE_STDERR"].encode("utf-8", "surrogateescape"))
 if "plugins" in args and "sync" in args:
@@ -485,6 +488,28 @@ def test_a_binary_that_passes_the_gate_runs_with_github_actions_set(
 def test_an_older_binary_keeps_the_relay(run, capfd, version):
     run(FAKE_VERSION=version, FAKE_STDERR=HOSTILE_STDERR)
     assert capfd.readouterr().err == ESCAPED_STDERR * len(FORMATS)
+
+
+# A binary that fails the gate but escapes its own stderr, such as a build from a
+# checkout (0.0.0), would have its text escaped twice. So the relay tells every
+# binary it runs to write raw stderr, and the binary that passes the gate is told
+# nothing of the kind, even when the step environment sets it.
+@pytest.mark.parametrize("version", ["slopvac 0.0.0", "slopvac 3.0.0-rc.2", ""])
+def test_the_relay_asks_the_binary_for_raw_stderr(run, sync, capfd, version):
+    run(FAKE_VERSION=version, FAKE_SHOW_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=1\n" * len(FORMATS)
+    sync(locked=True, FAKE_VERSION=version, FAKE_SHOW_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=1\n"
+
+
+def test_a_binary_that_passes_the_gate_is_not_told_its_stderr_is_relayed(
+    run, sync, capfd, monkeypatch
+):
+    monkeypatch.setenv("SLOPVAC_STDERR_RELAYED", "1")
+    run(FAKE_VERSION=ESCAPING, FAKE_SHOW_RELAYED="1", SLOPVAC_STDERR_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=\n" * len(FORMATS)
+    sync(locked=True, FAKE_VERSION=ESCAPING, FAKE_SHOW_RELAYED="1")
+    assert capfd.readouterr().err == "SLOPVAC_STDERR_RELAYED=\n"
 
 
 # ---- plugins sync ------------------------------------------------------------

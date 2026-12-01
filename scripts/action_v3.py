@@ -290,21 +290,30 @@ def escapes_stderr(binary: str, env: Mapping[str, str]) -> bool:
     return False
 
 
+# Tells the binary that this script escapes its stderr, so it writes the stderr raw
+# and the text is escaped once. Only the stderr escape depends on it.
+RELAYED = "SLOPVAC_STDERR_RELAYED"
+
+
 def _run(command: Sequence[str], env: Mapping[str, str], escapes: bool) -> int:
     """Run the binary and return its exit code.
 
     When the binary ``escapes`` its own stderr, the stderr goes straight to the
-    job log, with GITHUB_ACTIONS set so the binary does escape it. Otherwise this
-    script relays it escaped.
+    job log, with GITHUB_ACTIONS set and RELAYED unset so the binary does escape
+    it. Otherwise this script relays it escaped, and sets RELAYED so that a
+    binary that escapes anyway, such as a build from a checkout, writes it raw.
     """
     if escapes:
         sys.stderr.flush()
-        done = subprocess.run(
-            command, check=False, env={**os.environ, **env, "GITHUB_ACTIONS": "true"}
-        )
+        child = {**os.environ, **env, "GITHUB_ACTIONS": "true"}
+        child.pop(RELAYED, None)
+        done = subprocess.run(command, check=False, env=child)
         return done.returncode
     done = subprocess.run(
-        command, check=False, env={**os.environ, **env}, stderr=subprocess.PIPE
+        command,
+        check=False,
+        env={**os.environ, **env, RELAYED: "1"},
+        stderr=subprocess.PIPE,
     )
     _relay_stderr(done.stderr)
     return done.returncode

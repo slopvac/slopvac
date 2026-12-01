@@ -2,13 +2,17 @@
 //! docs/contract/threat-model.md). A usage error echoes the rejected value, so a value with
 //! `%`, a CR, a LF and `::error::` reaches stderr. With `GITHUB_ACTIONS` set, it must come
 //! out escaped once by `slopvac_sanitize::workflow_data` and never start a workflow command.
+//! With `SLOPVAC_STDERR_RELAYED` also set, the Action escapes the stderr itself, so the
+//! binary writes it raw.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 use std::io::Write as _;
+use std::path::PathBuf;
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::Value;
-use slopvac_cli::workflow_stderr::LineEscaper;
+use slopvac_cli::workflow_stderr::{LineEscaper, install_panic_hook};
 use snapbox::cmd::{Command, cargo_bin};
 
 const VECTORS: &str = include_str!(concat!(
@@ -16,53 +20,97 @@ const VECTORS: &str = include_str!(concat!(
     "/../../tests/fixtures/workflow-escape-vectors.json"
 ));
 
-/// What the Action's relay (`_relay_stderr` in `scripts/action_v3.py`) prints for `raw`:
-/// split at LF, drop the empty record after a final LF, strip one CR at the end of each
-/// record, escape it and end it with LF.
-fn relay(raw: &str) -> String {
-    let mut records: Vec<&str> = raw.split('\n').collect();
-    if records.last() == Some(&"") {
-        records.pop();
-    }
-    records
-        .iter()
-        .map(|r| slopvac_sanitize::workflow_data(r.strip_suffix('\r').unwrap_or(r)) + "\n")
-        .collect()
+/// Runs the Action's real relay, `_relay_stderr` in `scripts/action_v3.py`, on each input
+/// of a JSON array of byte arrays read from stdin, and prints a JSON array of what it wrote.
+const RELAY: &str = "import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+import action_v3
+out = []
+for raw in json.load(sys.stdin):
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        action_v3._relay_stderr(bytes(raw))
+    out.append(buf.getvalue())
+json.dump(out, sys.stdout)
+";
+
+/// What the relay prints for each input, or `None` when `python3` cannot run.
+fn python_relay(inputs: &[Vec<u8>]) -> Option<Vec<String>> {
+    let scripts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
+    let mut child = std::process::Command::new("python3")
+        .args(["-I", "-X", "utf8", "-c", RELAY])
+        .arg(&scripts)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let input = serde_json::to_vec(inputs).expect("inputs as JSON");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&input)
+        .expect("write the inputs");
+    let out = child.wait_with_output().expect("python3 ends");
+    assert!(out.status.success(), "the relay failed: {:?}", out.status);
+    Some(serde_json::from_slice(&out.stdout).expect("the relay prints JSON"))
 }
 
-fn escaped(raw: &str) -> String {
+fn escaped(raw: &[u8]) -> String {
     let mut out = Vec::new();
     {
         let mut w = LineEscaper::new(&mut out);
-        w.write_all(raw.as_bytes()).expect("write");
+        w.write_all(raw).expect("write");
     }
     String::from_utf8(out).expect("UTF-8")
 }
 
-/// The escaped stderr of the binary equals the output of the relay for every shared vector,
-/// so a run of the binary straight in GitHub Actions shows what the Action showed. A vector
-/// that is one record also checks the bytes against its `expected` text.
+/// The escaped stderr of the binary equals, byte for byte, what the Action's real relay
+/// prints for every shared vector and for malformed UTF-8, LF and CRLF records. So a run of
+/// the binary straight in GitHub Actions shows what the Action showed.
 #[test]
-fn the_binary_escapes_each_shared_vector_as_the_relay_does() {
+fn the_binary_escapes_each_input_as_the_real_relay_does() {
     let file: Value = serde_json::from_str(VECTORS).expect("the vector file is JSON");
     let vectors = file["workflow_data"].as_array().expect("an array");
     assert!(vectors.len() >= 50, "the vector file lost its cases");
-    for vector in vectors {
-        let name = vector["name"].as_str().expect("a name");
-        let input = vector["input"].as_str().expect("an input");
-        let expected = vector["expected"].as_str().expect("an expected");
-        let got = escaped(input);
-        assert_eq!(got, relay(input), "{name}");
-        if !input.is_empty() && !input.contains('\n') && !input.ends_with('\r') {
-            assert_eq!(got, format!("{expected}\n"), "{name}");
-        }
+    let mut inputs: Vec<(String, Vec<u8>)> = vectors
+        .iter()
+        .map(|v| {
+            let name = v["name"].as_str().expect("a name").to_owned();
+            (
+                name,
+                v["input"].as_str().expect("an input").as_bytes().to_vec(),
+            )
+        })
+        .collect();
+    for (name, raw) in [
+        ("invalid byte", &b"bad \xff byte\n"[..]),
+        ("truncated sequence", b"a\xe2\x80 b\n"),
+        ("invalid bytes without LF", b"\xc3(\xa0\xa1"),
+        ("LF records", b"one\ntwo\n\nthree"),
+        ("CRLF records", b"one\r\ntwo\r\n"),
+        ("CR before CRLF", b"x\r\r\ny"),
+        ("CR at the end of the last record", b"last\r"),
+        ("lone LF", b"\n"),
+        ("empty", b""),
+    ] {
+        inputs.push((name.to_owned(), raw.to_vec()));
+    }
+    let raws: Vec<Vec<u8>> = inputs.iter().map(|(_, raw)| raw.clone()).collect();
+    let Some(relayed) = python_relay(&raws) else {
+        eprintln!("skipped: python3 is not on PATH, so the relay cannot run");
+        return;
+    };
+    assert_eq!(relayed.len(), inputs.len());
+    for ((name, raw), want) in inputs.iter().zip(&relayed) {
+        assert_eq!(&escaped(raw), want, "{name}");
     }
 }
 
 /// A `--format` value that clap rejects and echoes on stderr.
 const HOSTILE: &str = "a%b\rc\n::error::d";
 
-fn usage_stderr(github_actions: bool) -> String {
+fn usage_stderr(vars: &[(&str, &str)]) -> String {
     let dir = tempfile::tempdir().expect("temp dir");
     let mut cmd = Command::new(cargo_bin!("slopvac"))
         .env_clear()
@@ -73,8 +121,8 @@ fn usage_stderr(github_actions: bool) -> String {
         .current_dir(dir.path())
         .args(["lint", "--format", HOSTILE, "a.md"])
         .timeout(Duration::from_secs(60));
-    if github_actions {
-        cmd = cmd.env("GITHUB_ACTIONS", "true");
+    for (key, value) in vars {
+        cmd = cmd.env(key, value);
     }
     let assert = cmd.assert().code(2);
     String::from_utf8(assert.get_output().stderr.clone()).expect("UTF-8 stderr")
@@ -82,7 +130,7 @@ fn usage_stderr(github_actions: bool) -> String {
 
 #[test]
 fn a_usage_error_is_escaped_once_for_the_job_log() {
-    let err = usage_stderr(true);
+    let err = usage_stderr(&[("GITHUB_ACTIONS", "true")]);
     assert!(
         err.starts_with(
             "error[usage]: invalid value 'a%25b%0Dc\n%3A%3Aerror%3A%3Ad' for '--format <FORMAT>'\n"
@@ -99,6 +147,61 @@ fn a_usage_error_is_escaped_once_for_the_job_log() {
 
 #[test]
 fn without_github_actions_stderr_is_left_as_it_was() {
-    let err = usage_stderr(false);
+    let err = usage_stderr(&[]);
     assert!(err.contains("'a%b\rc\n::error::d'"), "{err:?}");
+}
+
+/// The Action relays the stderr of a binary that fails its version gate and escapes it
+/// itself, so that binary must write it raw, or the text is escaped twice.
+#[test]
+fn a_relayed_stderr_is_written_raw_under_github_actions() {
+    let err = usage_stderr(&[("GITHUB_ACTIONS", "true"), ("SLOPVAC_STDERR_RELAYED", "1")]);
+    assert_eq!(err, usage_stderr(&[]));
+}
+
+/// Set on the child run of this test binary that panics.
+const PANIC_CHILD: &str = "SLOPVAC_TEST_PANIC_CHILD";
+
+/// Does nothing, except in the child that [`a_panic_keeps_the_diagnostics_of_the_default_hook`]
+/// starts: there it panics through the escaping hook.
+#[test]
+fn panic_child() {
+    if std::env::var_os(PANIC_CHILD).is_none() {
+        return;
+    }
+    install_panic_hook();
+    panic!("boom ::error::x %0A");
+}
+
+/// The stderr of the child run of this test binary, with `RUST_BACKTRACE` at `backtrace`.
+fn child_panic(backtrace: &str) -> String {
+    let out = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["panic_child", "--exact", "--nocapture"])
+        .env(PANIC_CHILD, "1")
+        .env("RUST_BACKTRACE", backtrace)
+        .env_remove("RUST_LIB_BACKTRACE")
+        .output()
+        .expect("the child runs");
+    assert!(!out.status.success(), "the child did not panic");
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn a_panic_keeps_the_diagnostics_of_the_default_hook() {
+    let with = child_panic("1");
+    assert!(
+        with.contains("' panicked at crates/slopvac/tests/workflow_stderr.rs:"),
+        "{with}"
+    );
+    assert!(with.contains("\nboom %3A%3Aerror%3A%3Ax %250A\n"), "{with}");
+    assert!(with.contains("\nstack backtrace:\n"), "{with}");
+    assert!(!with.contains("::error::"), "{with}");
+    let without = child_panic("0");
+    assert!(
+        without.contains(
+            "\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+        ),
+        "{without}"
+    );
+    assert!(!without.contains("stack backtrace:"), "{without}");
 }
