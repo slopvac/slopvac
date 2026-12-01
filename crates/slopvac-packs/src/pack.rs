@@ -645,8 +645,8 @@ impl Packs {
     /// requirements on other plugins are not checked, because no lock names them.
     ///
     /// # Errors
-    /// [`SyncedError::ApiUnsupported`] and [`SyncedError::RequirementUnmet`], and
-    /// [`SyncedError::Pack`] as [`LoadedPack::load_within`] for either pack and as
+    /// [`crate::SyncedError::ApiUnsupported`] and [`crate::SyncedError::RequirementUnmet`], and
+    /// [`crate::SyncedError::Pack`] as [`LoadedPack::load_within`] for either pack and as
     /// [`Packs::new_within`].
     pub fn with_dir_within(
         dir: &std::path::Path,
