@@ -102,6 +102,26 @@ pub enum Error {
         /// The definition name.
         def: String,
     },
+    /// An artifact asks to inline a boolean schema. Written in place of a `$ref`, `false`
+    /// would leave an empty schema that accepts everything.
+    #[error("{file} inlines `$defs/{def}`, which is a boolean schema")]
+    InlineBoolean {
+        /// The artifact being generated.
+        file: &'static str,
+        /// The definition name.
+        def: String,
+    },
+    /// A definition an artifact writes in place differs from the one another artifact
+    /// publishes under the same name, so the two copies have drifted.
+    #[error("{file} inlines `$defs/{def}`, which differs from the definition {owner} publishes")]
+    InlinedDefDiffers {
+        /// The artifact that inlines the definition.
+        file: &'static str,
+        /// The definition name.
+        def: String,
+        /// The file that publishes it.
+        owner: &'static str,
+    },
     /// Two generated files publish a definition of the same name.
     #[error("`$defs/{def}` is published by both {first} and {second}")]
     DuplicateDef {

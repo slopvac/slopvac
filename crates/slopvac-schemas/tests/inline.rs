@@ -63,6 +63,27 @@ fn inlining_fails_on(#[case] build: fn() -> Value, #[case] expected: fn(&Error) 
     assert!(expected(&err), "{err:?}");
 }
 
+#[rstest]
+#[case::never(false)]
+#[case::always(true)]
+fn inlining_a_boolean_def_fails_instead_of_writing_an_empty_schema(#[case] body: bool) {
+    let build = if body { always } else { never };
+    let err = generate_from(&[artifact(&["Id"], build)])
+        .expect_err("a boolean definition written in place must not become `{}`");
+    assert!(
+        matches!(&err, Error::InlineBoolean { def, .. } if def == "Id"),
+        "{err:?}"
+    );
+}
+
+fn never() -> Value {
+    json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": false}})
+}
+
+fn always() -> Value {
+    json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": true}})
+}
+
 fn with_a_spare_def() -> Value {
     json!({
         "type": "object",
