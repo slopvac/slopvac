@@ -16,7 +16,7 @@ use slopvac_plugins::index::{
     MEDIA_PLUGIN_INDEX, SignedIndexError, fetch_and_verify_index, verify_index,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, Reference};
-use slopvac_plugins::revoke::RevocationList;
+use slopvac_plugins::revoke::{Revocations, VerifiedRevocations};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
@@ -158,7 +158,7 @@ fn publish(signer: &Key, spec: &Spec<'_>) -> Signed {
 }
 
 fn check(s: &Signed, key: &IndexKey, floor: Option<&IndexFloor>) -> Result<(), SignedIndexError> {
-    verify_index(&s.artifact(), key, REG, floor, &RevocationList::default()).map(|_| ())
+    verify_index(&s.artifact(), key, REG, floor, Some(&signed_empty())).map(|_| ())
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn i10_an_index_signed_by_the_plugins_key_verifies_with_its_floor() {
         &plugins.index_key(),
         REG,
         None,
-        &RevocationList::default(),
+        Some(&signed_empty()),
     )
     .unwrap();
     assert_eq!(v.floor(), &IndexFloor::new("1.0.42", NOT_BEFORE));
@@ -399,8 +399,8 @@ fn fetch_and_verify_index_reads_the_artifact_from_the_registry() {
     ))
     .unwrap();
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let none = RevocationList::default();
-    let v = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, &none).unwrap();
+    let none = signed_empty();
+    let v = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap();
     assert_eq!(v.floor().version(), "1.0.9");
 }
 
@@ -415,8 +415,9 @@ fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
     ))
     .unwrap();
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let none = RevocationList::default();
-    let err = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, &none).unwrap_err();
+    let none = signed_empty();
+    let err =
+        fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap_err();
     assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
     let document = format!("/blobs/{}", s.manifest.layers[0].digest);
     assert!(
@@ -430,12 +431,18 @@ fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
 
 // ---- revocation of the plugins key, and the signature cap (section 5.1) ----
 
-/// A verified revocation list that names `key_ids`.
-fn revoking(key_ids: &[&str]) -> RevocationList {
+/// A revocation list that names `key_ids`, signed by a test root in place of the compiled
+/// release root.
+fn revoking(key_ids: &[&str]) -> VerifiedRevocations {
     let root = revocations::Root::new();
     let bytes =
         revocations::list_json("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", key_ids, &[]);
-    RevocationList::verify(&bytes, &root.sign(&bytes), &[root.public()]).unwrap()
+    VerifiedRevocations::for_tests(&bytes, &root.sign(&bytes), &root.public()).unwrap()
+}
+
+/// A signed revocation list that names nothing.
+fn signed_empty() -> VerifiedRevocations {
+    revoking(&[])
 }
 
 fn reference(server: &Server) -> Reference {
@@ -452,9 +459,9 @@ fn a_valid_index_is_refused_once_the_revocation_list_names_its_signer() {
     let s = publish(&plugins, &Spec::index("1.0.3"));
     let key = plugins.index_key();
     let other = revoking(&["0123456789ABCDEF"]);
-    assert!(verify_index(&s.artifact(), &key, REG, None, &other).is_ok());
+    assert!(verify_index(&s.artifact(), &key, REG, None, Some(&other)).is_ok());
     let revoked = revoking(&[key.key_id().as_str()]);
-    let err = verify_index(&s.artifact(), &key, REG, None, &revoked).unwrap_err();
+    let err = verify_index(&s.artifact(), &key, REG, None, Some(&revoked)).unwrap_err();
     assert!(matches!(err, SignedIndexError::KeyRevoked), "{err:?}");
 }
 
@@ -466,8 +473,8 @@ fn fetch_refuses_a_revoked_plugins_key_before_any_request() {
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
     let key = plugins.index_key();
     let revoked = revoking(&[key.key_id().as_str()]);
-    let err =
-        fetch_and_verify_index(&client, &reference(&server), &key, None, &revoked).unwrap_err();
+    let err = fetch_and_verify_index(&client, &reference(&server), &key, None, Some(&revoked))
+        .unwrap_err();
     assert!(matches!(err, SignedIndexError::KeyRevoked), "{err:?}");
     assert!(
         server.requests().is_empty(),
@@ -496,13 +503,13 @@ fn fetch_refuses_a_signature_over_4_kib_before_it_reads_it() {
     let s = with_large_minisig(publish(&plugins, &Spec::index("1.0.3")));
     let server = serve(&s);
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let none = RevocationList::default();
+    let none = signed_empty();
     let err = fetch_and_verify_index(
         &client,
         &reference(&server),
         &plugins.index_key(),
         None,
-        &none,
+        Some(&none),
     )
     .unwrap_err();
     assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
@@ -513,4 +520,96 @@ fn fetch_refuses_a_signature_over_4_kib_before_it_reads_it() {
             .iter()
             .all(|q| !q.path.ends_with(&minisig))
     );
+}
+
+// ---- the revocation state is a required, verified input (section 5.1) ----
+
+/// What the shipped source gives on a machine with no cached list: `cached` answers with the
+/// unsigned default list, and no verified list.
+fn cache_miss() -> Option<VerifiedRevocations> {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Reference::parse("127.0.0.1:9/slopvac/revocations:latest").unwrap();
+    let shipped =
+        Revocations::with_compiled_root(dir.path(), source, "2026-11-02T00:00:00Z").unwrap();
+    assert_eq!(shipped.cached().unwrap().list, Default::default());
+    shipped.verified_cached()
+}
+
+fn assert_unusable(err: &SignedIndexError) {
+    assert!(
+        matches!(err, SignedIndexError::RevocationsUnavailable),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), Some("revocation-cache-invalid"));
+}
+
+#[test]
+fn verify_refuses_a_missing_revocation_list() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let err = verify_index(&s.artifact(), &plugins.index_key(), REG, None, None).unwrap_err();
+    assert_unusable(&err);
+}
+
+#[test]
+fn verify_refuses_the_unsigned_default_list_of_a_cache_miss() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let missed = cache_miss();
+    assert!(missed.is_none());
+    let err = verify_index(
+        &s.artifact(),
+        &plugins.index_key(),
+        REG,
+        None,
+        missed.as_ref(),
+    )
+    .unwrap_err();
+    assert_unusable(&err);
+}
+
+#[test]
+fn verify_accepts_a_signed_empty_list() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let empty = signed_empty();
+    assert!(verify_index(&s.artifact(), &plugins.index_key(), REG, None, Some(&empty)).is_ok());
+}
+
+fn fetch_with(revocations: Option<&VerifiedRevocations>) -> (Result<(), SignedIndexError>, Server) {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let server = serve(&s);
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let r = fetch_and_verify_index(
+        &client,
+        &reference(&server),
+        &plugins.index_key(),
+        None,
+        revocations,
+    )
+    .map(|_| ());
+    (r, server)
+}
+
+#[test]
+fn fetch_refuses_a_missing_revocation_list_before_any_request() {
+    let (r, server) = fetch_with(None);
+    assert_unusable(&r.unwrap_err());
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn fetch_refuses_the_unsigned_default_list_of_a_cache_miss_before_any_request() {
+    let missed = cache_miss();
+    let (r, server) = fetch_with(missed.as_ref());
+    assert_unusable(&r.unwrap_err());
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn fetch_accepts_a_signed_empty_list() {
+    let empty = signed_empty();
+    let (r, _server) = fetch_with(Some(&empty));
+    r.unwrap();
 }
