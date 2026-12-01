@@ -111,7 +111,7 @@ fn review_starts_a_trusted_plugin_under_the_launchers_limits() {
 #[case::soft_below_and_hard_equal((Some(512), Some(1024)), true)]
 #[case::soft_equal_and_hard_above((Some(1024), Some(4096)), true)]
 #[case::both_unlimited((None, None), true)]
-#[case::soft_above_and_hard_below((Some(4096), Some(512)), true)]
+#[case::soft_and_hard_below((Some(256), Some(512)), true)]
 #[case::both_equal((Some(1024), Some(1024)), false)]
 #[case::both_below((Some(256), Some(256)), false)]
 fn the_guard_compares_both_inherited_values(#[case] inherited: Pair, #[case] tell: bool) {
