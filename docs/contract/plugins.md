@@ -227,7 +227,7 @@ A file that the command cannot read gives `plugin-dir-unreadable`, and a layout 
 
 `plugins publish [path] --signature <file>` pushes the layout that `plugins build` wrote to `<path>/target/plugin/`. `--signature` names the minisign signature of `statement.json`, made outside slopvac. A publisher signs with `minisign -S -H -m statement.json`. slopvac takes no secret key. The command reads no lockfile, store or project config.
 
-Before it uses the network, the command checks the artifact as `plugins sync` checks a fetched one:
+Before it uses the network, the command checks the artifact as `plugins sync` checks a fetched one. It pushes only the bytes it checked, to the registry host, repository and tag it checked them for:
 
 - the signature over the statement, by the key that the trust store pins for the registry host and namespace of the destination with the statement's `keyId`. The publisher pins their own key first with `slopvac plugins pin`;
 - the statement against the manifest: its layers, config, `artifactType`, id, namespace and version;
@@ -235,15 +235,19 @@ Before it uses the network, the command checks the artifact as `plugins sync` ch
 
 The refusals are those of `plugins sync`. A signature that does not verify, or a key that the trust store does not pin, gives `signature-invalid`. The message names `slopvac plugins pin` when no key is pinned for the pair. A revoked key or artifact gives `plugin-revoked`.
 
-Then the command prints the destination, and pushes the blobs and the manifest by digest. It then sets one tag, the version. It sets no other tag, such as `latest`. A tag that already names this artifact leaves the registry as it is, and the command exits 0. A published version never changes. A tag that names another artifact stops the command before any upload.
+Then the command prints the destination, and pushes the blobs and the manifest by digest. It then sets one tag, the version. It sets no other tag, such as `latest`. A tag that already names this artifact leaves the registry as it is, and the command exits 0. A tag that names another artifact stops the command before any upload.
+
+After it sets the tag, the command reads the tag back. When the tag names another artifact, another publish set it at the same time, and the command exits 2 with `plugin-version-exists`. The message says that another publish set the tag while this one ran.
+
+A published version stays as published only as far as the registry allows. OCI has no create-only tag, so slopvac cannot stop two publishes of one version that run at the same time, or a later write to the tag with the same credentials. The read of the tag finds the first case. A consumer can still rely on what `plugins sync` checks: the lockfile pins the digest, the signature must come from the pinned key, and the statement must meet the `notBefore` floor of the lock (threat-model.md, TM-42a).
 
 `plugins publish` exits 2 in these cases:
 
 | Case | Code |
 | --- | --- |
 | No layout, or a layout that is not what `plugins build` writes, or a signature file that cannot be read, is over 4 KiB or is not UTF-8 | `plugin-invalid` |
-| The version tag names another artifact. The message names both. | `plugin-version-exists` |
-| The registry answers 401 or 403. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry (threat-model.md, TM-42). | `registry-write-denied` |
+| The version tag names another artifact, before the push or after it. The message names the digest that the tag holds. | `plugin-version-exists` |
+| The registry answers 401 or 403 to a request of the push. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry (threat-model.md, TM-42). | `registry-write-denied` |
 | Any other registry failure | `plugin-publish-failed` |
 | Offline mode, after the signature checks | `offline-network-needed` |
 

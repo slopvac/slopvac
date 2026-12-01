@@ -209,6 +209,8 @@ cli-plugins-published text
 cli-plugins-publishing text
 cli-plugins-signature-unreadable text
 cli-plugins-valid text
+cli-plugins-version-raced text
+cli-plugins-version-tagged text
 cli-reference-check-needs-write text
 cli-reference-current text
 cli-reference-read-failed text

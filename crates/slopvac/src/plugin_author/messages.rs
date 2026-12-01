@@ -223,17 +223,35 @@ pub(super) enum AuthorText {
         /// What went wrong, such as `not found`.
         kind: String,
     },
-    /// The tag of the version names another artifact.
+    /// The tag of the version names another artifact, before the push or after it.
     #[code("plugin-version-exists")]
-    #[message(
-        "{destination}:{version} already names another artifact, {existing}; a published version never changes, so raise the version and build again."
-    )]
+    #[message("{detail}; a published version never changes, so raise the version and build again.")]
     VersionExists {
+        /// [`AuthorText::VersionTagged`] or [`AuthorText::VersionRaced`], rendered.
+        detail: String,
+    },
+    /// The tag named another artifact before `plugins publish` pushed.
+    #[code("cli-plugins-version-tagged")]
+    #[text("{destination}:{version} already names another artifact, {existing}")]
+    VersionTagged {
         /// The repository, as `oci://<host>/<repository>`.
         destination: String,
         /// The version tag.
         version: String,
         /// The digest that the tag names.
+        existing: String,
+    },
+    /// Another publish set the tag while this one ran: OCI has no create-only tag.
+    #[code("cli-plugins-version-raced")]
+    #[text(
+        "another publish set {destination}:{version} to {existing} while this one ran, after this one checked the tag"
+    )]
+    VersionRaced {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest that the tag names now.
         existing: String,
     },
     /// The registry refused the credentials with 401 or 403 (threat model TM-42).

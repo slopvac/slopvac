@@ -1189,7 +1189,7 @@
       "kind": "error",
       "retired": false,
       "source": "AuthorText",
-      "summary": "The tag of the version names another artifact."
+      "summary": "The tag of the version names another artifact, before the push or after it."
     },
     {
       "catalog": "plugin authoring",

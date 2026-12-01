@@ -54,7 +54,7 @@ pub(super) fn publish(
     let layout = publish::read_layout(&layout_dir).map_err(|e| {
         let path = shown(&layout_dir, cwd);
         let reason = match e {
-            LayoutError::Io(_) => AuthorText::LayoutMissing { path: path.clone() },
+            LayoutError::Read(_) => AuthorText::LayoutMissing { path: path.clone() },
             _ => AuthorText::LayoutDamaged { path: path.clone() },
         };
         refusal(&AuthorText::Invalid {
@@ -67,11 +67,10 @@ pub(super) fn publish(
         .cloned()
         .unwrap_or_default();
     let minisig = signature(&minisig_path, cwd)?;
-    let signed = layout.sign(&minisig);
     let dirs = crate::run::plugin_dirs(env, cwd.to_path_buf())?;
     let (policy, revocations, _) = crate::run::trust_inputs(env, &dirs.state_dir, cwd)?;
-    layout
-        .verify(&signed, &minisig, &policy, &revocations)
+    let verified = layout
+        .verify(&minisig, &policy, &revocations)
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
     if crate::offline::project(offline, env, None) {
         let message = UpdateMessage::OfflineNetworkNeeded {
@@ -82,7 +81,7 @@ pub(super) fn publish(
             slopvac_messages::render(&message),
         ));
     }
-    let reference = layout.reference();
+    let reference = verified.reference();
     let destination = format!("oci://{}/{}", reference.registry, reference.repository);
     let version = layout.version().to_owned();
     say(
@@ -94,8 +93,13 @@ pub(super) fn publish(
         },
     )?;
     let client = slopvac_plugins::oci::Client::new(cwd);
-    let digest = signed.digest().to_string();
-    match publish::push(&client, reference, &signed) {
+    let digest = verified.digest().to_string();
+    let version_exists = |detail: &AuthorText| {
+        refusal(&AuthorText::VersionExists {
+            detail: slopvac_messages::render(detail),
+        })
+    };
+    match publish::push(&client, &verified) {
         Ok(Pushed::Unchanged) => say(
             out,
             &AuthorText::PublishUnchanged {
@@ -113,7 +117,14 @@ pub(super) fn publish(
             },
         )?,
         Err(PushError::VersionExists { existing }) => {
-            return Err(refusal(&AuthorText::VersionExists {
+            return Err(version_exists(&AuthorText::VersionTagged {
+                destination,
+                version,
+                existing: existing.to_string(),
+            }));
+        }
+        Err(PushError::TagChanged { existing }) => {
+            return Err(version_exists(&AuthorText::VersionRaced {
                 destination,
                 version,
                 existing: existing.to_string(),
@@ -122,7 +133,7 @@ pub(super) fn publish(
         Err(PushError::WriteDenied) => {
             return Err(refusal(&AuthorText::WriteDenied { destination }));
         }
-        Err(PushError::Oci(e)) => {
+        Err(e) => {
             return Err(refusal(&AuthorText::PublishFailed {
                 destination,
                 reason: e.to_string(),
