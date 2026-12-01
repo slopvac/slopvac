@@ -12,6 +12,7 @@ use slopvac_messages::{Catalog, Entry, render};
 
 use crate::lock::LockDiff;
 use crate::messages::cli::{Reported, RunError};
+use crate::messages::host::HostMessage;
 use crate::messages::sync::{cache_tampered, cache_unreadable, config_drift, update_busy};
 use crate::messages::trust::{store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
@@ -70,6 +71,14 @@ fn spawn_code(e: &TrustError) -> Option<&'static str> {
         TrustError::KeyMissing { .. } => Some("trust-key-missing"),
         TrustError::KeyMismatch => Some("trust-key-mismatch"),
         TrustError::KeyUnusable { .. } => Some("trust-key-unusable"),
+        // `plugins trust` verifies the tree and the environment before it records anything, and
+        // the spawn gate reports the same two failures as a hash mismatch.
+        TrustError::Tree(_) | TrustError::PythonEnv(_) => Some(
+            HostMessage::HashMismatch {
+                plugin: String::new(),
+            }
+            .code(),
+        ),
         _ => None,
     }
 }
@@ -174,9 +183,10 @@ fn code(e: &TrustError) -> Option<&'static str> {
 
 /// A trust store failure: the reported failure when it has a code, else the sentence alone.
 /// A refused program or environment, and an unusable trust key, report the code of the spawn
-/// path. A tree with no location to hash reports `plugins-trust-inputs-failed`. A failure of
-/// the store itself has no code of its own and reports `plugins-store-failed`. A store the
-/// reader refuses for a fixed reason shows that reason and its path under `root`.
+/// path, and a tree or environment that no longer matches reports `plugin-hash-mismatch`. A
+/// tree with no location to hash reports `plugins-trust-inputs-failed`. A failure of the store
+/// itself has no code of its own and reports `plugins-store-failed`. A store the reader refuses
+/// for a fixed reason shows that reason and its path under `root`.
 pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
     let text = match e {
         TrustError::Revocation(inner) => return Ok(revocation(inner)),
