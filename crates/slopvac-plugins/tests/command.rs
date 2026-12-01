@@ -272,17 +272,18 @@ impl PluginLoader for TreeLoader {
         if locked.id.as_str() != self.id {
             return Err("no such plugin tree".to_owned().into());
         }
+        let manifest = common::manifest_of(&self.root);
         let vp = VerifiedPlugin {
             name: self.id.clone(),
             version: Some("1.0.0".into()),
             source: "test".into(),
-            manifest: common::manifest_of(&self.root),
+            runtime: loaded_runtime(&manifest)?,
+            manifest,
             root: self.root.clone(),
             tree: tree_hash(&self.root).unwrap(),
             manifest_digest: self.manifest_digest.clone(),
             key_fingerprint: None,
             key_id: None,
-            runtime: None,
         };
         let spec = PluginSpec {
             name: self.id.clone(),
@@ -295,6 +296,17 @@ impl PluginLoader for TreeLoader {
         };
         Ok((vp, spec))
     }
+}
+
+/// The runtime that a loader sets from the manifest bytes it captured. A manifest that cannot
+/// select one is a load refusal, as in the pack loader.
+fn loaded_runtime(
+    manifest: &[u8],
+) -> Result<Option<slopvac_plugins::pyenv::PythonRuntime>, LoadError> {
+    use slopvac_plugins::pyenv::ManifestReader as _;
+    common::FixtureManifests
+        .python_runtime(manifest)
+        .map_err(|e| LoadError::from(e.to_string()))
 }
 
 /// A lock entry for an OCI source.
@@ -1639,17 +1651,18 @@ mod python_env {
 
     impl PyLoader {
         fn parts(&self) -> (VerifiedPlugin, PluginSpec) {
+            let manifest = common::manifest_of(&self.root);
             let vp = VerifiedPlugin {
                 name: "py".into(),
                 version: Some("1.0.0".into()),
                 source: "test".into(),
-                manifest: common::manifest_of(&self.root),
+                runtime: super::loaded_runtime(&manifest).unwrap(),
+                manifest,
                 root: self.root.clone(),
                 tree: tree_hash(&self.root).unwrap(),
                 manifest_digest: None,
                 key_fingerprint: None,
                 key_id: None,
-                runtime: None,
             };
             let spec = PluginSpec {
                 name: "py".into(),
@@ -1714,6 +1727,7 @@ mod python_env {
             }
             .parts();
             vp.manifest = b"runtime = [".to_vec();
+            vp.runtime = super::loaded_runtime(&vp.manifest)?;
             Ok((vp, spec))
         }
     }
