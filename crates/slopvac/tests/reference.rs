@@ -303,6 +303,84 @@ fn write_to_a_symlinked_file_is_refused_and_its_target_is_unchanged(#[case] outs
     );
 }
 
+/// A working directory `work` with a file `rules.md`, a directory `elsewhere/dir` beside it
+/// with a `rules.md` of its own in `elsewhere`, and `link` to `elsewhere/dir`, placed in the
+/// working directory or beside it.
+fn link_layout(link_in_work: bool) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path().canonicalize().unwrap();
+    let work = base.join("work");
+    fs::create_dir(&work).unwrap();
+    fs::create_dir_all(base.join("elsewhere/dir")).unwrap();
+    fs::write(work.join("rules.md"), "kept here\n").unwrap();
+    fs::write(base.join("elsewhere/rules.md"), "kept there\n").unwrap();
+    let link = if link_in_work {
+        work.join("link")
+    } else {
+        base.join("link")
+    };
+    std::os::unix::fs::symlink(base.join("elsewhere/dir"), &link).unwrap();
+    (root, work, link)
+}
+
+#[test]
+fn write_does_not_fold_dot_dot_past_a_link_in_the_working_directory() {
+    let (root, work, _) = link_layout(true);
+    let base = root.path().canonicalize().unwrap();
+    let out = run(&work, &["--write", "link/../rules.md"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with("error[output-failed]: "),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(
+        fs::read_to_string(work.join("rules.md")).unwrap(),
+        "kept here\n"
+    );
+    assert_eq!(
+        fs::read_to_string(base.join("elsewhere/rules.md")).unwrap(),
+        "kept there\n"
+    );
+}
+
+#[test]
+fn check_and_write_mean_the_file_that_dot_dot_after_a_link_names() {
+    let (root, work, link) = link_layout(false);
+    let base = root.path().canonicalize().unwrap();
+    let arg = format!("{}/../rules.md", link.to_str().unwrap());
+    let out = run(&work, &["--write", &arg]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        fs::read_to_string(base.join("elsewhere/rules.md")).unwrap(),
+        printed()
+    );
+    assert!(
+        !base.join("rules.md").exists(),
+        "the write folded `..` past the link"
+    );
+    assert_eq!(
+        fs::read_to_string(work.join("rules.md")).unwrap(),
+        "kept here\n"
+    );
+    let out = run(&work, &["--write", &arg, "--check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+}
+
+#[test]
+fn check_names_the_first_differing_line_of_a_file_over_the_document_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = printed();
+    let path = dir.path().join("rules.md");
+    fs::write(&path, &doc).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(slopvac_fs::MAX_DOCUMENT_BYTES + 1).unwrap();
+    let out = run(dir.path(), &["--write", "rules.md", "--check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    let line = doc.split_inclusive('\n').count() + 1;
+    assert_eq!(stderr(&out), stale_message("rules.md", line));
+}
+
 #[test]
 fn write_takes_an_absolute_path() {
     let dir = tempfile::tempdir().unwrap();
@@ -464,10 +542,17 @@ mod compat {
         #[test]
         fn write_names_the_file_and_the_number_of_rules() {
             let dir = tempfile::tempdir().unwrap();
+            let doc = printed();
+            let stale = doc.replacen("# Rules reference\n", "# Old reference\n", 1);
+            fs::write(dir.path().join("rules.md"), stale).unwrap();
             let out = run(dir.path(), &["--write", "rules.md"]);
             assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
-            let count = headings(&printed()).len();
+            let count = headings(&doc).len();
             assert_eq!(stdout(&out), format!("wrote rules.md ({count} rules)\n"));
+            assert_eq!(
+                fs::read_to_string(dir.path().join("rules.md")).unwrap(),
+                doc
+            );
         }
 
         /// Compat: opt:reference:--check
