@@ -22,8 +22,9 @@ const VECTORS: &str = include_str!(concat!(
 
 /// Runs the Action's real relay, `_relay_stderr` in `scripts/action_v3.py`, on each input
 /// of a JSON array of byte arrays read from stdin, and prints a JSON array of what it wrote.
-const RELAY: &str = "import contextlib, io, json, sys
-sys.path.insert(0, sys.argv[1])
+/// `sys.argv[1]` is the path of `action_v3.py`.
+const RELAY: &str = "import contextlib, io, json, os, sys
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
 import action_v3
 out = []
 for raw in json.load(sys.stdin):
@@ -36,10 +37,13 @@ json.dump(out, sys.stdout)
 
 /// What the relay prints for each input, or `None` when `python3` cannot run.
 fn python_relay(inputs: &[Vec<u8>]) -> Option<Vec<String>> {
-    let scripts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts");
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let relay = manifest.join("../../scripts/action_v3.py");
+    // The relay imports its escaper from this file, so CI routes a change to it here too.
+    assert!(manifest.join("../../scripts/workflow_escape.py").is_file());
     let mut child = std::process::Command::new("python3")
         .args(["-I", "-X", "utf8", "-c", RELAY])
-        .arg(&scripts)
+        .arg(&relay)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
