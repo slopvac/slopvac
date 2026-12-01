@@ -107,15 +107,15 @@ impl Planned {
         self.source.len()
     }
 
-    /// Compile the pattern.
-    pub(crate) fn compile(self) -> Result<LexicalMatcher, CompileError> {
+    /// Compile the pattern, for the PCRE2 JIT when `jit` is set and the target has one.
+    pub(crate) fn compile(self, jit: bool) -> Result<LexicalMatcher, CompileError> {
         let Self {
             kind,
             source,
             ignore_case,
             match_all_caps,
         } = self;
-        let pattern = Pattern::new(&source, ignore_case).map_err(|e| CompileError {
+        let pattern = Pattern::with_jit(&source, ignore_case, jit).map_err(|e| CompileError {
             message: e.to_string(),
             source_text: source.clone(),
         })?;
@@ -135,7 +135,7 @@ pub(crate) fn compile(
     m: &Match,
     options: &CompileOptions,
 ) -> Result<Option<LexicalMatcher>, CompileError> {
-    plan(m, options).map(Planned::compile).transpose()
+    plan(m, options).map(|p| p.compile(false)).transpose()
 }
 
 /// Build the pattern text of the lexical kinds; every other kind has nothing to compile.
