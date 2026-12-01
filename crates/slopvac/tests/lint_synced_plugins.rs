@@ -1341,10 +1341,10 @@ fn a_bad_slopvac_trust_entry_comes_before_the_plugin_files_are_parsed_in_lint() 
     assert!(stderr.starts_with("error[trust-env-invalid]: "), "{stderr}");
 }
 
-/// The checks of a code plugin's installed files come before its trust answer, so a damaged
-/// install reports its own code before a bad entry (policies.md:161, section 1.6). A file of
-/// the store tree that the run cannot read stops `lint` with `plugin-store-unreadable`, not
-/// `trust-env-invalid`, and the output shows no byte of the entry.
+/// The `lint` command asks a code plugin's trust answer after the checks of its installed files,
+/// so a damaged install reports its own code before a bad entry (policies.md:161, section 1.6).
+/// A file of the store tree that the run cannot read stops `lint` with
+/// `plugin-store-unreadable`, not `trust-env-invalid`, and the output shows no byte of the entry.
 #[test]
 fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_slopvac_trust_entry()
 {
