@@ -43,6 +43,8 @@ A style sets levels for categories and rules, and may bring terms. A style has n
 
 `conflicts` names styles that must not be active with this one. When both are active, the run reports `style-conflict` as a notice with both names and uses the order rule above. Both styles stay active, and the notice is the only effect.
 
+A load checks every style file that a plugin lists, before any config resolves a style. The check refuses a file that is not valid TOML or breaks the style schema. It also refuses a file that sets a key that only a core style may set, such as `genre_settings` (config.md, section 1.1). The run then exits 2 with the config code of the first problem, such as `config-unknown-key`, and nothing from the plugin loads. The message names the plugin and the file, and quotes nothing from the file.
+
 ## 4. Genres
 
 A genre may extend other genres, so `how-to` can build on `consumer`. Settings merge from the lowest extended genre up to the genre itself. A cycle in `extends` is an error.
