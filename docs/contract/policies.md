@@ -572,6 +572,9 @@ The binary runs the `plugins` group. The subcommands `search`, `new`, `validate`
 | `rotation-rollback` | The rotation's `notBefore` is not later than the `notBefore` of the rotation that set the pin. | `plugins rotate` |
 | `rotation-key-revoked` | The cached revocation list names the old key id or the new key id of the rotation. | `plugins rotate` |
 | `rotation-revocations-missing` | No revocation list was ever fetched on this machine, so slopvac cannot rule out a revoked key. An online `plugins sync` fetches it. | `plugins rotate` |
+| `plugins-add-no-config` | `plugins add` found no `slopvac.toml` for the project. The command writes nothing. | `plugins add` |
+| `plugins-add-inherited` | The `plugins` list of the project comes from a file that the project config extends, so an entry in the project config would replace that whole list. The message names both files. The command writes nothing. | `plugins add` |
+| `plugins-config-write-failed` | `plugins add` could not read or write the project config, or the file changed while the command ran. The message names the file relative to the project root and the kind of the failure. The file stays as it was. | `plugins add` |
 <!-- codes:sync-trust end -->
 
 Two notices come from the same revocation list. Neither blocks the run, so each leaves it complete. `revocation-list-missing` means that no list was ever fetched on this machine. `revocation-list-stale` means that the cached list is past its `expires`. Both appear in the report of an offline `plugins sync`. Threat-model.md, section 5.3, gives the freshness rules.

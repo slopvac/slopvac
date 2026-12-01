@@ -115,6 +115,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 | Command | Purpose |
 | --- | --- |
 | `plugins list` | Lists the built-in core and each plugin that the config names, with its kind, version and lock state. Reads local files only. |
+| `plugins add <id> --source <source> [--version <requirement>]` | Adds one `[[plugins]]` entry to the project's `slopvac.toml`. It keeps the other bytes of the file, comments and order included. The path of a path source is relative to that file, as written (config.md, section 2, rule 9). |
 | `plugins search <query> [--index <name>]` | Searches the plugin indexes that the config names: the signed first-party index and each `[[index.extra]]` (plugin-index.md, sections 5 to 9). `--index` limits the search to one configured index. |
 | `plugins sync` | Installs what the lockfile pins and verifies each digest (section 7). |
 | `plugins status` | Reports each locked plugin with its kind, install state and revocation state, and the trust state of each code plugin. |
@@ -125,6 +126,12 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 | `plugins rotate <namespace> <fingerprint> --statement <file> --old-signature <file> --new-signature <file> [--registry <host>]` | Accepts a key rotation for a pinned key and replaces the pin (threat-model.md, section 5.3). The fingerprint is that of the new key. |
 | `plugins new`, `validate`, `test`, `build`, `publish` | Author a plugin: create its files, check them against their schemas, run its tests, build the artifact and push it. |
 
+- `plugins add` checks its values as the config does (config.md, section 1.3.1). Each of these refusals exits 2 and leaves the file as it was:
+  - `config-invalid-value`: the id is not a valid plugin id, is `core` or is already in the config, the source has a form that the config refuses, or the version requirement does not parse. The message names the plugin and leaves the source out.
+  - `plugins-add-no-config`: the project has no `slopvac.toml`.
+  - `plugins-add-inherited`: the `plugins` list comes from a file that the project config extends. An entry in the project config would replace that whole list.
+  - `plugins-config-write-failed`: slopvac cannot read or write the config, or the file changed while the command ran.
+- `plugins add` records no trust.
 - `plugins trust` and `plugins untrust` apply to code plugins only. A data plugin has no executable content and needs no trust, so either command on a data plugin exits 2 with the code `plugin-not-code` (policies.md, section 3.5).
 - A code plugin that the config lists loads only after its content hash is trusted: `plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Until then nothing from it loads, neither its process nor any file that its manifest lists under `provides`. Those files are its category, style, genre, tagger, terms and blocklist files (section 1), its config files and its `prime` snippets. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust (plugin-protocol.md, section 10). A command that uses neither leaves its exit code unchanged. Reading and hashing a plugin's files to check them against the lock and the trust hash is not loading. Of an untrusted code plugin, only the manifest is parsed, to check it against the lock entry and to compute the trust hash. Nothing else from it is parsed, compiled, registered or charged to a budget.
 - `--registry` names the registry host, such as `ghcr.io`, and defaults to `ghcr.io`. A pin binds a key to the pair of registry host and namespace, and only to that pair.
@@ -145,7 +152,7 @@ The group replaces the names that earlier drafts of this contract used. No old n
 | `slopvac pack new`, `pack validate`, `pack test`, `pack publish` | `slopvac plugins new`, `plugins validate`, `plugins test`, `plugins publish` |
 | `slopvac plugins trust --key <fingerprint>`, and the data-pack pinning command | `slopvac plugins pin <namespace> <fingerprint> --key <file>` |
 | The pinning command that confirms a rotation | `slopvac plugins rotate <namespace> <fingerprint> --statement <file> --old-signature <file> --new-signature <file>` |
-| (none) | `slopvac plugins list`, `plugins untrust`, `plugins build` |
+| (none) | `slopvac plugins list`, `plugins add`, `plugins untrust`, `plugins build` |
 | `plugins sync`, `status`, `outdated`, `update`, `trust` | Unchanged |
 | The `slopvac packs` placeholder command | Removed. `slopvac plugins` covers it. |
 | `kind = "plugin"` in the manifest, the lockfile, the index and the doctor report | `kind = "code"` |

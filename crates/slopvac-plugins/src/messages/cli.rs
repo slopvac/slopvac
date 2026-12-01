@@ -25,6 +25,20 @@ pub(crate) enum CliText {
     #[code("plugins-help-search")]
     #[text("Search the plugin indexes that the config names.")]
     HelpSearch,
+    /// Help for `plugins add`.
+    #[code("plugins-help-add")]
+    #[text("Add a plugin entry to the project config.")]
+    HelpAdd,
+    /// Help for the `--source` option of `add`.
+    #[code("plugins-help-arg-source")]
+    #[text(
+        "Where the plugin comes from: an oci:// reference, an https:// archive, a git+https:// URL pinned to a commit, or a path relative to the config file."
+    )]
+    ArgSource,
+    /// Help for the `--version` option of `add`.
+    #[code("plugins-help-arg-version")]
+    #[text("The version requirement of the entry, such as `^1.2`.")]
+    ArgVersion,
     /// Help for `plugins sync`.
     #[code("plugins-help-sync")]
     #[text("Install what the lock pins and verify each digest.")]
@@ -324,6 +338,37 @@ pub(crate) enum CliText {
     #[code("plugins-config-source-invalid")]
     #[text("the source of plugin `{id}` in the config is not a valid plugin source")]
     ConfigSourceInvalid { id: String },
+    /// `add` named an id that is not a valid plugin id. It never repeats the value.
+    #[code("plugins-add-id-invalid")]
+    #[text(
+        "the plugin id is not valid: it starts with a lowercase letter, then lowercase letters, digits and hyphens"
+    )]
+    AddIdInvalid,
+    /// `add` named the reserved id `core`.
+    #[code("plugins-add-id-reserved")]
+    #[text("`core` is reserved for the built-in plugin and cannot be added")]
+    AddIdReserved,
+    /// `add` named an id that the config already lists.
+    #[code("plugins-add-id-repeated")]
+    #[text("`{id}` is already in the config; each plugin id appears once")]
+    AddIdRepeated { id: String },
+    /// `add` got a source that is not a valid plugin source. It never repeats the value, which
+    /// can carry a credential.
+    #[code("plugins-add-source-invalid")]
+    #[text("the source of plugin `{id}` is not a valid plugin source")]
+    AddSourceInvalid { id: String },
+    /// `add` got a version requirement that does not parse.
+    #[code("plugins-add-range-invalid")]
+    #[text("the version requirement of plugin `{id}` is not a valid range")]
+    AddRangeInvalid { id: String },
+    /// The `plugins` key of the project config is not a list that `add` can extend.
+    #[code("plugins-add-not-a-list")]
+    #[text("`plugins` in `{file}` is not a list of plugin entries")]
+    AddNotAList { file: String },
+    /// `add` wrote the entry.
+    #[code("plugins-add-added")]
+    #[text("{id}: added to `{file}`")]
+    AddAdded { id: String, file: String },
     /// A lock file that does not parse, with no location.
     #[code("plugins-lock-diagnostic-whole")]
     #[text("not a valid lockfile")]
@@ -498,6 +543,31 @@ pub enum RunError {
         /// The plugin id.
         id: String,
         /// What went wrong.
+        detail: String,
+    },
+    /// `add` found no `slopvac.toml` for the project.
+    #[code("plugins-add-no-config")]
+    #[message("no `slopvac.toml` holds this project's config; run `slopvac init` first")]
+    AddNoConfig,
+    /// The `plugins` list of the project comes from a file that the project config extends, so
+    /// an entry in the project config would replace the whole list.
+    #[code("plugins-add-inherited")]
+    #[message(
+        "the `plugins` list comes from `{file}`, which `{project}` extends; add the entry there, or copy the list into `{project}`"
+    )]
+    AddInherited {
+        /// The extended file that declares the list, as provenance shows it.
+        file: String,
+        /// The project config, as provenance shows it.
+        project: String,
+    },
+    /// The project config could not be read or written.
+    #[code("plugins-config-write-failed")]
+    #[message("cannot update `{file}`: {detail}")]
+    ConfigWrite {
+        /// The config file, relative to the project root.
+        file: String,
+        /// What went wrong, as the kind of the failure.
         detail: String,
     },
     /// Writing the output failed.

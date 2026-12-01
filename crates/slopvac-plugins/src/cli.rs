@@ -97,6 +97,36 @@ impl Dirs {
     }
 }
 
+/// The project config file that `plugins add` edits, as the binary resolved it.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct ProjectConfig {
+    /// The nearest `slopvac.toml`, as an absolute path.
+    pub path: PathBuf,
+    /// The same file as provenance names it, relative to the project root.
+    pub display: String,
+    /// The extended file that declares the `plugins` list, as provenance names it, when the
+    /// project config does not declare the list itself.
+    pub plugins_from: Option<String>,
+}
+
+impl ProjectConfig {
+    /// The config at `path`, shown as `display`. `plugins_from` names the extended file that
+    /// declares the `plugins` list, when it is not this file.
+    #[must_use]
+    pub fn new(
+        path: impl Into<PathBuf>,
+        display: impl Into<String>,
+        plugins_from: Option<String>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            display: display.into(),
+            plugins_from,
+        }
+    }
+}
+
 /// Loads the files of a locked code plugin, for `plugins trust` and the trust state in
 /// `plugins status`. The binary implements it over the installed trees and the resolved
 /// config; the library never decides which program a plugin runs.
@@ -215,6 +245,7 @@ pub struct Runner<'a> {
     envs: Option<&'a EnvStore>,
     executables: BTreeMap<PackId, HashSet<String>>,
     locked: bool,
+    project_config: Option<ProjectConfig>,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
     host_api: Option<u64>,
@@ -245,6 +276,7 @@ impl<'a> Runner<'a> {
             envs: None,
             executables: BTreeMap::new(),
             locked: false,
+            project_config: None,
             #[cfg(feature = "test-support")]
             host_api: None,
         }
@@ -334,6 +366,13 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_locked(mut self, locked: bool) -> Self {
         self.locked = locked;
+        self
+    }
+
+    /// The project config that `add` edits: the nearest `slopvac.toml`.
+    #[must_use]
+    pub fn with_project_config(mut self, config: ProjectConfig) -> Self {
+        self.project_config = Some(config);
         self
     }
 
@@ -505,6 +544,23 @@ pub fn command() -> Command {
         .about(render(&CliText::HelpAbout))
         .subcommand(sub("list", &CliText::HelpList))
         .subcommand(
+            sub("add", &CliText::HelpAdd)
+                .arg(arg("id", &CliText::ArgId))
+                .arg(
+                    Arg::new("source")
+                        .long("source")
+                        .value_name("SOURCE")
+                        .required(true)
+                        .help(render(&CliText::ArgSource)),
+                )
+                .arg(
+                    Arg::new("version")
+                        .long("version")
+                        .value_name("REQ")
+                        .help(render(&CliText::ArgVersion)),
+                ),
+        )
+        .subcommand(
             sub("search", &CliText::HelpSearch)
                 .arg(arg("query", &CliText::ArgQuery))
                 .arg(
@@ -612,6 +668,7 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
     let id_of = |m: &ArgMatches| m.get_one::<String>("id").cloned().unwrap_or_default();
     match matches.subcommand() {
         Some(("list", _)) => run_list(runner, out),
+        Some(("add", m)) => run_add(runner, m, out),
         Some(("status", _)) => run_status(runner, out),
         Some(("sync", _)) => run_sync(runner, out),
         Some(("outdated", _)) => run_outdated(runner, out),
@@ -852,6 +909,92 @@ fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
             )?;
         }
     }
+    Ok(0)
+}
+
+/// The code that the config reports for a value it refuses (config.md, section 1.3.1). `add`
+/// refuses the same values with the same code.
+const CONFIG_INVALID_VALUE: &str = "config-invalid-value";
+
+/// `plugins add`: append one `[[plugins]]` entry to the project config. It checks the id, the
+/// source and the version requirement as the config does, refuses an id that the config
+/// already lists, and keeps the rest of the file as it was.
+fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    let arg = |name: &str| m.get_one::<String>(name).cloned();
+    let invalid = |text: &CliText| RunError::Failed {
+        source: Reported::new(CONFIG_INVALID_VALUE, render(text)),
+    };
+    let id_text = arg("id").unwrap_or_default();
+    let source = arg("source").unwrap_or_default();
+    let version = arg("version");
+    let id: PackId = id_text
+        .parse()
+        .map_err(|_| invalid(&CliText::AddIdInvalid))?;
+    if id.as_str() == crate::sign::RESERVED_ID {
+        return Err(invalid(&CliText::AddIdReserved));
+    }
+    let shown = line(id.as_str());
+    let config = runner
+        .project_config
+        .as_ref()
+        .ok_or(RunError::AddNoConfig)?;
+    if let Some(from) = &config.plugins_from {
+        return Err(RunError::AddInherited {
+            file: line(from),
+            project: line(&config.display),
+        });
+    }
+    if runner.configured.iter().any(|p| p.id == id) {
+        return Err(invalid(&CliText::AddIdRepeated { id: shown }));
+    }
+    let root = &runner.dirs.project_root;
+    let dir = config.path.parent().unwrap_or(root);
+    ConfiguredSource::parse(&source, root, dir)
+        .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
+    if let Some(text) = &version {
+        crate::lock::parse_version_req(text)
+            .map_err(|_| invalid(&CliText::AddRangeInvalid { id: shown.clone() }))?;
+    }
+    let file = line(&config.display);
+    let failed = |kind: std::io::ErrorKind| RunError::ConfigWrite {
+        file: file.clone(),
+        detail: kind.to_string(),
+    };
+    let name = config
+        .path
+        .file_name()
+        .map(Path::new)
+        .ok_or_else(|| failed(std::io::ErrorKind::InvalidInput))?;
+    let handle = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
+        .map_err(|e| failed(e.kind()))?;
+    let before = handle.read_to_string(name).map_err(|e| failed(e.kind()))?;
+    let entry = crate::add::NewEntry {
+        id: id.as_str(),
+        source: &source,
+        version: version.as_deref(),
+    };
+    let after = crate::add::append_entry(&before, entry).map_err(|e| match e {
+        crate::add::AppendError::NotAList => invalid(&CliText::AddNotAList { file: file.clone() }),
+        crate::add::AppendError::NotToml => failed(std::io::ErrorKind::InvalidData),
+    })?;
+    // The file must still hold what was read, so an edit made in between is never lost.
+    let unchanged =
+        |d: &cap_std::fs::Dir, n: &std::ffi::OsStr| d.read_to_string(n).map(|now| now == before);
+    slopvac_fs::write_atomic_if(
+        &handle,
+        name,
+        after.as_bytes(),
+        slopvac_fs::WriteOptions::new(),
+        unchanged,
+    )
+    .map_err(|e| {
+        failed(
+            std::error::Error::source(&e)
+                .and_then(|s| s.downcast_ref::<std::io::Error>())
+                .map_or(std::io::ErrorKind::Other, std::io::Error::kind),
+        )
+    })?;
+    say(out, &CliText::AddAdded { id: shown, file })?;
     Ok(0)
 }
 
