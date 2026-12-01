@@ -1398,6 +1398,18 @@ mod tests {
                 },
                 "warning: claims first-party namespace `namespace-67`; not verified",
             ),
+            (
+                PyenvText::SignedLayout { why: s("why-68") },
+                "the default index artifact is malformed: why-68",
+            ),
+            (
+                PyenvText::SignedRefused { why: s("why-69") },
+                "the default index signature is refused: why-69",
+            ),
+            (
+                PyenvText::SignedRollback { why: s("why-70") },
+                "the default index is older than the one already accepted: why-70",
+            ),
         ];
         let registered = PyenvText::entries();
         for (message, text) in &texts {
@@ -1413,7 +1425,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 103] = [
+        let phrases: [(PyenvPhrase, &str); 109] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1642,6 +1654,30 @@ mod tests {
             (
                 PyenvPhrase::SearchUnverified,
                 "unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`",
+            ),
+            (
+                PyenvPhrase::SignedNoKey,
+                "this build has no usable plugins key, so it cannot verify the default index",
+            ),
+            (
+                PyenvPhrase::SignedNotPluginsKey,
+                "the index is not signed by the plugins key compiled into slopvac",
+            ),
+            (
+                PyenvPhrase::SignedArtifactType,
+                "its artifact type is not the plugin index type",
+            ),
+            (
+                PyenvPhrase::SignedLayers,
+                "it does not hold exactly one plugin index document layer",
+            ),
+            (
+                PyenvPhrase::SignedContent,
+                "the index document does not match its layer digest and size",
+            ),
+            (
+                PyenvPhrase::SignedVersionForm,
+                "its signed version is not of the form 1.0.<number>",
             ),
         ];
         let registered = PyenvPhrase::entries();
