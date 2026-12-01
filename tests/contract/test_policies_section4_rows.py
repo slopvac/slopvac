@@ -430,6 +430,64 @@ def test_an_attribute_above_the_tag_counts(tmp_path: Path, above: str) -> None:
     assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
 
 
+@pytest.mark.parametrize(
+    "trivia",
+    [
+        "\n",
+        "    // a comment\n",
+        "\n    /// more docs\n\n",
+        "    /* a block\n       comment */\n",
+    ],
+    ids=["a-blank-line", "a-comment", "doc-lines-and-blank-lines", "a-block-comment"],
+)
+def test_an_attribute_across_trivia_above_the_tag_counts(tmp_path: Path, trivia: str) -> None:
+    # Rust attaches an outer attribute to the next item across blank lines and comments.
+    source = (
+        "mod conformance {\n    fn helper() {}\n    #[ignore]\n"
+        f"{trivia}    #[test]\n    /// Conformance: N1\n    fn t() {{}}\n}}\n"
+    )
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+def test_an_attribute_of_an_earlier_item_does_not_count(tmp_path: Path) -> None:
+    source = (
+        "mod conformance {\n    #[ignore]\n    fn helper() {}\n\n"
+        "    #[test]\n    /// Conformance: N1\n    fn t() {}\n}\n"
+    )
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "attr",
+    [
+        '    #[doc = "Unlike #[ignore], this test runs"]\n',
+        '    #[allow(clippy::ignored_unit_patterns, reason = "see #[ignore]")]\n',
+    ],
+    ids=["doc-value", "reason-value"],
+)
+def test_an_attribute_name_inside_a_value_is_not_that_attribute(
+    tmp_path: Path, attr: str
+) -> None:
+    assert not _one_test(f"{attr}    #[test]\n", tmp=tmp_path).any()
+
+
+def test_a_test_name_inside_a_value_does_not_make_a_test(tmp_path: Path) -> None:
+    attrs = '    #[doc = "run it like a #[test]"]\n'
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize("rest", ["N1, n2", "N1, N2x", "N1 N2", "N1,"])
+def test_a_tag_with_an_id_that_is_not_a_row_id_does_not_count(
+    tmp_path: Path, rest: str
+) -> None:
+    source = f"mod conformance {{\n    /// Conformance: {rest}\n    #[test]\n    fn t() {{}}\n}}\n"
+    problems = check(_tree(tmp_path, ["N1", "N2"], source))
+    assert problems.rows_without_a_test == ["N1", "N2"]
+    assert problems.markers_that_do_not_count == [
+        f"crates/demo/tests/demo.rs:4 t: {rust_markers.BAD_ID}"
+    ]
+
+
 # --- which files are test targets -------------------------------------------------------------
 
 _ONE = "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"

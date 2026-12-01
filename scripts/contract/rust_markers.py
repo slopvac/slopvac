@@ -8,9 +8,12 @@ prefix, so a tag counts only on a test that sits directly in the innermost modul
 A tag documents the item it belongs to: the contiguous block of doc comments and attributes
 around the tag, and the first line after that block, which must be a `fn`. Any other item
 there, or a blank line, is a tag that is not on a test function. Attributes above the tag count
-as much as those below it.
+as much as those below it. Above the tag, the reader also reads outer attributes across blank
+lines and comments, as Rust attaches them, up to the end of the previous item.
 
 A tag counts only on a runnable test: a `#[test]` or `#[rstest]` function with no `#[ignore]`.
+The reader matches attribute names, so `#[ignore]` inside a string value, such as a
+`#[doc = "..."]`, is not an ignore.
 A test limited with `#[cfg(...)]` counts only when the cfg admits Linux, the OS of the gate. The
 reader evaluates three conditions exactly: `unix`, `test` and `target_os = "linux"`. Any other
 cfg (`not(...)`, `all(...)`, `any(...)`, a feature, another OS) is false for Linux, so it fails
@@ -18,7 +21,9 @@ closed. The cfgs it reads are the `#![cfg(..)]` lines of the file and the `#[cfg
 each module of the nesting.
 
 A `strict` spec adds two rules. The tag must name a row id, and a runnable test in the module
-without a tag is listed by `untagged_tests`.
+without a tag is listed by `untagged_tests`. Every spec refuses a tag whose comma-separated
+list holds an entry that is not an id, such as `N1, n2`, instead of crediting the ids it can
+read.
 
 Every spec counts a tag only in a Cargo test target that nextest can select by name: a
 top-level `crates/<crate>/tests/<name>.rs` file whose `[[test]]` entry, if any, keeps the default
@@ -34,8 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _FN = re.compile(r"^(?P<indent>\s*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(?P<name>\w+)")
-_RUNNABLE = re.compile(r"#\[(?:rstest(?:::rstest)?|test)\b")
-_IGNORED = re.compile(r"#\[ignore\b")
+_RUNNABLE = re.compile(r"#\[\s*(?:rstest(?:::rstest)?|test)\s*[\](]")
+_IGNORED = re.compile(r"#\[\s*ignore\s*[\](=]")
 _CFG_START = re.compile(r"#!?\[cfg\(")
 # The only conditions the reader evaluates exactly. Each holds on Linux.
 _CFG_LINUX = re.compile(r'#!?\[cfg\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\]')
@@ -45,6 +50,7 @@ _MODULE = re.compile(r"^(?P<indent>\s*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\
 
 NOT_A_TEST = "the tag is not on a test function"
 NO_ID = "the tag names no row id"
+BAD_ID = "the tag lists an entry that is not a row id"
 NOT_A_TARGET = "the file is not a top-level crates/<crate>/tests/<name>.rs test target"
 NO_HARNESS = "the test target has no harness, so nextest cannot select its tests by name"
 NO_DISCOVERY = "the crate sets autotests = false, so the reader cannot tell which files are test targets"
@@ -197,6 +203,45 @@ def _attrs(block: list[str]) -> str:
     return "\n".join(line for line in block if not line.strip().startswith("//"))
 
 
+def _attr_start(lines: list[str], i: int) -> int:
+    """The first line of the outer attributes that Rust attaches to the item whose block ends at `i`.
+
+    It starts at the contiguous block above line `i`, then keeps reading up across blank lines,
+    line comments and block comments, as long as an outer attribute block lies above them. It
+    stops at anything else, such as the end of the previous item or an inner attribute.
+    """
+    k = _block_start(lines, i)
+    while True:
+        j = k
+        while j > 0:
+            s = lines[j - 1].strip()
+            if not s or s.startswith("//"):
+                j -= 1
+            elif s.endswith("*/"):
+                # A block comment: go up to the line that opens it.
+                while j > 0 and "/*" not in lines[j - 1]:
+                    j -= 1
+                j -= 1
+            else:
+                break
+        if j == 0 or not lines[j - 1].strip().endswith("]"):
+            return k
+        start = _block_start(lines, j)
+        if not any(line.strip().startswith("#[") for line in lines[start:j]):
+            return k
+        k = start
+
+
+def _names(attrs: str) -> str:
+    """The attribute text with every string and char literal removed, so only names remain."""
+    return _LITERAL.sub('""', attrs)
+
+
+def _runnable(attrs: str) -> bool:
+    names = _names(attrs)
+    return bool(_RUNNABLE.search(names)) and not _IGNORED.search(names)
+
+
 def _marker(spec: TagSpec) -> re.Pattern[str]:
     return re.compile(rf"^\s*///\s*{spec.word}:(?P<rest>.*)$")
 
@@ -236,6 +281,8 @@ def markers(root: Path, spec: TagSpec) -> list[Marked]:
             if not tag:
                 continue
             ids = tuple(spec.id_pattern.findall(tag["rest"]))
+            entries = [entry.strip() for entry in tag["rest"].split(",")]
+            bad = any(entries) and not all(spec.id_pattern.fullmatch(entry) for entry in entries)
             where = {"path": path, "ids": ids, "tag_line": i + 1, "module": spec.module_text}
             end = _block_end(lines, i)
             fn = _FN.match(lines[end]) if end < len(lines) else None
@@ -248,9 +295,9 @@ def markers(root: Path, spec: TagSpec) -> list[Marked]:
                 and spans[-1][0] < end < spans[-1][1]
                 and fn["indent"] == _INDENT * len(spec.module)
             )
-            attrs = _attrs(lines[_block_start(lines, i) : end])
-            runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
-            problem = target or (NO_ID if spec.strict and not ids else "")
+            attrs = _attrs(lines[_attr_start(lines, i) : end])
+            runnable = _runnable(attrs)
+            problem = target or (BAD_ID if bad else "") or (NO_ID if spec.strict and not ids else "")
             found.append(
                 Marked(
                     line=end + 1,
@@ -282,8 +329,8 @@ def untagged_tests(root: Path, spec: TagSpec) -> list[tuple[Path, int, str]]:
             if not fn or fn["indent"] != _INDENT * len(spec.module):
                 continue
             block = lines[_block_start(lines, j) : j]
-            attrs = _attrs(block)
-            runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
+            attrs = _attrs(lines[_attr_start(lines, j) : j])
+            runnable = _runnable(attrs)
             tagged = any(marker.match(line) for line in block)
             if runnable and admits_linux(scope_attrs + "\n" + attrs) and not tagged:
                 found.append((path, j + 1, fn["name"]))
