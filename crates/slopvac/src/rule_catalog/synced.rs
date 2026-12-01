@@ -67,10 +67,11 @@ impl RunPlugins {
     ///
     /// # Errors
     /// The refusal of the first plugin that does not load, under its own code, such as
-    /// `plugin-not-locked`, `plugin-untrusted`, `plugin-hash-mismatch` or
-    /// `plugin-rule-id-collision`, `trust-env-invalid` when a code plugin needs a trust answer
-    /// and `SLOPVAC_TRUST` holds an entry that is not a content hash, and `plugin-not-loaded`
-    /// for a refusal with no code of its own. Each makes the run incomplete.
+    /// `plugin-not-locked`, `plugin-revoked`, `revocation-cache-invalid`, `plugin-untrusted`,
+    /// `plugin-hash-mismatch` or `plugin-rule-id-collision`, `trust-env-invalid` when a code
+    /// plugin needs a trust answer and `SLOPVAC_TRUST` holds an entry that is not a content hash,
+    /// and `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
+    /// incomplete.
     pub(crate) fn load(
         &self,
         reserved: &[String],
@@ -83,12 +84,13 @@ impl RunPlugins {
             .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
         let dirs = crate::run::plugin_dirs(&crate::env::SystemEnv, self.root.clone())?;
         // One policy, with the user's pins, decides both the pin check of each entry and the
-        // key a trust answer binds.
+        // key a trust answer binds. The load and the trust answer read the same revocation
+        // cache, and neither fetches.
         let (policy, revocations, trusted_env) =
             crate::run::trust_inputs(&crate::env::SystemEnv, &dirs.state_dir, &self.root)?;
         // The variable is checked where the load asks a trust answer, after the install's
         // integrity pass, so a plugin that the load never asks about leaves the run unchanged.
-        let trust = RecordedTrust::new(&dirs.state_dir, revocations, trusted_env.clone());
+        let trust = RecordedTrust::new(&dirs.state_dir, revocations.clone(), trusted_env.clone());
         let store = Store::new(&dirs.cache_dir);
         let packs = Packs::with_synced_within(
             &self.ids,
@@ -97,6 +99,7 @@ impl RunPlugins {
             &store,
             &trust,
             &policy,
+            &revocations,
             Limits::default(),
             reserved,
             built_in,
