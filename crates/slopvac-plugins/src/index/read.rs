@@ -5,7 +5,7 @@
 //!
 //! Each entry is checked as soon as it is read, with the rules of
 //! [`IndexEntry::validate`] and the repeated-pair rule, so the error is the
-//! first bad entry and nothing after it is read. A repeated key is an error at
+//! first bad entry and later entries are not decoded. A repeated key is an error at
 //! every level, an `x-` key included; each object keeps the `x-` keys it has
 //! seen, which the size cap of the document bounds.
 //!
