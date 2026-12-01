@@ -128,18 +128,19 @@ fn text_that_html_decodes_is_not_marked(#[case] source: &str) {
     assert!(!view.shows_as_written(&find(source, "utilize")));
 }
 
-/// The lookup of CDATA sections stays linear: two hundred thousand sections in one text
-/// would take far longer than this if each text segment scanned every section.
+/// The CDATA lookup does work in proportion to the text, not to its square: doubling the
+/// sections less than triples the ranges looked at.
 #[test]
-fn many_cdata_sections_parse_in_bounded_time() {
-    let source = format!(
-        "<svg><text>{}</text></svg>",
-        "<![CDATA[a]]>".repeat(200_000)
-    );
-    let start = std::time::Instant::now();
-    let view = HtmlView::new(&source).expect("the source parses");
-    assert!(start.elapsed() < std::time::Duration::from_secs(30));
-    assert!(view.shows_as_written(&(source.len() - 17..source.len() - 16)));
+fn the_cdata_lookup_grows_with_the_text() {
+    let work = |n: usize| {
+        let source = format!("<svg><text>{}</text></svg>", "<![CDATA[a]]>".repeat(n));
+        let before = slopvac_parse::cdata_work();
+        let view = HtmlView::new(&source).expect("the source parses");
+        assert!(view.shows_as_written(&(source.len() - 17..source.len() - 16)));
+        slopvac_parse::cdata_work() - before
+    };
+    let (small, large) = (work(2_000), work(4_000));
+    assert!(large < 3 * small, "{small} then {large}");
 }
 
 #[test]
