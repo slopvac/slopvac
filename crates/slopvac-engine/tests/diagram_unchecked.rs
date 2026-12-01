@@ -14,10 +14,12 @@ use rstest::rstest;
 use serde_json::json;
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{
-    DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Settings,
+    CORE_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
+    Settings, diagram_rule_set,
 };
 use slopvac_model::{
-    Document, GenreId, GenreResult, GenreSource, NonEmptyString, Notice, NoticeLevel,
+    CategoryName, Document, GenreId, GenreResult, GenreSource, NonEmptyString, Notice, NoticeLevel,
+    PackId, RuleId, Severity,
 };
 
 const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
@@ -116,5 +118,39 @@ fn a_diagram_rule_the_genre_excludes_leaves_the_fence_unchecked(
             .any(|r| r.starts_with("incomplete check:")),
         "{:?}",
         doc.gate.reasons()
+    );
+}
+
+/// A category that ships off runs none of its rules, so the fence is unchecked. A rule level
+/// or a category level turns its rules back on, and the fence is read.
+#[rstest]
+#[case::off_by_default(None, None, true)]
+#[case::a_rule_level(Some("core:diagram.label-run-on"), None, false)]
+#[case::a_category_level(None, Some(Level::On(Severity::Warning)), false)]
+#[case::a_category_set_off(None, Some(Level::Off), true)]
+fn a_category_that_ships_off_runs_only_when_a_level_names_it(
+    #[case] rule: Option<&str>,
+    #[case] category: Option<Level>,
+    #[case] unchecked: bool,
+) {
+    let diagram = CategoryName::new("diagram").unwrap();
+    let mut settings = settings();
+    settings.off_by_default.insert(diagram.clone());
+    if let Some(id) = rule {
+        settings
+            .rule_levels
+            .insert(RuleId::new(id).unwrap(), Level::On(Severity::Warning));
+    }
+    if let Some(level) = category {
+        let dials = slopvac_engine::CategoryDials::default().with_level(Some(level));
+        settings.categories.insert(diagram, dials);
+    }
+    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let engine = Engine::new(vec![set], settings).unwrap();
+    let doc = engine.lint(&Input::markdown("a.md", BODY)).unwrap();
+    assert_eq!(
+        diagram_unchecked(&doc).len(),
+        usize::from(unchecked),
+        "{doc:?}"
     );
 }

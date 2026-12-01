@@ -529,13 +529,19 @@ fn level_of(settings: &Settings, id: &RuleId, category: &CategoryName, shipped: 
         .get(id)
         .copied()
         .or_else(|| settings.categories.get(category).and_then(|d| d.level))
-        // The genre chain and the rule definition are the levels the profile shifts.
+        // The genre chain and the rule definition are the levels the profile shifts. A rule of
+        // a category that ships off has `off` as the level of its definition.
         .unwrap_or_else(|| {
+            let defined = if settings.off_by_default.contains(category) {
+                Level::Off
+            } else {
+                Level::On(shipped)
+            };
             settings
                 .genre_levels
                 .get(id)
                 .copied()
-                .unwrap_or(Level::On(shipped))
+                .unwrap_or(defined)
                 .shifted(settings.severity_shift)
         })
 }

@@ -4,7 +4,7 @@
 //! from `--config`, else the nearest `slopvac.toml`, with the bundled style presets
 //! underneath (docs/contract/profiles.md, section 3).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,6 +13,7 @@ use slopvac_config::{
     ConfigError, Discovery, Inputs, LoadedConfig, Rejected, Resolved, describe, load_labeled,
 };
 use slopvac_messages::Catalog as _;
+use slopvac_model::CategoryName;
 use slopvac_rules::LoadedRule;
 
 use crate::errors::CliError;
@@ -49,6 +50,8 @@ pub struct Severities {
     /// Bare names that more than one plugin ships: category ids and local rule ids. A bare
     /// config key for such a name names none of them.
     shared: HashSet<String>,
+    /// Categories whose rules ship off, as a report names them.
+    off_by_default: BTreeSet<CategoryName>,
 }
 
 /// Redact every backtick-quoted absolute path in `text`.
@@ -198,6 +201,7 @@ impl Severities {
         Self {
             resolved: config.resolve(Path::new(""), &inputs),
             shared: HashSet::new(),
+            off_by_default: BTreeSet::new(),
         }
     }
 
@@ -212,6 +216,7 @@ impl Severities {
         Self {
             resolved: Resolved::default(),
             shared: HashSet::new(),
+            off_by_default: BTreeSet::new(),
         }
     }
 
@@ -237,6 +242,7 @@ impl Severities {
             )
             .map(str::to_owned)
             .collect();
+        self.off_by_default.clone_from(rules.off_by_default());
         self
     }
 
@@ -276,7 +282,18 @@ impl Severities {
                 from,
             };
         }
-        // No layer names the rule, so the shift moves the level of its definition.
+        // No layer names the rule. A rule of a category that ships off stays off, and the shift
+        // moves the level of any other definition.
+        if self
+            .off_by_default
+            .contains(&CategoryName::of(&rule.id().pack_id(), rule.category()))
+        {
+            return Effective {
+                level: "off".to_owned(),
+                shipped: shipped.to_owned(),
+                from: None,
+            };
+        }
         let moved = lint_settings::level_of(shipped)
             .map(|level| lint_settings::shifted(level, shift))
             .map(lint_settings::level_word)

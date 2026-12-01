@@ -1120,6 +1120,7 @@ fn build_keyed(
     key: GenreKey,
 ) -> Result<(Settings, Vec<RuleOrigin>), CliError> {
     let mut settings = base_settings(resolved, detected, sources, cli, key)?;
+    settings.off_by_default.clone_from(rules.off_by_default());
     let mut origins = Vec::new();
 
     let shift = severity_shift(resolved);
