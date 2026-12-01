@@ -13,6 +13,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -123,6 +124,8 @@ fn every_python_sdk_hook_answers_through_the_host() {
     };
     let scratch = tempfile::tempdir().unwrap();
     install(scratch.path());
+    let before = snapshot(scratch.path());
+    assert!(before.contains_key("plugin.py"), "{:?}", before.keys());
     let p = Plugin::start(&spec(py, scratch.path()), &cfg(), &Allow).unwrap();
     assert_eq!(p.negotiated().info.name, "sdk-hooks");
 
@@ -201,14 +204,40 @@ fn every_python_sdk_hook_answers_through_the_host() {
     );
 
     assert!(p.shutdown().clean());
-    let mut left: Vec<_> = fs::read_dir(scratch.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
+    // Every path and every byte, so a new file anywhere in the tree (a byte-code cache under
+    // the SDK included, which `-B` must prevent) or a changed file fails the test.
+    let after = snapshot(scratch.path());
+    let changed: Vec<&String> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|path| before.get(*path) != after.get(*path))
         .collect();
-    left.sort();
-    assert_eq!(
-        left,
-        ["plugin.py", "slopvac_plugin"],
-        "the plugin wrote to its tree"
+    assert!(
+        changed.is_empty(),
+        "the plugin wrote to its tree: {changed:?}"
     );
+}
+
+/// Every path under `root`, recursively, relative to it: a directory maps to `None`, a file to
+/// its contents.
+fn snapshot(root: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            if fs::symlink_metadata(&path).unwrap().is_dir() {
+                out.insert(name, None);
+                walk(root, &path, out);
+            } else {
+                out.insert(name, Some(fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out);
+    out
 }
