@@ -69,7 +69,7 @@ pub(crate) enum CliText {
     HelpValidate,
     /// Help for `plugins test`.
     #[code("plugins-help-test")]
-    #[text("Run the tests of a plugin.")]
+    #[text("Run the test cases and examples of a plugin's rules.")]
     HelpTest,
     /// Help for `plugins build`.
     #[code("plugins-help-build")]
@@ -147,6 +147,14 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-name")]
     #[text("The id of the new plugin.")]
     ArgName,
+    /// Help for the `--kind` option of `new`.
+    #[code("plugins-help-arg-kind")]
+    #[text("The kind of the new plugin: data or code. Default: data.")]
+    ArgKind,
+    /// Help for the `--dir` option of `new`.
+    #[code("plugins-help-arg-dir")]
+    #[text("The directory to create the plugin in. Default: a directory named after the id.")]
+    ArgDir,
     /// Help for the plugin directory argument.
     #[code("plugins-help-arg-path")]
     #[text("The plugin directory. Default: the current directory.")]

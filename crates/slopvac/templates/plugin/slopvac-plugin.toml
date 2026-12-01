@@ -1,0 +1,9 @@
+schema_version = 3
+id = "{id}"
+version = "0.1.0"
+slopvac_api = 1
+kind = "data"
+description = "Rules for {id}."
+
+[provides]
+categories = ["categories/*.json"]
