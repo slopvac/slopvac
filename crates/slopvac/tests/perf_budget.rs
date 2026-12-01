@@ -209,9 +209,11 @@ mod perf_budget {
         let source =
             fs::read_to_string(repo_root().join("scripts/perf/fixtures/comments/example.py"))
                 .expect("read scripts/perf/fixtures/comments/example.py");
+        // 64 copies, so the lint of the comments costs more than starting the binary, and a
+        // cost that grows faster than the input passes the bound.
         check_scaling(
             "example.py",
-            &source.repeat(8),
+            &source.repeat(64),
             &["--mode", "code-comments"],
         );
     }
