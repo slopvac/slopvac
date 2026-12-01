@@ -172,6 +172,7 @@ Every other failure of the group exits 2. `plugins validate` is a check, like `s
 | 0 | The plugin is valid. |
 | 1 | A file of the plugin has a problem. |
 | 2 | The check could not run. A path that does not exist or is not a directory, or a file that slopvac cannot read, gives `plugin-dir-unreadable`. |
+
 `plugins test [path]` loads the plugin as `plugins validate` does. Then it runs the test cases and examples of the plugin's own rules. The case runner of rules.md runs them (section "Test cases"). The command takes its exit codes:
 
 | Exit | Meaning |
