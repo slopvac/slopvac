@@ -881,3 +881,70 @@ impl Presets for Packs {
         })
     }
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+mod tests {
+    use super::*;
+    use crate::source::MemorySource;
+
+    const MANIFEST: &str = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"data\"\n\n[provides]\nprime = [\"prime/a.md\"]\n";
+
+    /// A plugin with one 64-byte snippet that is not UTF-8, well under the per-file cap.
+    fn source() -> MemorySource {
+        MemorySource::new(
+            [
+                (crate::MANIFEST_FILE.to_owned(), MANIFEST.as_bytes().to_vec()),
+                ("prime/a.md".to_owned(), vec![0xff; 64]),
+            ]
+            .into_iter()
+            .collect(),
+        )
+    }
+
+    fn prime_load(limits: Limits) -> PackError {
+        let mut budget = Budget::new(limits);
+        match LoadedPack::load_checked(
+            &source(),
+            Source::Pack,
+            &mut budget,
+            LoadFor::Prime,
+            |_| Ok::<(), PackError>(()),
+        ) {
+            Err(e) => e,
+            Ok(_) => panic!("the snippet loaded"),
+        }
+    }
+
+    // A snippet past what is left of a byte budget is refused by that budget before it is
+    // decoded, so bytes that are not UTF-8 there report the budget, not `plugin-file-not-text`.
+    #[test]
+    fn a_snippet_over_a_remaining_byte_budget_is_refused_before_it_is_decoded() {
+        let room = MANIFEST.len() as u64 + 10;
+        let pack = prime_load(Limits {
+            pack_bytes: room,
+            ..Limits::default()
+        });
+        assert_eq!(pack.budget().map(|(b, _)| b), Some(PackBudget::Bytes), "{pack:?}");
+        assert_eq!(pack.code(), Some("rules-budget-exceeded"));
+
+        let run = prime_load(Limits {
+            run_bytes: room,
+            ..Limits::default()
+        });
+        assert_eq!(run.budget().map(|(b, _)| b), Some(PackBudget::RunBytes), "{run:?}");
+        assert_eq!(run.code(), Some("rules-budget-exceeded"));
+    }
+
+    // Within both budgets the same snippet reaches the decode and is refused as not text.
+    #[test]
+    fn a_snippet_within_the_byte_budgets_that_is_not_utf8_is_not_text() {
+        let err = prime_load(Limits::default());
+        assert_eq!(err.code(), Some("plugin-file-not-text"), "{err:?}");
+    }
+}
