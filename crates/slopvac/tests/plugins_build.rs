@@ -7,12 +7,12 @@
     reason = "test code: a panic is a failed test"
 )]
 
-use assert_cmd::Command;
-use predicates::prelude::*;
 use serde_json::Value;
+use snapbox::cmd::{Command, cargo_bin};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const TO: &str = "oci://ghcr.io/acme/slopvac-acme";
 const KEY_ID: &str = "0123456789abcdef";
@@ -22,6 +22,45 @@ const EPOCH: &str = "1700000000";
 /// A working directory and per-user directories that belong to one test.
 struct Sandbox {
     dir: tempfile::TempDir,
+}
+
+/// What one run of the binary gave.
+struct Ran {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+impl Ran {
+    fn code(self, want: i32) -> Self {
+        assert_eq!(
+            self.code,
+            Some(want),
+            "stdout:\n{}\nstderr:\n{}",
+            self.out,
+            self.err
+        );
+        self
+    }
+
+    fn stdout_has(self, needle: &str) -> Self {
+        assert!(self.out.contains(needle), "{needle:?} not in\n{}", self.out);
+        self
+    }
+
+    fn stderr_starts(self, prefix: &str) -> Self {
+        assert!(
+            self.err.starts_with(prefix),
+            "{prefix:?} does not start\n{}",
+            self.err
+        );
+        self
+    }
+
+    fn stderr_has(self, needle: &str) -> Self {
+        assert!(self.err.contains(needle), "{needle:?} not in\n{}", self.err);
+        self
+    }
 }
 
 impl Sandbox {
@@ -35,17 +74,18 @@ impl Sandbox {
         self.dir.path().join("work")
     }
 
-    fn plugins(&self, epoch: Option<&str>, args: &[&str]) -> assert_cmd::assert::Assert {
+    fn plugins(&self, epoch: Option<&str>, args: &[&str]) -> Ran {
         let home = self.dir.path().join("home");
-        let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
-        cmd.current_dir(self.work())
+        let mut cmd = Command::new(cargo_bin!("slopvac"))
+            .current_dir(self.work())
             .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env("HOME", &home)
             .env("XDG_CACHE_HOME", home.join("cache"))
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
-            .env("NO_COLOR", "1");
+            .env("NO_COLOR", "1")
+            .timeout(Duration::from_secs(60));
         for var in [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
@@ -53,21 +93,27 @@ impl Sandbox {
             "CI",
             "SOURCE_DATE_EPOCH",
         ] {
-            cmd.env_remove(var);
+            cmd = cmd.env_remove(var);
         }
         if let Some(epoch) = epoch {
-            cmd.env("SOURCE_DATE_EPOCH", epoch);
+            cmd = cmd.env("SOURCE_DATE_EPOCH", epoch);
         }
-        cmd.arg("plugins").args(args).assert()
+        let assert = cmd.arg("plugins").args(args).assert();
+        let output = assert.get_output();
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
     }
 
     /// A plugin made by `plugins new` at `work/<name>`.
     fn new_plugin(&self, name: &str) -> PathBuf {
-        self.plugins(None, &["new", name]).success();
+        self.plugins(None, &["new", name]).code(0);
         self.work().join(name)
     }
 
-    fn build(&self, plugin: &str) -> assert_cmd::assert::Assert {
+    fn build(&self, plugin: &str) -> Ran {
         self.plugins(
             Some(EPOCH),
             &["build", plugin, "--to", TO, "--key-id", KEY_ID],
@@ -113,12 +159,8 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
     sandbox
         .build("acme")
         .code(0)
-        .stdout(predicate::str::contains(
-            "built acme 0.1.0 for oci://ghcr.io/acme/slopvac-acme in acme/target/plugin",
-        ))
-        .stdout(predicate::str::contains(
-            "next: sign acme/target/plugin/statement.json",
-        ));
+        .stdout_has("built acme 0.1.0 for oci://ghcr.io/acme/slopvac-acme in acme/target/plugin")
+        .stdout_has("next: sign acme/target/plugin/statement.json");
     let layout = plugin.join("target/plugin");
     assert_eq!(
         json(&layout.join("oci-layout")),
@@ -262,10 +304,8 @@ fn build_without_a_usable_source_date_epoch_exits_2_and_names_the_variable(
     sandbox
         .plugins(epoch, &["build", "acme", "--to", TO, "--key-id", KEY_ID])
         .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[plugin-build-epoch-required]: ",
-        ))
-        .stderr(predicate::str::contains("SOURCE_DATE_EPOCH"));
+        .stderr_starts("error[plugin-build-epoch-required]: ")
+        .stderr_has("SOURCE_DATE_EPOCH");
     assert!(!plugin.join("target").exists());
 }
 
@@ -286,9 +326,7 @@ fn build_refuses_a_destination_that_is_not_a_bare_repository(#[case] to: &str) {
             &["build", "acme", "--to", to, "--key-id", KEY_ID],
         )
         .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[plugin-destination-invalid]: ",
-        ));
+        .stderr_starts("error[plugin-destination-invalid]: ");
 }
 
 #[rstest::rstest]
@@ -303,9 +341,7 @@ fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
             &["build", "acme", "--to", TO, "--key-id", key_id],
         )
         .code(2)
-        .stderr(predicate::str::starts_with(
-            "error[plugin-key-id-invalid]: ",
-        ));
+        .stderr_starts("error[plugin-key-id-invalid]: ");
 }
 
 #[cfg(unix)]
@@ -317,7 +353,7 @@ fn build_refuses_a_symbolic_link_in_the_plugin_as_validate_does() {
     sandbox
         .build("acme")
         .code(2)
-        .stderr(predicate::str::starts_with("error[plugin-file-link]: "));
+        .stderr_starts("error[plugin-file-link]: ");
     assert!(!plugin.join("target").exists());
 }
 
@@ -334,8 +370,8 @@ fn build_refuses_an_entry_that_is_not_a_regular_file_or_a_directory() {
     sandbox
         .build("acme")
         .code(2)
-        .stderr(predicate::str::starts_with("error[plugin-entry-refused]: "))
-        .stderr(predicate::str::contains("acme/pipe"));
+        .stderr_starts("error[plugin-entry-refused]: ")
+        .stderr_has("acme/pipe");
     assert!(!plugin.join("target").exists());
 }
 
@@ -344,9 +380,14 @@ fn build_refuses_a_plugin_that_does_not_load_with_its_code() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     fs::write(plugin.join("categories/words.json"), "{").unwrap();
-    sandbox
-        .build("acme")
-        .code(2)
-        .stderr(predicate::str::starts_with("error[plugin-"));
+    sandbox.build("acme").code(2).stderr_starts("error[plugin-");
     assert!(!plugin.join("target").exists());
+}
+
+#[test]
+fn build_ignores_a_malformed_config_around_the_plugin() {
+    let sandbox = Sandbox::new();
+    sandbox.new_plugin("acme");
+    fs::write(sandbox.work().join("slopvac.toml"), "not toml at all [\n").unwrap();
+    sandbox.build("acme").code(0);
 }
