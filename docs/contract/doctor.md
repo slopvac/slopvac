@@ -84,11 +84,19 @@ The lockfile is `.slopvac/plugins.lock` in the directory of the configuration fi
 
 Each entry in `plugins.items` has the plugin `id`, `version` and `kind` (`data` or `code`), and a `state`: `recorded`, `in-place`, `changed`, `tampered` or `not-installed`. Doctor reports the state without repairing it. `plugins sync` repairs a tampered plugin.
 
-An entry whose state is `recorded` or `in-place` also has a `load`. Doctor loads the plugin, and each plugin that it requires, as a `lint` run whose root config lists that plugin alone (config.md, section 1.3.1). The load checks the same things as in a run: the lock, the store, the pinned keys, the cached revocation list, trust and `SLOPVAC_TRUST`. It also checks every budget and refuses rule ids and taggers that collide with the built-in ones. It reads files only. `load.status` is `loaded` when the load succeeds, and `code` is then null. It is `refused` when the load fails, and `code` is the code a run reports for the refusal, such as `plugin-untrusted` or `plugin-revoked`. Doctor checks each plugin on its own, whether or not a config lists it, so a plugin that collides only with another plugin still shows `loaded`. An entry in any other state has no `load`, because its state already says why it cannot load. The set of statuses can grow. A refused load does not make `ok` false: a code plugin that awaits `plugins trust` is not a broken install.
+An entry whose state is `recorded` or `in-place` also has a `load`. Doctor loads the plugin, and each plugin that it requires, as a `lint` run whose root config lists that plugin alone (config.md, section 1.3.1). The load checks the same things as in a run: the lock, the store, the pinned keys, the cached revocation list, trust and `SLOPVAC_TRUST`. It also checks every budget and refuses rule ids and taggers that collide with the built-in ones. It reads files only. `load.status` is `loaded` when the load succeeds, and `code` is then null. It is `refused` when the load fails, and `code` is the code a run reports for the refusal, such as `plugin-untrusted` or `plugin-revoked`. Doctor checks each plugin on its own, whether a config lists it, so a plugin that collides only with another plugin still shows `loaded`. An entry in any other state has no `load`, because its state already says why it cannot load. The set of statuses can grow.
+
+A code plugin that `plugins trust` has not recorded awaits trust. Its load is `refused` with the code `plugin-untrusted`. Awaiting trust is a normal state, so it does not make `ok` false. The text line says `awaiting trust` and names the `plugins trust` command. Every other refusal makes `ok` false, for example a plugin file that does not load, a rule id that collides, a revoked plugin or a signature that does not verify. Its text line says `refused` with the code.
 
 Doctor reads the trust file like every other project file: without blocking, only as a regular file, and under the 8 MiB limit of the store. A missing file is `absent`. A permission error, a non-regular file, an oversize file or a damaged file is `unreadable`. `trust.trusted_plugins` counts the approvals in the trust store. `trust.pinned_keys` lists each pinned namespace with the SHA-256 fingerprint of its key. Doctor prints no stored text as it stands. It parses each stored key and derives the fingerprint itself, so a stored fingerprint that disagrees fails. The namespace must match `^[a-z][a-z0-9-]{0,63}$`. A store with an invalid pin is `unreadable` with the fixed error `the trust store holds an invalid pinned key`, and `pinned_keys` is empty.
 
-`ok` is false when `config.ok` is false, the lockfile status is `invalid` or `unreadable`, any plugin is `tampered`, or the trust store is `unreadable`.
+`ok` is false when any of these holds:
+
+- `config.ok` is false.
+- The lockfile status is `invalid` or `unreadable`.
+- A plugin is `tampered`.
+- The load refuses a plugin for a cause other than awaiting trust.
+- The trust store is `unreadable`.
 
 ### 2.5 Directories
 

@@ -72,6 +72,7 @@ cli-doctor-line-config-source-error text
 cli-doctor-line-offline text
 cli-doctor-line-ok text
 cli-doctor-line-plugin-item text
+cli-doctor-line-plugin-item-awaiting-trust text
 cli-doctor-line-plugin-item-loaded text
 cli-doctor-line-plugin-item-refused text
 cli-doctor-line-plugins text

@@ -438,8 +438,9 @@ fn a_trusted_code_plugin_rule_reports_its_finding() {
 }
 
 impl Sandbox {
-    /// `slopvac doctor --format json`: the exit code and the `load` of the entry of `acme`.
-    fn doctor_load_of_acme(&self) -> (Option<i32>, Value) {
+    /// `slopvac doctor --format json`: the exit code, the report's `ok` and the `load` of the
+    /// entry of `acme`.
+    fn doctor_load_of_acme(&self) -> (Option<i32>, Value, Value) {
         let out = self
             .slopvac()
             .args(["doctor", "--format", "json"])
@@ -452,7 +453,7 @@ impl Sandbox {
             .cloned();
         assert!(entry.is_some(), "no acme entry: {doc}");
         let entry = entry.unwrap_or_default();
-        (out.status.code(), entry["load"].clone())
+        (out.status.code(), doc["ok"].clone(), entry["load"].clone())
     }
 }
 
@@ -467,16 +468,18 @@ fn doctor_reports_that_a_synced_data_plugin_loads() {
         &[("categories/c.json", category())],
     );
 
-    let (code, load) = sandbox.doctor_load_of_acme();
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
 
     assert_eq!(code, Some(0));
+    assert_eq!(ok, Value::Bool(true));
     assert_eq!(load, serde_json::json!({"status": "loaded", "code": null}));
 }
 
-/// An untrusted code plugin that provides a rule file is refused with the code a run reports,
-/// `plugin-untrusted`, and doctor still exits 0. Once `plugins trust` records it, it loads.
+/// An untrusted code plugin that provides a rule file awaits `plugins trust`, a normal state:
+/// its load is refused with the code a run reports, `plugin-untrusted`, while `ok` stays true
+/// and doctor exits 0. Once `plugins trust` records it, it loads.
 #[test]
-fn doctor_reports_the_refusal_code_of_an_untrusted_code_plugin_until_it_is_trusted() {
+fn doctor_reports_a_code_plugin_that_awaits_trust_and_stays_ok_until_it_is_trusted() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "code",
@@ -487,8 +490,9 @@ fn doctor_reports_the_refusal_code_of_an_untrusted_code_plugin_until_it_is_trust
         ],
     );
 
-    let (code, load) = sandbox.doctor_load_of_acme();
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
     assert_eq!(code, Some(0));
+    assert_eq!(ok, Value::Bool(true));
     assert_eq!(
         load,
         serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
@@ -499,8 +503,39 @@ fn doctor_reports_the_refusal_code_of_an_untrusted_code_plugin_until_it_is_trust
         .args(["--offline", "plugins", "trust", "acme"])
         .assert()
         .success();
-    let (_, load) = sandbox.doctor_load_of_acme();
+    let (_, _, load) = sandbox.doctor_load_of_acme();
     assert_eq!(load, serde_json::json!({"status": "loaded", "code": null}));
+}
+
+/// A plugin that the load refuses for any cause but missing trust fails the check: here a rule
+/// takes the id of the built-in term-casing rule. `ok` is false, doctor exits 2 as for every
+/// failed check, and the text line names the refusal code.
+#[test]
+fn doctor_fails_the_check_for_a_plugin_the_load_refuses() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/terms.json\"]",
+        &[("categories/terms.json", category_with("terms", "casing"))],
+    );
+
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
+
+    assert_eq!(code, Some(2));
+    assert_eq!(ok, Value::Bool(false));
+    assert_eq!(
+        load,
+        serde_json::json!({"status": "refused", "code": "plugin-rule-id-collision"})
+    );
+    sandbox
+        .slopvac()
+        .arg("doctor")
+        .assert()
+        .code(2)
+        .stdout(predicates::str::contains(
+            "acme 1.0.0 (data) recorded, refused: plugin-rule-id-collision",
+        ))
+        .stdout(predicates::str::ends_with("problems found\n"));
 }
 
 /// A project directory plugin that differs from its lock has no `load`: its state already says
@@ -511,7 +546,7 @@ fn doctor_gives_a_changed_plugin_no_load() {
     sandbox.install_dir(&[("categories/c.json", category())]);
     fs::write(sandbox.project().join("plugins/acme/extra.txt"), "x").unwrap();
 
-    let (_, load) = sandbox.doctor_load_of_acme();
+    let (_, _, load) = sandbox.doctor_load_of_acme();
 
     assert_eq!(load, Value::Null);
 }

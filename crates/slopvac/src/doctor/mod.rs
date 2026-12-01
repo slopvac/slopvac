@@ -184,9 +184,9 @@ pub struct Report {
     #[schemars(schema_with = "schema::schema_version")]
     schema_version: u8,
     /// True when nothing needs attention: configuration is valid, the lockfile parses, no plugin
-    /// is tampered and the trust store is readable. The exit code is 0 when true and 2 when
-    /// false. An available update, a missing lockfile or an empty trust store do not make it
-    /// false.
+    /// is tampered, every installed plugin loads or only awaits `plugins trust`, and the trust
+    /// store is readable. The exit code is 0 when true and 2 when false. An available update, a
+    /// missing lockfile, an empty trust store or a plugin that awaits trust do not make it false.
     pub ok: bool,
     slopvac: Binary,
     platform: Platform,
@@ -327,6 +327,22 @@ impl Load {
             },
         }
     }
+
+    /// The refusal of a code plugin that `plugins trust` has not recorded: a normal state of an
+    /// install, which `plugins trust` ends.
+    fn awaits_trust(&self) -> bool {
+        self.code == Some(untrusted_code())
+    }
+
+    /// A refusal other than [`Load::awaits_trust`]: the plugin is broken, revoked or refused.
+    fn fails_the_check(&self) -> bool {
+        self.code.is_some() && !self.awaits_trust()
+    }
+}
+
+/// The code of a code plugin with no recorded trust, from the plugin host's catalog.
+fn untrusted_code() -> &'static str {
+    slopvac_plugins::PluginError::Untrusted(String::new()).slopvac_code()
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -601,6 +617,19 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
     }
 }
 
+/// Whether nothing needs attention (doctor.md, section 2.4): a plugin that only awaits
+/// `plugins trust` does not count, and any other refused load does.
+fn report_ok(config: &Config, plugins: &Packs, trust: &Trust) -> bool {
+    config.ok
+        && !matches!(plugins.lockfile.status, "invalid" | "unreadable")
+        && plugins.items.iter().all(|p| p.state != "tampered")
+        && !plugins
+            .items
+            .iter()
+            .any(|p| p.load.as_ref().is_some_and(Load::fails_the_check))
+        && trust.status != "unreadable"
+}
+
 /// Build the report.
 #[must_use]
 pub fn build(i: &Inputs<'_>) -> Report {
@@ -674,10 +703,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
             .collect(),
     };
 
-    let ok = config.ok
-        && !matches!(plugins.lockfile.status, "invalid" | "unreadable")
-        && plugins.items.iter().all(|p| p.state != "tampered")
-        && trust.status != "unreadable";
+    let ok = report_ok(&config, &plugins, &trust);
 
     Report {
         schema_version: SCHEMA_VERSION,
@@ -863,6 +889,12 @@ impl Report {
                     kind,
                     state,
                 },
+                Some(load) if load.awaits_trust() => Doctor::LinePluginItemAwaitingTrust {
+                    id,
+                    version,
+                    kind,
+                    state,
+                },
                 Some(Load {
                     code: Some(code), ..
                 }) => Doctor::LinePluginItemRefused {
@@ -957,6 +989,7 @@ mod tests {
         r.plugins.items = vec![
             entry("recorded", Some(Ok(()))),
             entry("in-place", Some(Err("plugin-untrusted"))),
+            entry("recorded", Some(Err("plugin-revoked"))),
             entry("tampered", None),
         ];
         let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
@@ -969,17 +1002,31 @@ mod tests {
             items[1]["load"],
             serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
         );
-        assert!(items[2].get("load").is_none(), "{}", items[2]);
+        assert!(items[3].get("load").is_none(), "{}", items[3]);
         let text = r.to_text();
         assert!(
             text.contains("  acme 1.0.0 (code) recorded, loads\n"),
             "{text}"
         );
         assert!(
-            text.contains("  acme 1.0.0 (code) in-place, refused: plugin-untrusted\n"),
+            text.contains(
+                "  acme 1.0.0 (code) in-place, awaiting trust: run `slopvac plugins trust acme`\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("  acme 1.0.0 (code) recorded, refused: plugin-revoked\n"),
             "{text}"
         );
         assert!(text.contains("  acme 1.0.0 (code) tampered\n"), "{text}");
+    }
+
+    #[test]
+    fn only_a_refusal_other_than_awaiting_trust_fails_the_check() {
+        assert!(!Load::of(Ok(())).fails_the_check());
+        assert!(!Load::of(Err(untrusted_code())).fails_the_check());
+        assert!(Load::of(Err("plugin-revoked")).fails_the_check());
+        assert!(Load::of(Err("plugin-rule-id-collision")).fails_the_check());
     }
 
     #[test]
