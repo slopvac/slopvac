@@ -214,11 +214,15 @@ impl<'a> IndexReader<'a> {
     }
 
     /// The cache as it is now, under its lock, verified again, with `notice`. The cache read
-    /// before the fetch is never shown: another search may have raised the floor since.
+    /// before the fetch is never shown: another search may have raised the floor since. When
+    /// the lock cannot be taken, no cache is shown.
     fn fallback(&self, spec: &IndexSpec, notice: IndexNotice) -> IndexRead {
         let latest = self
             .cache
-            .read_latest(&spec.name, &spec.source, spec.signed);
+            .read_latest(&spec.name, &spec.source, spec.signed)
+            .inspect_err(|e| tracing::debug!(code = e.code(), "plugin index cache not read"))
+            .ok()
+            .flatten();
         let (cached, _) = self.checked(spec, latest);
         from_cache(spec, cached, Some(notice))
     }

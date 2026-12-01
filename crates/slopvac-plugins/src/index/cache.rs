@@ -19,9 +19,10 @@ use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
 use slopvac_fs::{InputKind, ReadOptions, WriteOptions, read_capped_regular, write_atomic};
+use slopvac_messages::Catalog as _;
 use thiserror::Error;
 
-use crate::messages::pyenv::{self as messages, PyenvPhrase};
+use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::revoke::create_private_dir;
 
 use super::model::{Index, MAX_INDEX_BYTES};
@@ -48,6 +49,8 @@ pub enum IndexCacheError {
     Io {
         /// The step that failed.
         what: &'static str,
+        /// The stable code of the step.
+        code: &'static str,
         /// The cause.
         #[source]
         source: io::Error,
@@ -58,6 +61,33 @@ pub enum IndexCacheError {
     /// The cache already holds a default index with a higher floor.
     #[error("{}", PyenvPhrase::IndexCacheFloor.as_static())]
     BelowFloor,
+    /// The record would be over the size that a read accepts, so it would read back as no
+    /// cache. It is not written, and the old file and its floor stay.
+    #[error("{}", PyenvText::IndexTooBig { size: *.size, limit: *.limit })]
+    TooLarge {
+        /// The size of the record, in bytes.
+        size: usize,
+        /// The largest record a read accepts, in bytes.
+        limit: usize,
+    },
+}
+
+impl IndexCacheError {
+    /// The stable code of the failure.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Name => PyenvPhrase::IndexCacheName.code(),
+            Self::Io { code, .. } => code,
+            Self::Write(_) => PyenvPhrase::IndexCacheWrite.code(),
+            Self::BelowFloor => PyenvPhrase::IndexCacheFloor.code(),
+            Self::TooLarge { size, limit } => PyenvText::IndexTooBig {
+                size: *size,
+                limit: *limit,
+            }
+            .code(),
+        }
+    }
 }
 
 /// An accepted index read back from its cache file.
@@ -125,13 +155,30 @@ struct FloorDoc {
 #[derive(Debug, Clone)]
 pub struct IndexCache {
     dir: PathBuf,
+    /// The largest cache file that a read accepts and a write produces.
+    cap: u64,
 }
 
 impl IndexCache {
     /// A cache in `dir`, a directory inside the per-user cache directory.
     #[must_use]
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            cap: MAX_CACHE_BYTES,
+        }
+    }
+
+    /// Test seam: a cache whose files may be at most `cap` bytes, to test the cap without a
+    /// record of 65 MiB.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_cap_for_tests(dir: impl Into<PathBuf>, cap: u64) -> Self {
+        Self {
+            dir: dir.into(),
+            cap,
+        }
     }
 
     /// The cache file of the index `name`, or `None` when `name` is not a slug.
@@ -147,7 +194,7 @@ impl IndexCache {
     #[must_use]
     pub fn read(&self, name: &str, source: &str, signed: bool) -> Option<CachedIndex> {
         let path = self.file(name)?;
-        let doc = read_doc(&path)?;
+        let doc = read_doc(&path, self.cap)?;
         if doc.source != source {
             // A change of source discards the cache. A failed removal still shows nothing.
             if let Err(e) = std::fs::remove_file(&path) {
@@ -187,22 +234,27 @@ impl IndexCache {
     }
 
     /// [`IndexCache::read`] under the cache lock, so the result is the file as it is now and
-    /// not one that a concurrent write is replacing. When the lock cannot be taken, the file is
-    /// read without it.
-    #[must_use]
-    pub fn read_latest(&self, name: &str, source: &str, signed: bool) -> Option<CachedIndex> {
-        let _lock = self
-            .lock()
-            .inspect_err(|_| tracing::debug!("plugin index cache: read without the lock"))
-            .ok();
-        self.read(name, source, signed)
+    /// not one that a concurrent write is replacing.
+    ///
+    /// # Errors
+    /// The failures of the lock. The file is then not read: a read without the lock could be
+    /// the file that a concurrent write replaces.
+    pub fn read_latest(
+        &self,
+        name: &str,
+        source: &str,
+        signed: bool,
+    ) -> Result<Option<CachedIndex>, IndexCacheError> {
+        let _lock = self.lock()?;
+        Ok(self.read(name, source, signed))
     }
 
     /// Replace the cache file of the extra index `name` with `index`, fetched from `source` at
     /// `now`.
     ///
     /// # Errors
-    /// The I/O failures of the lock and the write. The file is unchanged on any error.
+    /// [`IndexCacheError::TooLarge`] for a record over the read cap, and the I/O failures of the
+    /// lock and the write. The file is unchanged on any error.
     pub fn write(
         &self,
         name: &str,
@@ -218,8 +270,8 @@ impl IndexCache {
     ///
     /// # Errors
     /// [`IndexCacheError::BelowFloor`] when the cache already holds a default index with a
-    /// higher floor, and the I/O failures of the lock and the write. The file is unchanged on
-    /// any error.
+    /// higher floor, [`IndexCacheError::TooLarge`] for a record over the read cap, and the I/O
+    /// failures of the lock and the write. The file and its floor are unchanged on any error.
     pub fn write_default(
         &self,
         name: &str,
@@ -265,16 +317,18 @@ impl IndexCache {
                 Err(index) => index.to_json(),
             },
         };
-        let bytes = serde_json::to_vec(&doc).map_err(|e| IndexCacheError::Io {
-            what: PyenvPhrase::IndexCacheEncode.as_static(),
-            source: io::Error::other(e),
-        })?;
-        let dir = Dir::open_ambient_dir(&self.dir, ambient_authority()).map_err(|source| {
-            IndexCacheError::Io {
-                what: PyenvPhrase::IndexCacheDir.as_static(),
-                source,
-            }
-        })?;
+        let bytes = serde_json::to_vec(&doc)
+            .map_err(|e| io_error(PyenvPhrase::IndexCacheEncode)(io::Error::other(e)))?;
+        // A record that a read would refuse is never written: it would read back as no cache
+        // and take the floor with it.
+        if bytes.len() as u64 > self.cap {
+            return Err(IndexCacheError::TooLarge {
+                size: bytes.len(),
+                limit: usize::try_from(self.cap).unwrap_or(usize::MAX),
+            });
+        }
+        let dir = Dir::open_ambient_dir(&self.dir, ambient_authority())
+            .map_err(io_error(PyenvPhrase::IndexCacheDir))?;
         write_atomic(
             &dir,
             Path::new(&format!("{name}.json")),
@@ -285,12 +339,7 @@ impl IndexCache {
     }
 
     fn lock(&self) -> Result<File, IndexCacheError> {
-        let fail = |what: PyenvPhrase| {
-            move |source| IndexCacheError::Io {
-                what: what.as_static(),
-                source,
-            }
-        };
+        let fail = io_error;
         create_private_dir(&self.dir).map_err(fail(PyenvPhrase::IndexCacheDir))?;
         let file = OpenOptions::new()
             .create(true)
@@ -303,8 +352,17 @@ impl IndexCache {
     }
 }
 
-fn read_doc(path: &Path) -> Option<CacheDoc> {
-    match read_capped_regular(path, MAX_CACHE_BYTES, ReadOptions::new()) {
+/// An [`IndexCacheError::Io`] for the step `what`.
+fn io_error(what: PyenvPhrase) -> impl Fn(io::Error) -> IndexCacheError {
+    move |source| IndexCacheError::Io {
+        what: what.as_static(),
+        code: what.code(),
+        source,
+    }
+}
+
+fn read_doc(path: &Path, cap: u64) -> Option<CacheDoc> {
+    match read_capped_regular(path, cap, ReadOptions::new()) {
         Ok(raw) => serde_json::from_slice::<CacheDoc>(&raw)
             .ok()
             .filter(|d| d.schema_version == CACHE_SCHEMA),
