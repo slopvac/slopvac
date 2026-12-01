@@ -895,8 +895,10 @@ impl Client {
         let base = self.base(r);
         let head = format!("{base}/v2/{}/blobs/{}", r.repository, desc.digest);
         let exists = self.call(r, "pull,push", "HEAD", &head, &[], None)?;
-        if exists.status().as_u16() == 200 {
-            return Ok(desc);
+        match exists.status().as_u16() {
+            200 => return Ok(desc),
+            404 => {}
+            status => return Err(Self::deny_or_status(&head, status)),
         }
         let start = format!("{base}/v2/{}/blobs/uploads/", r.repository);
         let resp = self.call(
@@ -949,6 +951,7 @@ impl Client {
         if status != 201 {
             return Err(Self::deny_or_status(&put, status));
         }
+        stored_digest(&resp, &desc.digest)?;
         Ok(desc)
     }
 
@@ -988,8 +991,34 @@ impl Client {
         if status != 201 && status != 200 {
             return Err(Self::deny_or_status(&url, status));
         }
-        Ok(Digest::of(body))
+        let digest = Digest::of(body);
+        stored_digest(&resp, &digest)?;
+        Ok(digest)
     }
+}
+
+/// Check that a write stored the bytes that were sent: the `Docker-Content-Digest` header of
+/// the answer must name `sent`. A registry that omits the header, or names other bytes, did
+/// not confirm the write.
+fn stored_digest(resp: &Response<Body>, sent: &Digest) -> Result<(), OciError> {
+    let named = resp
+        .headers()
+        .get("docker-content-digest")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| {
+            OciError::Invalid(
+                crate::messages::transport::TransportPhrase::OciDigestHeader
+                    .as_static()
+                    .into(),
+            )
+        })?;
+    if named != sent.to_string() {
+        return Err(OciError::DigestMismatch {
+            expected: sent.to_string(),
+            actual: named.to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// The `rel="next"` target of a paginated response, resolved against `url`.
