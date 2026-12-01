@@ -296,6 +296,70 @@ fn a_path_that_does_not_end_in_a_file_name_is_refused_before_any_read_or_write(
     assert!(left.is_empty(), "the run wrote {left:?}");
 }
 
+/// A file name that holds an ESC byte, and the form `slopvac_sanitize::line` gives it.
+const ESC_NAME: &str = "a\u{1b}[31mb.md";
+const ESC_SHOWN: &str = "a\\u{1b}[31mb.md";
+
+#[test]
+fn write_escapes_the_path_it_prints() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = run(dir.path(), &["--write", ESC_NAME]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(!stdout(&out).contains('\u{1b}'), "{:?}", stdout(&out));
+    assert!(
+        stdout(&out).starts_with(&format!("wrote {ESC_SHOWN} (")),
+        "{:?}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn check_escapes_the_path_of_a_current_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(ESC_NAME), printed()).unwrap();
+    let out = run(dir.path(), &["--write", ESC_NAME, "--check"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(stdout(&out), format!("{ESC_SHOWN} is current\n"));
+}
+
+#[test]
+fn check_escapes_the_path_of_a_stale_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(ESC_NAME), "old\n").unwrap();
+    let out = run(dir.path(), &["--write", ESC_NAME, "--check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(!stderr(&out).contains('\u{1b}'), "{:?}", stderr(&out));
+    assert_eq!(stderr(&out), stale_message(ESC_SHOWN, 1));
+}
+
+#[test]
+fn check_escapes_the_path_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(ESC_NAME)).unwrap();
+    let out = run(dir.path(), &["--write", ESC_NAME, "--check"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(!stderr(&out).contains('\u{1b}'), "{:?}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with(&format!("error[input-unreadable]: {ESC_SHOWN}: ")),
+        "{:?}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn write_escapes_the_path_it_cannot_write() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(ESC_NAME)).unwrap();
+    let out = run(dir.path(), &["--write", ESC_NAME]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(!stderr(&out).contains('\u{1b}'), "{:?}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with(&format!("error[output-failed]: {ESC_SHOWN}: ")),
+        "{:?}",
+        stderr(&out)
+    );
+}
+
 #[test]
 fn check_without_write_is_a_usage_error() {
     let dir = tempfile::tempdir().unwrap();

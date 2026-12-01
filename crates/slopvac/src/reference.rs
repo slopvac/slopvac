@@ -102,7 +102,7 @@ pub(crate) fn run(
                     path: shown,
                     line: at,
                 };
-                let err = CliError::new(stale.code(), stale.text());
+                let err = CliError::escaping(stale.code(), &stale.text());
                 writeln!(err_out, "{err}").map_err(|e| write_failed(e.kind()))?;
                 Ok(exit::GATE_FAILED)
             }
@@ -126,8 +126,9 @@ fn ends_in_file_name(path: &Path) -> bool {
         && !bytes.ends_with(b"/.")
 }
 
+/// A stdout line that shows a path, escaped for the terminal.
 fn line(text: &ReferenceText) -> String {
-    format!("{}\n", text.text())
+    format!("{}\n", slopvac_sanitize::line(&text.text()))
 }
 
 fn write_failed(kind: std::io::ErrorKind) -> CliError {
@@ -153,7 +154,7 @@ fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usi
                 }
                 .text(),
             };
-            return Err(CliError::new(entry.code(), entry.text()));
+            return Err(CliError::escaping(entry.code(), &entry.text()));
         }
     };
     if have == want {
@@ -185,7 +186,7 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
             }
             .text(),
         };
-        CliError::new(entry.code(), entry.text())
+        CliError::escaping(entry.code(), &entry.text())
     };
     let cwd = std::env::current_dir().map_err(|e| failed(e.kind().to_string()))?;
     let full = slopvac_fs::lexical_normalize(&cwd.join(path));
