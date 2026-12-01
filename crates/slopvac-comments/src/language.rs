@@ -203,16 +203,22 @@ impl Language {
     }
 
     /// Whether a fix may edit the comments of this language in this build: the reader knows
-    /// every literal form of the language, so no code or string text reads as a comment.
+    /// every literal form of the language, so no code or string text reads as a comment, and
+    /// the toolchain reads no comment as code.
     ///
-    /// A tree-sitter grammar parses the whole language. Of the lexer languages only Rust
-    /// qualifies: its raw, byte and C strings, char literals and nested block comments are
-    /// all read. The others miss a form, such as Python's nested f-string quotes, shell
-    /// here-documents, JavaScript template literals and regular expressions, or C++ raw
-    /// strings.
+    /// Only Proto, read by its tree-sitter grammar, qualifies. Each other language misses a
+    /// form or treats some comments as code:
+    ///
+    /// - Rust: `#! [` reads as a shebang.
+    /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
+    /// - C and C++: a backslash-newline splice can join lines.
+    /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
+    /// - Python: nested f-string quotes. Shell and Perl: here-documents. JavaScript and
+    ///   TypeScript: template literals and regular expressions.
+    /// - The rest are not checked form by form.
     #[must_use]
     pub fn fix_safe(self) -> bool {
-        self == Self::Rust || self.backend() == Backend::TreeSitter
+        self == Self::Proto && self.backend() == Backend::TreeSitter
     }
 
     /// The tree-sitter grammar, when the build links one.

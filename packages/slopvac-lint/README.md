@@ -234,6 +234,19 @@ unsupported file is an error. Configured exclusions still apply.
 Comment mode uses the Vale configuration and styles that Slopvac compiles.
 `vale.config` and `vale.styles` settings do not change that configuration.
 
+In slopvac 3.0, `--fix` edits comment text only in Proto files. In other
+languages, comment findings report but get no fix. Their comment reader can
+mistake code for a comment, or their toolchain reads some comments as code:
+
+- Rust: `#! [` reads as a shebang.
+- Java: a `\u000a` escape ends a line comment.
+- C and C++: a backslash-newline splice joins lines.
+- Go: `//go:` directives and the cgo preamble are comments that the toolchain
+  reads.
+- Python, shell, JavaScript and TypeScript: the comment reader misses a string
+  form, such as nested f-string quotes, here-documents or template literals.
+- Other languages: nobody has checked them yet.
+
 ## Profiles
 
 `normal` is the default. Profiles set rule tiers, severities, and density
