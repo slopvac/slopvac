@@ -80,6 +80,11 @@ Caf = "Caf"
 eror = "eror"
 modee = "modee"
 
+# Deliberate stem in the negated-antecedent vector
+# (schemas/v3/conformance/rule/valid/detector-negated-antecedent.json): `class`
+# keeps its final `s`, so it must not match `clas`.
+clas = "clas"
+
 # Mixed-case YAML boolean probe in frontmatter-spans tests.
 [default.extend-identifiers]
 TrUe = "TrUe"
