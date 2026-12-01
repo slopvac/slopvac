@@ -1289,6 +1289,13 @@ enum Stage {
 
 /// [`install`], with `observe` called at each [`Stage`]. The unit tests use it to write to the
 /// tree at the moments a same-user writer could.
+///
+/// The staged tree is sealed so its modes match the executable set, then copied into a new
+/// private snapshot directory beside it while it is hashed. Only a snapshot whose hash is `hash`
+/// is sealed and moved into the store, so a write through a handle that was open on a staged
+/// file reaches no published file. Once published, the tree is hashed again, and a tree that no
+/// longer has `hash` is removed and refused. A same-user writer that opens the snapshot by path
+/// inside the private staging directory is the accepted residual risk (threat model R6).
 fn install_observed(
     root: &Path,
     store: &Path,
@@ -1296,11 +1303,49 @@ fn install_observed(
     exec: &HashSet<&str>,
     observe: &mut dyn FnMut(Stage, &Path),
 ) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
-    observe(Stage::Accepted, root);
+    let snapshot = root.with_file_name(SNAPSHOT_DIR);
+    let result = publish_snapshot(root, &snapshot, store, hash, exec, observe);
+    // A snapshot that was not published (refused, or a duplicate of a stored tree) can be
+    // sealed, which the caller's staging cleanup cannot delete.
+    let leftover = if fs::symlink_metadata(&snapshot).is_ok() {
+        evict(&snapshot).map(drop)
+    } else {
+        Ok(())
+    };
+    let out = result?;
+    leftover?;
+    Ok(out)
+}
+
+/// The name of the snapshot directory, beside the staged tree in its private staging directory.
+const SNAPSHOT_DIR: &str = "snapshot";
+
+fn publish_snapshot(
+    root: &Path,
+    snapshot: &Path,
+    store: &Path,
+    hash: &TreeHash,
+    exec: &HashSet<&str>,
+    observe: &mut dyn FnMut(Stage, &Path),
+) -> Result<(PathBuf, Option<PathBuf>), ExtractError> {
+    // The staging directory is private to this run; only its shape is shown.
+    let tampered = || ExtractError::Tampered {
+        path: PathBuf::from(slopvac_fs::display_under_root(root, Path::new("."))),
+    };
     seal(root, root, exec)?;
+    fs::create_dir(snapshot).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    set_mode(snapshot, 0o700).map_err(io_err(TransportPhrase::ExtractCreateTree.as_static()))?;
+    match snapshot_copy(root, snapshot) {
+        Ok(copied) if copied == *hash => {}
+        Ok(_) | Err(ExtractError::Refused(_)) => return Err(tampered()),
+        Err(e) => return Err(e),
+    }
+    observe(Stage::Accepted, root);
+    seal(snapshot, snapshot, exec)?;
     let final_dir = store.join(format!("tree-{}", hash.hex()));
     let mut quarantined = None;
-    match fs::rename(root, &final_dir) {
+    let mut published = true;
+    match fs::rename(snapshot, &final_dir) {
         Ok(()) => {}
         Err(_) if final_dir.exists() => {
             // Another process stored the same tree first. Keep it only if it verifies.
@@ -1308,8 +1353,10 @@ fn install_observed(
                 if let Evicted::Quarantined(aside) = evict(&final_dir)? {
                     quarantined = Some(aside);
                 }
-                fs::rename(root, &final_dir)
+                fs::rename(snapshot, &final_dir)
                     .map_err(io_err(TransportPhrase::ExtractStoreTree.as_static()))?;
+            } else {
+                published = false;
             }
         }
         Err(e) => {
@@ -1322,6 +1369,13 @@ fn install_observed(
     // Renaming a directory needs write access to it, so the root is sealed last.
     set_mode(&final_dir, 0o555).map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
     observe(Stage::Published, &final_dir);
+    // The second check: what the store now holds under `hash` must still have it.
+    if published && verify_tree(&final_dir, hash).is_err() {
+        evict(&final_dir)?;
+        return Err(ExtractError::Tampered {
+            path: PathBuf::from(slopvac_fs::display_under_root(&final_dir, Path::new("."))),
+        });
+    }
     Ok((final_dir, quarantined))
 }
 
@@ -1757,6 +1811,7 @@ pub fn tree_hash_capturing_probed(
             after_read: Some(after_read),
         },
         tree_budget,
+        None,
     )?;
     Ok((hash, kept.remove(name)))
 }
@@ -1784,6 +1839,7 @@ pub fn tree_hash_capturing_files_probed(
             after_read: Some(after_read),
         },
         tree_budget,
+        None,
     )
 }
 
@@ -1898,12 +1954,35 @@ fn hash_walk(
     keep: &Keep<'_>,
     after_hash: &mut dyn FnMut(&str, &Path),
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
-    hash_walk_with(dir, keep, after_hash, &mut Hooks::default(), MAX_TREE_BYTES)
+    hash_walk_with(
+        dir,
+        keep,
+        after_hash,
+        &mut Hooks::default(),
+        MAX_TREE_BYTES,
+        None,
+    )
+}
+
+/// Copy the tree at `dir` into the new, empty directory `to` while hashing it, with the rules
+/// and bounds of [`tree_hash`], and return the hash of the bytes that were copied. The copy is a
+/// set of new files, so a handle open on a file of `dir` cannot reach it.
+fn snapshot_copy(dir: &Path, to: &Path) -> Result<TreeHash, ExtractError> {
+    hash_walk_with(
+        dir,
+        &Keep::Nothing,
+        &mut |_, _| {},
+        &mut Hooks::default(),
+        MAX_TREE_BYTES,
+        Some(to),
+    )
+    .map(|(hash, _)| hash)
 }
 
 /// [`hash_walk`] with the tree byte budget given, and `before_read` called for each file after its
 /// metadata was checked and before it is opened. The unit tests use the two to make a file grow
-/// at the one moment a read would see more bytes than its metadata said.
+/// at the one moment a read would see more bytes than its metadata said. When `copy_to` is set,
+/// every directory and file is also written below it, from the bytes that are hashed.
 #[expect(
     clippy::too_many_lines,
     reason = "one pass: the hash, the executable list and the capture share its state"
@@ -1914,6 +1993,7 @@ fn hash_walk_with(
     after_hash: &mut dyn FnMut(&str, &Path),
     hooks: &mut Hooks<'_>,
     tree_budget: u64,
+    copy_to: Option<&Path>,
 ) -> Result<(TreeHash, std::collections::BTreeMap<String, Vec<u8>>), ExtractError> {
     let dir = normalised(dir);
     let dir = dir.as_path();
@@ -1963,6 +2043,10 @@ fn hash_walk_with(
                 .map_err(io_err(TransportPhrase::ExtractInspectEntry.as_static()))?;
             if meta.is_dir() {
                 claim(&mut names, &rel, true)?;
+                if let Some(to) = copy_to {
+                    fs::create_dir(to.join(&rel))
+                        .map_err(io_err(TransportPhrase::ExtractCreateDirectory.as_static()))?;
+                }
                 stack.push((child, rel));
             } else if meta.is_file() {
                 claim(&mut names, &rel, false)?;
@@ -2001,6 +2085,12 @@ fn hash_walk_with(
                         )
                     }
                 })?;
+                let mut out = match copy_to {
+                    Some(to) => Some(create_file(&to.join(&rel), false).map_err(io_err(
+                        TransportText::ExtractCreatingFile { path: rel.clone() }.to_string(),
+                    ))?),
+                    None => None,
+                };
                 let (sha, len) = if wanted || rel == EXEC_SIDECAR {
                     // The list is bounded by the tree. A file kept for the caller is bounded
                     // by what the caller allows.
@@ -2034,6 +2124,11 @@ fn hash_walk_with(
                         });
                     }
                     let hashed = hashed?;
+                    if let Some(out) = out.as_mut() {
+                        out.write_all(&kept).map_err(io_err(
+                            TransportText::ExtractEntryWrite { what: rel.clone() }.to_string(),
+                        ))?;
+                    }
                     if wanted {
                         // The capture held at most `keep_left` bytes, so this cannot underflow.
                         if matches!(keep, Keep::All(_)) {
@@ -2048,7 +2143,7 @@ fn hash_walk_with(
                     }
                     hashed
                 } else {
-                    hash_stream(&mut f, None, &rel, Some(budget))?
+                    hash_stream(&mut f, out.as_mut(), &rel, Some(budget))?
                 };
                 after_hash(&rel, &child);
                 budget -= len;
