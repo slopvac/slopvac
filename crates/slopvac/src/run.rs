@@ -334,7 +334,15 @@ fn dispatch(
                 report::consent::run(consent, env, &clock, out)
             } else {
                 let opener = report::github::SystemOpener;
-                let gh = report::gh::SystemGh::default();
+                let cwd = std::env::current_dir().unwrap_or_default();
+                // `gh` must lie outside the project: the root of the resolved config, or the
+                // working directory when none resolves.
+                let root = if let Some(Ok(Some(config))) = context.preflight.outcome() {
+                    config.root.clone()
+                } else {
+                    cwd.clone()
+                };
+                let gh = report::gh::SystemGh::find(None, &root, report::gh::GH_TIMEOUT);
                 let clock = || {
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -347,7 +355,7 @@ fn dispatch(
                     env,
                     report_dispatch::Parts {
                         offline_flag: globals.offline,
-                        cwd: std::env::current_dir().unwrap_or_default(),
+                        cwd,
                         opener: &opener,
                         gh: &gh,
                         channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
@@ -387,6 +395,11 @@ fn dispatch(
             out,
             generate::markdown_reference(&cli::command()).as_bytes(),
         ),
+        Some(("onboard", _)) => write_stdout(out, crate::onboard::output().as_bytes()),
+        Some(("reference", m)) => {
+            reject_removed(m, &crate::reference::REMOVED_OPTIONS)?;
+            crate::reference::run(m, out, err_out)
+        }
         Some((name, _)) => Err(not_wired(name)),
         None => {
             let mut cmd = cli::command();
@@ -783,7 +796,8 @@ fn cache_dir_failed(reason: &str) -> CliError {
     CliError::new(code, text)
 }
 
-fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
+/// Write `bytes` to `out` and flush it. A failure is `output-failed` with the I/O error kind.
+pub(crate) fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
     out.write_all(bytes)
         .and_then(|()| out.flush())
         .map_err(|err| {

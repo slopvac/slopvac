@@ -50,10 +50,10 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `behavior:inspection-formats` | preserve | rules and explain emit text, json and md. | slopvac-8l4.12.11 | pending |
 | `behavior:lint-json-schema` | preserve | The JSON report moves from schema version 1 to 3. | slopvac-8l4.2.2 | crates/slopvac/tests/report.rs::compat::preserve::json_validates_against_the_published_schema |
 | `behavior:locale-overrides` | preserve | Locale from the flag, config and front matter. | slopvac-8l4.3.12 | pending |
-| `behavior:onboard-output` | preserve | onboard prints the agent onboarding text. | slopvac-8l4.12.10 | pending |
+| `behavior:onboard-output` | preserve | onboard prints the agent onboarding text. | slopvac-8l4.12.10 | crates/slopvac/tests/onboard.rs::compat::preserve::onboard_prints_the_agent_onboarding_text |
 | `behavior:prime-topics` | preserve | prime write, review and report keep their text contract; new topics join. | slopvac-8l4.11.1 | pending |
-| `behavior:reference-check` | preserve | reference --check exits non-zero when the file is stale. | slopvac-8l4.12.10 | pending |
-| `behavior:reference-write` | preserve | reference --write regenerates the rules reference. | slopvac-8l4.12.10 | pending |
+| `behavior:reference-check` | preserve | reference --check exits non-zero when the file is stale. | slopvac-8l4.12.10 | crates/slopvac/tests/reference.rs::compat::preserve::check_fails_on_a_stale_file |
+| `behavior:reference-write` | preserve | reference --write regenerates the rules reference. | slopvac-8l4.12.10 | crates/slopvac/tests/reference.rs::compat::preserve::write_names_the_file_and_the_number_of_rules |
 | `behavior:report-out-open` | preserve | --out writes the report; --open shows it. | slopvac-8l4.12.2 | crates/slopvac/tests/open.rs::compat::preserve::open_with_out_opens_the_written_file |
 | `behavior:rst-linting` | preserve | reStructuredText lints through a bundled docutils adapter. | slopvac-8l4.3.21 | pending |
 | `behavior:rule:ste-practices.inconsistent-wording-for-same-step` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
@@ -78,9 +78,9 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `cmd:explain` | preserve | Rule explanation. | slopvac-8l4.12.11 | crates/slopvac/tests/inspect.rs::compat::preserve::explain_text_shows_the_rule_in_full |
 | `cmd:init` | preserve | Writes 3.0 config templates. | slopvac-8l4.12.8 | crates/slopvac/tests/init.rs::compat::preserve::init_writes_a_config_that_slopvac_validate_accepts |
 | `cmd:lint` | preserve | Core command; bare paths keep linting. | slopvac-8l4.12.1 | pending |
-| `cmd:onboard` | preserve | Stays. | slopvac-8l4.12.10 | pending |
+| `cmd:onboard` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/onboard.rs::compat::preserve::onboard_exits_0_and_writes_nothing_to_stderr |
 | `cmd:prime` | preserve | Progressive disclosure; same entry point. | slopvac-8l4.11.1 | crates/slopvac/tests/owners.rs::compat::preserve::prime_prints_the_base_guide_and_topics |
-| `cmd:reference` | preserve | Stays. | slopvac-8l4.12.10 | pending |
+| `cmd:reference` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/reference.rs::compat::preserve::reference_prints_the_rules_reference |
 | `cmd:root` | preserve | `slopvac` stays the entry point; `slopvac <paths>` keeps working as `lint`. | slopvac-8l4.12.1 | pending |
 | `cmd:rules` | preserve | Rule listing. | slopvac-8l4.12.11 | crates/slopvac/tests/inspect.rs::compat::preserve::rules_text_row_shows_id_kind_severity_scope_and_source |
 | `cmd:setup` | preserve | Covers all harnesses including OpenCode. | slopvac-8l4.11.2 | pending |
@@ -135,9 +135,9 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `opt:prime:--config` | preserve | Same meaning. | slopvac-8l4.11.1 | pending |
 | `opt:prime:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
 | `opt:prime:topic` | preserve | write, review and report stay; migrate and configure are new. | slopvac-8l4.11.1 | pending |
-| `opt:reference:--check` | preserve | Stays. | slopvac-8l4.12.10 | pending |
+| `opt:reference:--check` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/reference.rs::compat::preserve::check_passes_on_a_current_file |
 | `opt:reference:--rules-dir` | remove | Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.9.1 | n/a |
-| `opt:reference:--write` | preserve | Stays. | slopvac-8l4.12.10 | pending |
+| `opt:reference:--write` | preserve | Stays. | slopvac-8l4.12.10 | crates/slopvac/tests/reference.rs::compat::preserve::write_creates_the_file_and_its_missing_directories |
 | `opt:root:--version` | preserve | Prints the version. | slopvac-8l4.12.1 | pending |
 | `opt:rules:--category` | preserve | Filter stays. | slopvac-8l4.12.11 | pending |
 | `opt:rules:--config` | preserve | Same meaning. | slopvac-8l4.12.11 | crates/slopvac/tests/inspect.rs::compat::preserve::a_category_entry_sets_every_rule_in_it |
