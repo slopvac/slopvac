@@ -56,6 +56,10 @@ schemas-check:
 mutants PACKAGE="":
     cargo mutants --locked {{ if PACKAGE == "" { "" } else { "--package " + quote(PACKAGE) } }}
 
+# Run the engine lint benchmarks (crates/slopvac-engine/benches/lint.rs). Local only; extra ARGS go to divan.
+bench *ARGS:
+    cargo bench --locked -p slopvac-engine --bench lint -- {{ ARGS }}
+
 # Fuzz TARGET (see fuzz/fuzz_targets) for SECONDS on nightly. Needs cargo-fuzz.
 fuzz TARGET SECONDS="60":
     cargo +nightly fuzz run {{quote(TARGET)}} -- -max_total_time={{quote(SECONDS)}} -rss_limit_mb=4096
