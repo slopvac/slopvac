@@ -154,139 +154,64 @@ fn explain_config_reads_no_front_matter_block_in_an_html_file(
 /// is 6 bytes, so the word starts at column 7 of line 2.
 const FIXABLE: &str = "<html><body>\n<p>We leverage the data.</p>\n</body></html>\n";
 
-/// A page whose findings carry no fix in any file type.
-const UNFIXABLE: &str = "<p>We delve into it.</p>\n";
-
-const NOTICE: &str = "fix-html-unavailable";
-
-/// The root notices of a JSON report with the code `fix-html-unavailable`, as
-/// `(level, path)`.
-fn fix_notices(json: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
-    let report: Value = serde_json::from_str(json)?;
-    Ok(report["notices"]
-        .as_array()
-        .ok_or("the report has no notices list")?
-        .iter()
-        .filter(|n| n["code"] == NOTICE)
-        .map(|n| {
-            (
-                n["level"].as_str().unwrap_or_default().to_owned(),
-                n["path"].as_str().unwrap_or_default().to_owned(),
-            )
-        })
-        .collect())
-}
-
 #[test]
-fn a_fix_run_leaves_an_html_file_unchanged_and_still_reports_its_findings() {
+fn a_fix_run_fixes_an_html_file_in_its_text() {
     let dir = tempfile::tempdir().expect("temp dir");
     let page = dir.path().join("page.html");
     std::fs::write(&page, FIXABLE).expect("write");
-    // The slop error stays, so the gate fails.
-    let (out, err) = run(slopvac(dir.path()).args(["lint", "--fix", "page.html"]), 1);
-    assert!(out.contains(&format!("2:7 {SLOP}")), "{out}");
+    // The error finding on "leverage" is gone with the word, so the gate now passes.
+    let (out, err) = run(slopvac(dir.path()).args(["lint", "--fix", "page.html"]), 0);
+    assert!(!out.contains(SLOP), "{out}");
     assert!(!err.contains("input-unsupported"), "{err}");
-    assert_eq!(std::fs::read(&page).expect("read"), FIXABLE.as_bytes());
+    assert_eq!(
+        std::fs::read_to_string(&page).expect("read"),
+        FIXABLE.replace("leverage", "use")
+    );
 }
 
-#[rstest]
-#[case::a_fix_run_with_a_fixable_finding(&["--fix"], FIXABLE, 1)]
-#[case::a_lint_run(&[], FIXABLE, 0)]
-#[case::a_fix_run_with_no_fixable_finding(&["--fix"], UNFIXABLE, 0)]
-fn a_fix_run_reports_one_notice_only_when_a_fix_was_dropped(
-    #[case] fix: &[&str],
-    #[case] html: &str,
-    #[case] notices: usize,
-) -> Result<(), Box<dyn std::error::Error>> {
+/// The edits of the JSON report, as `(start, end, text)` byte offsets.
+fn json_edits(json: &str) -> Result<Vec<(u64, u64, String)>, Box<dyn std::error::Error>> {
+    let report: Value = serde_json::from_str(json)?;
+    let mut edits = Vec::new();
+    for finding in report["documents"][0]["findings"]
+        .as_array()
+        .ok_or("the report has no findings list")?
+    {
+        for edit in finding["fix"]["edits"].as_array().into_iter().flatten() {
+            edits.push((
+                edit["span"]["start"].as_u64().ok_or("no start")?,
+                edit["span"]["end"].as_u64().ok_or("no end")?,
+                edit["text"].as_str().ok_or("no text")?.to_owned(),
+            ));
+        }
+    }
+    Ok(edits)
+}
+
+/// The JSON report offers the edit that `--fix` applies: "leverage" is bytes 19 to 27.
+#[test]
+fn json_offers_the_edit_that_the_fix_run_applies() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
-    let page = dir.path().join("page.html");
-    std::fs::write(&page, html)?;
-    let cmd = slopvac(dir.path())
-        .args(["lint", "--format", "json"])
-        .args(fix)
-        .arg("page.html");
+    std::fs::write(dir.path().join("page.html"), FIXABLE)?;
+    let cmd = slopvac(dir.path()).args(["lint", "--format", "json", "page.html"]);
     let (out, _) = run(cmd, 1);
-    let want = vec![("info".to_owned(), "page.html".to_owned()); notices];
-    assert_eq!(fix_notices(&out)?, want, "{out}");
-    assert_eq!(std::fs::read(&page)?, html.as_bytes());
+    assert_eq!(json_edits(&out)?, [(19, 27, "use".to_owned())], "{out}");
     Ok(())
 }
 
-/// A hard link does not stop a fix run from reading an HTML file, because the run writes
-/// none: the findings and the notice are reported and the file stays as it was.
+/// A hard link stops a fix run of an HTML file as it does for any other file, because the
+/// run now writes HTML.
 #[test]
-fn a_fix_run_reports_a_hard_linked_html_file_and_leaves_it_unchanged()
--> Result<(), Box<dyn std::error::Error>> {
+fn a_fix_run_refuses_a_hard_linked_html_file() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let page = dir.path().join("page.html");
     std::fs::write(&page, FIXABLE)?;
     std::fs::hard_link(&page, dir.path().join("alias.html"))?;
-    let cmd = slopvac(dir.path()).args(["lint", "--fix", "--format", "json", "page.html"]);
-    let (out, err) = run(cmd, 1);
-    let report: Value = serde_json::from_str(&out)?;
-    let rules: Vec<&Value> = report["documents"][0]["findings"]
-        .as_array()
-        .ok_or("the report has no findings list")?
-        .iter()
-        .map(|f| &f["rule_id"])
-        .collect();
-    assert!(
-        rules.contains(&&Value::from("core:prose-inflation.slop-lexicon")),
-        "{out}"
-    );
-    let want = vec![("info".to_owned(), "page.html".to_owned())];
-    assert_eq!(fix_notices(&out)?, want, "{out}");
-    assert!(!err.contains("fix-hardlinked"), "{err}");
+    let cmd = slopvac(dir.path()).args(["lint", "--fix", "page.html"]);
+    let output = cmd.output()?;
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("fix-hardlinked"), "{err}");
     assert_eq!(std::fs::read(&page)?, FIXABLE.as_bytes());
-    Ok(())
-}
-
-/// The message of the notice for `page.html`, with the path in it.
-const MESSAGE: &str = "page.html: fixes are not applied in HTML files";
-
-/// The report of a fix run of [`FIXABLE`] in `format`.
-fn fix_report(format: &str) -> std::io::Result<String> {
-    let dir = tempfile::tempdir()?;
-    std::fs::write(dir.path().join("page.html"), FIXABLE)?;
-    let cmd = slopvac(dir.path()).args(["lint", "--fix", "--format", format, "page.html"]);
-    Ok(run(cmd, 1).0)
-}
-
-#[test]
-fn json_carries_the_notice_with_its_code_level_and_path() -> Result<(), Box<dyn std::error::Error>>
-{
-    let want = vec![("info".to_owned(), "page.html".to_owned())];
-    assert_eq!(fix_notices(&fix_report("json")?)?, want);
-    Ok(())
-}
-
-#[test]
-fn sarif_carries_the_notice_code_and_level_with_the_path_in_the_message() -> std::io::Result<()> {
-    let out = fix_report("sarif")?;
-    let sarif: Value = serde_json::from_str(&out).expect("SARIF");
-    let notes = sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"]
-        .as_array()
-        .expect("notifications");
-    let found: Vec<(&Value, &Value)> = notes
-        .iter()
-        .filter(|n| n["descriptor"]["id"] == NOTICE)
-        .map(|n| (&n["level"], &n["message"]["text"]))
-        .collect();
-    assert_eq!(
-        found,
-        [(&Value::from("note"), &Value::from(MESSAGE))],
-        "{out}"
-    );
-    Ok(())
-}
-
-#[rstest]
-#[case::markdown("markdown")]
-#[case::html("html")]
-fn a_report_page_carries_the_notice_code_and_message(#[case] format: &str) -> std::io::Result<()> {
-    let out = fix_report(format)?;
-    assert_eq!(out.matches(NOTICE).count(), 1, "{out}");
-    assert_eq!(out.matches(MESSAGE).count(), 1, "{out}");
     Ok(())
 }
 

@@ -26,11 +26,12 @@
 //!
 //! # Standalone HTML
 //!
-//! A standalone HTML file gets no fix. The lint run drops the fix of every
-//! finding in one (see `withhold_fixes` in `lint.rs`), and [`fix_document`] refuses as
-//! [`SkipReason::Protected`] any fix a caller built itself, so the file is returned as it is.
-//! A fix run that dropped a fix reports one `fix-html-unavailable` notice for the file, through
-//! [`FileResult::notices`](crate::FileResult::notices).
+//! In a standalone HTML file only the content of text nodes is fixed (see `html_fix.rs`).
+//! The lint run keeps only the fixes that are safe one at a time, and [`fix_document`] checks
+//! the same policy again, so a fix a caller built itself is refused too. Then it parses the
+//! text that all accepted fixes make together. A fix that breaks the markup only in
+//! combination with fixes before it is refused as [`SkipReason::Protected`] and stays for the
+//! next run.
 //!
 //! # Source code
 //!
@@ -61,6 +62,7 @@ use slopvac_parse::{
     BlockKind, Document as Parsed, ParseError, mdx_syntax_spans, parse_markdown, parse_mdx,
 };
 
+use crate::html_fix::HtmlFixes;
 use crate::lint::{Engine, EngineError, Input, Kind};
 use crate::prepare::with_html_prose;
 use crate::protect::destinations;
@@ -74,7 +76,8 @@ pub enum SkipReason {
     /// since the lint run.
     Stale,
     /// The edit touches front matter, inline code, a code block or, in RST, anything but
-    /// plain prose words, it changes the width of text in an RST table, or it sits in the
+    /// plain prose words, or in HTML anything but the text of a text node; it changes the
+    /// width of text in an RST table or the markup of an HTML file; or it sits in the
     /// comments of a source file, which are never edited.
     Protected,
     /// A fix accepted earlier overlaps the edit.
@@ -151,15 +154,20 @@ pub fn fix_document(
     changed_lines: Option<&[RangeInclusive<usize>]>,
 ) -> Result<FixReport, FixError> {
     let mut tables = Vec::new();
-    // Comment text is not edited: every fix in a source file is refused. A standalone HTML
-    // file is not edited either. Its findings carry no fix (the lint run drops them), so this
-    // refuses only a fix that a caller built itself.
-    let comments = matches!(input.kind, Kind::Comments(_) | Kind::Html);
-    let protected = if comments {
+    // Comment text is not edited: every fix in a source file is refused.
+    let comments = matches!(input.kind, Kind::Comments(_));
+    let fixes = doc.findings.iter().any(|f| f.fix.is_some());
+    // An HTML file needs no other protected spans: the policy allows only text.
+    let html = if input.kind == Kind::Html && fixes {
+        Some(HtmlFixes::new(input.source)?)
+    } else {
+        None
+    };
+    let protected = if comments || input.kind == Kind::Html {
         Vec::new()
     } else if input.kind != Kind::Rst {
         protected_spans(input)?
-    } else if doc.findings.iter().any(|f| f.fix.is_some()) {
+    } else if fixes {
         let parsed = engine.rst_adapter().parse(input.source)?;
         tables = parsed
             .document
@@ -174,24 +182,28 @@ pub fn fix_document(
     };
     let index = SourceIndex::new(input.source, input.bom);
     let mut edits: Vec<Edit> = Vec::new();
-    let mut applied = 0;
-    let mut skipped = Vec::new();
-    for finding in &doc.findings {
+    // The accepted fixes, by finding, so the HTML check can take some back.
+    let mut accepted: Vec<(usize, &Fix)> = Vec::new();
+    // The skipped findings, by finding, so they stay in report order.
+    let mut skipped: Vec<(usize, Skipped)> = Vec::new();
+    for (at, finding) in doc.findings.iter().enumerate() {
         let Some(fix) = &finding.fix else { continue };
+        let skip = |reason| {
+            (
+                at,
+                Skipped {
+                    rule_id: finding.rule_id.clone(),
+                    start: finding.start,
+                    reason,
+                },
+            )
+        };
         if comments {
-            skipped.push(Skipped {
-                rule_id: finding.rule_id.clone(),
-                start: finding.start,
-                reason: SkipReason::Protected,
-            });
+            skipped.push(skip(SkipReason::Protected));
             continue;
         }
         if !writes_safe_text(fix) {
-            skipped.push(Skipped {
-                rule_id: finding.rule_id.clone(),
-                start: finding.start,
-                reason: SkipReason::UnsafeReplacement,
-            });
+            skipped.push(skip(SkipReason::UnsafeReplacement));
             continue;
         }
         let mut reason = refusal(
@@ -212,23 +224,65 @@ pub fn fix_document(
         {
             reason = Some(SkipReason::Protected);
         }
+        if reason.is_none() && html.as_ref().is_some_and(|policy| !policy.allows(fix)) {
+            reason = Some(SkipReason::Protected);
+        }
         if let Some(reason) = reason {
-            skipped.push(Skipped {
-                rule_id: finding.rule_id.clone(),
-                start: finding.start,
-                reason,
-            });
+            skipped.push(skip(reason));
             continue;
         }
         edits.extend(fix.edits().iter().cloned());
-        applied += 1;
+        accepted.push((at, fix));
     }
+    if let Some(policy) = &html {
+        edits = recheck_html(policy, doc, &mut accepted, &mut skipped).unwrap_or(edits);
+    }
+    skipped.sort_by_key(|(at, _)| *at);
     let text = apply_edits(input.source, &edits)?;
     Ok(FixReport {
         text,
-        applied,
-        skipped,
+        applied: accepted.len(),
+        skipped: skipped.into_iter().map(|(_, s)| s).collect(),
     })
+}
+
+/// Check the `accepted` fixes of an HTML file together, and move each that breaks the
+/// markup in combination with the fixes before it to `skipped`, as protected. Returns the
+/// edits of the fixes left, or `None` when all of them stand.
+fn recheck_html(
+    policy: &HtmlFixes<'_>,
+    doc: &Document,
+    accepted: &mut Vec<(usize, &Fix)>,
+    skipped: &mut Vec<(usize, Skipped)>,
+) -> Option<Vec<Edit>> {
+    let fixes: Vec<&Fix> = accepted.iter().map(|(_, fix)| *fix).collect();
+    let kept = policy.together(&fixes);
+    if !kept.contains(&false) {
+        return None;
+    }
+    let mut taken = Vec::new();
+    for ((at, fix), keep) in std::mem::take(accepted).into_iter().zip(kept) {
+        if keep {
+            taken.push((at, fix));
+        } else {
+            let finding = &doc.findings[at];
+            skipped.push((
+                at,
+                Skipped {
+                    rule_id: finding.rule_id.clone(),
+                    start: finding.start,
+                    reason: SkipReason::Protected,
+                },
+            ));
+        }
+    }
+    *accepted = taken;
+    Some(
+        accepted
+            .iter()
+            .flat_map(|(_, fix)| fix.edits().iter().cloned())
+            .collect(),
+    )
 }
 
 /// Whether `fix` writes only text that is safe in a user's file: no edit holds a character
@@ -319,7 +373,7 @@ fn protected_spans(input: &Input<'_>) -> Result<Vec<Span>, FixError> {
     let parsed: Parsed = match input.kind {
         Kind::Markdown => parse_markdown(input.source, body)?,
         Kind::Mdx => parse_mdx(input.source, body)?,
-        // Source and HTML files never get here: `fix_document` refuses their findings first.
+        // Source and HTML files never get here: `fix_document` reads them another way.
         Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => Parsed::default(),
     };
     let parsed = with_html_prose(

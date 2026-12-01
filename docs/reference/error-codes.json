@@ -419,12 +419,9 @@
       "summary": "A fix target has multiple hard links."
     },
     {
-      "catalog": "slopvac-engine-notices",
       "code": "fix-html-unavailable",
       "kind": "notice",
-      "retired": false,
-      "source": "EngineNotice",
-      "summary": "`--fix` read a standalone HTML file whose findings would carry a fix, and applied none: findings in such a file carry no fix."
+      "retired": true
     },
     {
       "catalog": "slopvac-engine-refusals",

@@ -192,35 +192,19 @@ fn a_fix_run_leaves_the_file_byte_identical(#[values(RLO, ESC)] to: &str) -> Tes
     Ok(())
 }
 
-/// The engine drops the only fix of this HTML file as unsafe, and Markdown carries no such fix
-/// either, so the fix run reports no `fix-html-unavailable` notice for it.
+/// In an HTML file the safe fix applies and the unsafe fix beside it does not.
 #[test]
-fn an_unsafe_fix_in_an_html_file_does_not_count_as_a_withheld_html_fix() -> TestResult {
+fn an_html_file_with_a_safe_and_an_unsafe_fix_applies_only_the_safe_one() -> TestResult {
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("page.html");
-    let html = "<p>We use delta now.</p>\n";
-    std::fs::write(&file, html)?;
-    let result = fix_run(&swap(RLO)?, dir.path(), &file, Kind::Html)?;
-    let codes: Vec<&str> = result.notices.iter().map(|n| n.code.as_str()).collect();
-    assert_eq!(codes, Vec::<&str>::new());
-    assert_eq!(fixes(&result.document), [None]);
-    assert_eq!(std::fs::read(&file)?, html.as_bytes());
-    Ok(())
-}
-
-/// The safe fix of this HTML file still counts as withheld, so one notice reports it, while the
-/// unsafe fix beside it adds nothing. The file stays as it is.
-#[test]
-fn an_html_file_with_a_safe_and_an_unsafe_fix_reports_one_withheld_html_fix() -> TestResult {
-    let dir = tempfile::tempdir()?;
-    let file = dir.path().join("page.html");
-    let html = "<p>We use delta and omega now.</p>\n";
-    std::fs::write(&file, html)?;
+    std::fs::write(&file, "<p>We use delta and omega now.</p>\n")?;
     let engine = plugin_engine(&json!({"delta": "d", "omega": RLO}))?;
     let result = fix_run(&engine, dir.path(), &file, Kind::Html)?;
-    let codes: Vec<&str> = result.notices.iter().map(|n| n.code.as_str()).collect();
-    assert_eq!(codes, ["fix-html-unavailable"]);
-    assert_eq!(std::fs::read(&file)?, html.as_bytes());
+    assert_eq!(result.report.applied, 1);
+    assert_eq!(
+        std::fs::read_to_string(&file)?,
+        "<p>We use d and omega now.</p>\n"
+    );
     Ok(())
 }
 

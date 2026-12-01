@@ -36,6 +36,7 @@ use crate::comments;
 use crate::diagrams::{self, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker};
 use crate::directives::{Directives, Lines, Target, scan};
 use crate::exceptions::{Detectors, MatchSite, TextOrigin};
+use crate::html_fix::HtmlFixes;
 use crate::matcher_work;
 use crate::matching::{
     LazyReplacements, allowlisted, format_message, is_all_caps, is_single_replacement,
@@ -556,26 +557,21 @@ pub(crate) struct Linted {
     pub(crate) document: Document,
     /// The run-level notices, as [`Engine::lint_with_notices`] returns them.
     pub(crate) notices: Vec<Notice>,
-    /// How many reported findings had a fix that the run dropped, because the input is a
-    /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
-    /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
-    pub(crate) withheld_fixes: usize,
 }
 
-/// Drop the fix of every finding that must not carry one, and return how many fixes it
-/// dropped because the input is a standalone HTML file.
+/// Drop the fix of every finding that must not carry one.
 ///
 /// Two rules drop a fix, and they live only here, so the fix run, every report format and
 /// the language server's quick fixes all see no edit for such a finding:
 ///
 /// - In every kind, the engine drops a fix whose final text holds a character that
 ///   `slopvac-sanitize` treats as unsafe, other than a newline or a tab (policies section 1.8).
-/// - A standalone HTML file keeps no fix. Only the fixes that pass the first rule count, so
-///   the `fix-html-unavailable` count names fixes that another file kind keeps.
+/// - In a standalone HTML file, the engine drops a fix that is not safe alone under the HTML
+///   fix policy (see `html_fix.rs`): it must edit only prose text outside addresses, and the
+///   text it makes must parse to the same markup.
 ///
-/// It runs on the findings the report keeps, after suppressions and genre settings, so the
-/// count covers only findings the user sees.
-fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
+/// It runs on the findings the report keeps, after suppressions and genre settings.
+fn withhold_fixes(input: &Input<'_>, findings: &mut [Finding]) -> Result<(), EngineError> {
     for finding in findings.iter_mut() {
         if finding
             .fix
@@ -585,13 +581,24 @@ fn withhold_fixes(kind: Kind, findings: &mut [Finding]) -> usize {
             finding.fix = None;
         }
     }
-    if kind != Kind::Html {
-        return 0;
+    if input.kind != Kind::Html || findings.iter().all(|f| f.fix.is_none()) {
+        return Ok(());
     }
-    findings
-        .iter_mut()
-        .filter_map(|finding| finding.fix.take())
-        .count()
+    let policy = HtmlFixes::new(input.source)?;
+    let with_fix: Vec<usize> = (0..findings.len())
+        .filter(|&i| findings[i].fix.is_some())
+        .collect();
+    let fixes: Vec<&Fix> = with_fix
+        .iter()
+        .filter_map(|&i| findings[i].fix.as_ref())
+        .collect();
+    let kept = policy.each_alone(&fixes);
+    for (i, keep) in with_fix.into_iter().zip(kept) {
+        if !keep {
+            findings[i].fix = None;
+        }
+    }
+    Ok(())
 }
 
 /// A notice for a typed code. The code comes from `data`, which only a constructor of one
@@ -1139,7 +1146,7 @@ impl Engine {
         }
         findings.sort_by(|a, b| (a.start, a.rule_id.as_str()).cmp(&(b.start, b.rule_id.as_str())));
         self.apply_genre(&genre, &mut findings);
-        let withheld_fixes = withhold_fixes(input.kind, &mut findings);
+        withhold_fixes(input, &mut findings)?;
         // Notices about rules that cannot run come first, then the ones the parse raised.
         // Code-comment mode lists every rule it cannot read in one notice of its own.
         let mut notices = if matches!(input.kind, Kind::Comments(_)) {
@@ -1152,7 +1159,6 @@ impl Engine {
         Ok(Linted {
             document,
             notices: diagram_notices,
-            withheld_fixes,
         })
     }
 
@@ -1614,6 +1620,16 @@ fn count_prose_finding_bytes(bytes: usize) {
 fn count_prose_finding_bytes(_bytes: usize) {}
 
 impl Run<'_> {
+    /// The text a fix writes for the replacement `text`. In a standalone HTML file the edit
+    /// lands in a text node, so `&`, `<` and `>` become character references there.
+    pub(crate) fn replacement(&self, text: String) -> String {
+        if self.input.kind == Kind::Html {
+            slopvac_sanitize::html_text(&text)
+        } else {
+            text
+        }
+    }
+
     fn finding(&self, c: Candidate<'_>) -> Result<Finding, EngineError> {
         let start = self.index.line_col(c.span.start())?;
         let end = self.index.line_col(c.span.end())?;
@@ -2094,7 +2110,7 @@ impl Run<'_> {
             Some(text) if is_single_replacement(text) && source_text == shown => Some(
                 Fix::new(vec![Edit {
                     span,
-                    text: preserve_case(source_text, text),
+                    text: self.replacement(preserve_case(source_text, text)),
                 }])
                 .map_err(|e| EngineError::Internal(e.to_string()))?,
             ),

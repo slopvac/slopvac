@@ -316,25 +316,6 @@ fn open_file(
     }
 }
 
-/// Open `relative` below `root` without following a link and read it, for a file that is
-/// never written. Only what a read needs is checked: a regular file within the size cap. The
-/// write checks (link count, owner) do not apply, so a hard link or another owner does not
-/// stop the read.
-pub(crate) fn read(root: &Root, relative: &Path) -> std::io::Result<Result<Vec<u8>, Refusal>> {
-    let (_, _, mut file) = match open_file(root, relative)? {
-        Ok(opened) => opened,
-        Err(refusal) => return Ok(Err(refusal)),
-    };
-    let meta = file.metadata()?;
-    if !meta.is_file() {
-        return Ok(Err(Refusal::NotRegular));
-    }
-    if checked_len(meta.len()) > max_bytes() {
-        return Ok(Err(Refusal::TooLarge));
-    }
-    Ok(read_all(&mut file)?.ok_or(Refusal::TooLarge))
-}
-
 #[cfg(unix)]
 pub(crate) use unix::open;
 

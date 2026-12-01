@@ -77,7 +77,7 @@ pub(crate) fn destinations(source: &str, body_start: usize) -> Vec<Span> {
 }
 
 /// Maximal runs of non-space text.
-fn runs(source: &str) -> Vec<Range<usize>> {
+pub(crate) fn runs(source: &str) -> Vec<Range<usize>> {
     let mut runs = Vec::new();
     let mut start = None;
     for (at, c) in source
@@ -132,7 +132,7 @@ fn tags(html: &str) -> Vec<Range<usize>> {
 /// Byte ranges in one run of non-space text that are an address: a URL from its scheme to
 /// the end of the run, a `www.` host from its start to the end of the run, an email
 /// address, or an angle-bracket autolink such as `<tel:123>`.
-fn addresses(run: &str) -> Vec<(usize, usize)> {
+pub(crate) fn addresses(run: &str) -> Vec<(usize, usize)> {
     const STOP: &[char] = &['[', ']', '(', ')', '<', '>', '"', '\'', ',', ';'];
     let mut found = Vec::new();
     for (at, _) in run.match_indices("://") {
