@@ -27,6 +27,7 @@ use crate::errors::CliError;
 use crate::exit;
 use crate::inspect::KINDS;
 use crate::rule_catalog::Catalog;
+use crate::run::write_stdout;
 
 mod messages;
 
@@ -86,13 +87,16 @@ pub(crate) fn run(
     let catalog = Catalog::load()?;
     let doc = render(&catalog);
     let Some(path) = target else {
-        return say(out, &doc);
+        return write_stdout(out, doc.as_bytes());
     };
     let root = std::env::current_dir().unwrap_or_default();
     let shown = PathBuf::from(slopvac_fs::display_under_root(path, &root));
     if check {
         return match first_difference(path, doc.as_bytes(), &shown)? {
-            None => say(out, &line(&ReferenceText::Current { path: shown })),
+            None => write_stdout(
+                out,
+                line(&ReferenceText::Current { path: shown }).as_bytes(),
+            ),
             Some(at) => {
                 let stale = ReferenceText::Stale {
                     path: shown,
@@ -109,7 +113,7 @@ pub(crate) fn run(
         path: shown,
         count: catalog.rules().count(),
     };
-    say(out, &line(&wrote))
+    write_stdout(out, line(&wrote).as_bytes())
 }
 
 /// Whether the last component of `path`, as the user wrote it, is a file name: not `.` or
@@ -124,13 +128,6 @@ fn ends_in_file_name(path: &Path) -> bool {
 
 fn line(text: &ReferenceText) -> String {
     format!("{}\n", text.text())
-}
-
-fn say(out: &mut dyn Write, text: &str) -> Result<u8, CliError> {
-    out.write_all(text.as_bytes())
-        .and_then(|()| out.flush())
-        .map_err(|e| write_failed(e.kind()))?;
-    Ok(exit::PASS)
 }
 
 fn write_failed(kind: std::io::ErrorKind) -> CliError {

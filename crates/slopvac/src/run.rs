@@ -762,7 +762,8 @@ fn cache_dir_failed(reason: &str) -> CliError {
     CliError::new(code, text)
 }
 
-fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
+/// Write `bytes` to `out` and flush it. A failure is `output-failed` with the I/O error kind.
+pub(crate) fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
     out.write_all(bytes)
         .and_then(|()| out.flush())
         .map_err(|err| {
