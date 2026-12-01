@@ -20,7 +20,7 @@ use rstest::rstest;
 use slopvac_packs::{CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin};
 use slopvac_plugins::extract::tree_hash;
 use slopvac_plugins::lock::{LockedPack, Lockfile, PackId};
-use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError};
+use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
 
 const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -44,7 +44,7 @@ fn locked() -> LockedPack {
 }
 
 /// The runtime the trust gate takes: the one on the verified plugin the loader builds.
-fn gate_runtime(text: &str) -> Result<Option<PythonRuntime>, CodePluginError> {
+fn gate_runtime(text: &str) -> Result<RuntimeResult<Option<PythonRuntime>>, CodePluginError> {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("slopvac-plugin.toml"), text).unwrap();
     let context = CodePluginContext::new(tree_hash(dir.path()).unwrap(), "/usr/bin:/bin");
@@ -80,7 +80,7 @@ fn sync_and_the_gate_select_the_same_runtime(
     #[case] expected: Option<PythonRuntime>,
 ) {
     let text = manifest(plugin);
-    assert_eq!(gate_runtime(&text).unwrap(), expected, "gate");
+    assert_eq!(gate_runtime(&text).unwrap().unwrap(), expected, "gate");
     assert_eq!(
         ManifestRuntimes.python_runtime(text.as_bytes()).unwrap(),
         expected,
@@ -109,15 +109,17 @@ fn renderings(err: &dyn std::error::Error) -> String {
     out
 }
 
-// A request that the manifest contract takes but that has no Python form is refused on both
-// paths, and neither error repeats the request.
+// A request that the manifest contract takes but that has no Python form still loads the plugin,
+// so trust and its rules need no Python. The runtime on the verified plugin keeps the typed
+// refusal for the launch of a managed environment, sync refuses the same way, and neither
+// error repeats the request.
 #[test]
-fn a_request_with_no_python_form_is_refused_on_both_paths_without_its_value() {
+fn a_request_with_no_python_form_loads_and_keeps_its_refusal_for_the_launch() {
     let text =
         manifest("runtime = \"python\"\npython = \"3.12.0-SENTINEL.1\"\ncommand = \"a.py\"\n");
 
-    let gate = gate_runtime(&text).unwrap_err();
-    assert!(matches!(gate, CodePluginError::Manifest { .. }), "{gate:?}");
+    let gate = gate_runtime(&text).unwrap().unwrap_err();
+    assert!(matches!(gate, RuntimeError::PreRelease), "{gate:?}");
     let shown = renderings(&gate);
     assert!(shown.contains("pre-release"), "{shown}");
     assert!(!shown.contains("SENTINEL"), "{shown}");
@@ -129,15 +131,39 @@ fn a_request_with_no_python_form_is_refused_on_both_paths_without_its_value() {
     assert!(!renderings(&sync).contains("SENTINEL"));
 }
 
+// A script path that is not inside the plugin, and a request with whitespace, keep their own
+// reasons on the sync path, the codes `plugins-pyenv-command-not-a-script` and
+// `plugins-pyenv-python-not-a-request`, and the error repeats none of the value.
+#[rstest]
+#[case::outside_script(
+    "runtime = \"python\"\npython = \"3.12\"\ncommand = \"../SENTINEL/run.py\"\n",
+    RuntimeError::NotAScript
+)]
+#[case::dash_script(
+    "runtime = \"python\"\npython = \"3.12\"\ncommand = \"-SENTINEL.py\"\n",
+    RuntimeError::NotAScript
+)]
+#[case::request_with_whitespace(
+    "runtime = \"python\"\npython = \">=3.12, SENTINEL\"\ncommand = \"a.py\"\n",
+    RuntimeError::NotARequest
+)]
+fn an_unsafe_script_or_a_request_with_whitespace_keeps_its_reason(
+    #[case] plugin: &str,
+    #[case] expected: RuntimeError,
+) {
+    let err = ManifestRuntimes
+        .python_runtime(manifest(plugin).as_bytes())
+        .unwrap_err();
+    assert_eq!(err, expected);
+    assert!(!renderings(&err).contains("SENTINEL"));
+}
+
 // Bytes that break the manifest contract select nothing, and the error carries none of them.
 #[rstest]
 #[case::not_toml("[plugin SENTINEL\u{1b}[31m\n".to_owned())]
 #[case::no_request(manifest("runtime = \"python\"\ncommand = \"a.py\"\n"))]
 #[case::unknown_runtime(manifest("runtime = \"SENTINEL\"\ncommand = \"a.py\"\n"))]
 #[case::request_on_native(manifest("python = \"3.12\"\ncommand = \"SENTINEL\"\n"))]
-#[case::outside_script(manifest(
-    "runtime = \"python\"\npython = \"3.12\"\ncommand = \"../SENTINEL/run.py\"\n"
-))]
 fn a_manifest_that_breaks_the_contract_selects_nothing(#[case] text: String) {
     let err = ManifestRuntimes
         .python_runtime(text.as_bytes())
