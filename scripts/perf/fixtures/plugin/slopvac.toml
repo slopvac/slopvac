@@ -1,0 +1,8 @@
+# Config of the perf scenario `startup review plugin`: the provider plugin of
+# plugins/provider answers `slopvac review`.
+schema_version = 3
+
+[review]
+provider = "provider"
+model = "reviewer-model"
+author_model = "author-model"
