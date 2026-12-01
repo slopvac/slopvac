@@ -291,21 +291,30 @@ Owner: `slopvac-8l4.21.8`.
 
 ### 1.10 Registry credentials
 
-**3.0 requirement.** Slopvac does not discover registry logins from the project's configuration. It reads them from the user's environment and home directory, and from the credential files that environment variables select, such as `REGISTRY_AUTH_FILE`. It does not exclude a project path from those files. A credential helper is the exception: slopvac starts one only from a trusted directory outside the project. Three environment variables supply a login:
+**3.0 requirement.** Slopvac does not discover registry logins from the project's configuration. It reads them from the user's environment and home directory, and from the credential files that environment variables select, such as `REGISTRY_AUTH_FILE`. It does not exclude a project path from those files. A credential helper is the exception: slopvac starts one only from a trusted directory outside the project. Three environment variables supply a login to any registry, and a pair of per-registry variables supplies one for a single registry:
 
 | Variable | Use | Sent to |
 |---|---|---|
+| `SLOPVAC_OCI_TOKEN_<key>`, with an optional `SLOPVAC_OCI_USER_<key>` | A token for one registry. Slopvac sends it with the username in `SLOPVAC_OCI_USER_<key>`, or with `slopvac` when that variable is unset. Slopvac ignores a `SLOPVAC_OCI_USER_<key>` that has no token, and shows no notice. | The registry that `<key>` names, and the token endpoint that the client accepts for it. Slopvac uses the variables for no other registry. |
 | `SLOPVAC_OCI_USER` and `SLOPVAC_OCI_TOKEN` | A username and a token. Both must be set, and a lone one is ignored. | The registry that the request goes to, and the token endpoint that the client accepts for it: the registry's own origin, or Docker Hub's `auth.docker.io`. |
 | `GITHUB_TOKEN` | A token for `ghcr.io`, sent with the username `slopvac`. | `ghcr.io` only, including its token endpoint on `ghcr.io`. For every other registry the token is not used. |
 
+The `<key>` comes from the registry host, with its port if it has one. Lowercase the host. Write each `.` as `_`, each `-` as `__`, and the `:` before the port as `___`. The name matches exactly, so `SLOPVAC_OCI_TOKEN_REGISTRY_EXAMPLE_COM` does not apply to `registry.example.com`. For example:
+
+- `registry.example.com` gives `SLOPVAC_OCI_TOKEN_registry_example_com`.
+- `my-registry.example:5000` gives `SLOPVAC_OCI_TOKEN_my__registry_example___5000`.
+
+The mapping covers a host whose labels are not empty and do not start or end with `-`. A port must have 1 to 5 digits. Under those rules, two registries never share a key: a single `_` is a dot, an even run is hyphens, and a run of three is the port. For any other registry name, slopvac skips the per-registry step and goes on to step 2 of the order below. The registry name must first pass the check that guards credential helpers (letters, digits, `.`, `-` and `:`). `registry_env_key` in `crates/slopvac-plugins/src/oci/auth.rs` builds the key. An empty value counts as unset.
+
 The order, with the first match winning:
 
-1. `SLOPVAC_OCI_USER` with `SLOPVAC_OCI_TOKEN`.
-2. `GITHUB_TOKEN`, for `ghcr.io`.
-3. A static `auths` login in the Docker config (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`).
-4. A static `auths` login in the first of these container auth files that exists: `$REGISTRY_AUTH_FILE`, `$XDG_RUNTIME_DIR/containers/auth.json`, then `$XDG_CONFIG_HOME/containers/auth.json`, which is `~/.config/containers/auth.json` when `XDG_CONFIG_HOME` is unset. Slopvac reads only that one file.
-5. The credential helper that the Docker config names, found only in trusted directories (section 3.5, `credential-helper-untrusted`).
-6. No login.
+1. `SLOPVAC_OCI_TOKEN_<key>` for the registry, with `SLOPVAC_OCI_USER_<key>` or the username `slopvac`.
+2. `SLOPVAC_OCI_USER` with `SLOPVAC_OCI_TOKEN`.
+3. `GITHUB_TOKEN`, for `ghcr.io`.
+4. A static `auths` login in the Docker config (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`).
+5. A static `auths` login in the first of these container auth files that exists: `$REGISTRY_AUTH_FILE`, `$XDG_RUNTIME_DIR/containers/auth.json`, then `$XDG_CONFIG_HOME/containers/auth.json`, which is `~/.config/containers/auth.json` when `XDG_CONFIG_HOME` is unset. Slopvac reads only that one file.
+6. The credential helper that the Docker config names, found only in trusted directories (section 3.5, `credential-helper-untrusted`).
+7. No login.
 
 Section 1.7 keeps the values out of logs and errors. The `Debug` form of a credential prints `<redacted>` for the secret. The order comes from `crates/slopvac-plugins/src/oci/auth.rs`.
 
