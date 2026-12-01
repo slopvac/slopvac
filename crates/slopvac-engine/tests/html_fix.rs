@@ -136,30 +136,28 @@ fn only_text_is_edited(#[case] html: &str) -> TestResult {
 }
 
 /// A fix the lint offers is one a client may apply alone, and the fix run applies no fix
-/// the lint did not offer. A text node of two fixes that each leave white space would move
-/// in the table if both applied, so the fix run takes only the first.
+/// the lint did not offer. Two fixes that each leave white space would together leave a
+/// text node of white space only, which the markup check refuses, so the fix run takes
+/// only the first.
 #[test]
 fn the_fix_run_applies_offered_fixes_that_keep_the_markup_together() -> TestResult {
-    let html = "<table><tr><td>a</td></tr>delta omega</table>";
+    let html = "<p>delta omega</p>";
     let engine = engine(&json!({"delta": " ", "omega": " "}))?;
     let input = Input::html("page.html", html);
     let doc = engine.lint(&input)?;
     let report = fix_document(&engine, &input, &doc, None)?;
     assert_eq!(offered(&doc), [true, true]);
     assert_eq!(report.applied, 1);
-    assert_eq!(report.text, "<table><tr><td>a</td></tr>  omega</table>");
+    assert_eq!(report.text, "<p>  omega</p>");
     Ok(())
 }
 
-/// Two fixes 64 spaces apart in one table text fall in one check group. Together they leave
-/// only white space, which a table keeps, so the group fails. Each is safe alone, so the
-/// lint offers both: a check of one fix never carries the other.
+/// Two fixes 64 spaces apart fall in one check group. Together they leave only white
+/// space, so the group fails. Each is safe alone, so the lint offers both: a check of one
+/// fix never carries the other.
 #[test]
 fn fixes_in_one_group_are_offered_when_each_is_safe_alone() -> TestResult {
-    let html = format!(
-        "<table><tr><td>a</td></tr>delta{}omega</table>",
-        " ".repeat(64)
-    );
+    let html = format!("<p>delta{}omega</p>", " ".repeat(64));
     let engine = engine(&json!({"delta": " ", "omega": " "}))?;
     let input = Input::html("page.html", &html);
     let doc = engine.lint(&input)?;
@@ -167,6 +165,17 @@ fn fixes_in_one_group_are_offered_when_each_is_safe_alone() -> TestResult {
     let report = fix_document(&engine, &input, &doc, None)?;
     assert_eq!(report.applied, 1);
     assert_eq!(report.text, html.replacen("delta", " ", 1));
+    Ok(())
+}
+
+/// Where a browser puts text in a table depends on whether it is white space, so no fix
+/// edits text in table context. Text in a cell is not in table context.
+#[rstest]
+#[case::moved_out_of_a_table("<table><tr><td>a</td></tr>delta x</table>", false)]
+#[case::in_a_cell("<table><tr><td>delta x</td></tr></table>", true)]
+fn text_in_table_context_gets_no_fix(#[case] html: &str, #[case] fixed: bool) -> TestResult {
+    let (fixes, _) = run("delta", "d", html)?;
+    assert_eq!(fixes, [fixed]);
     Ok(())
 }
 
