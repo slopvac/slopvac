@@ -27,7 +27,7 @@ use crate::messages::cli::{CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
 use crate::pyenv::{EnvStore, PythonRuntime};
-use crate::revoke::{RevocationError, RevocationNotice, Revocations};
+use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
     Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, Syncer,
@@ -861,11 +861,15 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
         ],
         None => runner.indexes.clone(),
     };
-    let key = search_key(runner);
+    // The verified revocation list that sync and lint read. A cache that does not verify
+    // leaves no usable plugins key, so no default index verifies (plugin-index.md, 5.1).
+    let current = runner.revocations.cached().ok();
+    let key = current.as_ref().and_then(|_| IndexKey::compiled().ok());
+    let empty = RevocationList::default();
+    let revoked = current.as_ref().map_or(&empty, |c| &c.list);
     let reads = match &runner.index_cache {
-        Some(cache) => {
-            IndexReader::new(cache, key.as_ref(), &runner.now).read_all(&selected, &runner.network)
-        }
+        Some(cache) => IndexReader::new(cache, key.as_ref(), revoked, &runner.now)
+            .read_all(&selected, &runner.network),
         None => {
             // No cache directory: a cache in a fresh scratch directory holds nothing.
             let scratch = tempfile::tempdir().map_err(|e| RunError::Output {
@@ -873,7 +877,8 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
                 source: std::io::Error::from(e.kind()),
             })?;
             let cache = IndexCache::new(scratch.path());
-            IndexReader::new(&cache, key.as_ref(), &runner.now).read_all(&selected, &runner.network)
+            IndexReader::new(&cache, key.as_ref(), revoked, &runner.now)
+                .read_all(&selected, &runner.network)
         }
     };
     let offline = matches!(runner.network, Network::Offline);
@@ -905,17 +910,6 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
         }
     }
     Ok(u8::from(incomplete) * 2)
-}
-
-/// The compiled plugins key, unless it does not parse or the cached revocation list names it.
-/// Without it no default index verifies (plugin-index.md, section 5.1).
-fn search_key(runner: &Runner<'_>) -> Option<IndexKey> {
-    let key = IndexKey::compiled().ok()?;
-    let revoked = runner
-        .revocations
-        .cached()
-        .is_ok_and(|current| current.list.revokes_key(&key.key_id()));
-    (!revoked).then_some(key)
 }
 
 /// The text of the notice of index `name`. It names the index and never its source.
