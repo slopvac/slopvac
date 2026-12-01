@@ -591,16 +591,33 @@ impl Client {
         if status != 200 {
             return Err(Self::deny_or_status(url, status));
         }
+        let too_large = || OciError::TooLarge {
+            what: crate::messages::transport::TransportPhrase::OciArchive
+                .as_static()
+                .into(),
+            limit: max,
+        };
+        // A declared length over the cap is refused before any byte of the body is read.
+        let declared = resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        if declared.is_some_and(|n| n > max) {
+            return Err(too_large());
+        }
         let shown = redact_url(url);
         let mut reader = resp.body_mut().with_config().limit(max + 1).reader();
-        let copied = std::io::copy(&mut reader, out).map_err(|e| read_error(&shown, &e))?;
-        if copied > max {
-            return Err(OciError::TooLarge {
-                what: crate::messages::transport::TransportPhrase::OciArchive
-                    .as_static()
-                    .into(),
-                limit: max,
-            });
+        // At most `max` bytes reach `out`; one more byte, read into a probe, means too large.
+        let copied = std::io::copy(&mut std::io::Read::take(&mut reader, max), out)
+            .map_err(|e| read_error(&shown, &e))?;
+        if copied == max {
+            let mut probe = [0u8; 1];
+            let more =
+                std::io::Read::read(&mut reader, &mut probe).map_err(|e| read_error(&shown, &e))?;
+            if more > 0 {
+                return Err(too_large());
+            }
         }
         Ok(())
     }

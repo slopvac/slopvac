@@ -202,7 +202,60 @@ pub struct IndexArtifact<'a> {
 #[derive(Debug, Clone)]
 pub struct VerifiedIndex {
     index: Index,
-    floor: IndexFloor,
+    evidence: IndexEvidence,
+}
+
+/// The signed parts of a verified default index: its manifest, statement, `.minisig` and
+/// document as fetched, and the floor they give. The cache keeps them, so that every read of a
+/// cached default index verifies it again (plugin-index.md, section 8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexEvidence {
+    pub(super) floor: IndexFloor,
+    pub(super) manifest: Manifest,
+    pub(super) statement: String,
+    pub(super) minisig: String,
+    pub(super) document: String,
+}
+
+impl IndexEvidence {
+    /// The floor of the verified statement.
+    #[must_use]
+    pub fn floor(&self) -> &IndexFloor {
+        &self.floor
+    }
+
+    /// The evidence as an artifact, to verify again.
+    pub(super) fn artifact(&self) -> IndexArtifact<'_> {
+        IndexArtifact {
+            manifest: &self.manifest,
+            statement: self.statement.as_bytes(),
+            minisig: &self.minisig,
+            document: self.document.as_bytes(),
+        }
+    }
+
+    /// Test seam: evidence that carries `index` and `floor` and verifies under no key. The
+    /// cache stores it as it stores real evidence; a reader refuses it.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn for_tests(index: &Index, floor: IndexFloor) -> Self {
+        Self {
+            floor,
+            manifest: Manifest {
+                schema_version: 2,
+                media_type: None,
+                artifact_type: None,
+                config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
+                layers: vec![],
+                subject: None,
+                annotations: BTreeMap::new(),
+            },
+            statement: String::new(),
+            minisig: String::new(),
+            document: index.to_json(),
+        }
+    }
 }
 
 impl VerifiedIndex {
@@ -215,7 +268,13 @@ impl VerifiedIndex {
     /// The new floor: the signed version and `notBefore` of this index.
     #[must_use]
     pub fn floor(&self) -> &IndexFloor {
-        &self.floor
+        &self.evidence.floor
+    }
+
+    /// The signed parts, for the cache.
+    #[must_use]
+    pub fn evidence(&self) -> &IndexEvidence {
+        &self.evidence
     }
 }
 
@@ -243,7 +302,8 @@ pub fn verify_index(
         return Err(signature_too_large());
     }
     let floor = verify_statement(artifact, key, registry, floor)?;
-    read_document(layer, artifact.document).map(|index| VerifiedIndex { index, floor })
+    let index = read_document(layer, artifact.document)?;
+    verified(index, floor, artifact)
 }
 
 /// Fetch the default index artifact at `reference` through `client` and verify it as
@@ -284,7 +344,38 @@ pub fn fetch_and_verify_index(
     let floor = verify_statement(&checked, key, &reference.registry, floor)?;
     // An over-cap layer fails here as a fetch, before any byte of it is read.
     let document = client.fetch_blob_bytes(reference, layer, MAX_INDEX_BYTES as u64)?;
-    read_document(layer, &document).map(|index| VerifiedIndex { index, floor })
+    let index = read_document(layer, &document)?;
+    verified(
+        index,
+        floor,
+        &IndexArtifact {
+            document: &document,
+            ..checked
+        },
+    )
+}
+
+/// A verified index with its evidence. A statement or document that passed verification is
+/// JSON, so UTF-8; anything else is refused as a layout error.
+fn verified(
+    index: Index,
+    floor: IndexFloor,
+    artifact: &IndexArtifact<'_>,
+) -> Result<VerifiedIndex, SignedIndexError> {
+    let text = |b: &[u8]| {
+        String::from_utf8(b.to_vec())
+            .map_err(|_| SignedIndexError::Layout(PyenvPhrase::SignedContent.as_static()))
+    };
+    Ok(VerifiedIndex {
+        index,
+        evidence: IndexEvidence {
+            floor,
+            manifest: artifact.manifest.clone(),
+            statement: text(artifact.statement)?,
+            minisig: artifact.minisig.to_owned(),
+            document: text(artifact.document)?,
+        },
+    })
 }
 
 /// Refuse every index without a verified revocation list, or while it names the plugins key.

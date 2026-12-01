@@ -30,6 +30,6 @@ pub use model::{
 pub use search::{SearchHit, search};
 pub use signed::{
     ARTIFACT_TYPE_INDEX, DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE, INDEX_ARTIFACT_ID,
-    IndexArtifact, IndexFloor, IndexKey, MEDIA_PLUGIN_INDEX, SignedIndexError, VerifiedIndex,
-    fetch_and_verify_index, verify_index,
+    IndexArtifact, IndexEvidence, IndexFloor, IndexKey, MEDIA_PLUGIN_INDEX, SignedIndexError,
+    VerifiedIndex, fetch_and_verify_index, verify_index,
 };

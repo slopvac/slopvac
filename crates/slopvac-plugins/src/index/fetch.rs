@@ -20,7 +20,7 @@ use super::cache::{CachedIndex, IndexCache, IndexCacheError};
 use super::model::{Index, MAX_INDEX_BYTES};
 use super::signed::{
     DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE, IndexFloor, IndexKey, MEDIA_PLUGIN_INDEX,
-    SignedIndexError, fetch_and_verify_index,
+    SignedIndexError, VerifiedIndex, fetch_and_verify_index, verify_index,
 };
 
 /// The tag that an `oci://` index source without a tag or digest names.
@@ -185,46 +185,91 @@ impl<'a> IndexReader<'a> {
     }
 
     /// Read one index: fetch it online and fall back to its cache on failure, or read the
-    /// cache only offline.
+    /// cache only offline. A cached default index is verified again on every read, against the
+    /// plugins key and the revocation list; one that fails is not shown.
     #[must_use]
     pub fn read(&self, spec: &IndexSpec, network: &Network<'_>) -> IndexRead {
-        let cached = self.cache.read(&spec.name, &spec.source, spec.signed);
         let client = match network {
             Network::Offline => {
-                let notice = cached.is_none().then_some(IndexNotice::OfflineNoCache);
+                let (cached, refused) =
+                    self.checked(spec, self.cache.read(&spec.name, &spec.source, spec.signed));
+                let notice =
+                    refused.or_else(|| cached.is_none().then_some(IndexNotice::OfflineNoCache));
                 return from_cache(spec, cached, notice);
             }
             Network::Online(client) => *client,
         };
         let fetched = if spec.signed {
-            self.fetch_default(client, spec, cached.as_ref().and_then(|c| c.floor()))
+            let (cached, _) = self.checked(spec, self.cache.read(&spec.name, &spec.source, true));
+            let floor = cached.as_ref().and_then(CachedIndex::floor);
+            self.fetch_default(client, spec, floor)
+                .map(|v| Fetched::Default(Box::new(v)))
         } else {
-            fetch_extra(client, &spec.source).map(|index| (index, None))
+            fetch_extra(client, &spec.source).map(Fetched::Extra)
         };
         match fetched {
-            Ok((index, floor)) => self.accept(spec, index, floor.as_ref(), cached),
-            Err(notice) => from_cache(spec, cached, Some(notice)),
+            Ok(fetched) => self.accept(spec, fetched),
+            Err(notice) => self.fallback(spec, notice),
+        }
+    }
+
+    /// The cache as it is now, under its lock, verified again, with `notice`. The cache read
+    /// before the fetch is never shown: another search may have raised the floor since.
+    fn fallback(&self, spec: &IndexSpec, notice: IndexNotice) -> IndexRead {
+        let latest = self
+            .cache
+            .read_latest(&spec.name, &spec.source, spec.signed);
+        let (cached, _) = self.checked(spec, latest);
+        from_cache(spec, cached, Some(notice))
+    }
+
+    /// `cached` when it is an extra index, or a default index whose evidence verifies again
+    /// with the plugins key and the revocation list. Otherwise no cache, and the notice why.
+    fn checked(
+        &self,
+        spec: &IndexSpec,
+        cached: Option<CachedIndex>,
+    ) -> (Option<CachedIndex>, Option<IndexNotice>) {
+        let Some(cached) = cached else {
+            return (None, None);
+        };
+        if !spec.signed {
+            return (Some(cached), None);
+        }
+        let (Some(key), Some(reference), Some(evidence)) =
+            (self.key, oci_reference(&spec.source), cached.evidence())
+        else {
+            return (None, Some(IndexNotice::SignatureInvalid));
+        };
+        match verify_index(
+            &evidence.artifact(),
+            key,
+            &reference.registry,
+            None,
+            self.revocations,
+        ) {
+            Ok(_) => (Some(cached), None),
+            Err(e) => (None, Some(classify(&e))),
         }
     }
 
     /// Cache a document that passed every check and return it as fresh.
-    fn accept(
-        &self,
-        spec: &IndexSpec,
-        index: Index,
-        floor: Option<&IndexFloor>,
-        cached: Option<CachedIndex>,
-    ) -> IndexRead {
-        match self
-            .cache
-            .write(&spec.name, &spec.source, self.now, &index, floor)
-        {
+    fn accept(&self, spec: &IndexSpec, fetched: Fetched) -> IndexRead {
+        let (written, index) = match fetched {
+            Fetched::Default(v) => (
+                self.cache
+                    .write_default(&spec.name, &spec.source, self.now, v.evidence()),
+                v.index().clone(),
+            ),
+            Fetched::Extra(index) => (
+                self.cache.write(&spec.name, &spec.source, self.now, &index),
+                index,
+            ),
+        };
+        match written {
             Ok(()) => {}
             // Another search accepted a newer default index meanwhile: this one is a rollback.
-            Err(IndexCacheError::BelowFloor) => {
-                let latest = self.cache.read(&spec.name, &spec.source, true).or(cached);
-                return from_cache(spec, latest, Some(IndexNotice::Rollback));
-            }
+            Err(IndexCacheError::BelowFloor) => return self.fallback(spec, IndexNotice::Rollback),
             // The results are complete; only the next fallback is older.
             Err(e) => tracing::warn!(error = %e, "plugin index cache not written"),
         }
@@ -241,14 +286,18 @@ impl<'a> IndexReader<'a> {
         client: &Client,
         spec: &IndexSpec,
         floor: Option<&IndexFloor>,
-    ) -> Result<(Index, Option<IndexFloor>), IndexNotice> {
+    ) -> Result<VerifiedIndex, IndexNotice> {
         let key = self.key.ok_or(IndexNotice::SignatureInvalid)?;
         let reference = oci_reference(&spec.source).ok_or(IndexNotice::FetchFailed)?;
-        let verified = fetch_and_verify_index(client, &reference, key, floor, self.revocations)
-            .map_err(|e| classify(&e))?;
-        let floor = verified.floor().clone();
-        Ok((verified.index().clone(), Some(floor)))
+        fetch_and_verify_index(client, &reference, key, floor, self.revocations)
+            .map_err(|e| classify(&e))
     }
+}
+
+/// A fetched index that passed its checks.
+enum Fetched {
+    Default(Box<VerifiedIndex>),
+    Extra(Index),
 }
 
 fn from_cache(
@@ -271,9 +320,18 @@ fn from_cache(
     }
 }
 
-/// The notice for a refused default index.
+/// The notice for a refused default index. Only a fixed reason is logged: the error text
+/// can quote the document or the registry's answer.
 fn classify(e: &SignedIndexError) -> IndexNotice {
-    tracing::debug!(error = %e, "default plugin index refused");
+    let reason = match e {
+        SignedIndexError::Rollback(_) => "rollback",
+        SignedIndexError::Document(_) => "document",
+        SignedIndexError::Fetch(_) => "fetch",
+        SignedIndexError::KeyRevoked => "key revoked",
+        SignedIndexError::RevocationsUnavailable => "no verified revocation list",
+        _ => "signature",
+    };
+    tracing::debug!(reason, code = e.code(), "default plugin index refused");
     match e {
         SignedIndexError::Rollback(_) => IndexNotice::Rollback,
         SignedIndexError::Document(_) | SignedIndexError::Fetch(_) => IndexNotice::FetchFailed,
@@ -283,22 +341,23 @@ fn classify(e: &SignedIndexError) -> IndexNotice {
 
 /// Fetch and read an unsigned extra index.
 fn fetch_extra(client: &Client, source: &str) -> Result<Index, IndexNotice> {
-    let failed = |e: &dyn std::fmt::Display| {
-        tracing::debug!(error = %e, "plugin index fetch failed");
+    // Only a fixed reason and the stable code are logged: error text can quote the document.
+    let failed = |reason: &'static str, code: Option<&'static str>| {
+        tracing::debug!(reason, code, "plugin index fetch failed");
         IndexNotice::FetchFailed
     };
     let bytes = if source.starts_with("https://") {
         let mut buf = Vec::new();
         client
             .download(source, MAX_INDEX_BYTES as u64, &mut buf)
-            .map_err(|e| failed(&e))?;
+            .map_err(|e| failed("download", e.code()))?;
         buf
     } else {
         let reference = oci_reference(source).ok_or(IndexNotice::FetchFailed)?;
         let manifest = client
             .fetch_manifest(&reference)
             .and_then(|f| f.manifest())
-            .map_err(|e| failed(&e))?;
+            .map_err(|e| failed("manifest", e.code()))?;
         let mut layers = manifest
             .layers
             .iter()
@@ -308,9 +367,9 @@ fn fetch_extra(client: &Client, source: &str) -> Result<Index, IndexNotice> {
         };
         client
             .fetch_blob_bytes(&reference, layer, MAX_INDEX_BYTES as u64)
-            .map_err(|e| failed(&e))?
+            .map_err(|e| failed("layer", e.code()))?
     };
-    Index::parse(&bytes).map_err(|e| failed(&e))
+    Index::parse(&bytes).map_err(|_| failed("document", None))
 }
 
 /// The reference of an `oci://` source. A source without a tag or digest names `latest`.
