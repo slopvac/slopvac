@@ -209,6 +209,21 @@ impl Client {
         Self::build(creds, true, timeouts, &TestNet::default())
     }
 
+    /// Test seam: like [`Client::with_loopback_http_for_tests`] with a short limit on
+    /// receiving a response body, so a host that stalls or trickles fails within seconds.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_recv_timeout_for_tests(
+        creds: Box<dyn CredentialSource>,
+        recv_body: std::time::Duration,
+    ) -> Self {
+        let timeouts = Timeouts {
+            recv_body,
+            ..Timeouts::default()
+        };
+        Self::build(creds, true, timeouts, &TestNet::default())
+    }
+
     /// Test seam: an HTTPS-only client that trusts the DER certificate `root`
     /// instead of the platform roots and, when `proxy` is set, reaches
     /// registries through that `CONNECT` proxy (for example

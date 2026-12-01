@@ -1,5 +1,5 @@
 //! The signed default index: verified with the compiled plugins key only, never the release
-//! key or a pinned key (plugin-index.md section 5.1, conformance I10 to I12).
+//! key or a pinned key (plugin-index.md sections 5.1 and 8, conformance I10 to I12).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 mod oci_server;
@@ -11,15 +11,16 @@ use std::sync::Arc;
 use oci_server::{Response, Server};
 use rstest::rstest;
 use slopvac_plugins::index::{
-    ARTIFACT_TYPE_INDEX, INDEX_ARTIFACT_ID, Index, IndexArtifact, IndexFloor, IndexKey,
-    MEDIA_PLUGIN_INDEX, SignedIndexError, fetch_and_verify_index, verify_index,
+    ARTIFACT_TYPE_INDEX, INDEX_ARTIFACT_ID, Index, IndexArtifact, IndexCache, IndexFloor, IndexKey,
+    IndexNotice, IndexRead, IndexReader, IndexSpec, MEDIA_PLUGIN_INDEX, SignedIndexError,
+    fetch_and_verify_index, verify_index,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, Reference};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
 };
-use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA};
+use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network};
 
 const REG: &str = "ghcr.io";
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
@@ -415,4 +416,128 @@ fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
             .all(|q| !q.path.ends_with(&document)),
         "the document was fetched"
     );
+}
+
+// ---- the default index in a search: cache and floor (I11 and I12, search parts) ----
+
+const NOW: &str = "2026-12-01T10:00:00Z";
+const EARLIER: &str = "2026-11-30T09:00:00Z";
+
+fn listed() -> Index {
+    Index::parse(include_bytes!(
+        "../../../schemas/v3/conformance/plugin-index/valid/one-data-plugin.json"
+    ))
+    .unwrap()
+}
+
+/// Read the default index that `s` publishes, with `key` and a cache in `dir`.
+fn search_read(s: &Signed, key: Option<&IndexKey>, cache: &IndexCache) -> (IndexRead, Server) {
+    let server = serve(s);
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let read = IndexReader::new(cache, key, NOW).read(&spec, &Network::Online(&client));
+    (read, server)
+}
+
+fn seeded(server_source: &str, cache: &IndexCache, floor: &IndexFloor) {
+    cache
+        .write("slopvac", server_source, EARLIER, &listed(), Some(floor))
+        .unwrap();
+}
+
+#[test]
+fn a_fresh_default_index_is_cached_with_its_floor() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.7"));
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    let (read, server) = search_read(&s, Some(&plugins.index_key()), &cache);
+    assert_eq!((read.notice(), read.cached_at()), (None, None));
+    let source = format!("oci://{}/slopvac/plugin-index", server.registry());
+    let cached = cache.read("slopvac", &source, true).unwrap();
+    assert_eq!(cached.floor(), Some(&IndexFloor::new("1.0.7", NOT_BEFORE)));
+}
+
+#[rstest]
+#[case::another_key(true)]
+#[case::a_plugin_artifact(false)]
+fn i11_a_refused_default_index_shows_the_cache(#[case] other_key: bool) {
+    let (plugins, release) = (Key::new(), Key::new());
+    let s = if other_key {
+        publish(&release, &Spec::index("1.0.9"))
+    } else {
+        publish(
+            &plugins,
+            &Spec {
+                artifact_type: ARTIFACT_TYPE_DATA,
+                ..Spec::index("1.0.9")
+            },
+        )
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    let server = serve(&s);
+    let source = format!("oci://{}/slopvac/plugin-index", server.registry());
+    seeded(&source, &cache, &IndexFloor::new("1.0.1", NOT_BEFORE));
+    let spec = IndexSpec::default_index_at_for_tests(source.clone());
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let read = IndexReader::new(&cache, Some(&plugins.index_key()), NOW)
+        .read(&spec, &Network::Online(&client));
+    assert_eq!(read.notice(), Some(IndexNotice::SignatureInvalid));
+    assert_eq!(read.notice().unwrap().code(), "index-signature-invalid");
+    assert_eq!(
+        (read.index(), read.cached_at()),
+        (Some(&listed()), Some(EARLIER))
+    );
+}
+
+#[rstest]
+#[case::lower_version("1.0.4", NOT_BEFORE)]
+#[case::earlier_not_before("1.0.6", "2026-10-01T00:00:00Z")]
+fn i12_a_rolled_back_default_index_keeps_and_shows_the_cache(
+    #[case] version: &str,
+    #[case] not_before: &str,
+) {
+    let plugins = Key::new();
+    let s = publish(
+        &plugins,
+        &Spec {
+            not_before,
+            ..Spec::index(version)
+        },
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    let server = serve(&s);
+    let source = format!("oci://{}/slopvac/plugin-index", server.registry());
+    let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+    seeded(&source, &cache, &floor);
+    let spec = IndexSpec::default_index_at_for_tests(source.clone());
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let read = IndexReader::new(&cache, Some(&plugins.index_key()), NOW)
+        .read(&spec, &Network::Online(&client));
+    assert_eq!(read.notice(), Some(IndexNotice::Rollback));
+    assert_eq!(read.notice().unwrap().code(), "index-rollback");
+    assert_eq!(
+        (read.index(), read.cached_at()),
+        (Some(&listed()), Some(EARLIER))
+    );
+    let kept = cache.read("slopvac", &source, true).unwrap();
+    assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
+}
+
+#[test]
+fn without_a_usable_plugins_key_the_default_index_is_not_fetched() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.7"));
+    let dir = tempfile::tempdir().unwrap();
+    let (read, server) = search_read(&s, None, &IndexCache::new(dir.path()));
+    assert_eq!(
+        (read.index(), read.notice()),
+        (None, Some(IndexNotice::SignatureInvalid))
+    );
+    assert!(server.requests().is_empty());
 }
