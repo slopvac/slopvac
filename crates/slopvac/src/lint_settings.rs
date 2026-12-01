@@ -449,7 +449,7 @@ pub fn presets() -> &'static (dyn Presets + Send + Sync) {
 }
 
 /// The genres a document can take: the registry that the engine chooses genres from.
-fn genre_registry() -> &'static slopvac_context::GenreRegistry {
+pub(crate) fn genre_registry() -> &'static slopvac_context::GenreRegistry {
     static GENRES: OnceLock<slopvac_context::GenreRegistry> = OnceLock::new();
     GENRES.get_or_init(|| {
         #[expect(
