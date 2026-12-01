@@ -1,7 +1,7 @@
 //! The `slopvac plugins` command group: its clap tree, the context the binary builds and the
 //! subcommands that run on the library.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -213,7 +213,6 @@ pub struct Runner<'a> {
     loader: Option<&'a dyn PluginLoader>,
     python: Option<PythonBuild<'a>>,
     envs: Option<&'a EnvStore>,
-    executables: BTreeMap<PackId, HashSet<String>>,
     locked: bool,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
@@ -243,7 +242,6 @@ impl<'a> Runner<'a> {
             loader: None,
             python: None,
             envs: None,
-            executables: BTreeMap::new(),
             locked: false,
             #[cfg(feature = "test-support")]
             host_api: None,
@@ -318,14 +316,6 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_envs(mut self, envs: &'a EnvStore) -> Self {
         self.envs = Some(envs);
-        self
-    }
-
-    /// The files that become executable in each plugin's tree, by plugin id, as the plugin
-    /// manifests declare them. `sync` extracts a native archive plugin with exactly these.
-    #[must_use]
-    pub fn with_executables(mut self, executables: BTreeMap<PackId, HashSet<String>>) -> Self {
-        self.executables = executables;
         self
     }
 
@@ -906,7 +896,6 @@ fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     if let Some(python) = runner.python {
         syncer = syncer.with_python(python);
     }
-    syncer = syncer.with_executables(runner.executables.clone());
     let report = syncer.sync(&lock).map_err(|e| RunError::Failed {
         source: cause::sync(&runner.dirs.project_root, &e),
     })?;

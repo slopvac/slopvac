@@ -34,8 +34,8 @@ use slopvac_plugins::oci::{
 use slopvac_plugins::revoke::{RevocationError, RevocationNotice, Revocations};
 use slopvac_plugins::sign::{KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT, PinScope, SignError};
 use slopvac_plugins::sync::{
-    Change, Network, PackState, Store, SyncError, Syncer, available_versions, check_lock, status,
-    update_notices,
+    Change, Network, PackState, Store, SyncError, Syncer, available_versions, check_lock,
+    refuse_revoked, status, update_notices,
 };
 
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
@@ -1408,6 +1408,113 @@ fn a_list_that_names_other_artifacts_installs_normally() {
     assert_eq!(report.packs[0].change, Change::Installed);
     assert_eq!(report.notices, vec![]);
 }
+/// What the cached revocation list holds for the locked entry, in the load-time table below.
+#[derive(Clone, Copy)]
+enum Cached {
+    /// A list that names the locked manifest digest.
+    Digest,
+    /// A list that names the key id the lock records for the signature.
+    Key,
+    /// A list that names another digest and another key.
+    Neither,
+    /// No list: one that names both is served, but none was ever fetched.
+    Nothing,
+    /// A list that no root key of the check signed.
+    Unverified,
+    /// A list in a file that cannot be read.
+    Unreadable,
+}
+
+// A load reads only the cached list. It refuses an entry whose locked artifact or signing key
+// the list names, for data and code plugins alike, loads every entry when no list was ever
+// fetched (threat model R3), and stops on a damaged cache with its code alone, because the
+// cache's detail names the state directory (policies section 1.7).
+#[rstest]
+#[case::data_named_by_digest("data", Cached::Digest)]
+#[case::data_named_by_key("data", Cached::Key)]
+#[case::data_named_by_neither("data", Cached::Neither)]
+#[case::data_with_no_cached_list("data", Cached::Nothing)]
+#[case::data_with_an_unverified_list("data", Cached::Unverified)]
+#[case::data_with_an_unreadable_list("data", Cached::Unreadable)]
+#[case::code_named_by_digest("code", Cached::Digest)]
+#[case::code_named_by_key("code", Cached::Key)]
+#[case::code_named_by_neither("code", Cached::Neither)]
+#[case::code_with_no_cached_list("code", Cached::Nothing)]
+#[case::code_with_an_unverified_list("code", Cached::Unverified)]
+#[case::code_with_an_unreadable_list("code", Cached::Unreadable)]
+fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cached: Cached) {
+    use slopvac_messages::Catalog as _;
+
+    let key = Key::primary();
+    let p = publish(&key, "acme", FILES);
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let state = env.data.path().join("state");
+    let other = Digest::of(b"other").to_string();
+    match cached {
+        Cached::Digest => env.revoke(&[], &[&p.digest]),
+        Cached::Key => env.revoke(&[&p.key_id], &[]),
+        Cached::Nothing => env.revoke(&[&p.key_id], &[&p.digest]),
+        Cached::Neither | Cached::Unverified | Cached::Unreadable => {
+            env.revoke(&["0000000000000000"], &[&other]);
+        }
+    }
+    let fetching = env.revocations(NOW);
+    if !matches!(cached, Cached::Nothing) {
+        fetching.refresh(&client()).unwrap();
+    }
+    let revocations = match cached {
+        Cached::Unverified => Revocations::new(
+            state.clone(),
+            vec![Root::new().public()],
+            env.list.source(),
+            NOW,
+        )
+        .unwrap(),
+        _ => fetching,
+    };
+    if matches!(cached, Cached::Unreadable) {
+        // A directory at the cache path fails to read for every user, root included.
+        let file = revocations.cache_file();
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+    }
+    let fetched = env.list.server.requests().len();
+    let entry = oci_entry("style", &server.registry(), &p.digest, &p.key_id)
+        .replace("kind = \"data\"", &format!("kind = \"{kind}\""));
+    let lock = lock_text(&[entry]);
+
+    let result = refuse_revoked(&lock.packs()[0], &revocations);
+
+    let revoked = |what: String| format!("plugin `style`: {what} is on the revocation list");
+    let expected = match cached {
+        Cached::Digest => Some(("plugin-revoked", revoked(format!("artifact {}", p.digest)))),
+        Cached::Key => Some((
+            "plugin-revoked",
+            revoked(format!("publisher key {}", p.key_id)),
+        )),
+        Cached::Unverified | Cached::Unreadable => Some((
+            "revocation-cache-invalid",
+            "revocation-cache-invalid".to_owned(),
+        )),
+        Cached::Neither | Cached::Nothing => None,
+    };
+    match expected {
+        Some((code, text)) => {
+            let err = result.unwrap_err();
+            let shown = err.to_string();
+            assert_eq!(err.code(), code, "{shown}");
+            // A damaged cache names no path: not the state directory, and no absolute one.
+            assert!(!shown.contains(state.to_string_lossy().as_ref()), "{shown}");
+            assert!(!shown.starts_with('/') && !shown.contains(" /"), "{shown}");
+            assert_eq!(shown, text);
+        }
+        None => result.unwrap(),
+    }
+    // The check fetched neither the list nor the plugin.
+    assert_eq!(env.list.server.requests().len(), fetched);
+    assert_eq!(server.requests().len(), 0);
+}
 
 #[test]
 fn tm27_a_forged_list_fails_online_sync_with_exit_2() {
@@ -2218,7 +2325,6 @@ fn a_cached_manifest_swapped_after_its_digest_check_does_not_change_what_is_veri
 /// Reads of the cache by a loader (`Store::verified_tree`) and by sync.
 #[cfg(unix)]
 mod cache_reads {
-    use std::collections::HashSet;
     use std::fs::OpenOptions;
     use std::os::unix::fs::PermissionsExt;
 
@@ -2315,7 +2421,7 @@ mod cache_reads {
         fn verified(&self, limits: Limits) -> Result<Option<VerifiedTree>, SyncError> {
             self.env
                 .store()
-                .verified_tree(&self.lock.packs()[0], &HashSet::new(), limits)
+                .verified_tree(&self.lock.packs()[0], limits)
         }
     }
 
@@ -2735,6 +2841,27 @@ mod cache_reads {
         );
     }
 
+    /// The loader parses the manifest of a cached archive, which decides the executable set,
+    /// only once the archive matches the digest that the lock pins (threat model E8).
+    #[test]
+    fn a_swapped_archive_is_a_digest_mismatch_and_its_manifest_is_never_parsed() {
+        let c = cached();
+        let manifest = crate::common::plugin_manifest("style", "1.2.0", "code");
+        swap(
+            &c.layer,
+            &targz(&[
+                ("slopvac-plugin.toml", manifest.as_bytes()),
+                ("plugin", b"#!/bin/sh\n"),
+            ]),
+        );
+        let before = slopvac_plugins::extract::manifest_reads();
+
+        let err = c.verified(Limits::default()).unwrap_err();
+
+        assert!(matches!(err, SyncError::DigestMismatch { .. }), "{err:?}");
+        assert_eq!(slopvac_plugins::extract::manifest_reads(), before);
+    }
+
     #[test]
     fn hashing_an_oversize_archive_reads_no_more_than_the_limit_plus_one_byte() {
         let c = cached();
@@ -2749,7 +2876,7 @@ mod cache_reads {
             .store()
             .with_archive_byte_counter(std::sync::Arc::clone(&counter));
 
-        let result = store.verified_tree(&c.lock.packs()[0], &HashSet::new(), limits);
+        let result = store.verified_tree(&c.lock.packs()[0], limits);
 
         assert!(result.is_err(), "{result:?}");
         let consumed = counter.load(std::sync::atomic::Ordering::SeqCst);
@@ -3218,5 +3345,126 @@ mod cache_reads {
             }),
             "{err:?}"
         );
+    }
+}
+
+/// The executable set of an archive source comes from the manifest in the same archive
+/// (threat model E5, TM-43 and TM-46).
+#[cfg(unix)]
+mod executable_set {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// A `.tar.gz` of `files`, each with the mode its tar header gives it.
+    fn archive(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (name, data, mode) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(*mode);
+            header.set_entry_type(tar::EntryType::Regular);
+            builder.append_data(&mut header, name, *data).unwrap();
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&builder.into_inner().unwrap()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    const NATIVE: &str = "[plugin]\ncommand = \"bin/run\"\nnetwork = false\nhooks = []\n\
+        features = { required = [], optional = [] }\n";
+    const PYTHON: &str = "[plugin]\nruntime = \"python\"\npython = \"3.12\"\ncommand = \"bin/run\"\n\
+        network = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
+    const ABSENT: &str = "[plugin]\ncommand = \"bin/absent\"\nnetwork = false\nhooks = []\n\
+        features = { required = [], optional = [] }\n";
+
+    /// Sync, offline, the archive plugin `style` of `kind` whose manifest ends in `plugin`. The
+    /// tar headers give `bin/run` and `lib/tool` mode 0755. Returns the lock and the tree.
+    fn sync_plugin(env: &Env, kind: &str, plugin: &str) -> (Lockfile, PathBuf) {
+        let manifest = format!(
+            "schema_version = 3\nid = \"style\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+             kind = \"{kind}\"\n{plugin}"
+        );
+        let bytes = archive(&[
+            ("slopvac-plugin.toml", manifest.as_bytes(), 0o644),
+            ("bin/run", b"#!/bin/sh\n", 0o755),
+            ("lib/tool", b"#!/bin/sh\n", 0o755),
+        ]);
+        fs::create_dir_all(env.project.path().join("dist")).unwrap();
+        fs::write(env.project.path().join("dist/style.tar.gz"), &bytes).unwrap();
+        let lock = lock_text(&[format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"{kind}\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+             source = \"dist/style.tar.gz\"\ndigest = \"{}\"\n",
+            Digest::of(&bytes)
+        )]);
+        let report = run(env, Network::Offline, &KeyPolicy::default(), &lock).unwrap();
+        (lock, report.packs[0].tree.clone())
+    }
+
+    /// The permission bits of every file under `dir`, by relative path.
+    fn modes(dir: &Path) -> BTreeMap<String, u32> {
+        fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<String, u32>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                let meta = fs::symlink_metadata(&path).unwrap();
+                if meta.is_dir() {
+                    walk(base, &path, out);
+                } else {
+                    let rel = path
+                        .strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned();
+                    out.insert(rel, meta.permissions().mode() & 0o7777);
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    /// Only the `command` of a native code plugin becomes 0555, and the executable list names
+    /// it. A Python or data plugin, or a command that names no file of the archive, gives no
+    /// executable, and sync still installs the tree. Archive modes count for nothing.
+    #[rstest]
+    #[case::native("code", NATIVE, true)]
+    #[case::python("code", PYTHON, false)]
+    #[case::data("data", "", false)]
+    #[case::missing("code", ABSENT, false)]
+    fn sync_makes_only_the_native_command_of_an_archive_executable(
+        #[case] kind: &str,
+        #[case] plugin: &str,
+        #[case] executable: bool,
+    ) {
+        let env = Env::new();
+        let (_, tree) = sync_plugin(&env, kind, plugin);
+
+        let mut want = BTreeMap::from([
+            ("bin/run".to_owned(), if executable { 0o555 } else { 0o444 }),
+            ("lib/tool".to_owned(), 0o444),
+            ("slopvac-plugin.toml".to_owned(), 0o444),
+        ]);
+        if executable {
+            want.insert(".slopvac-exec".to_owned(), 0o444);
+        }
+        assert_eq!(modes(&tree), want);
+        if executable {
+            assert_eq!(fs::read(tree.join(".slopvac-exec")).unwrap(), b"bin/run\n");
+        }
+    }
+
+    /// TM-46: a native command that lost its execute bit is not the locked tree, so an offline
+    /// sync refuses it.
+    #[test]
+    fn tm46_a_command_that_lost_its_execute_bit_is_a_tampered_tree() {
+        let env = Env::new();
+        let (lock, tree) = sync_plugin(&env, "code", NATIVE);
+        fs::set_permissions(tree.join("bin/run"), fs::Permissions::from_mode(0o444)).unwrap();
+
+        let err = run(&env, Network::Offline, &KeyPolicy::default(), &lock).unwrap_err();
+
+        assert_eq!(err.code(), "cache-tampered", "{err:?}");
     }
 }
