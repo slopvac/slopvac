@@ -202,6 +202,19 @@ impl Language {
         }
     }
 
+    /// Whether a fix may edit the comments of this language in this build: the reader knows
+    /// every literal form of the language, so no code or string text reads as a comment.
+    ///
+    /// A tree-sitter grammar parses the whole language. Of the lexer languages only Rust
+    /// qualifies: its raw, byte and C strings, char literals and nested block comments are
+    /// all read. The others miss a form, such as Python's nested f-string quotes, shell
+    /// here-documents, JavaScript template literals and regular expressions, or C++ raw
+    /// strings.
+    #[must_use]
+    pub fn fix_safe(self) -> bool {
+        self == Self::Rust || self.backend() == Backend::TreeSitter
+    }
+
     /// The tree-sitter grammar, when the build links one.
     #[cfg(any(
         feature = "lang-c",
@@ -311,6 +324,9 @@ pub(crate) struct Syntax {
     pub(crate) backslash_char: bool,
     /// Strings may use Lua long brackets, `[[ ... ]]` and `[==[ ... ]==]`.
     pub(crate) long_strings: bool,
+    /// Strings may be Rust raw strings, `r"..."` and `r#"..."#` with an optional `b` or `c`
+    /// prefix. A backslash in one escapes nothing.
+    pub(crate) raw_strings: bool,
     /// A string that is the first statement of a module, class or function body is
     /// documentation (Python).
     pub(crate) docstrings: bool,
@@ -377,6 +393,7 @@ const fn syntax(
         leaders: &[],
         continuation: false,
         long_strings: false,
+        raw_strings: false,
         docstrings: false,
         backslash_char: false,
         blocks,
@@ -402,6 +419,7 @@ const JAVA: Syntax = c_like(&[star(false)], &[TDQ, DQ, CHAR]);
 const GO: Syntax = c_like(&[star(false)], &[BT, DQ, CHAR]);
 const RUST: Syntax = Syntax {
     shebang: SHEBANG,
+    raw_strings: true,
     ..c_like(&[star(true)], &[MDQ, CHAR])
 };
 const SWIFT: Syntax = Syntax {

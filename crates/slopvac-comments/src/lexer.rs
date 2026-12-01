@@ -260,6 +260,11 @@ fn code(
     {
         return Some((at + len, State::Long { close }));
     }
+    if syntax.raw_strings
+        && let Some((len, close)) = raw_string(bytes, at)
+    {
+        return Some((at + len, State::Long { close }));
+    }
     for quote in syntax.strings {
         if !here.starts_with(quote.delim.as_bytes()) {
             continue;
@@ -327,6 +332,23 @@ fn char_literal(text: &str) -> Option<usize> {
     }
     let end = 1 + first.len_utf8();
     (bytes.get(end) == Some(&b'\'')).then_some(end + 1)
+}
+
+/// A Rust raw string opener at `at` and its closer: `r"` and `"`, or `br##"` and `"##`.
+/// The prefix must start a token, so `bar"` is an identifier and a plain string.
+fn raw_string(bytes: &[u8], at: usize) -> Option<(usize, String)> {
+    if at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || matches!(bytes[at - 1], b'_' | 0x80..)) {
+        return None;
+    }
+    let here = &bytes[at..];
+    let prefix = match here {
+        [b'r', ..] => 1,
+        [b'b' | b'c', b'r', ..] => 2,
+        _ => return None,
+    };
+    let hashes = here[prefix..].iter().take_while(|&&b| b == b'#').count();
+    (here.get(prefix + hashes) == Some(&b'"'))
+        .then(|| (prefix + hashes + 1, format!("\"{}", "#".repeat(hashes))))
 }
 
 /// A Lua long-bracket string opener and its closer: `[[` and `]]`, or `[==[` and `]==]`.

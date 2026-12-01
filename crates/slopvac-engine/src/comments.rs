@@ -15,7 +15,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use slopvac_comments::{Fragment, Language, TokenKind as CommentToken};
+use slopvac_comments::{CommentKind, Fragment, Language, TokenKind as CommentToken};
 use slopvac_model::Span;
 use slopvac_parse::{Block, BlockKind, Document, Projection, TokenKind, parse_markdown};
 
@@ -93,6 +93,72 @@ fn extend(text: &mut Vec<Range<usize>>, range: Range<usize>) {
         Some(last) if last.end == range.start => last.end = range.end,
         _ => text.push(range),
     }
+}
+
+/// One comment of a file as a fix must keep it: where it is, what its fragments were
+/// written as, and its decoration, the bytes of the comment between and around its text.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Shape {
+    pub(crate) span: Range<usize>,
+    kinds: Vec<CommentKind>,
+    decoration: Vec<String>,
+}
+
+impl Shape {
+    /// Whether `other` has the same fragment kinds and decoration, wherever it sits.
+    pub(crate) fn same_but_span(&self, other: &Self) -> bool {
+        self.kinds == other.kinds && self.decoration == other.decoration
+    }
+}
+
+/// The comments of `source`, in order.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit.
+pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, EngineError> {
+    let fragments = slopvac_comments::extract(language, source)
+        .map_err(|e| EngineError::Comments(e.to_string()))?;
+    let mut shapes: Vec<(Shape, Vec<Range<usize>>)> = Vec::new();
+    for fragment in &fragments {
+        let comment = fragment.comment_span();
+        let span = comment.start()..comment.end();
+        let text = fragment
+            .projection()
+            .tokens()
+            .iter()
+            .filter(|t| t.kind == CommentToken::Identity)
+            .map(|t| t.src.start()..t.src.end());
+        match shapes.last_mut() {
+            Some((shape, runs)) if shape.span == span => {
+                shape.kinds.push(fragment.kind());
+                runs.extend(text);
+            }
+            _ => shapes.push((
+                Shape {
+                    span,
+                    kinds: vec![fragment.kind()],
+                    decoration: Vec::new(),
+                },
+                text.collect(),
+            )),
+        }
+    }
+    Ok(shapes
+        .into_iter()
+        .map(|(mut shape, runs)| {
+            let mut at = shape.span.start;
+            for run in runs
+                .iter()
+                .chain(std::iter::once(&(shape.span.end..shape.span.end)))
+            {
+                shape
+                    .decoration
+                    .push(source.get(at..run.start).unwrap_or_default().to_owned());
+                at = run.end;
+            }
+            shape
+        })
+        .collect())
 }
 
 /// The `<!-- ... -->` runs of one line, as byte ranges. A run that does not close on its line
