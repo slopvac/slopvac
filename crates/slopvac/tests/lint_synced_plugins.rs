@@ -944,6 +944,79 @@ fn an_untrusted_code_plugin_that_provides_a_file_lint_reads_exits_2_with_plugin_
     );
 }
 
+/// How a test damages the cached revocation list.
+#[derive(Clone, Copy, Debug)]
+enum Damage {
+    /// A cached list whose signature does not verify.
+    Unverified,
+    /// A cached list that the run cannot read: a directory stands where the file belongs.
+    Unreadable,
+}
+
+/// A cached revocation list that does not verify, or that the run cannot read, stops the load
+/// of a data plugin and of a trusted code plugin: the run exits 2 with
+/// `revocation-cache-invalid`, the plugin adds no rule, and the output names no absolute path,
+/// although the cache sits in the state directory (policies.md, section 1.7). A list that was
+/// never fetched is not damaged: with none cached, the plugins load, as
+/// `a_synced_data_plugin_rule_reports_its_finding` and
+/// `a_trusted_code_plugin_rule_reports_its_finding` show.
+#[rstest]
+#[case::data_with_an_unverified_list("data", Damage::Unverified)]
+#[case::data_with_an_unreadable_list("data", Damage::Unreadable)]
+#[case::trusted_code_with_an_unverified_list("code", Damage::Unverified)]
+#[case::trusted_code_with_an_unreadable_list("code", Damage::Unreadable)]
+fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
+    #[case] kind: &str,
+    #[case] damage: Damage,
+) {
+    let sandbox = Sandbox::new();
+    let mut files = vec![("categories/c.json", category())];
+    if kind == "code" {
+        files.push(("bin/acme", String::new()));
+    }
+    sandbox.install(kind, "categories = [\"categories/c.json\"]", &files);
+    if kind == "code" {
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "acme"])
+            .assert()
+            .success();
+    }
+    let cache = sandbox.home().join("state/slopvac/revocations.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    match damage {
+        Damage::Unverified => fs::write(
+            &cache,
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+        )
+        .unwrap(),
+        // A directory at the cache path fails to read for every user, root included, which
+        // a mode-000 file does not.
+        Damage::Unreadable => fs::create_dir(&cache).unwrap(),
+    }
+
+    let out = sandbox
+        .slopvac()
+        .args(["lint", "--format", "json", "doc.md"])
+        .output()
+        .expect("run");
+
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[revocation-cache-invalid]: "),
+        "{stderr}"
+    );
+    let report = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &stdout);
+}
+
 /// A category with `rules`, already-built JSON rule entries, joined by commas.
 fn category_with_rules(id: &str, rules: &str) -> String {
     format!(r#"{{"schema_version":3,"id":"{id}","title":"T","description":"D","rules":[{rules}]}}"#)
