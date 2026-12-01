@@ -47,6 +47,11 @@ struct CachedToken {
     refused: Option<OciError>,
 }
 
+/// A token endpoint reply. Docker's token spec names the field `token` and `OAuth2` names it
+/// `access_token`. GHCR sends only `token`.
+///
+/// Unknown fields: ignored. Registries also send `issued_at`, `scope` and `refresh_token`, and
+/// none of them changes how the client uses the token.
 #[derive(Deserialize)]
 struct Tok {
     token: Option<String>,
@@ -1116,7 +1121,7 @@ fn encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::encode;
+    use super::{Tok, encode};
 
     #[test]
     fn query_encoding_keeps_unreserved_and_escapes_the_rest() {
@@ -1125,5 +1130,23 @@ mod tests {
             "repository%3Aa%2Fb%3Apull%2Cpush"
         );
         assert_eq!(encode("ghcr.io"), "ghcr.io");
+    }
+
+    /// An anonymous pull token from ghcr.io for slopvac/slopvac-revocations, recorded
+    /// 2026-12-01, with the token value redacted.
+    #[test]
+    fn a_recorded_ghcr_token_reply_decodes_with_only_the_token_field() {
+        let raw = include_str!("../../tests/fixtures/recorded/ghcr-token.json");
+        let t: Tok = serde_json::from_str(raw).unwrap();
+        assert_eq!(t.token.as_deref(), Some("REDACTED"));
+        assert_eq!((t.access_token, t.expires_in), (None, None));
+    }
+
+    #[test]
+    fn a_token_reply_with_fields_the_client_does_not_read_still_decodes() {
+        let raw =
+            r#"{"token":"t","expires_in":300,"issued_at":"2026-12-01T00:00:00Z","scope":"x"}"#;
+        let t: Tok = serde_json::from_str(raw).unwrap();
+        assert_eq!((t.token.as_deref(), t.expires_in), (Some("t"), Some(300)));
     }
 }
