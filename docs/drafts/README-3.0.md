@@ -206,14 +206,19 @@ also work. `.slopvac/plugins.lock` records the version, source, and digest of ea
 For a private registry, slopvac takes the first login it finds, in this order: environment
 variables, Docker config logins, then container auth files, then credential helpers.
 
-1. `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`.
-2. `GITHUB_TOKEN`, for `ghcr.io` only.
-3. A static `auths` entry in `$DOCKER_CONFIG/config.json`, or `~/.docker/config.json` when
+1. `SLOPVAC_OCI_TOKEN_<key>`, for the one registry that `<key>` names. To build `<key>`, lowercase the
+   host and write `.` as `_`, `-` as `__` and the port's `:` as `___`, so `registry.example.com`
+   gives `SLOPVAC_OCI_TOKEN_registry_example_com` and `localhost:5000` gives
+   `SLOPVAC_OCI_TOKEN_localhost___5000`. The token goes with the username `slopvac`, or with
+   `SLOPVAC_OCI_USER_<key>` when you set it.
+2. `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`.
+3. `GITHUB_TOKEN`, for `ghcr.io` only.
+4. A static `auths` entry in `$DOCKER_CONFIG/config.json`, or `~/.docker/config.json` when
    `DOCKER_CONFIG` is unset.
-4. A static `auths` entry in the first of these files that exists: `$REGISTRY_AUTH_FILE`,
+5. A static `auths` entry in the first of these files that exists: `$REGISTRY_AUTH_FILE`,
    `$XDG_RUNTIME_DIR/containers/auth.json`, `$XDG_CONFIG_HOME/containers/auth.json`
    (`~/.config` when unset).
-5. The credential helper that the Docker config names, through `credHelpers` for the registry or
+6. The credential helper that the Docker config names, through `credHelpers` for the registry or
    else `credsStore`.
 
 go-containerregistry, the library behind crane, reads the container auth files only when no Docker
@@ -233,8 +238,8 @@ If the helper exists only in an unsafe directory, slopvac does not start it. It 
 without a login and continues when the registry allows that. When the registry demands a login,
 the run stops with exit 2 and the code `credential-helper-untrusted`. The message names the
 directory, relative to the project or as `<external>/<name>`. Tighten the permissions of that
-directory, or sign in with a static `auths` login, `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`,
-or `GITHUB_TOKEN` for `ghcr.io`.
+directory, or sign in with a static `auths` login, `SLOPVAC_OCI_TOKEN_<key>` for that registry,
+`SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`, or `GITHUB_TOKEN` for `ghcr.io`.
 
 #### Docker Desktop on macOS
 
