@@ -113,7 +113,7 @@ The exit codes are those of policies.md, section 3.5. A search that could not re
 | Online, the default index is a rollback | The same, with the code `index-rollback`. Exit 2. |
 | Online, a failed index has no cache | The notice stands, and the index adds no results. Exit 2. |
 | Offline (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) | The search opens no connection and reads the caches only, marked as cached. An index with no cache adds no results and gets the code `offline-network-needed` (policies.md, section 1.3). Exit 2 when any selected index has none, and exit 0 otherwise. |
-| Offline, no selected index has a cache | No results. The error `offline-network-needed` and exit 2. |
+| Offline, no selected index has a cache | No results. The error `offline-network-needed` and exit 2. A cache that is present but fails its check is a refusal, not a missing cache: the search prints that index's notice, such as `index-signature-invalid`, and exits 2. |
 | `--index` names an index that is not configured | The error `index-unknown` and exit 2. |
 | Every selected index is read and no entry matches | No results. Exit 0. |
 
