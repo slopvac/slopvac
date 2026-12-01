@@ -33,7 +33,10 @@ slopvac-plugin-conformance = "slopvac_plugin.conformance.__main__:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/slopvac_plugin"]
 
-# The schemas are the contract, so the wheel carries a copy of them.
-[tool.hatch.build.targets.wheel.force-include]
-"../../schemas/v3/plugin-protocol.schema.json" = "slopvac_plugin/schemas/plugin-protocol.schema.json"
-"../../schemas/v3/common.schema.json" = "slopvac_plugin/schemas/common.schema.json"
+# The schemas are the contract, so the wheel carries a copy of them. hatch_build.py
+# takes them from the sdist copy below, or from the repository in a checkout.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist.force-include]
+"../../schemas/v3/plugin-protocol.schema.json" = "schemas/plugin-protocol.schema.json"
+"../../schemas/v3/common.schema.json" = "schemas/common.schema.json"
