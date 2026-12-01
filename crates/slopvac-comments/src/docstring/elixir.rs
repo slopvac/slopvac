@@ -28,8 +28,6 @@ pub(super) struct Walker {
     /// Nothing but blanks and comments precede this point in its statement.
     statement_start: bool,
     state: State,
-    /// The start of a sigil glued to the next string.
-    sigil: Option<usize>,
     found: Vec<Range<usize>>,
 }
 
@@ -39,7 +37,6 @@ impl Walker {
             depth: 0,
             statement_start: true,
             state: State::Idle,
-            sigil: None,
             found: Vec::new(),
         }
     }
@@ -77,16 +74,19 @@ fn is_doc_attribute(name: &[u8]) -> bool {
     matches!(name, b"moduledoc" | b"doc" | b"typedoc")
 }
 
+/// Whether a literal the lexer shields can be documentation: a string, a charlist, or a
+/// `~s` or `~S` sigil with a quote delimiter. Other sigils, such as `~r/.../` or
+/// `~S(...)`, are code.
+fn is_doc_literal(literal: &[u8]) -> bool {
+    matches!(
+        literal,
+        [b'"' | b'\'', ..] | [b'~', b's' | b'S', b'"' | b'\'', ..]
+    )
+}
+
 impl Visitor for Walker {
-    fn code(&mut self, bytes: &[u8], range: Range<usize>, before_string: bool) {
-        let mut end = range.end;
-        if before_string
-            && end >= range.start + 2
-            && bytes[end - 2] == b'~'
-            && matches!(bytes[end - 1], b's' | b'S')
-        {
-            end -= 2;
-        }
+    fn code(&mut self, bytes: &[u8], range: Range<usize>, _before_string: bool) {
+        let end = range.end;
         let mut at = range.start;
         while at < end {
             let byte = bytes[at];
@@ -123,28 +123,20 @@ impl Visitor for Walker {
                 }
             }
         }
-        if end < range.end {
-            // A sigil glued to the string that follows.
-            if matches!(self.state, State::Attribute) {
-                self.sigil = Some(end);
-            } else {
-                self.token(b'~');
-                self.statement_start = false;
-            }
-        }
     }
 
     fn comment(&mut self) {}
 
-    fn string(&mut self, range: Range<usize>) {
-        let start = self.sigil.take().unwrap_or(range.start);
+    fn string(&mut self, bytes: &[u8], range: Range<usize>) {
         self.state = match std::mem::replace(&mut self.state, State::Idle) {
-            State::Attribute => State::Value(start..range.end),
+            State::Attribute if is_doc_literal(&bytes[range.start..range.end]) => {
+                State::Value(range)
+            }
             State::Ended(value) => {
                 self.found.push(value);
                 State::Idle
             }
-            State::Idle | State::Value(_) => State::Idle,
+            State::Attribute | State::Idle | State::Value(_) => State::Idle,
         };
         self.statement_start = false;
     }

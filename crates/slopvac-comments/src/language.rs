@@ -300,6 +300,10 @@ pub(crate) enum Docstrings {
 }
 
 /// The comment and string delimiters of one language.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent trait of one language's syntax table"
+)]
 #[derive(Debug)]
 pub(crate) struct Syntax {
     /// Line comment markers, checked in order.
@@ -319,6 +323,11 @@ pub(crate) struct Syntax {
     pub(crate) backslash_char: bool,
     /// Strings may use Lua long brackets, `[[ ... ]]` and `[==[ ... ]==]`.
     pub(crate) long_strings: bool,
+    /// Elixir sigils, such as `~S|...|` and `~r/.../`, are strings.
+    pub(crate) sigils: bool,
+    /// A `'` right after a name, a number or a closing bracket is an operator, not the
+    /// start of a char literal (Julia's adjoint, `x'`).
+    pub(crate) adjoint: bool,
     /// Which strings are documentation, such as a Python string that opens a body.
     pub(crate) docstrings: Docstrings,
     /// Block forms, checked in order, before line forms.
@@ -384,6 +393,8 @@ const fn syntax(
         leaders: &[],
         continuation: false,
         long_strings: false,
+        sigils: false,
+        adjoint: false,
         docstrings: Docstrings::None,
         backslash_char: false,
         blocks,
@@ -452,6 +463,7 @@ const SHELL: Syntax = hash(&[], &[MDQ, MSQ, BT]);
 const PERL: Syntax = hash(&[], &[MDQ, MSQ]);
 const ELIXIR: Syntax = Syntax {
     docstrings: Docstrings::Elixir,
+    sigils: true,
     ..hash(&[], &[TDQ, TSQ, MDQ, MSQ])
 };
 const TOML: Syntax = hash(&[], &[TDQ, TSQ, DQ, SQ]);
@@ -472,6 +484,7 @@ const R: Syntax = Syntax {
 };
 const JULIA: Syntax = Syntax {
     docstrings: Docstrings::Julia,
+    adjoint: true,
     ..hash(&[plain("#=", "=#", true)], &[TDQ, DQ, CHAR])
 };
 const POWERSHELL: Syntax = hash(&[plain("<#", "#>", false)], &[MDQ, MSQ]);

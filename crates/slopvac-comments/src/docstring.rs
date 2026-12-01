@@ -30,9 +30,40 @@ pub(crate) fn find(
     match kind {
         Docstrings::None => Vec::new(),
         Docstrings::Python => python(source, comments, strings),
-        Docstrings::Elixir => walk(source, comments, strings, elixir::Walker::new()),
-        Docstrings::Julia => walk(source, comments, strings, julia::Walker::new()),
+        Docstrings::Elixir => {
+            let mut found = walk(source, comments, strings, elixir::Walker::new());
+            found.retain(|range| !cut_interpolation(source.as_bytes(), range, b'#', b'{', b'}'));
+            found
+        }
+        Docstrings::Julia => {
+            let mut found = walk(source, comments, strings, julia::Walker::new());
+            found.retain(|range| !cut_interpolation(source.as_bytes(), range, b'$', b'(', b')'));
+            found
+        }
     }
+}
+
+/// Whether the literal at `range` ends inside an interpolation (`#{` or `$(`). The lexer
+/// ends a string at the first closing quote, so a quote inside an interpolation cuts the
+/// literal short, and its span would be wrong. Such a literal is not a docstring.
+fn cut_interpolation(bytes: &[u8], range: &Range<usize>, sigil: u8, open: u8, close: u8) -> bool {
+    let text = &bytes[range.start..range.end];
+    let mut depth = 0_usize;
+    let mut at = 0;
+    while at < text.len() {
+        match text[at] {
+            b'\\' => at += 1,
+            byte if byte == sigil && depth == 0 && text.get(at + 1) == Some(&open) => {
+                depth = 1;
+                at += 1;
+            }
+            byte if byte == open && depth > 0 => depth += 1,
+            byte if byte == close && depth > 0 => depth -= 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    depth > 0
 }
 
 /// A pass that reads a source as code, comments and strings, in order.
@@ -41,8 +72,9 @@ trait Visitor {
     /// `range.end`, so a prefix glued to it ends the range.
     fn code(&mut self, bytes: &[u8], range: Range<usize>, before_string: bool);
     fn comment(&mut self);
-    /// A terminated string, from its opening to its closing delimiter.
-    fn string(&mut self, range: Range<usize>);
+    /// A terminated string, from its opening to its closing delimiter, or another literal
+    /// the lexer shields, such as a char literal or a sigil.
+    fn string(&mut self, bytes: &[u8], range: Range<usize>);
     fn finish(self) -> Vec<Range<usize>>;
 }
 
@@ -74,7 +106,7 @@ fn walk<V: Visitor>(
         if comment_first {
             visitor.comment();
         } else {
-            visitor.string(range.clone());
+            visitor.string(bytes, range.clone());
         }
         cursor = cursor.max(range.end);
     }

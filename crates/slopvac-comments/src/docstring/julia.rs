@@ -286,8 +286,10 @@ impl Visitor for Walker {
         }
     }
 
-    fn string(&mut self, range: Range<usize>) {
-        let (start, plain) = self.prefix.take().unwrap_or((range.start, true));
+    fn string(&mut self, bytes: &[u8], range: Range<usize>) {
+        let (start, prefix_ok) = self.prefix.take().unwrap_or((range.start, true));
+        // A char literal, such as `'('`, is a value like any other, never documentation.
+        let plain = prefix_ok && bytes[range.start] == b'"';
         let candidate = plain && self.may_document();
         match std::mem::replace(&mut self.state, State::Idle) {
             State::DocMacro if plain => self.found.push(start..range.end),

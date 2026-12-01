@@ -197,3 +197,113 @@ fn line_endings_and_a_byte_order_mark_do_not_change_the_docstrings(
         );
     }
 }
+
+/// The source text of each documentation fragment's comment span, in source order.
+fn doc_spans(language: Language, source: &str) -> Vec<String> {
+    fragments(language, source)
+        .iter()
+        .filter(|fragment| fragment.kind() == CommentKind::Doc)
+        .map(|fragment| {
+            let span = fragment.comment_span();
+            source[span.start()..span.end()].to_owned()
+        })
+        .collect()
+}
+
+#[rstest]
+#[case::paren_char_literal("c = '('\n\"Doc.\"\nf() = 1\n")]
+#[case::bracket_char_literal("c = ']'\n\"Doc.\"\nf() = 1\n")]
+#[case::quote_char_literal("c = '\"'\n\"Doc.\"\nf() = 1\n")]
+#[case::adjoint_after_a_parenthesis("y = (x')'\n\"Doc.\"\nf() = 1\n")]
+#[case::adjoint_after_a_name("y = x' * z'\n\"Doc.\"\nf() = 1\n")]
+#[case::adjoint_inside_brackets("y = [a' b']\n\"Doc.\"\nf() = 1\n")]
+fn a_julia_char_literal_or_adjoint_does_not_hide_a_later_docstring(#[case] source: &str) {
+    assert_eq!(doc_spans(Language::Julia, source), ["\"Doc.\""]);
+}
+
+#[test]
+fn a_julia_char_literal_is_not_a_docstring() {
+    assert_eq!(
+        doc_spans(Language::Julia, "'a'\nf() = 1\n"),
+        Vec::<String>::new()
+    );
+}
+
+#[rstest]
+#[case::parentheses("~S(", ")")]
+#[case::brackets("~S[", "]")]
+#[case::braces("~S{", "}")]
+#[case::angle_brackets("~S<", ">")]
+#[case::pipes("~S|", "|")]
+#[case::slashes("~S/", "/")]
+#[case::lower_case("~s|", "|")]
+#[case::multi_letter("~HTML|", "|")]
+#[case::double_quote_heredoc("~S\"\"\"", "\"\"\"")]
+#[case::single_quote_heredoc("~S'''", "'''")]
+fn an_elixir_sigil_hides_attributes_and_comments(#[case] open: &str, #[case] close: &str) {
+    let source = format!("x = {open}\n@doc \"fake\"\n# fake\n{close}\n@doc \"Real.\"\n");
+    assert_eq!(
+        pairs(Language::Elixir, &source),
+        [(CommentKind::Doc, "Real.".to_owned())],
+        "{source:?}"
+    );
+    assert_eq!(doc_spans(Language::Elixir, &source), ["\"Real.\""]);
+}
+
+#[rstest]
+#[case::double_quote("~S\"", "\"")]
+#[case::single_quote("~S'", "'")]
+fn an_elixir_quote_sigil_hides_comments(#[case] open: &str, #[case] close: &str) {
+    let source = format!("x = {open}\n# fake\n{close}\n@doc \"Real.\"\n");
+    assert_eq!(
+        pairs(Language::Elixir, &source),
+        [(CommentKind::Doc, "Real.".to_owned())],
+        "{source:?}"
+    );
+}
+
+#[test]
+fn an_escaped_sigil_closer_does_not_end_the_sigil() {
+    let source = "x = ~s(a\\) # fake)\n@doc \"Real.\"\n";
+    assert_eq!(
+        pairs(Language::Elixir, source),
+        [(CommentKind::Doc, "Real.".to_owned())]
+    );
+}
+
+#[rstest]
+#[case::elixir_string(Language::Elixir, "@doc \"a #{\"b\"} c\"\n@doc \"Two.\"\n")]
+#[case::elixir_value_split_over_lines(Language::Elixir, "@doc \"x #{\"\n\"}\"\n@doc \"Two.\"\n")]
+#[case::elixir_sigil(Language::Elixir, "@doc ~s\"a #{\"b\"} c\"\n@doc \"Two.\"\n")]
+#[case::julia_string(
+    Language::Julia,
+    "\"Doc $(\"x\") more.\"\nf() = 1\n\"Two.\"\ng() = 2\n"
+)]
+#[case::julia_doc_macro(Language::Julia, "@doc \"Doc $(\"x\").\" f\n\"Two.\"\ng() = 2\n")]
+fn a_docstring_cut_by_a_quote_in_an_interpolation_is_declined(
+    #[case] language: Language,
+    #[case] source: &str,
+) {
+    assert_eq!(doc_spans(language, source), ["\"Two.\""]);
+}
+
+#[rstest]
+#[case::elixir(Language::Elixir, "@doc \"a #{b} c\"\n", "\"a #{b} c\"")]
+#[case::elixir_heredoc(
+    Language::Elixir,
+    "@doc \"\"\"\na #{\"b\"} c\n\"\"\"\n",
+    "\"\"\"\na #{\"b\"} c\n\"\"\""
+)]
+#[case::julia(Language::Julia, "\"Doc $(x).\"\nf() = 1\n", "\"Doc $(x).\"")]
+#[case::julia_triple_quoted(
+    Language::Julia,
+    "\"\"\"\nDoc $(f(\"x\")).\n\"\"\"\nf() = 1\n",
+    "\"\"\"\nDoc $(f(\"x\")).\n\"\"\""
+)]
+fn an_interpolation_the_lexer_bounds_keeps_the_full_span(
+    #[case] language: Language,
+    #[case] source: &str,
+    #[case] literal: &str,
+) {
+    assert_eq!(doc_spans(language, source), [literal]);
+}
