@@ -34,8 +34,17 @@
 //!
 //! # Source code
 //!
-//! The comments of a source file are linted but not fixed. Every finding in one is refused as
-//! [`SkipReason::Protected`], and the file is returned as it is.
+//! A fix in a source file edits comment text only. The edit must lie inside one run of
+//! comment text in the current source, so it never touches code, a string, a comment
+//! delimiter, the decoration of a block comment or a `<!-- ... -->` directive, and a finding
+//! from an older version of the file cannot rewrite code that was a comment. Every byte
+//! outside the edits stays, so the decoration, the line endings and a BOM are kept.
+//!
+//! Links and addresses in a comment are protected as in Markdown. Each comment is read as
+//! Markdown on its own, without its decoration, so a code fence in one never reaches the
+//! next, and the protected spans map back to the source. The reference definitions of all the
+//! comments are shared: a reference in one comment resolves against a definition in another,
+//! with labels matched as `CommonMark` matches them.
 //!
 //! # RST
 //!
@@ -58,12 +67,14 @@ use slopvac_model::{
     Document, Edit, EditError, Finding, Fix, LineCol, RuleId, SourceIndex, Span, apply_edits,
 };
 use slopvac_parse::{
-    BlockKind, Document as Parsed, ParseError, mdx_syntax_spans, parse_markdown, parse_mdx,
+    BlockKind, Document as Parsed, ParseError, Projection, mdx_syntax_spans, parse_markdown,
+    parse_mdx,
 };
 
+use crate::comments;
 use crate::lint::{Engine, EngineError, Input, Kind};
 use crate::prepare::with_html_prose;
-use crate::protect::destinations;
+use crate::protect::{destinations, destinations_with, with_definitions};
 use crate::rst::RstError;
 
 /// Why a finding that carries a fix was left alone.
@@ -74,8 +85,8 @@ pub enum SkipReason {
     /// since the lint run.
     Stale,
     /// The edit touches front matter, inline code, a code block or, in RST, anything but
-    /// plain prose words, it changes the width of text in an RST table, or it sits in the
-    /// comments of a source file, which are never edited.
+    /// plain prose words, it changes the width of text in an RST table, or, in a source file,
+    /// it leaves the comment text it started in.
     Protected,
     /// A fix accepted earlier overlaps the edit.
     Overlap,
@@ -151,11 +162,10 @@ pub fn fix_document(
     changed_lines: Option<&[RangeInclusive<usize>]>,
 ) -> Result<FixReport, FixError> {
     let mut tables = Vec::new();
-    // Comment text is not edited: every fix in a source file is refused. A standalone HTML
-    // file is not edited either. Its findings carry no fix (the lint run drops them), so this
-    // refuses only a fix that a caller built itself.
-    let comments = matches!(input.kind, Kind::Comments(_) | Kind::Html);
-    let protected = if comments {
+    // A standalone HTML file is not edited. Its findings carry no fix (the lint run drops
+    // them), so this refuses only a fix that a caller built itself.
+    let html = input.kind == Kind::Html;
+    let protected = if html {
         Vec::new()
     } else if input.kind != Kind::Rst {
         protected_spans(input)?
@@ -178,7 +188,7 @@ pub fn fix_document(
     let mut skipped = Vec::new();
     for finding in &doc.findings {
         let Some(fix) = &finding.fix else { continue };
-        if comments {
+        if html {
             skipped.push(Skipped {
                 rule_id: finding.rule_id.clone(),
                 start: finding.start,
@@ -303,8 +313,15 @@ fn lines_changed(index: &SourceIndex<'_>, span: Span, ranges: &[RangeInclusive<u
     (first.line()..=last.line()).all(|line| ranges.iter().any(|r| r.contains(&line)))
 }
 
-/// Front matter, inline code and code blocks: text that is never prose.
+/// Front matter, inline code and code blocks: text that is never prose. In a source file,
+/// everything but comment text, and the links and addresses in it.
 fn protected_spans(input: &Input<'_>) -> Result<Vec<Span>, FixError> {
+    if let Kind::Comments(language) = input.kind {
+        let text = comments::read(input.source, language)?;
+        let mut spans = outside(&text.text, input.source.len());
+        spans.extend(comment_destinations(&text.parsed));
+        return Ok(spans);
+    }
     let mut spans = Vec::new();
     let mut body_start = 0;
     if !matches!(input.kind, Kind::Diagram(_))
@@ -319,7 +336,8 @@ fn protected_spans(input: &Input<'_>) -> Result<Vec<Span>, FixError> {
     let parsed: Parsed = match input.kind {
         Kind::Markdown => parse_markdown(input.source, body)?,
         Kind::Mdx => parse_mdx(input.source, body)?,
-        // Source and HTML files never get here: `fix_document` refuses their findings first.
+        // Source and HTML files never get here: source files return above, and
+        // `fix_document` refuses the findings of an HTML file first.
         Kind::Diagram(_) | Kind::Rst | Kind::Html | Kind::Comments(_) => Parsed::default(),
     };
     let parsed = with_html_prose(
@@ -340,6 +358,47 @@ fn protected_spans(input: &Input<'_>) -> Result<Vec<Span>, FixError> {
             .map(|b| b.span),
     );
     Ok(spans)
+}
+
+/// The protected spans of the comments of a file, in source bytes.
+///
+/// Each comment is read as Markdown on its own, in its text without the decoration, so a code
+/// fence in one never reaches the next and indentation from the decoration is not read as an
+/// indented code block. The reference definitions of all the comments are shared: a reference
+/// in one comment is protected when a definition in any comment resolves it.
+fn comment_destinations(comments: &Parsed) -> Vec<Span> {
+    let projections: Vec<&Projection> = comments
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .collect();
+    let texts: Vec<&str> = projections.iter().map(|p| p.text()).collect();
+    with_definitions(&texts, |shared| {
+        projections
+            .iter()
+            .flat_map(|p| {
+                destinations_with(p.text(), 0, shared)
+                    .into_iter()
+                    .map(|found| p.span_for_bytes(found.start(), found.end()))
+            })
+            .collect()
+    })
+}
+
+/// The spans of a source of `len` bytes that lie outside `inside`, which are sorted and do not
+/// overlap.
+fn outside(inside: &[std::ops::Range<usize>], len: usize) -> Vec<Span> {
+    let mut gaps = Vec::new();
+    let mut at = 0;
+    for range in inside.iter().cloned().chain(std::iter::once(len..len)) {
+        if at < range.start
+            && let Ok(span) = Span::new(at, range.start)
+        {
+            gaps.push(span);
+        }
+        at = range.end;
+    }
+    gaps
 }
 
 /// A unified diff of `before` to `after`, headed `a/<path>` and `b/<path>`, with three

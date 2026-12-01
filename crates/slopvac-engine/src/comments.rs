@@ -32,6 +32,9 @@ pub(crate) struct CommentText {
     /// [`CommentText::masked`] with the `<!-- ... -->` runs blanked too: what the rules that
     /// read the source text match, so a rule never matches the id in a directive.
     pub(crate) lexical: String,
+    /// The source ranges of comment text, in order, with contiguous runs merged and the
+    /// `<!-- ... -->` runs left out. A fix may only edit inside one of them.
+    pub(crate) text: Vec<Range<usize>>,
 }
 
 /// Extract the comments of `source` within the default work limits.
@@ -44,12 +47,24 @@ pub(crate) fn read(source: &str, language: Language) -> Result<CommentText, Engi
         .map_err(|e| EngineError::Comments(e.to_string()))?;
     let mut parsed = Document::default();
     let mut masked = source.as_bytes().to_vec();
+    let mut text: Vec<Range<usize>> = Vec::new();
     let mut kept = 0;
     for fragment in &fragments {
         for token in fragment.projection().tokens() {
             if token.kind == CommentToken::Identity {
                 blank(&mut masked, kept, token.src.start());
                 kept = token.src.end();
+                let start = token.src.start();
+                let mut last = 0;
+                for run in html_runs(&token.text)
+                    .into_iter()
+                    .chain(std::iter::once(token.text.len()..token.text.len()))
+                {
+                    if last < run.start {
+                        extend(&mut text, start + last..start + run.start);
+                    }
+                    last = run.end;
+                }
             }
         }
         parsed.blocks.push(block(fragment)?);
@@ -68,7 +83,16 @@ pub(crate) fn read(source: &str, language: Language) -> Result<CommentText, Engi
         parsed,
         masked,
         lexical,
+        text,
     })
+}
+
+/// Add `range` to the sorted runs in `text`, merged with the last run when the two touch.
+fn extend(text: &mut Vec<Range<usize>>, range: Range<usize>) {
+    match text.last_mut() {
+        Some(last) if last.end == range.start => last.end = range.end,
+        _ => text.push(range),
+    }
 }
 
 /// The `<!-- ... -->` runs of one line, as byte ranges. A run that does not close on its line

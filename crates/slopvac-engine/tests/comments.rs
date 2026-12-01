@@ -20,7 +20,7 @@ use slopvac_comments::Language;
 use slopvac_engine::{
     DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, SkipReason, fix_document,
 };
-use slopvac_model::{Document, NoticeLevel};
+use slopvac_model::{Document, Edit, Extent, Fix, NoticeLevel, Span};
 
 /// A directive that allows the `dull` rule. `@` stands for it in the sources below.
 const ALLOW: &str = "<!-- slopvac-allow: rule=core:cat.dull reason=dead-metaphor -->";
@@ -329,19 +329,209 @@ fn fixed(language: Language, source: &str) -> slopvac_engine::FixReport {
     fix_document(&e, &input, &doc, None).unwrap()
 }
 
-/// Comments are linted and not fixed: the file stays as it is, and each fix is refused.
+/// A fix edits comment text only: the delimiter, the decoration, the line endings, a BOM and
+/// the case of the match are kept.
 #[rstest]
-#[case::line_comment(Language::Rust, "// leverage it\n")]
-#[case::trailing_comment(Language::Python, "x = 1  # leverage it\n")]
-#[case::block_comment(Language::JavaScript, "/*\n * leverage it\n */\n")]
-#[case::crlf_and_bom(Language::Shell, "\u{feff}# leverage\r\n# it\r\n")]
-fn a_fix_in_a_comment_is_refused_and_the_file_is_unchanged(
+#[case::line_comment(Language::Rust, "// leverage it\n", "// use it\n")]
+#[case::trailing_comment(Language::Python, "x = 1  # leverage it\n", "x = 1  # use it\n")]
+#[case::star_column_is_kept(
+    Language::JavaScript,
+    "/*\n * leverage it\n */\n",
+    "/*\n * use it\n */\n"
+)]
+#[case::crlf_is_kept(Language::Shell, "# leverage\r\n# it\r\n", "# use\r\n# it\r\n")]
+#[case::bom_is_kept(Language::Shell, "\u{feff}# leverage\n", "\u{feff}# use\n")]
+#[case::case_is_kept(Language::Shell, "# Leverage it\n", "# Use it\n")]
+fn a_fix_changes_comment_text_only(
     #[case] language: Language,
     #[case] source: &str,
+    #[case] expected: &str,
 ) {
     let report = fixed(language, source);
+    assert_eq!(report.text, expected);
+    assert_eq!(report.applied, 1);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+}
+
+/// A match that crosses a comment delimiter is reported, and the lint run gives it no fix.
+#[rstest]
+#[case::line_comments("// make use\n// of it\n")]
+#[case::block_comment_lines("/* make use\n * of it */\n")]
+fn a_match_across_a_delimiter_is_reported_with_no_fix(#[case] source: &str) {
+    let e = swaps();
+    let input = Input::comments("f", source, Language::Rust);
+    let doc = e.lint(&input).unwrap();
+    assert_eq!(doc.findings.len(), 1);
+    assert!(doc.findings[0].fix.is_none());
+    let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
+}
+
+/// A fix that a caller built across a comment delimiter is refused: it would delete the
+/// delimiter of the next line.
+#[test]
+fn a_fix_across_a_delimiter_is_refused() {
+    let e = swaps();
+    let source = "// make use\n// of it\n";
+    let input = Input::comments("f", source, Language::Rust);
+    let mut doc = e.lint(&input).unwrap();
+    let finding = doc.findings.first_mut().unwrap();
+    // `make use\n// of` is at bytes 3 to 17.
+    let span = Span::new(3, 17).unwrap();
+    let end = finding.extent.unwrap().end;
+    finding.extent = Some(Extent { span, end });
+    finding.matched_text = source[3..17].to_owned();
+    finding.fix = Some(
+        Fix::new(vec![Edit {
+            span,
+            text: "use".to_owned(),
+        }])
+        .unwrap(),
+    );
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+}
+
+/// An address or a link destination in a comment decides where a link goes, so a fix leaves
+/// it alone. The prose around it is still fixed.
+#[rstest]
+#[case::url(
+    "// see https://example.com/leverage and leverage it\n",
+    "// see https://example.com/leverage and use it\n"
+)]
+#[case::link_destination(
+    "// [docs](leverage.md) leverage it\n",
+    "// [docs](leverage.md) use it\n"
+)]
+#[case::autolink(
+    "// <https://example.com/leverage> leverage\n",
+    "// <https://example.com/leverage> use\n"
+)]
+fn a_fix_leaves_links_and_addresses_in_a_comment_alone(
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
+    let report = fixed(Language::Rust, source);
+    assert_eq!(report.text, expected);
+    assert_eq!(report.applied, 1);
+    let [skipped] = report.skipped.as_slice() else {
+        panic!("{:?}", report.skipped)
+    };
+    assert_eq!(skipped.reason, SkipReason::Protected);
+}
+
+/// A finding from an older version of the file is refused when its bytes are no longer comment
+/// text, even if they read the same at the same offset.
+#[rstest]
+#[case::now_a_string("x = 1  # leverage\n", "x = 1;s=\"leverage\"\n")]
+#[case::now_code("x = 1  # leverage\n", "x = 1;   leverage\n")]
+#[case::now_directive_text("#     leverage\n", "# <!--leverage -->\n")]
+fn a_stale_fix_cannot_rewrite_text_that_was_a_comment(#[case] before: &str, #[case] after: &str) {
+    let e = swaps();
+    let doc = e
+        .lint(&Input::comments("f", before, Language::Python))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 1);
+    assert_eq!(before.find("leverage"), after.find("leverage"));
+    let report = fix_document(
+        &e,
+        &Input::comments("f", after, Language::Python),
+        &doc,
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.text, after);
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+}
+
+/// The destination of a link in a comment stays, whatever the decoration in front of it: a doc
+/// comment and a trailing comment start far from the margin, and a block doc comment indented
+/// past three columns would read as an indented code block with the decoration kept.
+#[rstest]
+#[case::doc_comment(
+    Language::Rust,
+    "/// [docs](leverage.md) leverage it\n",
+    "/// [docs](leverage.md) use it\n"
+)]
+#[case::trailing_comment(
+    Language::Rust,
+    "let x = 1; // [docs](leverage.md) leverage it\n",
+    "let x = 1; // [docs](leverage.md) use it\n"
+)]
+#[case::block_doc_comment(
+    Language::JavaScript,
+    "/**\n      * [docs](leverage.md) leverage it\n      */\n",
+    "/**\n      * [docs](leverage.md) use it\n      */\n"
+)]
+fn a_relative_destination_in_a_comment_is_protected(
+    #[case] language: Language,
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
+    let report = fixed(language, source);
+    assert_eq!(report.text, expected);
+    assert_eq!(report.applied, 1);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+}
+
+/// A reference link is named by its label, and its definition may sit in another paragraph or
+/// another comment: neither the reference nor the definition is rewritten. Labels match as
+/// `CommonMark` matches them, with Unicode case folding, so `ß` finds `SS`.
+#[rstest]
+#[case::shortcut("// See [leverage] for more.\n//\n// [leverage]: https://example.com/docs\n")]
+#[case::collapsed("// See [leverage][] for more.\n//\n// [leverage]: https://example.com/docs\n")]
+#[case::explicit(
+    "// See [the text][leverage] for more.\n//\n// [leverage]: https://example.com/docs\n"
+)]
+#[case::definition_in_another_comment(
+    "// See [leverage] for more.\nlet x = 1;\n// [leverage]: https://example.com/docs\n"
+)]
+#[case::collapsed_in_another_comment(
+    "// See [leverage][] for more.\nlet x = 1;\n// [leverage]: https://example.com/docs\n"
+)]
+#[case::explicit_in_another_comment(
+    "// See [the text][leverage] for more.\nlet x = 1;\n// [leverage]: https://example.com/docs\n"
+)]
+#[case::case_folded_label(
+    "// See [leverage \u{df}] for more.\nlet x = 1;\n// [leverage SS]: https://example.com/docs\n"
+)]
+fn a_reference_link_and_its_definition_are_protected(#[case] source: &str) {
+    let report = fixed(Language::Rust, source);
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.skipped.len(), 2);
+    assert!(
+        report
+            .skipped
+            .iter()
+            .all(|s| s.reason == SkipReason::Protected)
+    );
+}
+
+/// Brackets with no definition in any comment are prose, and a fix rewrites them.
+#[test]
+fn an_unresolved_reference_is_prose() {
+    let report = fixed(Language::Rust, "// See [leverage] for more.\n");
+    assert_eq!(report.text, "// See [use] for more.\n");
+    assert_eq!(report.applied, 1);
+}
+
+/// A code fence opened in one comment does not reach the next: a Markdown link in a later
+/// comment, past executable code, is still a link.
+#[test]
+fn an_open_fence_in_one_comment_does_not_hide_a_link_in_the_next() {
+    let source = "// ```\nlet x = 1;\n// [docs](leverage.md) leverage it\n";
+    let report = fixed(Language::Rust, source);
+    assert_eq!(
+        report.text,
+        "// ```\nlet x = 1;\n// [docs](leverage.md) use it\n"
+    );
+    assert_eq!(report.applied, 1);
     assert_eq!(report.skipped.len(), 1);
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
@@ -350,6 +540,8 @@ fn a_fix_in_a_comment_is_refused_and_the_file_is_unchanged(
 #[rstest]
 #[case::tokens(json!({}), "# @\n# fine\n", 0)]
 #[case::raw(json!({"scope": "raw"}), "# @\n# fine\n", 0)]
+#[case::html_comment(json!({}), "# fine <!-- dull -->\n", 0)]
+#[case::raw_html_comment(json!({"scope": "raw"}), "# fine <!-- dull -->\n", 0)]
 #[case::prose_beside_an_html_comment_is_read(json!({}), "# dull <!-- note -->\n", 1)]
 fn directive_text_is_not_matched(#[case] extra: Value, #[case] source: &str, #[case] n: usize) {
     let mut allow = tokens("dull", "dull", &extra);
