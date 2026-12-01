@@ -71,8 +71,7 @@ def published_patterns() -> list[tuple[str, str, str]]:
 def uncompilable(patterns: list[str]) -> list[dict]:
     """The patterns that Node refuses to compile with the ``u`` flag, with its error text."""
     node = shutil.which("node")
-    if node is None:
-        pytest.fail("node is not on PATH and SLOPVAC_REQUIRE_NODE is set")
+    assert node is not None, "node is not on PATH and SLOPVAC_REQUIRE_NODE is set"
     done = subprocess.run(
         [node, "-e", _NODE_SCRIPT],
         input=json.dumps(patterns),
