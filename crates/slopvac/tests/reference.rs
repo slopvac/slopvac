@@ -15,6 +15,8 @@ use slopvac_cli::rule_catalog::Catalog;
 use slopvac_rules::MatchKind;
 use snapbox::cmd::{Command, cargo_bin};
 
+mod stderr_mode;
+
 fn slopvac(dir: &Path) -> Command {
     let mut cmd = Command::new(cargo_bin!("slopvac"));
     for var in [
@@ -23,6 +25,9 @@ fn slopvac(dir: &Path) -> Command {
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
     ] {
+        cmd = cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd = cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1")

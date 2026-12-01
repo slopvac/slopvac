@@ -16,6 +16,7 @@ use std::panic::Location;
 
 use slopvac_sanitize::workflow_data;
 
+use crate::cli_messages::IoMessage;
 use crate::env::Env;
 
 /// Set to a non-empty value by a caller that escapes the stderr of the binary itself. It
@@ -116,18 +117,29 @@ pub fn panic_report(
     message: &str,
     backtrace: &Backtrace,
 ) -> String {
-    let mut out = String::new();
-    let _ = match location {
-        Some(at) => writeln!(out, "thread '{thread}' panicked at {at}:\n{message}"),
-        None => writeln!(out, "thread '{thread}' panicked:\n{message}"),
-    };
+    let mut out = match location {
+        Some(at) => IoMessage::PanicAt {
+            thread: thread.to_owned(),
+            location: at.to_string(),
+        },
+        None => IoMessage::Panic {
+            thread: thread.to_owned(),
+        },
+    }
+    .text();
+    out.push('\n');
+    out.push_str(message);
+    out.push('\n');
     match backtrace.status() {
         BacktraceStatus::Captured => {
-            let _ = write!(out, "stack backtrace:\n{backtrace}");
+            out.push_str(&IoMessage::PanicBacktrace.text());
+            out.push('\n');
+            let _ = write!(out, "{backtrace}");
         }
-        BacktraceStatus::Disabled => out.push_str(
-            "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
-        ),
+        BacktraceStatus::Disabled => {
+            out.push_str(&IoMessage::PanicBacktraceNote.text());
+            out.push('\n');
+        }
         _ => {}
     }
     out
