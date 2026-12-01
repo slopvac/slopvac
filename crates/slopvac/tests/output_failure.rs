@@ -93,3 +93,16 @@ fn lint_report_write_and_flush_failures_exit_2_with_a_code() {
         assert!(stderr.starts_with("error[output-failed]: "), "{stderr}");
     }
 }
+
+#[test]
+fn plugins_validate_write_failures_exit_2_with_the_output_code() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let plugin = dir.path().join("acme");
+    let plugin = plugin.to_str().expect("utf-8 path");
+    let mut sink = Vec::new();
+    let (code, stderr) = run(&["plugins", "new", "acme", "--dir", plugin], &mut sink);
+    assert_eq!(code, ExitCode::SUCCESS, "{stderr}");
+    let (code, stderr) = run(&["plugins", "validate", plugin], &mut FailingWriter);
+    assert_eq!(code, ExitCode::from(2));
+    assert!(stderr.starts_with("error[output-failed]: "), "{stderr}");
+}

@@ -637,24 +637,38 @@ impl Packs {
     }
 
     /// The core pack followed by the plugin whose files are in the directory `dir`, checked as
-    /// a lint run checks a synced plugin: the same budgets under `limits`, the same tagger
-    /// rule for `reserved`, and the same rule id check, with the rules of `built_in` counted
-    /// as the core's. The plugin is read in place, with no lock, store, signature or trust
-    /// check, so its author can check it before it is published.
+    /// a lint run checks a synced plugin: the same `slopvac_api` check before anything past the
+    /// manifest is read, the same budgets under `limits`, the same tagger rule for `reserved`,
+    /// the same rule id check, with the rules of `built_in` counted as the core's, and the same
+    /// check of what the plugin requires of `core`. The plugin is read in place, with no lock,
+    /// store, signature or trust check, so its author can check it before it is published. Its
+    /// requirements on other plugins are not checked, because no lock names them.
     ///
     /// # Errors
-    /// As [`LoadedPack::load_within`] for either pack, and as [`Packs::new_within`].
+    /// [`SyncedError::ApiUnsupported`] and [`SyncedError::RequirementUnmet`], and
+    /// [`SyncedError::Pack`] as [`LoadedPack::load_within`] for either pack and as
+    /// [`Packs::new_within`].
     pub fn with_dir_within(
         dir: &std::path::Path,
         limits: Limits,
         reserved: &[String],
         built_in: &[&RuleSet],
-    ) -> Result<Self, PackError> {
+    ) -> Result<Self, crate::SyncedError> {
         let mut budget = Budget::new(limits);
         let core = LoadedPack::load_within(&crate::core_source(), Source::Core, &mut budget)?;
-        let plugin =
-            LoadedPack::load_within(&crate::DirSource::new(dir), Source::Pack, &mut budget)?;
-        Self::new_checked(vec![core, plugin], limits, reserved, built_in)
+        let plugin = LoadedPack::load_checked(
+            &crate::DirSource::new(dir),
+            Source::Pack,
+            &mut budget,
+            crate::synced::check_api,
+        )?;
+        crate::synced::check_core_requirements(&plugin)?;
+        Ok(Self::new_checked(
+            vec![core, plugin],
+            limits,
+            reserved,
+            built_in,
+        )?)
     }
 
     /// The core pack from the copy inside the binary.
