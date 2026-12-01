@@ -13,11 +13,16 @@ use slopvac_text::{Pattern, TextError};
 
 use crate::model::{Match, MatchKind, PatternMatch, SubstitutionMatch, TokensMatch};
 
-/// Values the loader substitutes into patterns.
+/// Values the loader substitutes into patterns, and how it compiles them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompileOptions {
     /// The locale allow list behind the `allowed-words` placeholder source.
     pub allowed_words: Vec<String>,
+    /// Compile the patterns of the built-in core pack for the PCRE2 JIT, where the target has
+    /// one. A command that matches text sets it; a command that only lists or describes rules
+    /// leaves it off, because JIT code raises peak memory. Plugin patterns run on the
+    /// interpreter either way.
+    pub jit: bool,
 }
 
 /// A lexical rule's pattern did not compile.
@@ -364,6 +369,7 @@ mod tests {
         let words = ["Zeta", "Alpha", "not a word", "Beta1", "beta"];
         let options = CompileOptions {
             allowed_words: words.map(String::from).to_vec(),
+            ..CompileOptions::default()
         };
         let c = compile(&m, &options).unwrap().unwrap();
         assert!(

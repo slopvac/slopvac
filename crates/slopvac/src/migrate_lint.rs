@@ -10,7 +10,7 @@ use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, Purpose};
 
 /// The file name of a 3.0 config.
 const CONFIG_NAME: &str = "slopvac.toml";
@@ -22,13 +22,13 @@ pub struct MigrateConfigure {
 }
 
 impl MigrateConfigure {
-    /// A resolver over the shipped rules.
+    /// A resolver over the shipped rules, built for matching: migrate lints each document.
     ///
     /// # Errors
     /// `rules-unavailable` when the shipped rules do not load.
     pub fn load() -> Result<Self, CliError> {
         Ok(Self {
-            rules: Catalog::load()?,
+            rules: Catalog::load_for(Purpose::Match)?,
         })
     }
 }

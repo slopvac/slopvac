@@ -29,7 +29,7 @@ use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::redact;
-use crate::rule_catalog::{Catalog, RunPlugins};
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 use crate::severity::messages::SeverityMessage;
 use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
@@ -509,7 +509,7 @@ impl Linter for EngineLinter {
         // Open the root once, before any file is collected, so a later swap of its path for
         // a link cannot move a fix elsewhere.
         let root = request.fix.then(|| Root::open(&request.root));
-        match prepare(request, &mut run) {
+        match prepare(request, &mut run, Purpose::Match) {
             Ok((rules, items)) => lint_items(request, root.as_ref(), items, &rules, run),
             Err(err) => failed(request, run, &err),
         }
@@ -517,7 +517,9 @@ impl Linter for EngineLinter {
 
     fn explain_config(&self, request: &LintRequest) -> ExplainOutcome {
         let mut run = Run::default();
-        let (catalog, items) = match prepare(request, &mut run) {
+        // The explanation resolves settings and matches no rule against the text, so its
+        // rules skip the JIT.
+        let (catalog, items) = match prepare(request, &mut run, Purpose::Describe) {
             Ok(prepared) => prepared,
             Err(err) => {
                 let refusal = failed(request, run, &err);
@@ -620,8 +622,13 @@ fn redact_urls(value: &mut serde_json::Value) {
     }
 }
 
-/// Load the configs, the rules and the inputs of a run, or say why it cannot start.
-fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>), CliError> {
+/// Load the configs, the rules for `purpose` and the inputs of a run, or say why it cannot
+/// start.
+fn prepare(
+    request: &LintRequest,
+    run: &mut Run,
+    purpose: Purpose,
+) -> Result<(Catalog, Vec<Item>), CliError> {
     let mut configs = Configs {
         discovery: Discovery::new(lint_settings::presets()),
         explicit: None,
@@ -643,7 +650,7 @@ fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>),
         .of(&request.root)
         .map_err(|err| config_error(&err, &request.root))?;
     let plugins = RunPlugins::of(root_config.as_deref())?;
-    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts())?;
+    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     run.notices
         .extend(validate_configs(request, &configs, &rules)?);
     let items = collect(request, &configs, run)?;
