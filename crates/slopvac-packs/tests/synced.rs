@@ -1802,6 +1802,7 @@ fn a_budget_refusal_renders_no_tree_path() {
 #[case::cycle(SyncedError::RequiresCycle { cycle: vec!["a".into(), "a".into()] }, Some("plugin-requires-cycle"))]
 #[case::unmet(SyncedError::RequirementUnmet { id: "a".into(), needs: "b".into(), requirement: ">=1".into() }, Some("plugin-requirement-unmet"))]
 #[case::untrusted(SyncedError::Untrusted { id: "a".into() }, Some("plugin-untrusted"))]
+#[case::no_trustable_launch(SyncedError::NoTrustableLaunch { id: "a".into() }, Some("plugin-untrusted"))]
 #[case::changed_after_trust(SyncedError::ChangedAfterTrust { id: "a".into() }, Some("plugin-hash-mismatch"))]
 #[case::trust_unchecked(SyncedError::TrustUnchecked { id: "a".into(), source: TrustQueryError::StoreUnreadable }, Some("plugins-store-failed"))]
 fn every_error_reports_its_catalog_code(#[case] error: SyncedError, #[case] code: Option<&str>) {

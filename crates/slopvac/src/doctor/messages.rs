@@ -196,10 +196,10 @@ pub(super) enum Doctor {
         /// The stable code of the refusal.
         code: String,
     },
-    /// One locked code plugin that awaits `plugins trust`. The report indents it by two spaces
-    /// under the lockfile line.
+    /// One locked plugin that awaits `plugins trust` for the code plugin `trust`: itself, or a
+    /// code plugin it requires. The report indents it by two spaces under the lockfile line.
     #[code("cli-doctor-line-plugin-item-awaiting-trust")]
-    #[text("{id} {version} ({kind}) {state}, awaiting trust: run `slopvac plugins trust {id}`")]
+    #[text("{id} {version} ({kind}) {state}, awaiting trust: run `slopvac plugins trust {trust}`")]
     LinePluginItemAwaitingTrust {
         /// The plugin id.
         id: String,
@@ -209,6 +209,8 @@ pub(super) enum Doctor {
         kind: String,
         /// The state id.
         state: String,
+        /// The id of the code plugin that `plugins trust` takes.
+        trust: String,
     },
     /// The trust store line.
     #[code("cli-doctor-line-trust")]

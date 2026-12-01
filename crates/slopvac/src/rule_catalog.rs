@@ -22,7 +22,7 @@ mod synced;
 
 use messages::RuleCatalogError;
 pub use messages::message_entries;
-pub(crate) use synced::RunPlugins;
+pub(crate) use synced::{Refused, RunPlugins};
 
 const FILES: [(&str, &str); 26] = [
     (
@@ -233,14 +233,14 @@ impl Catalog {
     /// [`Catalog::load_with`] does, and keep nothing.
     ///
     /// # Errors
-    /// The refusal of a plugin that does not load, under its own code.
+    /// The refusal of a plugin that does not load, under its own code, with its typed cause.
     pub(crate) fn check_plugins(
         &self,
         plugins: &RunPlugins,
         reserved: &[String],
-    ) -> Result<(), CliError> {
+    ) -> Result<(), Refused> {
         let built_in: Vec<&RuleSet> = self.sets.iter().map(AsRef::as_ref).collect();
-        plugins.load(reserved, &built_in).map(drop)
+        plugins.load_typed(reserved, &built_in).map(drop)
     }
 
     /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule.

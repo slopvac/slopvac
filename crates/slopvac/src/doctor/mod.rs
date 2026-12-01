@@ -312,37 +312,40 @@ struct Load {
     /// plugin loads.
     #[schemars(schema_with = "schema::nullable_code")]
     code: Option<&'static str>,
+    /// The code plugin that `plugins trust` clears, when a missing approval is the cause. It
+    /// is the plugin itself or one it requires. Only the text report shows it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    awaiting_trust: Option<String>,
 }
 
 impl Load {
-    fn of(result: Result<(), &'static str>) -> Self {
+    fn of(result: Result<(), load::Refusal>) -> Self {
         match result {
             Ok(()) => Self {
                 status: "loaded",
                 code: None,
+                awaiting_trust: None,
             },
-            Err(code) => Self {
+            Err(refusal) => Self {
                 status: "refused",
-                code: Some(code),
+                code: Some(refusal.code),
+                awaiting_trust: refusal.awaiting_trust,
             },
         }
     }
 
-    /// The refusal of a code plugin that `plugins trust` has not recorded: a normal state of an
+    /// A refusal that the loader says only an approval is missing for: a normal state of an
     /// install, which `plugins trust` ends.
-    fn awaits_trust(&self) -> bool {
-        self.code == Some(untrusted_code())
+    const fn awaits_trust(&self) -> bool {
+        self.awaiting_trust.is_some()
     }
 
-    /// A refusal other than [`Load::awaits_trust`]: the plugin is broken, revoked or refused.
-    fn fails_the_check(&self) -> bool {
+    /// A refusal other than [`Load::awaits_trust`]: the plugin is broken, revoked or refused,
+    /// or its launch cannot be trusted.
+    const fn fails_the_check(&self) -> bool {
         self.code.is_some() && !self.awaits_trust()
     }
-}
-
-/// The code of a code plugin with no recorded trust, from the plugin host's catalog.
-fn untrusted_code() -> &'static str {
-    slopvac_plugins::PluginError::Untrusted(String::new()).slopvac_code()
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -889,11 +892,17 @@ impl Report {
                     kind,
                     state,
                 },
-                Some(load) if load.awaits_trust() => Doctor::LinePluginItemAwaitingTrust {
+                // The advice names the code plugin that `plugins trust` takes, which is a
+                // dependency when the entry is a data plugin that requires it.
+                Some(Load {
+                    awaiting_trust: Some(trust),
+                    ..
+                }) => Doctor::LinePluginItemAwaitingTrust {
                     id,
                     version,
                     kind,
                     state,
+                    trust: trust.clone(),
                 },
                 Some(Load {
                     code: Some(code), ..
@@ -968,12 +977,12 @@ mod tests {
     struct Loads;
 
     impl load::PluginLoad for Loads {
-        fn load(&self, _: &Path, _: &slopvac_plugins::lock::PackId) -> Result<(), &'static str> {
+        fn load(&self, _: &Path, _: &slopvac_plugins::lock::PackId) -> Result<(), load::Refusal> {
             Ok(())
         }
     }
 
-    fn entry(state: &'static str, load: Option<Result<(), &'static str>>) -> PackEntry {
+    fn entry(state: &'static str, load: Option<Result<(), load::Refusal>>) -> PackEntry {
         PackEntry {
             id: "acme".into(),
             version: "1.0.0".into(),
@@ -983,13 +992,24 @@ mod tests {
         }
     }
 
+    /// A refusal that only an approval of the code plugin `trust` is missing for.
+    fn awaiting(trust: &str) -> load::Refusal {
+        load::Refusal {
+            code: "plugin-untrusted",
+            awaiting_trust: Some(trust.to_owned()),
+        }
+    }
+
     #[test]
     fn the_load_of_a_plugin_is_in_its_entry_and_its_line_and_absent_without_a_load() {
         let mut r = report("3.0.0", None);
         r.plugins.items = vec![
             entry("recorded", Some(Ok(()))),
-            entry("in-place", Some(Err("plugin-untrusted"))),
-            entry("recorded", Some(Err("plugin-revoked"))),
+            entry("in-place", Some(Err(awaiting("base")))),
+            entry(
+                "recorded",
+                Some(Err(load::Refusal::other("plugin-revoked"))),
+            ),
             entry("tampered", None),
         ];
         let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
@@ -1010,7 +1030,7 @@ mod tests {
         );
         assert!(
             text.contains(
-                "  acme 1.0.0 (code) in-place, awaiting trust: run `slopvac plugins trust acme`\n"
+                "  acme 1.0.0 (code) in-place, awaiting trust: run `slopvac plugins trust base`\n"
             ),
             "{text}"
         );
@@ -1024,9 +1044,10 @@ mod tests {
     #[test]
     fn only_a_refusal_other_than_awaiting_trust_fails_the_check() {
         assert!(!Load::of(Ok(())).fails_the_check());
-        assert!(!Load::of(Err(untrusted_code())).fails_the_check());
-        assert!(Load::of(Err("plugin-revoked")).fails_the_check());
-        assert!(Load::of(Err("plugin-rule-id-collision")).fails_the_check());
+        assert!(!Load::of(Err(awaiting("acme"))).fails_the_check());
+        // The code alone does not decide: a launch that no trust covers has the same code.
+        assert!(Load::of(Err(load::Refusal::other("plugin-untrusted"))).fails_the_check());
+        assert!(Load::of(Err(load::Refusal::other("plugin-revoked"))).fails_the_check());
     }
 
     #[test]
