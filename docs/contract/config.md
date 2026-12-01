@@ -103,6 +103,10 @@ Both forms keep these guarantees:
 - Each input resolves as a lint run of the same input resolves it: with its own `slopvac:` block, its inline directives and its genre. The record holds the settings that lint applies to that input.
 - The config root is `.` for the working directory, the path relative to the working directory for a directory below it, and `<external>/<name>` for any other directory (policies.md, section 1.7). The root and the path metadata (the input path, the config files and the origins) never carry an absolute path.
 - Values are printed as configured, except that a value that is a URL is printed without its user-info, query and fragment. This includes the values that the `slopvac:` block and inline directives set.
+- Both forms must also apply these redactions to values. Slopvac does not apply them yet:
+  - A setting whose value is a file path, such as an entry of `terms.files`, shows relative to the config root when the file is under it. Any other path shows as `<external>/<file name>` (policies.md, section 1.7).
+  - A URL inside a longer value shows as `<scheme>://<host>/...`, with the port when the URL names one. Its user-info, path, query and fragment do not appear.
+  - The warning notice of a refused `slopvac lint --format json` run carries the error message. The same two rules hold for that message, so it must quote no absolute path and no URL part after the host.
 - Each resolved key comes with its final value and origin, and the values it replaced follow, highest layer first. The keys appear in the order of their key paths, compared segment by segment, and the order does not depend on the input. A key that names a rule or a category is grouped under the catalogue entry it names, so the spellings of one rule are one key.
 - The origin of a `core` value has no file. The origin of a value from the `slopvac:` block or an inline directive names the input as the record's heading does, with the line and column of the key in the document.
 
