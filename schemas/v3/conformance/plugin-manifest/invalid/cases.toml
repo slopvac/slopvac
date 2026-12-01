@@ -47,5 +47,5 @@
 "plugin-binary-extractor-without-formats.toml" = "/plugin/hooks/0"
 "plugin-binary-extractor-empty-formats.toml" = "/plugin/hooks/0/formats"
 "plugin-binary-extractor-unknown-format.toml" = "/plugin/hooks/0/formats/1"
-"plugin-binary-extractor-repeated-format.toml" = "/plugin/hooks/0/formats/1"
+"plugin-binary-extractor-repeated-format.toml" = "/plugin/hooks/0/formats"
 "plugin-tagger-hook-with-formats.toml" = "/plugin/hooks/0"

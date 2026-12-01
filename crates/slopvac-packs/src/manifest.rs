@@ -967,10 +967,24 @@ fn parse_hook(hook: &Value, pointer: String) -> Result<HookDecl> {
     let kind = slug(h.string("kind")?).map_err(|m| err(&h.at("kind"), m))?;
     let id = slug(h.string("id")?).map_err(|m| err(&h.at("id"), m))?;
     let formats = if binary {
-        h.required("formats")?;
-        let formats = h.strings("formats", binary_format)?;
-        if formats.is_empty() {
+        let list = h
+            .required("formats")?
+            .as_array()
+            .ok_or_else(|| err(&h.at("formats"), "must be an array"))?;
+        if list.is_empty() {
             return Err(err(&h.at("formats"), "must list at least one format"));
+        }
+        let mut formats: Vec<String> = Vec::with_capacity(list.len());
+        for (i, item) in list.iter().enumerate() {
+            let at = format!("{}/{i}", h.at("formats"));
+            let text = item.as_str().ok_or_else(|| err(&at, "must be a string"))?;
+            formats.push(binary_format(text).map_err(|m| err(&at, m))?);
+        }
+        // The schema states uniqueness on the whole list (`uniqueItems`), so a repeat is
+        // reported there, after every item is known to be a listed format.
+        let unique: std::collections::BTreeSet<&str> = formats.iter().map(String::as_str).collect();
+        if unique.len() != formats.len() {
+            return Err(err(&h.at("formats"), "lists a format more than once"));
         }
         formats
     } else {
