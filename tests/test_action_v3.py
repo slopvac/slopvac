@@ -77,9 +77,14 @@ PROCESS_DOUBLE = """#!/usr/bin/env python3
 import json, os, signal, sys
 
 args = sys.argv[1:]
+if args == ["--version"]:
+    print(os.environ.get("FAKE_VERSION", ""))
+    sys.exit(int(os.environ.get("FAKE_EXIT_VERSION", "0")))
 if os.environ.get("FAKE_LOG"):
     with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as handle:
         handle.write(json.dumps(args) + "\\n")
+if os.environ.get("FAKE_SHOW_GITHUB_ACTIONS"):
+    sys.stderr.write("GITHUB_ACTIONS=" + os.environ.get("GITHUB_ACTIONS", "") + "\\n")
 if os.environ.get("FAKE_STDERR"):
     sys.stderr.buffer.write(os.environ["FAKE_STDERR"].encode("utf-8", "surrogateescape"))
 if "plugins" in args and "sync" in args:
@@ -408,6 +413,78 @@ def test_sync_stderr_keeps_unicode_separators_in_their_line(sync, capfd):
 def test_stderr_that_is_not_utf8_is_shown_not_dropped(sync, capfd):
     sync(locked=True, FAKE_STDERR="bad \udcff byte\n")
     assert capfd.readouterr().err == "bad \ufffd byte\n"
+
+
+# ---- a binary that escapes its own stderr ------------------------------------
+
+# From 3.0.0-rc.3 the binary escapes its stderr when GITHUB_ACTIONS is set
+# (slopvac-8l4.12.62), so the Action passes that stderr through and does not
+# escape it a second time. Any other answer to `--version` keeps the relay.
+ESCAPING = "slopvac 3.0.0-rc.3"
+
+
+@pytest.mark.parametrize(
+    ("printed", "exit_code", "escapes"),
+    [
+        ("slopvac 3.0.0-rc.3", 0, True),
+        ("slopvac 3.0.0-rc.10", 0, True),  # rc numbers compare as numbers
+        ("slopvac 3.0.0", 0, True),  # the final release follows its candidates
+        ("slopvac 3.0.1", 0, True),
+        ("slopvac 4.0.0-rc.1", 0, True),
+        ("Python 3.11.9\nslopvac 3.1.0", 0, True),  # a noise line first
+        ("slopvac 3.0.0-rc.2", 0, False),
+        ("slopvac 3.0.0-rc.1", 0, False),
+        ("slopvac 2.99.0", 0, False),
+        ("slopvac 0.0.0", 0, False),  # a build from a checkout
+        ("slopvac, version 3.0.0rc3", 0, False),  # the 2.x package format
+        ("slopvac 3.0.0-beta.4", 0, False),  # another prerelease form
+        ("slopvac 3.0.0-rc.3+local", 0, False),
+        ("slopvac 3.0.0-rc.3 extra", 0, False),
+        ("tool slopvac 3.0.0", 0, False),
+        ("", 0, False),
+        ("slopvac 3.0.0-rc.3", 1, False),  # a failed run
+    ],
+)
+def test_only_a_release_that_escapes_its_stderr_passes_the_gate(
+    binary, printed, exit_code, escapes
+):
+    env = {"FAKE_VERSION": printed, "FAKE_EXIT_VERSION": str(exit_code)}
+    assert action.escapes_stderr(str(binary), env) is escapes
+
+
+def test_a_binary_that_does_not_start_fails_the_gate(tmp_path):
+    assert action.escapes_stderr(str(tmp_path / "missing"), {}) is False
+
+
+# What a binary that escapes its own stderr prints for HOSTILE_STDERR.
+SELF_ESCAPED = ESCAPED_STDERR
+
+
+def test_lint_passes_self_escaped_stderr_through_once(run, capfd):
+    run(FAKE_VERSION=ESCAPING, FAKE_STDERR=SELF_ESCAPED)
+    err = capfd.readouterr().err
+    _assert_no_workflow_command(err)
+    assert "%2525" not in err
+    assert err == SELF_ESCAPED * len(FORMATS)
+
+
+def test_sync_passes_self_escaped_stderr_through_once(sync, capfd):
+    sync(locked=True, FAKE_VERSION=ESCAPING, FAKE_STDERR=SELF_ESCAPED)
+    assert capfd.readouterr().err == SELF_ESCAPED
+
+
+def test_a_binary_that_passes_the_gate_runs_with_github_actions_set(
+    run, capfd, monkeypatch
+):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    run(FAKE_VERSION=ESCAPING, FAKE_SHOW_GITHUB_ACTIONS="1")
+    assert capfd.readouterr().err == "GITHUB_ACTIONS=true\n" * len(FORMATS)
+
+
+@pytest.mark.parametrize("version", ["slopvac 3.0.0-rc.2", "", "slopvac 0.0.0"])
+def test_an_older_binary_keeps_the_relay(run, capfd, version):
+    run(FAKE_VERSION=version, FAKE_STDERR=HOSTILE_STDERR)
+    assert capfd.readouterr().err == ESCAPED_STDERR * len(FORMATS)
 
 
 # ---- plugins sync ------------------------------------------------------------
