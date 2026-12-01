@@ -193,14 +193,39 @@ impl IndexCache {
     /// gives `None`.
     #[must_use]
     pub fn read(&self, name: &str, source: &str, signed: bool) -> Option<CachedIndex> {
+        self.read_held(name, source, signed, false)
+    }
+
+    /// [`IndexCache::read`]; `locked` says whether the caller holds the cache lock. A file for
+    /// another source is removed only under the lock, after it is read again: a search with the
+    /// new source may have just written its own file.
+    fn read_held(
+        &self,
+        name: &str,
+        source: &str,
+        signed: bool,
+        locked: bool,
+    ) -> Option<CachedIndex> {
         let path = self.file(name)?;
-        let doc = read_doc(&path, self.cap)?;
+        let mut doc = read_doc(&path, self.cap)?;
         if doc.source != source {
-            // A change of source discards the cache. A failed removal still shows nothing.
-            if let Err(e) = std::fs::remove_file(&path) {
-                tracing::debug!(kind = %e.kind(), "plugin index cache: stale file not removed");
+            let _lock = if locked {
+                None
+            } else {
+                let Ok(lock) = self.lock() else {
+                    tracing::debug!("plugin index cache: stale file kept, no lock");
+                    return None;
+                };
+                doc = read_doc(&path, self.cap)?;
+                Some(lock)
+            };
+            if doc.source != source {
+                // A change of source discards the cache. A failed removal still shows nothing.
+                if let Err(e) = std::fs::remove_file(&path) {
+                    tracing::debug!(kind = %e.kind(), "plugin index cache: stale file not removed");
+                }
+                return None;
             }
-            return None;
         }
         let floor = doc.floor.map(|f| IndexFloor::new(f.version, f.not_before));
         let evidence = match (floor, doc.manifest, doc.statement, doc.minisig) {
@@ -246,7 +271,7 @@ impl IndexCache {
         signed: bool,
     ) -> Result<Option<CachedIndex>, IndexCacheError> {
         let _lock = self.lock()?;
-        Ok(self.read(name, source, signed))
+        Ok(self.read_held(name, source, signed, true))
     }
 
     /// Replace the cache file of the extra index `name` with `index`, fetched from `source` at
@@ -294,7 +319,7 @@ impl IndexCache {
         }
         let _lock = self.lock()?;
         if let Ok(new) = entry
-            && let Some(cached) = self.read(name, source, true)
+            && let Some(cached) = self.read_held(name, source, true, true)
             && let Some(old) = cached.floor()
             && new.floor().is_below(old)
         {

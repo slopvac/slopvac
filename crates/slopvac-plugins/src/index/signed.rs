@@ -240,6 +240,14 @@ impl IndexEvidence {
     #[cfg(feature = "test-support")]
     #[must_use]
     pub fn for_tests(index: &Index, floor: IndexFloor) -> Self {
+        Self::for_tests_with_document(&index.to_json(), floor)
+    }
+
+    /// Test seam: as [`IndexEvidence::for_tests`], with `document` as the fetched bytes.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn for_tests_with_document(document: &str, floor: IndexFloor) -> Self {
         Self {
             floor,
             manifest: Manifest {
@@ -253,7 +261,7 @@ impl IndexEvidence {
             },
             statement: String::new(),
             minisig: String::new(),
-            document: index.to_json(),
+            document: document.to_owned(),
         }
     }
 }
