@@ -295,7 +295,7 @@ Owner: `slopvac-8l4.21.8`.
 
 | Variable | Use | Sent to |
 |---|---|---|
-| `SLOPVAC_OCI_TOKEN_<key>`, with an optional `SLOPVAC_OCI_USER_<key>` | A token for one registry. Slopvac sends it with the username in `SLOPVAC_OCI_USER_<key>`, or with `slopvac` when that variable is unset. Slopvac ignores a `SLOPVAC_OCI_USER_<key>` that has no token, and shows no notice. | The registry that `<key>` names, and the token endpoint that the client accepts for it. Slopvac uses the variables for no other registry. |
+| `SLOPVAC_OCI_TOKEN_<key>`, with an optional `SLOPVAC_OCI_USER_<key>` | A token for one registry. Slopvac sends it with the username in `SLOPVAC_OCI_USER_<key>`, or with `slopvac` when that variable is unset. Slopvac ignores a `SLOPVAC_OCI_USER_<key>` that has no token, and shows no notice. | The registry that `<key>` names, and its token realm when the realm is on the registry's own origin or on the fixed list below. Slopvac uses the variables for no other registry. |
 | `SLOPVAC_OCI_USER` and `SLOPVAC_OCI_TOKEN` | A username and a token. Both must be set, and a lone one is ignored. | The registry that the request goes to, and the token endpoint that the client accepts for it: the registry's own origin, or Docker Hub's `auth.docker.io`. |
 | `GITHUB_TOKEN` | A token for `ghcr.io`, sent with the username `slopvac`. | `ghcr.io` only, including its token endpoint on `ghcr.io`. For every other registry the token is not used. |
 
@@ -304,7 +304,11 @@ The `<key>` comes from the registry host, with its port if it has one. Lowercase
 - `registry.example.com` gives `SLOPVAC_OCI_TOKEN_registry_example_com`.
 - `my-registry.example:5000` gives `SLOPVAC_OCI_TOKEN_my__registry_example___5000`.
 
-The mapping covers a host whose labels are not empty and do not start or end with `-`. A port must have 1 to 5 digits. Under those rules, two registries never share a key: a single `_` is a dot, an even run is hyphens, and a run of three is the port. For any other registry name, slopvac skips the per-registry step and goes on to step 2 of the order below. The registry name must first pass the check that guards credential helpers (letters, digits, `.`, `-` and `:`). `registry_env_key` in `crates/slopvac-plugins/src/oci/auth.rs` builds the key. An empty value counts as unset.
+The mapping covers a host whose labels are not empty and do not start or end with `-`. A port must be a number from 1 to 65535. Slopvac refuses a reference with a port outside that range before it sends a request.
+
+Under those rules, two registries never share a key: a single `_` is a dot, an even run is hyphens, and a run of three is the port. For any other registry name, slopvac skips the per-registry step and goes on to step 2 of the order below. The registry name must first pass the check that guards credential helpers (letters, digits, `.`, `-` and `:`). `registry_env_key` in `crates/slopvac-plugins/src/oci/auth.rs` builds the key. An empty value counts as unset.
+
+A registry's token realm must be on the registry's own origin (scheme, host and port). One fixed list allows another origin: for `registry-1.docker.io` and `docker.io`, the realm may be on `https://auth.docker.io`, Docker Hub's token service. The list lives in `TOKEN_SERVICES` in `crates/slopvac-plugins/src/oci/client.rs`. Slopvac refuses any other realm with `RealmRejected`, before it looks up a login, so no login of any kind reaches it. A per-registry login for Docker Hub therefore goes to `auth.docker.io`. For any other registry, the unit tests in `client.rs` check that the per-registry login is refused at `auth.docker.io` and at a realm on another origin.
 
 The order, with the first match winning:
 

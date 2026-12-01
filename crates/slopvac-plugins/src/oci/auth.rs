@@ -161,7 +161,7 @@ const REGISTRY_DEFAULT_USER: &str = "slopvac";
 /// `localhost:5000` gives `localhost___5000`.
 ///
 /// `None` for a name outside RFC 1123 host syntax: an empty label, a label that
-/// starts or ends with `-`, or a port that is not 1 to 5 digits. Within that
+/// starts or ends with `-`, or a port outside 1 to 65535. Within that
 /// syntax the key decodes one way (a lone `_` is a dot, an even run is hyphens,
 /// a run of three is the port), so two registries never share a key.
 #[must_use]
@@ -174,8 +174,7 @@ pub fn registry_env_key(registry: &str) -> Option<String> {
         None => (registry, None),
     };
     let label_ok = |l: &str| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-');
-    let port_ok = |p: &str| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
-    if !host.split('.').all(label_ok) || !port.is_none_or(port_ok) {
+    if !host.split('.').all(label_ok) || !port.is_none_or(super::reference::valid_port) {
         return None;
     }
     let mut key = String::with_capacity(registry.len() * 2);
