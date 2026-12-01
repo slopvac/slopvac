@@ -1203,6 +1203,51 @@ mod conformance {
             ));
     }
 
+    /// A cache file for the default index that reads back but whose signature does not verify:
+    /// it carries made-up evidence, and the sandbox has no verified revocation list.
+    fn cache_unverifiable_default(sandbox: &Sandbox) {
+        use slopvac_plugins::index::{DEFAULT_INDEX_NAME, DEFAULT_INDEX_SOURCE};
+        use slopvac_plugins::oci::{Descriptor, Manifest};
+        let dir = sandbox.dir.path().join("home/cache/slopvac/plugin-index");
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = Manifest {
+            schema_version: 2,
+            media_type: None,
+            artifact_type: None,
+            config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
+            layers: vec![],
+            subject: None,
+            annotations: std::collections::BTreeMap::new(),
+        };
+        let record = serde_json::json!({
+            "schema_version": 2,
+            "source": DEFAULT_INDEX_SOURCE,
+            "fetched_at": FETCHED,
+            "floor": {"version": "1.0.1", "not_before": FETCHED},
+            "manifest": manifest,
+            "statement": "{}",
+            "minisig": "untrusted comment: none",
+            "document": "{\"schema_version\":3,\"plugins\":[]}",
+        });
+        fs::write(
+            dir.join(format!("{DEFAULT_INDEX_NAME}.json")),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn offline_a_refused_cache_prints_its_refusal_and_not_offline_network_needed() {
+        let sandbox = Sandbox::new();
+        cache_unverifiable_default(&sandbox);
+        search_offline(&sandbox, &["acme"])
+            .code(2)
+            .stdout(predicate::str::contains(
+                "notice[index-signature-invalid]: ",
+            ))
+            .stderr(predicate::str::contains("offline-network-needed").not());
+    }
+
     #[test]
     fn i21_offline_with_no_cache_at_all_is_offline_network_needed() {
         let sandbox = Sandbox::new();

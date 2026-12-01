@@ -14,12 +14,13 @@ use std::time::{Duration, Instant};
 use oci_server::{Response, Server};
 use rstest::rstest;
 use slopvac_plugins::index::{
-    Index, IndexCache, IndexNotice, IndexRead, IndexReader, IndexSpec, MAX_INDEX_BYTES,
+    Index, IndexCache, IndexKey, IndexNotice, IndexRead, IndexReader, IndexSpec, MAX_INDEX_BYTES,
     MEDIA_PLUGIN_INDEX,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, OciError};
 use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
 use slopvac_plugins::sync::Network;
+use slopvac_plugins::{IndexSearch, search_indexes};
 
 const NOW: &str = "2026-12-01T10:00:00Z";
 const EARLIER: &str = "2026-11-30T09:00:00Z";
@@ -366,4 +367,32 @@ fn a_fallback_that_cannot_take_the_cache_lock_shows_no_cache() {
         (r.index(), r.notice()),
         (None, Some(IndexNotice::FetchFailed))
     );
+}
+
+// ---- search without a plugin execution policy (section 5.1) ----
+
+#[test]
+fn a_bad_compiled_plugins_key_refuses_the_default_index_and_still_shows_the_extras() {
+    let (_server, source) = https_index(200, one().to_json().into_bytes());
+    let key = IndexKey::from_pub_file("not a minisign public key").ok();
+    assert!(key.is_none(), "the key does not parse");
+    let dir = tempfile::tempdir().unwrap();
+    let client = online();
+    let search = IndexSearch::new(
+        Network::Online(&client),
+        None,
+        key,
+        vec![
+            IndexSpec::default_index_at_for_tests("oci://127.0.0.1:9/slopvac/plugin-index".into()),
+            IndexSpec::extra("acme", &source),
+        ],
+        Some(IndexCache::new(dir.path())),
+        NOW,
+    );
+    let mut out = Vec::new();
+    let code = search_indexes(&search, "acme", None, &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("acme/acme-style 1.2.0"), "{text}");
+    assert!(text.contains("notice[index-signature-invalid]: "), "{text}");
 }
