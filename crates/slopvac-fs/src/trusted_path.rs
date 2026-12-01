@@ -1,6 +1,6 @@
 //! Finding a program only in trusted `PATH` directories (CWE-427).
 //!
-//! `git` and OCI credential helpers are looked up through `PATH`, which a
+//! `git`, the OCI credential helpers and `gh` are looked up through `PATH`, which a
 //! hostile checkout can influence: a relative or empty entry resolves against
 //! the working directory, and an absolute entry can point into the checkout.
 //! A planted program would run with the user's rights, so the lookup skips
@@ -28,16 +28,12 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::oci::find_in_dir;
-
 /// `program` from the first trusted directory of `search` (default: the
 /// `PATH` variable), as a link-resolved path. `project_root` anchors the check
-/// that the program is not inside the project.
-pub(crate) fn find_trusted(
-    program: &str,
-    search: Option<&OsStr>,
-    project_root: &Path,
-) -> Option<PathBuf> {
+/// that the program is not inside the project. `None` when no trusted directory
+/// holds it.
+#[must_use]
+pub fn find_trusted(program: &str, search: Option<&OsStr>, project_root: &Path) -> Option<PathBuf> {
     let project = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_owned());
     let path = match search {
         Some(path) => path.to_owned(),
@@ -80,8 +76,31 @@ fn find_in(program: &str, path: &OsStr, project: &Path, host: &dyn Host) -> Opti
             // Run the program the checks saw, not a link that could be repointed.
             let real = std::fs::canonicalize(&found).ok()?;
             let regular = std::fs::metadata(&real).is_ok_and(|m| m.is_file());
-            (regular && !real.starts_with(project) && trusted_path(&real, host)).then_some(real)
+            (regular && runnable(&real) && !real.starts_with(project) && trusted_path(&real, host))
+                .then_some(real)
         })
+}
+
+/// Whether the OS lets this process run the file `path`, asked with the
+/// effective credentials (`AT_EACCESS`). Mode bits alone are not proof: a
+/// `noexec` mount refuses a file whose bits allow it, and a POSIX ACL can grant
+/// access the bits do not show. A `noexec` mount cannot be set up portably in a
+/// unit test, so only the missing execute bit is tested.
+fn runnable(path: &Path) -> bool {
+    rustix::fs::accessat(
+        rustix::fs::CWD,
+        path,
+        rustix::fs::Access::EXEC_OK,
+        rustix::fs::AtFlags::EACCESS,
+    )
+    .is_ok()
+}
+
+/// `program` in the single directory `dir`, which is not parsed as a `PATH`
+/// list, so a `:` in its name stays part of the name.
+fn find_in_dir(program: &str, dir: &Path) -> Option<PathBuf> {
+    let candidate = dir.join(program);
+    candidate.is_file().then_some(candidate)
 }
 
 /// Whether nobody but root or the current user can change what `path` names
@@ -113,7 +132,6 @@ fn group_is_closed(meta: &Stat, host: &dyn Host) -> bool {
 /// The machine this process runs on.
 struct SystemHost;
 
-#[cfg(unix)]
 impl Host for SystemHost {
     fn stat(&self, path: &Path) -> Option<Stat> {
         use std::os::unix::fs::MetadataExt;
@@ -136,26 +154,6 @@ impl Host for SystemHost {
 
     fn admin_gid(&self) -> Option<u32> {
         group_gid(&std::fs::read_to_string("/etc/group").ok()?, "admin")
-    }
-}
-
-#[cfg(not(unix))]
-impl Host for SystemHost {
-    fn stat(&self, _: &Path) -> Option<Stat> {
-        Some(Stat {
-            uid: 0,
-            gid: 0,
-            mode: 0o755,
-        })
-    }
-    fn uid(&self) -> u32 {
-        0
-    }
-    fn in_group(&self, _: u32) -> bool {
-        false
-    }
-    fn admin_gid(&self) -> Option<u32> {
-        None
     }
 }
 
@@ -244,7 +242,7 @@ mod tests {
         let make = |rel: &str, mode: u32| {
             let path = base.join(rel);
             std::fs::create_dir_all(&path).unwrap();
-            std::fs::write(path.join("tool"), b"").unwrap();
+            write_exec(&path.join("tool"));
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
             path
         };
@@ -259,6 +257,13 @@ mod tests {
             trusted,
             open,
         }
+    }
+
+    #[cfg(unix)]
+    fn write_exec(path: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, b"").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[cfg(unix)]
@@ -326,9 +331,52 @@ mod tests {
         let l = layout();
         let inner = l.open.join("inner");
         std::fs::create_dir(&inner).unwrap();
-        std::fs::write(inner.join("tool"), b"").unwrap();
+        write_exec(&inner.join("tool"));
         std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(find(&path_of(&[&inner]), &l.project), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_the_user_cannot_run_does_not_hide_a_later_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let l = layout();
+        let early = l.trusted.parent().unwrap().join("early");
+        std::fs::create_dir(&early).unwrap();
+        std::fs::write(early.join("tool"), b"").unwrap();
+        std::fs::set_permissions(&early, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(early.join("tool"), std::fs::Permissions::from_mode(0o644))
+            .unwrap();
+        std::fs::set_permissions(
+            l.trusted.join("tool"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert_eq!(
+            find(&path_of(&[&early, &l.trusted]), &l.project),
+            Some(l.trusted.join("tool"))
+        );
+    }
+
+    /// An empty entry means the working directory. The program is planted there, and the
+    /// project is elsewhere, so only the rule for an empty entry refuses it.
+    #[cfg(unix)]
+    #[test]
+    fn an_empty_path_entry_never_finds_a_program_in_the_working_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        struct Planted(PathBuf);
+        impl Drop for Planted {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let l = layout();
+        let name = format!("tool-empty-entry-{}", std::process::id());
+        let planted = Planted(std::env::current_dir().unwrap().join(&name));
+        std::fs::write(&planted.0, b"").unwrap();
+        std::fs::set_permissions(&planted.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = path_of(&[Path::new("")]);
+        assert_eq!(find_in(&name, &path, &l.project, &SystemHost), None);
     }
 
     #[cfg(unix)]
@@ -337,7 +385,7 @@ mod tests {
         let l = layout();
         let real_dir = l.trusted.parent().unwrap().join("real");
         std::fs::create_dir(&real_dir).unwrap();
-        std::fs::write(real_dir.join("tool-2"), b"").unwrap();
+        write_exec(&real_dir.join("tool-2"));
         let bin = l.trusted.parent().unwrap().join("bin");
         std::fs::create_dir(&bin).unwrap();
         std::os::unix::fs::symlink(real_dir.join("tool-2"), bin.join("tool")).unwrap();
@@ -379,7 +427,7 @@ mod tests {
         let base = l.trusted.parent().unwrap().to_owned();
         let apps = base.join("apps");
         std::fs::create_dir(&apps).unwrap();
-        std::fs::write(apps.join("desktop-tool"), b"").unwrap();
+        write_exec(&apps.join("desktop-tool"));
         std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o775)).unwrap();
         let bin = base.join("usr-bin");
         std::fs::create_dir(&bin).unwrap();

@@ -624,6 +624,8 @@ Generate or check the rules reference.
 
 | Argument | Description |
 | --- | --- |
+| `--write` | Write the reference to this file instead of standard output. |
+| `--check` | Compare the --write file with the reference; exit 1 when it is missing or differs. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
