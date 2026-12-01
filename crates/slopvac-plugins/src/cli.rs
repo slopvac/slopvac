@@ -1115,7 +1115,6 @@ fn replace_config(
         slopvac_fs::WriteOptions::new(),
         unchanged,
     )
-    .map(|_| ())
     .map_err(|e| {
         std::error::Error::source(&e)
             .and_then(|s| s.downcast_ref::<std::io::Error>())
