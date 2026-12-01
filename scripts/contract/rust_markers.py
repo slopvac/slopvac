@@ -17,10 +17,13 @@ cfg (`not(...)`, `all(...)`, `any(...)`, a feature, another OS) is false for Lin
 closed. The cfgs it reads are the `#![cfg(..)]` lines of the file and the `#[cfg(..)]` lines on
 each module of the nesting.
 
-A `strict` spec adds three rules that the gate's name filter needs. The tag must name a row id.
-The file must be a Cargo test target that nextest can select by name: a top-level
-`crates/<crate>/tests/<name>.rs` file whose `[[test]]` entry, if any, keeps the default harness.
-A runnable test in the module without a tag is listed by `untagged_tests`.
+A `strict` spec adds two rules. The tag must name a row id, and a runnable test in the module
+without a tag is listed by `untagged_tests`.
+
+Every spec counts a tag only in a Cargo test target that nextest can select by name: a
+top-level `crates/<crate>/tests/<name>.rs` file whose `[[test]]` entry, if any, keeps the default
+harness. Cargo compiles a file in a subdirectory of `tests/` only when a module declares it, so
+the reader cannot tell whether that file's tests run.
 """
 
 from __future__ import annotations
@@ -219,23 +222,6 @@ def _files(root: Path) -> list[Path]:
     return sorted(root.glob("crates/*/tests/**/*.rs"))
 
 
-def _lenient(lines, i, spans, scope_attrs, spec, where) -> Marked:
-    """The reader of a non-strict spec: the next `fn` below the tag, whatever lies between."""
-    for j in range(i + 1, len(lines)):
-        fn = _FN.match(lines[j])
-        if fn:
-            inside = (
-                spans is not None
-                and spans[-1][0] < j < spans[-1][1]
-                and fn["indent"] == _INDENT * len(spec.module)
-            )
-            attrs = "\n".join(lines[i + 1 : j])
-            runnable = bool(_RUNNABLE.search(attrs)) and not _IGNORED.search(attrs)
-            on_linux = admits_linux(scope_attrs + "\n" + attrs)
-            return Marked(line=j + 1, test=fn["name"], inside=inside, runnable=runnable, on_linux=on_linux, **where)
-    return Marked(line=i + 1, test="<no test follows>", inside=False, **where)
-
-
 def markers(root: Path, spec: TagSpec) -> list[Marked]:
     """Every tag doc line under `root/crates/*/tests`, with the test it sits on."""
     marker = _marker(spec)
@@ -244,16 +230,13 @@ def markers(root: Path, spec: TagSpec) -> list[Marked]:
         lines = path.read_text(encoding="utf-8").split("\n")
         spans = _module_spans(lines, spec.module)
         scope_attrs = _scope_attrs(lines, spans)
-        target = target_problem(root, path) if spec.strict else ""
+        target = target_problem(root, path)
         for i, line in enumerate(lines):
             tag = marker.match(line)
             if not tag:
                 continue
             ids = tuple(spec.id_pattern.findall(tag["rest"]))
             where = {"path": path, "ids": ids, "tag_line": i + 1, "module": spec.module_text}
-            if not spec.strict:
-                found.append(_lenient(lines, i, spans, scope_attrs, spec, where))
-                continue
             end = _block_end(lines, i)
             fn = _FN.match(lines[end]) if end < len(lines) else None
             if not fn:
