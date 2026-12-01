@@ -23,12 +23,12 @@ slopvac-model = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-# The CDATA lookup test counts the ranges the fix view looks at.
-slopvac-parse = { path = ".", features = ["test-counters"] }
 markup5ever_rcdom = { workspace = true }
 proptest = { workspace = true }
 rstest = { workspace = true }
 serde_json = { workspace = true }
+# The CDATA lookup test counts the ranges the fix view looks at.
+slopvac-parse = { path = ".", features = ["test-counters"] }
 
 [lints]
 workspace = true
