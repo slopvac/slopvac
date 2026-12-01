@@ -25,7 +25,7 @@ use signed_fixture::Key;
 use slopvac_plugins::author::{self, Subject};
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{Anonymous, Client, Digest, MEDIA_MANIFEST};
-use slopvac_plugins::publish::{self, PushError, Pushed};
+use slopvac_plugins::publish::{self, Layout, PushError, Pushed, Verified};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError};
 use slopvac_plugins::sync::{ARTIFACT_TYPE_DATA, Change, Network, Store, SyncError, Syncer};
@@ -40,7 +40,9 @@ const FILES: &[(&str, &[u8])] = &[
     ("rules/a.yml", b"rule: a\n"),
 ];
 
-/// A registry that keeps what it is sent. `deny` answers every upload start with that status.
+/// A registry that keeps what it is sent and answers each write with its
+/// `Docker-Content-Digest`. `deny` answers every upload start with that status. `steal` is the
+/// manifest of another publish that takes the tag as this one sets it.
 struct Registry {
     server: Server,
     manifests: Arc<Mutex<HashMap<String, Vec<u8>>>>,
@@ -48,6 +50,14 @@ struct Registry {
 
 impl Registry {
     fn start(deny: Option<u16>) -> Self {
+        Self::with(deny, None)
+    }
+
+    fn stealing(steal: Vec<u8>) -> Self {
+        Self::with(None, Some(steal))
+    }
+
+    fn with(deny: Option<u16>, steal: Option<Vec<u8>>) -> Self {
         let manifests: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
         let blobs: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
         let (m, b) = (Arc::clone(&manifests), Arc::clone(&blobs));
@@ -55,11 +65,16 @@ impl Registry {
             let (path, query) = req.path.split_once('?').unwrap_or((req.path.as_str(), ""));
             let last = path.rsplit('/').next().unwrap_or_default().to_owned();
             let method = req.method.as_str();
+            let digest = Digest::of(&req.body).to_string();
             if path.contains("/manifests/") {
                 let mut store = m.lock().unwrap();
                 if method == "PUT" {
-                    store.insert(last, req.body.clone());
-                    return Response::new(201);
+                    let kept = match &steal {
+                        Some(other) if !last.starts_with("sha256:") => other.clone(),
+                        _ => req.body.clone(),
+                    };
+                    store.insert(last, kept);
+                    return Response::new(201).header("Docker-Content-Digest", &digest);
                 }
                 return store.get(&last).map_or_else(
                     || Response::new(404),
@@ -77,11 +92,9 @@ impl Registry {
                 return Response::new(202).header("Location", "/v2/acme/style/blobs/uploads/1");
             }
             if path.contains("/blobs/uploads/") {
-                let digest = query.strip_prefix("digest=").unwrap_or_default();
-                b.lock()
-                    .unwrap()
-                    .insert(digest.to_owned(), req.body.clone());
-                return Response::new(201);
+                let named = query.strip_prefix("digest=").unwrap_or_default();
+                b.lock().unwrap().insert(named.to_owned(), req.body.clone());
+                return Response::new(201).header("Docker-Content-Digest", &digest);
             }
             b.lock().unwrap().get(&last).map_or_else(
                 || Response::new(404),
@@ -183,30 +196,36 @@ fn sign(layout: &Path, key: &Key) -> String {
     key.sign(&fs::read(layout.join(author::STATEMENT_FILE)).unwrap())
 }
 
+/// The layout of `dir`, signed by `key` and verified against a pin of `key` for `registry`.
+fn verified(dir: &Path, registry: &Registry, key: &Key, env: &Env) -> (Layout, Verified) {
+    let layout = build(dir, &registry.destination(), key, &[]);
+    let read = publish::read_layout(&layout).unwrap();
+    let policy = policy(&registry.server.registry(), key);
+    let verified = read
+        .verify(&sign(&layout, key), &policy, &env.revocations())
+        .unwrap();
+    (read, verified)
+}
+
 #[test]
 fn a_published_artifact_syncs_back_to_the_files_it_was_built_from() {
     let registry = Registry::start(None);
     let key = Key::primary();
     let env = Env::new(&[]);
-    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
-    let minisig = sign(&layout, &key);
-    let read = publish::read_layout(&layout).unwrap();
-    let signed = read.sign(&minisig);
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
     let policy = policy(&registry.server.registry(), &key);
-    read.verify(&signed, &minisig, &policy, &env.revocations())
-        .unwrap();
 
-    let pushed = publish::push(&client(), read.reference(), &signed).unwrap();
+    let pushed = publish::push(&client(), &verified).unwrap();
     assert_eq!(pushed, Pushed::Published);
     let tagged = registry.manifests.lock().unwrap()["1.2.0"].clone();
-    assert_eq!(&Digest::of(&tagged), signed.digest());
+    assert_eq!(&Digest::of(&tagged), verified.digest());
 
     let lock = Lockfile::parse(&format!(
         "schema_version = 3\n\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.2.0\"\n\
          slopvac_api = 1\nsource = \"oci://{}/acme/style:1.2.0\"\ndigest = \"{}\"\n\n\
          [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{NOT_BEFORE}\"\n",
         registry.server.registry(),
-        signed.digest(),
+        verified.digest(),
         key.public().key_id(),
     ))
     .unwrap();
@@ -234,13 +253,11 @@ fn publishing_the_same_artifact_again_sends_nothing() {
     let registry = Registry::start(None);
     let key = Key::primary();
     let env = Env::new(&[]);
-    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
-    let read = publish::read_layout(&layout).unwrap();
-    let signed = read.sign(&sign(&layout, &key));
-    publish::push(&client(), read.reference(), &signed).unwrap();
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
+    publish::push(&client(), &verified).unwrap();
     let sent = registry.uploads();
 
-    let again = publish::push(&client(), read.reference(), &signed).unwrap();
+    let again = publish::push(&client(), &verified).unwrap();
 
     assert_eq!(again, Pushed::Unchanged);
     assert_eq!(registry.uploads(), sent);
@@ -251,10 +268,8 @@ fn another_artifact_under_a_published_version_is_refused_before_any_upload() {
     let registry = Registry::start(None);
     let key = Key::primary();
     let env = Env::new(&[]);
-    let first = build(env.project.path(), &registry.destination(), &key, &[]);
-    let read = publish::read_layout(&first).unwrap();
-    let signed = read.sign(&sign(&first, &key));
-    publish::push(&client(), read.reference(), &signed).unwrap();
+    let (_, first) = verified(env.project.path(), &registry, &key, &env);
+    publish::push(&client(), &first).unwrap();
     let sent = registry.uploads();
     let other_dir = support::scratch();
     let second = build(
@@ -263,20 +278,44 @@ fn another_artifact_under_a_published_version_is_refused_before_any_upload() {
         &key,
         &[("rules/b.yml", b"rule: b\n")],
     );
-    let other = publish::read_layout(&second).unwrap();
+    let other = publish::read_layout(&second)
+        .unwrap()
+        .verify(
+            &sign(&second, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap();
 
-    let err = publish::push(
-        &client(),
-        other.reference(),
-        &other.sign(&sign(&second, &key)),
-    )
-    .unwrap_err();
+    let err = publish::push(&client(), &other).unwrap_err();
 
     match err {
-        PushError::VersionExists { existing } => assert_eq!(&existing, signed.digest()),
+        PushError::VersionExists { existing } => assert_eq!(&existing, first.digest()),
         other => panic!("expected VersionExists, got {other:?}"),
     }
     assert_eq!(registry.uploads(), sent);
+}
+
+/// OCI has no create-only tag, so a publish that sets the tag at the same time can win. The
+/// push reads the tag back and reports the other artifact.
+#[test]
+fn a_tag_that_another_publish_takes_during_the_push_is_reported() {
+    let theirs = b"{\"schemaVersion\":2}".to_vec();
+    let registry = Registry::stealing(theirs.clone());
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
+
+    let err = publish::push(&client(), &verified).unwrap_err();
+
+    match &err {
+        PushError::TagChanged { existing } => assert_eq!(existing, &Digest::of(&theirs)),
+        other => panic!("expected TagChanged, got {other:?}"),
+    }
+    assert!(
+        err.to_string().contains(&Digest::of(&theirs).to_string()),
+        "{err}"
+    );
 }
 
 /// TM-42: credentials without write access stop the push with a refusal that carries nothing
@@ -288,15 +327,9 @@ fn a_registry_that_refuses_the_upload_gives_write_denied(#[case] status: u16) {
     let registry = Registry::start(Some(status));
     let key = Key::primary();
     let env = Env::new(&[]);
-    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
-    let read = publish::read_layout(&layout).unwrap();
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
 
-    let err = publish::push(
-        &client(),
-        read.reference(),
-        &read.sign(&sign(&layout, &key)),
-    )
-    .unwrap_err();
+    let err = publish::push(&client(), &verified).unwrap_err();
 
     assert!(matches!(err, PushError::WriteDenied), "{err:?}");
     assert!(registry.manifests.lock().unwrap().is_empty());
@@ -313,7 +346,7 @@ fn a_signature_by_a_key_the_trust_store_does_not_pin_is_refused_as_sync_refuses_
     let policy = policy(&registry.server.registry(), &pinned);
 
     let err = read
-        .verify(&read.sign(&minisig), &minisig, &policy, &env.revocations())
+        .verify(&minisig, &policy, &env.revocations())
         .unwrap_err();
 
     assert!(
@@ -341,10 +374,65 @@ fn a_signature_that_does_not_cover_the_statement_is_refused() {
     let policy = policy(&registry.server.registry(), &key);
 
     let err = read
-        .verify(&read.sign(&minisig), &minisig, &policy, &env.revocations())
+        .verify(&minisig, &policy, &env.revocations())
         .unwrap_err();
 
     assert_eq!(err.code(), "signature-invalid", "{err:?}");
+}
+
+/// The verified value holds the statement that was read, so a statement changed after the
+/// publisher signed it cannot reach the registry.
+#[test]
+fn a_statement_changed_after_signing_is_refused() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
+    let minisig = sign(&layout, &key);
+    let statement = layout.join(author::STATEMENT_FILE);
+    let changed = fs::read_to_string(&statement)
+        .unwrap()
+        .replace("1.2.0", "1.2.1");
+    fs::write(&statement, changed).unwrap();
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &minisig,
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert_eq!(err.code(), "signature-invalid", "{err:?}");
+}
+
+/// The verified value is bound to the destination that was checked against the pin, so a
+/// destination on another registry host needs a pin for that host.
+#[test]
+fn a_destination_changed_after_signing_is_refused() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
+    let minisig = sign(&layout, &key);
+    let index = layout.join("index.json");
+    let moved = fs::read_to_string(&index)
+        .unwrap()
+        .replace(&registry.destination(), "oci://registry.example/acme/style");
+    fs::write(&index, moved).unwrap();
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &minisig,
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert_eq!(err.code(), "signature-invalid", "{err:?}");
+    assert_eq!(read.reference().registry, "registry.example");
 }
 
 #[test]
@@ -358,7 +446,7 @@ fn a_signature_by_a_revoked_key_is_refused_as_sync_refuses_it() {
     let policy = policy(&registry.server.registry(), &key);
 
     let err = read
-        .verify(&read.sign(&minisig), &minisig, &policy, &env.revocations())
+        .verify(&minisig, &policy, &env.revocations())
         .unwrap_err();
 
     assert_eq!(err.code(), "plugin-revoked", "{err:?}");

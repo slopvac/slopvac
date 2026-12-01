@@ -1506,6 +1506,11 @@ plugins-part-untrusted text
 plugins-pinned text
 plugins-plugin-text-withheld text
 plugins-process-wait-failed text
+plugins-publish-layout-invalid text
+plugins-publish-layout-unreadable text
+plugins-publish-tag-changed text
+plugins-publish-version-exists text
+plugins-publish-write-denied text
 plugins-pyenv-added-after-build text
 plugins-pyenv-bad-package-name text
 plugins-pyenv-bad-sha256 text
