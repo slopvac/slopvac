@@ -169,8 +169,11 @@ fn a_fix_run_fixes_an_html_file_in_its_text() {
     );
 }
 
+/// An edit of a report: start and end byte offsets, and the new text.
+type ReportEdit = (u64, u64, String);
+
 /// The edits of the JSON report, as `(start, end, text)` byte offsets.
-fn json_edits(json: &str) -> Result<Vec<(u64, u64, String)>, Box<dyn std::error::Error>> {
+fn json_edits(json: &str) -> Result<Vec<ReportEdit>, Box<dyn std::error::Error>> {
     let report: Value = serde_json::from_str(json)?;
     let mut edits = Vec::new();
     for finding in report["documents"][0]["findings"]

@@ -937,8 +937,27 @@ fn no_allow_action_is_offered_for_mdx_which_rejects_html_comments() {
     client.finish().unwrap();
 }
 
+/// The code actions at `character` on the first line of `uri`.
+fn actions_on_line_0(client: &mut Client, uri: &str, character: u32) -> Vec<Value> {
+    let found = client.request(
+        "textDocument/codeAction",
+        &json!({"textDocument": {"uri": uri},
+                "range": {"start": {"line": 0, "character": character},
+                          "end": {"line": 0, "character": character}},
+                "context": {"diagnostics": []}}),
+    );
+    found.as_array().unwrap().clone()
+}
+
+fn is_fix(action: &Value) -> bool {
+    action["title"]
+        .as_str()
+        .unwrap()
+        .starts_with("Apply slopvac fix")
+}
+
 #[test]
-fn an_html_finding_is_shown_and_offers_no_fix_action() {
+fn an_html_finding_in_text_offers_a_fix_action_that_edits_only_the_word() {
     let html = "file:///work/page.html";
     let mut client = Client::engine(None);
     client.open_at(html, "<p>We utilize it.</p>\n");
@@ -954,22 +973,52 @@ fn an_html_finding_is_shown_and_offers_no_fix_action() {
         [[0, 6, 0, 13]],
         "{diagnostics}"
     );
-    let found = client.request(
-        "textDocument/codeAction",
-        &json!({"textDocument": {"uri": html},
-                "range": {"start": {"line": 0, "character": 7}, "end": {"line": 0, "character": 7}},
-                "context": {"diagnostics": []}}),
+    let found = actions_on_line_0(&mut client, html, 7);
+    let fix = found.iter().find(|a| is_fix(a)).expect("a fix action");
+    assert_eq!(
+        fix["edit"]["changes"][html],
+        json!([{"range": {"start": {"line": 0, "character": 6},
+                          "end": {"line": 0, "character": 13}}, "newText": "use"}])
     );
-    let titles: Vec<&str> = found
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|a| a["title"].as_str().unwrap())
-        .collect();
-    assert!(
-        !titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
-        "{titles:?}"
+    client.finish().unwrap();
+}
+
+/// `<xmp>` shows a character reference as written, so the HTML fix policy drops a fix whose
+/// replacement needs one. The finding shows, with no fix action.
+#[test]
+fn an_html_fix_that_the_policy_drops_offers_no_fix_action() {
+    let rule = json!({
+        "id": "swap", "name": "n", "message": "Found {match}.", "severity": "warning",
+        "match": {"kind": "substitution", "substitutions": {"utilize": "a&b"}},
+        "citation": {"source": "s"}
+    });
+    let category = json!({
+        "schema_version": 3, "id": "style", "title": "t", "description": "d", "rules": [rule]
+    });
+    let set = RuleSet::from_sources(
+        &PackId::new("acme").unwrap(),
+        vec![("style.json".into(), category.to_string())],
+        &CompileOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let linter = EngineLinter::new(vec![set], engine_settings()).unwrap();
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    let html = "file:///work/page.html";
+    client.open_at(html, "<xmp>We utilize it.</xmp>\n");
+    let diagnostics = client.diagnostics()["diagnostics"].clone();
+    // `<xmp>We ` is 8 characters, so `utilize` runs from 8 to 15.
+    assert_eq!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(range_of)
+            .collect::<Vec<_>>(),
+        [[0, 8, 0, 15]],
+        "{diagnostics}"
     );
+    let found = actions_on_line_0(&mut client, html, 9);
+    assert!(!found.iter().any(is_fix), "{found:?}");
     client.finish().unwrap();
 }
 
