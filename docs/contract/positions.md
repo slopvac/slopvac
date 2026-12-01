@@ -232,7 +232,7 @@ after it is at column 2. An invalid offset is invalid against the segment text.
   `LineCol`, and `message.text` repeats the text form for people. GitHub code scanning may
   show no line annotation for these alerts, because the location has no region.
 - **rdjsonl and Checkstyle keep the container path.** The renderers of these two formats
-  do not write binary-host findings in this release. This rule binds them when they do.
+  do not implement this binary-host representation yet.
   The file is the container path: `location.path` in rdjsonl, `<file name>` in Checkstyle. The position
   fields hold a file-level anchor at line 1. In rdjsonl that is a `location.range` with
   only a start, at line 1 and column 1. In Checkstyle it is `line="1"` with no `column`.
