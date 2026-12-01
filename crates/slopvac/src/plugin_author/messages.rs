@@ -152,11 +152,27 @@ pub(super) enum AuthorText {
     /// A plugin directory holds an entry that an artifact cannot carry.
     #[code("plugin-entry-refused")]
     #[message(
-        "{path} is not a regular file or a directory, or its name is not UTF-8; plugins build packs only regular files."
+        "{path} is a link, has a second hard link, is not a regular file, or its name is not UTF-8; plugins build packs only regular files with one link."
     )]
     EntryRefused {
         /// The entry as shown to the user.
         #[display_path]
+        path: String,
+    },
+    /// The pack layer breaks a rule that sync applies when it extracts an artifact.
+    #[code("plugin-layer-refused")]
+    #[message("plugins sync would refuse this artifact: {reason}")]
+    LayerRefused {
+        /// The extraction rule that the layer breaks.
+        reason: String,
+    },
+    /// The manifest declares a file that `plugins build` leaves out of the artifact.
+    #[code("plugin-input-excluded")]
+    #[message(
+        "{path} is declared in the plugin manifest, but plugins build leaves out target/ and names that start with a dot; move the file."
+    )]
+    InputExcluded {
+        /// The declared path, relative to the plugin directory.
         path: String,
     },
     /// `plugins build` wrote the layout.

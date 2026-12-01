@@ -13,6 +13,7 @@ use std::path::Path;
 use flate2::{Compression, GzBuilder};
 use serde::Serialize;
 
+use crate::extract::{ExtractError, Limits};
 use crate::oci::{Descriptor, Digest, Index, MEDIA_EMPTY, MEDIA_INDEX, MEDIA_MANIFEST, Manifest};
 use crate::sign::{ANNOTATION_ID, ANNOTATION_VERSION, Statement};
 use crate::sync::MEDIA_PACK_LAYER;
@@ -59,6 +60,19 @@ pub fn pack_layer(files: &BTreeMap<String, Vec<u8>>) -> io::Result<Vec<u8>> {
         .write(Vec::new(), Compression::default());
     gz.write_all(&archive)?;
     gz.finish()
+}
+
+/// Check `layer` as sync checks a fetched pack layer before it installs it: the extractor's
+/// own pass over the archive, with the limits that sync uses, and nothing written. It refuses
+/// what sync would refuse, such as an entry name with a colon, two names that collide, too
+/// many entries, or a layer over the compressed size, expanded size or ratio limit.
+///
+/// # Errors
+/// The [`ExtractError`] that extraction of the layer would give.
+pub fn check_layer(layer: &[u8]) -> Result<(), ExtractError> {
+    crate::extract::scan_targz(layer, Limits::default())?
+        .finish()
+        .map(drop)
 }
 
 /// The signed fields of a statement that the plugin and the build options give.
