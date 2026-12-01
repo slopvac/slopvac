@@ -259,6 +259,9 @@ impl Severities {
         let key = lint_settings::CategoryKey {
             qualified: &qualified,
             bare: self.bare(category),
+            off_by_default: self
+                .off_by_default
+                .contains(&CategoryName::of(&rule.id().pack_id(), rule.category())),
         };
         let shift = lint_settings::severity_shift(&self.resolved);
         let floor = lint_settings::category_floor(&self.resolved, &key);

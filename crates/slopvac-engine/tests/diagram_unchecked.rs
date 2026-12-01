@@ -159,56 +159,47 @@ fn a_category_that_ships_off_runs_only_when_a_level_names_it(
 const RUN_ON_BODY: &str = "Intro.\n\n```mermaid\nflowchart TD\n  \
 A[Start the build and then wait for it to finish] --> B[End]\n```\n";
 
-/// Genres `reference`, which sets the shipped-off `label-run-on` to a warning, and `consumer`,
-/// which sets nothing.
-fn genre_turning_on_run_on() -> slopvac_context::GenreRegistry {
+/// A genre `reference` that sets the shipped-off `label-run-on` to a warning.
+fn genre_naming_run_on() -> slopvac_context::GenreRegistry {
     let reference = "schema_version: 3\nid: reference\nrules:\n  \
                      \"core:diagram.label-run-on\": warning\n";
-    let consumer = "schema_version: 3\nid: consumer\n";
     slopvac_context::GenreRegistry::new(
-        vec![
-            slopvac_context::GenreSpec::from_yaml(reference).unwrap(),
-            slopvac_context::GenreSpec::from_yaml(consumer).unwrap(),
-        ],
-        "consumer",
+        vec![slopvac_context::GenreSpec::from_yaml(reference).unwrap()],
+        "reference",
     )
     .unwrap()
 }
 
-/// Under per-document genres, a genre level wins over a category that ships off: the genre
-/// that sets the rule to a warning gets its finding and reads the fence. A genre that gives it
-/// no level leaves the rule off and the fence unchecked.
+/// A genre level does not turn on a rule that ships off: only a rule or category level does.
+/// Genre opt-in is follow-up slopvac-8l4.12.121. The rule stays off, so the document has no
+/// finding and its fence stays unchecked, with a run-wide genre and with per-document genres.
 #[rstest]
-#[case::the_genre_turns_the_rule_on("reference", true)]
-#[case::the_genre_leaves_it_off("consumer", false)]
-fn a_genre_level_turns_on_a_rule_that_ships_off(#[case] genre: &str, #[case] on: bool) {
-    let mut settings = per_document();
+#[case::run_wide_genre(false)]
+#[case::per_document_genre(true)]
+fn a_genre_level_does_not_turn_on_a_rule_that_ships_off(#[case] per_doc: bool) {
+    let mut settings = if per_doc { per_document() } else { settings() };
     settings
         .off_by_default
         .insert(CategoryName::new("diagram").unwrap());
-    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
-    let engine = Engine::new(vec![set], settings)
-        .unwrap()
-        .with_genres(genre_turning_on_run_on())
-        .unwrap();
-    let source = format!("---\ngenre: {genre}\n---\n{RUN_ON_BODY}");
-    let doc = engine
-        .lint(&Input::markdown("a.md", &source).with_declared_genre(genre))
-        .unwrap();
-    let found: Vec<(&str, Severity)> = doc
-        .findings
-        .iter()
-        .map(|f| (f.rule_id.as_str(), f.severity))
-        .collect();
-    if on {
-        assert_eq!(
-            found,
-            [("core:diagram.label-run-on", Severity::Warning)],
-            "{doc:?}"
+    if !per_doc {
+        settings.genre_levels.insert(
+            RuleId::new("core:diagram.label-run-on").unwrap(),
+            Level::On(Severity::Warning),
         );
-        assert_eq!(diagram_unchecked(&doc), Vec::<&Notice>::new());
-    } else {
-        assert_eq!(found, Vec::<(&str, Severity)>::new(), "{doc:?}");
-        assert_eq!(diagram_unchecked(&doc).len(), 1, "{doc:?}");
     }
+    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let mut engine = Engine::new(vec![set], settings).unwrap();
+    let source = if per_doc {
+        format!("---\ngenre: reference\n---\n{RUN_ON_BODY}")
+    } else {
+        RUN_ON_BODY.to_owned()
+    };
+    let mut input = Input::markdown("a.md", &source);
+    if per_doc {
+        engine = engine.with_genres(genre_naming_run_on()).unwrap();
+        input = input.with_declared_genre("reference");
+    }
+    let doc = engine.lint(&input).unwrap();
+    assert!(doc.findings.is_empty(), "{doc:?}");
+    assert_eq!(diagram_unchecked(&doc).len(), 1, "{doc:?}");
 }

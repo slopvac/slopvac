@@ -918,6 +918,9 @@ pub(crate) struct CategoryKey<'a> {
     pub(crate) qualified: &'a str,
     /// The category id, when a bare key may name it.
     pub(crate) bare: Option<&'a str>,
+    /// The rules of the category ship off. Only a config `rules` or `categories` entry turns
+    /// one on. A style or genre level does not.
+    pub(crate) off_by_default: bool,
 }
 
 /// The level that a layer gives one rule, as lint applies it.
@@ -977,6 +980,9 @@ pub(crate) fn layered_level(
     let keys = by_rank(keys);
     let named = resolved.level_by_any_unfloored(&keys, &categories)?;
     let inherited = is_inherited(named.source.layer);
+    if inherited && category.off_by_default {
+        return None;
+    }
     let by_category = named.from == LevelFrom::Category;
     let floor_of = |l: Level| if by_category { floored(l, floor) } else { l };
     let outcome = engine_level(named.level).map(|base| {
@@ -1160,6 +1166,7 @@ fn build_keyed(
         let key = CategoryKey {
             qualified: &qualified,
             bare: bare_category.then_some(name),
+            off_by_default: settings.off_by_default.contains(&reported),
         };
         let floor = category_floor(resolved, &key);
         for rule in category.rules() {
