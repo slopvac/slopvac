@@ -57,7 +57,7 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
     };
     // The paths are relative to the file that holds the value: the directory of the config
     // file, or the project root when no file is known. A file inside a plugin, such as a
-    // style's `plugin:<id>/<path>`, is not under the project root and names no files.
+    // style's `plugin:<id>/<path>`, lies outside the project root and names no files.
     let base = match resolved.source(&path).and_then(|s| s.file.as_deref()) {
         Some(file) if file.starts_with("plugin:") => return Vec::new(),
         Some(file) => root
