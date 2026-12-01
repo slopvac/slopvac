@@ -106,14 +106,18 @@ fn copy_with_its_own_leaf() -> Value {
 }
 
 #[test]
-fn a_reference_in_the_copy_compares_by_the_file_it_resolves_in() {
+fn a_copy_whose_reference_reaches_the_published_def_through_an_import_passes() {
     let owner = artifact(OWNER, &[], published_with_a_shared_leaf);
     let through_import = Artifact {
         imports: &[OWNER],
         ..artifact(COPY, &["Id"], copy_through_the_import)
     };
     generate_from(&[owner, through_import]).unwrap();
+}
 
+#[test]
+fn a_copy_whose_reference_reaches_its_own_def_differs() {
+    let owner = artifact(OWNER, &[], published_with_a_shared_leaf);
     let own_leaf = Artifact {
         imports: &[OWNER],
         ..artifact(COPY, &["Id"], copy_with_its_own_leaf)

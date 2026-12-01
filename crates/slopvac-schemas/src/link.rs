@@ -92,8 +92,13 @@ pub fn link_shared_defs_keeping(
 
 /// Write each named local definition in place of every reference to it, and drop it from
 /// `$defs`, so it is published only where its owner publishes it. Keywords beside a `$ref`
-/// (a description, say) are kept and win over the definition's own.
-pub(crate) fn inline_defs(file: &'static str, root: &mut Value, names: &[&str]) -> Result<()> {
+/// (a description, say) are kept and win over the definition's own. Returns each inlined
+/// definition as it is written in place, without the keywords of any one reference.
+pub(crate) fn inline_defs(
+    file: &'static str,
+    root: &mut Value,
+    names: &[&str],
+) -> Result<Map<String, Value>> {
     let Some(object) = root.as_object_mut() else {
         return Err(Error::NotAnObject { file });
     };
@@ -109,6 +114,12 @@ pub(crate) fn inline_defs(file: &'static str, root: &mut Value, names: &[&str]) 
                 def: (*name).to_owned(),
             });
         };
+        if !body.is_object() {
+            return Err(Error::InlineBoolean {
+                file,
+                def: (*name).to_owned(),
+            });
+        }
         bodies.insert((*name).to_owned(), body);
     }
     let mut failure = None;
@@ -135,6 +146,26 @@ pub(crate) fn inline_defs(file: &'static str, root: &mut Value, names: &[&str]) 
     if !defs.is_empty() {
         object.insert("$defs".into(), Value::Object(defs));
     }
+    let mut written = bodies.clone();
+    for body in written.values_mut() {
+        replace_refs(body, &bodies, &mut |_| {});
+    }
+    Ok(written)
+}
+
+/// Rewrite every reference in `schema` to name the file it resolves in: a local reference to
+/// a definition an import publishes names that import, and any other local reference names
+/// `file`. Two copies of a definition from different files then compare equal only when
+/// their references reach the same definitions.
+pub(crate) fn resolve_refs(
+    file: &'static str,
+    schema: &mut Value,
+    imports: &[(&'static str, &Value)],
+) -> Result<()> {
+    let owners = owners(file, imports)?;
+    qualify(schema, &|def| {
+        Some(owners.get(def).map_or(file, |(f, _)| *f))
+    });
     Ok(())
 }
 

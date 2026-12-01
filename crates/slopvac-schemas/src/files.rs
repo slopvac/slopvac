@@ -2,14 +2,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use similar::TextDiff;
 use slopvac_model::schema_id;
 
 use crate::artifacts::{ARTIFACTS, Artifact};
 use crate::canonical::to_canonical_json;
 use crate::error::{Error, Result};
-use crate::link::{inline_defs, link_shared_defs_keeping};
+use crate::link::{inline_defs, link_shared_defs_keeping, resolve_refs};
 
 /// Where the generated files live, relative to the repository root.
 const SCHEMA_DIR: &str = "schemas/v3";
@@ -98,8 +98,9 @@ fn error_codes_text() -> Result<String> {
 pub fn generate_from(artifacts: &[Artifact]) -> Result<Vec<Generated>> {
     let mut done: Vec<(&'static str, Value)> = Vec::new();
     let mut publisher: BTreeMap<String, &'static str> = BTreeMap::new();
+    let mut copies: Vec<(&'static str, String, Value)> = Vec::new();
     for artifact in artifacts {
-        let schema = build(artifact, artifacts, &done)?;
+        let (schema, written) = build(artifact, artifacts, &done)?;
         for def in schema
             .get("$defs")
             .and_then(Value::as_object)
@@ -115,6 +116,14 @@ pub fn generate_from(artifacts: &[Artifact]) -> Result<Vec<Generated>> {
             }
         }
         done.push((artifact.file, schema));
+        copies.extend(
+            written
+                .into_iter()
+                .map(|(def, body)| (artifact.file, def, body)),
+        );
+    }
+    for (file, def, copy) in &copies {
+        check_copy(file, def, copy, &publisher, &done)?;
     }
     Ok(done
         .into_iter()
@@ -126,11 +135,44 @@ pub fn generate_from(artifacts: &[Artifact]) -> Result<Vec<Generated>> {
         .collect())
 }
 
+/// Fail when the definition `file` writes in place as `def` differs from the one another
+/// artifact publishes under that name. `copy` has its references resolved
+/// ([`resolve_refs`]); the published one is resolved the same way before they are compared.
+fn check_copy(
+    file: &'static str,
+    def: &str,
+    copy: &Value,
+    owners: &BTreeMap<String, &'static str>,
+    done: &[(&'static str, Value)],
+) -> Result<()> {
+    let Some(owner) = owners.get(def).copied() else {
+        return Ok(());
+    };
+    let published = done
+        .iter()
+        .find(|(name, _)| *name == owner)
+        .and_then(|(_, schema)| schema.get("$defs")?.get(def));
+    let Some(published) = published else {
+        return Ok(());
+    };
+    let mut published = published.clone();
+    resolve_refs(owner, &mut published, &[])?;
+    if *copy == published {
+        Ok(())
+    } else {
+        Err(Error::InlinedDefDiffers {
+            file,
+            def: def.to_owned(),
+            owner,
+        })
+    }
+}
+
 fn build(
     artifact: &Artifact,
     artifacts: &[Artifact],
     done: &[(&'static str, Value)],
-) -> Result<Value> {
+) -> Result<(Value, Map<String, Value>)> {
     let mut schema = (artifact.build)();
     let Some(object) = schema.as_object_mut() else {
         return Err(Error::NotAnObject {
@@ -162,9 +204,12 @@ fn build(
             inline.extend(owner.inline.iter().filter(|def| local(def)));
         }
     }
-    inline_defs(artifact.file, &mut schema, &inline)?;
+    let mut written = inline_defs(artifact.file, &mut schema, &inline)?;
+    for body in written.values_mut() {
+        resolve_refs(artifact.file, body, &imports)?;
+    }
     link_shared_defs_keeping(artifact.file, &mut schema, &imports, artifact.keep)?;
-    Ok(schema)
+    Ok((schema, written))
 }
 
 /// Write every generated file under `root/schemas/v3`.
