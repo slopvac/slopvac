@@ -53,6 +53,10 @@ pub(crate) enum ReferenceText {
         /// Why, with no path in it.
         reason: String,
     },
+    /// The `--write` path ends in `/`, `.` or `..`, so it names no file.
+    #[code("cli-reference-write-needs-file-name")]
+    #[text("--write needs a path that ends in a file name, not in `/`, `.` or `..`.")]
+    WriteNeedsFileName,
     /// The file could not be written.
     #[code("cli-reference-write-failed")]
     #[text("{path}: cannot write: {reason}")]

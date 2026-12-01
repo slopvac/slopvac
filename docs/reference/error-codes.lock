@@ -199,6 +199,7 @@ cli-reference-check-needs-write text
 cli-reference-current text
 cli-reference-read-failed text
 cli-reference-write-failed text
+cli-reference-write-needs-file-name text
 cli-reference-wrote text
 cli-removed-comments text
 cli-removed-no-vale text

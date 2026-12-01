@@ -13,7 +13,7 @@
 //! rules. Lines end in a line feed only.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use serde::Serialize;
@@ -60,9 +60,10 @@ pub(crate) fn command() -> Command {
 /// that file with it under `--check`.
 ///
 /// # Errors
-/// `usage` for `--check` without `--write`, `input-unreadable` when the file to check cannot
-/// be read, `output-failed` when a write fails, and the load errors of [`Catalog::load`]. A
-/// stale file is not an error: the command prints `reference-stale` and exits 1.
+/// `usage` for `--check` without `--write` and for a `--write` path that does not end in a
+/// file name, `input-unreadable` when the file to check cannot be read, `output-failed` when a
+/// write fails, and the load errors of [`Catalog::load`]. A stale file is not an error: the
+/// command prints `reference-stale` and exits 1.
 pub(crate) fn run(
     m: &ArgMatches,
     out: &mut dyn Write,
@@ -73,6 +74,12 @@ pub(crate) fn run(
     if check && target.is_none() {
         let entry = IoMessage::Usage {
             detail: ReferenceText::CheckNeedsWrite.text(),
+        };
+        return Err(CliError::new(entry.code(), entry.text()));
+    }
+    if target.is_some_and(|path| !ends_in_file_name(path)) {
+        let entry = IoMessage::Usage {
+            detail: ReferenceText::WriteNeedsFileName.text(),
         };
         return Err(CliError::new(entry.code(), entry.text()));
     }
@@ -103,6 +110,16 @@ pub(crate) fn run(
         count: catalog.rules().count(),
     };
     say(out, &line(&wrote))
+}
+
+/// Whether the last component of `path`, as the user wrote it, is a file name: not `.` or
+/// `..`, and with no `/` after it. `Path::components` drops a trailing `/` and a trailing `/.`,
+/// so the bytes are read as well.
+fn ends_in_file_name(path: &Path) -> bool {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    matches!(path.components().next_back(), Some(Component::Normal(_)))
+        && !bytes.ends_with(b"/")
+        && !bytes.ends_with(b"/.")
 }
 
 fn line(text: &ReferenceText) -> String {

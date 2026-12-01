@@ -265,6 +265,37 @@ fn write_takes_an_absolute_path() {
     assert_eq!(fs::read_to_string(&target).unwrap(), printed());
 }
 
+#[rstest]
+#[case::write_trailing_slash("new/", false)]
+#[case::write_trailing_dot("new/.", false)]
+#[case::write_trailing_dot_dot("new/..", false)]
+#[case::write_dot(".", false)]
+#[case::write_dot_dot("..", false)]
+#[case::check_trailing_slash("new/", true)]
+#[case::check_trailing_dot("new/.", true)]
+#[case::check_trailing_dot_dot("new/..", true)]
+#[case::check_dot(".", true)]
+#[case::check_dot_dot("..", true)]
+fn a_path_that_does_not_end_in_a_file_name_is_refused_before_any_read_or_write(
+    #[case] path: &str,
+    #[case] check: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut args = vec!["--write", path];
+    if check {
+        args.push("--check");
+    }
+    let out = run(dir.path(), &args);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with("error[usage]: "),
+        "{}",
+        stderr(&out)
+    );
+    let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+    assert!(left.is_empty(), "the run wrote {left:?}");
+}
+
 #[test]
 fn check_without_write_is_a_usage_error() {
     let dir = tempfile::tempdir().unwrap();
