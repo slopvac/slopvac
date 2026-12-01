@@ -1086,6 +1086,34 @@ mod unix_only {
         vec![wheel("demo-pkg", "1.0", "one", &[])]
     }
 
+    /// An installer path that is not absolute and climbs out of the working directory shows as
+    /// `<external>/<file name>`: its directory components are outside every project (policies
+    /// section 1.7).
+    #[test]
+    fn a_relative_installer_path_shows_no_directory_outside_the_root() {
+        let s = Scratch::new("relative-installer");
+        let tree =
+            slopvac_plugins::extract::TreeHash::parse(&Digest::of(b"t").to_string()).unwrap();
+        let store = EnvStore::open(s.dir("envs"), s.dir("project"));
+        for (uv, install_dir) in [
+            ("../../LEAKDIR/uv", "/nonexistent/uv-python"),
+            ("/nonexistent/uv", "../../LEAKDIR/uv-python"),
+        ] {
+            let installer = Installer {
+                uv: PathBuf::from(uv),
+                python_install_dir: PathBuf::from(install_dir),
+                python: "3.12".into(),
+                network: InstallNetwork::Offline,
+            };
+            let err = store.build(&installer, &s.dir("tree"), &tree).unwrap_err();
+            assert!(matches!(err, PyEnvError::Installer(_)), "{err:?}");
+            let shown = format!("{err}\n{err:?}");
+            assert!(!shown.contains("LEAKDIR"), "{shown}");
+            assert!(shown.contains("<external>/uv"), "{shown}");
+        }
+        assert!(!s.dir("envs").exists(), "nothing was created");
+    }
+
     struct Built {
         vp: VerifiedPlugin,
         env: ManagedEnv,
@@ -1461,6 +1489,20 @@ mod unix_only {
             assert!(
                 matches!(&err, PyEnvError::Changed { why, .. } if why.contains("before trust")),
                 "{what}: {err:?}"
+            );
+            // The environment is in the per-user store, outside the project, so the changed
+            // entry shows as `<external>/<file name>` (policies section 1.7).
+            let absolute = s.0.to_string_lossy().into_owned();
+            let shown = format!("{err}\n{err:?}");
+            assert!(!shown.contains(&absolute), "{what}: {shown}");
+            let name = if what == "python" {
+                "python"
+            } else {
+                "pyvenv.cfg"
+            };
+            assert!(
+                err.to_string().contains(&format!("<external>/{name}")),
+                "{what}: {err}"
             );
             assert!(!marker.exists(), "{what}: the replaced interpreter ran");
             assert_eq!(
