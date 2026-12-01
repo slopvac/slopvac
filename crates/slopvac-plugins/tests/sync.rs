@@ -1443,8 +1443,6 @@ enum Cached {
 #[case::code_with_an_unverified_list("code", Cached::Unverified)]
 #[case::code_with_an_unreadable_list("code", Cached::Unreadable)]
 fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cached: Cached) {
-    use std::os::unix::fs::PermissionsExt;
-
     use slopvac_messages::Catalog as _;
 
     let key = Key::primary();
@@ -1476,11 +1474,10 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
         _ => fetching,
     };
     if matches!(cached, Cached::Unreadable) {
+        // A directory at the cache path fails to read for every user, root included.
         let file = revocations.cache_file();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
-        if fs::File::open(&file).is_ok() {
-            return; // running as root: mode 000 does not stop the read
-        }
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
     }
     let fetched = env.list.server.requests().len();
     let entry = oci_entry("style", &server.registry(), &p.digest, &p.key_id)

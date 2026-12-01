@@ -875,7 +875,7 @@ fn other_hash() -> TreeHash {
 }
 
 /// What the trust store records for `acme`, installed at `root`, in each refusal case.
-fn untrusted_record(trust: Trust, root: &Path) -> Recorded {
+fn untrusted_record(trust: &Trust, root: &Path) -> Recorded {
     match trust {
         Trust::Untrusted => Recorded::none(),
         Trust::Changed => Recorded::trusting("acme", root, other_hash()),
@@ -883,7 +883,7 @@ fn untrusted_record(trust: Trust, root: &Path) -> Recorded {
     }
 }
 
-fn refused_for_trust(err: &SyncedError, trust: Trust) -> bool {
+fn refused_for_trust(err: &SyncedError, trust: &Trust) -> bool {
     match (err, trust) {
         (SyncedError::Untrusted { id }, Trust::Untrusted)
         | (SyncedError::ChangedAfterTrust { id }, Trust::Changed) => id == "acme",
@@ -906,14 +906,14 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
         &w.lock(),
         w.tmp.path(),
         &w.store(),
-        &untrusted_record(trust, &root),
+        &untrusted_record(&trust, &root),
         &KeyPolicy::default(),
         &no_list(),
         &[],
     )
     .unwrap_err();
 
-    assert!(refused_for_trust(&err, trust), "{err:?}");
+    assert!(refused_for_trust(&err, &trust), "{err:?}");
     assert_eq!(err.code(), Some(code));
 }
 
@@ -926,10 +926,10 @@ fn a_code_plugin_without_trust_is_refused_before_any_file_compiles(#[case] trust
     let root = w.install(&code_plugin(&["("]));
 
     let err = w
-        .load_trusting(&["acme"], &untrusted_record(trust, &root))
+        .load_trusting(&["acme"], &untrusted_record(&trust, &root))
         .unwrap_err();
 
-    assert!(refused_for_trust(&err, trust), "{err:?}");
+    assert!(refused_for_trust(&err, &trust), "{err:?}");
 }
 
 #[rstest]
@@ -945,7 +945,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
     let root = w.install(&code_plugin(&["a"]));
     let next = Spec::new("next").rules(&["b"]);
     w.install(&next);
-    let record = untrusted_record(trust, &root);
+    let record = untrusted_record(&trust, &root);
     // The run budget holds `next` alone, so any charge for `acme` leaves too little for it.
     let mut budget = Budget::new(small(|l| fit(&next, l)));
 
@@ -971,7 +971,7 @@ fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
     );
 
     let err = refused.unwrap_err();
-    assert!(refused_for_trust(&err, trust), "{err:?}");
+    assert!(refused_for_trust(&err, &trust), "{err:?}");
     assert_eq!(loaded_ids(&loaded.unwrap()), ["next"]);
 }
 
@@ -1012,7 +1012,7 @@ fn trust_for_one_installation_does_not_cover_the_same_content_at_another_root() 
 
     let err = second.load_trusting(&["acme"], &record).unwrap_err();
 
-    assert!(refused_for_trust(&err, Trust::Untrusted), "{err:?}");
+    assert!(refused_for_trust(&err, &Trust::Untrusted), "{err:?}");
     assert_eq!(err.code(), Some("plugin-untrusted"));
 }
 
@@ -1167,10 +1167,10 @@ fn a_code_plugin_without_trust_is_refused_before_its_rule_file_parses(#[case] tr
     let root = w.install(&code_plugin_with_unparseable_rules());
 
     let err = w
-        .load_trusting(&["acme"], &untrusted_record(trust, &root))
+        .load_trusting(&["acme"], &untrusted_record(&trust, &root))
         .unwrap_err();
 
-    assert!(refused_for_trust(&err, trust), "{err:?}");
+    assert!(refused_for_trust(&err, &trust), "{err:?}");
 }
 
 #[test]

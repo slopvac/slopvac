@@ -473,10 +473,9 @@ fn list_root() -> signed_fixture::Key {
 }
 
 /// Fill the revocation cache of `revocations` as `cached` says, for the plugin `w` holds.
-/// `false` when the test cannot make the cache unreadable, because it runs as root.
-fn cache(w: &World, revocations: &Revocations, cached: Cached) -> bool {
-    use std::os::unix::fs::PermissionsExt as _;
-
+/// An unreadable cache is a directory at the cache path, which fails to read for every user,
+/// root included.
+fn cache(w: &World, revocations: &Revocations, cached: Cached) {
     let file = revocations.cache_file();
     let key_id = w.published.key_id.as_str();
     let digest = w.published.digest.as_str();
@@ -491,12 +490,9 @@ fn cache(w: &World, revocations: &Revocations, cached: Cached) -> bool {
             &[digest],
         ),
         Cached::Unreadable => {
-            signed_fixture::cache_revocations(&file, &list_root(), &[], &[]);
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
-            return fs::File::open(&file).is_err();
+            fs::create_dir_all(&file).unwrap();
         }
     }
-    true
 }
 
 /// A load refuses a plugin whose locked artifact or signing key the cached revocation list
@@ -521,9 +517,7 @@ fn a_load_refuses_a_plugin_the_cached_revocation_list_names_or_a_damaged_list(
     let w = World::signed_as_kind(&publisher, kind);
     let lock = w.lock(&signature_table(&publisher.public().key_id()));
     let revocations = w.revocations(&list_root());
-    if !cache(&w, &revocations, cached) {
-        return; // running as root: mode 000 does not stop the read
-    }
+    cache(&w, &revocations, cached);
 
     let result = load_with(
         &w,
@@ -597,14 +591,16 @@ struct RevokedWhileAsked<'a> {
 }
 
 impl TrustQuery for RevokedWhileAsked<'_> {
-    fn trust(&self, _subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
         signed_fixture::cache_revocations(
             &self.revocations.cache_file(),
             &list_root(),
             &[],
             &[self.digest],
         );
-        Ok(Trust::Revoked)
+        Ok(Trust::Revoked(slopvac_plugins::sync::revoked_refusal(
+            subject.locked,
+        )))
     }
 }
 
@@ -680,7 +676,7 @@ fn a_revoked_entry_that_also_fails_another_check_is_refused_as_revoked(
     }
     let lock = Lockfile::parse(&text).unwrap();
     let revocations = w.revocations(&list_root());
-    assert!(cache(&w, &revocations, Cached::Digest));
+    cache(&w, &revocations, Cached::Digest);
 
     let err = load_with(&w, &lock, &policy, &TrustAll, &revocations).unwrap_err();
 
@@ -691,8 +687,10 @@ fn a_revoked_entry_that_also_fails_another_check_is_refused_as_revoked(
 struct AnswersRevoked;
 
 impl TrustQuery for AnswersRevoked {
-    fn trust(&self, _subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
-        Ok(Trust::Revoked)
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        Ok(Trust::Revoked(slopvac_plugins::sync::revoked_refusal(
+            subject.locked,
+        )))
     }
 }
 
@@ -719,6 +717,48 @@ fn a_code_plugin_the_trust_store_finds_revoked_but_the_list_does_not_name_is_ref
         &lock,
         &pinned(&[publisher.public()]),
         &AnswersRevoked,
+        &revocations,
+    )
+    .unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
+}
+
+/// A trust store that confirms the match and then lets the cache become unreadable: it answers
+/// revoked, and a directory takes the place of the cache file.
+struct RevokedThenDamaged<'a> {
+    revocations: &'a Revocations,
+}
+
+impl TrustQuery for RevokedThenDamaged<'_> {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        let file = self.revocations.cache_file();
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        Ok(Trust::Revoked(slopvac_plugins::sync::revoked_refusal(
+            subject.locked,
+        )))
+    }
+}
+
+/// Once a match is confirmed, the load does not read the cache again: a cache that becomes
+/// unreadable afterwards leaves the refusal as `plugin-revoked`, with the matched entry.
+#[test]
+fn a_cache_damaged_after_a_confirmed_match_still_refuses_as_revoked() {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, "code");
+    let lock = w.lock(&signature_table(&publisher.public().key_id()));
+    let revocations = w.revocations(&list_root());
+    signed_fixture::cache_revocations(&revocations.cache_file(), &list_root(), &[], &[]);
+    let trust = RevokedThenDamaged {
+        revocations: &revocations,
+    };
+
+    let err = load_with(
+        &w,
+        &lock,
+        &pinned(&[publisher.public()]),
+        &trust,
         &revocations,
     )
     .unwrap_err();

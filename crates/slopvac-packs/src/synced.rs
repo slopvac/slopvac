@@ -164,7 +164,7 @@ pub enum SyncedError {
 }
 
 /// The trust state of a code plugin's installed tree, as the caller's trust store records it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Trust {
     /// Trust is recorded for this plugin at this tree hash.
@@ -173,8 +173,10 @@ pub enum Trust {
     Untrusted,
     /// Trust is recorded for this plugin at another tree hash: its files changed after trust.
     Changed,
-    /// The revocation list names this plugin, so its trust records are inert.
-    Revoked,
+    /// The revocation list names this plugin, so its trust records are inert. The refusal comes
+    /// from the read that found the match, and the load reports it as it is, with no second
+    /// read of the list.
+    Revoked(Reported),
 }
 
 /// Why a trust store gave no answer. It carries no path, because the store's own errors can
@@ -408,11 +410,7 @@ pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
 /// with only hooks or `prime` snippets: the load uses nothing of it, and its hooks are checked
 /// for trust when they start (plugin-protocol.md, section 1). Run after [`check_manifest`], so
 /// the manifest kind agrees with the lock kind.
-fn check_trust(
-    subject: &TrustSubject<'_>,
-    trust: &dyn TrustQuery,
-    revocations: &Revocations,
-) -> Result<(), SyncedError> {
+fn check_trust(subject: &TrustSubject<'_>, trust: &dyn TrustQuery) -> Result<(), SyncedError> {
     if subject.locked.kind == LockKind::Data || !subject.manifest.provides.needs_data_trust() {
         return Ok(());
     }
@@ -421,15 +419,12 @@ fn check_trust(
         Ok(Trust::Trusted) => Ok(()),
         Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
         Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
-        // The store decided that the plugin is revoked, and that decision stands. The list
-        // check runs again only to give the text of the list; if it finds nothing, the refusal
-        // still says revoked and never falls back to untrusted (threat model TM-26).
-        Ok(Trust::Revoked) => Err(refuse_revoked(subject.locked, revocations)
-            .err()
-            .unwrap_or_else(|| {
-                SyncedError::Revoked(slopvac_plugins::sync::revoked_refusal(subject.locked))
-            })),
-        Err(TrustQueryError::RevocationInvalid(refusal)) => Err(SyncedError::Revoked(refusal)),
+        // The store confirmed the match and carries its refusal. The cache is not read again,
+        // so a cache that changes afterwards cannot turn the refusal into another code (threat
+        // model TM-26).
+        Ok(Trust::Revoked(refusal)) | Err(TrustQueryError::RevocationInvalid(refusal)) => {
+            Err(SyncedError::Revoked(refusal))
+        }
         Err(source) => Err(SyncedError::TrustUnchecked { id, source }),
     }
 }
@@ -721,7 +716,6 @@ fn load_inner(
             check_trust(
                 &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),
                 trust,
-                revocations,
             )
         })
         // Every budget refusal of this load, the manifest charge included, names the plugin

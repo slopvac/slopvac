@@ -246,6 +246,17 @@ impl TrustQuery for RecordedTrust {
         ) else {
             return Ok(Trust::Untrusted);
         };
+        // The read that finds a match gives the refusal, with the matched entry, and nothing
+        // reads the cache again after it. A cache that does not verify gives its own code.
+        if let Err(refusal) =
+            slopvac_plugins::sync::refuse_revoked(subject.locked, &self.revocations)
+        {
+            return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
+                Ok(Trust::Revoked(refusal))
+            } else {
+                Err(TrustQueryError::RevocationInvalid(refusal))
+            };
+        }
         let gate = TrustGate::new(
             TrustStore::open(&self.trust_dir),
             trusted_env.to_vec(),
@@ -256,7 +267,11 @@ impl TrustQuery for RecordedTrust {
             Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
             // The list names the plugin, so its records are inert. The load refuses it as
             // revoked, not as untrusted, because `plugins trust` cannot help.
-            Ok((_, TrustState::Revoked)) => Ok(Trust::Revoked),
+            // The gate matched where the check above did not: a refresh cached a list in
+            // between, or the store holds a local revocation.
+            Ok((_, TrustState::Revoked)) => Ok(Trust::Revoked(
+                slopvac_plugins::sync::revoked_refusal(subject.locked),
+            )),
             // A record holds no path, so a record of this plugin's name does not tell a moved
             // tree from a changed one: a hash with no record is untrusted (threat model,
             // section 5.4, TM-82). A launch that can never be trusted is not trusted either.
@@ -521,7 +536,10 @@ mod tests {
             &digests,
         );
 
-        assert_eq!(f.owned.trust(&f.subject()), Ok(Trust::Revoked));
+        let Ok(Trust::Revoked(refusal)) = f.owned.trust(&f.subject()) else {
+            panic!("expected a revoked answer");
+        };
+        assert_eq!(slopvac_messages::Catalog::code(&refusal), "plugin-revoked");
     }
 
     /// A cached list that stops verifying between the load's own check and its trust answer
