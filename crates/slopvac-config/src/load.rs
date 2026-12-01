@@ -206,6 +206,56 @@ pub fn load_text(
     load_from(&abs, text, presets).map(|(config, _)| config)
 }
 
+/// Check `text` against the config schema on its own: its TOML, its `schema_version`, its keys,
+/// their types and values, and its `exclude` patterns. Nothing it names is resolved: no config
+/// it extends and no style it lists is read. A plugin checks the configs it ships with this,
+/// because what they name depends on the project that extends them.
+///
+/// # Errors
+/// A `config-too-large` error when `text` is over [`crate::MAX_CONFIG_BYTES`], and a rejection
+/// that carries the diagnostics when the text breaks the schema. `label` names the file in both.
+pub fn check_text(label: &str, text: String) -> Result<(), ConfigError> {
+    if text.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(ConfigError::TooLarge {
+            path: label.to_owned(),
+            cap: MAX_CONFIG_BYTES,
+            file: None,
+        });
+    }
+    let diagnostics = match parse_toml(&text) {
+        Ok(tree) => {
+            if let Err(d) = check_version(&tree, &text) {
+                vec![d]
+            } else {
+                let mut diagnostics = validate_config(&tree, &text);
+                if diagnostics.is_empty() {
+                    check_exclude(&tree, &mut diagnostics);
+                }
+                diagnostics
+            }
+        }
+        Err(e) => vec![Diagnostic {
+            code: Code::Parse,
+            message: ConfigText::NotValidToml { detail: e.message }.to_string(),
+            label: ConfigPhrase::LabelParserStopped.text(),
+            span: e.span.unwrap_or(0..0),
+            help: None,
+            path: Vec::new(),
+            data: None,
+        }],
+    };
+    if diagnostics.is_empty() {
+        return Ok(());
+    }
+    Err(ConfigError::Rejected(Box::new(Rejected {
+        file: label.to_owned(),
+        path: None,
+        reads: Vec::new(),
+        text,
+        diagnostics,
+    })))
+}
+
 /// As [`load_labeled`], also returning how many files were read.
 fn load_counted(
     path: &Path,

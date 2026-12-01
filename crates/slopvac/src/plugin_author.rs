@@ -265,21 +265,26 @@ fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
         slopvac_terms::Blocklist::parse(path.as_str(), &format, &read(path)?)
             .map_err(|e| invalid(&e))?;
     }
-    // A config of a plugin is read through `extends`, so it is checked the way a project
-    // config that extends it would load it.
+    // A config of a plugin is checked against the config schema on its own. What it names, a
+    // config it extends or a style it lists, depends on the project that extends it and is not
+    // resolved. Two configs with one file stem would share a name, and a project would reach
+    // only the first.
+    let mut names = std::collections::BTreeMap::new();
     for path in &provides.configs {
-        read(path)?;
-        let text = format!(
-            "schema_version = {}\nextends = [\"{id}:{}\"]\n",
-            slopvac_model::SchemaVersion::VALUE,
-            stem(path)
-        );
-        slopvac_config::load_text(&dir.join("slopvac.toml"), path.as_str(), text, packs).map_err(
-            |e| Deferred::Invalid {
-                reason: e.to_string(),
-                code: Some(e.code().as_str()),
-            },
-        )?;
+        if let Some(first) = names.insert(stem(path), path) {
+            return Err(Deferred::Invalid {
+                reason: slopvac_messages::render(&AuthorText::ConfigNameTaken {
+                    first: first.as_str().to_owned(),
+                    second: path.as_str().to_owned(),
+                    name: format!("{id}:{}", stem(path)),
+                }),
+                code: None,
+            });
+        }
+        slopvac_config::check_text(path.as_str(), read(path)?).map_err(|e| Deferred::Invalid {
+            reason: e.to_string(),
+            code: Some(e.code().as_str()),
+        })?;
     }
     Ok(())
 }

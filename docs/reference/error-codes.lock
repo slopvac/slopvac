@@ -196,6 +196,7 @@ cli-plugins-author-output-failed text
 cli-plugins-author-problem text
 cli-plugins-build-next text
 cli-plugins-built text
+cli-plugins-config-name-taken text
 cli-plugins-new-next text
 cli-plugins-new-wrote text
 cli-plugins-valid text
@@ -1432,6 +1433,9 @@ plugins-oci-helper-wait text
 plugins-oci-index text
 plugins-oci-insecure-url text
 plugins-oci-invalid text
+plugins-oci-json-ends text
+plugins-oci-json-shape text
+plugins-oci-json-syntax text
 plugins-oci-location-missing text
 plugins-oci-location-unusable text
 plugins-oci-manifest text

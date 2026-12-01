@@ -1190,7 +1190,6 @@ mod conformance {
         slopvac_plugins::extract::extract_targz(
             archive,
             store,
-            &std::collections::HashSet::<String>::new(),
             slopvac_plugins::extract::Limits::default(),
         )
         .unwrap()
@@ -1588,6 +1587,43 @@ mod conformance {
 
     /// An attacker who writes the cache can plant a tree and a record that points at it. The
     /// trusted hash comes from the lock and the cached archive, so the plant is refused.
+    /// The native command of an archive plugin is executable after sync, and `plugins trust`
+    /// derives the same tree from the cached archive, so it records trust.
+    #[test]
+    fn trust_of_a_synced_native_archive_plugin_records_trust_and_its_command_is_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = Sandbox::new();
+        let archive = plugin_targz(PLUGIN_MANIFEST);
+        fs::create_dir_all(sandbox.project().join("plugins")).unwrap();
+        fs::write(sandbox.project().join("plugins/fmt.tar.gz"), &archive).unwrap();
+        let digest = slopvac_plugins::oci::Digest::of(&archive);
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"plugins/fmt.tar.gz\"\ndigest = \"{digest}\"\n"
+        ));
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        let store = plugin_store(&sandbox);
+        let hash = fs::read_to_string(store.join("refs").join(digest.hex())).unwrap();
+        let tree = store.join("trees").join(format!("tree-{}", hash.trim()));
+
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "fmt"])
+            .assert()
+            .success();
+
+        assert_eq!(trust_records(&sandbox), 1);
+        let mode = fs::metadata(tree.join("bin/fmt"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o7777, 0o555);
+    }
+
     #[test]
     fn trust_of_an_archive_plugin_with_a_swapped_tree_and_a_forged_record_exits_2() {
         let sandbox = Sandbox::new();

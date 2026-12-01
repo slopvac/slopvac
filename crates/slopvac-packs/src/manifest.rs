@@ -299,6 +299,11 @@ pub enum PluginRuntime {
 const NO_WHITESPACE: &str =
     r"^[^\x09-\x0D\x20\x85\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+(?![\s\S])";
 
+/// A native `command` as the schema publishes it: segments split at `/`, none of them empty or a
+/// lone `.`. It is the check of `parse_runtime` in pattern form, and
+/// `slopvac-schemas/tests/manifest_agreement.rs` holds the two to the same verdict.
+const NATIVE_COMMAND: &str = r"^(?:[^/.][^/]*|\.[^/]+)(?:/(?:[^/.][^/]*|\.[^/]+))*(?![\s\S])";
+
 /// The `python` member: a [`VersionRequest`] with no whitespace, short enough that it can never
 /// pass for an option, and absent unless the runtime is Python.
 fn python_request(schema: &mut Schema) {
@@ -372,7 +377,11 @@ fn plugin_schema(schema: &mut Schema) {
         "required": ["python"]
     });
     let mut conditional = if_then(&python, &then);
-    conditional["else"] = json!({"not": {"required": ["python"]}});
+    // Any other runtime, an absent one included, is native.
+    conditional["else"] = json!({
+        "properties": {"command": {"pattern": NATIVE_COMMAND}},
+        "not": {"required": ["python"]}
+    });
     if let Json::Object(map) = conditional {
         for (key, value) in map {
             schema.insert(key, value);
@@ -870,7 +879,20 @@ fn parse_runtime(obj: &Obj<'_>, command: &str) -> Result<(PluginRuntime, Option<
     };
     let python = obj.optional_string("python")?;
     match (runtime, python) {
-        (PluginRuntime::Native, None) => Ok((runtime, None)),
+        (PluginRuntime::Native, None) => {
+            // Extraction compares the command with the archive's own paths byte for byte, so a
+            // spelling with a `.` or an empty segment would name no file.
+            if command
+                .split('/')
+                .any(|segment| segment.is_empty() || segment == ".")
+            {
+                return Err(err(
+                    &obj.at("command"),
+                    "a native command must not have a `.` or an empty segment. Name the file from the plugin root, such as `bin/run`.",
+                ));
+            }
+            Ok((runtime, None))
+        }
         (PluginRuntime::Native, Some(_)) => {
             Err(err(&obj.pointer, "`python` needs `runtime = \"python\"`"))
         }
