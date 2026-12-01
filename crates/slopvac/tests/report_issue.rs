@@ -1438,9 +1438,7 @@ mod conformance {
     #[case::project(Untrusted::Project)]
     #[case::others(Untrusted::Others)]
     #[case::group(Untrusted::Group)]
-    fn the_binary_gh_yes_runs_only_the_trusted_gh_after_an_untrusted_one(
-        #[case] kind: Untrusted,
-    ) {
+    fn the_binary_gh_yes_runs_only_the_trusted_gh_after_an_untrusted_one(#[case] kind: Untrusted) {
         let layout = Layout::new();
         let (entry, untrusted_log) = layout.untrusted(kind, &layout.cwd());
         let (trusted, trusted_log) = layout.trusted("trusted");

@@ -41,7 +41,10 @@ fn a_failed_write_to_the_output_names_the_error_kind() {
 }
 
 #[rstest]
-#[case::missing(GhError::Missing, "the GitHub CLI `gh` was not found in a trusted PATH directory")]
+#[case::missing(
+    GhError::Missing,
+    "the GitHub CLI `gh` was not found in a trusted PATH directory"
+)]
 #[case::login(GhError::NotLoggedIn, "`gh auth status` failed; run `gh auth login`")]
 #[case::exit(GhError::Failed(Some(4)), "`gh issue create` failed (exit 4)")]
 #[case::timeout(GhError::Failed(None), "`gh issue create` failed or timed out")]
