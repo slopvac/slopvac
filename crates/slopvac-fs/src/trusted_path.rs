@@ -1,6 +1,6 @@
 //! Finding a program only in trusted `PATH` directories (CWE-427).
 //!
-//! `git` and OCI credential helpers are looked up through `PATH`, which a
+//! `git`, the OCI credential helpers and `gh` are looked up through `PATH`, which a
 //! hostile checkout can influence: a relative or empty entry resolves against
 //! the working directory, and an absolute entry can point into the checkout.
 //! A planted program would run with the user's rights, so the lookup skips
@@ -28,16 +28,12 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::oci::find_in_dir;
-
 /// `program` from the first trusted directory of `search` (default: the
 /// `PATH` variable), as a link-resolved path. `project_root` anchors the check
-/// that the program is not inside the project.
-pub(crate) fn find_trusted(
-    program: &str,
-    search: Option<&OsStr>,
-    project_root: &Path,
-) -> Option<PathBuf> {
+/// that the program is not inside the project. `None` when no trusted directory
+/// holds it.
+#[must_use]
+pub fn find_trusted(program: &str, search: Option<&OsStr>, project_root: &Path) -> Option<PathBuf> {
     let project = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_owned());
     let path = match search {
         Some(path) => path.to_owned(),
@@ -84,6 +80,13 @@ fn find_in(program: &str, path: &OsStr, project: &Path, host: &dyn Host) -> Opti
         })
 }
 
+/// `program` in the single directory `dir`, which is not parsed as a `PATH`
+/// list, so a `:` in its name stays part of the name.
+fn find_in_dir(program: &str, dir: &Path) -> Option<PathBuf> {
+    let candidate = dir.join(program);
+    candidate.is_file().then_some(candidate)
+}
+
 /// Whether nobody but root or the current user can change what `path` names
 /// (see the module documentation for the rule). `path` is canonical, so no
 /// link is left to repoint.
@@ -113,7 +116,6 @@ fn group_is_closed(meta: &Stat, host: &dyn Host) -> bool {
 /// The machine this process runs on.
 struct SystemHost;
 
-#[cfg(unix)]
 impl Host for SystemHost {
     fn stat(&self, path: &Path) -> Option<Stat> {
         use std::os::unix::fs::MetadataExt;
@@ -136,26 +138,6 @@ impl Host for SystemHost {
 
     fn admin_gid(&self) -> Option<u32> {
         group_gid(&std::fs::read_to_string("/etc/group").ok()?, "admin")
-    }
-}
-
-#[cfg(not(unix))]
-impl Host for SystemHost {
-    fn stat(&self, _: &Path) -> Option<Stat> {
-        Some(Stat {
-            uid: 0,
-            gid: 0,
-            mode: 0o755,
-        })
-    }
-    fn uid(&self) -> u32 {
-        0
-    }
-    fn in_group(&self, _: u32) -> bool {
-        false
-    }
-    fn admin_gid(&self) -> Option<u32> {
-        None
     }
 }
 

@@ -24,7 +24,7 @@ pub const GH_TIMEOUT: Duration = Duration::from_secs(60);
 /// Why `gh` could not create the issue. The text holds no output of `gh`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GhError {
-    /// `gh` is not installed or not on `PATH`.
+    /// No trusted `PATH` directory holds `gh`, or it could not be started.
     Missing,
     /// `gh auth status` failed: no login.
     NotLoggedIn,
@@ -209,17 +209,9 @@ const SHORT_ANSWER_CAP: usize = 1024;
 /// The real `gh`.
 #[derive(Debug, Clone)]
 pub struct SystemGh {
-    program: OsString,
+    /// The `gh` that every call starts, or `None` when no trusted directory holds one.
+    program: Option<PathBuf>,
     timeout: Duration,
-}
-
-impl Default for SystemGh {
-    fn default() -> Self {
-        Self {
-            program: "gh".into(),
-            timeout: GH_TIMEOUT,
-        }
-    }
 }
 
 impl SystemGh {
@@ -227,29 +219,28 @@ impl SystemGh {
     #[must_use]
     pub fn at(program: impl Into<OsString>, timeout: Duration) -> Self {
         Self {
-            program: program.into(),
+            program: Some(PathBuf::from(program.into())),
             timeout,
         }
     }
 
-    /// The `gh` of one run, looked up once in `search` (default: the `PATH` variable), so
-    /// every call starts the same file. `project_root` anchors the check that `gh` is not in
-    /// the project.
+    /// The `gh` of one run: the first in a trusted directory of `search` (default: the `PATH`
+    /// variable). The lookup runs once, so every call starts the same file. `project_root`
+    /// anchors the check that `gh` is not in the project.
     #[must_use]
     pub fn find(search: Option<&OsStr>, project_root: &Path, timeout: Duration) -> Self {
-        // A plain lookup with no trust check, so the new tests fail on their assertions
-        // first. The next commit replaces it with the trusted lookup.
-        let _ = project_root;
-        let path = search
-            .map(OsStr::to_owned)
-            .or_else(|| std::env::var_os("PATH"))
-            .unwrap_or_default();
-        let program = std::env::split_paths(&path)
-            .map(|dir| dir.join("gh"))
-            .find(|candidate| candidate.is_file())
-            .map(PathBuf::into_os_string)
-            .unwrap_or_default();
-        Self { program, timeout }
+        Self {
+            program: slopvac_fs::find_trusted("gh", search, project_root),
+            timeout,
+        }
+    }
+
+    /// The program to start, or [`GhError::Missing`] when no trusted directory holds `gh`.
+    fn program(&self) -> Result<&OsStr, GhError> {
+        self.program
+            .as_deref()
+            .map(Path::as_os_str)
+            .ok_or(GhError::Missing)
     }
 }
 
@@ -467,7 +458,7 @@ impl Gh for SystemGh {
             .iter()
             .map(OsString::from)
             .collect();
-        match run(&self.program, &args, self.timeout, SHORT_ANSWER_CAP)?.code {
+        match run(self.program()?, &args, self.timeout, SHORT_ANSWER_CAP)?.code {
             Some(0) => Ok(()),
             _ => Err(GhError::NotLoggedIn),
         }
@@ -475,7 +466,7 @@ impl Gh for SystemGh {
 
     fn create(&self, title: &str, body_file: &Path) -> Result<String, GhError> {
         let answer = run(
-            &self.program,
+            self.program()?,
             &create_args(title, body_file),
             self.timeout,
             SHORT_ANSWER_CAP,
@@ -488,7 +479,7 @@ impl Gh for SystemGh {
 
     fn search(&self, title: &str) -> Result<Vec<Found>, GhError> {
         let answer = run(
-            &self.program,
+            self.program()?,
             &search_args(title),
             self.timeout,
             SEARCH_ANSWER_CAP,
