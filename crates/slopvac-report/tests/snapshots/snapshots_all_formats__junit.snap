@@ -3,7 +3,7 @@ source: crates/slopvac-report/tests/snapshots_all_formats.rs
 expression: "rendered(Format::Junit)"
 ---
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="slopvac" tests="9" failures="1">
+<testsuites name="slopvac" tests="10" failures="1">
   <testsuite name="docs/guide.md" tests="4" failures="1">
     <testcase classname="docs/guide.md" name="core:ai-residue.chat-leakage 9:1"><system-out>9:1 error core:ai-residue.chat-leakage: Remove the chat reply that leaked into the document.</system-out></testcase>
     <testcase classname="docs/guide.md" name="core:prose-inflation.slop-lexicon 4:12"><system-out>4:12 warning core:prose-inflation.slop-lexicon: Replace &#39;delve&#39; with a plain verb.</system-out></testcase>
@@ -20,5 +20,8 @@ expression: "rendered(Format::Junit)"
   <testsuite name="dossiers/ça &amp; &lt;é&gt;.md" tests="2" failures="0">
     <testcase classname="dossiers/ça &amp; &lt;é&gt;.md" name="core:prose-inflation.slop-lexicon 2:7"><system-out>2:7 warning core:prose-inflation.slop-lexicon: Replace &quot;wörld&quot; &lt;b&gt;&amp; `x` | y�</system-out></testcase>
     <testcase classname="dossiers/ça &amp; &lt;é&gt;.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="slopvac" tests="1" failures="0">
+    <testcase classname="." name="directory-entries-skipped"><system-out>info directory-entries-skipped: Skipped 4 files under node_modules.</system-out></testcase>
   </testsuite>
 </testsuites>

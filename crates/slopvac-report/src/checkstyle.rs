@@ -1,10 +1,12 @@
-//! Checkstyle XML: one `<file>` per document, one `<error>` per finding.
+//! Checkstyle XML: one `<file>` per document, one `<error>` per finding, then one `<file>` per
+//! root notice.
 
 use std::fmt::Write as _;
 
 use slopvac_model::{Report, Severity};
 
 use crate::escape::xml_attr as xml;
+use crate::text::notice_level_name;
 
 pub(crate) fn render(report: &Report) -> String {
     let mut out =
@@ -29,6 +31,20 @@ pub(crate) fn render(report: &Report) -> String {
             );
         }
         out.push_str("  </file>\n");
+    }
+    // A root notice is an `<error>` at the notice's level, `info` for an `info` notice, with the
+    // code as its source and no line. It sits in a `<file>` of its own, named for the file the
+    // notice names, or `.` (the project root) when it names none.
+    for n in &report.notices {
+        // ast-grep-ignore: user-text-literal
+        let _ = writeln!(
+            out,
+            "  <file name=\"{}\">\n    <error severity=\"{}\" message=\"{}\" source=\"{}\"/>\n  </file>",
+            xml(n.path.as_deref().unwrap_or(".")),
+            notice_level_name(n.level),
+            xml(n.message.as_str()),
+            xml(n.code.as_str())
+        );
     }
     out.push_str("</checkstyle>\n");
     out

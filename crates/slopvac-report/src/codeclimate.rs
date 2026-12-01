@@ -3,7 +3,7 @@
 //! line is inclusive.
 
 use serde::Serialize;
-use slopvac_model::{ColumnUnit, Report, Severity};
+use slopvac_model::{ColumnUnit, NoticeLevel, Report, Severity};
 
 use crate::locate::DocIndex;
 use crate::{RenderError, Sources};
@@ -100,6 +100,27 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
                 kind: "issue",
             });
         }
+    }
+    // A root notice is one issue at the notice's level, `info` for an `info` notice, on line 1
+    // of the file it names. The spec requires a path, so a notice that names no file points
+    // at the project root, `.`.
+    for n in &report.notices {
+        let path = n.path.as_deref().unwrap_or(".");
+        issues.push(Issue {
+            categories: ["Style"],
+            check_name: n.code.as_str(),
+            description: single_line(n.message.as_str()),
+            fingerprint: fingerprint(&[path, n.code.as_str(), n.message.as_str()]),
+            location: Location {
+                lines: Lines { begin: 1, end: 1 },
+                path,
+            },
+            severity: match n.level {
+                NoticeLevel::Info => Level::Info,
+                NoticeLevel::Warning => Level::Minor,
+            },
+            kind: "issue",
+        });
     }
     Ok(serde_json::to_string_pretty(&issues)?)
 }

@@ -159,6 +159,22 @@ The budget keys appear wherever the code appears: on a notice, on an `unchecked`
 
 A notice whose code this section does not list may still carry `data`. A consumer reads only the keys it knows and ignores the rest.
 
+## Root notices in other formats
+
+Every machine format carries each root notice with its code and its level, and each format other than SARIF carries its path. A notice never changes the exit code, and no format turns it into a failure. Each format maps the notice to its own lowest severity, or to an informational form. A `warning` notice takes the next level up. A notice that names no file points at the project root, `.`, in the formats that need a path.
+
+| Format | Where the notice goes | Level `info` / `warning` |
+| --- | --- | --- |
+| json | The root `notices` array. | `info` / `warning` |
+| sarif | A `toolExecutionNotifications` entry. `descriptor.id` is the code. The entry has no location, so the path shows only where the message text names it. | `note` / `warning` |
+| rdjsonl | One diagnostic after the findings. `code.value` is the code, and `location` has the path and no range. | `INFO` / `WARNING` |
+| codeclimate | One issue after the findings. `check_name` is the code, and the location is line 1 of the path. | `info` / `minor` |
+| junit | A test case in a `slopvac` suite after the documents. The class name is the path, the name is the code, and `system-out` holds the level, the code and the message. The test case always passes. | in `system-out` |
+| checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line. `source` is the code. | `info` / `warning` |
+| markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
+
+The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints findings only.
+
 ## Finding origin
 
 A container document, such as a Word file or a draw.io diagram, is linted as a list of

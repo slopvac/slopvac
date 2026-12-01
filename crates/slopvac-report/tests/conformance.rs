@@ -151,7 +151,7 @@ mod conformance {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert_eq!(lines.len(), 5);
+        assert_eq!(lines.len(), 6);
         for (i, line) in lines.iter().enumerate() {
             assert_valid(&validator, line, &format!("rdjsonl line {i}"));
         }
@@ -161,17 +161,20 @@ mod conformance {
             .collect();
         assert_eq!(
             severities,
-            ["ERROR", "WARNING", "INFO", "WARNING", "WARNING"]
+            ["ERROR", "WARNING", "INFO", "WARNING", "WARNING", "INFO"]
         );
         assert_eq!(lines[3]["location"]["range"], json!({"start": {"line": 1}}));
         assert_eq!(lines[1]["suggestions"][0]["text"], "X");
+        // The root notice names no file, so it points at the project root and has no range.
+        assert_eq!(lines[5]["code"]["value"], "directory-entries-skipped");
+        assert_eq!(lines[5]["location"], json!({"path": "."}));
     }
 
     #[test]
     fn codeclimate_validates_and_keeps_descriptions_on_one_line() {
         let validator = jsonschema::draft7::new(&fixture("codeclimate-issue.schema.json")).unwrap();
         let issues: Vec<Value> = serde_json::from_str(&out(Format::CodeClimate)).unwrap();
-        assert_eq!(issues.len(), 5);
+        assert_eq!(issues.len(), 6);
         for (i, issue) in issues.iter().enumerate() {
             assert_valid(&validator, issue, &format!("codeclimate issue {i}"));
         }
@@ -179,8 +182,17 @@ mod conformance {
             .iter()
             .map(|i| i["severity"].as_str().unwrap())
             .collect();
-        assert_eq!(severities, ["major", "minor", "info", "minor", "minor"]);
+        assert_eq!(
+            severities,
+            ["major", "minor", "info", "minor", "minor", "info"]
+        );
         assert!(!issues[0]["description"].as_str().unwrap().contains('\n'));
+        // The root notice names no file, so it points at the project root.
+        assert_eq!(issues[5]["check_name"], "directory-entries-skipped");
+        assert_eq!(
+            issues[5]["location"],
+            json!({"lines": {"begin": 1, "end": 1}, "path": "."})
+        );
     }
 
     #[test]
@@ -188,13 +200,28 @@ mod conformance {
         let xml = out(Format::Junit);
         let doc = roxmltree::Document::parse(&xml).unwrap();
         let root = doc.root_element();
-        assert_eq!(root.attribute("tests"), Some("7"));
+        assert_eq!(root.attribute("tests"), Some("8"));
         assert_eq!(root.attribute("failures"), Some("1"));
         let suites: Vec<_> = root
             .children()
             .filter(roxmltree::Node::is_element)
             .collect();
-        assert_eq!(suites.len(), 2);
+        assert_eq!(suites.len(), 3);
+        // The root notice is a passing case in the `slopvac` suite after the documents.
+        assert_eq!(
+            (
+                suites[2].attribute("name"),
+                suites[2].attribute("tests"),
+                suites[2].attribute("failures")
+            ),
+            (Some("slopvac"), Some("1"), Some("0"))
+        );
+        let notice: String = suites[2]
+            .descendants()
+            .filter(roxmltree::Node::is_text)
+            .filter_map(|n| n.text())
+            .collect();
+        assert_eq!(notice, "info directory-entries-skipped: Skipped 4 files.");
         assert_eq!(suites[0].attribute("name"), Some(DOC1_PATH));
         assert_eq!(
             (
@@ -261,7 +288,21 @@ mod conformance {
             .descendants()
             .filter(|n| n.has_tag_name("file"))
             .collect();
-        assert_eq!(files.len(), 2);
+        assert_eq!(files.len(), 3);
+        // The root notice names no file, so its `<file>` is the project root.
+        assert_eq!(files[2].attribute("name"), Some("."));
+        let notice = files[2]
+            .children()
+            .find(roxmltree::Node::is_element)
+            .unwrap();
+        assert_eq!(
+            (
+                notice.attribute("severity"),
+                notice.attribute("source"),
+                notice.attribute("line")
+            ),
+            (Some("info"), Some("directory-entries-skipped"), None)
+        );
         assert_eq!(files[0].attribute("name"), Some(DOC1_PATH));
         let errors: Vec<_> = files[0]
             .children()

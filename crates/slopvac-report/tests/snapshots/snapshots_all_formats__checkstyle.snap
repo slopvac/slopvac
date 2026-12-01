@@ -17,4 +17,7 @@ expression: "rendered(Format::Checkstyle)"
   <file name="dossiers/ça &amp; &lt;é&gt;.md">
     <error line="2" column="7" severity="warning" message="Replace &quot;wörld&quot; &lt;b&gt;&amp; `x` | y�" source="core:prose-inflation.slop-lexicon"/>
   </file>
+  <file name=".">
+    <error severity="info" message="Skipped 4 files under node_modules." source="directory-entries-skipped"/>
+  </file>
 </checkstyle>

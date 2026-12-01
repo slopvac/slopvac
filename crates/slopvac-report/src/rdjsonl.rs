@@ -1,7 +1,7 @@
 //! reviewdog diagnostic format. Columns are UTF-8 bytes (reviewdog.proto).
 
 use serde::Serialize;
-use slopvac_model::{ColumnUnit, Report, Severity};
+use slopvac_model::{ColumnUnit, NoticeLevel, Report, Severity};
 
 use crate::locate::{DocIndex, Pos};
 use crate::{RenderError, RenderOptions, Sources};
@@ -30,7 +30,9 @@ struct Code<'a> {
 #[derive(Serialize)]
 struct Location<'a> {
     path: &'a str,
-    range: Range,
+    /// Absent for a root notice, which concerns a file and no place in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    range: Option<Range>,
 }
 
 /// The range of a finding: both ends, or the start line alone when it has no source range.
@@ -138,7 +140,7 @@ pub(crate) fn render(
                 },
                 location: Location {
                     path: document.path.as_str(),
-                    range,
+                    range: Some(range),
                 },
                 message: f.message.as_str(),
                 severity,
@@ -148,6 +150,29 @@ pub(crate) fn render(
             out.push_str(&serde_json::to_string(&diagnostic)?);
             out.push('\n');
         }
+    }
+    // A root notice is one diagnostic with its code, at INFO for an `info` notice. It has no
+    // range. A notice that names no file points at the project root, `.`.
+    for n in &report.notices {
+        let diagnostic = Diagnostic {
+            code: Code {
+                url: None,
+                value: n.code.as_str(),
+            },
+            location: Location {
+                path: n.path.as_deref().unwrap_or("."),
+                range: None,
+            },
+            message: n.message.as_str(),
+            severity: match n.level {
+                NoticeLevel::Info => Level::Info,
+                NoticeLevel::Warning => Level::Warning,
+            },
+            source: Source { name: "slopvac" },
+            suggestions: None,
+        };
+        out.push_str(&serde_json::to_string(&diagnostic)?);
+        out.push('\n');
     }
     Ok(out)
 }
