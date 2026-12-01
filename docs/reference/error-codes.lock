@@ -1259,6 +1259,13 @@ plugins-index-a-positive-whole text
 plugins-index-a-string text
 plugins-index-api-out-of-range text
 plugins-index-build-metadata text
+plugins-index-cache-dir text
+plugins-index-cache-encode text
+plugins-index-cache-floor text
+plugins-index-cache-io text
+plugins-index-cache-lock text
+plugins-index-cache-name text
+plugins-index-cache-write text
 plugins-index-entry-must-be-object text
 plugins-index-error-line text
 plugins-index-expect-entries text
