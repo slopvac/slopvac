@@ -294,18 +294,26 @@ struct ContentNotAppliedFields {
     kinds: Vec<PluginContentKind>,
 }
 
-/// Wraps [`ContentNotAppliedFields`] so that serde reads it with `deserialize_map` only, as the
-/// schema requires an object. `flatten` makes serde read a map and never a sequence.
-#[derive(Deserialize)]
-struct ContentNotAppliedWire {
-    #[serde(flatten)]
-    fields: ContentNotAppliedFields,
+/// Reads [`ContentNotAppliedFields`] from a map only, as the schema requires an object. The
+/// visitor has no `visit_seq`, so a positional array is refused, and the derived field struct
+/// still skips an unknown field as `IgnoredAny`, without buffering it.
+struct ContentNotAppliedVisitor;
+
+impl<'de> serde::de::Visitor<'de> for ContentNotAppliedVisitor {
+    type Value = ContentNotAppliedFields;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a map with `plugin` and `kinds`")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        ContentNotAppliedFields::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+    }
 }
 
 impl<'de> Deserialize<'de> for PluginContentNotAppliedNoticeData {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let ContentNotAppliedWire { fields: wire } =
-            ContentNotAppliedWire::deserialize(deserializer)?;
+        let wire = deserializer.deserialize_map(ContentNotAppliedVisitor)?;
         // Each kind once and in order is the same as each kind after the one before it.
         let ordered = wire.kinds.windows(2).all(|pair| pair[0] < pair[1]);
         if wire.kinds.is_empty() || !ordered {

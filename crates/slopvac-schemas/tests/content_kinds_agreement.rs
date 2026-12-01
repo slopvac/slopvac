@@ -71,6 +71,20 @@ fn the_schema_and_the_reader_both_refuse_the_data_as_a_positional_array() {
     assert_eq!((reader, schema), (false, false), "reader, schema");
 }
 
+/// The schema allows a field it does not name, so the reader skips one, however deep it nests:
+/// here 128 nested arrays beside a valid `plugin` and `kinds`.
+#[test]
+fn the_reader_skips_an_unknown_field_that_nests_deep() {
+    let depth = 128;
+    let text = format!(
+        r#"{{"plugin": "acme", "kinds": ["style"], "x": {}{}}}"#,
+        "[".repeat(depth),
+        "]".repeat(depth)
+    );
+    let data = serde_json::from_str::<PluginContentNotAppliedNoticeData>(&text);
+    assert!(data.is_ok(), "{data:?}");
+}
+
 /// A lint report with no document, which the published schema and the reader both take, that
 /// carries one `plugin-content-not-applied` notice with `kinds`.
 fn report_with(kinds: &Value) -> Value {
