@@ -27,7 +27,7 @@ use crate::messages::cli::{CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
 use crate::pyenv::{EnvStore, PythonRuntime};
-use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
+use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
     Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, Syncer,
@@ -861,14 +861,13 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
         ],
         None => runner.indexes.clone(),
     };
-    // The verified revocation list that sync and lint read. A cache that does not verify
-    // leaves no usable plugins key, so no default index verifies (plugin-index.md, 5.1).
-    let current = runner.revocations.cached().ok();
-    let key = current.as_ref().and_then(|_| IndexKey::compiled().ok());
-    let empty = RevocationList::default();
-    let revoked = current.as_ref().map_or(&empty, |c| &c.list);
+    // Only the release-root-backed source makes a verified list. A cache miss, a damaged
+    // cache or a source with other roots gives none, and then no default index verifies
+    // (plugin-index.md, 5.1).
+    let revocations = runner.revocations.verified_cached();
+    let key = IndexKey::compiled().ok();
     let reads = if let Some(cache) = &runner.index_cache {
-        IndexReader::new(cache, key.as_ref(), revoked, &runner.now)
+        IndexReader::new(cache, key.as_ref(), revocations.as_ref(), &runner.now)
             .read_all(&selected, &runner.network)
     } else {
         // No cache directory: a cache in a fresh scratch directory holds nothing.
@@ -877,7 +876,7 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
             source: std::io::Error::from(e.kind()),
         })?;
         let cache = IndexCache::new(scratch.path());
-        IndexReader::new(&cache, key.as_ref(), revoked, &runner.now)
+        IndexReader::new(&cache, key.as_ref(), revocations.as_ref(), &runner.now)
             .read_all(&selected, &runner.network)
     };
     let offline = matches!(runner.network, Network::Offline);
