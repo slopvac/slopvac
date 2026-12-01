@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 mod oci_server;
+mod revocations;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -15,6 +16,7 @@ use slopvac_plugins::index::{
     MEDIA_PLUGIN_INDEX, SignedIndexError, fetch_and_verify_index, verify_index,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, Reference};
+use slopvac_plugins::revoke::RevocationList;
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
@@ -156,14 +158,21 @@ fn publish(signer: &Key, spec: &Spec<'_>) -> Signed {
 }
 
 fn check(s: &Signed, key: &IndexKey, floor: Option<&IndexFloor>) -> Result<(), SignedIndexError> {
-    verify_index(&s.artifact(), key, REG, floor).map(|_| ())
+    verify_index(&s.artifact(), key, REG, floor, &RevocationList::default()).map(|_| ())
 }
 
 #[test]
 fn i10_an_index_signed_by_the_plugins_key_verifies_with_its_floor() {
     let plugins = Key::new();
     let s = publish(&plugins, &Spec::index("1.0.42"));
-    let v = verify_index(&s.artifact(), &plugins.index_key(), REG, None).unwrap();
+    let v = verify_index(
+        &s.artifact(),
+        &plugins.index_key(),
+        REG,
+        None,
+        &RevocationList::default(),
+    )
+    .unwrap();
     assert_eq!(v.floor(), &IndexFloor::new("1.0.42", NOT_BEFORE));
     assert_eq!(v.index(), &Index::default());
 }
@@ -390,7 +399,8 @@ fn fetch_and_verify_index_reads_the_artifact_from_the_registry() {
     ))
     .unwrap();
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let v = fetch_and_verify_index(&client, &r, &plugins.index_key(), None).unwrap();
+    let none = RevocationList::default();
+    let v = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, &none).unwrap();
     assert_eq!(v.floor().version(), "1.0.9");
 }
 
@@ -405,7 +415,8 @@ fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
     ))
     .unwrap();
     let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
-    let err = fetch_and_verify_index(&client, &r, &plugins.index_key(), None).unwrap_err();
+    let none = RevocationList::default();
+    let err = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, &none).unwrap_err();
     assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
     let document = format!("/blobs/{}", s.manifest.layers[0].digest);
     assert!(
@@ -414,5 +425,92 @@ fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
             .iter()
             .all(|q| !q.path.ends_with(&document)),
         "the document was fetched"
+    );
+}
+
+// ---- revocation of the plugins key, and the signature cap (section 5.1) ----
+
+/// A verified revocation list that names `key_ids`.
+fn revoking(key_ids: &[&str]) -> RevocationList {
+    let root = revocations::Root::new();
+    let bytes =
+        revocations::list_json("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", key_ids, &[]);
+    RevocationList::verify(&bytes, &root.sign(&bytes), &[root.public()]).unwrap()
+}
+
+fn reference(server: &Server) -> Reference {
+    Reference::parse(&format!(
+        "{}/slopvac/plugin-index:latest",
+        server.registry()
+    ))
+    .unwrap()
+}
+
+#[test]
+fn a_valid_index_is_refused_once_the_revocation_list_names_its_signer() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let key = plugins.index_key();
+    let other = revoking(&["0123456789ABCDEF"]);
+    assert!(verify_index(&s.artifact(), &key, REG, None, &other).is_ok());
+    let revoked = revoking(&[key.key_id().as_str()]);
+    let err = verify_index(&s.artifact(), &key, REG, None, &revoked).unwrap_err();
+    assert!(matches!(err, SignedIndexError::KeyRevoked), "{err:?}");
+}
+
+#[test]
+fn fetch_refuses_a_revoked_plugins_key_before_any_request() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let server = serve(&s);
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let key = plugins.index_key();
+    let revoked = revoking(&[key.key_id().as_str()]);
+    let err =
+        fetch_and_verify_index(&client, &reference(&server), &key, None, &revoked).unwrap_err();
+    assert!(matches!(err, SignedIndexError::KeyRevoked), "{err:?}");
+    assert!(
+        server.requests().is_empty(),
+        "a revoked key makes no request"
+    );
+}
+
+/// `s` with a `.minisig` padded past 4 KiB. The signature line is unchanged.
+fn with_large_minisig(mut s: Signed) -> Signed {
+    s.minisig.push_str(&" ".repeat(4 * 1024));
+    s.manifest.layers[2] = Descriptor::for_bytes(MEDIA_MINISIG, s.minisig.as_bytes());
+    s
+}
+
+#[test]
+fn verify_refuses_a_signature_over_4_kib() {
+    let plugins = Key::new();
+    let s = with_large_minisig(publish(&plugins, &Spec::index("1.0.3")));
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+}
+
+#[test]
+fn fetch_refuses_a_signature_over_4_kib_before_it_reads_it() {
+    let plugins = Key::new();
+    let s = with_large_minisig(publish(&plugins, &Spec::index("1.0.3")));
+    let server = serve(&s);
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let none = RevocationList::default();
+    let err = fetch_and_verify_index(
+        &client,
+        &reference(&server),
+        &plugins.index_key(),
+        None,
+        &none,
+    )
+    .unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+    let minisig = format!("/blobs/{}", s.manifest.layers[2].digest);
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|q| !q.path.ends_with(&minisig))
     );
 }

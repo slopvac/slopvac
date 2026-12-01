@@ -12,6 +12,10 @@
 //! Verification builds its own key policy from that key alone, so the release
 //! key, a pinned key, a config value or a flag can never verify the default
 //! index. Extra indexes are unsigned and never pass through this module.
+//!
+//! Both entry points take the verified revocation list that sync and lint read
+//! ([`crate::revoke::Revocations`]), and refuse every index while that list names the
+//! plugins key (section 5.1). A caller cannot leave the list out.
 
 use std::collections::BTreeMap;
 
@@ -19,6 +23,7 @@ use thiserror::Error;
 
 use crate::messages::pyenv::{self as messages, PyenvPhrase};
 use crate::oci::{Client, Descriptor, Digest, Manifest, OciError, Reference};
+use crate::revoke::RevocationList;
 use crate::sign::{
     self, Expectation, FIRST_PARTY_NAMESPACE, KeyPolicy, MAX_MINISIG_BYTES, MAX_STATEMENT_BYTES,
     MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, SignError, Statement,
@@ -47,6 +52,9 @@ pub enum SignedIndexError {
     /// The artifact does not have the shape of an index artifact.
     #[error("{}", messages::signed_index_layout(.0))]
     Layout(&'static str),
+    /// The revocation list names the plugins key, so no default index verifies.
+    #[error("{}", messages::signed_index_refused(PyenvPhrase::SignedKeyRevoked.as_static()))]
+    KeyRevoked,
     /// The statement, its signature, its key or its binding to the manifest failed.
     #[error("{}", messages::signed_index_refused(&signature_text(.0)))]
     Signature(#[source] SignError),
@@ -195,9 +203,11 @@ impl VerifiedIndex {
 }
 
 /// Verify a default index artifact from `registry` with `key`, against `floor` when the cache
-/// holds an accepted index.
+/// holds an accepted index. `revoked` is the verified revocation list, as
+/// [`crate::revoke::Revocations`] reads it.
 ///
-/// The checks run in this order: the artifact type and layer set, the statement against the
+/// The checks run in this order: the key against `revoked`, the artifact type and layer set,
+/// the size of the signature, the statement against the
 /// plugins key and the manifest, the rollback floor, the version form, the document against its
 /// layer, and the document itself.
 ///
@@ -208,14 +218,20 @@ pub fn verify_index(
     key: &IndexKey,
     registry: &str,
     floor: Option<&IndexFloor>,
+    revoked: &RevocationList,
 ) -> Result<VerifiedIndex, SignedIndexError> {
+    check_key(key, revoked)?;
     let layer = document_layer(artifact.manifest)?;
+    if artifact.minisig.len() > MAX_MINISIG_BYTES {
+        return Err(signature_too_large());
+    }
     let floor = verify_statement(artifact, key, registry, floor)?;
     read_document(layer, artifact.document).map(|index| VerifiedIndex { index, floor })
 }
 
 /// Fetch the default index artifact at `reference` through `client` and verify it as
-/// [`verify_index`] does. The statement is checked before the document is fetched.
+/// [`verify_index`] does. The key is checked against `revoked` before any request, and the
+/// statement before the document is fetched.
 ///
 /// # Errors
 /// [`SignedIndexError::Fetch`] for registry failures, otherwise as [`verify_index`].
@@ -224,13 +240,18 @@ pub fn fetch_and_verify_index(
     reference: &Reference,
     key: &IndexKey,
     floor: Option<&IndexFloor>,
+    revoked: &RevocationList,
 ) -> Result<VerifiedIndex, SignedIndexError> {
+    check_key(key, revoked)?;
     let manifest = client.fetch_manifest(reference)?.manifest()?;
     let layer = document_layer(&manifest)?;
     let (statement_layer, minisig_layer) =
         sign::signature_layers(&manifest).map_err(SignedIndexError::Signature)?;
     if statement_layer.size > MAX_STATEMENT_BYTES as u64 {
         return Err(SignedIndexError::Signature(SignError::StatementTooLarge));
+    }
+    if minisig_layer.size > MAX_MINISIG_BYTES as u64 {
+        return Err(signature_too_large());
     }
     let statement =
         client.fetch_blob_bytes(reference, statement_layer, MAX_STATEMENT_BYTES as u64)?;
@@ -247,6 +268,20 @@ pub fn fetch_and_verify_index(
     // An over-cap layer fails here as a fetch, before any byte of it is read.
     let document = client.fetch_blob_bytes(reference, layer, MAX_INDEX_BYTES as u64)?;
     read_document(layer, &document).map(|index| VerifiedIndex { index, floor })
+}
+
+/// Refuse every index while the revocation list names the plugins key.
+fn check_key(key: &IndexKey, revoked: &RevocationList) -> Result<(), SignedIndexError> {
+    if revoked.revokes_key(&key.key_id()) {
+        Err(SignedIndexError::KeyRevoked)
+    } else {
+        Ok(())
+    }
+}
+
+/// A `.minisig` over the cap of threat-model.md, section 5.1.
+fn signature_too_large() -> SignedIndexError {
+    SignedIndexError::Layout(PyenvPhrase::SignedSignatureTooLarge.as_static())
 }
 
 /// The one document layer of an index artifact, after the artifact type check.
