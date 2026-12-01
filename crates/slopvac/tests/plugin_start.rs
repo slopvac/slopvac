@@ -8,9 +8,10 @@
 //!
 //! `review_provider.rs` covers the rest of this path through the same binary and fixture. These
 //! tests cover that the plugin's result reaches the report
-//! (`a_complete_reply_becomes_the_report_in_payload_order`), and that an untrusted plugin exits
-//! 2 with `plugin-untrusted` and never starts (`each_gate_alone_keeps_the_provider_from_starting`,
-//! case `untrusted`). The launcher that is not installed is a host test in `slopvac-plugins`
+//! (`conformance::a_complete_reply_becomes_the_report_in_payload_order`), and that an untrusted
+//! plugin exits 2 with `plugin-untrusted` and never starts
+//! (`conformance::n12_an_untrusted_or_unconfigured_provider_never_starts`, case `untrusted`).
+//! The launcher that is not installed is a host test in `slopvac-plugins`
 //! (`launcher_not_installed.rs`), because the binary always installs it.
 #![allow(
     clippy::expect_used,
