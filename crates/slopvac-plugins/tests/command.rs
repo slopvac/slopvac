@@ -156,7 +156,7 @@ impl Fixture {
             runner = runner.with_loader(loader.as_ref());
         }
         if let Some(envs) = setup.envs {
-            runner = runner.with_envs(envs);
+            runner = runner.with_envs(envs, &crate::common::FixtureManifests);
         }
         if let Some(python) = setup.python {
             runner = runner.with_python(python);
@@ -282,6 +282,7 @@ impl PluginLoader for TreeLoader {
             manifest_digest: self.manifest_digest.clone(),
             key_fingerprint: None,
             key_id: None,
+            runtime: None,
         };
         let spec = PluginSpec {
             name: self.id.clone(),
@@ -1622,6 +1623,7 @@ mod python_env {
                 envs: &self.envs,
                 uv: &self.uv,
                 python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &crate::common::FixtureManifests,
             }
         }
 
@@ -1647,6 +1649,7 @@ mod python_env {
                 manifest_digest: None,
                 key_fingerprint: None,
                 key_id: None,
+                runtime: None,
             };
             let spec = PluginSpec {
                 name: "py".into(),

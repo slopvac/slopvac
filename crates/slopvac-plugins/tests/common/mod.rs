@@ -19,6 +19,36 @@ use slopvac_plugins::{
     StartError, Timeouts,
 };
 
+/// Stands in for the pack loader's manifest reader, which this crate cannot depend on. The
+/// fixture manifests write `runtime`, `python` and `command` each on a line of their own as
+/// `key = "value"`, so a line scan finds them. It reads no `args`: the environment build and its
+/// status key on the request alone. The pack loader's own tests hold the real reader to the
+/// contract (`slopvac-packs/tests/python_runtime.rs`).
+#[derive(Debug)]
+pub struct FixtureManifests;
+
+impl slopvac_plugins::pyenv::ManifestReader for FixtureManifests {
+    fn python_runtime(
+        &self,
+        manifest: &[u8],
+    ) -> slopvac_plugins::pyenv::RuntimeResult<Option<slopvac_plugins::pyenv::PythonRuntime>> {
+        use slopvac_plugins::pyenv::{PythonRuntime, RuntimeError};
+        let text = std::str::from_utf8(manifest).map_err(|_| RuntimeError::Invalid)?;
+        let value = |key: &str| {
+            text.lines().find_map(|line| {
+                let rest = line.strip_prefix(key)?.trim_start().strip_prefix('=')?;
+                Some(rest.trim().strip_prefix('"')?.strip_suffix('"')?.to_owned())
+            })
+        };
+        if value("runtime").as_deref() != Some("python") {
+            return Ok(None);
+        }
+        let python = value("python").ok_or(RuntimeError::Invalid)?;
+        let command = value("command").ok_or(RuntimeError::Invalid)?;
+        PythonRuntime::from_parts(&python, &command, &[]).map(Some)
+    }
+}
+
 /// A manifest for a native code plugin whose tree has none on disk.
 pub const NATIVE_MANIFEST: &str = "schema_version = 3\nid = \"fake\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[plugin]\ncommand = \"plugin.py\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
 

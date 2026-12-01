@@ -23,13 +23,16 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use common::FixtureManifests;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use rstest::rstest;
 use sha2::{Digest as _, Sha256};
 use slopvac_plugins::extract::{Limits, evict, extract_targz};
 use slopvac_plugins::oci::Digest;
-use slopvac_plugins::pyenv::{MANIFEST_FILE, PyEnvError, PyLock, PythonRuntime, pep440_specifier};
+use slopvac_plugins::pyenv::{
+    MANIFEST_FILE, PyEnvError, PyLock, PythonRuntime, RuntimeError, pep440_specifier,
+};
 use slopvac_plugins::trust::VerifiedPlugin;
 
 const PLUGIN_PY: &str = include_str!("fixtures/fake_plugin.py");
@@ -243,6 +246,7 @@ fn install_with(
         manifest_digest: Some(Digest::of(b"fake").to_string()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: None,
+        runtime: None,
     }
 }
 
@@ -496,92 +500,49 @@ fn managed_python_environments_are_refused_on_windows() {
     assert!(!s.dir("envs").exists(), "nothing was created");
 }
 
-/// A `slopvac-plugin.toml` for a pack of `kind`, with `plugin` lines appended to its `[plugin]` table.
-fn manifest(kind: &str, plugin: &str) -> String {
-    format!(
-        "schema_version = 3\nid = \"fake\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"{kind}\"\n\n[plugin]\nnetwork = false\nhooks = []\nfeatures = {{ required = [], optional = [] }}\n{plugin}"
-    )
-}
-
-fn read_runtime(name: &str, manifest: Option<&str>) -> Result<Option<PythonRuntime>, PyEnvError> {
-    let s = Scratch::new(&format!("rt-{name}"));
-    fs::create_dir_all(s.dir("tree")).unwrap();
-    if let Some(m) = manifest {
-        fs::write(s.dir("tree").join(MANIFEST_FILE), m).unwrap();
-    }
-    PythonRuntime::read(&s.dir("tree"))
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|a| (*a).to_owned()).collect()
 }
 
 #[test]
-fn bytes_select_the_same_runtime_as_the_file_that_holds_them() {
-    let m = manifest(
-        "code",
-        "runtime = \"python\"\npython = \"3.12\"\ncommand = \"bin/tagger.py\"\nargs = [\"--stdio\"]\n",
-    );
-    let from_file = read_runtime("same", Some(&m)).unwrap().unwrap();
-    let from_bytes = PythonRuntime::from_manifest(Path::new("tree"), m.as_bytes())
-        .unwrap()
-        .unwrap();
-    // The expected values are the ones written into the fixture above, not read back through the
-    // parser under test.
-    for runtime in [&from_file, &from_bytes] {
-        assert_eq!(runtime.python, "3.12");
-        assert_eq!(runtime.command, "bin/tagger.py");
-        assert_eq!(runtime.args, ["--stdio"]);
-    }
-}
-
-#[test]
-fn a_python_runtime_in_the_manifest_selects_a_managed_environment() {
-    let m = manifest(
-        "code",
-        "runtime = \"python\"\npython = \"3.12\"\ncommand = \"bin/tagger.py\"\nargs = [\"--stdio\"]\n",
-    );
-    let rt = read_runtime("python", Some(&m)).unwrap().unwrap();
+fn the_parts_of_a_python_plugin_make_its_runtime() {
+    let rt = PythonRuntime::from_parts("3.12", "bin/tagger.py", &args(&["--stdio"])).unwrap();
     assert_eq!(
         rt,
         PythonRuntime {
             python: "3.12".into(),
             command: "bin/tagger.py".into(),
-            args: vec!["--stdio".into()],
+            args: args(&["--stdio"]),
         }
     );
 }
 
-const DATA_MANIFEST: &str =
-    "schema_version = 3\nid = \"d\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n";
-
-#[rstest]
-#[case::no_manifest(None)]
-#[case::data(Some(DATA_MANIFEST.to_owned()))]
-#[case::default(Some(manifest("code", "command = \"bin/x\"\n")))]
-#[case::native(Some(manifest("code", "command = \"bin/x\"\nruntime = \"native\"\n")))]
-fn a_tree_that_asks_for_no_python_environment_selects_none(#[case] m: Option<String>) {
-    assert_eq!(read_runtime("none", m.as_deref()).unwrap(), None);
-}
-
-fn python_plugin(extra: &str) -> String {
-    manifest("code", &format!("runtime = \"python\"\n{extra}"))
+#[test]
+fn the_parts_hand_uv_the_translated_request() {
+    let rt = PythonRuntime::from_parts("^3.12", "a.py", &[]).unwrap();
+    assert_eq!(rt.python, ">=3.12,<4");
+    let err = PythonRuntime::from_parts("3.12-rc.1", "a.py", &[]).unwrap_err();
+    assert_eq!(err, RuntimeError::PreRelease);
+    assert!(!err.to_string().contains("3.12-rc.1"), "{err}");
 }
 
 #[rstest]
-#[case::no_request(python_plugin("command = \"a.py\"\n"))]
-#[case::no_command(python_plugin("python = \"3.12\"\n"))]
-#[case::option_request(python_plugin("python = \"--index-url=x\"\ncommand = \"a.py\"\n"))]
-#[case::dash_command(python_plugin("python = \"3.12\"\ncommand = \"-c\"\n"))]
-#[case::parent_command(python_plugin("python = \"3.12\"\ncommand = \"../a.py\"\n"))]
-#[case::absolute_command(python_plugin("python = \"3.12\"\ncommand = \"/bin/sh\"\n"))]
-#[case::backslash_command(python_plugin("python = \"3.12\"\ncommand = 'a\\b.py'\n"))]
-#[case::unknown_runtime(manifest("code", "runtime = \"node\"\ncommand = \"a.js\"\n"))]
-#[case::request_on_native(manifest("code", "python = \"3.12\"\ncommand = \"a\"\n"))]
-#[case::python_in_a_data_pack(manifest(
-    "data",
-    "runtime = \"python\"\npython = \"3.12\"\ncommand = \"a.py\"\n"
-))]
-#[case::not_toml("[plugin\n".to_owned())]
-fn a_manifest_that_cannot_select_an_environment_is_refused(#[case] m: String) {
-    let err = read_runtime("refused", Some(&m)).unwrap_err();
-    assert!(matches!(err, PyEnvError::Manifest { .. }), "{err:?}");
+#[case::option_request("--index-url=x", "a.py", RuntimeError::NotARequest)]
+#[case::dash_command("3.12", "-c", RuntimeError::NotAScript)]
+#[case::parent_command("3.12", "../a.py", RuntimeError::NotAScript)]
+#[case::absolute_command("3.12", "/bin/sh", RuntimeError::NotAScript)]
+#[case::backslash_command("3.12", "a\\b.py", RuntimeError::NotAScript)]
+#[case::drive_command("3.12", "C:x.py", RuntimeError::NotAScript)]
+#[case::empty_command("3.12", "", RuntimeError::NotAScript)]
+fn parts_that_cannot_make_a_runtime_are_refused(
+    #[case] python: &str,
+    #[case] command: &str,
+    #[case] expected: RuntimeError,
+) {
+    assert_eq!(
+        PythonRuntime::from_parts(python, command, &[]).unwrap_err(),
+        expected
+    );
 }
 
 /// Every rendering of an error: `Display` and `Debug` of it and of each error in its source chain.
@@ -596,24 +557,19 @@ fn renderings(err: &dyn std::error::Error) -> String {
 }
 
 /// A rejected value, which can be a credential or a path outside the pack, never appears in the
-/// error: the manifest reader names the field and the reason only.
+/// error: the error names the field and the reason only.
 #[rstest]
 #[case::credential_in_request("python", "--index-url=https://user:SENTINEL@evil.example/simple")]
 #[case::plain_request("python", "SENTINEL")]
 #[case::outside_path("command", "../../outside/SENTINEL/run.py")]
 #[case::absolute_path("command", "/home/SENTINEL/run.py")]
-#[case::unknown_runtime("runtime", "SENTINEL")]
-fn a_refused_manifest_value_never_appears_in_the_error(#[case] field: &str, #[case] value: &str) {
-    let (runtime, python, command) = match field {
-        "python" => ("python", value, "a.py"),
-        "command" => ("python", "3.12", value),
-        _ => (value, "3.12", "a.py"),
+fn a_refused_value_never_appears_in_the_error(#[case] field: &str, #[case] value: &str) {
+    let (python, command) = if field == "python" {
+        (value, "a.py")
+    } else {
+        ("3.12", value)
     };
-    let m = manifest(
-        "code",
-        &format!("runtime = \"{runtime}\"\npython = \"{python}\"\ncommand = \"{command}\"\n"),
-    );
-    let err = read_runtime("sentinel-read", Some(&m)).unwrap_err();
+    let err = PythonRuntime::from_parts(python, command, &[]).unwrap_err();
     let text = renderings(&err);
     assert!(text.contains(field), "the field is named: {text}");
     assert!(!text.contains("SENTINEL"), "{text}");
@@ -633,84 +589,6 @@ fn a_refused_request_never_appears_in_the_translation_error(#[case] req: &str) {
     for needle in ["SENTINEL", "98765432109876543210987654321", "6666666666"] {
         assert!(!text.contains(needle), "{text}");
     }
-}
-
-/// The shared plugin-manifest conformance cases, the ones the schema test also reads.
-fn manifest_cases(dir: &str) -> Vec<(String, String)> {
-    let root =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3/conformance/plugin-manifest");
-    let mut out: Vec<_> = fs::read_dir(root.join(dir))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| {
-            p.extension().is_some_and(|e| e == "toml") && p.file_name().unwrap() != "cases.toml"
-        })
-        .map(|p| {
-            (
-                p.file_name().unwrap().to_string_lossy().into_owned(),
-                fs::read_to_string(&p).unwrap(),
-            )
-        })
-        .collect();
-    out.sort();
-    out
-}
-
-#[test]
-fn the_reader_accepts_every_valid_manifest_case_of_the_schema() {
-    let valid = manifest_cases("valid");
-    assert!(valid.iter().any(|(n, _)| n == "plugin-python-caret.toml"));
-    assert!(
-        valid
-            .iter()
-            .any(|(n, _)| n == "plugin-python-dot-slash.toml")
-    );
-    for (name, text) in valid {
-        let rt = read_runtime(&name, Some(&text));
-        assert!(rt.is_ok(), "{name}: {rt:?}");
-    }
-}
-
-#[test]
-fn the_reader_refuses_every_invalid_runtime_case_of_the_schema() {
-    let cases: Vec<_> = manifest_cases("invalid")
-        .into_iter()
-        .filter(|(n, _)| n.starts_with("plugin-python-") || n.starts_with("plugin-runtime-"))
-        .collect();
-    assert!(cases.len() >= 5, "{} cases", cases.len());
-    for (name, text) in cases {
-        let err = read_runtime(&name, Some(&text)).unwrap_err();
-        assert!(
-            matches!(err, PyEnvError::Manifest { .. }),
-            "{name}: {err:?}"
-        );
-    }
-}
-
-const PY_PLUGIN: &str = "runtime = \"python\"\npython = \"3.12\"\ncommand = \"a.py\"\n";
-
-#[test]
-fn a_manifest_over_one_mebibyte_is_refused_even_when_it_is_valid_toml() {
-    let m = manifest("code", PY_PLUGIN);
-    let at_limit = format!("{m}#{}\n", "x".repeat((1 << 20) - m.len() - 2));
-    assert_eq!(at_limit.len(), 1 << 20);
-    assert!(read_runtime("limit", Some(&at_limit)).unwrap().is_some());
-    let over = format!("{at_limit}\n");
-    assert_eq!(over.len(), (1 << 20) + 1);
-    let err = read_runtime("over", Some(&over)).unwrap_err();
-    assert!(matches!(err, PyEnvError::Manifest { .. }), "{err:?}");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_manifest_that_is_a_symlink_is_refused() {
-    let s = Scratch::new("rt-symlink");
-    fs::create_dir_all(s.dir("tree")).unwrap();
-    let real = s.dir("real.toml");
-    fs::write(&real, manifest("code", PY_PLUGIN)).unwrap();
-    std::os::unix::fs::symlink(&real, s.dir("tree").join(MANIFEST_FILE)).unwrap();
-    let err = PythonRuntime::read(&s.dir("tree")).unwrap_err();
-    assert!(matches!(err, PyEnvError::Manifest { .. }), "{err:?}");
 }
 
 // Worked out by hand from semver's rules for partial versions. A lone bare version is
@@ -787,18 +665,34 @@ fn a_translation_past_64_bytes_is_refused() {
 fn a_manifest_error_shows_the_file_not_the_cache_path() {
     let s = Scratch::new("rt-redact");
     let tree = s.dir("cache/trees/tree-abc");
-    fs::create_dir_all(&tree).unwrap();
     assert!(tree.is_absolute());
-    fs::write(
-        tree.join(MANIFEST_FILE),
-        python_plugin("python = \"3.12\"\ncommand = \"-c\"\n"),
-    )
-    .unwrap();
-    let text = PythonRuntime::read(&tree).unwrap_err().to_string();
+    let manifest = b"[plugin]\nruntime = \"python\"\npython = \"3.12\"\ncommand = \"-c\"\n";
+    let err = PythonRuntime::select(&FixtureManifests, &tree, manifest).unwrap_err();
     assert_eq!(
-        text,
+        err.to_string(),
         "the manifest <external>/slopvac-plugin.toml cannot select a Python environment: \
          `command` is not a relative script path inside the plugin"
+    );
+}
+
+#[test]
+fn bytes_that_break_the_contract_name_no_detail() {
+    let err = PythonRuntime::select(&FixtureManifests, Path::new("tree"), &[0xff]).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            PyEnvError::Manifest {
+                source: RuntimeError::Invalid,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(
+        err.to_string().ends_with(
+            "it does not meet the plugin manifest contract; `slopvac lint` names the problem"
+        ),
+        "{err}"
     );
 }
 
@@ -812,101 +706,6 @@ fn chain_texts(err: &(dyn std::error::Error + 'static)) -> Vec<String> {
         cur = e.source();
     }
     out
-}
-
-/// The innermost link of the chain.
-fn root_cause<'a>(
-    err: &'a (dyn std::error::Error + 'static),
-) -> &'a (dyn std::error::Error + 'static) {
-    let mut cur = err;
-    while let Some(next) = cur.source() {
-        cur = next;
-    }
-    cur
-}
-
-const SENTINEL: &str = "SENTINEL-s3cr3t-\u{1b}[31m-\u{202e}";
-
-/// Write `bytes` as the manifest of a fresh tree and read it.
-fn read_bytes(name: &str, bytes: &[u8]) -> PyEnvError {
-    let s = Scratch::new(&format!("rt-chain-{name}"));
-    fs::create_dir_all(s.dir("tree")).unwrap();
-    fs::write(s.dir("tree").join(MANIFEST_FILE), bytes).unwrap();
-    PythonRuntime::read(&s.dir("tree")).unwrap_err()
-}
-
-#[test]
-fn no_link_of_a_manifest_error_chain_carries_manifest_text() {
-    let toml = format!("[plugin {SENTINEL}\n");
-    let utf8 = [SENTINEL.as_bytes(), &[0xff, 0xfe]].concat();
-    let big = format!("# {SENTINEL}\n{}", "x".repeat(1 << 20));
-    for (name, bytes) in [
-        ("toml", toml.into_bytes()),
-        ("utf8", utf8),
-        ("big", big.into_bytes()),
-    ] {
-        let err = read_bytes(name, &bytes);
-        for text in chain_texts(&err) {
-            assert!(!text.contains("SENTINEL"), "{name}: {text}");
-            assert!(
-                !text.contains('\u{1b}') && !text.contains('\u{202e}'),
-                "{name}: {text}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_manifest_error_chain_names_the_cause_kind() {
-    use slopvac_plugins::pyenv::TomlCause;
-    use std::error::Error as _;
-
-    let err = read_bytes(
-        "kind-toml",
-        format!("ok = 1\n[plugin\n# {SENTINEL}\n").as_bytes(),
-    );
-    let cause = root_cause(&err)
-        .downcast_ref::<TomlCause>()
-        .expect("TOML cause");
-    assert_eq!(cause.line, 2);
-
-    let err = read_bytes("kind-utf8", &[b'a', 0xff]);
-    assert!(root_cause(&err).is::<std::str::Utf8Error>(), "{err:?}");
-
-    let err = read_bytes("kind-big", "#".repeat((1 << 20) + 1).as_bytes());
-    let cause = root_cause(&err)
-        .downcast_ref::<Box<slopvac_fs::Error>>()
-        .expect("capped read");
-    assert!(
-        matches!(**cause, slopvac_fs::Error::CapExceeded { cap } if cap == 1 << 20),
-        "{cause:?}"
-    );
-
-    // A tree path below a file fails the metadata call with an I/O error.
-    let s = Scratch::new("rt-chain-io");
-    fs::write(s.dir("file"), "x").unwrap();
-    let err = PythonRuntime::read(&s.dir("file")).unwrap_err();
-    assert!(root_cause(&err).is::<std::io::Error>(), "{err:?}");
-    assert!(err.source().is_some());
-}
-
-#[test]
-fn the_manifest_reader_hands_uv_the_translated_request() {
-    let m = manifest(
-        "code",
-        "runtime = \"python\"\npython = \"^3.12\"\ncommand = \"a.py\"\n",
-    );
-    let rt = read_runtime("translate", Some(&m)).unwrap().unwrap();
-    assert_eq!(rt.python, ">=3.12,<4");
-    let m = manifest(
-        "code",
-        "runtime = \"python\"\npython = \"3.12-rc.1\"\ncommand = \"a.py\"\n",
-    );
-    let err = read_runtime("translate-pre", Some(&m)).unwrap_err();
-    assert!(
-        matches!(&err, PyEnvError::Manifest { source, .. } if source.to_string().contains("pre-release") && !source.to_string().contains("3.12-rc.1")),
-        "{err:?}"
-    );
 }
 
 #[test]
@@ -1199,16 +998,26 @@ mod unix_only {
 
     const PY_MANIFEST: &str = "schema_version = 3\nid = \"fake\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[plugin]\ncommand = \"plugin.py\"\nargs = [\"ok\", \"{}\"]\nruntime = \"python\"\npython = \"3.12\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
 
-    /// A plugin tree whose manifest selects a Python environment, with that
-    /// environment built in the store `envs`.
-    fn manifest_plugin(s: &Scratch, manifest: &str) -> (Built, EnvStore) {
+    /// The runtime that the pack loader reads from [`PY_MANIFEST`].
+    fn py_runtime() -> PythonRuntime {
+        PythonRuntime::from_parts("3.12", "plugin.py", &args(&["ok", "{}"])).unwrap()
+    }
+
+    /// A plugin tree with `manifest`, whose verified plugin carries `runtime` as the pack loader
+    /// would set it, with an environment for it built in the store `envs`.
+    fn manifest_plugin(
+        s: &Scratch,
+        manifest: &str,
+        runtime: Option<PythonRuntime>,
+    ) -> (Built, EnvStore) {
         let wheels = demo();
-        let vp = install_with(
+        let mut vp = install_with(
             s,
             &lock_text(&wheels),
             &wheels,
             &[(MANIFEST_FILE, manifest.as_bytes())],
         );
+        vp.runtime = runtime;
         let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
         let store = EnvStore::open(s.dir("envs"), s.dir("project"));
         let env = store
@@ -1235,9 +1044,9 @@ mod unix_only {
     }
 
     #[test]
-    fn a_manifest_selected_python_plugin_starts_through_the_managed_interpreter() {
+    fn a_python_plugin_starts_through_the_managed_interpreter() {
         let s = Scratch::new("u-wire-start");
-        let (b, store) = manifest_plugin(&s, PY_MANIFEST);
+        let (b, store) = manifest_plugin(&s, PY_MANIFEST, Some(py_runtime()));
         let g = wired(&s, &b, &store);
         let sp = wired_spec(&g, &b);
         assert_eq!(sp.program, b.env.python());
@@ -1256,7 +1065,7 @@ mod unix_only {
     #[test]
     fn a_wired_plugin_is_refused_after_its_environment_changes() {
         let s = Scratch::new("u-wire-quick");
-        let (b, store) = manifest_plugin(&s, PY_MANIFEST);
+        let (b, store) = manifest_plugin(&s, PY_MANIFEST, Some(py_runtime()));
         let g = wired(&s, &b, &store);
         let sp = wired_spec(&g, &b);
         g.record_trust(&b.vp, &sp, NOW).unwrap();
@@ -1268,14 +1077,22 @@ mod unix_only {
         assert!(matches!(err, PluginError::HashMismatch(_)), "{err:?}");
     }
 
-    #[test]
-    fn wiring_uses_the_manifest_captured_with_the_hash_not_the_file_on_disk() {
+    // The gate reads the runtime the loader set and parses no manifest: neither the file on disk
+    // nor the captured bytes change which plugins it wires.
+    #[rstest]
+    #[case::disk_asks_for_native(true, false)]
+    #[case::captured_bytes_are_not_a_manifest(false, true)]
+    fn wiring_uses_the_runtime_the_loader_read(#[case] rewrite_disk: bool, #[case] garble: bool) {
         let s = Scratch::new("u-wire-captured");
-        let (b, _) = manifest_plugin(&s, PY_MANIFEST);
-        // After the hash, the file on disk stops asking for Python. The captured bytes still do.
-        let path = b.vp.root.join(MANIFEST_FILE);
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        fs::write(&path, manifest("code", "command = \"plugin.py\"\n")).unwrap();
+        let (mut b, _) = manifest_plugin(&s, PY_MANIFEST, Some(py_runtime()));
+        if rewrite_disk {
+            let path = b.vp.root.join(MANIFEST_FILE);
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+            fs::write(&path, common::NATIVE_MANIFEST).unwrap();
+        }
+        if garble {
+            b.vp.manifest = b"runtime = [".to_vec();
+        }
         let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
             .with_python_plugins(&empty)
@@ -1285,49 +1102,14 @@ mod unix_only {
             matches!(&err, PyEnvError::EnvMissing { plugin, python } if plugin == "fake" && python == "3.12"),
             "{err:?}"
         );
-    }
-
-    #[test]
-    fn wiring_refuses_captured_bytes_that_are_not_a_manifest_whatever_the_disk_holds() {
-        let s = Scratch::new("u-wire-captured-bad");
-        let (mut b, _) = manifest_plugin(&s, PY_MANIFEST);
-        b.vp.manifest = b"runtime = [".to_vec();
-        let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
-        let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
-            .with_python_plugins(&empty)
-            .err()
-            .unwrap();
-        assert!(matches!(&err, PyEnvError::Manifest { .. }), "{err:?}");
     }
 
     #[test]
     fn wiring_fails_closed_for_a_python_plugin_without_an_environment() {
         let s = Scratch::new("u-wire-missing");
-        let (b, _) = manifest_plugin(&s, PY_MANIFEST);
+        let (b, _) = manifest_plugin(&s, PY_MANIFEST, Some(py_runtime()));
         let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
-            .with_python_plugins(&empty)
-            .err()
-            .unwrap();
-        assert!(
-            matches!(&err, PyEnvError::EnvMissing { plugin, python } if plugin == "fake" && python == "3.12"),
-            "{err:?}"
-        );
-    }
-
-    #[test]
-    fn the_gate_refuses_a_python_plugin_whose_manifest_has_the_contract_file_name() {
-        // The literal file name from docs/contract/plugins.md, not the reader's constant.
-        let s = Scratch::new("u-wire-contract-name");
-        let wheels = demo();
-        let vp = install_with(
-            &s,
-            &lock_text(&wheels),
-            &wheels,
-            &[("slopvac-plugin.toml", PY_MANIFEST.as_bytes())],
-        );
-        let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
-        let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![vp])
             .with_python_plugins(&empty)
             .err()
             .unwrap();
@@ -1340,25 +1122,12 @@ mod unix_only {
     #[test]
     fn wiring_leaves_a_native_plugin_alone() {
         let s = Scratch::new("u-wire-native");
-        let native = PY_MANIFEST.replace("runtime = \"python\"\npython = \"3.12\"\n", "");
-        let (b, _) = manifest_plugin(&s, &native);
+        let (b, _) = manifest_plugin(&s, common::NATIVE_MANIFEST, None);
         let empty = EnvStore::open(s.dir("no-envs"), s.dir("project"));
         let g = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
             .with_python_plugins(&empty)
             .unwrap();
         assert_eq!(g.python_launch(&b.vp.name), None);
-    }
-
-    #[test]
-    fn wiring_refuses_a_manifest_that_cannot_select_an_environment() {
-        let s = Scratch::new("u-wire-bad");
-        let bad = PY_MANIFEST.replace("python = \"3.12\"\n", "");
-        let (b, store) = manifest_plugin(&s, &bad);
-        let err = TrustGate::new(TrustStore::open(s.dir("state")), vec![], vec![b.vp.clone()])
-            .with_python_plugins(&store)
-            .err()
-            .unwrap();
-        assert!(matches!(err, PyEnvError::Manifest { .. }), "{err:?}");
     }
 
     #[test]

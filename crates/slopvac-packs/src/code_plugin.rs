@@ -11,11 +11,12 @@ use slopvac_plugins::extract::TreeHash;
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, PackKind as LockKind, SourceKind};
 use slopvac_plugins::protocol::{self, FeatureSet, PluginDeclaration};
+use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
 use slopvac_plugins::trust::VerifiedPlugin;
 
 use crate::messages::{PackMessage, code_of};
 use crate::synced::same_requires;
-use crate::{Manifest, ManifestError, PackKind, PackPath};
+use crate::{Manifest, ManifestError, PackKind, PackPath, PluginRuntime, PluginTable};
 
 /// What the caller knows about an installed tree and the child it will start.
 #[derive(Debug, Clone)]
@@ -164,6 +165,19 @@ pub fn load_code_plugin(
     if table.command.starts_with('-') || PackPath::parse(&table.command).is_err() {
         return Err(CodePluginError::Command { id });
     }
+    // The one read of the managed runtime: the gate takes it from the plugin and parses nothing.
+    let runtime = python_runtime(&table).map_err(|e| CodePluginError::Manifest {
+        id: id.clone(),
+        source: ManifestError::Invalid {
+            pointer: if e == RuntimeError::NotAScript {
+                "/plugin/command"
+            } else {
+                "/plugin/python"
+            }
+            .to_owned(),
+            message: e.unescaped(),
+        },
+    })?;
     let declaration = PluginDeclaration {
         network: table.network,
         hooks: table
@@ -204,6 +218,38 @@ pub fn load_code_plugin(
             .as_ref()
             .map(|s| s.key_id.as_str().to_owned()),
         manifest: bytes.to_vec(),
+        runtime,
     };
     Ok((plugin, spec))
+}
+
+/// The managed Python runtime that a checked `[plugin]` table selects, or `None` for the native
+/// runtime. The manifest reader has checked the request and the script path already; the
+/// translation to the form uv takes can still refuse a request that semver allows.
+///
+/// # Errors
+/// The errors of [`PythonRuntime::from_parts`], and [`RuntimeError::Invalid`] for a Python
+/// table without a request, which the manifest reader never returns.
+pub fn python_runtime(table: &PluginTable) -> RuntimeResult<Option<PythonRuntime>> {
+    match table.runtime {
+        PluginRuntime::Native => Ok(None),
+        PluginRuntime::Python => {
+            let python = table.python.as_deref().ok_or(RuntimeError::Invalid)?;
+            PythonRuntime::from_parts(python, &table.command, &table.args).map(Some)
+        }
+    }
+}
+
+/// The plugin host's [`ManifestReader`] over this crate's manifest reader, for sync and status,
+/// which hold manifest bytes and no parsed manifest. It selects what [`load_code_plugin`] puts
+/// on a verified plugin for the same bytes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ManifestRuntimes;
+
+impl ManifestReader for ManifestRuntimes {
+    fn python_runtime(&self, manifest: &[u8]) -> RuntimeResult<Option<PythonRuntime>> {
+        // The manifest error can quote the file, so only its kind crosses into the host.
+        let manifest = Manifest::from_reader(manifest).map_err(|_| RuntimeError::Invalid)?;
+        manifest.plugin.as_ref().map_or(Ok(None), python_runtime)
+    }
 }

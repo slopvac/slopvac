@@ -1232,10 +1232,12 @@ pub struct VerifiedPlugin {
     /// Key id of the key that signed it, which the revocation list names.
     pub key_id: Option<String>,
     /// Content of `slopvac-plugin.toml` as the pass that hashed the tree read it. Every verified
-    /// plugin is a code plugin, and a code plugin has a manifest, so the field is not optional:
-    /// no path can skip a runtime for a missing manifest. The gate selects a managed runtime
-    /// from these bytes and never opens the file again.
+    /// plugin is a code plugin, and a code plugin has a manifest, so the field is not optional.
     pub manifest: Vec<u8>,
+    /// The managed Python runtime that the manifest selects, or `None` for a native plugin. The
+    /// pack loader reads it from [`Self::manifest`] when it builds the plugin, so the gate parses
+    /// nothing and never opens the file again.
+    pub runtime: Option<PythonRuntime>,
 }
 
 /// Whether `name` may not be passed to a plugin: it loads code into the child
@@ -1548,8 +1550,7 @@ impl TrustGate {
     }
 
     /// Wire every Python plugin among the gate's verified plugins to its
-    /// environment in `envs`. A plugin whose manifest selects
-    /// `runtime = "python"` ([`PythonRuntime::read`]) goes through
+    /// environment in `envs`. A plugin with a [`VerifiedPlugin::runtime`] goes through
     /// [`Self::with_managed_python`] with the environment that `sync` built
     /// for its tree and interpreter request; [`Self::python_launch`] then
     /// gives the program and arguments for its spec.
@@ -1558,17 +1559,15 @@ impl TrustGate {
     /// quick check before every spawn.
     ///
     /// # Errors
-    /// [`PyEnvError::Manifest`] for a manifest that cannot select an
-    /// environment, [`PyEnvError::EnvMissing`] for a plugin that `sync` has
-    /// not built one for, and the load failures of [`EnvStore::load`]. The
-    /// gate is dropped: a Python plugin never runs half-wired.
+    /// [`PyEnvError::EnvMissing`] for a plugin that `sync` has not built one
+    /// for, and the load failures of [`EnvStore::load`]. The gate is dropped:
+    /// a Python plugin never runs half-wired.
     pub fn with_python_plugins(mut self, envs: &EnvStore) -> Result<Self, PyEnvError> {
         let mut names: Vec<String> = self.plugins.keys().cloned().collect();
         names.sort();
         for name in names {
             let vp = &self.plugins[&name];
-            // The bytes the hash pass read, never the file on disk.
-            let Some(runtime) = PythonRuntime::from_manifest(&vp.root, &vp.manifest)? else {
+            let Some(runtime) = vp.runtime.clone() else {
                 continue;
             };
             let env =
@@ -1835,6 +1834,7 @@ mod launch_tests {
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
+            runtime: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),
@@ -1878,6 +1878,7 @@ mod launch_tests {
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
+            runtime: None,
         };
         let spec = PluginSpec {
             name: "fake".into(),
