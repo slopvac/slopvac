@@ -160,7 +160,8 @@ struct Ready {
 enum State {
     /// The project config could not be loaded. The text says why.
     Failed(String),
-    Ready(Ready),
+    /// Boxed: the catalogue and caches are far larger than the failure text.
+    Ready(Box<Ready>),
 }
 
 struct Loaded {
@@ -327,7 +328,7 @@ impl Project {
                 *loaded = Loaded {
                     epoch,
                     dependencies,
-                    state: State::Ready(ready),
+                    state: State::Ready(Box::new(ready)),
                 };
                 Ok(notices)
             }
