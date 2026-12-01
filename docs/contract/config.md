@@ -157,6 +157,7 @@ These invocations skip the preflight:
 - help, for any command: `--help`, `-h`, `help`, and `slopvac` with no arguments
 - `--version` and `-V` without `--json`
 - `completions`, `man` and `cli-reference`
+- `onboard` and `reference`, which print text built into slopvac and read no project config
 - `init`, `validate` and `migrate`, which create, check or convert a config
 - `lsp`, which resolves the config of each open document and keeps running, from startup on, while the config does not load. It shows the failure as an error diagnostic on the config file that failed, with the code that `lint` reports for the same failure, and clears it once the fixed file loads. When an `extends` target is missing or cannot be read, the diagnostic goes on the `extends` entry of the file that names it. While the config or a terms file that it names does not load, each open document shows one `lsp-lint-incomplete` diagnostic instead of findings. The server reads the config again when the client saves a config file, or reports a change to one through file watching. The server asks for file watching only when the client supports dynamic registration of it. With another client, a change made outside the editor takes effect when the file is saved in the editor or the server starts again.
 - `report`, so that a user with a broken config can still file a bug. A config fact that the report would include is marked as unavailable. `report` takes no network action until the config resolves (policies.md, section 1.5).
