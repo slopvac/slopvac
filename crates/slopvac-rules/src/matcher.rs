@@ -57,6 +57,13 @@ impl LexicalMatcher {
         self.pattern.compiled_size()
     }
 
+    /// Whether the pattern runs on the PCRE2 JIT. Only patterns of the built-in core pack
+    /// do, on a target that has a JIT; plugin patterns run on the interpreter.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.pattern.is_jit()
+    }
+
     /// Whether matching ignores case.
     #[must_use]
     pub const fn ignore_case(&self) -> bool {
