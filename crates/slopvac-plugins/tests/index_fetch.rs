@@ -45,8 +45,8 @@ fn https_index(status: u16, body: Vec<u8>) -> (Server, String) {
     (server, source)
 }
 
-fn read(cache: &IndexCache, spec: &IndexSpec, network: &Network<'_>) -> IndexRead {
-    IndexReader::new(cache, None, &RevocationList::default(), NOW).read(spec, network)
+fn read(cache: &IndexCache, spec: &IndexSpec, network: Network<'_>) -> IndexRead {
+    IndexReader::new(cache, None, &RevocationList::default(), NOW).read(spec, &network)
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn a_fresh_extra_index_is_read_and_cached() {
     let r = read(
         &cache,
         &IndexSpec::extra("acme", &source),
-        &Network::Online(&client),
+        Network::Online(&client),
     );
     assert_eq!(
         (r.index(), r.notice(), r.cached_at()),
@@ -90,7 +90,7 @@ fn i20_a_failed_fetch_shows_the_cache_with_a_notice(#[case] status: u16, #[case]
     let r = read(
         &cache,
         &IndexSpec::extra("acme", &source),
-        &Network::Online(&client),
+        Network::Online(&client),
     );
     assert_eq!(r.notice(), Some(IndexNotice::FetchFailed));
     assert_eq!(r.notice().unwrap().code(), "index-fetch-failed");
@@ -111,7 +111,7 @@ fn a_failed_index_with_no_cache_adds_nothing() {
     let r = read(
         &IndexCache::new(dir.path()),
         &IndexSpec::extra("acme", &source),
-        &Network::Online(&client),
+        Network::Online(&client),
     );
     assert_eq!(
         (r.index(), r.notice()),
@@ -126,12 +126,12 @@ fn i21_offline_reads_only_the_caches() {
     // Nothing listens here, so a connection attempt would fail the cached read.
     let (a, b) = ("https://127.0.0.1:9/a.json", "https://127.0.0.1:9/b.json");
     cache.write("one", a, EARLIER, &one(), None).unwrap();
-    let r = read(&cache, &IndexSpec::extra("one", a), &Network::Offline);
+    let r = read(&cache, &IndexSpec::extra("one", a), Network::Offline);
     assert_eq!(
         (r.index(), r.notice(), r.cached_at()),
         (Some(&one()), None, Some(EARLIER))
     );
-    let r = read(&cache, &IndexSpec::extra("two", b), &Network::Offline);
+    let r = read(&cache, &IndexSpec::extra("two", b), Network::Offline);
     assert_eq!(
         (r.index(), r.notice()),
         (None, Some(IndexNotice::OfflineNoCache))
@@ -178,7 +178,7 @@ fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
     let r = read(
         &IndexCache::new(dir.path()),
         &IndexSpec::extra("acme", &source),
-        &Network::Online(&client),
+        Network::Online(&client),
     );
     assert_eq!((r.index(), r.notice()), (Some(&one()), None));
     let signature_reads = server
