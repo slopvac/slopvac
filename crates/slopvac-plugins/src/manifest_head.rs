@@ -1,10 +1,10 @@
 //! The fields of a plugin manifest that the plugin host reads itself.
 //!
 //! `slopvac-packs` owns the full validation of `slopvac-plugin.toml`, and this crate cannot
-//! depend on it, because `slopvac-packs` depends on this crate. Sync reads `id`, `version`,
-//! `kind`, `slopvac_api` and `requires` of a manifest to check them against, and record them in,
-//! the lock, and extraction derives the executable set of an archive from `runtime` and
-//! `command` in the `[plugin]` table. Unknown keys are ignored here. A field
+//! depend on it, because `slopvac-packs` depends on this crate. Sync compares `kind`, `slopvac_api` and the ids in
+//! `requires` against the lock. `plugins update` checks `id` and `version`, and records
+//! `slopvac_api` and `requires` in the lock. Extraction derives the executable set of an archive
+//! from `runtime` and `command` in the `[plugin]` table. Unknown keys are ignored here. A field
 //! of another type than the manifest schema gives reads as absent, except `kind`, which must be a
 //! string. The TOML error is never kept, because it can quote the manifest.
 
