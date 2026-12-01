@@ -55,9 +55,12 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.mode.outputs.publish }}
     steps:
+      # Check out the event commit, never a tag name: no ruleset pins
+      # slopvac-plugin-v* tags, so the name could move during the run. Only a dry
+      # run, which never publishes, checks out the named tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -181,10 +184,10 @@ jobs:
     permissions:
       id-token: write
     steps:
-      # The script comes from the tagged tree.
+      # The script comes from the commit the build used, not from the tag name.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Download distributions
@@ -200,6 +203,14 @@ jobs:
         run: >-
           python3 scripts/release_provenance.py check-dist dist
           --version "$VERSION" --project slopvac_plugin --sdist --wheels 1
+
+      # The approval can take hours. A tag moved meanwhile must not publish under
+      # its name what the build made from another commit.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
 
       - name: Publish
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
