@@ -356,6 +356,22 @@ impl<'a> Runner<'a> {
         ProvenanceStore::open(&self.dirs.state_dir)
     }
 
+    /// [`Self::locked_code`], refused with `lock-provenance-downgrade` when the entry is below
+    /// the provenance floor of its id, unless `allow_downgrade` (plugins.md, section 7).
+    fn locked_code_above_floor(
+        &self,
+        id: &str,
+        allow_downgrade: bool,
+    ) -> Result<LockedPack, RunError> {
+        let pack = self.locked_code(id)?;
+        if !allow_downgrade {
+            self.provenance_store()
+                .check(&self.dirs.project_root, [&pack])
+                .map_err(|e| provenance_failed(&e))?;
+        }
+        Ok(pack)
+    }
+
     /// The gate that the host spawns through, built over `vp`, and the spec to hash. A managed
     /// Python plugin runs the interpreter of its environment, so the gate is wired to that
     /// environment and the spec takes the launch the gate gives: the trust hash then matches
@@ -1111,14 +1127,7 @@ fn run_trust(
 ) -> Result<u8, RunError> {
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
-    let pack = &runner.locked_code(id)?;
-    if !allow_downgrade {
-        let root = &runner.dirs.project_root;
-        runner
-            .provenance_store()
-            .check(root, [pack])
-            .map_err(|e| provenance_failed(&e))?;
-    }
+    let pack = &runner.locked_code_above_floor(id, allow_downgrade)?;
     let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),

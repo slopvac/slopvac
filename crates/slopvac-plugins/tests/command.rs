@@ -3359,4 +3359,5 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
     assert_eq!(floor, [("style", reg.as_str(), "acme")]);
 }
 
+#[path = "command/provenance_floor.rs"]
 mod provenance_floor;
