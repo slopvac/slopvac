@@ -31,7 +31,7 @@ pub use core::core_source;
 pub use error::{PackError, TreePath};
 pub use expand::{GLOB_MAX_ALTERNATIVES, GLOB_MAX_BYTES, GLOB_MAX_DEPTH};
 pub use messages::{TooLargePart, message_entries};
-pub use pack::{LoadedPack, Packs};
+pub use pack::{LoadedPack, Packs, PrimeSnippet};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
 pub use source::{DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, PackSource, SourceError};
 pub use source_cause::{SourceCause, source_phrase_entries};
