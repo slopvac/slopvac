@@ -1280,9 +1280,9 @@ impl<'a> Syncer<'a> {
         url: &str,
     ) -> Result<Acquired, SyncError> {
         let locked = Self::locked_digest(pack)?;
-        if let Some(staged) = self
-            .store
-            .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
+        if let Some(staged) =
+            self.store
+                .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
             return Ok(Acquired::Archive(staged));
         }
@@ -1342,9 +1342,9 @@ impl<'a> Syncer<'a> {
             return Ok(Acquired::InPlace(path, manifest));
         }
         let locked = Self::locked_digest(pack)?;
-        if let Some(staged) = self
-            .store
-            .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
+        if let Some(staged) =
+            self.store
+                .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
             // Still check the file in the project: it is what the lock names.
             let actual = cache_hash(&path).map_err(|e| source(messages::path_reading(rel, &e)))?;
