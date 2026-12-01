@@ -413,6 +413,9 @@ pub struct Engine {
     structure: Vec<(Active, Check)>,
     /// Diagram rules that run, by id.
     diagram_rules: HashMap<RuleId, ActiveDiagram>,
+    /// Rules of a category that ships off that run only because the level of some document
+    /// genre turns them on. A document whose genre gives one no level drops its findings.
+    genre_opt_in: HashSet<RuleId>,
     /// The rules that run a signal of `slopvac-diagrams`.
     signal_rules: Vec<(Signal, DiagramRule)>,
     /// Every known rule id.
@@ -665,6 +668,7 @@ impl Engine {
             metrics: Vec::new(),
             structure: Vec::new(),
             diagram_rules: HashMap::new(),
+            genre_opt_in: HashSet::new(),
             signal_rules: Vec::new(),
             catalog: HashMap::new(),
             running: HashSet::new(),
@@ -674,6 +678,7 @@ impl Engine {
             rst: RstAdapter::new(RstOptions::from_env()),
         };
         engine.resolve();
+        engine.opt_in_by_genre();
         if !engine.casing_rules.is_empty() {
             engine.terms = TermSet::builtin();
         }
@@ -787,6 +792,150 @@ impl Engine {
         self
     }
 
+    /// Start running rule `r` of category `c` of set `s` at `severity`, if its `applies_to`
+    /// lets it run in this mode, in the place its kind runs.
+    #[allow(clippy::too_many_lines)]
+    fn activate(&mut self, s: usize, c: usize, r: usize, severity: Severity) {
+        let set = Arc::clone(&self.sets[s]);
+        let loaded = &set.categories()[c].rules()[r];
+        let rule = loaded.rule();
+        if let Some(applies) = &rule.applies_to {
+            let mode = self.settings.mode.apply_mode();
+            if applies.modes.as_ref().is_some_and(|m| !m.contains(&mode))
+                || (self.genres.is_none()
+                    && applies
+                        .genres
+                        .as_ref()
+                        .is_some_and(|g| !g.contains(&self.settings.genre.id)))
+            {
+                return;
+            }
+        }
+        self.running.insert(loaded.id().as_str().to_owned());
+        match loaded.kind() {
+            kind if runs_lexically(kind, &rule.match_) => {
+                self.active.push(Active::new(s, c, r, severity));
+            }
+            MatchKind::Judgement
+            | MatchKind::Tokens
+            | MatchKind::Pattern
+            | MatchKind::Substitution => {}
+            MatchKind::Metric => {
+                let supported = matches!(
+                    &rule.match_,
+                    Match::Metric(m) if metrics::supported(m.metric.as_str())
+                );
+                if supported {
+                    self.metrics.push(Active::new(s, c, r, severity));
+                } else {
+                    self.not_run.push(NotRun::of("metric", loaded.id(), rule));
+                }
+            }
+            MatchKind::Structure => {
+                if let Some(signal) = signal_of_rule(loaded) {
+                    let id = loaded.id().clone();
+                    let rule = DiagramRule {
+                        id: id.clone(),
+                        severity,
+                    };
+                    let at = Some((s, c, r));
+                    self.diagram_rules
+                        .insert(id, ActiveDiagram { severity, at });
+                    self.signal_rules.push((signal, rule));
+                } else {
+                    let check = match &rule.match_ {
+                        Match::Structure(m) => Check::named(m.check.as_str()),
+                        _ => None,
+                    };
+                    if let Some(check) = check {
+                        self.structure.push((Active::new(s, c, r, severity), check));
+                    } else {
+                        self.not_run
+                            .push(NotRun::of("structure", loaded.id(), rule));
+                    }
+                }
+            }
+            MatchKind::Vocabulary => {
+                let casing = matches!(&rule.match_, Match::Vocabulary(v) if terms::is_casing(v));
+                let list = if casing {
+                    &mut self.casing_rules
+                } else {
+                    &mut self.vocabulary_rules
+                };
+                list.push(Active::new(s, c, r, severity));
+            }
+            MatchKind::Capitalization => {
+                self.not_run
+                    .push(NotRun::of(CAPITALIZATION, loaded.id(), rule));
+            }
+        }
+    }
+
+    /// Run each rule of a category that ships off that no rule or category level names but
+    /// that the level of some document genre turns on. The genre of each document then
+    /// decides: `apply_genre` keeps the findings only where the genre turns the rule on.
+    /// Only settings that choose a genre per document take this path. A run-wide genre is in
+    /// `genre_levels` already.
+    fn opt_in_by_genre(&mut self) {
+        let Some(registry) = &self.genres else {
+            return;
+        };
+        if self.settings.off_by_default.is_empty() || !self.settings.genre_settings {
+            return;
+        }
+        // The rules some genre turns on, at the highest level any genre gives them. A finding
+        // takes the level of its document's genre in `apply_genre`.
+        let mut turned_on: HashMap<RuleId, Severity> = HashMap::new();
+        for genre in registry.ids() {
+            let levels = crate::settings::genre_levels(registry, genre).unwrap_or_default();
+            for (id, level) in levels {
+                if let Level::On(severity) = level.shifted(self.settings.severity_shift) {
+                    let at = turned_on.entry(id).or_insert(severity);
+                    *at = (*at).max(severity);
+                }
+            }
+        }
+        let mut owner: HashMap<&RuleId, usize> = HashMap::new();
+        for (s, set) in self.sets.iter().enumerate() {
+            for rule in set.rules() {
+                owner.insert(rule.id(), s);
+            }
+        }
+        let mut found = Vec::new();
+        for (s, set) in self.sets.iter().enumerate() {
+            for (c, category) in set.categories().iter().enumerate() {
+                let name = CategoryName::of(set.pack(), category.id());
+                if !self.settings.off_by_default.contains(&name)
+                    || self
+                        .settings
+                        .categories
+                        .get(&name)
+                        .is_some_and(|d| d.level.is_some())
+                {
+                    continue;
+                }
+                for (r, loaded) in category.rules().iter().enumerate() {
+                    let id = loaded.id();
+                    if owner.get(id) != Some(&s)
+                        || self.settings.rule_levels.contains_key(id)
+                        || self.running.contains(id.as_str())
+                    {
+                        continue;
+                    }
+                    if let Some(severity) = turned_on.get(id) {
+                        found.push((s, c, r, id.clone(), *severity));
+                    }
+                }
+            }
+        }
+        for (s, c, r, id, severity) in found {
+            self.activate(s, c, r, severity);
+            if self.running.contains(id.as_str()) {
+                self.genre_opt_in.insert(id);
+            }
+        }
+    }
+
     /// One checker for the signal rules that run.
     fn add_signal_checker(&mut self) {
         if !self.signal_rules.is_empty() {
@@ -800,15 +949,17 @@ impl Engine {
     /// Decide which rules run: level, `applies_to`, and whether the engine runs the kind.
     #[allow(clippy::too_many_lines)]
     fn resolve(&mut self) {
+        // The sets are shared, so a clone of the list lets each rule start running below.
+        let sets = self.sets.clone();
         // A rule id defined by several sets belongs to the last one: a set added later, such as
         // the generated locale rule, replaces the same id in an earlier set.
         let mut owner: HashMap<&RuleId, usize> = HashMap::new();
-        for (s, set) in self.sets.iter().enumerate() {
+        for (s, set) in sets.iter().enumerate() {
             for rule in set.rules() {
                 owner.insert(rule.id(), s);
             }
         }
-        for (s, set) in self.sets.iter().enumerate() {
+        for (s, set) in sets.iter().enumerate() {
             for (c, category) in set.categories().iter().enumerate() {
                 let name = CategoryName::of(set.pack(), category.id());
                 let meta = self.settings.categories.get(&name);
@@ -838,83 +989,12 @@ impl Engine {
                     if owner.get(loaded.id()) != Some(&s) {
                         continue;
                     }
-                    let rule = loaded.rule();
                     let Level::On(severity) =
-                        level_of(&self.settings, loaded.id(), &name, rule.severity)
+                        level_of(&self.settings, loaded.id(), &name, loaded.rule().severity)
                     else {
                         continue;
                     };
-                    if let Some(applies) = &rule.applies_to {
-                        let mode = self.settings.mode.apply_mode();
-                        if applies.modes.as_ref().is_some_and(|m| !m.contains(&mode))
-                            || (self.genres.is_none()
-                                && applies
-                                    .genres
-                                    .as_ref()
-                                    .is_some_and(|g| !g.contains(&self.settings.genre.id)))
-                        {
-                            continue;
-                        }
-                    }
-                    self.running.insert(loaded.id().as_str().to_owned());
-                    match loaded.kind() {
-                        kind if runs_lexically(kind, &rule.match_) => {
-                            self.active.push(Active::new(s, c, r, severity));
-                        }
-                        MatchKind::Judgement
-                        | MatchKind::Tokens
-                        | MatchKind::Pattern
-                        | MatchKind::Substitution => {}
-                        MatchKind::Metric => {
-                            let supported = matches!(
-                                &rule.match_,
-                                Match::Metric(m) if metrics::supported(m.metric.as_str())
-                            );
-                            if supported {
-                                self.metrics.push(Active::new(s, c, r, severity));
-                            } else {
-                                self.not_run.push(NotRun::of("metric", loaded.id(), rule));
-                            }
-                        }
-                        MatchKind::Structure => {
-                            if let Some(signal) = signal_of_rule(loaded) {
-                                let id = loaded.id().clone();
-                                let rule = DiagramRule {
-                                    id: id.clone(),
-                                    severity,
-                                };
-                                let at = Some((s, c, r));
-                                self.diagram_rules
-                                    .insert(id, ActiveDiagram { severity, at });
-                                self.signal_rules.push((signal, rule));
-                            } else {
-                                let check = match &rule.match_ {
-                                    Match::Structure(m) => Check::named(m.check.as_str()),
-                                    _ => None,
-                                };
-                                if let Some(check) = check {
-                                    self.structure.push((Active::new(s, c, r, severity), check));
-                                } else {
-                                    self.not_run
-                                        .push(NotRun::of("structure", loaded.id(), rule));
-                                }
-                            }
-                        }
-                        MatchKind::Vocabulary => {
-                            let casing =
-                                matches!(&rule.match_, Match::Vocabulary(v) if terms::is_casing(v));
-                            let list = if casing {
-                                &mut self.casing_rules
-                            } else {
-                                &mut self.vocabulary_rules
-                            };
-                            list.push(Active::new(s, c, r, severity));
-                        }
-                        MatchKind::Capitalization => {
-                            self.not_run
-                                .push(NotRun::of(CAPITALIZATION, loaded.id(), rule));
-                        }
-                    }
+                    self.activate(s, c, r, severity);
                 }
             }
         }
@@ -1042,6 +1122,9 @@ impl Engine {
             ));
         }
         self.genres = Some(registry);
+        // The new registry can hold a genre that turns on a rule that ships off.
+        self.opt_in_by_genre();
+        self.add_signal_checker();
         Ok(self)
     }
 
@@ -1278,7 +1361,9 @@ impl Engine {
                     f.severity = severity;
                     true
                 }
-                None => true,
+                // A rule that runs only because some genre turns it on reports only where the
+                // document's genre does.
+                None => !self.genre_opt_in.contains(&f.rule_id),
             }
         });
     }
@@ -1679,7 +1764,18 @@ impl Run<'_> {
             active.at.is_none_or(|(s, c, r)| {
                 self.applies(self.engine.sets[s].categories()[c].rules()[r].rule())
             })
-        })
+        }) && (!self.engine.genre_opt_in.contains(id) || self.genre_turns_on(id))
+    }
+
+    /// Whether the document's genre gives `id` a level that is not `off`.
+    fn genre_turns_on(&self, id: &RuleId) -> bool {
+        let Some(registry) = &self.engine.genres else {
+            return false;
+        };
+        crate::settings::genre_levels(registry, self.genre.id.as_str())
+            .unwrap_or_default()
+            .get(id)
+            .is_some_and(|l| matches!(l.shifted(self.engine.settings.severity_shift), Level::On(_)))
     }
 
     fn lexical(&self) -> Result<Vec<Finding>, EngineError> {

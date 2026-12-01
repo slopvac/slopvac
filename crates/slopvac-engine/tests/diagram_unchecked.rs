@@ -154,3 +154,61 @@ fn a_category_that_ships_off_runs_only_when_a_level_names_it(
         "{doc:?}"
     );
 }
+
+/// Prose, then a Mermaid fence whose node label has nine words, so `label-run-on` flags it.
+const RUN_ON_BODY: &str = "Intro.\n\n```mermaid\nflowchart TD\n  \
+A[Start the build and then wait for it to finish] --> B[End]\n```\n";
+
+/// Genres `reference`, which sets the shipped-off `label-run-on` to a warning, and `consumer`,
+/// which sets nothing.
+fn genre_turning_on_run_on() -> slopvac_context::GenreRegistry {
+    let reference = "schema_version: 3\nid: reference\nrules:\n  \
+                     \"core:diagram.label-run-on\": warning\n";
+    let consumer = "schema_version: 3\nid: consumer\n";
+    slopvac_context::GenreRegistry::new(
+        vec![
+            slopvac_context::GenreSpec::from_yaml(reference).unwrap(),
+            slopvac_context::GenreSpec::from_yaml(consumer).unwrap(),
+        ],
+        "consumer",
+    )
+    .unwrap()
+}
+
+/// Under per-document genres, a genre level wins over a category that ships off: the genre
+/// that sets the rule to a warning gets its finding and reads the fence. A genre that gives it
+/// no level leaves the rule off and the fence unchecked.
+#[rstest]
+#[case::the_genre_turns_the_rule_on("reference", true)]
+#[case::the_genre_leaves_it_off("consumer", false)]
+fn a_genre_level_turns_on_a_rule_that_ships_off(#[case] genre: &str, #[case] on: bool) {
+    let mut settings = per_document();
+    settings
+        .off_by_default
+        .insert(CategoryName::new("diagram").unwrap());
+    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let engine = Engine::new(vec![set], settings)
+        .unwrap()
+        .with_genres(genre_turning_on_run_on())
+        .unwrap();
+    let source = format!("---\ngenre: {genre}\n---\n{RUN_ON_BODY}");
+    let doc = engine
+        .lint(&Input::markdown("a.md", &source).with_declared_genre(genre))
+        .unwrap();
+    let found: Vec<(&str, Severity)> = doc
+        .findings
+        .iter()
+        .map(|f| (f.rule_id.as_str(), f.severity))
+        .collect();
+    if on {
+        assert_eq!(
+            found,
+            [("core:diagram.label-run-on", Severity::Warning)],
+            "{doc:?}"
+        );
+        assert_eq!(diagram_unchecked(&doc), Vec::<&Notice>::new());
+    } else {
+        assert_eq!(found, Vec::<(&str, Severity)>::new(), "{doc:?}");
+        assert_eq!(diagram_unchecked(&doc).len(), 1, "{doc:?}");
+    }
+}
