@@ -129,3 +129,43 @@ def test_release_please_tags_the_sdk_as_this_workflow_expects() -> None:
     assert package["release-type"] == "python"
     assert "packages/slopvac-plugin" in config["packages"]["."]["exclude-paths"]
     assert "packages/slopvac-plugin" in manifest
+
+
+# A tag name can move while the upload waits for approval; the commit cannot.
+BUILD_REF = "${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}"
+
+
+def _checkouts(job: dict) -> list[dict]:
+    return [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+
+
+def test_the_publish_job_checks_out_the_event_commit(workflow: dict) -> None:
+    (checkout,) = _checkouts(workflow["jobs"]["pypi"])
+    assert checkout["with"]["ref"] == "${{ github.sha }}"
+
+
+def test_the_build_checks_out_the_event_commit_whenever_it_may_publish(workflow: dict) -> None:
+    # Only a dry run, which never reaches the pypi job, may check out a tag by name.
+    (checkout,) = _checkouts(workflow["jobs"]["build"])
+    assert checkout["with"]["ref"] == BUILD_REF
+
+
+def test_no_checkout_on_the_publishing_path_uses_a_ref_name(workflow: dict) -> None:
+    names = ("github.ref_name", "github.ref }}", "github.ref ||", "github.ref)")
+    for job in ("build", "pypi"):
+        for checkout in _checkouts(workflow["jobs"][job]):
+            ref = checkout["with"]["ref"]
+            assert not any(name in ref for name in names), (job, ref)
+            assert "github.sha" in ref, (job, ref)
+
+
+def test_the_tag_must_still_point_at_the_commit_right_before_upload(workflow: dict) -> None:
+    steps = workflow["jobs"]["pypi"]["steps"]
+    names = [s.get("name") for s in steps]
+    verify = _step(workflow["jobs"]["pypi"], "Require the tag to still point at the built commit")
+    assert verify["env"] == {
+        "TAG": "${{ inputs.tag || github.ref_name }}",
+        "SHA": "${{ github.sha }}",
+    }
+    assert verify["run"] == 'python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"'
+    assert names.index(verify["name"]) == names.index("Publish") - 1
