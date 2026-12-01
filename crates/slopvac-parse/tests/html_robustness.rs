@@ -730,6 +730,21 @@ fn a_self_closed_template_in_svg_hides_nothing() {
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
     assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "b");
 }
+/// A table moves the `<svg>` out of it, so the SVG is not the parent of the table in the
+/// tree. The self-closed template is still an SVG element and hides nothing.
+#[test]
+fn a_self_closed_template_in_svg_moved_out_of_a_table_hides_nothing() {
+    let source = "<table><svg><template/><text>visible</text></svg></table><p>tail</p>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    let texts: Vec<_> = doc
+        .blocks
+        .iter()
+        .filter_map(|b| b.projection.as_ref())
+        .map(slopvac_parse::Projection::text)
+        .collect();
+    assert!(texts.contains(&"tail"), "{texts:?}");
+    assert!(texts.iter().any(|t| t.contains("visible")), "{texts:?}");
+}
 #[test]
 fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {
     // In SVG `<template/>` is an empty element, so the template that holds it ends at the

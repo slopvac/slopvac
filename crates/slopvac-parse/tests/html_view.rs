@@ -36,6 +36,13 @@ fn passes(source: &str, range: &Range<usize>, text: &str) -> bool {
 #[case::text_with_references("<p>We utilize it.</p>", "utilize", "a &amp; b &lt;c&gt;")]
 #[case::a_word_in_svg_text("<svg><text>We utilize it</text></svg>", "utilize", "use")]
 #[case::a_literal_less_than_stays_text("<p>a < b utilize</p>", "utilize", "use")]
+// HTML shows `&amp;` in `<xmp>` as written, so the bytes stay text.
+#[case::a_reference_written_in_xmp("<xmp>We utilize it</xmp>", "utilize", "&amp;")]
+#[case::a_reference_written_in_cdata(
+    "<svg><text><![CDATA[utilize]]></text></svg>",
+    "utilize",
+    "&amp;"
+)]
 fn a_fix_that_changes_only_text_passes(
     #[case] source: &str,
     #[case] needle: &str,
@@ -55,6 +62,9 @@ fn a_fix_that_changes_only_text_passes(
 #[case::foster_parented_text_emptied("<table><tr><td>a</td></tr>foo</table>", "foo", " ")]
 // A text node that loses all its text is gone from the tree.
 #[case::a_text_node_emptied("<p>very</p><p>b</p>", "very", "")]
+// `&#32;` decodes to a space, so the text in the table becomes white space, which a table
+// keeps where a browser would have moved the text out of it.
+#[case::decoded_space_in_a_table("<div>A<table>&#32;X</table></div>", "X", " ")]
 fn a_fix_that_changes_markup_fails(#[case] source: &str, #[case] needle: &str, #[case] text: &str) {
     assert!(!passes(source, &find(source, needle), text));
 }
@@ -116,6 +126,20 @@ fn text_that_html_shows_as_written_is_marked(#[case] source: &str) {
 fn text_that_html_decodes_is_not_marked(#[case] source: &str) {
     let view = HtmlView::new(source).expect("the source parses");
     assert!(!view.shows_as_written(&find(source, "utilize")));
+}
+
+/// The lookup of CDATA sections stays linear: two hundred thousand sections in one text
+/// would take far longer than this if each text segment scanned every section.
+#[test]
+fn many_cdata_sections_parse_in_bounded_time() {
+    let source = format!(
+        "<svg><text>{}</text></svg>",
+        "<![CDATA[a]]>".repeat(200_000)
+    );
+    let start = std::time::Instant::now();
+    let view = HtmlView::new(&source).expect("the source parses");
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
+    assert!(view.shows_as_written(&(source.len() - 17..source.len() - 16)));
 }
 
 #[test]
@@ -197,6 +221,7 @@ fn outline(source: &str) -> Vec<String> {
 }
 
 const FRAGMENTS: &[&str] = &[
+    "&#32;",
     "<p>",
     "</p>",
     "<b>",

@@ -46,7 +46,11 @@ pub struct TextPiece {
 enum Shape {
     Open(Rc<QualName>),
     Close,
-    Text,
+    /// A text node, and whether its decoded text is only white space. The tree builder sees
+    /// a stand-in for a character reference, so it may place the node as it places text,
+    /// where a browser sees white space and keeps it in a table. A fix that changes this
+    /// changes where a browser puts the node.
+    Text(bool),
     Other,
 }
 
@@ -166,7 +170,7 @@ impl HtmlView {
                     continue;
                 }
                 Kind::Text(segs) => {
-                    view.shape.push(Shape::Text);
+                    view.shape.push(Shape::Text(blank(segs, text)));
                     view.read_text(segs, ctx, &cdata, base, &mut flow);
                     continue;
                 }
@@ -215,9 +219,7 @@ impl HtmlView {
                     push(&mut self.plain, src.clone());
                     if !ctx.hidden && !ctx.code {
                         push(&mut self.editable, src.clone());
-                        let in_cdata = cdata
-                            .iter()
-                            .any(|c| c.start < seg.src.end && seg.src.start < c.end);
+                        let in_cdata = overlaps(cdata, &seg.src);
                         if ctx.undecoded || in_cdata {
                             push(&mut self.undecoded, src.clone());
                         }
@@ -308,7 +310,12 @@ impl HtmlView {
                     return false;
                 }
                 push(&mut expected, moved(at..edit.start, shift));
-                for part in plain_parts(text) {
+                let parts = if self.shows_as_written(edit) {
+                    std::iter::once(0..text.len()).collect()
+                } else {
+                    plain_parts(text)
+                };
+                for part in parts {
                     let from = moved(edit.start..edit.start, shift).start;
                     push(&mut expected, from + part.start..from + part.end);
                 }
@@ -320,6 +327,27 @@ impl HtmlView {
         }
         edits.next().is_none() && merged(expected) == fixed.plain
     }
+}
+
+/// Whether `range` overlaps one of `sorted`, ranges in order that do not overlap.
+fn overlaps(sorted: &[Range<usize>], range: &Range<usize>) -> bool {
+    let after = sorted.partition_point(|r| r.start < range.end);
+    after
+        .checked_sub(1)
+        .and_then(|i| sorted.get(i))
+        .is_some_and(|r| range.start < r.end)
+}
+
+/// Whether the decoded text of `segs` is only HTML white space.
+fn blank(segs: &[Seg], text: &str) -> bool {
+    let white = |s: &str| {
+        s.chars()
+            .all(|c| matches!(c, ' ' | '\t' | '\n' | '\u{c}' | '\r'))
+    };
+    segs.iter().all(|seg| match seg.kind {
+        PieceKind::Plain => white(&text[seg.src.clone()]),
+        PieceKind::Entity | PieceKind::Opaque => white(&seg.text),
+    })
 }
 
 /// `range` moved by `shift` bytes.

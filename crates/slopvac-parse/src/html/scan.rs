@@ -432,7 +432,15 @@ impl Feeder<'_> {
             self.dom.charge(1);
             if start {
                 let ctx = self.enclosing_context();
-                let empty = self.self_closing && matches!(ctx.last(), Some(Ctx::Foreign(_)));
+                // The tree builder knows whether the current node is foreign, though a table
+                // can move it so that the walk in `enclosing_context` finds no context. Only an
+                // integration point the walk finds makes a self-closed template an HTML one.
+                let foreign = self
+                    .tb
+                    .adjusted_current_node_present_but_not_in_html_namespace();
+                let empty = self.self_closing
+                    && foreign
+                    && !matches!(ctx.last(), Some(Ctx::Integration(..)));
                 if !empty {
                     self.template_depth = 1;
                     self.skip_ctx = ctx;
