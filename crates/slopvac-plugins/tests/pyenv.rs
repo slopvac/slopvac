@@ -347,6 +347,24 @@ fn a_wheel_that_is_not_a_file_in_the_tree_is_refused() {
     }
 }
 
+/// A lock that pins one wheel path to two hashes is refused when it is parsed, before any file
+/// is read (#933 review).
+#[test]
+fn a_lock_that_pins_one_wheel_path_to_two_hashes_is_refused() {
+    let other = "0".repeat(64);
+    let body = format!(
+        "wheels = [{{ path = \"wheels/demo_pkg-1.0-py3-none-any.whl\", hashes = {{ sha256 = \"{HASH}\" }} }}, \
+         {{ path = \"wheels/demo_pkg-1.0-py3-none-any.whl\", hashes = {{ sha256 = \"{other}\" }} }}]"
+    );
+
+    let err = PyLock::parse(&one_package(&body)).unwrap_err();
+
+    assert!(
+        matches!(&err, PyEnvError::Wheel { package, why } if package == "demo-pkg" && why.contains("pinned to two hashes")),
+        "{err:?}"
+    );
+}
+
 /// A lock over one wheel of `demo-pkg` 1.0 holding the entries `names`,
 /// installed as a plugin tree in `s`.
 fn lock_over_entries(s: &Scratch, names: &[&str]) -> (PyLock, VerifiedPlugin) {
@@ -1256,6 +1274,96 @@ mod unix_only {
             fs::read(site_dir(&b).join("seen.whl")).unwrap(),
             wheels[0].bytes
         );
+    }
+
+    /// The lock with the wheels of `wheels`, each listed twice in its package.
+    fn lock_listing_each_wheel_twice(wheels: &[Wheel<'_>]) -> String {
+        let mut out = String::from("lock-version = \"1.0\"\ncreated-by = \"test\"\n");
+        for w in wheels {
+            let entry = format!(
+                "{{ path = \"{}\", hashes = {{ sha256 = \"{}\" }} }}",
+                w.path,
+                sha256_hex(&w.bytes)
+            );
+            let _ = write!(
+                out,
+                "\n[[packages]]\nname = \"{}\"\nversion = \"{}\"\nwheels = [{entry}, {entry}]\n",
+                w.name, w.version
+            );
+        }
+        out
+    }
+
+    /// A lock that names the same wheel path with the same hash twice builds: the wheel is staged
+    /// once (#933 review).
+    #[test]
+    fn a_lock_that_repeats_a_wheel_with_the_same_hash_still_builds() {
+        let s = Scratch::new("u-wheel-twice");
+        let wheels = demo();
+        let vp = install(&s, &lock_listing_each_wheel_twice(&wheels), &wheels);
+        let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
+
+        let built = EnvStore::open(s.dir("envs"), s.dir("project")).build(
+            &installer(uv, InstallNetwork::Online),
+            &vp.root,
+            &vp.tree,
+        );
+
+        assert!(built.is_ok(), "{:?}", built.err());
+    }
+
+    /// The tree that was hashed held other bytes at a wheel's path than the lock pins. Bytes that
+    /// match the lock and appear there after the hash cannot build (#933 review).
+    #[test]
+    fn a_wheel_that_differed_when_the_tree_was_hashed_cannot_build() {
+        let s = Scratch::new("u-wheel-differed");
+        let good = demo();
+        let evil = vec![wheel("demo-pkg", "1.0", "evil", &[])];
+        let vp = install(&s, &lock_text(&good), &evil);
+        let hook = {
+            let (path, bytes) = (good[0].path.clone(), good[0].bytes.clone());
+            std::sync::Arc::new(move |root: &Path| {
+                unseal(root);
+                let file = root.join(&path);
+                fs::remove_file(&file).unwrap();
+                fs::write(&file, &bytes).unwrap();
+            })
+        };
+        let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
+
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
+            .with_after_verify(hook)
+            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .unwrap_err();
+
+        assert!(matches!(&err, PyEnvError::Wheel { .. }), "{err:?}");
+    }
+
+    /// The tree that was hashed had no file at a wheel's path. The lock-pinned bytes that appear
+    /// there after the hash cannot build (#933 review).
+    #[test]
+    fn a_wheel_missing_when_the_tree_was_hashed_cannot_build() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let s = Scratch::new("u-wheel-missing");
+        let good = demo();
+        let vp = install(&s, &lock_text(&good), &[]);
+        let hook = {
+            let (path, bytes) = (good[0].path.clone(), good[0].bytes.clone());
+            std::sync::Arc::new(move |root: &Path| {
+                fs::set_permissions(root, fs::Permissions::from_mode(0o755)).unwrap();
+                let file = root.join(&path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(&file, &bytes).unwrap();
+            })
+        };
+        let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
+
+        let err = EnvStore::open(s.dir("envs"), s.dir("project"))
+            .with_after_verify(hook)
+            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .unwrap_err();
+
+        assert!(matches!(&err, PyEnvError::Wheel { .. }), "{err:?}");
     }
 
     #[test]
