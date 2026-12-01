@@ -1183,6 +1183,81 @@ mod unix_only {
         );
     }
 
+    /// Make the read-only plugin tree at `root` writable again, so a test can change it.
+    fn unseal(root: &Path) {
+        for dir in [root.to_path_buf(), root.join("wheels")] {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    /// The lock is replaced after the build verified the tree, by a lock that pins another wheel
+    /// that is put next to it. The build installs what the verified lock pins, and never reads the
+    /// replaced lock (slopvac-8l4.9.111, item 1).
+    #[test]
+    fn a_lock_replaced_after_verification_is_not_what_the_build_installs() {
+        let s = Scratch::new("u-lock-after-verify");
+        let wheels = demo();
+        let vp = install(&s, &lock_text(&wheels), &wheels);
+        let other = vec![wheel("demo-pkg", "2.0", "two", &[])];
+        let hook = {
+            let (text, other) = (
+                lock_text(&other),
+                (other[0].path.clone(), other[0].bytes.clone()),
+            );
+            std::sync::Arc::new(move |root: &Path| {
+                unseal(root);
+                fs::remove_file(root.join("pylock.toml")).unwrap();
+                fs::write(root.join("pylock.toml"), &text).unwrap();
+                fs::write(root.join(&other.0), &other.1).unwrap();
+            })
+        };
+        let uv = fake_uv(&s.dir("envs-bin"), &Fake::real());
+        let built = EnvStore::open(s.dir("envs"), s.dir("project"))
+            .with_after_verify(hook)
+            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree);
+        let env = built.unwrap();
+        let installed = fs::read_to_string(
+            site_dir(&Built {
+                vp: vp.clone(),
+                env,
+            })
+            .join("installed.txt"),
+        )
+        .unwrap();
+        assert!(installed.starts_with("demo-pkg==1.0 "), "{installed}");
+    }
+
+    /// A wheel is replaced in the tree after the build checked it, while uv creates the
+    /// environment. The installer still sees the wheel that was checked: it reads only private
+    /// copies made before uv ran (slopvac-8l4.9.111, item 1).
+    #[test]
+    fn a_wheel_replaced_after_its_check_is_not_what_the_installer_reads() {
+        let s = Scratch::new("u-wheel-after-check");
+        let wheels = demo();
+        let vp = install(&s, &lock_text(&wheels), &wheels);
+        let path = vp.root.join(&wheels[0].path);
+        let swap = format!(
+            "chmod 755 '{dir}' '{dir}/wheels'; rm -f '{wheel}'; printf swapped > '{wheel}'",
+            dir = vp.root.display(),
+            wheel = path.display()
+        );
+        let seen = r#"prev=; for a; do if [ "$prev" = --find-links ]; then cat "$a"/*.whl > "$site/seen.whl"; fi; prev=$a; done"#;
+        let fake = Fake {
+            venv_extra: &swap,
+            pip_extra: seen,
+            ..Fake::real()
+        };
+        let uv = fake_uv(&s.dir("envs-bin"), &fake);
+        let env = EnvStore::open(s.dir("envs"), s.dir("project"))
+            .build(&installer(uv, InstallNetwork::Online), &vp.root, &vp.tree)
+            .unwrap();
+        let b = Built { vp, env };
+        assert_eq!(
+            fs::read(site_dir(&b).join("seen.whl")).unwrap(),
+            wheels[0].bytes
+        );
+    }
+
     #[test]
     fn a_managed_plugin_starts_and_works_through_the_trust_gate() {
         let s = Scratch::new("u-start");

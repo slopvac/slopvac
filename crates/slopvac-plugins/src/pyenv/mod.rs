@@ -653,6 +653,20 @@ pub struct EnvStore {
     canonical_project: ProjectRoot,
     fail_record_writes: bool,
     limits: Limits,
+    #[cfg(feature = "test-support")]
+    after_verify: Option<AfterVerify>,
+}
+
+/// A test hook that runs right after a build verified the plugin tree.
+#[cfg(feature = "test-support")]
+#[derive(Clone)]
+struct AfterVerify(std::sync::Arc<dyn Fn(&Path) + Send + Sync>);
+
+#[cfg(feature = "test-support")]
+impl std::fmt::Debug for AfterVerify {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AfterVerify")
+    }
 }
 
 /// The walk bounds and the per-run deadline of a build.
@@ -684,7 +698,19 @@ impl EnvStore {
                 walk: WalkBounds::default(),
                 step: STEP_DEADLINE,
             },
+            #[cfg(feature = "test-support")]
+            after_verify: None,
         }
+    }
+
+    /// Test seam: call `hook` with the plugin root right after a build has verified the tree,
+    /// the one moment at which a second read of the tree would see other bytes.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_after_verify(mut self, hook: std::sync::Arc<dyn Fn(&Path) + Send + Sync>) -> Self {
+        self.after_verify = Some(AfterVerify(hook));
+        self
     }
 
     /// Test seam: make every record write fail, as a full disk would.
@@ -792,6 +818,10 @@ impl EnvStore {
         supported_platform()?;
         installer.check()?;
         verify_tree(plugin_root, tree)?;
+        #[cfg(feature = "test-support")]
+        if let Some(AfterVerify(hook)) = &self.after_verify {
+            hook(plugin_root);
+        }
         let project = self.project.as_path();
         let lock = PyLock::read(&plugin_root.join(LOCK_FILE), project)?;
         lock.verify_wheels(plugin_root)?;
