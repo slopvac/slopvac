@@ -28,10 +28,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde::Deserialize;
+use slopvac_fs::find_trusted;
 
 use super::OciError;
 use super::process::Contained;
-use crate::trusted_path::find_trusted;
 
 /// Longest a credential helper may run.
 pub(crate) const HELPER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -291,12 +291,6 @@ pub(crate) fn find_in_path(program: &str, search: Option<&std::ffi::OsStr>) -> O
     std::env::split_paths(&path).find_map(|dir| find_with_suffixes(program, &dir, &suffixes))
 }
 
-/// `program` in the single directory `dir`, which is not parsed as a `PATH`
-/// list, so a `:` in its name stays part of the name.
-pub(crate) fn find_in_dir(program: &str, dir: &Path) -> Option<PathBuf> {
-    find_with_suffixes(program, dir, &executable_suffixes())
-}
-
 fn find_with_suffixes(program: &str, dir: &Path, suffixes: &[String]) -> Option<PathBuf> {
     // A name that already ends in a runnable suffix (`desktop.exe`) is tried as
     // written before any suffix is appended.
@@ -315,7 +309,7 @@ fn find_with_suffixes(program: &str, dir: &Path, suffixes: &[String]) -> Option<
         .find(|p| p.is_file())
 }
 
-/// `program` from a trusted directory only (see [`crate::trusted_path`]). The
+/// `program` from a trusted directory only (see [`slopvac_fs::find_trusted`]). The
 /// resolved path is what runs, so a link cannot be repointed after the check.
 fn resolve_helper(
     program: &str,

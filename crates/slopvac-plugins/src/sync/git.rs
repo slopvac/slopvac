@@ -73,10 +73,11 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use slopvac_fs::find_trusted;
+
 use crate::extract::{ExtractError, Limits, StagedTree};
 use crate::messages::sync as messages;
 use crate::oci::Contained;
-use crate::trusted_path::find_trusted;
 
 /// Longest `git` error text kept for a message.
 const MAX_STDERR_BYTES: u64 = 4 * 1024;

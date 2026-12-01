@@ -239,3 +239,28 @@ impl Published {
         }
     }
 }
+
+/// Write a revocation cache at `file`, the way a verified refresh leaves it: a list issued on
+/// 2026-11-10 and valid for 30 days that names `keys` and `digests`, signed by `root`. Each
+/// list must be sorted.
+pub(crate) fn cache_revocations(file: &Path, root: &Key, keys: &[&str], digests: &[&str]) {
+    let quoted = |v: &[&str]| {
+        v.iter()
+            .map(|s| format!("\"{s}\""))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let statement = format!(
+        "{{\"digests\":[{}],\"expires\":\"2026-12-10T00:00:00Z\",\"issued\":\"2026-11-10T00:00:00Z\",\"keys\":[{}],\"schema_version\":1,\"type\":\"revocations\"}}",
+        quoted(digests),
+        quoted(keys)
+    );
+    let doc = serde_json::json!({
+        "schema_version": 1,
+        "fetched_at": "2026-11-10T00:00:00Z",
+        "statement": statement,
+        "minisig": root.sign(statement.as_bytes()),
+    });
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, serde_json::to_vec(&doc).unwrap()).unwrap();
+}
