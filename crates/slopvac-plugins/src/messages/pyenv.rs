@@ -411,6 +411,18 @@ pub(crate) enum PyenvText {
     #[code("plugins-index-error-line")]
     #[text("{pointer}: {message}")]
     IndexErrorLine { pointer: String, message: String },
+    /// The default index artifact does not have the shape of an index artifact.
+    #[code("plugins-index-signed-layout")]
+    #[text("the default index artifact is malformed: {why}")]
+    SignedLayout { why: String },
+    /// The signature of the default index is refused.
+    #[code("plugins-index-signed-refused")]
+    #[text("the default index signature is refused: {why}")]
+    SignedRefused { why: String },
+    /// The default index is older than the floor that the cache holds.
+    #[code("plugins-index-signed-rollback")]
+    #[text("the default index is older than the one already accepted: {why}")]
+    SignedRollback { why: String },
     /// The first line of a search hit.
     #[code("plugins-index-search-head")]
     #[text("{namespace}/{id} {version} ({kind}, needs slopvac API {api})")]
@@ -861,6 +873,30 @@ pub(crate) enum PyenvPhrase {
         "unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
     )]
     SearchUnverified,
+    /// No usable plugins key is compiled in, so no default index verifies.
+    #[code("plugins-index-signed-no-key")]
+    #[text("this build has no usable plugins key, so it cannot verify the default index")]
+    SignedNoKey,
+    /// The default index is signed by a key other than the compiled plugins key.
+    #[code("plugins-index-signed-not-plugins-key")]
+    #[text("the index is not signed by the plugins key compiled into slopvac")]
+    SignedNotPluginsKey,
+    /// The default index artifact does not have the index artifact type.
+    #[code("plugins-index-signed-artifact-type")]
+    #[text("its artifact type is not the plugin index type")]
+    SignedArtifactType,
+    /// The default index artifact does not hold exactly one document layer.
+    #[code("plugins-index-signed-layers")]
+    #[text("it does not hold exactly one plugin index document layer")]
+    SignedLayers,
+    /// The document does not match the digest or size of its layer.
+    #[code("plugins-index-signed-content")]
+    #[text("the index document does not match its layer digest and size")]
+    SignedContent,
+    /// The signed version is not of the form `1.0.<number>`.
+    #[code("plugins-index-signed-version-form")]
+    #[text("its signed version is not of the form 1.0.<number>")]
+    SignedVersionForm,
 }
 
 /// Names a path in the `what` of an I/O failure as policies section 1.7 shows it: relative to
@@ -936,6 +972,27 @@ pub(crate) fn index_error(pointer: &str, message: &str) -> String {
     PyenvText::IndexErrorLine {
         pointer: if pointer.is_empty() { "/" } else { pointer }.to_owned(),
         message: message.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_layout(why: &str) -> String {
+    PyenvText::SignedLayout {
+        why: why.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_refused(why: &str) -> String {
+    PyenvText::SignedRefused {
+        why: why.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_rollback(why: &str) -> String {
+    PyenvText::SignedRollback {
+        why: why.to_owned(),
     }
     .to_string()
 }

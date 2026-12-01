@@ -1290,6 +1290,15 @@ plugins-index-search-key text
 plugins-index-search-reserved text
 plugins-index-search-source text
 plugins-index-search-unverified text
+plugins-index-signed-artifact-type text
+plugins-index-signed-content text
+plugins-index-signed-layers text
+plugins-index-signed-layout text
+plugins-index-signed-no-key text
+plugins-index-signed-not-plugins-key text
+plugins-index-signed-refused text
+plugins-index-signed-rollback text
+plugins-index-signed-version-form text
 plugins-index-source-invalid text
 plugins-index-too-big text
 plugins-index-too-big-to-build text
