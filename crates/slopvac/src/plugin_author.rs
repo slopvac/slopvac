@@ -225,7 +225,12 @@ fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError>
             &AuthorText::Valid {
                 id: manifest.id.as_str().to_owned(),
                 version: manifest.version.to_string(),
-                kind: manifest.kind.as_str().to_owned(),
+                kind: match manifest.kind {
+                    slopvac_packs::PackKind::Data => "data",
+                    // The enum is open; every kind but data runs code.
+                    _ => "code",
+                }
+                .to_owned(),
                 rules,
             },
         )?;
