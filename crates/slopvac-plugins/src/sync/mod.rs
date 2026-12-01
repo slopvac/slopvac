@@ -57,7 +57,7 @@ mod error;
 mod git;
 mod verified;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -682,7 +682,6 @@ pub struct Syncer<'a> {
     project_root: &'a Path,
     revocations: &'a Revocations,
     limits: Limits,
-    executables: BTreeMap<PackId, HashSet<String>>,
     git: GitSettings,
     python: Option<PythonBuild<'a>>,
 }
@@ -716,7 +715,6 @@ impl<'a> Syncer<'a> {
             project_root,
             revocations,
             limits: Limits::default(),
-            executables: BTreeMap::new(),
             git: GitSettings {
                 timeout: GIT_TIMEOUT,
                 memory: git::GIT_MEMORY_BYTES,
@@ -779,16 +777,6 @@ impl<'a> Syncer<'a> {
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
-        self
-    }
-
-    /// Files that become executable in a pack's tree, by pack id.
-    // STUB(slopvac-8l4.9.28): the executable set of a plugin pack comes from
-    // its `[plugin]` command in the pack manifest. No manifest reader exists yet,
-    // so the CLI passes the set in; a pack without an entry has no executables.
-    #[must_use]
-    pub fn with_executables(mut self, executables: BTreeMap<PackId, HashSet<String>>) -> Self {
-        self.executables = executables;
         self
     }
 
@@ -977,11 +965,9 @@ impl<'a> Syncer<'a> {
         };
         // The copy was verified when acquisition made it. It is extracted from its own handle, and
         // dropped (removed) when this function returns.
-        let exec = self.executables.get(&pack.id).cloned().unwrap_or_default();
         let done = extract_targz_accepting(
             archive.reader(),
             &self.store.trees(),
-            &exec,
             self.limits,
             |manifest| Self::check_manifest(pack, manifest),
         )
