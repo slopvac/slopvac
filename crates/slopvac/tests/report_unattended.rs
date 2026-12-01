@@ -990,7 +990,7 @@ mod binary {
 mod trusted_gh {
     use std::ffi::OsStr;
 
-    use super::gh_layout::{Layout, Untrusted, call_names, calls};
+    use super::gh_layout::{Layout, Untrusted, call_names, calls, names};
     use super::*;
 
     /// File the default title unattended with `path` as `PATH`, with the project of `layout`
@@ -1025,6 +1025,17 @@ mod trusted_gh {
             ["auth status", "issue list", "issue create"]
         );
         assert!(calls(&untrusted_log).is_empty(), "the untrusted gh ran");
+    }
+
+    /// TM-94: every call of an unattended filing starts `gh` with `gh` as its program name,
+    /// also when the trusted `gh` is a link to a file of another name.
+    #[test]
+    fn an_unattended_filing_starts_a_linked_gh_under_the_name_gh() {
+        let w = World::candidate();
+        let layout = Layout::new();
+        let (dir, log) = layout.trusted_link("linked");
+        assert_eq!(file_with(&w, &layout, dir.as_os_str()).unwrap(), 0);
+        assert_eq!(names(&log), ["gh", "gh", "gh"]);
     }
 
     /// TM-94: with only an untrusted `gh` on `PATH`, nothing starts, the filing refuses with

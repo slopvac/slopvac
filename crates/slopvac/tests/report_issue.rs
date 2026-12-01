@@ -26,7 +26,7 @@ use slopvac_cli::report::github::{Opener, prefilled_url};
 use slopvac_cli::report::{Deps, run};
 
 #[cfg(unix)]
-use gh_layout::{Layout, Untrusted, call_names, calls};
+use gh_layout::{Layout, Untrusted, call_names, calls, names};
 
 const COMPLETE_BUG: [&str; 12] = [
     "--field",
@@ -1481,6 +1481,17 @@ mod conformance {
             .code(2)
             .stderr(predicate::str::contains(GH_MISSING_LINE));
         assert!(calls(&log).is_empty(), "the untrusted gh ran");
+    }
+
+    /// TM-94: every call starts `gh` with `gh` as its program name, also when the trusted `gh`
+    /// is a link to a file of another name, as a mise shim is.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_starts_a_linked_gh_under_the_name_gh() {
+        let layout = Layout::new();
+        let (dir, log) = layout.trusted_link("linked");
+        gh_yes_in(&layout, dir.as_os_str()).code(0);
+        assert_eq!(names(&log), ["gh", "gh"]);
     }
 
     /// One lookup per run: a `gh` that appears earlier on `PATH` after the first call does not

@@ -78,6 +78,35 @@ impl Layout {
         self.trusted_with(name, &copy)
     }
 
+    /// A trusted directory `name` whose `gh` is a link to a native stand-in named `tool`, as a
+    /// mise shim is a link to `mise`, and the log where the stand-in writes the program name of
+    /// each call, one per line. A script cannot serve here: the kernel starts a script with its
+    /// own path, not with the name it was given.
+    pub(crate) fn trusted_link(&self, name: &str) -> (PathBuf, PathBuf) {
+        let dir = self.base.join(name);
+        let log = self.logs.join(format!("{name}.log"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log_text = log.to_str().unwrap();
+        assert!(
+            !log_text.contains(['"', '\\']),
+            "the log path needs a C escape: {log_text}"
+        );
+        let source = dir.join("tool.c");
+        let tool = dir.join("tool");
+        std::fs::write(&source, STAND_IN_C.replace("LOG_PATH", log_text)).unwrap();
+        let built = std::process::Command::new("cc")
+            .arg("-o")
+            .arg(&tool)
+            .arg(&source)
+            .status()
+            .expect("a C compiler (`cc`, which Rust links with) builds the stand-in");
+        assert!(built.success(), "cc failed: {built:?}");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("tool", dir.join("gh")).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, log)
+    }
+
     fn trusted_with(&self, name: &str, on_auth: &str) -> (PathBuf, PathBuf) {
         let dir = self.base.join(name);
         let log = self.logs.join(format!("{name}.log"));
@@ -112,6 +141,28 @@ impl Layout {
         (entry.into_os_string(), log)
     }
 }
+
+/// The native stand-in of [`Layout::trusted_link`]. It appends the last part of its program
+/// name to the log at `LOG_PATH`, then answers `auth` with success, `issue list` with an empty
+/// list and any other call with an issue URL.
+const STAND_IN_C: &str = r#"
+#include <stdio.h>
+#include <string.h>
+int main(int argc, char **argv) {
+    FILE *log = fopen("LOG_PATH", "a");
+    if (!log) return 3;
+    const char *base = strrchr(argv[0], '/');
+    fprintf(log, "%s\n", base ? base + 1 : argv[0]);
+    fclose(log);
+    if (argc > 1 && strcmp(argv[1], "auth") == 0) return 0;
+    if (argc > 2 && strcmp(argv[1], "issue") == 0 && strcmp(argv[2], "list") == 0) {
+        puts("[]");
+        return 0;
+    }
+    puts("https://github.com/slopvac/slopvac/issues/94");
+    return 0;
+}
+"#;
 
 /// Write a stand-in `gh` into `dir`, then set the mode of `dir`. Each call appends its
 /// arguments to `log`, one per line, and then a line `--`. The stand-in runs `on_auth` and
@@ -149,6 +200,15 @@ pub(crate) fn calls(log: &Path) -> Vec<Vec<String>> {
         }
     }
     all
+}
+
+/// The program names in the log of a [`Layout::trusted_link`] stand-in, one for each call.
+pub(crate) fn names(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The first two arguments of each call, such as `auth status` or `issue create`.
