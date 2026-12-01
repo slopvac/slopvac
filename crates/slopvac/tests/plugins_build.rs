@@ -310,16 +310,33 @@ fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
 
 #[cfg(unix)]
 #[test]
-fn build_refuses_a_symbolic_link_in_the_plugin() {
+fn build_refuses_a_symbolic_link_in_the_plugin_as_validate_does() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     std::os::unix::fs::symlink("CHANGELOG.md", plugin.join("NEWS.md")).unwrap();
     sandbox
         .build("acme")
         .code(2)
+        .stderr(predicate::str::starts_with("error[plugin-file-link]: "));
+    assert!(!plugin.join("target").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn build_refuses_an_entry_that_is_not_a_regular_file_or_a_directory() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let made = std::process::Command::new("mkfifo")
+        .arg(plugin.join("pipe"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    sandbox
+        .build("acme")
+        .code(2)
         .stderr(predicate::str::starts_with("error[plugin-entry-refused]: "))
-        .stderr(predicate::str::contains("acme/NEWS.md"));
-    assert!(!plugin.join("target/plugin").exists());
+        .stderr(predicate::str::contains("acme/pipe"));
+    assert!(!plugin.join("target").exists());
 }
 
 #[test]

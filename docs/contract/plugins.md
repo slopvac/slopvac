@@ -217,9 +217,10 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | `SOURCE_DATE_EPOCH` unset, or not a whole number of seconds from 0 to 253402300799. The message names the variable. | `plugin-build-epoch-required` |
 | A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` | `plugin-destination-invalid` |
 | A `--key-id` that is not 16 hex digits | `plugin-key-id-invalid` |
-| A symbolic link or another entry that is not a regular file or a directory, or a name that is not UTF-8 | `plugin-entry-refused` |
+| An entry that is not a regular file, a directory or a symbolic link, such as a named pipe, or a name that is not UTF-8 | `plugin-entry-refused` |
 
-A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2. A `target` or `target/plugin` that is a symbolic link counts as a layout it cannot write.
+The load of the plugin refuses a symbolic link anywhere in `path`, `target` included, with `plugin-file-link`, as `plugins validate` does.
+A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2.
 
 The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.
 
