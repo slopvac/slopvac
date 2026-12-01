@@ -1137,7 +1137,7 @@ mod conformance {
         ))
         .unwrap();
         slopvac_plugins::index::IndexCache::new(dir)
-            .write(name, source, FETCHED, &index, None)
+            .write(name, source, FETCHED, &index)
             .unwrap();
     }
 
