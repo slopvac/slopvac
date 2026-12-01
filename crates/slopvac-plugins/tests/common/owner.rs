@@ -200,10 +200,15 @@ impl Marker {
 
 /// Whether this test should not run because `pidfd_open` is unsupported or
 /// blocked here, as under a seccomp filter. It probes on this test's own
-/// process before the test starts a fixture, and prints a line that labels
-/// the test as skipped, so the skip never reads as a pass in the log. Any
+/// process before the test starts a fixture, and prints a `SKIPPED` line
+/// that names the test. The Rust harness has no skip state and still lists
+/// the test as `ok`, so the line is what tells a skip from a pass. Any
 /// other error fails the test. Without Linux, no test needs a pidfd.
 #[cfg(target_os = "linux")]
+#[expect(
+    clippy::print_stderr,
+    reason = "test support: the skip line goes to the test log"
+)]
 pub fn skip_without_pidfd(test: &str) -> bool {
     use rustix::io::Errno;
     let me = rustix::process::getpid();
