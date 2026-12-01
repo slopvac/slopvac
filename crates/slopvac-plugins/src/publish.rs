@@ -3,16 +3,18 @@
 //! repository that the build named (threat model, section 5.1, and TM-42).
 //!
 //! Signing stays outside slopvac: the publisher signs `statement.json` with minisign and
-//! hands the signature to [`Layout::sign`].
+//! hands the signature to [`Layout::verify`]. Only the [`Verified`] value that it returns can
+//! be pushed, and it holds the exact bytes and the destination that were checked.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::io;
 use std::path::Path;
+
+use slopvac_fs::{InputKind, ReadOptions};
+use thiserror::Error;
 
 use crate::author::{ANNOTATION_DESTINATION, ANNOTATION_REF_NAME, STATEMENT_FILE};
 use crate::lock::PackId;
-use crate::messages::sync as messages;
+use crate::messages::sync::{self as messages, SyncPhrase, SyncText};
 use crate::oci::{
     Client, Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_MANIFEST,
     Manifest, OciError, Reference, Target,
@@ -45,12 +47,14 @@ pub enum LayoutFault {
 }
 
 /// Why a layout could not be read.
-#[derive(Debug)]
+#[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum LayoutError {
-    /// A file of the layout could not be read.
-    Io(io::Error),
+    /// A file of the layout could not be read, such as a layout that does not exist.
+    #[error("{}", SyncPhrase::PublishLayoutUnreadable.as_static())]
+    Read(#[source] slopvac_fs::Error),
     /// A file of the layout breaks the form that `plugins build` writes.
+    #[error("{}", SyncPhrase::PublishLayoutInvalid.as_static())]
     Invalid(LayoutFault),
 }
 
@@ -65,20 +69,35 @@ pub struct Layout {
     repository: Reference,
 }
 
-/// A signed artifact, ready to push.
+/// A signed artifact: the manifest with the statement and signature layers, and every blob.
 #[derive(Debug, Clone)]
-pub struct Signed {
+struct Signed {
     manifest: Manifest,
     bytes: Vec<u8>,
     digest: Digest,
     blobs: Vec<(Descriptor, Vec<u8>)>,
 }
 
-impl Signed {
+/// An artifact that [`Layout::verify`] checked, bound to the repository and tag it was
+/// checked for. Only `verify` makes one, so [`push`] sends only checked bytes, to the checked
+/// destination.
+#[derive(Debug, Clone)]
+pub struct Verified {
+    signed: Signed,
+    reference: Reference,
+}
+
+impl Verified {
     /// The digest of the signed manifest, which the tag points at after the push.
     #[must_use]
     pub fn digest(&self) -> &Digest {
-        &self.digest
+        &self.signed.digest
+    }
+
+    /// The repository and tag that the artifact was checked for.
+    #[must_use]
+    pub fn reference(&self) -> &Reference {
+        &self.reference
     }
 }
 
@@ -92,16 +111,27 @@ pub enum Pushed {
 }
 
 /// Why a push stopped.
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum PushError {
-    /// The tag names another artifact. A version is published once.
+    /// The tag named another artifact before the push. A version is published once.
+    #[error("{}", SyncText::PublishVersionExists { digest: existing.to_string() })]
     VersionExists {
         /// The digest that the tag names.
         existing: Digest,
     },
+    /// The tag names another artifact after the push: another publish set it at the same
+    /// time. OCI has no create-only tag, so the push reads the tag back to find this.
+    #[error("{}", SyncText::PublishTagChanged { digest: existing.to_string() })]
+    TagChanged {
+        /// The digest that the tag names.
+        existing: Digest,
+    },
     /// The registry refused the credentials with 401 or 403.
+    #[error("{}", SyncPhrase::PublishWriteDenied.as_static())]
     WriteDenied,
     /// Any other registry failure.
+    #[error(transparent)]
     Oci(OciError),
 }
 
@@ -114,20 +144,24 @@ impl From<OciError> for PushError {
     }
 }
 
-/// Read `path` if it is a regular file of at most `max` bytes.
+/// Read `path` with the capped reader of `slopvac-fs`: a regular file, not a link, of at most
+/// `max` bytes.
 fn read_capped(path: &Path, max: u64, over: LayoutFault) -> Result<Vec<u8>, LayoutError> {
-    let meta = fs::metadata(path).map_err(LayoutError::Io)?;
-    if !meta.is_file() || meta.len() > max {
-        return Err(LayoutError::Invalid(over));
-    }
-    fs::read(path).map_err(LayoutError::Io)
+    slopvac_fs::read_capped_regular(path, max, ReadOptions::new()).map_err(|e| {
+        match e.input_kind() {
+            Some(InputKind::TooLarge | InputKind::NotRegular | InputKind::Symlink) => {
+                LayoutError::Invalid(over)
+            }
+            _ => LayoutError::Read(e),
+        }
+    })
 }
 
 /// Read a blob of the layout and check it against `descriptor`.
 fn read_blob(layout: &Path, descriptor: &Descriptor, max: u64) -> Result<Vec<u8>, LayoutError> {
     let path = layout.join("blobs/sha256").join(descriptor.digest.hex());
     let bytes = match read_capped(&path, max, LayoutFault::Blob) {
-        Err(LayoutError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+        Err(LayoutError::Read(e)) if e.input_kind() == Some(InputKind::NotFound) => {
             return Err(LayoutError::Invalid(LayoutFault::Blob));
         }
         other => other?,
@@ -141,7 +175,7 @@ fn read_blob(layout: &Path, descriptor: &Descriptor, max: u64) -> Result<Vec<u8>
 /// Read the layout that `plugins build` wrote into `layout`.
 ///
 /// # Errors
-/// [`LayoutError::Io`] when a file cannot be read, such as a layout that does not exist, and
+/// [`LayoutError::Read`] when a file cannot be read, such as a layout that does not exist, and
 /// [`LayoutError::Invalid`] when a file breaks the form that the build writes.
 pub fn read_layout(layout: &Path) -> Result<Layout, LayoutError> {
     let cap = MAX_MANIFEST_BYTES as u64;
@@ -225,8 +259,7 @@ impl Layout {
 
     /// The artifact with the statement and `minisig` as its two last layers, in the order
     /// that sync reads them.
-    #[must_use]
-    pub fn sign(&self, minisig: &str) -> Signed {
+    fn sign(&self, minisig: &str) -> Signed {
         let statement = Descriptor::for_bytes(MEDIA_STATEMENT, &self.statement);
         let signature = Descriptor::for_bytes(MEDIA_MINISIG, minisig.as_bytes());
         let mut manifest = self.manifest.clone();
@@ -255,9 +288,11 @@ impl Layout {
         }
     }
 
-    /// Check `signed` as sync checks a fetched artifact of this repository: the signature over
-    /// the statement, by a key that `policy` holds for the registry host and namespace, the
-    /// statement against the manifest, and the cached revocation list. Nothing is fetched.
+    /// Add `minisig` to the artifact and check it as sync checks a fetched artifact of this
+    /// repository: the signature over the statement, by a key that `policy` holds for the
+    /// registry host and namespace, the statement against the manifest, and the cached
+    /// revocation list. Nothing is fetched. The [`Verified`] value holds the bytes that were
+    /// checked and the repository and tag they were checked for.
     ///
     /// # Errors
     /// The refusal that sync gives: [`SyncError::Sign`] for a signature that does not verify
@@ -265,11 +300,11 @@ impl Layout {
     /// [`SyncError::Revocation`] for a cached list that cannot be used.
     pub fn verify(
         &self,
-        signed: &Signed,
         minisig: &str,
         policy: &KeyPolicy,
         revocations: &Revocations,
-    ) -> Result<(), SyncError> {
+    ) -> Result<Verified, SyncError> {
+        let signed = self.sign(minisig);
         let id = self.id.clone();
         let namespace = self
             .repository
@@ -304,18 +339,36 @@ impl Layout {
                 what: messages::revoked_artifact(&signed.digest),
             });
         }
-        Ok(())
+        Ok(Verified {
+            signed,
+            reference: self.repository.clone(),
+        })
     }
 }
 
-/// Push `signed` to `reference`: every blob, the manifest by its digest, and then the tag.
+/// Push `verified` to the repository and tag it was checked for: every blob, the manifest by
+/// its digest, then the tag, and then a read of the tag.
+///
 /// A tag that names this artifact already sends nothing more. A tag that names another
-/// artifact stops the push before any upload, so a published version never changes.
+/// artifact stops the push before any upload. OCI has no create-only tag, so a publish that
+/// sets the same tag at the same time can still win between that check and the tag write. The
+/// read of the tag at the end finds that case.
+///
+/// Only [`Layout::verify`] makes a [`Verified`], so an unchecked artifact does not compile:
+///
+/// ```compile_fail
+/// # fn f(client: &slopvac_plugins::oci::Client, layout: &slopvac_plugins::publish::Layout) {
+/// slopvac_plugins::publish::push(client, layout);
+/// # }
+/// ```
 ///
 /// # Errors
-/// [`PushError::VersionExists`], [`PushError::WriteDenied`] for 401 or 403 at any step, and
-/// [`PushError::Oci`] for any other registry failure.
-pub fn push(client: &Client, reference: &Reference, signed: &Signed) -> Result<Pushed, PushError> {
+/// [`PushError::VersionExists`] for a tag that names another artifact before the push,
+/// [`PushError::TagChanged`] for one that names another artifact after it,
+/// [`PushError::WriteDenied`] for a 401 or 403 answer, and [`PushError::Oci`] for any other
+/// registry failure.
+pub fn push(client: &Client, verified: &Verified) -> Result<Pushed, PushError> {
+    let (reference, signed) = (&verified.reference, &verified.signed);
     match client.fetch_manifest(reference) {
         Ok(found) if found.digest == signed.digest => return Ok(Pushed::Unchanged),
         Ok(found) => {
@@ -335,5 +388,11 @@ pub fn push(client: &Client, reference: &Reference, signed: &Signed) -> Result<P
     };
     client.push_manifest(&by_digest, MEDIA_MANIFEST, &signed.bytes)?;
     client.push_manifest(reference, MEDIA_MANIFEST, &signed.bytes)?;
+    let tagged = client.fetch_manifest(reference)?;
+    if tagged.digest != signed.digest {
+        return Err(PushError::TagChanged {
+            existing: tagged.digest,
+        });
+    }
     Ok(Pushed::Published)
 }
