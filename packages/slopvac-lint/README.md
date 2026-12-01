@@ -245,7 +245,7 @@ mistake code for a comment, or their toolchain reads some comments as code:
   reads.
 - Python, shell, JavaScript and TypeScript: the comment reader misses a string
   form, such as nested f-string quotes, here-documents or template literals.
-- Other languages: nobody has checked them yet.
+- Other languages: not yet checked form by form.
 
 ## Profiles
 
