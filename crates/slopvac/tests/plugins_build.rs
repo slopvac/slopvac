@@ -319,7 +319,7 @@ fn build_without_a_usable_source_date_epoch_exits_2_and_names_the_variable(
 #[case::core("oci://ghcr.io/core/slopvac-acme")]
 fn build_refuses_a_destination_that_is_not_a_bare_repository(#[case] to: &str) {
     let sandbox = Sandbox::new();
-    sandbox.new_plugin("acme");
+    let plugin = sandbox.new_plugin("acme");
     sandbox
         .plugins(
             Some(EPOCH),
@@ -327,6 +327,7 @@ fn build_refuses_a_destination_that_is_not_a_bare_repository(#[case] to: &str) {
         )
         .code(2)
         .stderr_starts("error[plugin-destination-invalid]: ");
+    assert!(!plugin.join("target").exists());
 }
 
 #[rstest::rstest]
@@ -334,7 +335,7 @@ fn build_refuses_a_destination_that_is_not_a_bare_repository(#[case] to: &str) {
 #[case::not_hex("0123456789abcdeg")]
 fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
     let sandbox = Sandbox::new();
-    sandbox.new_plugin("acme");
+    let plugin = sandbox.new_plugin("acme");
     sandbox
         .plugins(
             Some(EPOCH),
@@ -342,6 +343,7 @@ fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
         )
         .code(2)
         .stderr_starts("error[plugin-key-id-invalid]: ");
+    assert!(!plugin.join("target").exists());
 }
 
 #[cfg(unix)]
@@ -357,9 +359,11 @@ fn build_refuses_a_symbolic_link_in_the_plugin_as_validate_does() {
     assert!(!plugin.join("target").exists());
 }
 
+/// The build packs the tree that the load sees, and the load skips a special file, so a named
+/// pipe stays out of the layer.
 #[cfg(unix)]
 #[test]
-fn build_refuses_an_entry_that_is_not_a_regular_file_or_a_directory() {
+fn build_leaves_out_an_entry_that_is_not_a_regular_file_or_a_directory() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
     let made = std::process::Command::new("mkfifo")
@@ -367,12 +371,22 @@ fn build_refuses_an_entry_that_is_not_a_regular_file_or_a_directory() {
         .status()
         .unwrap();
     assert!(made.success());
-    sandbox
-        .build("acme")
-        .code(2)
-        .stderr_starts("error[plugin-entry-refused]: ")
-        .stderr_has("acme/pipe");
-    assert!(!plugin.join("target").exists());
+    sandbox.build("acme").code(0);
+    let layout = plugin.join("target/plugin");
+    let index = json(&layout.join("index.json"));
+    let manifest: Value = serde_json::from_slice(&blob(
+        &layout,
+        index["manifests"][0]["digest"].as_str().unwrap(),
+    ))
+    .unwrap();
+    let layer = blob(&layout, manifest["layers"][0]["digest"].as_str().unwrap());
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(layer.as_slice()));
+    let names: Vec<String> = archive
+        .entries()
+        .unwrap()
+        .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert!(!names.iter().any(|n| n == "pipe"), "{names:?}");
 }
 
 #[test]
@@ -390,4 +404,89 @@ fn build_ignores_a_malformed_config_around_the_plugin() {
     sandbox.new_plugin("acme");
     fs::write(sandbox.work().join("slopvac.toml"), "not toml at all [\n").unwrap();
     sandbox.build("acme").code(0);
+}
+
+/// A file with a second hard link could change through the other name between the check and
+/// the read, so the build reads only files with one link, checked on the opened file.
+#[cfg(unix)]
+#[test]
+fn build_refuses_a_file_with_a_second_hard_link() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::hard_link(plugin.join("CHANGELOG.md"), sandbox.work().join("outside.md")).unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-entry-refused]: ")
+        .stderr_has("acme/CHANGELOG.md");
+    assert!(!plugin.join("target").exists());
+}
+
+/// The extractor refuses a colon in an entry name, so sync could not install the artifact.
+#[cfg(unix)]
+#[test]
+fn build_refuses_a_file_name_that_sync_would_refuse() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::write(plugin.join("notes:old.txt"), "x\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-layer-refused]: ")
+        .stderr_has("notes:old.txt");
+    assert!(!plugin.join("target").exists());
+}
+
+/// Two MiB of zeros compress past the extractor's ratio limit of 100.
+#[test]
+fn build_refuses_a_layer_over_the_extraction_limits_of_sync() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::write(plugin.join("zeros.bin"), vec![0u8; 2 << 20]).unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-layer-refused]: ");
+    assert!(!plugin.join("target").exists());
+}
+
+/// The build reads the file list of the load, which stops at 1024 entries.
+#[test]
+fn build_refuses_more_entries_than_the_load_lists() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let many = plugin.join("many");
+    fs::create_dir_all(&many).unwrap();
+    for n in 0..1025 {
+        fs::write(many.join(format!("{n}.txt")), "x").unwrap();
+    }
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-too-many-entries]: ");
+    assert!(!plugin.join("target").exists());
+}
+
+/// A file that the manifest provides must reach the artifact, so the build does not leave it
+/// out with the build output.
+#[test]
+fn build_refuses_a_provided_file_under_target() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let manifest = plugin.join("slopvac-plugin.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    let text = text.replace(
+        "[provides]\n",
+        "[provides]\nconfigs = [\"target/strict.toml\"]\n",
+    );
+    fs::write(&manifest, text).unwrap();
+    fs::create_dir_all(plugin.join("target")).unwrap();
+    fs::write(plugin.join("target/strict.toml"), "schema_version = 3\n").unwrap();
+    sandbox.plugins(None, &["validate", "acme"]).code(0);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-input-excluded]: ")
+        .stderr_has("target/strict.toml");
+    assert!(!plugin.join("target/plugin").exists());
 }
