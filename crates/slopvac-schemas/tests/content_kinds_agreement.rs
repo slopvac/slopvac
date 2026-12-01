@@ -60,6 +60,17 @@ fn the_schema_and_the_reader_give_the_same_verdict_on_the_kinds(
     assert_eq!((reader, schema), (accepted, accepted), "reader, schema");
 }
 
+/// The schema requires the data to be an object, so the reader refuses the same fields given
+/// as a positional array.
+#[test]
+fn the_schema_and_the_reader_both_refuse_the_data_as_a_positional_array() {
+    let data = json!(["acme", ["style"]]);
+    let reader = serde_json::from_value::<PluginContentNotAppliedNoticeData>(data.clone()).is_ok();
+    let schema = validator("lint-report.schema.json#/$defs/PluginContentNotAppliedNoticeData")
+        .is_valid(&data);
+    assert_eq!((reader, schema), (false, false), "reader, schema");
+}
+
 /// A lint report with no document, which the published schema and the reader both take, that
 /// carries one `plugin-content-not-applied` notice with `kinds`.
 fn report_with(kinds: &Value) -> Value {

@@ -289,14 +289,23 @@ fn ordered_kinds(schema: &mut Schema) {
 
 /// The wire shape of [`PluginContentNotAppliedNoticeData`], before its `kinds` rule is checked.
 #[derive(Deserialize)]
-struct ContentNotAppliedWire {
+struct ContentNotAppliedFields {
     plugin: String,
     kinds: Vec<PluginContentKind>,
 }
 
+/// Wraps [`ContentNotAppliedFields`] so that serde reads it with `deserialize_map` only, as the
+/// schema requires an object. `flatten` makes serde read a map and never a sequence.
+#[derive(Deserialize)]
+struct ContentNotAppliedWire {
+    #[serde(flatten)]
+    fields: ContentNotAppliedFields,
+}
+
 impl<'de> Deserialize<'de> for PluginContentNotAppliedNoticeData {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = ContentNotAppliedWire::deserialize(deserializer)?;
+        let ContentNotAppliedWire { fields: wire } =
+            ContentNotAppliedWire::deserialize(deserializer)?;
         // Each kind once and in order is the same as each kind after the one before it.
         let ordered = wire.kinds.windows(2).all(|pair| pair[0] < pair[1]);
         if wire.kinds.is_empty() || !ordered {
