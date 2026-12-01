@@ -6,9 +6,11 @@
 //! `docs/reference/rules.md`, so its text stays in this file. The lines the command prints
 //! about the file come from the catalog in `messages.rs`.
 //!
-//! The document lists every rule of [`Catalog::load`]: the core rules and the term-casing
-//! rules. Categories sort by plugin and id, rules by their qualified id, and the checked rules
-//! come before the judgement rules. Lines end in a line feed only.
+//! The document lists every rule of [`Catalog::load`]: the core rules, the term-casing rules
+//! and the spelling rule of the default locale. A category that two rule sets hold, such as
+//! `core:ste-words`, which also holds the spelling rule, is one section. Categories sort by
+//! plugin and id, rules by their qualified id, and the checked rules come before the judgement
+//! rules. Lines end in a line feed only.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -183,22 +185,21 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
 /// The reference document for `catalog`.
 pub(crate) fn render(catalog: &Catalog) -> String {
     let mut categories: Vec<(String, &LoadedCategory)> = catalog
-        .sets()
-        .iter()
-        .flat_map(|set| {
-            set.categories()
-                .iter()
-                .map(move |c| (format!("{}:{}", set.pack(), c.id()), c))
-        })
+        .plugin_categories()
+        .map(|(pack, c)| (format!("{pack}:{}", c.id()), c))
         .collect();
     categories.sort_by(|a, b| a.0.cmp(&b.0));
+    // `category_rules` pairs each rule with the one category value that `plugin_categories`
+    // yields for its plugin and id, so a category that two sets hold collects both sets' rules.
+    let held = catalog.category_rules();
     let part = |judgement: bool| -> Vec<(&str, &LoadedCategory, Vec<&LoadedRule>)> {
         categories
             .iter()
             .filter_map(|(id, c)| {
-                let mut rules: Vec<&LoadedRule> = c
-                    .rules()
+                let mut rules: Vec<&LoadedRule> = held
                     .iter()
+                    .filter(|(held_in, _)| std::ptr::eq(*held_in, *c))
+                    .map(|(_, r)| *r)
                     .filter(|r| (r.kind() == MatchKind::Judgement) == judgement)
                     .collect();
                 rules.sort_by(|a, b| a.id().as_str().cmp(b.id().as_str()));
@@ -229,6 +230,12 @@ pub(crate) fn render(catalog: &Catalog) -> String {
          need a reader, so lint never reports them. `slopvac rules --kind judgement --format \
          md` prints each one in full, and `slopvac prime write` tells an agent when to read \
          them."
+            .into(),
+        String::new(),
+        "The spelling rule `core:ste-words.spelling` appears here as slopvac builds it for the \
+         default locale, `en-US`, with no `terms.allow` words. A lint run builds it from each \
+         document's locale and the project's `terms.allow` words instead, and the locale `und` \
+         turns it off."
             .into(),
         String::new(),
         "Rules derived from ASD-STE100 cite a rule number only. This page copies no rule text, \

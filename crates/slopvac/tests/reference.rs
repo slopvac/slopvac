@@ -84,6 +84,28 @@ fn every_shipped_rule_has_one_heading_in_its_part() {
 }
 
 #[test]
+fn each_category_has_one_summary_row_and_at_most_one_section_per_part() {
+    let doc = printed();
+    let (checked, judgement) = doc.split_once("\n## Judgement rules\n").unwrap();
+    let catalog = Catalog::load().unwrap();
+    for (pack, category) in catalog.plugin_categories() {
+        let id = format!("{pack}:{}", category.id());
+        let title = category.title().as_str();
+        let heading = format!("### {title} (`{id}`)");
+        for (name, part) in [("checked", checked), ("judgement", judgement)] {
+            let sections = part.lines().filter(|l| *l == heading).count();
+            assert!(
+                sections <= 1,
+                "{id} has {sections} sections in the {name} part"
+            );
+        }
+        let row = format!("| [{title}](#");
+        let rows = doc.lines().filter(|l| l.starts_with(&row)).count();
+        assert_eq!(rows, 1, "{id} has {rows} summary rows");
+    }
+}
+
+#[test]
 fn the_term_casing_rules_are_listed() {
     let doc = printed();
     let casing = slopvac_cli::lint_terms::casing_rule_set().unwrap();
