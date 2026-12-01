@@ -119,16 +119,18 @@ Anything that decides whether the host may start the plugin comes from the plugi
 
 Each hook kind has one method. The host sends it as a request. The schema holds the parameter and result shapes under the `$defs` below.
 
+<!-- generated:hook-methods begin -->
 | Kind | Method | Params | Result | Purpose |
 |---|---|---|---|---|
 | tagger | `tagger/tag` | [`TagParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/TagParams) | [`TagResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/TagResult) | Context tags with a span, a confidence and evidence. |
 | extractor | `extractor/extract` | [`ExtractParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/ExtractParams) | [`ExtractResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/ExtractResult) | Split a format such as AsciiDoc into prose segments. |
-| binary-extractor | `binary-extractor/extract` | [`BinaryExtractParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryExtractParams) | [`BinaryExtractResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryExtractResult) | Read prose out of a binary file such as a docx file or a draw.io PNG (section 5.5). |
 | reporter | `reporter/render` | [`RenderParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/RenderParams) | [`RenderResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/RenderResult) | Render one lint report as text. |
 | fixer | `fixer/fix` | [`FixParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/FixParams) | [`FixResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/FixResult) | Propose edits for findings. |
 | scorer | `scorer/score` | [`ScoreParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/ScoreParams) | [`ScoreResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/ScoreResult) | Compute a score per document. |
 | provider | `provider/complete` | [`CompleteParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/CompleteParams) | [`CompleteResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/CompleteResult) | Ask a model for a review. |
 | recipe | `recipe/plan` | [`RecipeParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/RecipeParams) | [`RecipeResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/RecipeResult) | Plan the files that set up an agent harness. |
+| binary-extractor | `binary-extractor/extract` | [`BinaryExtractParams`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryExtractParams) | [`BinaryExtractResult`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryExtractResult) | Read prose out of a binary file such as a docx file or a draw.io PNG (section 5.5). |
+<!-- generated:hook-methods end -->
 
 The lifecycle methods are `initialize`, `initialized`, `shutdown`, `exit` and `$/cancelRequest`. A method with the prefix `$/` is optional protocol traffic. A reader drops an unknown `$/` notification and answers an unknown `$/` request with `method-not-found`. Any other unknown notification is dropped, and an unknown request gets `method-not-found` (-32601).
 

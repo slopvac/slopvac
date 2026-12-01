@@ -865,6 +865,13 @@ pub(crate) struct Method {
     pub(crate) params: Option<TypeRef>,
     /// The result of a request, when the schema describes it.
     pub(crate) result: Option<TypeRef>,
+    /// What a hook method is for, as the method table of plugin-protocol.md section 5.1 says.
+    /// `None` for a lifecycle method, which the table does not list.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the section 5.1 drift test only")
+    )]
+    pub(crate) purpose: Option<&'static str>,
 }
 
 impl Method {
@@ -874,6 +881,23 @@ impl Method {
             kind: Kind::Request,
             params,
             result,
+            purpose: None,
+        }
+    }
+
+    /// The request of one hook kind. Its params and result are always defined.
+    const fn hook(
+        name: &'static str,
+        params: TypeRef,
+        result: TypeRef,
+        purpose: &'static str,
+    ) -> Self {
+        Self {
+            name,
+            kind: Kind::Request,
+            params: Some(params),
+            result: Some(result),
+            purpose: Some(purpose),
         }
     }
 
@@ -883,6 +907,7 @@ impl Method {
             kind: Kind::Notification,
             params,
             result: None,
+            purpose: None,
         }
     }
 
@@ -917,7 +942,8 @@ impl Method {
 }
 
 /// Every method of protocol v1, in the order of the document. The `Call` definition, the
-/// definitions of the params and the definitions of the results all come from this table.
+/// definitions of the params and the definitions of the results all come from this table, and so
+/// does the method table of plugin-protocol.md section 5.1, which a drift test checks.
 pub(crate) const METHODS: &[Method] = &[
     Method::request(
         method::INITIALIZE,
@@ -928,45 +954,53 @@ pub(crate) const METHODS: &[Method] = &[
     Method::request(method::SHUTDOWN, None, None),
     Method::notification(method::EXIT, None),
     Method::notification(method::CANCEL_REQUEST, Some(TypeRef::of::<CancelParams>())),
-    Method::request(
+    Method::hook(
         method::TAGGER_TAG,
-        Some(TypeRef::of::<TagParams<'static, Document>>()),
-        Some(TypeRef::of::<TagResultShape>()),
+        TypeRef::of::<TagParams<'static, Document>>(),
+        TypeRef::of::<TagResultShape>(),
+        "Context tags with a span, a confidence and evidence.",
     ),
-    Method::request(
+    Method::hook(
         method::EXTRACTOR_EXTRACT,
-        Some(TypeRef::of::<ExtractParams<'static, Document>>()),
-        Some(TypeRef::of::<ExtractResultShape>()),
+        TypeRef::of::<ExtractParams<'static, Document>>(),
+        TypeRef::of::<ExtractResultShape>(),
+        "Split a format such as AsciiDoc into prose segments.",
     ),
-    Method::request(
+    Method::hook(
         method::REPORTER_RENDER,
-        Some(TypeRef::of::<RenderParams<'static>>()),
-        Some(TypeRef::of::<Rendered>()),
+        TypeRef::of::<RenderParams<'static>>(),
+        TypeRef::of::<Rendered>(),
+        "Render one lint report as text.",
     ),
-    Method::request(
+    Method::hook(
         method::FIXER_FIX,
-        Some(TypeRef::of::<FixParams<'static, Document>>()),
-        Some(TypeRef::of::<FixResultShape>()),
+        TypeRef::of::<FixParams<'static, Document>>(),
+        TypeRef::of::<FixResultShape>(),
+        "Propose edits for findings.",
     ),
-    Method::request(
+    Method::hook(
         method::SCORER_SCORE,
-        Some(TypeRef::of::<ScoreParams<'static, Document>>()),
-        Some(TypeRef::of::<ScoreResultShape>()),
+        TypeRef::of::<ScoreParams<'static, Document>>(),
+        TypeRef::of::<ScoreResultShape>(),
+        "Compute a score per document.",
     ),
-    Method::request(
+    Method::hook(
         method::PROVIDER_COMPLETE,
-        Some(TypeRef::of::<CompleteParams<'static>>()),
-        Some(TypeRef::of::<CompleteResultShape>()),
+        TypeRef::of::<CompleteParams<'static>>(),
+        TypeRef::of::<CompleteResultShape>(),
+        "Ask a model for a review.",
     ),
-    Method::request(
+    Method::hook(
         method::RECIPE_PLAN,
-        Some(TypeRef::of::<RecipeParams<'static>>()),
-        Some(TypeRef::of::<RecipeResultShape>()),
+        TypeRef::of::<RecipeParams<'static>>(),
+        TypeRef::of::<RecipeResultShape>(),
+        "Plan the files that set up an agent harness.",
     ),
-    Method::request(
+    Method::hook(
         method::BINARY_EXTRACTOR_EXTRACT,
-        Some(TypeRef::of::<BinaryExtractParams>()),
-        Some(TypeRef::of::<BinaryExtractResultShape>()),
+        TypeRef::of::<BinaryExtractParams>(),
+        TypeRef::of::<BinaryExtractResultShape>(),
+        "Read prose out of a binary file such as a docx file or a draw.io PNG (section 5.5).",
     ),
 ];
 
@@ -1052,11 +1086,96 @@ impl JsonSchema for ProtocolMessage {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use rstest::rstest;
     use schemars::generate::SchemaSettings;
 
     use super::*;
+    use crate::error_codes::doc_blocks::{self, Section};
     use crate::protocol::HookDecl;
+
+    const DOC: &str = include_str!("../../../../docs/contract/plugin-protocol.md");
+
+    /// Section 5.1 of plugin-protocol.md, whose method table the drift test checks.
+    const SECTION_5_1: Section = Section {
+        level: 3,
+        title: "5.1 Methods",
+        prefix: "generated",
+        label: "section 5.1",
+        indents: &[""],
+    };
+
+    /// Where the table links each definition.
+    const DEFS: &str = "../../schemas/v3/plugin-protocol.schema.json#/$defs/";
+
+    /// The `$defs` name that `ty` defines.
+    fn def_name(ty: TypeRef, generator: &mut SchemaGenerator) -> String {
+        let reference = (ty.define)(generator).to_value();
+        reference["$ref"]
+            .as_str()
+            .and_then(|target| target.strip_prefix("#/$defs/"))
+            .unwrap_or_else(|| panic!("not a reference to a definition: {reference}"))
+            .to_owned()
+    }
+
+    /// The method table of section 5.1: one row per hook method of [`METHODS`], in its order.
+    fn hook_method_table() -> String {
+        let mut generator = SchemaSettings::draft2020_12().into_generator();
+        let mut table =
+            String::from("| Kind | Method | Params | Result | Purpose |\n|---|---|---|---|---|\n");
+        for method in METHODS {
+            let Some(purpose) = method.purpose else {
+                continue;
+            };
+            let kind = method
+                .name
+                .split_once('/')
+                .map_or(method.name, |(kind, _)| kind);
+            let params = def_name(method.params.unwrap(), &mut generator);
+            let result = def_name(method.result.unwrap(), &mut generator);
+            writeln!(
+                table,
+                "| {kind} | `{}` | [`{params}`]({DEFS}{params}) | [`{result}`]({DEFS}{result}) | {purpose} |",
+                method.name
+            )
+            .unwrap();
+        }
+        table
+    }
+
+    #[test]
+    fn the_committed_method_table_matches_the_generated_one() {
+        let expected = hook_method_table();
+        assert_eq!(
+            doc_blocks::block_in(DOC, &SECTION_5_1, "hook-methods"),
+            Ok(expected.clone()),
+            "plugin-protocol.md section 5.1 is out of date; replace the `hook-methods` block with:\n{expected}"
+        );
+        let scan = doc_blocks::scan(DOC, &SECTION_5_1).unwrap();
+        assert_eq!(
+            scan.stray,
+            Vec::<String>::new(),
+            "a table row outside the block"
+        );
+    }
+
+    #[test]
+    fn every_hook_kind_has_one_row() {
+        let table = hook_method_table();
+        for kind in crate::HookKind::ALL {
+            let row = format!("| {} | `{}` |", kind.as_str(), kind.method());
+            assert_eq!(table.matches(&row).count(), 1, "{row} in\n{table}");
+        }
+        // The host has no binary-extractor kind yet (slopvac-8l4.20.3), but the protocol
+        // defines its method, so the table has one row more than `HookKind::ALL`.
+        let binary = format!(
+            "| binary-extractor | `{}` |",
+            method::BINARY_EXTRACTOR_EXTRACT
+        );
+        assert_eq!(table.matches(&binary).count(), 1, "{binary} in\n{table}");
+        assert_eq!(table.lines().count(), 2 + crate::HookKind::ALL.len() + 1);
+    }
 
     /// The schema of `T` from a fresh generator, as the document that generator writes.
     fn standalone<T: JsonSchema>() -> Value {
