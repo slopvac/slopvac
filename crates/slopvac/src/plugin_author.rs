@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use clap::ArgMatches;
 use slopvac_messages::Catalog;
 use slopvac_model::{ApiVersion, PackId, RESERVED_ID};
-use slopvac_packs::{Limits, LoadedPack, PackError, Packs, SourceError};
+use slopvac_packs::{Limits, LoadedPack, PackError, PackSource, Packs, SourceError, SyncedError};
 
+use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::exit;
 use crate::rule_catalog::Catalog as RuleCatalog;
@@ -68,12 +69,19 @@ fn refusal(message: &AuthorText) -> CliError {
     CliError::new(message.code(), slopvac_messages::render(message))
 }
 
+/// The `output-failed` error of a write to the output that failed.
+fn output_failed(e: &std::io::Error) -> CliError {
+    let sentence = AuthorText::OutputFailed {
+        kind: e.kind().to_string(),
+    };
+    let refusal = IoMessage::OutputFailed {
+        detail: slopvac_messages::render(&sentence),
+    };
+    CliError::new(refusal.code(), refusal.text())
+}
+
 fn say(out: &mut dyn Write, message: &AuthorText) -> Result<(), CliError> {
-    writeln!(out, "{}", slopvac_messages::render(message)).map_err(|e| {
-        refusal(&AuthorText::OutputFailed {
-            kind: e.kind().to_string(),
-        })
-    })
+    writeln!(out, "{}", slopvac_messages::render(message)).map_err(|e| output_failed(&e))
 }
 
 /// `plugins new <name> [--kind data|code] [--dir <path>]`.
@@ -172,23 +180,102 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         Err(e) => return Err(unreadable(e.kind().to_string())),
     }
     let built_in = RuleCatalog::load()?;
-    match Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in()) {
-        Ok(packs) => Ok(Loaded::Plugin(Box::new(packs))),
+    let invalid = |reason: String, code: Option<&'static str>| {
+        let raw = AuthorText::Invalid {
+            path: shown(dir, cwd),
+            reason,
+        };
+        let code = code.unwrap_or_else(|| raw.code());
+        Loaded::Invalid(CliError::escaping(code, &slopvac_messages::render(&raw)))
+    };
+    let packs = match Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in()) {
+        Ok(packs) => packs,
         // A file that exists and cannot be read is a failure to run, not a problem of the
         // plugin.
-        Err(PackError::Source(SourceError::Read(e))) => Err(unreadable(e.to_string())),
-        Err(e) => {
-            let raw = AuthorText::Invalid {
-                path: shown(dir, cwd),
-                reason: e.to_string(),
-            };
-            let code = e.code().unwrap_or_else(|| raw.code());
-            Ok(Loaded::Invalid(CliError::escaping(
-                code,
-                &slopvac_messages::render(&raw),
-            )))
+        Err(SyncedError::Pack(PackError::Source(SourceError::Read(e)))) => {
+            return Err(unreadable(e.to_string()));
         }
+        Err(e) => return Ok(invalid(e.to_string(), e.code())),
+    };
+    match deferred(dir, &packs) {
+        Ok(()) => Ok(Loaded::Plugin(Box::new(packs))),
+        Err(Deferred::Unreadable(e)) => Err(unreadable(e)),
+        Err(Deferred::Invalid { reason, code }) => Ok(invalid(reason, code)),
     }
+}
+
+/// Why a file that a load reads only when a run needs it did not check.
+enum Deferred {
+    /// The file exists and cannot be read.
+    Unreadable(String),
+    /// The file breaks its schema.
+    Invalid {
+        reason: String,
+        code: Option<&'static str>,
+    },
+}
+
+/// Check the files that a load reads only when a run needs them: the plugin's styles, configs,
+/// terms and blocklists, each with the parser that a run uses for it.
+fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
+    let Some(pack) = plugin(packs) else {
+        return Ok(());
+    };
+    let manifest = pack.manifest();
+    let id = manifest.id.as_str();
+    let provides = &manifest.provides;
+    let source = slopvac_packs::DirSource::new(dir);
+    let read = |path: &slopvac_packs::PackPath| match source.read(path) {
+        Ok(text) => Ok(text),
+        Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
+        Err(e) => Err(Deferred::Invalid {
+            reason: e.to_string(),
+            code: e.code(),
+        }),
+    };
+    let invalid = |e: &dyn std::fmt::Display| Deferred::Invalid {
+        reason: e.to_string(),
+        code: None,
+    };
+    let stem = |path: &slopvac_packs::PackPath| {
+        Path::new(path.as_str())
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    for path in &provides.styles {
+        slopvac_styles::Style::parse_plugin(&stem(path), &read(path)?).map_err(|e| invalid(&e))?;
+    }
+    for path in &provides.terms {
+        slopvac_terms::TermsFile::parse(path.as_str(), &read(path)?).map_err(|e| invalid(&e))?;
+    }
+    for path in &provides.blocklists {
+        let format = Path::new(path.as_str())
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        slopvac_terms::Blocklist::parse(path.as_str(), &format, &read(path)?)
+            .map_err(|e| invalid(&e))?;
+    }
+    // A config of a plugin is read through `extends`, so it is checked the way a project
+    // config that extends it would load it.
+    for path in &provides.configs {
+        read(path)?;
+        let text = format!(
+            "schema_version = {}\nextends = [\"{id}:{}\"]\n",
+            slopvac_model::SchemaVersion::VALUE,
+            stem(path)
+        );
+        slopvac_config::load_text(&dir.join("slopvac.toml"), path.as_str(), text, packs).map_err(
+            |e| Deferred::Invalid {
+                reason: e.to_string(),
+                code: Some(e.code().as_str()),
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// The plugin of a loaded pair: the second pack, after the core.
@@ -258,11 +345,7 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     let settings = slopvac_engine::cases::cli::default_settings().map_err(|e| case_error(&e))?;
     let engine = slopvac_engine::Engine::new(vec![set], settings).map_err(|e| case_error(&e))?;
     let report = slopvac_engine::cases::run_cases(&engine, None).map_err(|e| case_error(&e))?;
-    let write_failed = |e: std::io::Error| {
-        refusal(&AuthorText::OutputFailed {
-            kind: e.kind().to_string(),
-        })
-    };
+    let write_failed = |e: std::io::Error| output_failed(&e);
     writeln!(out, "{report}").map_err(write_failed)?;
     if let Some(notice) = report.unchecked_notice() {
         writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
