@@ -1497,7 +1497,7 @@ mod conformance {
         let path = std::env::join_paths([&early, &later]).unwrap();
         gh_yes_in(&layout, &path).code(0);
         assert_eq!(call_names(&later_log), ["auth status", "issue create"]);
-        assert!(calls(&early_log).is_empty());
+        assert_eq!(calls(&early_log), Vec::<Vec<String>>::new());
     }
 
     /// With only a `gh` that cannot run, the run exits 2 with `report-gh-missing` and leaves the
@@ -1514,7 +1514,7 @@ mod conformance {
         gh_yes_in(&layout, dir.as_os_str())
             .code(2)
             .stderr(predicate::str::contains(GH_MISSING_LINE));
-        assert!(calls(&log).is_empty());
+        assert_eq!(calls(&log), Vec::<Vec<String>>::new());
         assert_eq!(tree_without_body(&layout), before);
     }
 
@@ -1539,7 +1539,7 @@ mod conformance {
         let path = std::env::join_paths([OsStr::new(""), trusted.as_os_str()]).unwrap();
         gh_yes_in(&layout, &path).code(0);
         assert_eq!(call_names(&trusted_log), ["auth status", "issue create"]);
-        assert!(calls(&here_log).is_empty());
+        assert_eq!(calls(&here_log), Vec::<Vec<String>>::new());
 
         let before = tree_without_body(&layout);
         gh_yes_in(&layout, OsStr::new(""))
