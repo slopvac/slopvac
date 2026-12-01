@@ -63,7 +63,10 @@ fn every_core_pattern_runs_on_the_jit_where_the_target_has_one() {
         .filter(|(_, jit)| *jit != expected)
         .map(|(id, _)| id)
         .collect();
-    assert!(wrong.is_empty(), "core rules with jit != {expected}: {wrong:?}");
+    assert!(
+        wrong.is_empty(),
+        "core rules with jit != {expected}: {wrong:?}"
+    );
 }
 
 #[test]

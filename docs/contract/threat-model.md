@@ -595,7 +595,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-51 | Set a hostile `PIP_INDEX_URL`, `PYTHONPATH` and a `usercustomize`. | No effect on the build or the run. |
 | TM-52 | Modify a file in the built environment after trust. | Refused at spawn. An edit that keeps the size and restores the modification time passes the spawn check and is refused by the full check in `trust`, and in `status` and `doctor` once the CLI epic wires them (section 6.6). |
 | TM-53 | A `python` earlier on `PATH` than the managed one. | The managed interpreter runs. |
-| TM-54 | A nested-quantifier pattern against `aaaa...` text. | Stops at the limit. |
+| TM-54 | A nested-quantifier pattern against `aaaa...` text. | Stops at the limit. Plugin patterns run on the interpreter, never on the JIT. |
 | TM-55 | A limit hit in a normal run. | Exit 2, a diagnostic naming the rule. Never a pass. |
 | TM-56 | A plugin with a pattern of 8,193 bytes, and a plugin with more rules than the run budget allows. | The plugin is refused. |
 | TM-57 | Patterns with verbs that raise limits and with callouts. | Limits stay. Callouts do nothing. |
