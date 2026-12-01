@@ -3346,6 +3346,100 @@ mod cache_reads {
             "{err:?}"
         );
     }
+
+    /// Packs whose archives the store caches but whose trees are gone, so a sync copies each
+    /// archive to the staging area again, and the lock that names them.
+    fn cached_but_not_installed(env: &Env, count: usize) -> Lockfile {
+        let entries: Vec<String> = (0..count)
+            .map(|i| archive_entry(env, &format!("p{i}"), &[("a.txt", b"honest")]).0)
+            .collect();
+        let lock = lock_text(&entries);
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+        Syncer::new(
+            &env.store(),
+            Network::Offline,
+            &pol,
+            env.project.path(),
+            &revs,
+        )
+        .sync(&lock)
+        .unwrap();
+        slopvac_plugins::extract::evict(&env.data.path().join("slopvac/trees")).unwrap();
+        lock
+    }
+
+    /// `blobs/.tmp` is replaced with a link to a directory outside the store after the sync has
+    /// prepared the store. The copies after that are still made in the staging area the sync
+    /// opened, and none is created through the link (slopvac-8l4.9.111, item 4).
+    #[test]
+    fn a_staging_area_replaced_by_a_link_takes_no_copy_out_of_the_store() {
+        use std::sync::Mutex;
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, 3);
+        let blobs = env.data.path().join("slopvac/blobs");
+        let outside = env.project.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let seen: std::sync::Arc<Mutex<Vec<usize>>> = std::sync::Arc::default();
+        let store = env.store().with_read_observer({
+            let (blobs, outside, seen) =
+                (blobs.clone(), outside.clone(), std::sync::Arc::clone(&seen));
+            std::sync::Arc::new(move |path: &Path| {
+                if !path.starts_with(&blobs) {
+                    return;
+                }
+                let mut seen = seen.lock().unwrap();
+                if seen.is_empty() {
+                    fs::rename(blobs.join(".tmp"), blobs.join(".tmp-held")).unwrap();
+                    std::os::unix::fs::symlink(&outside, blobs.join(".tmp")).unwrap();
+                }
+                seen.push(fs::read_dir(&outside).unwrap().count());
+            })
+        });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+        let result =
+            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen, vec![0, 0, 0], "copies made outside the store");
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        result.unwrap();
+    }
+
+    /// A sync holds no open descriptor per staged archive until install: the number of open
+    /// descriptors is about the same after the last copy as after the first. A lock that names
+    /// hundreds of plugins would otherwise pass the default limit of 256 on macOS
+    /// (slopvac-8l4.9.111, item 5).
+    #[test]
+    fn staged_archives_hold_no_descriptor_until_install() {
+        use std::sync::Mutex;
+        const PACKS: usize = 48;
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, PACKS);
+        let blobs = env.data.path().join("slopvac/blobs");
+        let open: std::sync::Arc<Mutex<Vec<usize>>> = std::sync::Arc::default();
+        let store = env.store().with_read_observer({
+            let (blobs, open) = (blobs.clone(), std::sync::Arc::clone(&open));
+            std::sync::Arc::new(move |path: &Path| {
+                if path.starts_with(&blobs) {
+                    let count = fs::read_dir("/dev/fd").unwrap().count();
+                    open.lock().unwrap().push(count);
+                }
+            })
+        });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+        Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+            .sync(&lock)
+            .unwrap();
+        let open = open.lock().unwrap().clone();
+        assert_eq!(open.len(), PACKS, "{open:?}");
+        let (first, last) = (open[0], open[PACKS - 1]);
+        assert!(
+            last < first + PACKS / 2,
+            "{first} descriptors after the first copy, {last} after the last"
+        );
+    }
 }
 
 /// The executable set of an archive source comes from the manifest in the same archive
