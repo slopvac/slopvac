@@ -905,6 +905,12 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-index-signed-signature-too-large")]
     #[text("its signature layer is over 4 KiB")]
     SignedSignatureTooLarge,
+    /// No revocation list verified against the compiled release root is cached.
+    #[code("plugins-index-signed-revocations-unavailable")]
+    #[text(
+        "no revocation list signed by the slopvac release key is cached; run `slopvac plugins sync` online"
+    )]
+    SignedRevocationsUnavailable,
 }
 
 /// Names a path in the `what` of an I/O failure as policies section 1.7 shows it: relative to
@@ -1433,7 +1439,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 111] = [
+        let phrases: [(PyenvPhrase, &str); 112] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1694,6 +1700,10 @@ mod tests {
             (
                 PyenvPhrase::SignedSignatureTooLarge,
                 "its signature layer is over 4 KiB",
+            ),
+            (
+                PyenvPhrase::SignedRevocationsUnavailable,
+                "no revocation list signed by the slopvac release key is cached; run `slopvac plugins sync` online",
             ),
         ];
         let registered = PyenvPhrase::entries();

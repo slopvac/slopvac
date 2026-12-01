@@ -16,7 +16,7 @@ use slopvac_plugins::index::{
     MEDIA_PLUGIN_INDEX, SignedIndexError, fetch_and_verify_index, verify_index,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, Reference};
-use slopvac_plugins::revoke::{Revocations, VerifiedRevocations};
+use slopvac_plugins::revoke::{RevocationList, Revocations, VerifiedRevocations};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
@@ -531,7 +531,7 @@ fn cache_miss() -> Option<VerifiedRevocations> {
     let source = Reference::parse("127.0.0.1:9/slopvac/revocations:latest").unwrap();
     let shipped =
         Revocations::with_compiled_root(dir.path(), source, "2026-11-02T00:00:00Z").unwrap();
-    assert_eq!(shipped.cached().unwrap().list, Default::default());
+    assert_eq!(shipped.cached().unwrap().list, RevocationList::default());
     shipped.verified_cached()
 }
 

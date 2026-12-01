@@ -13,17 +13,18 @@
 //! key, a pinned key, a config value or a flag can never verify the default
 //! index. Extra indexes are unsigned and never pass through this module.
 //!
-//! Both entry points take the verified revocation list that sync and lint read
-//! ([`crate::revoke::Revocations`]), and refuse every index while that list names the
-//! plugins key (section 5.1). A caller cannot leave the list out.
+//! Both entry points take a [`VerifiedRevocations`], which only the shipped revocation source
+//! makes from a list that the compiled release root signed. Without one, and while that list
+//! names the plugins key, they refuse every index (section 5.1).
 
 use std::collections::BTreeMap;
 
 use thiserror::Error;
 
 use crate::messages::pyenv::{self as messages, PyenvPhrase};
+use crate::messages::trust::codes as trust_codes;
 use crate::oci::{Client, Descriptor, Digest, Manifest, OciError, Reference};
-use crate::revoke::RevocationList;
+use crate::revoke::VerifiedRevocations;
 use crate::sign::{
     self, Expectation, FIRST_PARTY_NAMESPACE, KeyPolicy, MAX_MINISIG_BYTES, MAX_STATEMENT_BYTES,
     MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, SignError, Statement,
@@ -52,6 +53,10 @@ pub enum SignedIndexError {
     /// The artifact does not have the shape of an index artifact.
     #[error("{}", messages::signed_index_layout(.0))]
     Layout(&'static str),
+    /// No revocation list verified against the compiled release root is at hand, so slopvac
+    /// cannot rule out a revoked plugins key. Code `revocation-cache-invalid`.
+    #[error("{}", messages::signed_index_refused(PyenvPhrase::SignedRevocationsUnavailable.as_static()))]
+    RevocationsUnavailable,
     /// The revocation list names the plugins key, so no default index verifies.
     #[error("{}", messages::signed_index_refused(PyenvPhrase::SignedKeyRevoked.as_static()))]
     KeyRevoked,
@@ -67,6 +72,18 @@ pub enum SignedIndexError {
     /// The registry or the network failed.
     #[error(transparent)]
     Fetch(#[from] OciError),
+}
+
+impl SignedIndexError {
+    /// The published code of the failure, when it has one of its own.
+    #[must_use]
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::RevocationsUnavailable => Some(trust_codes::CACHE_INVALID),
+            Self::Fetch(e) => e.code(),
+            _ => None,
+        }
+    }
 }
 
 /// The text of a refused signature. A key that is not the plugins key gets one fixed
@@ -186,10 +203,10 @@ impl VerifiedIndex {
 }
 
 /// Verify a default index artifact from `registry` with `key`, against `floor` when the cache
-/// holds an accepted index. `revoked` is the verified revocation list, as
-/// [`crate::revoke::Revocations`] reads it.
+/// holds an accepted index. `revocations` is the list that
+/// [`crate::revoke::Revocations::verified_cached`] gives, `None` when it gives none.
 ///
-/// The checks run in this order: the key against `revoked`, the artifact type and layer set,
+/// The checks run in this order: the key against `revocations`, the artifact type and layer set,
 /// the size of the signature, the statement against the
 /// plugins key and the manifest, the rollback floor, the version form, the document against its
 /// layer, and the document itself.
@@ -201,9 +218,9 @@ pub fn verify_index(
     key: &IndexKey,
     registry: &str,
     floor: Option<&IndexFloor>,
-    revoked: &RevocationList,
+    revocations: Option<&VerifiedRevocations>,
 ) -> Result<VerifiedIndex, SignedIndexError> {
-    check_key(key, revoked)?;
+    check_key(key, revocations)?;
     let layer = document_layer(artifact.manifest)?;
     if artifact.minisig.len() > MAX_MINISIG_BYTES {
         return Err(signature_too_large());
@@ -213,7 +230,7 @@ pub fn verify_index(
 }
 
 /// Fetch the default index artifact at `reference` through `client` and verify it as
-/// [`verify_index`] does. The key is checked against `revoked` before any request, and the
+/// [`verify_index`] does. The key is checked against `revocations` before any request, and the
 /// statement before the document is fetched.
 ///
 /// # Errors
@@ -223,9 +240,9 @@ pub fn fetch_and_verify_index(
     reference: &Reference,
     key: &IndexKey,
     floor: Option<&IndexFloor>,
-    revoked: &RevocationList,
+    revocations: Option<&VerifiedRevocations>,
 ) -> Result<VerifiedIndex, SignedIndexError> {
-    check_key(key, revoked)?;
+    check_key(key, revocations)?;
     let manifest = client.fetch_manifest(reference)?.manifest()?;
     let layer = document_layer(&manifest)?;
     let (statement_layer, minisig_layer) =
@@ -257,9 +274,13 @@ pub fn fetch_and_verify_index(
     read_document(layer, &document).map(|index| VerifiedIndex { index, floor })
 }
 
-/// Refuse every index while the revocation list names the plugins key.
-fn check_key(key: &IndexKey, revoked: &RevocationList) -> Result<(), SignedIndexError> {
-    if revoked.revokes_key(&key.key_id()) {
+/// Refuse every index without a verified revocation list, or while it names the plugins key.
+fn check_key(
+    key: &IndexKey,
+    revocations: Option<&VerifiedRevocations>,
+) -> Result<(), SignedIndexError> {
+    let list = revocations.ok_or(SignedIndexError::RevocationsUnavailable)?;
+    if list.list().revokes_key(&key.key_id()) {
         Err(SignedIndexError::KeyRevoked)
     } else {
         Ok(())
