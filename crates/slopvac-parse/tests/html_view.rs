@@ -47,7 +47,7 @@ fn a_fix_that_changes_only_text_passes(
 #[rstest]
 // A literal `<` followed by a space is text. Removing the space makes a tag of the word.
 #[case::a_tag_across_the_edit("<p>x < y</p>", " y", "b")]
-#[case::a_comment_across_the_edit("<p>x <!y</p>", "!y", "!--y")]
+#[case::a_comment_across_the_edit("<p>x < !y</p>", " !y", "!--y")]
 // A literal `&` is text. A replacement that completes a reference name makes a reference.
 #[case::a_reference_across_the_edit("<p>R& D</p>", " D", "amp;")]
 #[case::a_legacy_reference_across_the_edit("<p>a &no x</p>", " x", "t")]
@@ -99,7 +99,8 @@ fn a_self_closed_template_in_svg_is_an_empty_element() {
 #[case::xmp("<xmp>We utilize it</xmp>")]
 #[case::iframe("<iframe>We utilize it</iframe>")]
 #[case::noembed("<noembed>We utilize it</noembed>")]
-#[case::noframes("<noframes>We utilize it</noframes>")]
+// A `<noframes>` before the body would go into the head, which is hidden.
+#[case::noframes("<p>a</p><noframes>We utilize it</noframes>")]
 #[case::plaintext("<plaintext>We utilize it")]
 fn text_that_html_shows_as_written_is_marked(#[case] source: &str) {
     let view = HtmlView::new(source).expect("the source parses");
