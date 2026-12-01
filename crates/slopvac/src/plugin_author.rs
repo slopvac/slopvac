@@ -24,7 +24,7 @@ use messages::AuthorText;
 
 /// The entries of the authoring message catalog, for the registry.
 #[must_use]
-pub fn message_entries() -> &'static [slopvac_messages::Entry] {
+pub(crate) fn message_entries() -> &'static [slopvac_messages::Entry] {
     <AuthorText as Catalog>::entries()
 }
 
