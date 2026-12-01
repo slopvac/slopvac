@@ -2,8 +2,9 @@
 //!
 //! Each index has one file, `<name>.json`, in the directory that [`IndexCache::new`] names,
 //! inside the per-user cache directory. The file holds the document that the last fetch
-//! accepted, the index source, the time of that fetch and, for the default index, the floor of
-//! the verified statement. A file whose source is not the configured one is discarded. A file
+//! accepted, the index source, the time of that fetch and, for the default index, its signed
+//! evidence: the manifest, statement and `.minisig` as fetched, and the floor they give. The
+//! cache does not verify; the reader verifies the evidence again on every read. A file whose source is not the configured one is discarded. A file
 //! that does not read back as an accepted document counts as no cache.
 //!
 //! A write replaces the file atomically under an exclusive lock. For the default index the
@@ -24,14 +25,16 @@ use crate::messages::pyenv::{self as messages, PyenvPhrase};
 use crate::revoke::create_private_dir;
 
 use super::model::{Index, MAX_INDEX_BYTES};
-use super::signed::IndexFloor;
+use super::signed::{IndexEvidence, IndexFloor};
+use crate::oci::Manifest;
 
 /// The schema version of a cache file.
-const CACHE_SCHEMA: u32 = 1;
+const CACHE_SCHEMA: u32 = 2;
 /// The lock file that orders cache writes.
 const LOCK_FILE: &str = ".lock";
-/// The largest cache file read back: the document, escaped as a JSON string, and its metadata.
-const MAX_CACHE_BYTES: u64 = 2 * MAX_INDEX_BYTES as u64 + (64 << 10);
+/// The largest cache file read back: the document, escaped as a JSON string, and its metadata
+/// and evidence.
+const MAX_CACHE_BYTES: u64 = 2 * MAX_INDEX_BYTES as u64 + (1 << 20);
 
 /// A cache write that failed. A failed write leaves the previous file in place.
 #[derive(Debug, Error)]
@@ -62,7 +65,7 @@ pub enum IndexCacheError {
 pub struct CachedIndex {
     index: Index,
     fetched_at: String,
-    floor: Option<IndexFloor>,
+    evidence: Option<IndexEvidence>,
 }
 
 impl CachedIndex {
@@ -81,7 +84,13 @@ impl CachedIndex {
     /// The floor of the default index. Extra indexes have none.
     #[must_use]
     pub fn floor(&self) -> Option<&IndexFloor> {
-        self.floor.as_ref()
+        self.evidence.as_ref().map(IndexEvidence::floor)
+    }
+
+    /// The signed evidence of the default index, to verify again. Extra indexes have none.
+    #[must_use]
+    pub fn evidence(&self) -> Option<&IndexEvidence> {
+        self.evidence.as_ref()
     }
 
     /// The cached document, taken by value.
@@ -99,6 +108,9 @@ struct CacheDoc {
     source: String,
     fetched_at: String,
     floor: Option<FloorDoc>,
+    manifest: Option<Manifest>,
+    statement: Option<String>,
+    minisig: Option<String>,
     document: String,
 }
 
@@ -144,11 +156,25 @@ impl IndexCache {
             return None;
         }
         let floor = doc.floor.map(|f| IndexFloor::new(f.version, f.not_before));
-        let floor_ok = match &floor {
-            Some(f) => signed && f.is_well_formed(),
-            None => !signed,
+        let evidence = match (floor, doc.manifest, doc.statement, doc.minisig) {
+            (Some(floor), Some(manifest), Some(statement), Some(minisig))
+                if signed && floor.is_well_formed() =>
+            {
+                Some(IndexEvidence {
+                    floor,
+                    manifest,
+                    statement,
+                    minisig,
+                    document: doc.document.clone(),
+                })
+            }
+            (None, None, None, None) if !signed => None,
+            _ => {
+                tracing::debug!("plugin index cache: file holds no accepted index");
+                return None;
+            }
         };
-        if !floor_ok || crate::sign::utc_seconds(&doc.fetched_at).is_none() {
+        if crate::sign::utc_seconds(&doc.fetched_at).is_none() {
             tracing::debug!("plugin index cache: file holds no accepted index");
             return None;
         }
@@ -156,45 +182,88 @@ impl IndexCache {
         Some(CachedIndex {
             index,
             fetched_at: doc.fetched_at,
-            floor,
+            evidence,
         })
     }
 
-    /// Replace the cache file of `name` with `index`, fetched from `source` at `now`. `floor`
-    /// is the floor of a verified default index and `None` for an extra index.
+    /// [`IndexCache::read`] under the cache lock, so the result is the file as it is now and
+    /// not one that a concurrent write is replacing. When the lock cannot be taken, the file is
+    /// read without it.
+    #[must_use]
+    pub fn read_latest(&self, name: &str, source: &str, signed: bool) -> Option<CachedIndex> {
+        let _lock = self
+            .lock()
+            .inspect_err(|_| tracing::debug!("plugin index cache: read without the lock"))
+            .ok();
+        self.read(name, source, signed)
+    }
+
+    /// Replace the cache file of the extra index `name` with `index`, fetched from `source` at
+    /// `now`.
     ///
     /// # Errors
-    /// [`IndexCacheError::BelowFloor`] when the cache already holds a default index with a
-    /// higher floor, and the I/O failures of the lock and the write. The file is unchanged on
-    /// any error.
+    /// The I/O failures of the lock and the write. The file is unchanged on any error.
     pub fn write(
         &self,
         name: &str,
         source: &str,
         now: &str,
         index: &Index,
-        floor: Option<&IndexFloor>,
+    ) -> Result<(), IndexCacheError> {
+        self.replace(name, source, now, Err(index))
+    }
+
+    /// Replace the cache file of the default index `name` with the verified index that
+    /// `evidence` holds, fetched from `source` at `now`.
+    ///
+    /// # Errors
+    /// [`IndexCacheError::BelowFloor`] when the cache already holds a default index with a
+    /// higher floor, and the I/O failures of the lock and the write. The file is unchanged on
+    /// any error.
+    pub fn write_default(
+        &self,
+        name: &str,
+        source: &str,
+        now: &str,
+        evidence: &IndexEvidence,
+    ) -> Result<(), IndexCacheError> {
+        self.replace(name, source, now, Ok(evidence))
+    }
+
+    fn replace(
+        &self,
+        name: &str,
+        source: &str,
+        now: &str,
+        entry: Result<&IndexEvidence, &Index>,
     ) -> Result<(), IndexCacheError> {
         if self.file(name).is_none() {
             return Err(IndexCacheError::Name);
         }
         let _lock = self.lock()?;
-        if let Some(new) = floor
+        if let Ok(new) = entry
             && let Some(cached) = self.read(name, source, true)
             && let Some(old) = cached.floor()
-            && new.is_below(old)
+            && new.floor().is_below(old)
         {
             return Err(IndexCacheError::BelowFloor);
         }
+        let evidence = entry.ok();
         let doc = CacheDoc {
             schema_version: CACHE_SCHEMA,
             source: source.to_owned(),
             fetched_at: now.to_owned(),
-            floor: floor.map(|f| FloorDoc {
-                version: f.version().to_owned(),
-                not_before: f.not_before().to_owned(),
+            floor: evidence.map(|e| FloorDoc {
+                version: e.floor().version().to_owned(),
+                not_before: e.floor().not_before().to_owned(),
             }),
-            document: index.to_json(),
+            manifest: evidence.map(|e| e.manifest.clone()),
+            statement: evidence.map(|e| e.statement.clone()),
+            minisig: evidence.map(|e| e.minisig.clone()),
+            document: match entry {
+                Ok(e) => e.document.clone(),
+                Err(index) => index.to_json(),
+            },
         };
         let bytes = serde_json::to_vec(&doc).map_err(|e| IndexCacheError::Io {
             what: PyenvPhrase::IndexCacheEncode.as_static(),
