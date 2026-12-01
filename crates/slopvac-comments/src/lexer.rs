@@ -21,13 +21,13 @@
 
 use std::ops::Range;
 
-use crate::language::{Block, Quote, Syntax};
+use crate::language::{Block, Docstrings, Quote, Syntax};
 
 /// The comments in `source` and the number of steps the scan took.
 pub(crate) struct Scan {
     pub(crate) comments: Vec<Range<usize>>,
     /// The terminated `"` and `'` strings, from opening to closing delimiter, when the
-    /// syntax asks for them (`Syntax::docstrings`). Empty otherwise.
+    /// syntax reads some strings as documentation (`Syntax::docstrings`). Empty otherwise.
     pub(crate) strings: Vec<Range<usize>>,
     pub(crate) steps: usize,
 }
@@ -135,7 +135,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                 }
             }
             State::Quote { quote, start } => {
-                let collect = syntax.docstrings.then_some(&mut strings);
+                let collect = (syntax.docstrings != Docstrings::None).then_some(&mut strings);
                 in_quote(bytes, &mut at, (quote, start), collect)
             }
             State::Long { close } => {
