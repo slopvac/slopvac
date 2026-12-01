@@ -157,6 +157,11 @@ fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usi
 }
 
 /// Write `bytes` to `path` in one atomic replace, creating missing parent directories.
+///
+/// `.` and `..` resolve lexically against the current directory first. A path under the
+/// current directory is written through a handle on it, and any other path through a handle on
+/// `/`. `slopvac_fs::write_atomic` opens every directory below the handle without following a
+/// link, so a symlinked parent refuses the write and the file it points to is left alone.
 fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
     let failed = |reason: String| {
         let entry = IoMessage::OutputFailed {
@@ -168,17 +173,15 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
         };
         CliError::new(entry.code(), entry.text())
     };
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let Some(name) = path.file_name() else {
-        return Err(failed(std::io::ErrorKind::InvalidInput.to_string()));
+    let cwd = std::env::current_dir().map_err(|e| failed(e.kind().to_string()))?;
+    let full = slopvac_fs::lexical_normalize(&cwd.join(path));
+    let (base, rel) = match full.strip_prefix(&cwd) {
+        Ok(rel) => (cwd.as_path(), rel),
+        Err(_) => (Path::new("/"), full.strip_prefix("/").unwrap_or(&full)),
     };
-    std::fs::create_dir_all(parent).map_err(|e| failed(e.kind().to_string()))?;
-    let dir = cap_std::fs::Dir::open_ambient_dir(parent, cap_std::ambient_authority())
+    let dir = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())
         .map_err(|e| failed(e.kind().to_string()))?;
-    slopvac_fs::write_atomic(&dir, Path::new(name), bytes, WriteOptions::new())
+    slopvac_fs::write_atomic(&dir, rel, bytes, WriteOptions::new().create_parents(true))
         .map_err(|e| failed(e.to_string()))
 }
 

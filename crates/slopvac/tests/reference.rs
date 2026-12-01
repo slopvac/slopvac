@@ -240,6 +240,32 @@ fn write_that_cannot_write_the_file_exits_2() {
 }
 
 #[test]
+fn write_through_a_symlinked_directory_is_refused_and_the_target_is_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    fs::create_dir(&real).unwrap();
+    fs::write(real.join("rules.md"), "kept\n").unwrap();
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    let out = run(dir.path(), &["--write", "link/rules.md"]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with("error[output-failed]: "),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read_to_string(real.join("rules.md")).unwrap(), "kept\n");
+}
+
+#[test]
+fn write_takes_an_absolute_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().canonicalize().unwrap().join("out/rules.md");
+    let out = run(dir.path(), &["--write", target.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(fs::read_to_string(&target).unwrap(), printed());
+}
+
+#[test]
 fn check_without_write_is_a_usage_error() {
     let dir = tempfile::tempdir().unwrap();
     let out = run(dir.path(), &["--check"]);
