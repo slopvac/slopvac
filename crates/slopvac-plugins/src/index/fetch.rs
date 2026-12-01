@@ -13,6 +13,7 @@
 
 use crate::messages::pyenv::codes;
 use crate::oci::{Client, Reference, Target};
+use crate::revoke::RevocationList;
 use crate::sync::Network;
 
 use super::cache::{CachedIndex, IndexCache, IndexCacheError};
@@ -152,16 +153,29 @@ impl IndexRead {
 pub struct IndexReader<'a> {
     cache: &'a IndexCache,
     key: Option<&'a IndexKey>,
+    revoked: &'a RevocationList,
     now: &'a str,
 }
 
 impl<'a> IndexReader<'a> {
-    /// `key` is the compiled plugins key, or `None` when the build has no usable one or the
-    /// revocation list names it; then no default index verifies. `now` is the clock as
-    /// `YYYY-MM-DDTHH:MM:SSZ`, the time a fetch is recorded with.
+    /// `key` is the compiled plugins key, or `None` when the build has no usable one; then no
+    /// default index verifies. `revoked` is the verified revocation list, as
+    /// [`crate::revoke::Revocations`] reads it: while it names the plugins key, no default index
+    /// verifies either. `now` is the clock as `YYYY-MM-DDTHH:MM:SSZ`, the time a fetch is
+    /// recorded with.
     #[must_use]
-    pub fn new(cache: &'a IndexCache, key: Option<&'a IndexKey>, now: &'a str) -> Self {
-        Self { cache, key, now }
+    pub fn new(
+        cache: &'a IndexCache,
+        key: Option<&'a IndexKey>,
+        revoked: &'a RevocationList,
+        now: &'a str,
+    ) -> Self {
+        Self {
+            cache,
+            key,
+            revoked,
+            now,
+        }
     }
 
     /// Read every spec in order.
@@ -230,8 +244,8 @@ impl<'a> IndexReader<'a> {
     ) -> Result<(Index, Option<IndexFloor>), IndexNotice> {
         let key = self.key.ok_or(IndexNotice::SignatureInvalid)?;
         let reference = oci_reference(&spec.source).ok_or(IndexNotice::FetchFailed)?;
-        let verified =
-            fetch_and_verify_index(client, &reference, key, floor).map_err(|e| classify(&e))?;
+        let verified = fetch_and_verify_index(client, &reference, key, floor, self.revoked)
+            .map_err(|e| classify(&e))?;
         let floor = verified.floor().clone();
         Ok((verified.index().clone(), Some(floor)))
     }
