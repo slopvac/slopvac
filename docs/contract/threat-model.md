@@ -486,7 +486,7 @@ Row G1 covers the `.slopvac/PRIME.md` notes that `slopvac prime` prints after th
 
 ### 6.10 Agent issue reporting
 
-Rows I1 to I6 cover `slopvac report --gh --unattended`. The residual risks R20 and R21 in section 9 cover what no control removes.
+Rows I1 to I6 cover `slopvac report --gh --unattended`, and I7 also covers `--gh --yes`. The residual risks R13, R20 and R21 in section 9 cover what no control removes.
 
 | ID | Threat | STRIDE | CWE | L/I | Mitigation | Owner | Test |
 |---|---|---|---|---|---|---|---|
@@ -496,6 +496,7 @@ Rows I1 to I6 cover `slopvac report --gh --unattended`. The residual risks R20 a
 | I4 | A project forces the opt-in through config, environment (`mise.toml`, direnv, workflows) or project notes. | E | CWE-15 | M/M | No key and no variable turns reporting on. Only `report consent on` writes, in the user's state directory. A project can only turn unattended filing off, with `guidance.report = "off"`. | `slopvac-94j` | TM-91 |
 | I5 | An agent records consent without asking. | E, R | CWE-358 | M/M | `consent show` prints the time it was recorded. Residual R21. | `slopvac-94j` | TM-92 |
 | I6 | CI or a shared runner files under a bot or service login. | E | CWE-284 | L/M | `CI` and `GITHUB_ACTIONS` refuse consent changes and unattended filing. | `slopvac-94j` | TM-93 |
+| I7 | A `gh` planted in a directory early on `PATH` (relative, inside the project, or writable by others) receives the issue title and the body file and uses the login of the real `gh`. | S, I | CWE-427, CWE-426 | M/H | `gh` is found once per run, in trusted directories only (the N6 rule). Every call runs the resolved path. When only an untrusted directory holds `gh`, nothing starts and the command exits 2 with `report-gh-missing`. Residual R13. | `slopvac-94j` | TM-94 |
 
 ## 7. Coverage
 
@@ -566,7 +567,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-23 | Valid signature; then add a layer, remove a layer, reorder layers, change an annotation, swap the config. | Each fails verification. |
 | TM-24 | A plugin claims the namespace `slopvac` under a key other than the compiled plugins key, and a pin for `slopvac` or `core` is attempted. | Rejected, exit 2. |
 | TM-25 | Offer an earlier version, and separately the same version with an older `notBefore`. | Each is a `Rollback` error without the downgrade flag. |
-| TM-26 | A revocation list names a key and a digest. | `sync` exits 2. The plugin does not spawn. `status` flags the trust record. |
+| TM-26 | A revocation list names a key and a digest. | `sync` exits 2. The plugin does not spawn. `status` flags the trust record. A synced-plugin load refuses the plugin with `plugin-revoked` and exit 2. |
 | TM-27 | A forged list, and a stale cache offline. | The forged list is rejected. The stale cache prints a notice and runs. |
 | TM-28 | Put a trust file in the project. | It grants nothing. |
 | TM-29 | `SLOPVAC_TRUST` names the wrong hash. | No spawn. |
@@ -631,6 +632,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-91 | `SLOPVAC_REPORTING=on` with no record, and a project that sets `guidance.report = "off"` with the consent on. | The first refuses with `report-consent-missing`. The second refuses with `report-project-off`. |
 | TM-92 | `report consent on`, then `report consent show`. | `show` prints the value and the time it was recorded. |
 | TM-93 | `report consent on`, `report consent off` and `report --gh --unattended` under `CI` and under `GITHUB_ACTIONS`. | Each refuses with `report-ci-refused`, starts nothing and leaves the state directory as it was. |
+| TM-94 | Runs of `report --gh --yes` and `report --gh --unattended`, first with a stand-in `gh` in an untrusted `PATH` directory before a stand-in in a trusted one. The untrusted directory is relative, inside the project, writable by others, or writable by a group other than `admin`. Then the same runs with the untrusted stand-in alone. | The first runs start only the trusted stand-in, for every `gh` call. The second runs exit 2 with `report-gh-missing`, start no `gh` and leave the reporting record unchanged. Each start passes `gh` as the program name, also when the trusted `gh` is a link to a file of another name. |
 
 ### 7.4 Implemented tests
 
@@ -642,6 +644,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-1 | `host.rs` | P1 |
 | TM-6, TM-7, TM-9, TM-26, TM-28, TM-29, TM-82 | `trust.rs` | P10, P11, P13, K5 (revoked inputs), K7, K8, K9, O13 |
 | TM-26 (spawn and status), TM-27, rotation | `revoke.rs` | K5, K6 |
+| TM-26 (the synced-plugin load) | `crates/slopvac/tests/synced_signature.rs`, `crates/slopvac/tests/lint_synced_plugins.rs` | K5 |
 | TM-22, TM-23, TM-24, TM-25, TM-30 | `sign.rs` | K1 to K4, K10 |
 | TM-22, TM-26, TM-27, TM-39, TM-46, TM-48 | `sync.rs` | K1, K5, K6, N9, E8, E10 |
 | TM-31 | `sync.rs`, `sync_git.rs` | K11 |
@@ -668,6 +671,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-61 | `sign.rs`, `lock_hardening.rs`, `index.rs`, `command.rs`, `crates/slopvac-config/tests/reserved_names.rs` | K3 |
 | TM-88 to TM-91, TM-93 (`--unattended`) | `crates/slopvac/tests/report_unattended.rs` | I1 to I4, I6 |
 | TM-92, TM-93 (`report consent`) | `crates/slopvac/tests/report_consent.rs` | I5, I6 |
+| TM-94 | `crates/slopvac/tests/report_issue.rs`, `crates/slopvac/tests/report_unattended.rs` | I7 |
 
 Not mitigated in 3.0.0-rc.1, because the feature is not in that release:
 
@@ -688,6 +692,8 @@ TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case 
 - TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
 
 TM-37's test covers the refused certificate. That no option turns the check off is a review of the source, not a test.
+
+TM-26 passes at the loader level for the synced-plugin load. The tests run the binary crate's loader with an injected list that names a plugin by digest or by key, as a data plugin and as trusted code. The `lint` tests show that `lint` hands its cached list to that loader, because a damaged list stops the run. No test runs a verifying list that names a plugin through `lint`, because `lint` trusts only the compiled release key, and no test holds its private key. Revisit when a test-signing root exists.
 
 ## 8. Work items from this model
 
@@ -724,7 +730,7 @@ A residual risk stays after all controls above. The release notes and `slopvac p
 | R10 | A signed plugin can contain misleading or harmful rules. A signature identifies a publisher and does not judge content. | Review of content is outside the supply chain. | Low to medium. |
 | R11 | **Release freshness is unauthenticated.** `slopvac self update` and the update notice read the latest version from unsigned registry JSON: the GitHub releases API, or the PyPI JSON for wheel installs. An attacker who controls that answer (T2) can freeze or delay upgrades, or name an older signed release that is still newer than the running one. The attacker cannot install anything below the running version or anything the release key did not sign: the update pipeline refuses a version that is not newer than the running one or is a prerelease (`crates/slopvac-update/src/pipeline.rs`), and the minisign check against the compiled-in `keys/slopvac-release.pub` binds the archive to the exact asset and version (`crates/slopvac-update/src/verify.rs`). | A signed, expiring release manifest needs release-pipeline work that 3.0 does not include. Follow-up: `slopvac-8l4.13.46`. | Medium. A user can stay on a version with a known flaw while an attacker withholds the fix, and nothing in the client shows it. |
 | R12 | **A repository writer can overwrite the published revocation list.** A writer can dispatch a modified branch of `revocations.yml`, which holds `packages: write`, and overwrite `ghcr.io/slopvac/slopvac-revocations:latest`. The writer can deny service but cannot forge a list: clients verify against the compiled-in release key (K6), so an invalid list fails verification and online syncs exit 2 until a maintainer publishes a valid list. The signing key is separate: it lives in the `revocations` environment, which deploys from `main` only. | GitHub grants package write access to workflows from any branch of the repository, and the registry cannot require a signature on push. Limiting write access to the repository is the project's job. | Medium. Online syncs fail until a valid list is pushed, and the failure is visible. |
-| R13 | **`slopvac report --gh --yes` and `--gh --unattended` run the first `gh` on `PATH`.** A directory that an attacker controls and that comes early on `PATH` can supply a fake `gh`, which then receives the issue title and the path of the body file, so it can read the issue body, and can use the login of the real `gh`. The lookup does not use trusted directories only. | The trusted-directory rule exists in `slopvac-plugins` for `git` and the OCI credential helpers, but `report` does not use it yet. It is an accepted residual risk. The user already controls `PATH`. With `--yes`, the preview shows the argument list before anything runs. `--unattended` has no preview, so no person checks the argument list before a fake `gh` reads the body. | Medium. |
+| R13 | **`slopvac report --gh --yes` and `--gh --unattended` run the first `gh` in a trusted `PATH` directory.** Here a process that runs as the user can put a fake `gh` in a directory the user owns, such as `~/.local/bin`. That `gh` receives the issue title and the path of the body file. It can read the issue body and use the login of the real `gh`. The trust check reads owners and permission bits only. An access control list on a directory can let another user plant one too, as in R22. A trusted shim, such as a mise shim, picks the program it runs from its own configuration. The lookup does not check that choice. | A process with the user's rights already has the user's files and the login of the real `gh` (R6). With `--yes`, the preview shows the argument list before anything runs. An unattended run has no preview. The user's tool manager owns the configuration of a shim. | Low. |
 | R14 | An attacker who can delete files in the install directory can unlink an active `slopvac.update.lock` and break the serialization of `slopvac self update`. The lock cannot defend against that attacker. | The same attacker can replace the binary itself, so write access to the install directory is already full compromise of the installed `slopvac`. The lock guards against concurrent updates, not against a hostile directory. | High, but needs prior write access to the install directory. |
 | R15 | A trusted binary-extractor plugin receives the whole container, including images, revision history and embedded objects, and can keep or send it. | The hook needs the bytes, and 3.0 has no sandbox (R1). First-party extractors stay in-process. | Medium to high for private documents. |
 | R16 | CI that checks only exit codes misses `extract-unsupported` notices, so prose in a part the extractor skips can pass the gate. | The notice exits 0 by design. It is visible in every machine format and in the editor (C11), but a script that reads only the exit code does not look. A gate option that turns the notice into a failure is not built yet; it comes later. Status: accepted; test TM-78. | Medium. |
