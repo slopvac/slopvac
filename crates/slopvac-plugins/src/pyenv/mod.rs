@@ -71,7 +71,7 @@ mod lock;
 mod runtime;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -1283,7 +1283,7 @@ fn write_record(dir: &Path, path: &Path, r: &EnvRecord) -> Result<(), PyEnvError
         .prefix(".record-")
         .tempfile_in(dir)
         .map_err(PyEnvError::io(PyenvPhrase::CreatingRecordFile.as_static()))?;
-    tmp.write_all(&bytes)
+    crate::error::write_temp(&mut tmp, &bytes)
         .and_then(|()| tmp.as_file().sync_all())
         .map_err(PyEnvError::io(PyenvPhrase::WritingRecord.as_static()))?;
     tmp.persist(path).map_err(|e| PyEnvError::Io {

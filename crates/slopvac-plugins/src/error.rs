@@ -253,10 +253,52 @@ pub struct StartError {
 ///
 /// A `tempfile` error names the directory it failed in, and a per-user store sits outside every
 /// project, so the trust and Python environment stores keep no `io` error as it came (policies
-/// section 1.7).
+/// section 1.7). The scrubbed error's `Display` names no path.
+///
+/// `tempfile` 3 wraps a creation failure in an error of its own that carries the path and does not
+/// expose the underlying `io` error, so a creation failure keeps its kind only: its raw OS code is
+/// lost. A write keeps its code when it goes through [`write_temp`].
 pub(crate) fn scrub_io(e: &std::io::Error) -> std::io::Error {
     e.raw_os_error().map_or_else(
         || std::io::Error::from(e.kind()),
         std::io::Error::from_raw_os_error,
     )
+}
+
+/// Write all of `bytes` to the file of `tmp`. The write goes to the file itself, not through the
+/// `Write` impl of `NamedTempFile`, which wraps a failure in an error that carries the path and
+/// drops the raw OS code. The error this returns is the operating system's own, with its code.
+pub(crate) fn write_temp(tmp: &mut tempfile::NamedTempFile, bytes: &[u8]) -> std::io::Result<()> {
+    std::io::Write::write_all(tmp.as_file_mut(), bytes)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::{scrub_io, write_temp};
+
+    /// A write that fails keeps its OS code through [`write_temp`] and [`scrub_io`], and the
+    /// scrubbed error names no path. The same write through the `Write` impl of `NamedTempFile`
+    /// loses the code, which is why the stores do not use it.
+    #[test]
+    fn a_failed_temp_write_keeps_its_os_code_and_names_no_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, path) = tempfile::NamedTempFile::new_in(dir.path())
+            .unwrap()
+            .into_parts();
+        // Opened read-only, so every write fails with EBADF.
+        let read_only = std::fs::File::open(&path).unwrap();
+        let mut tmp = tempfile::NamedTempFile::from_parts(read_only, path);
+        let badf = rustix::io::Errno::BADF.raw_os_error();
+
+        let err = write_temp(&mut tmp, b"x").unwrap_err();
+        let scrubbed = scrub_io(&err);
+
+        assert_eq!(scrubbed.raw_os_error(), Some(badf));
+        let shown = scrubbed.to_string();
+        let dir_text = dir.path().to_str().unwrap();
+        assert!(!shown.contains(dir_text), "{shown}");
+        let wrapped = std::io::Write::write_all(&mut tmp, b"x").unwrap_err();
+        assert_eq!(wrapped.raw_os_error(), None, "tempfile now keeps the code");
+        assert!(wrapped.to_string().contains(dir_text));
+    }
 }

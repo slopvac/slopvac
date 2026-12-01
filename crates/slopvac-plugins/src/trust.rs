@@ -40,7 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -818,7 +818,7 @@ impl TrustStore {
             .tempfile_in(&self.dir)
             .map_err(io_err(TrustPhrase::TempStore.as_static()))?;
         set_private_file(tmp.path())?;
-        tmp.write_all(&bytes)
+        crate::error::write_temp(&mut tmp, &bytes)
             .map_err(io_err(TrustPhrase::WriteStore.as_static()))?;
         tmp.as_file()
             .sync_all()

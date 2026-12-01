@@ -16,7 +16,7 @@
 
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::Path;
 
 use hmac::{Hmac, Mac};
@@ -226,7 +226,7 @@ fn create_key_file(dir: &Path, key: &TrustKey) -> Result<(), TrustError> {
         .tempfile_in(dir)
         .map_err(io_err(TrustPhrase::TempKey.as_static()))?;
     set_private_file(tmp.path())?;
-    tmp.write_all(key.to_file_text().as_bytes())
+    crate::error::write_temp(&mut tmp, key.to_file_text().as_bytes())
         .map_err(io_err(TrustPhrase::WriteKey.as_static()))?;
     tmp.as_file()
         .sync_all()
