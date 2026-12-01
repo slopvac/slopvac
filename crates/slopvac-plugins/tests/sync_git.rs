@@ -967,7 +967,7 @@ impl Recorder {
         let program = home.join("launcher");
         fs::write(
             &program,
-            "#!/bin/sh\nhere=${0%/*}\necho start >> \"$here/starts\"\n\
+            "#!/bin/sh\nhere=${0%/*}\necho start >> \"$here/missing/starts\"\n\
              IFS= read -r real < \"$here/real\"\nexec \"$real\" \"$@\"\n",
         )
         .unwrap();
