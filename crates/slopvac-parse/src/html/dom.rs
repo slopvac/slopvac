@@ -202,6 +202,10 @@ pub(super) struct Dom {
     /// Every tag, comment and doctype in the source, in order. Nothing in the tree says
     /// where an element's end tag was, so the walk reads it from here.
     pub(super) tags: RefCell<Vec<TagTok>>,
+    /// The content of every CDATA section in SVG or `MathML`, in order. HTML shows a
+    /// character reference there as written. A section the source never closes ends at
+    /// [`usize::MAX`].
+    pub(super) cdata: RefCell<Vec<Range<usize>>>,
     /// Elements the tree builder created. Every open element was created, so the count of
     /// created elements bounds how much the open stack can have grown.
     pub(super) created: Cell<usize>,
@@ -233,6 +237,7 @@ impl Dom {
             current: RefCell::new((0..0, None)),
             stats: Cell::new(Stats::default()),
             tags: RefCell::new(Vec::new()),
+            cdata: RefCell::new(Vec::new()),
             created: Cell::new(0),
             work: Cell::new(0),
             budget: Cell::new(usize::MAX),

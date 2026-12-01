@@ -46,12 +46,12 @@ pub use counters::scan_work;
 pub use document::{
     Admonition, AdmonitionSyntax, Block, BlockKind, Container, Document, HtmlBlock, ParseError,
 };
+pub use html::{HtmlView, TextPiece, parse_html, parse_html_segments};
 #[doc(hidden)]
 pub use html::{
     MAX_HTML_BYTES, Stats, WORK_BASE, WORK_PER_BYTE, parse_html_budget, parse_html_segments_stats,
     parse_html_stats,
 };
-pub use html::{parse_html, parse_html_segments};
 pub use markdown::parse_markdown;
 pub use mdx::{mdx_syntax_spans, mdx_syntax_spans_counted, parse_mdx};
 pub use messages::message_entries;

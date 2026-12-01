@@ -720,10 +720,18 @@ fn a_skipped_template_remembers_the_svg_around_it() {
 }
 
 #[test]
-fn a_self_closed_template_hides_nothing() {
+fn a_self_closed_template_hides_what_follows_it() {
+    // HTML ignores the slash, so `b` is template content, which is never shown.
     let source = "<p>a<template/>b</p>";
     let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
-    assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "ab");
+    assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "a");
+}
+
+#[test]
+fn a_self_closed_template_in_svg_hides_nothing() {
+    let source = "<svg><template/><text>b</text></svg>";
+    let (doc, _) = parse_html_budget(source, whole(source), UNLIMITED, UNLIMITED).unwrap();
+    assert_eq!(doc.blocks[0].projection.as_ref().unwrap().text(), "b");
 }
 #[test]
 fn a_self_closed_template_in_svg_inside_a_skipped_template_does_not_nest() {
