@@ -110,7 +110,8 @@ impl RunPlugins {
 /// The refusal of a plugin load, under the code of its cause. A trust answer that the store
 /// did not give while `SLOPVAC_TRUST` holds a bad entry is reported as `trust-env-invalid`,
 /// by the entry's position only: [`RecordedTrust`] checks the variable before it reads the
-/// store, so the bad entry is the cause.
+/// store, so the bad entry is the cause. A budget refusal also carries its `data.budget`,
+/// `data.limit` and `data.path`, the plugin tree shown against `root`.
 fn refusal(error: SyncedError, trusted_env: &TrustEnv, root: &Path) -> CliError {
     if let SyncedError::TrustUnchecked {
         source: TrustQueryError::StoreUnreadable,
@@ -120,6 +121,11 @@ fn refusal(error: SyncedError, trusted_env: &TrustEnv, root: &Path) -> CliError 
     {
         return crate::run::trust_env_error(&bad, root);
     }
+    let data = crate::engine::synced_budget_data(&error, root);
     let refusal = LoadRefusal::Synced(error);
-    CliError::escaping(refusal.code(), &refusal.to_string())
+    let out = CliError::escaping(refusal.code(), &refusal.to_string());
+    match data {
+        Some(data) => out.with_data(data),
+        None => out,
+    }
 }
