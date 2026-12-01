@@ -171,7 +171,8 @@ pub struct Owner(Marker);
 impl Drop for Owner {
     fn drop(&mut self) {
         // Best effort: on unwind the test has failed already.
-        let _ = self.0.end_all(Duration::from_secs(10));
+        // PLANTED BREAK: the owner does no cleanup.
+        let _ = &self.0;
     }
 }
 
