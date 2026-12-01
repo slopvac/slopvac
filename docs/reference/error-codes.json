@@ -1894,6 +1894,14 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "trust-env-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "TrustMessage",
+      "summary": "An entry of `SLOPVAC_TRUST` is not a content hash. The message names the entry by its one-based position and never shows the entry, because it may be a secret that was pasted into the variable (policies.md, section 1.7)."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "trust-key-mismatch",
       "kind": "error",
       "retired": false,

@@ -504,7 +504,7 @@ pub(crate) fn with_plugin_runner<T>(
         }
     }
     let now = utc_now();
-    let (policy, revocations) = trust_inputs(&dirs_state, &root)?;
+    let (policy, revocations, trusted_env) = trust_inputs(env, &dirs_state, &root)?;
     let client = oci::Client::new(&root);
     let network = if offline {
         sync::Network::Offline
@@ -518,6 +518,7 @@ pub(crate) fn with_plugin_runner<T>(
         .with_configured_packs(configured)
         .with_core_version(env!("CARGO_PKG_VERSION"))
         .with_loader(&loader)
+        .with_trusted_env(trusted_env)
         .with_locked(ci);
     f(&runner, &loader)
 }
@@ -533,19 +534,24 @@ fn utc_now() -> String {
 
 /// The compiled keys with the user's pins from the trust store in `state_dir`, and the
 /// revocation cache there. `slopvac plugins` and a lint run's load of synced plugins read the
-/// same keys and the same pins.
+/// same keys and the same pins. The third value is `SLOPVAC_TRUST`. Every command that builds the
+/// plugin runner or loads synced plugins reads it here, as the operating system holds it, so a
+/// value of invalid UTF-8 counts as set. It is parsed only when a code plugin needs a trust
+/// answer.
 ///
 /// # Errors
 /// `plugins-setup-failed` when the compiled keys or the revocation source do not parse, the
 /// trust store's code when its pins cannot be read, and the revocation cache's own code when it
 /// cannot be set up.
 pub(crate) fn trust_inputs(
+    env: &dyn Env,
     state_dir: &std::path::Path,
     root: &std::path::Path,
 ) -> Result<
     (
         slopvac_plugins::sign::KeyPolicy,
         slopvac_plugins::revoke::Revocations,
+        slopvac_plugins::trust::TrustEnv,
     ),
     CliError,
 > {
@@ -564,7 +570,19 @@ pub(crate) fn trust_inputs(
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     let revocations = revoke::Revocations::with_compiled_root(state_dir, source, &utc_now())
         .map_err(|e| CliError::new(e.code(), e.to_string()))?;
-    Ok((policy, revocations))
+    let trusted_env =
+        slopvac_plugins::trust::TrustEnv::from_os(&env.var_os("SLOPVAC_TRUST").unwrap_or_default());
+    Ok((policy, revocations, trusted_env))
+}
+
+/// The refusal of a `SLOPVAC_TRUST` that holds an entry that is not a content hash: the code
+/// `trust-env-invalid` and the position of the entry, never the entry.
+pub(crate) fn trust_env_error(
+    error: &slopvac_plugins::trust::TrustError,
+    root: &std::path::Path,
+) -> CliError {
+    let e = slopvac_plugins::RunError::trust_store(root, error);
+    CliError::new(e.code(), e.to_string())
 }
 
 /// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config

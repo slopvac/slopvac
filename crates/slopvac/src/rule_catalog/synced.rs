@@ -2,13 +2,14 @@
 //! the project's lock and the plugin store (config.md, section 1.3.1). A run loads one plugin
 //! set, once, and every settings group shares its rule sets.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use slopvac_config::LoadedConfig;
 use slopvac_model::PackId;
-use slopvac_packs::{Limits, Packs, SyncedError};
+use slopvac_packs::{Limits, Packs, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::read_project_lock;
 use slopvac_plugins::sync::Store;
+use slopvac_plugins::trust::TrustEnv;
 use slopvac_rules::RuleSet;
 
 use crate::errors::CliError;
@@ -67,8 +68,9 @@ impl RunPlugins {
     /// # Errors
     /// The refusal of the first plugin that does not load, under its own code, such as
     /// `plugin-not-locked`, `plugin-untrusted`, `plugin-hash-mismatch` or
-    /// `plugin-rule-id-collision`, and `plugin-not-loaded` for a refusal with no code of its
-    /// own. Each makes the run incomplete.
+    /// `plugin-rule-id-collision`, `trust-env-invalid` when a code plugin needs a trust answer
+    /// and `SLOPVAC_TRUST` holds an entry that is not a content hash, and `plugin-not-loaded`
+    /// for a refusal with no code of its own. Each makes the run incomplete.
     pub(crate) fn load(
         &self,
         reserved: &[String],
@@ -82,8 +84,11 @@ impl RunPlugins {
         let dirs = crate::run::plugin_dirs(&crate::env::SystemEnv, self.root.clone())?;
         // One policy, with the user's pins, decides both the pin check of each entry and the
         // key a trust answer binds.
-        let (policy, revocations) = crate::run::trust_inputs(&dirs.state_dir, &self.root)?;
-        let trust = RecordedTrust::new(&dirs.state_dir, revocations);
+        let (policy, revocations, trusted_env) =
+            crate::run::trust_inputs(&crate::env::SystemEnv, &dirs.state_dir, &self.root)?;
+        // The variable is checked where the load asks a trust answer, after the install's
+        // integrity pass, so a plugin that the load never asks about leaves the run unchanged.
+        let trust = RecordedTrust::new(&dirs.state_dir, revocations, trusted_env.clone());
         let store = Store::new(&dirs.cache_dir);
         let packs = Packs::with_synced_within(
             &self.ids,
@@ -96,14 +101,25 @@ impl RunPlugins {
             reserved,
             built_in,
         )
-        .map_err(refusal)?;
+        .map_err(|error| refusal(error, &trusted_env, &self.root))?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(packs.into_rule_sets().into_iter().skip(1).collect())
     }
 }
 
-/// The refusal of a plugin load, under the code of its cause.
-fn refusal(error: SyncedError) -> CliError {
+/// The refusal of a plugin load, under the code of its cause. A trust answer that the store
+/// did not give while `SLOPVAC_TRUST` holds a bad entry is reported as `trust-env-invalid`,
+/// by the entry's position only: [`RecordedTrust`] checks the variable before it reads the
+/// store, so the bad entry is the cause.
+fn refusal(error: SyncedError, trusted_env: &TrustEnv, root: &Path) -> CliError {
+    if let SyncedError::TrustUnchecked {
+        source: TrustQueryError::StoreUnreadable,
+        ..
+    } = error
+        && let Err(bad) = trusted_env.hashes()
+    {
+        return crate::run::trust_env_error(&bad, root);
+    }
     let refusal = LoadRefusal::Synced(error);
     CliError::escaping(refusal.code(), &refusal.to_string())
 }

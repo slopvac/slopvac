@@ -2168,6 +2168,7 @@ terms-suggest-about text
 terms-unknown-key error
 text-match-failed text
 text-pattern-invalid text
+trust-env-invalid error
 trust-key-mismatch error
 trust-key-missing error
 trust-key-unusable error
