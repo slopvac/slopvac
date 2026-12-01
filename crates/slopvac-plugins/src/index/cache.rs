@@ -214,20 +214,20 @@ impl IndexCache {
     }
 
     fn lock(&self) -> Result<File, IndexCacheError> {
-        let io = |what: PyenvPhrase| {
+        let fail = |what: PyenvPhrase| {
             move |source| IndexCacheError::Io {
                 what: what.as_static(),
                 source,
             }
         };
-        create_private_dir(&self.dir).map_err(io(PyenvPhrase::IndexCacheDir))?;
+        create_private_dir(&self.dir).map_err(fail(PyenvPhrase::IndexCacheDir))?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(self.dir.join(LOCK_FILE))
-            .map_err(io(PyenvPhrase::IndexCacheLock))?;
-        file.lock().map_err(io(PyenvPhrase::IndexCacheLock))?;
+            .map_err(fail(PyenvPhrase::IndexCacheLock))?;
+        file.lock().map_err(fail(PyenvPhrase::IndexCacheLock))?;
         Ok(file)
     }
 }

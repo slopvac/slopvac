@@ -178,7 +178,7 @@ impl<'a> IndexReader<'a> {
         let client = match network {
             Network::Offline => {
                 let notice = cached.is_none().then_some(IndexNotice::OfflineNoCache);
-                return self.from_cache(spec, cached, notice);
+                return from_cache(spec, cached, notice);
             }
             Network::Online(client) => *client,
         };
@@ -189,7 +189,7 @@ impl<'a> IndexReader<'a> {
         };
         match fetched {
             Ok((index, floor)) => self.accept(spec, index, floor.as_ref(), cached),
-            Err(notice) => self.from_cache(spec, cached, Some(notice)),
+            Err(notice) => from_cache(spec, cached, Some(notice)),
         }
     }
 
@@ -209,7 +209,7 @@ impl<'a> IndexReader<'a> {
             // Another search accepted a newer default index meanwhile: this one is a rollback.
             Err(IndexCacheError::BelowFloor) => {
                 let latest = self.cache.read(&spec.name, &spec.source, true).or(cached);
-                return self.from_cache(spec, latest, Some(IndexNotice::Rollback));
+                return from_cache(spec, latest, Some(IndexNotice::Rollback));
             }
             // The results are complete; only the next fallback is older.
             Err(e) => tracing::warn!(error = %e, "plugin index cache not written"),
@@ -219,27 +219,6 @@ impl<'a> IndexReader<'a> {
             index: Some(index),
             cached_at: None,
             notice: None,
-        }
-    }
-
-    fn from_cache(
-        &self,
-        spec: &IndexSpec,
-        cached: Option<CachedIndex>,
-        notice: Option<IndexNotice>,
-    ) -> IndexRead {
-        let (index, cached_at) = match cached {
-            Some(c) => {
-                let at = c.fetched_at().to_owned();
-                (Some(c.into_index()), Some(at))
-            }
-            None => (None, None),
-        };
-        IndexRead {
-            name: spec.name.clone(),
-            index,
-            cached_at,
-            notice,
         }
     }
 
@@ -255,6 +234,26 @@ impl<'a> IndexReader<'a> {
             fetch_and_verify_index(client, &reference, key, floor).map_err(|e| classify(&e))?;
         let floor = verified.floor().clone();
         Ok((verified.index().clone(), Some(floor)))
+    }
+}
+
+fn from_cache(
+    spec: &IndexSpec,
+    cached: Option<CachedIndex>,
+    notice: Option<IndexNotice>,
+) -> IndexRead {
+    let (index, cached_at) = match cached {
+        Some(c) => {
+            let at = c.fetched_at().to_owned();
+            (Some(c.into_index()), Some(at))
+        }
+        None => (None, None),
+    };
+    IndexRead {
+        name: spec.name.clone(),
+        index,
+        cached_at,
+        notice,
     }
 }
 
