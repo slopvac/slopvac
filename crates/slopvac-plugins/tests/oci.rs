@@ -353,7 +353,7 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
                     format!("/v2/a/b/blobs/{digest}"),
                     (String::new(), req.body.clone()),
                 );
-                Response::new(201)
+                stored(req)
             }
             ("PUT", p) if p.contains("/manifests/") => {
                 s.insert(
@@ -363,7 +363,7 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
                         req.body.clone(),
                     ),
                 );
-                Response::new(201)
+                stored(req)
             }
             ("GET", p) if p.contains("/manifests/") => match s.get(p) {
                 Some((ct, body)) => Response::new(200)
@@ -609,7 +609,7 @@ fn query_only_link_and_location_references_keep_the_path() {
                 Response::new(202).header("Location", "?_state=s1")
             }
             ("PUT", "/v2/a/b/blobs/uploads/") if query.starts_with("_state=s1&digest=") => {
-                Response::new(201)
+                stored(req)
             }
             _ => Response::new(404),
         }
@@ -883,7 +883,7 @@ fn the_upload_digest_is_not_appended_after_a_location_fragment() {
                 ("PUT", "/v2/a/b/blobs/uploads/u1")
                     if query.starts_with("_state=s&digest=sha256:") =>
                 {
-                    Response::new(201)
+                    stored(req)
                 }
                 _ => Response::new(400),
             }
@@ -985,12 +985,92 @@ fn push_blob_refuses_one_byte_over_256_mib_before_any_request() {
 
 #[test]
 fn push_manifest_accepts_exactly_four_mib() {
-    let server = Server::start(|_| Response::new(201));
+    let server = Server::start(stored);
     let body = vec![b' '; 4 << 20];
     let digest = anonymous_client()
         .push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, &body)
         .unwrap();
     assert_eq!(digest, Digest::of(&body));
+}
+
+/// The answer of a registry that stored `req`: 201 with the digest of the bytes it received.
+fn stored(req: &Request) -> Response {
+    Response::new(201).header("Docker-Content-Digest", &Digest::of(&req.body).to_string())
+}
+
+/// What a registry says it stored, in its `Docker-Content-Digest` header.
+#[derive(Clone, Copy)]
+enum Answer {
+    /// No header.
+    Missing,
+    /// The digest of other bytes.
+    Other,
+}
+
+fn answer(how: Answer) -> Response {
+    match how {
+        Answer::Missing => Response::new(201),
+        Answer::Other => {
+            Response::new(201).header("Docker-Content-Digest", &Digest::of(b"other").to_string())
+        }
+    }
+}
+
+/// A write is done only when the registry names the digest of the bytes that were sent.
+#[rstest::rstest]
+#[case::blob_missing(false, Answer::Missing)]
+#[case::blob_other(false, Answer::Other)]
+#[case::manifest_missing(true, Answer::Missing)]
+#[case::manifest_other(true, Answer::Other)]
+fn a_write_whose_digest_header_is_missing_or_names_other_bytes_fails(
+    #[case] manifest: bool,
+    #[case] how: Answer,
+) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => answer(how),
+    });
+    let r = reference(&server, "a/b:1");
+    let client = anonymous_client();
+    let err = if manifest {
+        client.push_manifest(&r, MEDIA_MANIFEST, b"{}").unwrap_err()
+    } else {
+        client.push_blob(&r, "x", b"data").unwrap_err()
+    };
+    match how {
+        Answer::Missing => assert!(matches!(err, OciError::Invalid(_)), "{err:?}"),
+        Answer::Other => assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}"),
+    }
+}
+
+/// A blob check that the registry refuses or fails stops the push before any upload starts.
+#[rstest::rstest]
+#[case::unauthorized(401)]
+#[case::forbidden(403)]
+#[case::server_error(500)]
+fn a_blob_check_that_does_not_answer_200_or_404_stops_the_push(#[case] status: u16) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" => Response::new(status),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => stored(req),
+    });
+    let err = anonymous_client()
+        .push_blob(&reference(&server, "a/b:1"), "x", b"data")
+        .unwrap_err();
+    if status == 500 {
+        assert!(
+            matches!(err, OciError::Status { status: 500, .. }),
+            "{err:?}"
+        );
+    } else {
+        assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    }
+    assert!(
+        server.requests().iter().all(|q| q.method == "HEAD"),
+        "no upload started: {:?}",
+        server.requests()
+    );
 }
 
 #[test]
