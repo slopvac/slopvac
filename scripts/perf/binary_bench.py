@@ -176,17 +176,69 @@ def version_of(binary: Path) -> str:
 
 
 BUDGET_KEYS = ("median_ms", "p95_ms", "peak_rss_kb")
+BUDGET_FILE_KEYS = ("binary_size_bytes", "scenario")
 
 
-def check_budgets(result: dict[str, Any], budgets: dict[str, Any]) -> list[str]:
+def _limit_error(label: str, value: Any) -> str | None:
+    """An error when `value` is not a finite number above zero; a bool is not a number."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return f"{label} {value!r} is not a positive finite number"
+    if not math.isfinite(value) or value <= 0:
+        return f"{label} {value!r} is not a positive finite number"
+    return None
+
+
+def budget_errors(budgets: dict[str, Any]) -> list[str]:
+    """Return one line per schema error of a budget file.
+
+    The file holds `binary_size_bytes` and a `scenario` table, and nothing else. Each
+    scenario entry holds exactly the keys of BUDGET_KEYS. Every limit is a finite number
+    above zero. A missing `binary_size_bytes` is not a schema error: `check_budgets`
+    reports it as a missing budget.
+    """
+    errors = [f"unknown key {key}" for key in budgets if key not in BUDGET_FILE_KEYS]
+    if "binary_size_bytes" in budgets:
+        error = _limit_error("binary_size_bytes", budgets["binary_size_bytes"])
+        if error:
+            errors.append(error)
+    scenarios = budgets.get("scenario", {})
+    if not isinstance(scenarios, dict):
+        return [*errors, "scenario is not a table"]
+    for name, limits in scenarios.items():
+        if not isinstance(limits, dict):
+            errors.append(f"{name}: budget is not a table")
+            continue
+        errors.extend(
+            f"{name}: unknown budget key {key}"
+            for key in limits
+            if key not in BUDGET_KEYS
+        )
+        for key in BUDGET_KEYS:
+            if key not in limits:
+                errors.append(f"{name}: {key} has no budget")
+                continue
+            error = _limit_error(f"{name}: {key}", limits[key])
+            if error:
+                errors.append(error)
+    return errors
+
+
+def check_budgets(
+    result: dict[str, Any], budgets: dict[str, Any], *, full_run: bool = True
+) -> list[str]:
     """Return one line per budget violation; budgets are upper bounds.
 
-    The check walks the scenarios that the run selected, so nothing it measured or failed
-    to measure goes unchecked. A scenario with no budget entry, a scenario that was not
-    measured, and a budgeted value that the result lacks are each a violation. So is a
-    missing binary size budget. A budget for a scenario that the run did not select is
-    not checked.
+    A budget file that breaks the schema (`budget_errors`) is reported and nothing is
+    compared. Otherwise the check walks the scenarios that the run measured, so nothing it
+    measured or failed to measure goes unchecked. A scenario with no budget entry, a
+    scenario that was not measured, and a budgeted value that the result lacks are each a
+    violation. So is a missing binary size budget. A full run (`full_run`, every scenario of
+    the scenario file) must measure at least one scenario and every budgeted one. Only a run
+    of chosen scenarios (`--scenario`) skips the budgets it did not choose.
     """
+    errors = budget_errors(budgets)
+    if errors:
+        return [f"budgets: {error}" for error in errors]
     over: list[str] = []
     size_limit = budgets.get("binary_size_bytes")
     if size_limit is None:
@@ -194,24 +246,36 @@ def check_budgets(result: dict[str, Any], budgets: dict[str, Any]) -> list[str]:
     elif result["binary_size_bytes"] > size_limit:
         over.append(f"binary size {result['binary_size_bytes']} > {size_limit} bytes")
     limits_by_name = budgets.get("scenario", {})
+    if full_run and not result["scenarios"]:
+        over.append("no scenario measured")
     for found in result["scenarios"]:
-        name = found["name"]
-        limits = limits_by_name.get(name)
-        if limits is None:
-            over.append(f"{name}: no budget entry")
-        if found.get("status") != "ok":
-            over.append(f"{name}: no measurement (exit {found.get('exit_code')})")
-            continue
-        if limits is None:
-            continue
-        for key in BUDGET_KEYS:
-            if key not in limits:
-                continue
-            value = found.get(key)
-            if value is None:
-                over.append(f"{name}: {key} not measured")
-            elif value > limits[key]:
-                over.append(f"{name}: {key} {value} > {limits[key]}")
+        over.extend(_scenario_violations(found, limits_by_name.get(found["name"])))
+    if full_run:
+        measured = {found["name"] for found in result["scenarios"]}
+        over.extend(
+            f"{name}: budgeted but not measured"
+            for name in limits_by_name
+            if name not in measured
+        )
+    return over
+
+
+def _scenario_violations(
+    found: dict[str, Any], limits: dict[str, Any] | None
+) -> list[str]:
+    """The violations of one measured scenario against its schema-checked `limits`."""
+    name = found["name"]
+    over = [] if limits is not None else [f"{name}: no budget entry"]
+    if found.get("status") != "ok":
+        return [*over, f"{name}: no measurement (exit {found.get('exit_code')})"]
+    if limits is None:
+        return over
+    for key in BUDGET_KEYS:
+        value = found.get(key)
+        if value is None:
+            over.append(f"{name}: {key} not measured")
+        elif value > limits[key]:
+            over.append(f"{name}: {key} {value} > {limits[key]}")
     return over
 
 
@@ -294,7 +358,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             )
     if args.budgets:
         with open(args.budgets, "rb") as handle:
-            over = check_budgets(result, tomllib.load(handle))
+            over = check_budgets(
+                result, tomllib.load(handle), full_run=not args.scenario
+            )
         for line in over:
             print(f"over budget: {line}", file=sys.stderr)
         if over and args.enforce:
