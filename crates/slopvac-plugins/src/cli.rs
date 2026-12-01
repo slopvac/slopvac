@@ -867,19 +867,18 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
     let key = current.as_ref().and_then(|_| IndexKey::compiled().ok());
     let empty = RevocationList::default();
     let revoked = current.as_ref().map_or(&empty, |c| &c.list);
-    let reads = match &runner.index_cache {
-        Some(cache) => IndexReader::new(cache, key.as_ref(), revoked, &runner.now)
-            .read_all(&selected, &runner.network),
-        None => {
-            // No cache directory: a cache in a fresh scratch directory holds nothing.
-            let scratch = tempfile::tempdir().map_err(|e| RunError::Output {
-                detail: e.kind().to_string(),
-                source: std::io::Error::from(e.kind()),
-            })?;
-            let cache = IndexCache::new(scratch.path());
-            IndexReader::new(&cache, key.as_ref(), revoked, &runner.now)
-                .read_all(&selected, &runner.network)
-        }
+    let reads = if let Some(cache) = &runner.index_cache {
+        IndexReader::new(cache, key.as_ref(), revoked, &runner.now)
+            .read_all(&selected, &runner.network)
+    } else {
+        // No cache directory: a cache in a fresh scratch directory holds nothing.
+        let scratch = tempfile::tempdir().map_err(|e| RunError::Output {
+            detail: e.kind().to_string(),
+            source: std::io::Error::from(e.kind()),
+        })?;
+        let cache = IndexCache::new(scratch.path());
+        IndexReader::new(&cache, key.as_ref(), revoked, &runner.now)
+            .read_all(&selected, &runner.network)
     };
     let offline = matches!(runner.network, Network::Offline);
     if offline && reads.iter().all(|r| r.index().is_none()) {
