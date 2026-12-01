@@ -267,16 +267,17 @@ fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
     }
     // A config of a plugin is checked against the config schema on its own. What it names, a
     // config it extends or a style it lists, depends on the project that extends it and is not
-    // resolved. Two configs with one file stem would share a name, and a project would reach
+    // resolved. Two configs that lint gives one name would share it, and a project would reach
     // only the first.
     let mut names = std::collections::BTreeMap::new();
     for path in &provides.configs {
-        if let Some(first) = names.insert(stem(path), path) {
+        let name = slopvac_packs::stem(path);
+        if let Some(first) = names.insert(name, path) {
             return Err(Deferred::Invalid {
                 reason: slopvac_messages::render(&AuthorText::ConfigNameTaken {
                     first: first.as_str().to_owned(),
                     second: path.as_str().to_owned(),
-                    name: format!("{id}:{}", stem(path)),
+                    name: format!("{id}:{name}"),
                 }),
                 code: None,
             });
