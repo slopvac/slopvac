@@ -91,6 +91,8 @@ const RUN_ERROR_SUBSET: &[&str] = &[
     "plugins-add-no-config",
     "plugins-add-inherited",
     "plugins-config-write-failed",
+    "plugins-add-source-unsupported",
+    "plugins-add-no-version",
 ];
 
 /// The `HostMessage` codes that section 3.5 lists. Their rows are in plugin-protocol.md

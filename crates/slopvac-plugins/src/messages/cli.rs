@@ -27,17 +27,17 @@ pub(crate) enum CliText {
     HelpSearch,
     /// Help for `plugins add`.
     #[code("plugins-help-add")]
-    #[text("Add a plugin entry to the project config.")]
+    #[text("Add a plugin to the project config, lock its newest allowed version and install it.")]
     HelpAdd,
     /// Help for the `--source` option of `add`.
     #[code("plugins-help-arg-source")]
-    #[text(
-        "Where the plugin comes from: an oci:// reference, an https:// archive, a git+https:// URL pinned to a commit, or a path relative to the config file."
-    )]
+    #[text("The oci:// reference of the plugin's repository.")]
     ArgSource,
     /// Help for the `--version` option of `add`.
     #[code("plugins-help-arg-version")]
-    #[text("The version requirement of the entry, such as `^1.2`.")]
+    #[text(
+        "The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`."
+    )]
     ArgVersion,
     /// Help for `plugins sync`.
     #[code("plugins-help-sync")]
@@ -365,10 +365,19 @@ pub(crate) enum CliText {
     #[code("plugins-add-not-a-list")]
     #[text("`plugins` in `{file}` is not a list of plugin entries")]
     AddNotAList { file: String },
-    /// `add` wrote the entry.
+    /// `add` wrote the entry and locked the version it resolved.
     #[code("plugins-add-added")]
-    #[text("{id}: added to `{file}`")]
-    AddAdded { id: String, file: String },
+    #[text("{id}: added to `{file}` with the version requirement `{req}`, locked at {version}")]
+    AddAdded {
+        id: String,
+        file: String,
+        req: String,
+        version: String,
+    },
+    /// `add` installed a code plugin, which loads only once it is trusted.
+    #[code("plugins-add-trust-needed")]
+    #[text("{id}: a code plugin loads only once trusted; run `slopvac plugins trust {id}`")]
+    AddTrustNeeded { id: String },
     /// A lock file that does not parse, with no location.
     #[code("plugins-lock-diagnostic-whole")]
     #[text("not a valid lockfile")]
@@ -549,6 +558,22 @@ pub enum RunError {
     #[code("plugins-add-no-config")]
     #[message("no `slopvac.toml` holds this project's config; run `slopvac init` first")]
     AddNoConfig,
+    /// `add` got a valid source that is not an `oci://` reference.
+    #[code("plugins-add-source-unsupported")]
+    #[message(
+        "`plugins add` locks `oci://` sources only; for a path, https or git source of `{id}`, write its entry in `slopvac.toml` and its lock entry in `.slopvac/plugins.lock`, then run `slopvac plugins sync`"
+    )]
+    AddSourceUnsupported {
+        /// The plugin id.
+        id: String,
+    },
+    /// No tag of the repository is a version that the requirement allows.
+    #[code("plugins-add-no-version")]
+    #[message("no version of plugin `{id}` in its repository matches the version requirement")]
+    AddNoVersion {
+        /// The plugin id.
+        id: String,
+    },
     /// The `plugins` list of the project comes from a file that the project config extends, so
     /// an entry in the project config would replace the whole list.
     #[code("plugins-add-inherited")]

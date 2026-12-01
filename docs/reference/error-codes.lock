@@ -1005,9 +1005,12 @@ plugins-add-id-repeated text
 plugins-add-id-reserved text
 plugins-add-inherited error
 plugins-add-no-config error
+plugins-add-no-version error
 plugins-add-not-a-list text
 plugins-add-range-invalid text
 plugins-add-source-invalid text
+plugins-add-source-unsupported error
+plugins-add-trust-needed text
 plugins-api-document-too-large text
 plugins-api-encode-document text
 plugins-apply-case-collision text
@@ -1681,6 +1684,7 @@ plugins-strict-nesting text
 plugins-strict-phrase-expecting text
 plugins-strict-phrase-non-finite text
 plugins-sync-api-unsupported text
+plugins-sync-api-unsupported-new text
 plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text

@@ -1,5 +1,5 @@
-//! `slopvac plugins add` through the public `command()` and `run()`: the config edit, each
-//! refusal, and that the command leaves the lock and the trust store alone.
+//! `slopvac plugins add` through the public `command()` and `run()`: the config edit, the lock
+//! entry that update's checks produce, the install, and each refusal, which writes nothing.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -7,23 +7,29 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod common;
 mod oci_server;
 mod revocations;
+mod signed_fixture;
 mod support;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use revocations::{ListServer, Root};
-use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource};
+use oci_server::{Response, Server};
+use revocations::{ListServer, Root, Signed, list_json};
+use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
+use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, Lockfile, PackKind};
+use slopvac_plugins::oci::{Anonymous, Client, MEDIA_MANIFEST};
 use slopvac_plugins::revoke::Revocations;
-use slopvac_plugins::sign::KeyPolicy;
+use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::Network;
 use slopvac_plugins::{Dirs, ProjectConfig, RunError, Runner, command, run};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
 
-const CONFIG: &str = "# The project config.\nschema_version = 3 # v3\n\n# Plugins we use.\n[[plugins]]\nid = \"first\" # first one\nsource = \"plugins/first\"\n\n[network]\noffline = true\n";
+const CONFIG: &str = "# The project config.\nschema_version = 3 # v3\n\n# Plugins we use.\n[[plugins]]\nid = \"first\" # first one\nsource = \"plugins/first\"\n\n[network]\noffline = false\n";
 
 struct Fixture {
     base: support::Scratch,
@@ -47,14 +53,34 @@ enum Config {
     Inherited,
 }
 
+/// The registry side of a run: the network, when online, and the pinned keys.
+struct Remote<'a> {
+    client: Option<&'a Client>,
+    policy: KeyPolicy,
+}
+
+impl Remote<'_> {
+    fn offline() -> Self {
+        Remote {
+            client: None,
+            policy: KeyPolicy::default(),
+        }
+    }
+}
+
 impl Fixture {
     fn new() -> Self {
+        let root = Root::new();
+        let empty = Signed::by(
+            &root,
+            list_json("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z", &[], &[]),
+        );
         let fixture = Self {
             base: support::scratch(),
-            root: Root::new(),
-            list: ListServer::start(None),
+            root,
+            list: ListServer::start(Some(empty)),
         };
-        fs::create_dir_all(fixture.project().join(".slopvac")).unwrap();
+        fs::create_dir_all(fixture.project()).unwrap();
         fixture
     }
 
@@ -66,6 +92,10 @@ impl Fixture {
         self.project().join("slopvac.toml")
     }
 
+    fn lock_path(&self) -> PathBuf {
+        self.project().join(".slopvac/plugins.lock")
+    }
+
     fn write_config(&self, text: &str) {
         fs::write(self.config_path(), text).unwrap();
     }
@@ -74,9 +104,18 @@ impl Fixture {
         fs::read_to_string(self.config_path()).unwrap()
     }
 
-    /// Run `slopvac plugins add <args>` with `configured` as the ids the config lists.
+    /// Run `slopvac plugins add <args>` offline, with `configured` as the ids the config lists.
     fn add(&self, args: &[&str], configured: &[&str], config: &Config) -> Ran {
-        let policy = KeyPolicy::default();
+        self.add_with(args, configured, config, &Remote::offline())
+    }
+
+    fn add_with(
+        &self,
+        args: &[&str],
+        configured: &[&str],
+        config: &Config,
+        remote: &Remote<'_>,
+    ) -> Ran {
         let revocations = Revocations::new(
             self.base.path().join("state"),
             vec![self.root.public()],
@@ -98,7 +137,8 @@ impl Fixture {
                 ConfiguredPack::new(id.parse().unwrap(), source, None)
             })
             .collect();
-        let mut runner = Runner::new(dirs, Network::Offline, &policy, &revocations, NOW)
+        let network = remote.client.map_or(Network::Offline, Network::Online);
+        let mut runner = Runner::new(dirs, network, &remote.policy, &revocations, NOW)
             .with_configured_packs(packs);
         runner = match config {
             Config::Missing => runner,
@@ -123,162 +163,251 @@ impl Fixture {
         }
     }
 
-    /// The names under the project's `.slopvac` directory and the state directory, which
-    /// hold the lock and the trust store.
-    fn untouched(&self) -> (Vec<String>, bool) {
-        let names = fs::read_dir(self.project().join(".slopvac"))
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        (names, self.base.path().join("state").join("trust").exists())
+    /// Whether the run left the lock and the trust store unwritten.
+    fn nothing_locked_or_trusted(&self) -> bool {
+        !self.lock_path().exists() && !self.base.path().join("state").join("trust").exists()
     }
 }
 
 fn refusal(ran: &Ran) -> (&'static str, String) {
     let err = ran.result.as_ref().expect_err("the add was refused");
+    assert_eq!(err.exit_code(), 2);
     (err.code(), err.to_string())
 }
 
-#[test]
-fn add_appends_the_entry_and_keeps_the_rest_of_the_file() {
+fn client() -> Client {
+    Client::with_loopback_http_for_tests(Box::new(Anonymous))
+}
+
+fn pinned(registry: &str, key: &Key) -> KeyPolicy {
+    KeyPolicy {
+        pinned: BTreeMap::from([(PinScope::new(registry, "acme"), vec![key.public()])]),
+        ..KeyPolicy::default()
+    }
+}
+
+/// `style` at `version`, of the kind that `artifact_type` names, signed by the primary key.
+fn style(artifact_type: &str, version: &str) -> Published {
+    let kind = if artifact_type == CODE_TYPE {
+        "code"
+    } else {
+        "data"
+    };
+    let manifest = common::plugin_manifest("style", version, kind);
+    signed_fixture::publish_as(
+        artifact_type,
+        &Key::primary(),
+        "acme",
+        "style",
+        version,
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    )
+}
+
+/// A registry whose `acme/style` lists `tags` and serves the signed artifact `p` under `tag`.
+fn style_registry(tags: &'static [&'static str], tag: &'static str, p: &Published) -> Server {
+    let digest = p.digest.clone();
+    let manifest = p.manifest.clone();
+    let blobs = p.blobs.clone();
+    Server::start(move |req| {
+        let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
+            return Response::new(404);
+        };
+        if rest.starts_with("tags/list") {
+            return Response::new(200).json(&serde_json::json!({ "tags": tags }));
+        }
+        if let Some(reference) = rest.strip_prefix("manifests/") {
+            return if reference == tag || reference == digest {
+                Response::new(200)
+                    .header("Content-Type", MEDIA_MANIFEST)
+                    .body(manifest.clone())
+            } else {
+                Response::new(404)
+            };
+        }
+        let wanted = rest.rsplit('/').next().unwrap_or_default();
+        blobs.get(wanted).map_or_else(
+            || Response::new(404),
+            |b| Response::new(200).body(b.clone()),
+        )
+    })
+}
+
+const TAGS: &[&str] = &["1.2.0", "1.3.0", "1.4.0-rc.1", "2.0.0"];
+
+#[rstest::rstest]
+#[case::with_a_requirement(Some("^1.2"), "^1.2", "1.3.0")]
+#[case::newest_stable(None, "^2.0.0", "2.0.0")]
+fn add_writes_the_entry_locks_the_version_and_installs_it(
+    #[case] requirement: Option<&str>,
+    #[case] written: &str,
+    #[case] locked: &'static str,
+) {
     let f = Fixture::new();
     f.write_config(CONFIG);
-    let ran = f.add(
-        &[
-            "acme",
-            "--source",
-            "oci://ghcr.io/acme/plugins/acme",
-            "--version",
-            "^1.2",
-        ],
-        &["first"],
-        &Config::Own,
+    let p = style(DATA_TYPE, locked);
+    let server = style_registry(TAGS, locked, &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let mut args = vec!["style", "--source", &source];
+    if let Some(r) = requirement {
+        args.extend(["--version", r]);
+    }
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
+
+    let ran = f.add_with(&args, &["first"], &Config::Own, &remote);
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        ran.out,
+        format!(
+            "style: added to `slopvac.toml` with the version requirement `{written}`, locked at {locked}\nstyle {locked}: installed\n"
+        )
     );
-    assert_eq!(ran.result.unwrap(), 0);
-    assert_eq!(ran.out, "acme: added to `slopvac.toml`\n");
     assert_eq!(
         f.config(),
-        "# The project config.\nschema_version = 3 # v3\n\n# Plugins we use.\n[[plugins]]\nid = \"first\" # first one\nsource = \"plugins/first\"\n\n[[plugins]]\nid = \"acme\"\nsource = \"oci://ghcr.io/acme/plugins/acme\"\nversion = \"^1.2\"\n\n[network]\noffline = true\n"
+        format!(
+            "# The project config.\nschema_version = 3 # v3\n\n# Plugins we use.\n[[plugins]]\nid = \"first\" # first one\nsource = \"plugins/first\"\n\n[[plugins]]\nid = \"style\"\nsource = \"{source}\"\nversion = \"{written}\"\n\n[network]\noffline = false\n"
+        )
     );
+    let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
+    let entry = &lock.packs()[0];
+    assert_eq!(lock.packs().len(), 1);
+    assert_eq!(entry.version.to_string(), locked);
+    assert_eq!(entry.digest.as_str(), p.digest);
+    assert_eq!(
+        entry.signature.as_ref().map(|s| s.key_id.as_str()),
+        Some(p.key_id.as_str())
+    );
+    assert!(!f.base.path().join("state").join("trust").exists());
 }
 
 #[test]
-fn add_to_a_config_with_no_list_starts_one() {
+fn a_code_plugin_is_added_untrusted_with_a_notice() {
     let f = Fixture::new();
     f.write_config("schema_version = 3\n");
-    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
-    assert_eq!(ran.result.unwrap(), 0);
-    assert_eq!(
-        f.config(),
-        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n"
-    );
-}
+    let p = style(CODE_TYPE, "1.3.0");
+    let server = style_registry(&["1.3.0"], "1.3.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
 
-#[test]
-fn add_writes_no_lock_and_no_trust() {
-    let f = Fixture::new();
-    f.write_config(CONFIG);
-    let before = f.untouched();
-    let ran = f.add(
-        &["acme", "--source", "plugins/acme"],
-        &["first"],
-        &Config::Own,
-    );
-    assert_eq!(ran.result.unwrap(), 0);
-    assert_eq!(f.untouched(), before);
-    assert!(before.0.is_empty(), "{before:?}");
-}
+    let ran = f.add_with(&["style", "--source", &source], &[], &Config::Own, &remote);
 
-#[test]
-fn a_repeated_id_is_refused_and_the_file_is_kept() {
-    let f = Fixture::new();
-    f.write_config(CONFIG);
-    let ran = f.add(
-        &["first", "--source", "plugins/other"],
-        &["first"],
-        &Config::Own,
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(
+        ran.out.ends_with(
+            "style: a code plugin loads only once trusted; run `slopvac plugins trust style`\n"
+        ),
+        "{}",
+        ran.out
     );
-    let (code, message) = refusal(&ran);
-    assert_eq!(code, "config-invalid-value");
-    assert_eq!(
-        message,
-        "`first` is already in the config; each plugin id appears once"
-    );
-    assert_eq!(ran.result.as_ref().unwrap_err().exit_code(), 2);
-    assert_eq!(f.config(), CONFIG);
-}
-
-#[test]
-fn the_reserved_id_core_is_refused() {
-    let f = Fixture::new();
-    f.write_config(CONFIG);
-    let ran = f.add(
-        &["core", "--source", "plugins/core"],
-        &["first"],
-        &Config::Own,
-    );
-    let (code, message) = refusal(&ran);
-    assert_eq!(code, "config-invalid-value");
-    assert!(message.contains("`core` is reserved"), "{message}");
-    assert_eq!(f.config(), CONFIG);
-}
-
-#[test]
-fn an_invalid_id_is_refused_without_its_value() {
-    let f = Fixture::new();
-    f.write_config(CONFIG);
-    let ran = f.add(&["Bad_Id", "--source", "plugins/x"], &[], &Config::Own);
-    let (code, message) = refusal(&ran);
-    assert_eq!(code, "config-invalid-value");
-    assert!(!message.contains("Bad_Id"), "{message}");
-    assert_eq!(f.config(), CONFIG);
+    let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
+    assert_eq!(lock.packs()[0].kind, PackKind::Code);
+    assert!(!f.base.path().join("state").join("trust").exists());
 }
 
 #[rstest::rstest]
-#[case::plain_http_with_credentials("http://user:secret@example.com/acme.tar.gz")]
-#[case::git_branch("git+https://example.com/acme.git@main")]
-#[case::absolute_path("/abs/path")]
-fn an_invalid_source_is_refused_without_its_value(#[case] source: &str) {
+#[case::key_not_pinned(&["2.0.0"], "^2", false, "signature-invalid")]
+#[case::no_version_in_range(&["1.2.0", "2.0.0"], "^3", true, "plugins-add-no-version")]
+fn a_version_that_cannot_be_locked_writes_nothing(
+    #[case] tags: &'static [&'static str],
+    #[case] requirement: &str,
+    #[case] pin: bool,
+    #[case] code: &str,
+) {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let p = style(DATA_TYPE, "2.0.0");
+    let server = style_registry(tags, "2.0.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: if pin {
+            pinned(&server.registry(), &Key::primary())
+        } else {
+            KeyPolicy::default()
+        },
+    };
+
+    let ran = f.add_with(
+        &["style", "--source", &source, "--version", requirement],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    assert_eq!(refusal(&ran).0, code);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+#[test]
+fn offline_add_needs_the_network_and_writes_nothing() {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let ran = f.add(
+        &["style", "--source", "oci://ghcr.io/acme/style"],
+        &["first"],
+        &Config::Own,
+    );
+    assert_eq!(refusal(&ran).0, "offline-network-needed");
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+#[rstest::rstest]
+#[case::path("plugins/acme")]
+#[case::archive("https://example.com/acme.tar.gz")]
+#[case::git("git+https://example.com/acme.git@0123456789abcdef0123456789abcdef01234567")]
+fn a_source_that_is_not_oci_is_refused(#[case] source: &str) {
     let f = Fixture::new();
     f.write_config(CONFIG);
     let ran = f.add(&["acme", "--source", source], &["first"], &Config::Own);
     let (code, message) = refusal(&ran);
-    assert_eq!(code, "config-invalid-value");
-    assert_eq!(
-        message,
-        "the source of plugin `acme` is not a valid plugin source"
-    );
+    assert_eq!(code, "plugins-add-source-unsupported");
+    assert!(message.contains("`acme`"), "{message}");
+    assert!(!message.contains(source), "{message}");
     assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
 }
 
-#[test]
-fn an_invalid_version_requirement_is_refused() {
+/// Each value that the config refuses is refused with the config's code, and the message never
+/// repeats a source, which can carry a credential.
+#[rstest::rstest]
+#[case::repeated_id(&["first", "--source", "oci://ghcr.io/acme/first"], "`first` is already in the config; each plugin id appears once")]
+#[case::reserved_id(&["core", "--source", "oci://ghcr.io/acme/core"], "`core` is reserved for the built-in plugin and cannot be added")]
+#[case::invalid_id(&["Bad_Id", "--source", "oci://ghcr.io/acme/x"], "the plugin id is not valid: it starts with a lowercase letter, then lowercase letters, digits and hyphens")]
+#[case::http_with_credentials(&["acme", "--source", "http://user:secret@example.com/acme.tar.gz"], "the source of plugin `acme` is not a valid plugin source")]
+#[case::git_branch(&["acme", "--source", "git+https://example.com/acme.git@main"], "the source of plugin `acme` is not a valid plugin source")]
+#[case::absolute_path(&["acme", "--source", "/abs/path"], "the source of plugin `acme` is not a valid plugin source")]
+#[case::invalid_requirement(&["acme", "--source", "oci://ghcr.io/acme/acme", "--version", "not a range"], "the version requirement of plugin `acme` is not a valid range")]
+fn a_value_that_the_config_refuses_is_refused(#[case] args: &[&str], #[case] expected: &str) {
     let f = Fixture::new();
     f.write_config(CONFIG);
-    let ran = f.add(
-        &[
-            "acme",
-            "--source",
-            "plugins/acme",
-            "--version",
-            "not a range",
-        ],
-        &["first"],
-        &Config::Own,
-    );
+    let ran = f.add(args, &["first"], &Config::Own);
     let (code, message) = refusal(&ran);
     assert_eq!(code, "config-invalid-value");
-    assert_eq!(
-        message,
-        "the version requirement of plugin `acme` is not a valid range"
-    );
+    assert_eq!(message, expected);
     assert_eq!(f.config(), CONFIG);
 }
 
 #[test]
 fn a_project_with_no_config_is_refused() {
     let f = Fixture::new();
-    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Missing);
+    let ran = f.add(
+        &["acme", "--source", "oci://ghcr.io/acme/acme"],
+        &[],
+        &Config::Missing,
+    );
     assert_eq!(refusal(&ran).0, "plugins-add-no-config");
     assert!(!f.config_path().exists());
 }
@@ -286,25 +415,27 @@ fn a_project_with_no_config_is_refused() {
 #[test]
 fn a_list_from_an_extended_file_is_refused() {
     let f = Fixture::new();
-    f.write_config("schema_version = 3\nextends = [\"base.toml\"]\n");
+    let text = "schema_version = 3\nextends = [\"base.toml\"]\n";
+    f.write_config(text);
     let ran = f.add(
-        &["acme", "--source", "plugins/acme"],
+        &["acme", "--source", "oci://ghcr.io/acme/acme"],
         &["first"],
         &Config::Inherited,
     );
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-add-inherited");
     assert!(message.contains("`base.toml`"), "{message}");
-    assert_eq!(
-        f.config(),
-        "schema_version = 3\nextends = [\"base.toml\"]\n"
-    );
+    assert_eq!(f.config(), text);
 }
 
 #[test]
 fn a_config_that_cannot_be_read_is_refused() {
     let f = Fixture::new();
-    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+    let ran = f.add(
+        &["acme", "--source", "oci://ghcr.io/acme/acme"],
+        &[],
+        &Config::Own,
+    );
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-config-write-failed");
     assert!(
@@ -331,7 +462,11 @@ fn a_symlinked_config_is_not_written_through() {
     let target = f.base.path().join("elsewhere.toml");
     fs::write(&target, "schema_version = 3\n").unwrap();
     std::os::unix::fs::symlink(&target, f.config_path()).unwrap();
-    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+    let ran = f.add(
+        &["acme", "--source", "oci://ghcr.io/acme/acme"],
+        &[],
+        &Config::Own,
+    );
     assert_eq!(refusal(&ran).0, "plugins-config-write-failed");
     assert_eq!(fs::read_to_string(&target).unwrap(), "schema_version = 3\n");
     assert!(Path::new(&f.config_path()).is_symlink());

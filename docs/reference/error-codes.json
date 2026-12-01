@@ -1097,6 +1097,22 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-add-no-version",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "No tag of the repository is a version that the requirement allows."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-source-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got a valid source that is not an `oci://` reference."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-config-write-failed",
       "kind": "error",
       "retired": false,

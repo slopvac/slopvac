@@ -236,8 +236,9 @@ pub enum SyncError {
         version: crate::lock::Version,
         /// The extension API that the new version targets.
         api: u64,
-        /// The extension API of the lock entry, which stays.
-        locked: u64,
+        /// The extension API of the lock entry, which stays, or `None` when `plugins add` found
+        /// no entry to keep.
+        locked: Option<u64>,
     },
     /// The extracted manifest is missing, is not TOML or names no kind, so it cannot match the
     /// lock. The code is `plugin-manifest-mismatch`, as for a manifest of another kind. It shares
