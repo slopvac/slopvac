@@ -72,6 +72,8 @@ A tagger with `when` reads document structure. `when` takes these conditions, an
 
 A genre lists `contexts` to give every document of the genre a context tag for the whole document, at confidence 1. Genres that extend it inherit the tags. A context such as `security` comes only from a declaration like this one and never from vocabulary.
 
+A plugin may add taggers and tags, never stand in for the core's. A load refuses a plugin whose tagger takes the id of a core or built-in tagger or of a tagger that an earlier plugin supplies, or sets a context tag that a core or built-in tagger sets, that a built-in genre declares, or that the config declares for its genres. The run exits 2 with `plugin-tagger-collision`. The message names the plugin and the tagger id and never a pattern (policies.md, section 1.7), and nothing from the plugin loads.
+
 ## 6. Terms and blocklists
 
 A terms entry needs `term`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.

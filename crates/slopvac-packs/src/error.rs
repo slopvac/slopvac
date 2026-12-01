@@ -163,6 +163,7 @@ impl PackError {
                 .code(),
             ),
             Self::RuleIdCollision { .. } => Some(code_of!(RuleIdCollision { plugin, rule })),
+            Self::TaggerCollision { .. } => Some(code_of!(TaggerCollision { plugin, tagger })),
             Self::GlobTooComplex => Some(code_of!(GlobTooComplex {
                 depth,
                 alternatives,
@@ -275,6 +276,21 @@ pub enum PackError {
         plugin: String,
         /// The colliding id without the plugin part: `<category>.<rule>`.
         rule: String,
+    },
+    /// A plugin tagger takes the id of a core, built-in or earlier plugin tagger, or sets a
+    /// context tag that the core, a built-in genre or `reserved` sets. A synced plugin may add
+    /// tags and taggers, never stand in for the core's. The message names the plugin and the
+    /// tagger id and never a pattern (policies.md, section 1.7). The load refuses the plugin
+    /// whole.
+    #[error("{}", crate::messages::PackMessage::TaggerCollision {
+        plugin: slopvac_sanitize::line(.plugin),
+        tagger: slopvac_sanitize::line(.tagger),
+    })]
+    TaggerCollision {
+        /// The plugin id.
+        plugin: String,
+        /// The id of the refused tagger, as its file states it.
+        tagger: String,
     },
     /// A pack or the run is over a budget (X3). The code is `rules-budget-exceeded`, with
     /// `data.budget` the name of the budget (`plugin-files`, `plugin-bytes`, `plugin-run-bytes`,

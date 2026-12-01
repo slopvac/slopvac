@@ -439,7 +439,8 @@ fn a_trusted_code_plugin_rule_reports_its_finding() {
 
 /// A plugin tagger may not emit a context tag that a genre of the run declares, here the
 /// `security` context of the built-in `security` genre. The plugin does not load, and the run
-/// exits 2 with `plugin-not-loaded`.
+/// exits 2 with `plugin-tagger-collision`, whose message names the plugin and the tagger and
+/// never the pattern.
 #[test]
 fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
     let sandbox = Sandbox::new();
@@ -448,14 +449,21 @@ fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
         "taggers = [\"taggers/t.yaml\"]",
         &[(
             "taggers/t.yaml",
-            "schema_version: 3\nid: acme-t\ntag: security\nmatch:\n  - pattern: 'a'\n".to_owned(),
+            "schema_version: 3\nid: acme-t\ntag: security\nmatch:\n  - pattern: 'zq-secret'\n"
+                .to_owned(),
         )],
     );
 
     let (code, _, stderr) = sandbox.lint();
 
     assert_eq!(code, Some(2), "{stderr}");
-    assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
+    assert!(
+        stderr.starts_with(
+            "error[plugin-tagger-collision]: plugin `acme` is refused: its tagger `acme-t` "
+        ),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("zq-secret"), "{stderr}");
 }
 
 /// A directory plugin that `plugins sync` uses in place loads from that directory: its rule

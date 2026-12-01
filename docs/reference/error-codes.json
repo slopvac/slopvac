@@ -1033,6 +1033,14 @@
     },
     {
       "catalog": "slopvac-packs",
+      "code": "plugin-tagger-collision",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin tagger takes the id or the context tag of a core, built-in or earlier tagger."
+    },
+    {
+      "catalog": "slopvac-packs",
       "code": "plugin-tampered",
       "kind": "error",
       "retired": false,
