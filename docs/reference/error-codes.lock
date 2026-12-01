@@ -1668,6 +1668,7 @@ plugins-strict-nesting text
 plugins-strict-phrase-expecting text
 plugins-strict-phrase-non-finite text
 plugins-sync-api-unsupported text
+plugins-sync-api-unsupported-new text
 plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text
