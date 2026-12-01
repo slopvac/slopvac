@@ -74,10 +74,10 @@ fn run_with(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> (i32, String, St
 }
 
 const SUMMARY: &str =
-    "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n";
+    "0 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
 const BODY_PASS: &str = "a.md: UNCHECKED [vocabulary-no-blocklist] 4 active vocabulary rule(s) did not run: no word blocklist is set\na.md: PASS score 100.0\n";
 const SUMMARY_ONE: &str =
-    "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS\n";
+    "1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL\n";
 
 #[test]
 fn a_2x_config_is_refused_with_the_migrate_help_after_its_own() {

@@ -219,6 +219,24 @@
       "minimum": 0,
       "type": "number"
     },
+    "DiagramUncheckedNoticeData": {
+      "description": "The diagram that no diagram rule read.",
+      "properties": {
+        "kind": {
+          "description": "The diagram's format, with the same values as `extract-unsupported`'s `kind`.",
+          "type": "string"
+        },
+        "line": {
+          "description": "One-based line of the opening fence. Absent for a diagram file.",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
     "Document": {
       "additionalProperties": false,
       "description": "The whole result for one linted file.",
@@ -968,6 +986,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "diagram-unchecked"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/DiagramUncheckedNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1133,7 +1170,7 @@
           "description": "Findings."
         },
         "passed": {
-          "description": "True when every document passed its gate.",
+          "description": "True when the run is complete and every document passed its gate. An incomplete run reports false.",
           "type": "boolean"
         },
         "per_100_words": {

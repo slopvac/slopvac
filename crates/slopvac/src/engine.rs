@@ -31,6 +31,7 @@ use crate::lint_terms::{self, TermInputs};
 use crate::redact;
 use crate::rule_catalog::{Catalog, RunPlugins};
 use crate::severity::messages::SeverityMessage;
+use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
 
@@ -80,19 +81,22 @@ impl Default for RunOutcome {
             documents: 0,
             gate_failed: false,
             incomplete: Vec::new(),
-            report: assemble(&[], Vec::new()),
+            report: assemble(&[], Vec::new(), true),
             sources: HashMap::new(),
         }
     }
 }
 
-/// The report of `documents`, with run-level `notices`.
-fn assemble(documents: &[Document], notices: Vec<Notice>) -> Report {
+/// The report of `documents`, with run-level `notices`. The run passes only when it is
+/// `complete` and every document passed its gate, so an incomplete run never reports a pass.
+fn assemble(documents: &[Document], notices: Vec<Notice>, complete: bool) -> Report {
+    let mut summary = summarize(documents);
+    summary.passed &= complete;
     Report {
         schema_version: SchemaVersion,
         slopvac_version: NonEmptyString::new(env!("CARGO_PKG_VERSION"))
             .expect("the package version is not empty"),
-        summary: summarize(documents),
+        summary,
         documents: documents.to_vec(),
         notices,
     }
@@ -718,7 +722,7 @@ fn failure_notice(error: &CliError) -> Notice {
 /// The report of a command that was refused before it produced one: no documents, and a
 /// notice that carries the error, as a refused lint run reports it.
 pub(crate) fn failure_report(error: &CliError) -> Report {
-    assemble(&[], vec![failure_notice(error)])
+    assemble(&[], vec![failure_notice(error)], false)
 }
 
 /// An outcome for a run that could not start.
@@ -728,7 +732,7 @@ fn failed(_request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome 
     run.incomplete.push(error.clone());
     RunOutcome {
         incomplete: run.incomplete,
-        report: assemble(&[], run.notices),
+        report: assemble(&[], run.notices, false),
         ..RunOutcome::default()
     }
 }
@@ -1112,8 +1116,8 @@ pub(crate) fn rel_text(rel: &Path) -> String {
         .join("/")
 }
 
-/// Settings and the indexes of the items that share them.
-type Groups = BTreeMap<String, (slopvac_engine::Settings, TermInputs, Vec<usize>)>;
+/// Settings, term inputs and spelling choice, and the indexes of the items that share them.
+type Groups = BTreeMap<String, (slopvac_engine::Settings, TermInputs, Spelling, Vec<usize>)>;
 
 /// The engine settings of the file at `rel`, relative to the root of `config`, and the
 /// resolved config they came from. `slopvac lint` and the before and after sides of
@@ -1149,6 +1153,12 @@ fn settings_of(
         overrides,
     )?;
     settings.genre_assignments = Some(lint_settings::genre_assignments(config));
+    // `und` turns the spelling check off, whatever level a layer gives the rule.
+    if Spelling::of(&resolved, overrides.locale.as_deref()).is_off() {
+        settings
+            .rule_levels
+            .insert(spelling::rule_id(), slopvac_engine::Level::Off);
+    }
     Ok((settings, resolved))
 }
 
@@ -1280,27 +1290,27 @@ fn group_by_settings(
             run.refuse(&item.shown, err);
             continue;
         }
-        let (settings, terms, key) =
+        let (settings, terms, spelling, key) =
             settings_for_resolved(rules, config, resolved, &request.overrides, &layers)?;
         groups
             .entry(key)
-            .or_insert_with(|| (settings, terms, Vec::new()))
-            .2
+            .or_insert_with(|| (settings, terms, spelling, Vec::new()))
+            .3
             .push(index);
     }
     Ok((groups, reads.preparsed))
 }
 
-/// The engine settings and term inputs for the file at `rel` under `config`, and the key
-/// that two files share exactly when one engine serves both. `slopvac lint` and the language
-/// server both resolve a file's settings here.
+/// The engine settings, term inputs and spelling choice for the file at `rel` under `config`,
+/// and the key that two files share exactly when one engine serves both. `slopvac lint` and
+/// the language server both resolve a file's settings here.
 pub(crate) fn settings_for(
     rules: &Catalog,
     config: &LoadedConfig,
     rel: &Path,
     cli: &Overrides,
     layers: &DocumentLayers,
-) -> Result<(slopvac_engine::Settings, TermInputs, String), CliError> {
+) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
     let resolved = lint_settings::resolve(config, rel, layers);
     settings_for_resolved(rules, config, resolved, cli, layers)
 }
@@ -1312,11 +1322,12 @@ fn settings_for_resolved(
     resolved: slopvac_config::Resolved,
     cli: &Overrides,
     layers: &DocumentLayers,
-) -> Result<(slopvac_engine::Settings, TermInputs, String), CliError> {
+) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
     let (settings, resolved) = settings_of(rules, config, resolved, cli, layers)?;
     let terms = lint_terms::inputs(&resolved, &config.root);
-    let key = format!("{settings:?}{terms:?}");
-    Ok((settings, terms, key))
+    let spelling = Spelling::of(&resolved, cli.locale.as_deref());
+    let key = format!("{settings:?}{terms:?}{spelling:?}");
+    Ok((settings, terms, spelling, key))
 }
 
 /// The directories an RST interpreter is never taken from: the working directory, the
@@ -1501,9 +1512,13 @@ fn lint_items(
         preparsed.fill_with(|| None);
     }
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
-    for (settings, terms, indexes) in groups.into_values() {
-        // Every group's engine shares the run's one catalogue.
-        let sets = rules.shared_sets();
+    for (settings, terms, spelling, indexes) in groups.into_values() {
+        // Every group's engine shares the run's one catalogue, with the spelling rule of the
+        // group's locale and `terms.allow` words.
+        let sets = match rules.sets_for(&spelling) {
+            Ok(sets) => sets,
+            Err(err) => return failed(request, run, &err),
+        };
         let engine = match lint_terms::build_engine(sets, settings, &terms, &request.root) {
             Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
             Err(err) => return failed(request, run, &err),
@@ -1588,11 +1603,12 @@ fn lint_items(
         .into_iter()
         .map(|item| (item.shown, item.text))
         .collect();
+    let complete = run.incomplete.is_empty();
     RunOutcome {
         documents: documents.len(),
         gate_failed: documents.iter().any(|d| !d.gate.is_passed()),
         incomplete: run.incomplete,
-        report: assemble(&documents, run.notices),
+        report: assemble(&documents, run.notices, complete),
         sources,
     }
 }
@@ -1965,6 +1981,13 @@ mod skip_tests {
     #[case::parse(EngineError::from(ParseError::Mdx("x".into())), "lint-failed")]
     #[case::text(
         EngineError::from(TextError::from(MatchError::MatchLimit { limit: 1 })),
+        "lint-failed"
+    )]
+    #[case::rule_match(
+        EngineError::RuleMatch {
+            rule: slopvac_model::RuleId::new("core:cat.bomb").expect("a valid rule id"),
+            source: TextError::from(MatchError::MatchLimit { limit: 1 }),
+        },
         "lint-failed"
     )]
     #[case::context(EngineError::Context("x".into()), "lint-failed")]

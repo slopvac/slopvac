@@ -154,6 +154,7 @@ Preview an issue report, and file it with the GitHub CLI.
 | `--body-file` | Write the previewed body to this file. The write replaces the file in one step. |
 | `--gh` | Print the exact `gh issue create` command for the body file. |
 | `--yes` | With --gh: run that command after the preview. Offline mode refuses it. |
+| `--unattended` | With --gh: file without a preview step. Only a release candidate does it, only after `report consent on`, and at most three times in 24 hours. |
 | `--open` | Open the prefilled issue form in a browser. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |

@@ -69,6 +69,9 @@ pub(crate) struct Network {
     pub(crate) offline: bool,
     /// The resolved `[network] update_check`.
     pub(crate) update_check: Option<bool>,
+    /// `[guidance] report` is `off`. It comes from the same resolution as the network settings,
+    /// so a command that needs both reads the configuration once.
+    pub(crate) report_off: bool,
 }
 
 impl Network {
@@ -85,6 +88,10 @@ impl Network {
             update_check: resolved
                 .get(&["network", "update_check"])
                 .and_then(serde_json::Value::as_bool),
+            report_off: resolved
+                .get(&["guidance", "report"])
+                .and_then(serde_json::Value::as_str)
+                == Some("off"),
         }
     }
 }
@@ -121,6 +128,8 @@ impl Preflight {
             Err(_) => Network {
                 offline: false,
                 update_check: Some(false),
+                // A setting that cannot be read counts as off.
+                report_off: true,
             },
         };
         Self {

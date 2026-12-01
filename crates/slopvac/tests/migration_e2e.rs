@@ -58,73 +58,13 @@ mod migration_e2e {
         level_3x: Option<&'static str>,
     }
 
-    /// The known gaps, one entry per fixture, document and rule.
-    ///
-    /// - `slopvac-8l4.12.72`: lint never runs the generated `ste-words.spelling` rule, so the
-    ///   rule has no 3.0 level.
-    const KNOWN_GAPS: &[KnownGap] = &[
-        // `ste-words.spelling` has no 3.0 level: lint does not run the generated rule.
-        gap(
-            SPELLING,
-            "blocklist-guard",
-            "docs/guide.md",
-            RULE_SPELLING,
-            "off",
-            None,
-        ),
-        gap(
-            SPELLING,
-            "blocklist-guard",
-            "notes.md",
-            RULE_SPELLING,
-            "warning",
-            None,
-        ),
-        gap(
-            SPELLING,
-            "directives-steering",
-            "AGENTS.md",
-            RULE_SPELLING,
-            "error",
-            None,
-        ),
-        gap(
-            SPELLING,
-            "directives-steering",
-            "docs/notes.md",
-            RULE_SPELLING,
-            "error",
-            None,
-        ),
-        gap(
-            SPELLING,
-            "pyproject",
-            "README.md",
-            RULE_SPELLING,
-            "off",
-            None,
-        ),
-        gap(
-            SPELLING,
-            "pyproject",
-            "docs/api/reference.md",
-            RULE_SPELLING,
-            "error",
-            None,
-        ),
-        gap(
-            SPELLING,
-            "pyproject",
-            "docs/intro.md",
-            RULE_SPELLING,
-            "off",
-            None,
-        ),
-    ];
+    /// The known gaps, one entry per fixture, document and rule. None is known.
+    const KNOWN_GAPS: &[KnownGap] = &[];
 
-    const SPELLING: &str = "slopvac-8l4.12.72";
-    const RULE_SPELLING: &str = "core:ste-words.spelling";
-
+    #[expect(
+        dead_code,
+        reason = "no gap is known now; the helper writes the next one"
+    )]
     const fn gap(
         bead: &'static str,
         fixture: &'static str,

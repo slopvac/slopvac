@@ -39,6 +39,7 @@ A `slopvac:` comment in a document sets fields for that document, in the `direct
 **3.0 requirement.** A higher layer patches a lower one field by field.
 
 - A scalar replaces the lower value. This covers `profile` fields and `locale`.
+- When no layer sets `locale`, the locale is `en-US`, as in 2.x, and the value `und` turns the spelling check off.
 - A map merges by key. This covers `rules`, `categories`, `thresholds` and `terms`. A higher layer that names one key leaves the others alone.
 - A list replaces the lower list. This covers `exclude`, `styles`, `terms.allow`, `terms.files`, `terms.blocklists` and `files`. A project that wants the default `exclude` plus one pattern restates the defaults. This matches 2.x, where a user `exclude` replaced the default list (`Config.exclude`) and an override `locale.allow` replaced the project's.
 - An explicit threshold survives a profile change. The resolver picks the final profile across all layers. Then it applies each `thresholds` entry on top, layer by layer (`resolve_for`, which also does this in 2.x).
@@ -157,7 +158,7 @@ These invocations skip the preflight:
 - `--version` and `-V` without `--json`
 - `completions`, `man` and `cli-reference`
 - `init`, `validate` and `migrate`, which create, check or convert a config
-- `lsp`, which resolves the config of each open document and keeps running, from startup on, while the config does not load. It shows the failure as an error diagnostic on the config file that failed, with the code that `lint` reports for the same failure, and clears it once the fixed file loads. When an `extends` target is missing or cannot be read, the diagnostic goes on the `extends` entry of the file that names it. While the config or a terms file that it names does not load, each open document shows one `lsp-lint-incomplete` diagnostic instead of findings. The server reads the config again when a config file changes.
+- `lsp`, which resolves the config of each open document and keeps running, from startup on, while the config does not load. It shows the failure as an error diagnostic on the config file that failed, with the code that `lint` reports for the same failure, and clears it once the fixed file loads. When an `extends` target is missing or cannot be read, the diagnostic goes on the `extends` entry of the file that names it. While the config or a terms file that it names does not load, each open document shows one `lsp-lint-incomplete` diagnostic instead of findings. The server reads the config again when the client saves a config file, or reports a change to one through file watching. The server asks for file watching only when the client supports dynamic registration of it. With another client, a change made outside the editor takes effect when the file is saved in the editor or the server starts again.
 - `report`, so that a user with a broken config can still file a bug. A config fact that the report would include is marked as unavailable. `report` takes no network action until the config resolves (policies.md, section 1.5).
 
 `doctor` resolves the configuration but does not stop when that fails. It reports each file with a status (doctor.md, section 2.3) and exits 2 when one is not `ok`. While the configuration does not resolve, no update check starts.
