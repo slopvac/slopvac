@@ -11,6 +11,76 @@ use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
 use crate::sign::SignError;
 
+/// Why the extracted manifest of a plugin gives no kind to check against the lock, for a
+/// manifest that is UTF-8 or absent. None of these carries the manifest's text: the TOML error is
+/// dropped, because it can quote the manifest. A manifest that is not UTF-8 is
+/// [`SyncError::ManifestNotUtf8`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NoKind {
+    /// The tree has no manifest at its root.
+    Missing,
+    /// The manifest is not TOML, or its `kind` is not a string.
+    NotToml,
+    /// The manifest names no `kind`.
+    NotNamed,
+}
+
+/// Why a field of a plugin manifest cannot go in the lock. None of these carries the manifest's
+/// text, and each renders as a fixed phrase of the catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FieldFault {
+    /// `slopvac_api` is missing, is not an integer or is outside the range a lock entry allows.
+    ApiRange,
+    /// `requires` has more ids than a lock entry allows.
+    TooMany,
+    /// `requires` is not an array of tables, or an entry has no id that is a plugin id.
+    IdInvalid,
+}
+
+/// Why a cached file of a plugin could not be read. The cache holds the file, so none of these is
+/// a missing file; a missing file is absence, and sync fetches it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CacheCause {
+    /// The operating system refused the open or the read. Only the kind and the raw OS code are
+    /// kept: the error itself can carry a path.
+    Io {
+        /// The kind of the failure.
+        kind: std::io::ErrorKind,
+        /// The raw OS error code, when the failure has one.
+        os_code: Option<i32>,
+    },
+    /// The path is a link, a directory or another file that is not a regular file.
+    NotRegular,
+    /// The file is larger than a cache file may be.
+    TooLarge {
+        /// The limit in bytes.
+        cap: u64,
+    },
+}
+
+impl std::fmt::Display for CacheCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&messages::cache_cause(self))
+    }
+}
+
+/// A scrubbed cause: the kind and the OS code, never a path.
+impl std::error::Error for CacheCause {}
+
+impl CacheCause {
+    /// The cause of a failed open or read, scrubbed of whatever path the error carries.
+    #[must_use]
+    pub fn io(e: &std::io::Error) -> Self {
+        Self::Io {
+            kind: e.kind(),
+            os_code: e.raw_os_error(),
+        }
+    }
+}
+
 /// Why a sync, status or check failed. Every variant makes the command exit 2
 /// (policies.md, section 3.5): the run could not establish that the installed
 /// packs are the locked packs.
@@ -122,6 +192,75 @@ pub enum SyncError {
         /// The tree.
         path: PathBuf,
     },
+    /// A cached file of a plugin exists but cannot be read. The code is
+    /// `plugin-store-unreadable`, as for a load that cannot read the cached files.
+    #[error("{}", messages::cache_unreadable(id, path, cause))]
+    CacheUnreadable {
+        /// Pack id.
+        id: PackId,
+        /// The file, already redacted: `<external>/<file name>`, never an absolute path.
+        path: PathBuf,
+        /// Why it cannot be read.
+        #[source]
+        cause: CacheCause,
+    },
+    /// The manifest of a plugin differs from what it is checked against in `field`: at sync, the
+    /// lock entry (the kind, `slopvac_api` or `requires`); at update, the version and the
+    /// artifact type that update verified (the id, the version or the kind). The code is
+    /// `plugin-manifest-mismatch`, as for a load whose manifest differs from the lock.
+    #[error("{}", messages::manifest_mismatch(id, field))]
+    ManifestMismatch {
+        /// Pack id.
+        id: PackId,
+        /// The field that differs.
+        field: &'static str,
+    },
+    /// A field of the manifest of a new version cannot go in the lock. The code is `sync-failed`.
+    #[error("{}", messages::manifest_field(id, field, *fault))]
+    ManifestField {
+        /// Pack id.
+        id: PackId,
+        /// The field: `slopvac_api` or `requires`.
+        field: &'static str,
+        /// What is wrong with it.
+        fault: FieldFault,
+    },
+    /// A new version of a plugin targets an extension API that this slopvac does not implement,
+    /// so update keeps the old entry. The code is `plugin-api-unsupported`, as for a load of
+    /// such a plugin.
+    #[error("{}", messages::api_unsupported(id, version, *api, *locked))]
+    ApiUnsupported {
+        /// Pack id.
+        id: PackId,
+        /// The new version.
+        version: crate::lock::Version,
+        /// The extension API that the new version targets.
+        api: u64,
+        /// The extension API of the lock entry, which stays.
+        locked: u64,
+    },
+    /// The extracted manifest is missing, is not TOML or names no kind, so it cannot match the
+    /// lock. The code is `plugin-manifest-mismatch`, as for a manifest of another kind. It shares
+    /// its text with [`Self::ManifestNotUtf8`]; the two are split so that a source, when there is
+    /// one, sits in one field. This variant has none: the TOML error can quote the manifest.
+    #[error("{}", messages::manifest_no_kind(id))]
+    ManifestNoKind {
+        /// Pack id.
+        id: PackId,
+        /// Why the manifest gives no kind.
+        reason: NoKind,
+    },
+    /// The extracted manifest is not UTF-8, so it names no kind and cannot match the lock. The
+    /// code is `plugin-manifest-mismatch`. It shares its text with [`Self::ManifestNoKind`]; the
+    /// two are split so that the `Utf8Error`, which holds offsets only, is the one source field.
+    #[error("{}", messages::manifest_no_kind(id))]
+    ManifestNotUtf8 {
+        /// Pack id.
+        id: PackId,
+        /// Where the bytes stop being UTF-8.
+        #[source]
+        source: std::str::Utf8Error,
+    },
     /// Safe extraction refused the archive, or a file operation failed.
     #[error("{}", messages::plugin_cause(id, source))]
     Extract {
@@ -157,7 +296,7 @@ pub enum SyncError {
     Revocation(#[from] RevocationError),
     /// The resolved packs differ from the lock.
     #[error("{}", messages::lock_mismatch(.0))]
-    LockMismatch(LockDiff),
+    LockMismatch(Box<LockDiff>),
 }
 
 impl SyncError {
@@ -175,6 +314,11 @@ impl SyncError {
             Self::OfflinePackMissing { .. } => "offline-plugin-missing",
             Self::LockMismatch(_) => "lock-mismatch",
             Self::CacheTampered { .. } => "cache-tampered",
+            Self::CacheUnreadable { .. } => "plugin-store-unreadable",
+            Self::ManifestMismatch { .. }
+            | Self::ManifestNoKind { .. }
+            | Self::ManifestNotUtf8 { .. } => "plugin-manifest-mismatch",
+            Self::ApiUnsupported { .. } => "plugin-api-unsupported",
             Self::DigestMismatch { .. } => "digest-mismatch",
             // A credential helper refused while fetching a signature blob is a
             // login problem, not a bad signature.

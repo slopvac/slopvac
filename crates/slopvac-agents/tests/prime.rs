@@ -16,8 +16,24 @@ fn flags(name: &'static str, about: &'static str, flags: &[&'static str]) -> Com
     })
 }
 
+/// The flags of the stand-in `report` command, the real ones included.
+const REPORT_FLAGS: [&str; 7] = [
+    "title",
+    "field",
+    "include-text",
+    "body-file",
+    "gh",
+    "yes",
+    "unattended",
+];
+
 /// A command tree with the shape of the 3.0 CLI, using the real `setup` and `prime`.
 fn tree() -> Command {
+    tree_with_report(&REPORT_FLAGS)
+}
+
+/// [`tree`] with a `report` command that has only `report_flags`.
+fn tree_with_report(report_flags: &[&'static str]) -> Command {
     Command::new("slopvac")
         .subcommand(
             flags(
@@ -43,11 +59,7 @@ fn tree() -> Command {
             flags("explain", "Explain one rule", &["format"])
                 .arg(Arg::new("rule_id").required(true)),
         )
-        .subcommand(flags(
-            "report",
-            "Preview or post an issue",
-            &["title", "field", "include-text", "body-file", "gh", "yes"],
-        ))
+        .subcommand(flags("report", "Preview or post an issue", report_flags))
         .subcommand(slopvac_migrate::command())
         .subcommand(slopvac_agents::claims::command())
         .subcommand(slopvac_agents::review::command())
@@ -64,6 +76,18 @@ fn tree() -> Command {
 
 fn words(text: &str) -> usize {
     text.split_whitespace().count()
+}
+
+/// `prime::run` on the stand-in tree, for a stable build with no recorded consent.
+fn run(m: &clap::ArgMatches, root: &std::path::Path) -> String {
+    prime::run(
+        m,
+        &tree(),
+        root,
+        prime::ReportChannel::default(),
+        prime::ReportConsent::default(),
+    )
+    .unwrap()
 }
 
 fn render(topic: Option<&str>, level: Level) -> String {
@@ -91,17 +115,66 @@ fn base_topic_fits_its_word_budget_at_every_level() {
     );
 }
 
+/// The word budget of a topic.
+fn budget(topic: &str) -> usize {
+    match topic {
+        "review" => 380,
+        "migrate" => 700,
+        #[expect(
+            clippy::match_same_arms,
+            reason = "report has its own budget, set from its measured length, and changes apart from review's"
+        )]
+        "report" => 380,
+        _ => 330,
+    }
+}
+
 #[test]
 fn every_topic_fits_its_budget() {
     for topic in prime::topic_names() {
         let n = words(&render(Some(topic), Level::Default));
-        let budget = match topic {
-            "review" => 360,
-            "migrate" => 700,
-            _ => 330,
-        };
-        assert!(n <= budget, "{topic} is {n} words");
+        assert!(n <= budget(topic), "{topic} is {n} words");
     }
+}
+
+/// Each branch of the `report` topic fits the topic's budget. The sentence that only the
+/// branch has shows that the render took it.
+#[rstest::rstest]
+#[case::candidate_on(
+    prime::ReportChannel::Candidate,
+    prime::ReportConsent::On,
+    "--gh --unattended`. It files the issue and prints its URL."
+)]
+#[case::stable_on(
+    prime::ReportChannel::Stable,
+    prime::ReportConsent::On,
+    "Unattended filing runs only on a release candidate."
+)]
+#[case::not_opted_in(
+    prime::ReportChannel::Stable,
+    prime::ReportConsent::Unset,
+    "File a report only when the user asks for one."
+)]
+fn every_branch_of_the_report_topic_fits_its_budget(
+    #[case] report_channel: prime::ReportChannel,
+    #[case] report_consent: prime::ReportConsent,
+    #[case] only_here: &str,
+) {
+    let settings = Settings {
+        report_channel,
+        report_consent,
+        ..Settings::default()
+    };
+    let text = prime::render(
+        Some("report"),
+        &settings,
+        &tree(),
+        std::path::Path::new("/nonexistent"),
+    )
+    .unwrap();
+    assert!(text.contains(only_here), "{text}");
+    let n = words(&text);
+    assert!(n <= budget("report"), "report is {n} words");
 }
 
 #[test]
@@ -149,6 +222,21 @@ fn topics_name_only_commands_and_flags_that_exist() {
     assert!(
         problems.iter().any(|p| p.contains("migrate")),
         "{problems:?}"
+    );
+}
+
+#[test]
+fn the_flag_check_covers_the_unattended_steps_of_the_report_topic() {
+    let without: Vec<&'static str> = REPORT_FLAGS
+        .into_iter()
+        .filter(|f| *f != "unattended")
+        .collect();
+    assert_eq!(
+        prime::check_topics(&tree_with_report(&without)),
+        vec![
+            "report: `slopvac report <category> --title ... --field ... --body-file <file> --gh --unattended` uses unknown flag --unattended"
+                .to_owned()
+        ]
     );
 }
 
@@ -411,7 +499,7 @@ fn a_disabled_topic_prints_only_its_notice_even_with_notes() {
     let m = prime::command()
         .try_get_matches_from(["prime", "write"])
         .unwrap();
-    let out = prime::run(&m, &tree(), dir.path()).unwrap();
+    let out = run(&m, dir.path());
     assert_eq!(
         out,
         "slopvac prime write is disabled by [guidance] write = \"off\" in slopvac.toml.\n"
@@ -499,7 +587,7 @@ fn notes_do_not_change_what_setup_installs_or_reports() {
 fn a_refusal_exits_zero_through_run_and_ends_with_a_newline() {
     let dir = project_with_notes(format!("<!-- slopvac:topic bogus -->\n{SENTINEL}\n").as_bytes());
     let m = prime::command().try_get_matches_from(["prime"]).unwrap();
-    let out = prime::run(&m, &tree(), dir.path()).unwrap();
+    let out = run(&m, dir.path());
     assert!(out.ends_with(
         "(prime-override-unknown-topic): a topic marker names no topic. The guidance above is complete.\n"
     ));
@@ -630,7 +718,7 @@ fn run_renders_the_requested_topic_and_level() {
         .try_get_matches_from(["prime", "setup", "--level", "full"])
         .unwrap();
     let root = tempfile::tempdir().unwrap();
-    let out = prime::run(&m, &tree(), root.path()).unwrap();
+    let out = run(&m, root.path());
     assert!(out.starts_with("# Prime: setup"));
     assert!(out.contains("agents, codex, omp, kiro, claude, opencode"));
     assert!(

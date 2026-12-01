@@ -36,6 +36,7 @@ impl RpcError {
 /// Each variant maps to a `slopvac_code` from plugin-protocol.md section 10.
 /// Any plugin failure makes the affected run exit 2.
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PluginError {
     /// The content hash has no recorded trust.
     #[error("{}", messages::untrusted(.0))]
@@ -116,12 +117,42 @@ pub enum PluginError {
     /// The caller used the plugin wrongly, for example an undeclared hook.
     #[error("{}", messages::plugin_usage(.0))]
     Usage(String),
+    /// A message the host built could not be encoded.
+    #[error("{}", messages::plugin_usage(&.0.to_string()))]
+    Encode(#[source] EncodeCause),
+}
+
+/// Why the encoder failed, and nothing else.
+///
+/// The `serde_json` error can quote text that a serializer gave it, and the messages the host
+/// encodes hold document text. The cause keeps the category and the position only, the same
+/// scrub as the manifest errors (docs/engineering.md, approved departures), so the error chain
+/// carries no document text (policies section 1.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("{}", messages::encode_cause(&format!("{:?}", .category), *.line, *.column))]
+pub struct EncodeCause {
+    /// What kind of failure it was.
+    pub category: serde_json::error::Category,
+    /// One-based line, or 0 when the failure has no position.
+    pub line: usize,
+    /// One-based column, or 0 when the failure has no position.
+    pub column: usize,
+}
+
+impl From<&serde_json::Error> for EncodeCause {
+    fn from(e: &serde_json::Error) -> Self {
+        Self {
+            category: e.classify(),
+            line: e.line(),
+            column: e.column(),
+        }
+    }
 }
 
 impl PluginError {
     /// The stable code for diagnostics and reports.
     #[must_use]
-    pub fn slopvac_code(&self) -> &str {
+    pub fn slopvac_code(&self) -> &'static str {
         match self {
             Self::Untrusted(_) => "plugin-untrusted",
             Self::TrustKeyMissing(_) => "trust-key-missing",
@@ -142,7 +173,67 @@ impl PluginError {
             Self::Rpc(e) => e.code_name(),
             Self::Cancelled => "request-cancelled",
             Self::MessageTooLarge(_) => "message-too-large",
-            Self::Usage(_) => "plugin-usage",
+            Self::Usage(_) | Self::Encode(_) => "plugin-usage",
+        }
+    }
+
+    /// Whether the text holds only what the host wrote. It is false for a failure whose text can
+    /// carry what the plugin sent: an error answer, the standard error tail of an exit, a framing
+    /// or schema failure, a declaration or a feature that the plugin named, and the versions it
+    /// reported. A caller that shows such a failure to the user shows its code and withholds the
+    /// text, because the plugin's text can quote the document (policies.md section 1.7).
+    #[must_use]
+    pub fn text_is_host_only(&self) -> bool {
+        match self {
+            Self::Untrusted(_)
+            | Self::TrustKeyMissing(_)
+            | Self::TrustKeyMismatch(_)
+            | Self::TrustKeyUnusable(_)
+            | Self::HashMismatch(_)
+            | Self::Timeout { .. }
+            | Self::SpawnFailed(_)
+            | Self::LauncherNotInstalled
+            | Self::RequestIdExhausted
+            | Self::Offline(_)
+            | Self::Cancelled
+            | Self::MessageTooLarge(_)
+            | Self::Usage(_)
+            | Self::Encode(_) => true,
+            Self::Exited { .. }
+            | Self::ProtocolViolation(_)
+            | Self::OutputInvalid(_)
+            | Self::DeclarationMismatch(_)
+            | Self::ProtocolVersionUnsupported { .. }
+            | Self::RequiredFeatureMissing(_)
+            | Self::Rpc(_) => false,
+        }
+    }
+}
+
+/// Why a `provider/complete` call gave no result that the host accepts, split by stage.
+///
+/// plugin-protocol.md section 5.3 lets `slopvac review` report a refused provider result under
+/// its own code, so the caller must know which stage failed. Both variants hold the error that
+/// every other caller sees; neither changes its code or its text.
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CompleteError {
+    /// A response arrived and the host refused its result: the result breaks the schema, an
+    /// item is missing, extra or repeated, or an entry without `error` has no `text` or no
+    /// `model`. The error is the `plugin-output-invalid` that the generic check reports.
+    #[error(transparent)]
+    Refused(PluginError),
+    /// Any other failure, with its own host code: the start, the handshake, the framing, the
+    /// process, a timer, an error answer to the whole request, or a malformed error object in
+    /// an entry.
+    #[error(transparent)]
+    Host(PluginError),
+}
+
+impl From<CompleteError> for PluginError {
+    fn from(e: CompleteError) -> Self {
+        match e {
+            CompleteError::Refused(e) | CompleteError::Host(e) => e,
         }
     }
 }

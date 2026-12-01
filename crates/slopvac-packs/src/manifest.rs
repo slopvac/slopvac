@@ -14,6 +14,10 @@ use slopvac_model::{ApiVersion, PackId, absent_not_null, if_then, x_extensions};
 use slopvac_plugins::sign::RESERVED_ID;
 use toml::{Table, Value};
 
+/// The `schema_version` that the manifest reader accepts, and that `slopvac --version --json`
+/// reports for `plugin-manifest`.
+pub const MANIFEST_SCHEMA_VERSION: u32 = 3;
+
 /// Largest manifest the reader accepts, in bytes.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
 
@@ -210,6 +214,32 @@ pub struct Provides {
     pub blocklists: Vec<PackPath>,
 }
 
+impl Provides {
+    /// Whether a synced data load must ask for trust before it reads these files: true when
+    /// any kind but `prime` lists a file, because the load reads every kind except `prime`
+    /// snippets.
+    #[must_use]
+    pub fn needs_data_trust(&self) -> bool {
+        // Every field is named and none is skipped by a rest pattern, so a new kind of file
+        // breaks the build here until someone decides whether the load reads it.
+        let Self {
+            categories,
+            styles,
+            genres,
+            terms,
+            taggers,
+            configs,
+            prime: _,
+            blocklists,
+        } = self;
+        [
+            categories, styles, genres, terms, taggers, configs, blocklists,
+        ]
+        .iter()
+        .any(|files| !files.is_empty())
+    }
+}
+
 /// A pack this pack needs.
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = x_extensions)]
@@ -268,6 +298,11 @@ pub enum PluginRuntime {
 /// out.
 const NO_WHITESPACE: &str =
     r"^[^\x09-\x0D\x20\x85\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+(?![\s\S])";
+
+/// A native `command` as the schema publishes it: segments split at `/`, none of them empty or a
+/// lone `.`. It is the check of `parse_runtime` in pattern form, and
+/// `slopvac-schemas/tests/manifest_agreement.rs` holds the two to the same verdict.
+const NATIVE_COMMAND: &str = r"^(?:[^/.][^/]*|\.[^/]+)(?:/(?:[^/.][^/]*|\.[^/]+))*(?![\s\S])";
 
 /// The `python` member: a [`VersionRequest`] with no whitespace, short enough that it can never
 /// pass for an option, and absent unless the runtime is Python.
@@ -342,7 +377,11 @@ fn plugin_schema(schema: &mut Schema) {
         "required": ["python"]
     });
     let mut conditional = if_then(&python, &then);
-    conditional["else"] = json!({"not": {"required": ["python"]}});
+    // Any other runtime, an absent one included, is native.
+    conditional["else"] = json!({
+        "properties": {"command": {"pattern": NATIVE_COMMAND}},
+        "not": {"required": ["python"]}
+    });
     if let Json::Object(map) = conditional {
         for (key, value) in map {
             schema.insert(key, value);
@@ -608,8 +647,13 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         ],
     )?;
     match root.required("schema_version")?.as_integer() {
-        Some(3) => {}
-        _ => return Err(err("/schema_version", "must be 3")),
+        Some(n) if n == i64::from(MANIFEST_SCHEMA_VERSION) => {}
+        _ => {
+            return Err(err(
+                "/schema_version",
+                format!("must be {MANIFEST_SCHEMA_VERSION}"),
+            ));
+        }
     }
     let id = pack_id(root.string("id")?).map_err(|m| err("/id", m))?;
     if id.as_str() == RESERVED_ID && !allow_core {
@@ -835,7 +879,20 @@ fn parse_runtime(obj: &Obj<'_>, command: &str) -> Result<(PluginRuntime, Option<
     };
     let python = obj.optional_string("python")?;
     match (runtime, python) {
-        (PluginRuntime::Native, None) => Ok((runtime, None)),
+        (PluginRuntime::Native, None) => {
+            // Extraction compares the command with the archive's own paths byte for byte, so a
+            // spelling with a `.` or an empty segment would name no file.
+            if command
+                .split('/')
+                .any(|segment| segment.is_empty() || segment == ".")
+            {
+                return Err(err(
+                    &obj.at("command"),
+                    "a native command must not have a `.` or an empty segment. Name the file from the plugin root, such as `bin/run`.",
+                ));
+            }
+            Ok((runtime, None))
+        }
         (PluginRuntime::Native, Some(_)) => {
             Err(err(&obj.pointer, "`python` needs `runtime = \"python\"`"))
         }

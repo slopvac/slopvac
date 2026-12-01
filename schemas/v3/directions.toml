@@ -16,6 +16,8 @@
 "common.schema.json" = "both"
 "config.schema.json" = "input"
 "doctor-report.schema.json" = "output"
+"error-codes.schema.json" = "output"
+"explain-config.schema.json" = "output"
 "frontmatter.schema.json" = "input"
 "genre.schema.json" = "input"
 "lint-report.schema.json" = "output"
@@ -30,3 +32,4 @@
 "style.schema.json" = "input"
 "tagger.schema.json" = "input"
 "terms.schema.json" = "both"
+"version.schema.json" = "output"

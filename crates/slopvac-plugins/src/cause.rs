@@ -11,18 +11,21 @@ use slopvac_fs::display_under_root;
 use slopvac_messages::{Catalog, Entry, render};
 
 use crate::lock::LockDiff;
-use crate::messages::cli::Reported;
-use crate::messages::sync::{cache_tampered, config_drift, update_busy};
+use crate::messages::cli::{Reported, RunError};
+use crate::messages::host::HostMessage;
+use crate::messages::sync::{cache_tampered, cache_unreadable, config_drift, update_busy};
+use crate::messages::trust::{store_damaged, trust_env_invalid};
 use crate::revoke::RevocationError;
+use crate::sign::{SignError, is_key_id};
 use crate::sync::SyncError;
-use crate::trust::TrustError;
+use crate::trust::{TrustError, is_fixed_store_reason};
 use crate::update::UpdateError;
 
 /// The CI refusal when the configured plugin ids and the lock disagree. It keeps the
 /// `lock-mismatch` code and says that the config was compared, not the resolver output.
 pub(crate) fn config_lock_drift(drift: LockDiff) -> Reported {
     let text = config_drift(&drift);
-    Reported::new(SyncError::LockMismatch(drift).code(), text)
+    Reported::new(SyncError::LockMismatch(Box::new(drift)).code(), text)
 }
 
 /// The one sentence that stands in for withheld detail. It is private, so the only way to render
@@ -33,6 +36,10 @@ enum WithheldText {
     #[code("plugins-detail-withheld")]
     #[text("{code}: details are withheld because they can name paths outside the project")]
     Withheld { code: String },
+    /// Stands in for failure text that the plugin supplied.
+    #[code("plugins-plugin-text-withheld")]
+    #[text("{code}: the plugin's own text is withheld, because it can quote the document")]
+    PluginText { code: String },
 }
 
 /// The registered entry of the withheld sentence, for the group's message registry.
@@ -48,6 +55,14 @@ pub(crate) fn withheld(code: &str) -> String {
     })
 }
 
+/// The sentence that stands in for a failure text that the plugin supplied, with the code of
+/// the failure beside it.
+pub(crate) fn plugin_text_withheld(code: &str) -> String {
+    render(&WithheldText::PluginText {
+        code: code.to_owned(),
+    })
+}
+
 /// The code that the spawn path reports for a trust failure that has none of its own, so that
 /// `status` and `trust` report the same code the host reports at spawn.
 fn spawn_code(e: &TrustError) -> Option<&'static str> {
@@ -56,6 +71,31 @@ fn spawn_code(e: &TrustError) -> Option<&'static str> {
         TrustError::KeyMissing { .. } => Some("trust-key-missing"),
         TrustError::KeyMismatch => Some("trust-key-mismatch"),
         TrustError::KeyUnusable { .. } => Some("trust-key-unusable"),
+        // `plugins trust` verifies the tree and the environment before it records anything, and
+        // the spawn gate reports the same two failures as a hash mismatch.
+        TrustError::Tree(_) | TrustError::PythonEnv(_) => Some(
+            HostMessage::HashMismatch {
+                plugin: String::new(),
+            }
+            .code(),
+        ),
+        _ => None,
+    }
+}
+
+/// The code of a trust failure about the plugin's own inputs, which `trust` and `status` report
+/// as they report a tree that cannot be loaded. Trust never spawns, so it never reports the
+/// spawn failure that the gate reports for the same cause.
+pub(crate) fn input_code(e: &TrustError) -> Option<&'static str> {
+    match e {
+        // The code of the registered message that `plugins trust` reports for the same failure.
+        TrustError::TreeUnresolved(_) => Some(
+            RunError::TrustInputs {
+                id: String::new(),
+                detail: String::new(),
+            }
+            .code(),
+        ),
         _ => None,
     }
 }
@@ -84,16 +124,50 @@ pub(crate) fn revocation(e: &RevocationError) -> Reported {
     Reported::new(e.code(), text)
 }
 
+/// A refusal of the load-time revocation check: the list names the plugin, or the cached list
+/// cannot be used. Neither names a path, so it needs no root.
+pub(crate) fn load_revocation(e: &SyncError) -> Reported {
+    match e {
+        SyncError::Revocation(inner) => revocation(inner),
+        SyncError::Revoked { .. } => Reported::new(e.code(), e.to_string()),
+        _ => Reported::new(e.code(), withheld(e.code())),
+    }
+}
+
 /// A sync or status failure.
 pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
     let text = match e {
         SyncError::Revocation(inner) => return revocation(inner),
+        SyncError::Unsigned { .. }
+        | SyncError::Sign { .. }
+        | SyncError::SignatureDiffersFromLock { .. } => return signature(e),
         SyncError::CacheTampered { id, path } => cache_tampered(id, Path::new(&under(path, root))),
+        SyncError::CacheUnreadable { id, path, cause } => {
+            cache_unreadable(id, Path::new(&under(path, root)), cause)
+        }
         SyncError::OfflinePackMissing { .. }
-        | SyncError::Unsigned { .. }
+        | SyncError::ManifestMismatch { .. }
+        | SyncError::ManifestNoKind { .. }
+        | SyncError::ManifestNotUtf8 { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
         | SyncError::LockMismatch(_) => e.to_string(),
+        _ => withheld(e.code()),
+    };
+    Reported::new(e.code(), text)
+}
+
+/// A refusal of the signature check. It names no path, so it needs no root. The text shows for
+/// an entry the lock does not sign, and for a key that its pair no longer pins when the key id
+/// is a well-formed key id, because each names the next step. The key id of a statement is not
+/// verified, and any other signature text can quote the statement, so those are withheld.
+pub(crate) fn signature(e: &SyncError) -> Reported {
+    let text = match e {
+        SyncError::Unsigned { .. } => e.to_string(),
+        SyncError::Sign {
+            source: SignError::KeyReplaced { key_id, .. },
+            ..
+        } if is_key_id(key_id) => e.to_string(),
         _ => withheld(e.code()),
     };
     Reported::new(e.code(), text)
@@ -112,21 +186,50 @@ pub(crate) fn update(root: &Path, e: &UpdateError) -> Reported {
     Reported::new(e.code(), text)
 }
 
+/// The code a trust failure reports: its own, else the spawn path's, else its input code.
+fn code(e: &TrustError) -> Option<&'static str> {
+    e.code().or_else(|| spawn_code(e)).or_else(|| input_code(e))
+}
+
 /// A trust store failure: the reported failure when it has a code, else the sentence alone.
 /// A refused program or environment, and an unusable trust key, report the code of the spawn
-/// path. A failure of the store itself has no code of its own and reports `plugins-store-failed`.
-pub(crate) fn store(e: &TrustError) -> Result<Reported, String> {
+/// path, and a tree or environment that no longer matches reports `plugin-hash-mismatch`. A
+/// tree with no location to hash reports `plugins-trust-inputs-failed`. A failure of the store
+/// itself has no code of its own and reports `plugins-store-failed`. A store the reader refuses
+/// for a fixed reason shows that reason and its path under `root`.
+pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
     let text = match e {
         TrustError::Revocation(inner) => return Ok(revocation(inner)),
-        TrustError::NotAHash(_)
-        | TrustError::NamespaceBound { .. }
+        TrustError::Corrupt {
+            path,
+            why,
+            not_json: false,
+        } if is_fixed_store_reason(why) => {
+            store_damaged(&under(path, root), why)
+        }
+        TrustError::NotAHash(position) => trust_env_invalid(*position),
+        TrustError::NamespaceBound { .. }
         | TrustError::ReservedNamespace { .. }
-        | TrustError::NotPinned(_)
+        | TrustError::NotPinned { .. }
         | TrustError::Revoked(_)
-        | TrustError::TooLarge { .. } => e.to_string(),
-        _ => withheld(e.code().or_else(|| spawn_code(e)).unwrap_or(STORE_FAILED)),
+        | TrustError::TooLarge { .. }
+        | TrustError::TreeUnresolved(_)
+        | TrustError::KeyInvalid { .. }
+        | TrustError::FingerprintMismatch { .. }
+        | TrustError::RotationFile { .. }
+        | TrustError::RotationStatement { .. }
+        | TrustError::RevocationsMissing
+        // A parse or key failure can quote the statement, so only the fixed causes print.
+        | TrustError::Rotation(
+            SignError::BadSignature
+            | SignError::KeyNotPinned { .. }
+            | SignError::Mismatch(_)
+            | SignError::Rollback(_)
+            | SignError::StatementTooLarge,
+        ) => e.to_string(),
+        _ => withheld(code(e).unwrap_or(STORE_FAILED)),
     };
-    match e.code().or_else(|| spawn_code(e)) {
+    match code(e) {
         Some(code) => Ok(Reported::new(code, text)),
         None => Err(text),
     }
@@ -147,14 +250,48 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_cached_file_shows_its_path_as_external_and_never_in_full() {
+        let e = SyncError::CacheUnreadable {
+            id: "demo".parse().unwrap(),
+            path: std::path::PathBuf::from("/home/someone/cache/blobs/ab12"),
+            cause: crate::sync::CacheCause::Io {
+                kind: std::io::ErrorKind::PermissionDenied,
+                os_code: None,
+            },
+        };
+
+        let reported = sync(Path::new("/project"), &e);
+
+        assert_eq!(
+            slopvac_messages::Catalog::code(&reported),
+            "plugin-store-unreadable"
+        );
+        assert_eq!(
+            reported.to_string(),
+            "plugin `demo`: cannot read the cached file <external>/ab12: permission denied"
+        );
+    }
+
+    #[test]
     fn the_withheld_sentence_always_carries_the_code_it_was_given() {
         assert!(withheld("some-code").starts_with("some-code: "));
     }
 
     #[test]
+    fn a_bad_trust_env_entry_reports_its_code_and_position_and_never_the_entry() {
+        let e = crate::trust::parse_trust_env("sha256:secretsecret").unwrap_err();
+        let r = store(Path::new("/project"), &e).unwrap();
+        assert_eq!(slopvac_messages::Catalog::code(&r), "trust-env-invalid");
+        assert!(r.to_string().starts_with("entry 1 of SLOPVAC_TRUST"), "{r}");
+        // One wording: the library error and the reported failure read the same.
+        assert_eq!(r.to_string(), e.to_string());
+        assert!(!r.to_string().contains("secret"), "{r}");
+    }
+
+    #[test]
     fn a_refused_program_reports_the_spawn_code_not_the_store_code() {
         let e = TrustError::Program("/home/someone/prog".to_owned());
-        let r = store(&e).unwrap();
+        let r = store(Path::new("/project"), &e).unwrap();
         assert_eq!(slopvac_messages::Catalog::code(&r), "plugin-usage");
         assert_eq!(
             r.to_string(),
@@ -180,7 +317,7 @@ mod tests {
                 "trust-key-unusable",
             ),
         ] {
-            let r = store(&e).unwrap();
+            let r = store(Path::new("/project"), &e).unwrap();
             assert_eq!(slopvac_messages::Catalog::code(&r), code);
         }
     }
@@ -190,9 +327,10 @@ mod tests {
         let e = TrustError::Corrupt {
             path: "/x/trust.json".into(),
             why: "w".to_owned(),
+            not_json: false,
         };
         assert_eq!(
-            store(&e).unwrap_err(),
+            store(Path::new("/project"), &e).unwrap_err(),
             "plugins-store-failed: details are withheld because they can name paths outside the project"
         );
     }

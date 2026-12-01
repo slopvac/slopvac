@@ -93,10 +93,11 @@ pub(crate) enum TransportText {
     #[code("plugins-oci-media-type")]
     #[text("unsupported media type `{media_type}`")]
     OciMediaType { media_type: String },
-    /// A reference is malformed.
+    /// A reference is malformed. It names the reason only: the reference can carry a
+    /// credential (policies.md, section 1.7).
     #[code("plugins-oci-reference")]
-    #[text("reference `{reference}`: {reason}")]
-    OciReference { reference: String, reason: String },
+    #[text("invalid OCI reference: {reason}")]
+    OciReference { reason: String },
     /// A digest uses another algorithm.
     #[code("plugins-oci-digest-algorithm")]
     #[text("digest `{digest}` is not sha256")]
@@ -370,6 +371,18 @@ pub(crate) enum TransportText {
         path: String,
         detail: String,
     },
+    /// The buffer for a file the caller keeps in memory could not be allocated.
+    #[code("plugins-extract-capture-alloc")]
+    #[text("the buffer for a file held in memory could not be allocated")]
+    ExtractCaptureAlloc,
+    /// A file the caller keeps in memory is over the caller's limit.
+    #[code("plugins-extract-capture-limit")]
+    #[text("`{path}` is over the {cap} byte limit for a file held in memory")]
+    ExtractCaptureLimit {
+        #[display_path]
+        path: String,
+        cap: u64,
+    },
     /// A file exceeds the tree byte bound.
     #[code("plugins-extract-tree-size")]
     #[text("`{path}` exceeds the tree size bound")]
@@ -617,6 +630,10 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-oci-bad-tag")]
     #[text("bad tag")]
     OciBadTag,
+    /// A digest in a reference is not `sha256:` and 64 lowercase hex digits.
+    #[code("plugins-oci-bad-digest")]
+    #[text("bad digest")]
+    OciBadDigest,
     /// A reference needs a target.
     #[code("plugins-oci-target-required")]
     #[text("needs a tag or a digest")]
@@ -645,6 +662,18 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-oci-realm-missing")]
     #[text("bearer challenge without realm")]
     OciRealmMissing,
+    /// A registry body is not JSON at all.
+    #[code("plugins-oci-json-syntax")]
+    #[text("the body is not valid JSON")]
+    OciJsonSyntax,
+    /// A registry body ends before the JSON value does.
+    #[code("plugins-oci-json-ends")]
+    #[text("the JSON ends early")]
+    OciJsonEnds,
+    /// A registry body is JSON of the wrong shape.
+    #[code("plugins-oci-json-shape")]
+    #[text("a field is missing or has the wrong type or form")]
+    OciJsonShape,
     /// A token response is invalid JSON.
     #[code("plugins-oci-token-json")]
     #[text("token response is not JSON")]
@@ -897,6 +926,18 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-apply-editor-task")]
     #[text("editor task file")]
     ApplyEditorTask,
+}
+
+/// The safe reason for a body that failed to parse. The parser's own text quotes the input, so
+/// only the category of the failure is kept (policies, section 1.7).
+pub(crate) fn json_failure(e: &serde_json::Error) -> &'static str {
+    use serde_json::error::Category;
+    match e.classify() {
+        Category::Eof => TransportPhrase::OciJsonEnds,
+        Category::Data => TransportPhrase::OciJsonShape,
+        Category::Syntax | Category::Io => TransportPhrase::OciJsonSyntax,
+    }
+    .as_static()
 }
 
 pub(crate) fn oci_invalid(detail: &str) -> String {
@@ -1199,11 +1240,8 @@ mod tests {
                 "unsupported media type `x`",
             ),
             (
-                T::OciReference {
-                    reference: s("x"),
-                    reason: s("y"),
-                },
-                "reference `x`: y",
+                T::OciReference { reason: s("y") },
+                "invalid OCI reference: y",
             ),
             (
                 T::OciDigestAlgorithm { digest: s("x") },
@@ -1398,6 +1436,17 @@ mod tests {
                 "`x`: y",
             ),
             (
+                T::ExtractCaptureAlloc,
+                "the buffer for a file held in memory could not be allocated",
+            ),
+            (
+                T::ExtractCaptureLimit {
+                    path: s("x"),
+                    cap: 7,
+                },
+                "`x` is over the 7 byte limit for a file held in memory",
+            ),
+            (
                 T::ExtractTreeSize { path: s("x") },
                 "`x` exceeds the tree size bound",
             ),
@@ -1533,6 +1582,7 @@ mod tests {
             (P::OciBadHost, "bad registry host"),
             (P::OciBadRepository, "bad repository name"),
             (P::OciBadTag, "bad tag"),
+            (P::OciBadDigest, "bad digest"),
             (P::OciTargetRequired, "needs a tag or a digest"),
             (P::OciLocationUnusable, "unusable Location"),
             (P::OciTargetInsecure, "target is not HTTPS"),
@@ -1543,6 +1593,12 @@ mod tests {
             (P::OciRedirectCount, "more than 5 redirects"),
             (P::OciLocationMissing, "no Location header"),
             (P::OciRealmMissing, "bearer challenge without realm"),
+            (P::OciJsonSyntax, "the body is not valid JSON"),
+            (P::OciJsonEnds, "the JSON ends early"),
+            (
+                P::OciJsonShape,
+                "a field is missing or has the wrong type or form",
+            ),
             (P::OciTokenJson, "token response is not JSON"),
             (P::OciUploadLocation, "upload response without Location"),
             (P::OciUploadHost, "upload target is on another host"),

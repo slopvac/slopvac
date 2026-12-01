@@ -34,17 +34,18 @@ pub mod host;
 pub mod index;
 pub mod launch;
 pub mod lock;
+mod manifest_head;
 mod messages;
 pub mod oci;
 pub mod process;
 pub mod protocol;
 pub mod pyenv;
 pub mod revoke;
+mod run_copy;
 pub mod sign;
 pub mod strict;
 pub mod sync;
 pub mod trust;
-mod trusted_path;
 pub mod update;
 
 #[cfg(test)]
@@ -52,13 +53,18 @@ mod protocol_corpus;
 
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
-pub use cli::{Dirs, PluginLoader, Runner, command, config_id, config_range, run};
-pub use error::{PluginError, RpcError, StartError};
+pub use cli::{
+    Dirs, LoadError, PluginLoader, Runner, command, config_id, config_range, config_source,
+    preflight, run,
+};
+pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};
 pub use host::{
-    DrainHook, HostConfig, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate, Timeouts,
+    DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,
+    StderrLog, Timeouts,
 };
+pub use manifest_head::ManifestHead;
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;
 pub use process::{Teardown, kill_all_live};
-pub use protocol::{HookKind, PluginDeclaration};
+pub use protocol::{HookKind, PluginDeclaration, ProtocolMessage};

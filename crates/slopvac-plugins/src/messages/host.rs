@@ -260,12 +260,18 @@ pub(crate) enum HostText {
         #[count]
         limit: u32,
     },
-    /// A message could not be encoded.
+    /// A message could not be encoded. Only the kind and the position of the failure show.
     #[code("plugins-host-encode-message")]
-    #[text("cannot encode message: {error}")]
+    #[text("cannot encode message: {category} error at line {line}, column {column}")]
     EncodeMessage {
-        /// The encoder error.
-        error: String,
+        /// The failure category.
+        category: String,
+        /// One-based line, or 0 without a position.
+        #[count]
+        line: usize,
+        /// One-based column, or 0 without a position.
+        #[count]
+        column: usize,
     },
     /// A message is larger than the negotiated limit.
     #[code("plugins-host-bytes-exceed")]
@@ -710,6 +716,14 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-shut-down")]
     #[text("the plugin has shut down")]
     ShutDown,
+    /// The answer to `shutdown` was not `null`.
+    #[code("plugins-host-shutdown-not-null")]
+    #[text("the answer to shutdown is not null")]
+    ShutdownNotNull,
+    /// A `provider/complete` request named no model.
+    #[code("plugins-host-complete-model-missing")]
+    #[text("a provider/complete request needs a model")]
+    CompleteModelMissing,
     /// The exit status is not known.
     #[code("plugins-host-status-unknown")]
     #[text("status unknown")]
@@ -754,6 +768,10 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-stderr-cap")]
     #[text("standard error volume cap reached")]
     StderrCap,
+    /// A line of standard error that the debug log shows by its length only.
+    #[code("plugins-host-stderr-line-withheld")]
+    #[text("a standard error line, withheld because it can quote the document")]
+    StderrLineWithheld,
     /// A write to the plugin blocked.
     #[code("plugins-host-write-blocked")]
     #[text("the write to the plugin blocked")]
@@ -1084,6 +1102,16 @@ pub(crate) fn message_too_large(detail: &str) -> String {
     .to_string()
 }
 
+/// The detail of an encode failure: its category and position, never the encoder's own text.
+pub(crate) fn encode_cause(category: &str, line: usize, column: usize) -> String {
+    HostText::EncodeMessage {
+        category: category.to_owned(),
+        line,
+        column,
+    }
+    .to_string()
+}
+
 pub(crate) fn plugin_usage(detail: &str) -> String {
     HostMessage::PluginUsage {
         detail: esc(detail),
@@ -1386,8 +1414,12 @@ mod tests {
                 "more than 8 unsolicited messages",
             ),
             (
-                HostText::EncodeMessage { error: s("e") },
-                "cannot encode message: e",
+                HostText::EncodeMessage {
+                    category: s("Data"),
+                    line: 2,
+                    column: 3,
+                },
+                "cannot encode message: Data error at line 2, column 3",
             ),
             (
                 HostText::BytesExceed { bytes: 9, max: 8 },
@@ -1643,6 +1675,14 @@ mod tests {
     fn every_phrase_keeps_its_text_and_is_registered() {
         let table: Vec<(HostPhrase, &str)> = vec![
             (HostPhrase::ShutDown, "the plugin has shut down"),
+            (
+                HostPhrase::ShutdownNotNull,
+                "the answer to shutdown is not null",
+            ),
+            (
+                HostPhrase::CompleteModelMissing,
+                "a provider/complete request needs a model",
+            ),
             (HostPhrase::StatusUnknown, "status unknown"),
             (HostPhrase::Closed, "plugin is closed"),
             (HostPhrase::Dropped, "plugin dropped"),
@@ -1663,6 +1703,10 @@ mod tests {
             (HostPhrase::BudgetExceeded, "whole-run budget exceeded"),
             (HostPhrase::StdoutCap, "standard output volume cap reached"),
             (HostPhrase::StderrCap, "standard error volume cap reached"),
+            (
+                HostPhrase::StderrLineWithheld,
+                "a standard error line, withheld because it can quote the document",
+            ),
             (HostPhrase::WriteBlocked, "the write to the plugin blocked"),
             (HostPhrase::NoSlot, "no request slot became free"),
             (HostPhrase::Unknown, "unknown"),

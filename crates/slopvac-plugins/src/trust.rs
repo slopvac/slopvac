@@ -1,17 +1,19 @@
 //! The trust store: which plugin contents the user has approved.
 //!
 //! Trust is a content hash recorded by `slopvac plugins trust` (mise-style, no
-//! prompts). Nothing else writes it: [`TrustGate::check`] only reads, and the
-//! fetch, sync and update code has no handle to [`TrustStore::record`]. CI can
+//! prompts). Nothing else writes it: [`TrustGate::check`] only reads the store,
+//! and the fetch, sync and update code has no handle to [`TrustStore::record`].
+//! A check that allows a spawn writes the private copy of the tree that the
+//! plugin runs from, in the run directory ([`TrustGate::with_run_dir`]). CI can
 //! name hashes in `SLOPVAC_TRUST`. The store lives in the user's state
 //! directory. A file with the same name in a project is never read.
 //!
 //! The trust hash covers everything that can execute or change what executes
-//! (threat model section 5.4): the verified tree hash, the declaration, the
-//! program and its arguments, the environment names and values and the `PATH`
-//! passed to the plugin, the manifest digest and the publisher key, plus the
-//! interpreter identity and environment listing of a managed Python
-//! environment ([`crate::pyenv`]). Any change revokes trust.
+//! (threat model section 5.4): the verified tree hash and the tree's canonical
+//! location, the declaration, the program and its arguments, the environment
+//! names and values and the `PATH` passed to the plugin, the manifest digest
+//! and the publisher key, plus the interpreter identity and environment listing
+//! of a managed Python environment ([`crate::pyenv`]). Any change revokes trust.
 //!
 //! Environment values enter the hash only as HMAC-SHA256 commitments under a
 //! per-user key kept in the store (see [`TrustKey`]), so a credential in a
@@ -46,15 +48,17 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::error::PluginError;
-use crate::extract::{ExtractError, TreeHash, tree_hash, verify_tree};
-use crate::host::{PluginSpec, SpawnGate};
+use crate::extract::{ExtractError, TreeHash, tree_snapshot, verify_tree};
+use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::PluginDeclaration;
 use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime};
-use crate::revoke::{RevocationError, RevocationList, Revocations};
+use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
+use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
 use crate::sign::{
-    PublicKey, RotationProof, SignError, canonical_json, is_reserved_namespace, verify_rotation,
+    PinScope, PublicKey, RotationCause, RotationProof, SignError, canonical_json,
+    is_reserved_namespace, verify_rotation,
 };
 
 mod key;
@@ -64,17 +68,24 @@ pub use key::TrustKey;
 const FILE_NAME: &str = "trust.json";
 const LOCK_NAME: &str = "trust.lock";
 const MAX_STORE_BYTES: u64 = 8 << 20;
+/// The version this build writes. Version 2 added the registry host of each key pin.
+const SCHEMA_VERSION: u32 = 2;
 
 /// Errors from the trust store and its inputs.
 #[derive(Debug, Error)]
 pub enum TrustError {
     /// The store file is unreadable or invalid. The run exits 2; it is never treated as empty.
-    #[error("{}", messages::store_damaged(.path, .why))]
+    /// The text names the file as `<external>/<file name>`, because the store is in the state
+    /// directory, outside every project (policies section 1.7).
+    #[error("{}", messages::store_damaged(&slopvac_fs::display_external(.path), .why))]
     Corrupt {
         /// The file.
         path: PathBuf,
-        /// What is wrong.
+        /// What is wrong, as a fixed phrase that quotes nothing from the file.
         why: String,
+        /// The text does not parse as JSON. A command then withholds even the fixed reason,
+        /// because the parser's text can quote the file.
+        not_json: bool,
     },
     /// A file system operation failed.
     #[error("{}", messages::trust_io(.what, &.source.to_string()))]
@@ -85,12 +96,15 @@ pub enum TrustError {
         #[source]
         source: io::Error,
     },
-    /// `SLOPVAC_TRUST` named something other than a content hash.
-    #[error("{}", messages::not_a_hash(.0))]
-    NotAHash(String),
-    /// A namespace already has a different pinned key.
-    #[error("{}", messages::namespace_bound(.namespace, .existing))]
+    /// An entry of `SLOPVAC_TRUST` is not a content hash. The value is the entry's one-based
+    /// position, never the entry, which may be a secret (policies.md, section 1.7).
+    #[error("{}", messages::not_a_hash(*.0))]
+    NotAHash(usize),
+    /// The pair of registry host and namespace already has a different pinned key.
+    #[error("{}", messages::namespace_bound(.registry, .namespace, .existing))]
     NamespaceBound {
+        /// The registry host.
+        registry: String,
         /// The namespace.
         namespace: String,
         /// Fingerprint of the key that holds it.
@@ -114,17 +128,62 @@ pub enum TrustError {
     /// The managed Python environment failed its full check.
     #[error(transparent)]
     PythonEnv(#[from] PyEnvError),
-    /// A rotation statement failed verification.
-    #[error("{}", messages::rotation_refused(&.0.to_string()))]
+    /// A rotation statement failed verification. A `notBefore` that is not later than the
+    /// pin's is a rollback; any other failure makes the rotation invalid.
+    #[error("{}", messages::rotation_refused(.0))]
     Rotation(SignError),
-    /// A rotation names a namespace that has no pinned key to rotate from.
-    #[error("{}", messages::not_pinned(.0))]
-    NotPinned(String),
+    /// The rotation statement cannot be a rotation. The cause is a kind only, because the
+    /// parser's text can quote the statement.
+    #[error("{}", messages::rotation_statement_refused(*.cause))]
+    RotationStatement {
+        /// Why, as a kind with a fixed text.
+        #[source]
+        cause: RotationCause,
+    },
+    /// A rotation file cannot be read or is over its cap.
+    #[error("{}", messages::rotation_file(.file, *.cause))]
+    RotationFile {
+        /// The file, shown under the project root or as `<external>/<file name>`.
+        file: String,
+        /// Why, as a kind with no path and no bytes from the file.
+        #[source]
+        cause: FileCause,
+    },
+    /// A rotation names a pair of registry host and namespace that has no pinned key.
+    #[error("{}", messages::not_pinned(.registry, .namespace))]
+    NotPinned {
+        /// The registry host.
+        registry: String,
+        /// The namespace.
+        namespace: String,
+    },
+    /// The key file that `plugins pin --key` names cannot be used.
+    #[error("{}", messages::key_invalid(.file, .why))]
+    KeyInvalid {
+        /// The file, shown under the project root or as `<external>/<file name>`.
+        file: String,
+        /// Why, as a fixed phrase that quotes nothing from the file.
+        why: String,
+        /// The same cause as a kind with no path and no bytes from the file.
+        #[source]
+        cause: FileCause,
+    },
+    /// The key does not have the fingerprint that the command names.
+    #[error("{}", messages::fingerprint_mismatch(.expected, .actual))]
+    FingerprintMismatch {
+        /// The fingerprint the command names.
+        expected: String,
+        /// The fingerprint of the key.
+        actual: String,
+    },
+    /// No revocation list was ever fetched, so a rotation cannot rule out a revoked key.
+    #[error("{}", messages::rotation_revocations_missing())]
+    RevocationsMissing,
     /// The revocation cache could not be read or verified. Spawns are refused.
     #[error(transparent)]
     Revocation(RevocationError),
-    /// The revocation list names a key the operation needs.
-    #[error("{}", messages::revoked(.0))]
+    /// The revocation list names a key id of the rotation.
+    #[error("{}", messages::rotation_key_revoked(.0))]
     Revoked(String),
     /// A write would push the store past the size the reader accepts.
     #[error("{}", messages::store_too_large(*.bytes))]
@@ -138,6 +197,10 @@ pub enum TrustError {
         /// The key file as policies section 1.7 shows a path outside the project.
         file: String,
     },
+    /// The verified tree has no canonical UTF-8 path, so its location cannot enter the trust
+    /// hash. Only the kind of the failure is kept: an `io` error here can carry the path.
+    #[error("{}", messages::tree_unresolved(*.0))]
+    TreeUnresolved(io::ErrorKind),
     /// A trust record was made under another key than the one in the store.
     #[error("{}", messages::key_mismatch())]
     KeyMismatch,
@@ -152,14 +215,88 @@ pub enum TrustError {
 }
 
 impl TrustError {
+    /// Whether this is a damaged store whose damage is a pin holding a key that is not a
+    /// minisign public key.
+    #[must_use]
+    pub fn is_invalid_pin_key(&self) -> bool {
+        matches!(self, Self::Corrupt { why, .. } if why == TrustPhrase::StorePinKey.as_static())
+    }
+
     /// The stable error code (policies.md section 3.5) where one exists.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::ReservedNamespace { .. } => Some(codes::NAMESPACE_RESERVED),
+            Self::KeyInvalid { .. } => Some(codes::KEY_INVALID),
+            Self::FingerprintMismatch { .. } => Some(codes::KEY_FINGERPRINT_MISMATCH),
+            Self::NamespaceBound { .. } => Some(codes::NAMESPACE_BOUND),
+            Self::NotPinned { .. } => Some(codes::NAMESPACE_NOT_PINNED),
+            Self::Rotation(SignError::Rollback(_)) => Some(codes::ROTATION_ROLLBACK),
+            Self::Rotation(_) | Self::RotationStatement { .. } | Self::RotationFile { .. } => {
+                Some(codes::ROTATION_INVALID)
+            }
+            Self::Revoked(_) => Some(codes::ROTATION_KEY_REVOKED),
+            Self::RevocationsMissing => Some(codes::ROTATION_REVOCATIONS_MISSING),
+            Self::NotAHash(_) => Some(codes::TRUST_ENV_INVALID),
             _ => None,
         }
     }
+}
+
+/// Why a file that `plugins pin` or `plugins rotate` names cannot be used, kept as a kind only.
+///
+/// It holds no path and no bytes from the file, because the refusal can reach a log or an error
+/// chain (policies section 1.7). The path the user named is in the refusal's own text, shown
+/// under the project root or as `<external>/<file name>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum FileCause {
+    /// The confined read refused the file or failed: not found, not a regular file, over the
+    /// cap, not UTF-8, a link, or another failure.
+    #[error("{0}")]
+    Read(slopvac_fs::InputKind),
+    /// The read failed with this I/O error kind.
+    #[error("{0}")]
+    Io(io::ErrorKind),
+    /// The file holds no minisign public key.
+    #[error("{}", TrustPhrase::KeyFileNoKey.as_static())]
+    NoKey,
+}
+
+impl FileCause {
+    /// Whether the file is not a regular file: a FIFO, socket, device, directory or a link.
+    pub(crate) fn is_not_regular(self) -> bool {
+        matches!(
+            self,
+            Self::Read(slopvac_fs::InputKind::NotRegular | slopvac_fs::InputKind::Symlink)
+        )
+    }
+
+    fn of(e: &slopvac_fs::Error) -> Self {
+        match e {
+            slopvac_fs::Error::Input {
+                kind: slopvac_fs::InputKind::Io,
+                ..
+            }
+            | slopvac_fs::Error::Io { .. }
+            | slopvac_fs::Error::Read { .. } => std::error::Error::source(e)
+                .and_then(|s| s.downcast_ref::<io::Error>())
+                .map_or(Self::Read(slopvac_fs::InputKind::Io), |s| {
+                    Self::Io(s.kind())
+                }),
+            slopvac_fs::Error::CapExceeded { .. } => Self::Read(slopvac_fs::InputKind::TooLarge),
+            slopvac_fs::Error::NotUtf8 { .. } => Self::Read(slopvac_fs::InputKind::NotUtf8),
+            _ => Self::Read(e.input_kind().unwrap_or(slopvac_fs::InputKind::Io)),
+        }
+    }
+}
+
+/// Read a file that `plugins pin` or `plugins rotate` names, under `cap`, through the shared
+/// confined reader (policies section 1.9): the open does not block, so a FIFO with no writer is
+/// refused at once, and only a regular file is read.
+fn read_named(path: &Path, cap: u64) -> Result<String, FileCause> {
+    slopvac_fs::read_capped_regular_to_string(path, cap, slopvac_fs::ReadOptions::new())
+        .map_err(|e| FileCause::of(&e))
 }
 
 fn io_err(what: impl Into<String>) -> impl FnOnce(io::Error) -> TrustError {
@@ -174,6 +311,9 @@ pub struct TrustInputs<'a> {
     pub name: &'a str,
     /// Hash of the verified, extracted tree.
     pub tree: &'a TreeHash,
+    /// The canonical path of that tree, which is the plugin's working directory. The same
+    /// tree at another location is another trust hash.
+    pub location: &'a str,
     /// The declaration from the trusted manifest.
     pub declaration: &'a PluginDeclaration,
     /// The tagged program identity: `tree:<relative path>` or `external:<absolute path>`.
@@ -196,6 +336,27 @@ pub struct TrustInputs<'a> {
 
 /// The trust hash of a plugin.
 ///
+/// The hash is the SHA-256 of the canonical JSON (keys sorted by byte, no white space) of one
+/// object, version 3. Its keys, in the order the canonical form writes them:
+///
+/// - `args`: the arguments, in order;
+/// - `declaration`: the declaration as it serialises;
+/// - `env`: `[name, commitment]` pairs sorted by name. Each commitment is the lowercase hex
+///   HMAC-SHA256, under the trust key, of `slopvac trust env v1`, NUL, the name, NUL and the
+///   value;
+/// - `environment`: the managed environment digest, or `null`;
+/// - `interpreter`: the managed interpreter identity, or `null`;
+/// - `key`: the publisher key fingerprint, or `null`;
+/// - `location`: the canonical path of the tree;
+/// - `manifest`: the OCI manifest digest, or `null`;
+/// - `name`: the plugin name;
+/// - `path`: the `PATH` passed to the plugin;
+/// - `program`: the tagged program identity;
+/// - `tree`: the tree hash;
+/// - `v`: the version, `3`.
+///
+/// A hash made under another version matches none of these, so an earlier approval fails closed.
+///
 /// Each environment value enters as an HMAC under `key` (see [`TrustKey`]), so
 /// the hash commits to the value without letting anyone test a guess for it.
 ///
@@ -210,9 +371,10 @@ pub fn trust_hash(i: &TrustInputs<'_>, key: &TrustKey) -> Digest {
         .collect();
     env.sort_unstable();
     let doc = json!({
-        "v": 2,
+        "v": 3,
         "name": i.name,
         "tree": i.tree.as_str(),
+        "location": i.location,
         "declaration": serde_json::to_value(i.declaration).expect("declaration serialises"),
         "program": i.program,
         "args": i.args,
@@ -330,6 +492,9 @@ pub struct TrustRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyPin {
+    /// Registry host the pin applies to, in ASCII lowercase. Required: a pin without a host
+    /// does not parse, so the store is reported as damaged and never read as wider trust.
+    pub registry: String,
     /// Namespace the key signs.
     pub namespace: String,
     /// SHA-256 fingerprint shown to the user.
@@ -342,6 +507,14 @@ pub struct KeyPin {
     /// rotation must be newer. A first pin has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_before: Option<String>,
+}
+
+impl KeyPin {
+    /// The pair of registry host and namespace this pin binds.
+    #[must_use]
+    pub fn scope(&self) -> PinScope {
+        PinScope::new(&self.registry, &self.namespace)
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -370,18 +543,144 @@ fn parse_store_file(raw: &[u8], path: &Path) -> Result<StoreFile, TrustError> {
     let corrupt = |why: String| TrustError::Corrupt {
         path: path.to_owned(),
         why,
+        not_json: false,
     };
     if raw.len() as u64 > MAX_STORE_BYTES {
         return Err(corrupt(TrustPhrase::StoreOverCap.as_static().into()));
     }
+    // The parser's text can quote the file, so a failure keeps a fixed phrase only.
+    let invalid = |_| corrupt(TrustPhrase::StoreInvalid.as_static().into());
     let mut value: serde_json::Value =
-        serde_json::from_slice(raw).map_err(|e| corrupt(e.to_string()))?;
+        serde_json::from_slice(raw).map_err(|_| TrustError::Corrupt {
+            path: path.to_owned(),
+            why: TrustPhrase::StoreInvalid.as_static().into(),
+            not_json: true,
+        })?;
     strip_extension_keys(&mut value);
-    let parsed: StoreFile = serde_json::from_value(value).map_err(|e| corrupt(e.to_string()))?;
-    if parsed.schema_version != 1 {
+    // Only version 2 is a trust store. Any other version, and a pin without a registry host,
+    // is a damaged store: nothing is migrated and nothing is read as a pin on every host.
+    if value.get("schema_version") != Some(&serde_json::Value::from(SCHEMA_VERSION)) {
         return Err(corrupt(TrustPhrase::StoreSchema.as_static().into()));
     }
-    Ok(parsed)
+    let no_host = value
+        .get("pins")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|pins| {
+            pins.iter()
+                .any(|p| p.is_object() && p.get("registry").is_none())
+        });
+    if no_host {
+        return Err(corrupt(TrustPhrase::StorePinNoHost.as_static().into()));
+    }
+    let file: StoreFile = serde_json::from_value(value).map_err(invalid)?;
+    // Two pins for one pair, such as `ghcr.io` and `ghcr.io:443`, would let two keys sign for
+    // it, and a rotation would replace only one of them.
+    let mut scopes = std::collections::BTreeSet::new();
+    if !file.pins.iter().all(|p| scopes.insert(p.scope())) {
+        return Err(corrupt(TrustPhrase::StorePinDuplicate.as_static().into()));
+    }
+    // Every pin and every record is checked on each read, so no snapshot and no change goes
+    // ahead on a store that is damaged outside the entry it touches.
+    if file
+        .pins
+        .iter()
+        .any(|p| PublicKey::from_base64(&p.key).is_err())
+    {
+        return Err(corrupt(TrustPhrase::StorePinKey.as_static().into()));
+    }
+    if file.records.iter().any(|r| Digest::parse(&r.hash).is_err()) {
+        return Err(corrupt(TrustPhrase::StoreRecordHash.as_static().into()));
+    }
+    Ok(file)
+}
+
+/// Whether `why`, the reason of a [`TrustError::Corrupt`], is one of the store reader's fixed
+/// reasons, which hold no text from the file and can be shown.
+pub(crate) fn is_fixed_store_reason(why: &str) -> bool {
+    [
+        TrustPhrase::StoreOverCap,
+        TrustPhrase::StoreSchema,
+        TrustPhrase::StorePinNoHost,
+        TrustPhrase::StorePinDuplicate,
+        TrustPhrase::StoreInvalid,
+        TrustPhrase::StorePinKey,
+        TrustPhrase::StoreRecordHash,
+    ]
+    .iter()
+    .any(|p| p.as_static() == why)
+}
+
+/// Largest key file that `plugins pin --key` reads.
+pub const MAX_KEY_FILE_BYTES: u64 = 4 * 1024;
+
+/// Largest rotation statement or signature file that `plugins rotate` reads.
+pub const MAX_ROTATION_FILE_BYTES: u64 = 4 * 1024;
+
+/// One file that `plugins rotate` reads: where it is, and how messages name it (under the
+/// project root, or as `<external>/<file name>`).
+#[derive(Debug, Clone, Copy)]
+pub struct NamedFile<'a> {
+    /// The path to read.
+    pub path: &'a Path,
+    /// The path as messages show it.
+    pub shown: &'a str,
+}
+
+/// The three files of a rotation: the statement and its two signatures.
+#[derive(Debug, Clone, Copy)]
+pub struct RotationFiles<'a> {
+    /// The canonical rotation statement.
+    pub statement: NamedFile<'a>,
+    /// The `.minisig` text by the pinned key.
+    pub old_signature: NamedFile<'a>,
+    /// The `.minisig` text by the new key.
+    pub new_signature: NamedFile<'a>,
+}
+
+/// A rotation that replaced a pin.
+#[derive(Debug, Clone)]
+pub struct Rotated {
+    /// The new pin.
+    pub pin: KeyPin,
+    /// The fingerprint of the key it replaced.
+    pub old_fingerprint: String,
+    /// Revocation notices to print, such as a stale cached list. They do not block.
+    pub notices: Vec<RevocationNotice>,
+}
+
+/// The new key of a rotation statement, or the scrubbed cause of a statement that cannot be one.
+fn rotation_new_key(statement: &[u8]) -> Result<PublicKey, TrustError> {
+    crate::sign::rotation_new_key(statement)
+        .map_err(|cause| TrustError::RotationStatement { cause })
+}
+
+fn read_rotation_file(file: NamedFile<'_>) -> Result<String, TrustError> {
+    read_named(file.path, MAX_ROTATION_FILE_BYTES).map_err(|cause| TrustError::RotationFile {
+        file: file.shown.to_owned(),
+        cause,
+    })
+}
+
+pub(crate) fn reject_reserved(scope: &PinScope) -> Result<(), TrustError> {
+    if is_reserved_namespace(scope.namespace()) {
+        return Err(TrustError::ReservedNamespace {
+            namespace: scope.namespace().to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// `key` must have the fingerprint that the command names, compared byte for byte.
+fn check_fingerprint(expected: &str, key: &PublicKey) -> Result<(), TrustError> {
+    let actual = key.fingerprint();
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(TrustError::FingerprintMismatch {
+            expected: expected.to_owned(),
+            actual,
+        })
+    }
 }
 
 /// Largest trust store file the reader accepts.
@@ -397,7 +696,8 @@ pub struct TrustSnapshot {
 }
 
 /// Parse the bytes of a trust store file with the rules the store itself applies: at most
-/// [`MAX_STORE_FILE_BYTES`], unknown keys refused, `x-` keys ignored, `schema_version` 1.
+/// [`MAX_STORE_FILE_BYTES`], unknown keys refused, `x-` keys ignored, `schema_version` 2, and a
+/// registry host on every key pin.
 ///
 /// The caller supplies the bytes, so it can read them without blocking and under its own size
 /// cap. `path` only names the file in the error.
@@ -435,7 +735,7 @@ impl TrustStore {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Ok(StoreFile {
-                    schema_version: 1,
+                    schema_version: SCHEMA_VERSION,
                     ..StoreFile::default()
                 });
             }
@@ -449,6 +749,7 @@ impl TrustStore {
             return Err(TrustError::Corrupt {
                 path,
                 why: TrustPhrase::StoreOverCap.as_static().into(),
+                not_json: false,
             });
         }
         parse_store_file(&raw, &path)
@@ -474,12 +775,31 @@ impl TrustStore {
         f: impl FnOnce(&mut StoreFile) -> Result<T, TrustError>,
     ) -> Result<T, TrustError> {
         let lock = self.lock()?;
+        let out = self.update_held(&lock, f);
+        drop(lock);
+        out
+    }
+
+    /// [`Self::update`] for a caller that already holds the store lock (`_lock`, from
+    /// [`Self::lock`]) and keeps it after the write.
+    fn update_held<T>(
+        &self,
+        _lock: &File,
+        f: impl FnOnce(&mut StoreFile) -> Result<T, TrustError>,
+    ) -> Result<T, TrustError> {
         let mut file = self.read()?;
-        let out = f(&mut file)?;
-        let bytes = serde_json::to_vec_pretty(&file).map_err(|e| TrustError::Corrupt {
+        let encode = |_| TrustError::Corrupt {
             path: self.path(),
-            why: e.to_string(),
-        })?;
+            why: TrustPhrase::StoreInvalid.as_static().into(),
+            not_json: false,
+        };
+        let before = serde_json::to_vec_pretty(&file).map_err(encode)?;
+        let out = f(&mut file)?;
+        let bytes = serde_json::to_vec_pretty(&file).map_err(encode)?;
+        if bytes == before && self.path().exists() {
+            // Nothing changed: the file is not rewritten, so a version 1 file keeps its form.
+            return Ok(out);
+        }
         if bytes.len() as u64 > MAX_STORE_BYTES {
             return Err(TrustError::TooLarge { bytes: bytes.len() });
         }
@@ -497,7 +817,6 @@ impl TrustStore {
             what: TrustPhrase::ReplaceStore.as_static().into(),
             source: e.error,
         })?;
-        drop(lock);
         Ok(out)
     }
 
@@ -523,7 +842,7 @@ impl TrustStore {
     /// Lock, read or write failures.
     pub fn record(&self, rec: TrustRecord) -> Result<(), TrustError> {
         self.update(|f| {
-            f.schema_version = 1;
+            f.schema_version = SCHEMA_VERSION;
             f.records.retain(|r| r.hash != rec.hash);
             f.records.push(rec);
             Ok(())
@@ -542,36 +861,41 @@ impl TrustStore {
         })
     }
 
-    /// Pin a publisher key for a namespace. The first pin binds the namespace to
-    /// the key; a different key needs a rotation statement ([`Self::rotate_key`]).
+    /// Pin a publisher key for one pair of registry host and namespace. The first pin binds
+    /// the pair to the key; a different key needs a rotation statement
+    /// ([`Self::rotate_key`]). A pin on one host never binds the namespace on another.
     ///
     /// # Errors
-    /// [`TrustError::NamespaceBound`] when the namespace has another key,
+    /// [`TrustError::NamespaceBound`] when the pair has another key,
     /// [`TrustError::ReservedNamespace`] for `slopvac` and `core`.
-    pub fn pin_key(&self, namespace: &str, key_b64: &str, now: &str) -> Result<KeyPin, TrustError> {
+    pub fn pin_key(
+        &self,
+        scope: &PinScope,
+        key: &PublicKey,
+        now: &str,
+    ) -> Result<KeyPin, TrustError> {
+        let namespace = scope.namespace();
         if is_reserved_namespace(namespace) {
             return Err(TrustError::ReservedNamespace {
                 namespace: namespace.to_owned(),
             });
         }
-        let key = PublicKey::from_base64(key_b64).map_err(|e| TrustError::Corrupt {
-            path: self.path(),
-            why: e.to_string(),
-        })?;
         let pin = KeyPin {
+            registry: scope.registry().to_owned(),
             namespace: namespace.to_owned(),
             fingerprint: key.fingerprint(),
-            key: key_b64.trim().to_owned(),
+            key: key.to_base64(),
             pinned_at: now.to_owned(),
             not_before: None,
         };
         self.update(|f| {
-            f.schema_version = 1;
-            if let Some(existing) = f.pins.iter().find(|p| p.namespace == namespace) {
+            f.schema_version = SCHEMA_VERSION;
+            if let Some(existing) = f.pins.iter().find(|p| p.scope() == *scope) {
                 if existing.fingerprint == pin.fingerprint {
                     return Ok(existing.clone());
                 }
                 return Err(TrustError::NamespaceBound {
+                    registry: scope.registry().to_owned(),
                     namespace: namespace.to_owned(),
                     existing: existing.fingerprint.clone(),
                 });
@@ -581,7 +905,105 @@ impl TrustStore {
         })
     }
 
-    /// Replace the key pinned for `namespace` with the new key of a rotation.
+    /// Pin the key in `file` for the pair `scope`, after checking that it has `fingerprint`.
+    ///
+    /// The steps run in this order, and the first failure stops the call: a reserved
+    /// namespace is refused before the file is read; the file is read under
+    /// [`MAX_KEY_FILE_BYTES`] and must hold a minisign public key (a `minisign.pub` file or
+    /// its base64 line alone); its fingerprint must equal `fingerprint`; then the pin is
+    /// written as [`Self::pin_key`] writes it. `shown` names the file in errors, under the
+    /// project root or as `<external>/<file name>`, and no error quotes the file.
+    ///
+    /// # Errors
+    /// [`TrustError::ReservedNamespace`], [`TrustError::KeyInvalid`],
+    /// [`TrustError::FingerprintMismatch`], [`TrustError::NamespaceBound`], plus store failures.
+    pub fn pin_key_file(
+        &self,
+        scope: &PinScope,
+        fingerprint: &str,
+        file: &Path,
+        shown: &str,
+        now: &str,
+    ) -> Result<KeyPin, TrustError> {
+        reject_reserved(scope)?;
+        let invalid = |cause: FileCause| {
+            let why = match cause {
+                _ if cause.is_not_regular() => TrustPhrase::FileNotRegular,
+                FileCause::Read(slopvac_fs::InputKind::TooLarge) => TrustPhrase::KeyFileOverCap,
+                FileCause::Read(slopvac_fs::InputKind::NotUtf8) | FileCause::NoKey => {
+                    TrustPhrase::KeyFileNoKey
+                }
+                _ => TrustPhrase::KeyFileUnreadable,
+            };
+            TrustError::KeyInvalid {
+                file: shown.to_owned(),
+                why: why.as_static().to_owned(),
+                cause,
+            }
+        };
+        let text = read_named(file, MAX_KEY_FILE_BYTES).map_err(invalid)?;
+        // The parse error can quote the file, so only its kind is kept.
+        let key = PublicKey::from_pub_file(&text).map_err(|_| invalid(FileCause::NoKey))?;
+        check_fingerprint(fingerprint, &key)?;
+        self.pin_key(scope, &key, now)
+    }
+
+    /// Rotate the pin of the pair `scope` from the three files of a rotation, after checking
+    /// that the new key has `fingerprint`. Nothing is fetched.
+    ///
+    /// The steps run in this order, and the first failure stops the call: a reserved
+    /// namespace is refused before any file is read; each file is read under
+    /// [`MAX_ROTATION_FILE_BYTES`], and the statement's `newKey` must parse; its fingerprint
+    /// must equal `fingerprint`; the store lock and then the revocation cache lock are taken and
+    /// held through the pin write; the cached revocation list is read, and a machine that never
+    /// fetched one is refused; then [`Self::rotate_key`] checks the pin, the proof and the
+    /// revocation list, and replaces the pin.
+    ///
+    /// # Errors
+    /// [`TrustError::ReservedNamespace`], [`TrustError::RotationFile`],
+    /// [`TrustError::RotationStatement`], [`TrustError::FingerprintMismatch`],
+    /// [`TrustError::Revocation`] for a damaged cache, [`TrustError::RevocationsMissing`], and
+    /// the errors of [`Self::rotate_key`].
+    pub fn rotate_key_files(
+        &self,
+        scope: &PinScope,
+        fingerprint: &str,
+        files: &RotationFiles<'_>,
+        revocations: &Revocations,
+        now: &str,
+    ) -> Result<Rotated, TrustError> {
+        reject_reserved(scope)?;
+        let statement = read_rotation_file(files.statement)?;
+        let old_signature = read_rotation_file(files.old_signature)?;
+        let new_signature = read_rotation_file(files.new_signature)?;
+        let new_key = rotation_new_key(statement.as_bytes())?;
+        check_fingerprint(fingerprint, &new_key)?;
+        // The list is read under the store lock and the cache lock, and both are held through
+        // the pin write, so a refresh that caches a newer list while this call waits is the
+        // list it checks.
+        let store_lock = self.lock()?;
+        let cache_lock = revocations.lock().map_err(TrustError::Revocation)?;
+        let current = revocations.cached().map_err(TrustError::Revocation)?;
+        if current.fetched_at.is_none() {
+            return Err(TrustError::RevocationsMissing);
+        }
+        let proof = RotationProof {
+            statement: statement.as_bytes(),
+            old_signature: &old_signature,
+            new_signature: &new_signature,
+            new_key: &new_key,
+        };
+        let (old, pin) = self.rotate_held(&store_lock, scope, &proof, &current.list, now)?;
+        drop(cache_lock);
+        drop(store_lock);
+        Ok(Rotated {
+            pin,
+            old_fingerprint: old.fingerprint,
+            notices: current.notices,
+        })
+    }
+
+    /// Replace the key pinned for the pair `scope` with the new key of a rotation.
     ///
     /// This is the pinning command's confirmation step: the caller has shown
     /// `proof.new_key`'s fingerprint first. Under the store lock it verifies the
@@ -591,61 +1013,100 @@ impl TrustStore {
     /// key (K5). The new pin records the rotation's `notBefore`.
     ///
     /// # Errors
-    /// [`TrustError::NotPinned`] for a namespace with no pin,
+    /// [`TrustError::ReservedNamespace`] for `slopvac` and `core`, before the store is read,
+    /// [`TrustError::NotPinned`] for a pair with no pin,
+    /// [`TrustError::RotationStatement`] for a statement that cannot be a rotation,
     /// [`TrustError::Rotation`] for a proof that fails verification,
     /// [`TrustError::Revoked`] for a revoked key, plus store failures.
     pub fn rotate_key(
         &self,
-        namespace: &str,
+        scope: &PinScope,
         proof: &RotationProof<'_>,
         revoked: &RevocationList,
         now: &str,
     ) -> Result<KeyPin, TrustError> {
+        reject_reserved(scope)?;
+        let lock = self.lock()?;
+        let out = self.rotate_held(&lock, scope, proof, revoked, now);
+        drop(lock);
+        out.map(|(_, new)| new)
+    }
+
+    /// The rotation itself, under the store lock the caller holds: the pin before and the pin
+    /// after.
+    fn rotate_held(
+        &self,
+        lock: &File,
+        scope: &PinScope,
+        proof: &RotationProof<'_>,
+        revoked: &RevocationList,
+        now: &str,
+    ) -> Result<(KeyPin, KeyPin), TrustError> {
+        reject_reserved(scope)?;
+        // The statement is parsed here first, so a parse failure is a cause with a fixed text
+        // and the parser's text, which can quote the statement, never reaches the error.
+        crate::sign::rotation_statement_key(proof.statement)
+            .map_err(|cause| TrustError::RotationStatement { cause })?;
+        let namespace = scope.namespace();
         let path = self.path();
-        self.update(|f| {
-            let Some(slot) = f.pins.iter_mut().find(|p| p.namespace == namespace) else {
-                return Err(TrustError::NotPinned(namespace.to_owned()));
+        self.update_held(lock, |f| {
+            let Some(slot) = f.pins.iter_mut().find(|p| p.scope() == *scope) else {
+                return Err(TrustError::NotPinned {
+                    registry: scope.registry().to_owned(),
+                    namespace: namespace.to_owned(),
+                });
             };
-            let pinned = PublicKey::from_base64(&slot.key).map_err(|e| TrustError::Corrupt {
+            let pinned = PublicKey::from_base64(&slot.key).map_err(|_| TrustError::Corrupt {
                 path: path.clone(),
-                why: e.to_string(),
+                why: TrustPhrase::StorePinKey.as_static().into(),
+                not_json: false,
             })?;
-            let st = verify_rotation(proof, namespace, &pinned, slot.not_before.as_deref())
-                .map_err(TrustError::Rotation)?;
+            let st = verify_rotation(
+                proof,
+                scope.registry(),
+                namespace,
+                &pinned,
+                slot.not_before.as_deref(),
+            )
+            .map_err(TrustError::Rotation)?;
             for id in [&st.old_key_id, &st.new_key_id] {
                 if revoked.revokes_key(id) {
-                    return Err(TrustError::Revoked(messages::revoked_key(id)));
+                    return Err(TrustError::Revoked(id.clone()));
                 }
             }
-            *slot = KeyPin {
+            let new = KeyPin {
+                registry: scope.registry().to_owned(),
                 namespace: namespace.to_owned(),
                 fingerprint: proof.new_key.fingerprint(),
                 key: proof.new_key.to_base64(),
                 pinned_at: now.to_owned(),
                 not_before: Some(st.not_before),
             };
-            Ok(slot.clone())
+            let old = std::mem::replace(slot, new.clone());
+            Ok((old, new))
         })
     }
 
-    /// Every pinned key by namespace, ready for [`crate::sign::KeyPolicy::pinned`].
+    /// Every pinned key by pair of registry host and namespace, ready for
+    /// [`crate::sign::KeyPolicy::pinned`].
     ///
     /// # Errors
     /// [`TrustError::Corrupt`] for a damaged store or key,
     /// [`TrustError::ReservedNamespace`] for a pin in a reserved namespace.
-    pub fn pinned_map(&self) -> Result<BTreeMap<String, Vec<PublicKey>>, TrustError> {
-        let mut map: BTreeMap<String, Vec<PublicKey>> = BTreeMap::new();
+    pub fn pinned_map(&self) -> Result<BTreeMap<PinScope, Vec<PublicKey>>, TrustError> {
+        let mut map: BTreeMap<PinScope, Vec<PublicKey>> = BTreeMap::new();
         for p in self.read()?.pins {
             if is_reserved_namespace(&p.namespace) {
                 return Err(TrustError::ReservedNamespace {
                     namespace: p.namespace,
                 });
             }
-            let key = PublicKey::from_base64(&p.key).map_err(|e| TrustError::Corrupt {
+            let key = PublicKey::from_base64(&p.key).map_err(|_| TrustError::Corrupt {
                 path: self.path(),
-                why: e.to_string(),
+                why: TrustPhrase::StorePinKey.as_static().into(),
+                not_json: false,
             })?;
-            map.entry(p.namespace).or_default().push(key);
+            map.entry(p.scope()).or_default().push(key);
         }
         Ok(map)
     }
@@ -684,13 +1145,71 @@ fn set_private_file(_: &Path) -> Result<(), TrustError> {
 /// Parse `SLOPVAC_TRUST`: hashes separated by commas or white space.
 ///
 /// # Errors
-/// [`TrustError::NotAHash`] for any token that is not a `sha256:` content hash.
+/// [`TrustError::NotAHash`], with the one-based position of the first entry that is not a
+/// `sha256:` content hash. One bad entry voids the whole value.
 pub fn parse_trust_env(value: &str) -> Result<Vec<Digest>, TrustError> {
+    parse_entries(value).map_err(TrustError::NotAHash)
+}
+
+/// The hashes of `value`, or the one-based position of the first entry that is not one.
+fn parse_entries(value: &str) -> Result<Vec<Digest>, usize> {
     value
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|t| !t.is_empty())
-        .map(|t| Digest::parse(t).map_err(|_| TrustError::NotAHash(t.to_owned())))
+        .enumerate()
+        .map(|(i, t)| Digest::parse(t).map_err(|_| i + 1))
         .collect()
+}
+
+/// The value of `SLOPVAC_TRUST`, parsed once and only when a command asks for a trust answer.
+///
+/// A command that loads or starts no code plugin never asks, so a bad entry cannot stop it.
+/// Clones share one parse, so every caller of a run sees the same answer. One bad entry voids
+/// the whole value.
+#[derive(Clone, Default)]
+pub struct TrustEnv {
+    raw: std::sync::Arc<str>,
+    parsed: std::sync::Arc<std::sync::OnceLock<Result<Vec<Digest>, usize>>>,
+}
+
+impl std::fmt::Debug for TrustEnv {
+    /// Shows whether the value was parsed and nothing of the value: it can hold a secret that a
+    /// person pasted.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrustEnv")
+            .field("parsed", &self.parsed.get().is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl TrustEnv {
+    /// The value of the variable, unparsed. An unset variable is the empty string.
+    #[must_use]
+    pub fn new(raw: &str) -> Self {
+        Self {
+            raw: raw.into(),
+            parsed: std::sync::Arc::default(),
+        }
+    }
+
+    /// The value of the variable as the operating system holds it. A byte sequence of invalid
+    /// UTF-8 becomes U+FFFD, which no content hash holds, so the entry that has it is not a
+    /// hash and its position is reported like any other bad entry.
+    #[must_use]
+    pub fn from_os(raw: &std::ffi::OsStr) -> Self {
+        Self::new(&raw.to_string_lossy())
+    }
+
+    /// The hashes that the variable names, parsed on the first call.
+    ///
+    /// # Errors
+    /// [`TrustError::NotAHash`] with the position of the first entry that is not a content hash.
+    pub fn hashes(&self) -> Result<&[Digest], TrustError> {
+        match self.parsed.get_or_init(|| parse_entries(&self.raw)) {
+            Ok(hashes) => Ok(hashes),
+            Err(position) => Err(TrustError::NotAHash(*position)),
+        }
+    }
 }
 
 /// A plugin that sync verified and extracted.
@@ -712,6 +1231,11 @@ pub struct VerifiedPlugin {
     pub key_fingerprint: Option<String>,
     /// Key id of the key that signed it, which the revocation list names.
     pub key_id: Option<String>,
+    /// Content of `slopvac-plugin.toml` as the pass that hashed the tree read it. Every verified
+    /// plugin is a code plugin, and a code plugin has a manifest, so the field is not optional:
+    /// no path can skip a runtime for a missing manifest. The gate selects a managed runtime
+    /// from these bytes and never opens the file again.
+    pub manifest: Vec<u8>,
 }
 
 /// Whether `name` may not be passed to a plugin: it loads code into the child
@@ -814,6 +1338,16 @@ fn program_id(
     Ok(format!("tree:{}", parts.join("/")))
 }
 
+/// The canonical path of the verified tree, as the trust hash records it. A path that does not
+/// resolve, or is not UTF-8, fails closed.
+fn canonical_location(root: &Path) -> Result<String, TrustError> {
+    fs::canonicalize(root)
+        .map_err(|e| TrustError::TreeUnresolved(e.kind()))?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| TrustError::TreeUnresolved(io::ErrorKind::InvalidData))
+}
+
 fn hash_for(
     vp: &VerifiedPlugin,
     spec: &PluginSpec,
@@ -822,6 +1356,7 @@ fn hash_for(
     key: &TrustKey,
 ) -> Result<Digest, TrustError> {
     check_environment(spec)?;
+    let location = canonical_location(&vp.root)?;
     let (program, interpreter, environment) = match python {
         None => (program_id(&vp.root, &spec.program, external)?, None, None),
         Some(env) => {
@@ -847,6 +1382,7 @@ fn hash_for(
         &TrustInputs {
             name: &vp.name,
             tree: &vp.tree,
+            location: &location,
             declaration: &spec.declaration,
             program: &program,
             args: &spec.args,
@@ -859,6 +1395,28 @@ fn hash_for(
         },
         key,
     ))
+}
+
+/// `dir` as an absolute path, resolved once against the current directory. The spawn changes
+/// the working directory before it runs the program, so a relative run directory would no longer
+/// lead to the copy.
+fn absolute_run_dir(dir: Result<PathBuf, Cause>) -> Result<PathBuf, Cause> {
+    let absolute = std::path::absolute(dir?).map_err(|e| Cause::Io(e.kind()))?;
+    resolve_run_dir(&absolute)
+}
+
+/// Why the per-user cache directory could not be resolved. A variable is named, never its value,
+/// and no path is kept.
+fn cache_dir_cause(e: &slopvac_fs::Error) -> Cause {
+    match *e {
+        slopvac_fs::Error::NoHomeDir => Cause::NoHome,
+        slopvac_fs::Error::NotUtf8Env { var } => Cause::NotUtf8Env(var),
+        ref other => Cause::Io(
+            std::error::Error::source(other)
+                .and_then(|s| s.downcast_ref::<io::Error>())
+                .map_or(io::ErrorKind::Other, io::Error::kind),
+        ),
+    }
 }
 
 /// Where a plugin stands.
@@ -906,6 +1464,8 @@ pub struct TrustGate {
     python: HashMap<String, ManagedEnv>,
     launches: HashMap<String, PythonRuntime>,
     plugins: HashMap<String, VerifiedPlugin>,
+    /// The absolute run directory, or the reason it could not be resolved.
+    run_dir: Result<PathBuf, Cause>,
 }
 
 impl TrustGate {
@@ -924,7 +1484,21 @@ impl TrustGate {
             python: HashMap::new(),
             launches: HashMap::new(),
             plugins: plugins.into_iter().map(|p| (p.name.clone(), p)).collect(),
+            run_dir: absolute_run_dir(
+                slopvac_fs::cache_dir()
+                    .map(|cache| cache.join(RUN_DIR))
+                    .map_err(|e| cache_dir_cause(&e)),
+            ),
         }
+    }
+
+    /// Make the private copy of each tree that a spawn runs from in `dir`, in place of
+    /// `plugin-runs` in the per-user cache directory.
+    #[must_use]
+    /// A relative `dir` is resolved against the current directory now.
+    pub fn with_run_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.run_dir = absolute_run_dir(Ok(dir.into()));
+        self
     }
 
     /// Revocations that must never run, from the revocation list. They win over
@@ -993,7 +1567,8 @@ impl TrustGate {
         names.sort();
         for name in names {
             let vp = &self.plugins[&name];
-            let Some(runtime) = PythonRuntime::read(&vp.root)? else {
+            // The bytes the hash pass read, never the file on disk.
+            let Some(runtime) = PythonRuntime::from_manifest(&vp.root, &vp.manifest)? else {
                 continue;
             };
             let env =
@@ -1122,7 +1697,7 @@ impl TrustGate {
 }
 
 impl SpawnGate for TrustGate {
-    fn check(&self, spec: &PluginSpec) -> Result<(), PluginError> {
+    fn check(&self, spec: &PluginSpec) -> Result<Launch, PluginError> {
         let name = &spec.name;
         let vp = self
             .plugins
@@ -1131,11 +1706,12 @@ impl SpawnGate for TrustGate {
         if spec.cwd != vp.root {
             return Err(PluginError::HashMismatch(messages::mismatch_cwd(name)));
         }
-        // Spawning recomputes the tree hash: a cached tree is untrusted input (E8, P10).
-        // Same comparison as `verify_tree`, kept inline so the error can name the new hash.
-        match tree_hash(&vp.root) {
-            Ok(actual) if actual == vp.tree => {}
-            Ok(actual) => {
+        // Spawning recomputes the tree hash: a cached tree is untrusted input (E8, P10). The same
+        // pass keeps every file's bytes, and the private copy the plugin runs from is written
+        // from them, so nothing read after the comparison reaches the spawn.
+        let files = match tree_snapshot(&vp.root) {
+            Ok((actual, files)) if actual == vp.tree => files,
+            Ok((actual, _)) => {
                 return Err(PluginError::HashMismatch(messages::mismatch_tree_changed(
                     name,
                     &actual.to_string(),
@@ -1148,7 +1724,7 @@ impl SpawnGate for TrustGate {
                     &e.unescaped(),
                 )));
             }
-        }
+        };
         // The Y5 trade-off: metadata only here, content hashes in `plugins status` and `doctor`.
         if let Some(env) = self.python.get(name)
             && let Err(e) = env.check_quick()
@@ -1171,6 +1747,12 @@ impl SpawnGate for TrustGate {
                     name, &m,
                 )));
             }
+            Err(TrustError::TreeUnresolved(kind)) => {
+                return Err(PluginError::SpawnFailed(messages::name_with(
+                    name,
+                    &messages::tree_unresolved(kind),
+                )));
+            }
             Err(TrustError::KeyMissing { .. }) => {
                 return Err(PluginError::TrustKeyMissing(name.clone()));
             }
@@ -1185,10 +1767,138 @@ impl SpawnGate for TrustGate {
             Err(_) => return Err(PluginError::Untrusted(name.clone())),
         };
         match state {
-            TrustState::Trusted | TrustState::TrustedByEnv => Ok(()),
+            TrustState::Trusted | TrustState::TrustedByEnv => self.launch(vp, spec, &files),
             TrustState::Revoked | TrustState::Untrusted { .. } => Err(PluginError::Untrusted(
                 messages::name_with(name, &hash.to_string()),
             )),
         }
+    }
+}
+
+impl TrustGate {
+    /// Write the private copy of the tree from the bytes the hash pass read, and launch from it:
+    /// a program in the tree runs from the copy, and the copy is the working directory. A
+    /// program outside the tree keeps its path.
+    fn launch(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: &PluginSpec,
+        files: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<Launch, PluginError> {
+        let failed = |f: CopyFailure| {
+            let cause = match f.cause {
+                Cause::Refused(why) => why.as_static().to_owned(),
+                Cause::Io(kind) => kind.to_string(),
+                Cause::NoHome => TrustPhrase::RunDirNoHome.as_static().to_owned(),
+                Cause::NotUtf8Env(var) => messages::run_dir_env_not_utf8(var),
+            };
+            PluginError::SpawnFailed(messages::name_with(
+                &spec.name,
+                &messages::trust_io(f.what.as_static(), &cause),
+            ))
+        };
+        let run_dir = self.run_dir.as_ref().map_err(|&cause| {
+            failed(CopyFailure {
+                what: TrustPhrase::RunDir,
+                cause,
+            })
+        })?;
+        let copy = RunCopy::make(run_dir, files).map_err(failed)?;
+        let program = match spec.program.strip_prefix(&vp.root) {
+            Ok(rel) => copy.tree().join(rel),
+            Err(_) => spec.program.clone(),
+        };
+        Ok(Launch::from_copy(program, copy))
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    use crate::protocol::FeatureSet;
+
+    /// The copy a spawn runs from holds the bytes that the hash pass kept, never what the store
+    /// holds when the copy is written (threat model P10).
+    #[test]
+    fn the_copy_holds_the_snapshot_bytes_not_the_store_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("store");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("plugin.py"), b"store bytes").unwrap();
+        let vp = VerifiedPlugin {
+            name: "fake".into(),
+            version: None,
+            source: "test".into(),
+            tree: crate::extract::tree_hash(&root).unwrap(),
+            root: root.clone(),
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            manifest: Vec::new(),
+        };
+        let spec = PluginSpec {
+            name: "fake".into(),
+            program: root.join("plugin.py"),
+            args: Vec::new(),
+            cwd: root,
+            declaration: PluginDeclaration {
+                network: false,
+                hooks: Vec::new(),
+                features: FeatureSet::default(),
+            },
+            path_env: "/usr/bin:/bin".into(),
+            env: Vec::new(),
+        };
+        let store = TrustStore::open(tmp.path().join("state"));
+        let gate =
+            TrustGate::new(store, vec![], vec![vp.clone()]).with_run_dir(tmp.path().join("runs"));
+        let snapshot = BTreeMap::from([("plugin.py".to_owned(), b"snapshot bytes".to_vec())]);
+        let launch = gate.launch(&vp, &spec, &snapshot).unwrap();
+        assert_eq!(
+            fs::read(launch.cwd().join("plugin.py")).unwrap(),
+            b"snapshot bytes"
+        );
+    }
+
+    /// A missing home directory, which the per-user cache directory needs, is reported as its own
+    /// cause and names no path.
+    #[test]
+    fn a_missing_home_directory_is_reported_as_its_own_cause() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("store");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("plugin.py"), b"pass").unwrap();
+        let vp = VerifiedPlugin {
+            name: "fake".into(),
+            version: None,
+            source: "test".into(),
+            tree: crate::extract::tree_hash(&root).unwrap(),
+            root: root.clone(),
+            manifest_digest: None,
+            key_fingerprint: None,
+            key_id: None,
+            manifest: Vec::new(),
+        };
+        let spec = PluginSpec {
+            name: "fake".into(),
+            program: root.join("plugin.py"),
+            args: Vec::new(),
+            cwd: root,
+            declaration: PluginDeclaration {
+                network: false,
+                hooks: Vec::new(),
+                features: FeatureSet::default(),
+            },
+            path_env: "/usr/bin:/bin".into(),
+            env: Vec::new(),
+        };
+        let store = TrustStore::open(tmp.path().join("state"));
+        let mut gate = TrustGate::new(store, vec![], vec![vp.clone()]);
+        gate.run_dir = absolute_run_dir(Err(cache_dir_cause(&slopvac_fs::Error::NoHomeDir)));
+        let refused = gate.launch(&vp, &spec, &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "plugin failed to start: fake (preparing the plugin run directory: the home directory is not known)"
+        );
     }
 }

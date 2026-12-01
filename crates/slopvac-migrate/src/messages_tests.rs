@@ -23,6 +23,14 @@ fn a_blocklist_over_the_terms_cap_reads_with_the_terms_wording_and_code() {
 }
 
 #[test]
+fn an_outside_caller_gets_the_io_failed_code_with_its_place_and_reason() {
+    assert_eq!(
+        io_failed("cache directory", "boom"),
+        ("migrate-io-failed", s("cache directory: boom"))
+    );
+}
+
+#[test]
 fn every_code_keeps_its_published_text_and_is_registered() {
     let messages: Vec<(MigrateMessage, String)> = vec![
         (

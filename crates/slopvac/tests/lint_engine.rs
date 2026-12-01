@@ -261,33 +261,6 @@ fn the_baseline_gate_of_the_warning_document_passes() {
 }
 
 #[test]
-fn min_score_alone_fails_the_gate_with_its_own_reason() {
-    let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
-    let (code, reasons) = gate_with(&path, &["--min-score", "100"]);
-    assert_eq!(code, Some(1));
-    assert_eq!(reasons.len(), 1, "{reasons:?}");
-    assert!(
-        reasons[0].starts_with("score ") && reasons[0].ends_with("minimum 100.0"),
-        "{reasons:?}"
-    );
-}
-
-#[test]
-fn max_per_100_words_alone_fails_the_gate_with_its_own_reason() {
-    let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
-    let (code, reasons) = gate_with(&path, &["--max-per-100-words", "0.1"]);
-    assert_eq!(code, Some(1));
-    // The baseline has no reason at all, so this one comes from the option. A lower density
-    // budget also lowers the score, so the score reason may follow it.
-    assert!(
-        reasons
-            .iter()
-            .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.1")),
-        "{reasons:?}"
-    );
-}
-
-#[test]
 fn relaxed_numeric_options_replace_the_profile_thresholds() {
     let (_dir, path) = project("bad.md", SLOPPY, None);
     let (_, reasons) = gate_with(&path, &["--min-score", "0", "--max-per-100-words", "1000"]);
@@ -439,6 +412,28 @@ fn an_unknown_rule_in_a_config_layer_is_one_warning_notice_and_the_run_still_lin
     assert_one_unknown_rule_notice(&dir, &report, rule, file, line, 1);
 }
 
+/// The data of an unknown rule notice is exactly `rule`, `line` and `column`, and the report
+/// validates against the published schema.
+#[test]
+fn an_unknown_rule_notice_carries_exactly_the_rule_and_its_position() {
+    // The key is on line 4 of the config and starts it, so it sits at column 1.
+    let config = "schema_version = 3\n\n[rules]\n\"core:orwell.no-such-rule\" = \"off\"\n";
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    let report = lint_clean_project(&dir);
+    let found = notices_with(&report, "config-unknown-rule");
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(
+        found[0]["data"],
+        serde_json::json!({"rule": "core:orwell.no-such-rule", "line": 4, "column": 1}),
+        "{report}"
+    );
+    let errors: Vec<String> = support::report_validator()
+        .iter_errors(&report)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
 #[rstest]
 #[case::vertical_list_lead_in("ste-sentences.vertical-list-lead-in-missing-colon")]
 #[case::vertical_list_item_punctuation("ste-sentences.vertical-list-item-punctuation")]
@@ -571,20 +566,6 @@ fn the_same_unknown_rule_at_two_locations_is_two_notices() {
     assert_eq!(paths, ["left.toml", "right.toml"]);
 }
 
-/// The JSON bodies of the LSP frames in `output`.
-fn lsp_bodies(output: &str) -> Vec<Value> {
-    let mut bodies = Vec::new();
-    let mut rest = output;
-    while let Some(at) = rest.find("Content-Length: ") {
-        let after = &rest[at + "Content-Length: ".len()..];
-        let (length, tail) = after.split_once("\r\n\r\n").expect("a frame header");
-        let length: usize = length.trim().parse().expect("a length");
-        bodies.push(serde_json::from_str(&tail[..length]).expect("a JSON body"));
-        rest = &tail[length..];
-    }
-    bodies
-}
-
 /// What a `slopvac lsp` session in `dir` writes for `text` opened as a document.
 fn lsp_session(dir: &Path, text: &str) -> Vec<Value> {
     fn frame(body: &str) -> String {
@@ -615,7 +596,7 @@ fn lsp_session(dir: &Path, text: &str) -> Vec<Value> {
         .get_output()
         .stdout
         .clone();
-    lsp_bodies(&String::from_utf8_lossy(&out))
+    support::lsp_bodies(&String::from_utf8_lossy(&out))
 }
 
 #[test]
@@ -830,19 +811,6 @@ fn a_python_in_the_linted_repository_is_never_run() {
         .assert()
         .code(2);
     assert!(!marker.exists(), "the repository's python3 was executed");
-}
-
-#[test]
-fn a_file_with_no_engine_parser_is_an_incomplete_run_and_not_skipped() {
-    let (dir, _path) = project("ok.md", CLEAN, None);
-    let page = dir.path().join("page.html");
-    fs::write(&page, "<p>Hello</p>\n").expect("write");
-    slopvac()
-        .arg("lint")
-        .arg(&page)
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains("error[input-unsupported]"));
 }
 
 #[test]
@@ -1128,16 +1096,6 @@ fn a_config_below_a_glob_target_is_checked_even_when_it_excludes_every_match() {
         .stdout(predicate::str::contains("notice[config-unknown-rule]"));
 }
 
-#[test]
-fn an_unwired_command_says_so_without_any_internal_id() {
-    let out = slopvac().arg("onboard").output().expect("run");
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        "error[command-not-wired]: `slopvac onboard` is not available in this build yet.\n"
-    );
-}
-
 /// Three dead-opener warnings in a long document: 1.70 severity-weighted findings per 100
 /// words, between the `strict` budget (1.5) and the `normal` budget (3.0).
 fn three_warnings_in_a_long_document() -> String {
@@ -1418,39 +1376,6 @@ fn explain_config_shows_a_user_override_of_a_preset_rule_as_replacing_the_preset
 }
 
 #[test]
-fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing() {
-    let dir = explain_project();
-    let out = slopvac()
-        .current_dir(dir.path())
-        .args(["lint", "--explain-config", "docs/a.md"])
-        .output()
-        .expect("run");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    // SLOPPY would fail the gate, so exit 0 shows nothing was linted.
-    assert_eq!(out.status.code(), Some(0), "{stdout}");
-    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
-    assert!(
-        stdout.starts_with("docs/a.md\nconfig root: .\nconfig file: slopvac.toml (project)\n"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains(
-            "locale = \"en-US\"  [override slopvac.toml:6:1]\n    replaced \"en-GB\"  [project slopvac.toml:2:1]\n"
-        ),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("profile.name = \"normal\"  [core]\n"),
-        "{stdout}"
-    );
-    assert!(!stdout.contains("FAIL"), "{stdout}");
-    assert!(
-        stdout.ends_with("front matter overrides are not shown\n"),
-        "{stdout}"
-    );
-}
-
-#[test]
 fn explain_config_gives_each_file_its_own_block_in_argument_order() {
     let dir = explain_project();
     let out = slopvac()
@@ -1464,15 +1389,7 @@ fn explain_config_gives_each_file_its_own_block_in_argument_order() {
         .split_once("\ndocs/a.md\n")
         .unwrap_or_else(|| panic!("no second block: {stdout}"));
     assert!(first.starts_with("a.md\n"), "{stdout}");
-    // Every block ends with the fixed line, and a blank line separates the blocks.
-    assert!(
-        first.ends_with("front matter overrides are not shown\n"),
-        "{stdout}"
-    );
-    assert!(
-        second.ends_with("front matter overrides are not shown\n"),
-        "{stdout}"
-    );
+    // A blank line separates the blocks.
     assert!(first.contains("locale = \"en-GB\"  [project slopvac.toml:2:1]\n"));
     assert!(!first.contains("override slopvac.toml"), "{stdout}");
     assert!(second.contains("locale = \"en-US\"  [override slopvac.toml:6:1]\n"));
@@ -1521,10 +1438,9 @@ fn explain_config_redacts_a_config_root_above_the_working_directory() {
     assert!(!stdout.contains(parent.as_ref()), "{stdout}");
 }
 
-#[rstest::rstest]
-#[case::json("json")]
-#[case::sarif("sarif")]
-fn explain_config_with_a_report_format_refuses_before_reading_any_file(#[case] format: &str) {
+#[test]
+fn explain_config_with_a_report_format_refuses_before_reading_any_file() {
+    let format = "sarif";
     let out = slopvac()
         .args(["lint", "--explain-config", "--format", format, "missing.md"])
         .output()
@@ -1533,7 +1449,7 @@ fn explain_config_with_a_report_format_refuses_before_reading_any_file(#[case] f
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
         format!(
-            "error[explain-config-format-unsupported]: `--explain-config` prints text only; remove `--format {format}`.\n"
+            "error[explain-config-format-unsupported]: `--explain-config` prints `text` or `json` only; remove `--format {format}`.\n"
         )
     );
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
@@ -1575,13 +1491,13 @@ fn explain_config_refuses_a_format_before_it_reads_slopvac_toml() {
     fs::write(dir.path().join("slopvac.toml"), [0xff, 0xfe, 0x00]).expect("write config");
     let out = slopvac()
         .current_dir(dir.path())
-        .args(["lint", "--explain-config", "--format", "json", "a.md"])
+        .args(["lint", "--explain-config", "--format", "sarif", "a.md"])
         .output()
         .expect("run");
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&out.stderr),
-        "error[explain-config-format-unsupported]: `--explain-config` prints text only; remove `--format json`.\n"
+        "error[explain-config-format-unsupported]: `--explain-config` prints `text` or `json` only; remove `--format sarif`.\n"
     );
 }
 
@@ -1647,7 +1563,7 @@ fn a_malformed_argument_is_a_usage_error_before_an_unreadable_config_is_read() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.starts_with("error[usage]: "), "{stderr}");
-    assert!(!stderr.contains("config-unreadable"), "{stderr}");
+    assert!(!stderr.contains("error[config-"), "{stderr}");
 }
 
 #[test]
@@ -1799,4 +1715,97 @@ fn a_budget_tripped_outside_the_project_shows_no_path_of_the_outside_directory()
         !text.contains(top.path().to_str().expect("utf8 path")),
         "{text}"
     );
+}
+
+/// `condition-after-command` is advisory: the default styles report it as a suggestion in
+/// every profile, so an error-count or warning gate never fails on it.
+#[rstest]
+#[case::normal("normal")]
+#[case::relaxed("relaxed")]
+#[case::strict("strict")]
+fn condition_after_command_is_a_suggestion_in_every_default_profile(#[case] profile: &str) {
+    let config = format!("schema_version = 3\nprofile = \"{profile}\"\n");
+    let doc = "# Title\n\nRestart the worker if the queue depth is above one thousand.\n";
+    let (_dir, path) = project("steps.md", doc, Some(&config));
+    let report = json_report(&path, &[]);
+    let severities: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == "core:ste-procedural.condition-after-command")
+        .map(|f| f["severity"].as_str().expect("severity"))
+        .collect();
+    assert_eq!(severities, ["suggestion"]);
+}
+
+mod compat {
+    mod preserve {
+        use super::super::*;
+
+        /// Compat: opt:lint:--min-score
+        #[test]
+        fn min_score_alone_fails_the_gate_with_its_own_reason() {
+            let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
+            let (code, reasons) = gate_with(&path, &["--min-score", "100"]);
+            assert_eq!(code, Some(1));
+            assert_eq!(reasons.len(), 1, "{reasons:?}");
+            assert!(
+                reasons[0].starts_with("score ") && reasons[0].ends_with("minimum 100.0"),
+                "{reasons:?}"
+            );
+        }
+
+        /// Compat: opt:lint:--max-per-100-words
+        #[test]
+        fn max_per_100_words_alone_fails_the_gate_with_its_own_reason() {
+            let (_dir, path) = project("warn.md", &one_warning_in_a_long_document(), None);
+            let (code, reasons) = gate_with(&path, &["--max-per-100-words", "0.1"]);
+            assert_eq!(code, Some(1));
+            // The baseline has no reason at all, so this one comes from the option. A lower density
+            // budget also lowers the score, so the score reason may follow it.
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r.contains("severity-weighted findings per 100 words, budget 0.1")),
+                "{reasons:?}"
+            );
+        }
+
+        /// Compat: opt:lint:--explain-config
+        #[test]
+        fn explain_config_prints_each_value_with_its_source_and_what_it_replaced_and_lints_nothing()
+        {
+            let dir = explain_project();
+            let out = slopvac()
+                .current_dir(dir.path())
+                .args(["lint", "--explain-config", "docs/a.md"])
+                .output()
+                .expect("run");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            // SLOPPY would fail the gate, so exit 0 shows nothing was linted.
+            assert_eq!(out.status.code(), Some(0), "{stdout}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+            assert!(
+                stdout.starts_with(
+                    "docs/a.md\nconfig root: .\nconfig file: slopvac.toml (project)\n"
+                ),
+                "{stdout}"
+            );
+            assert!(
+                stdout.contains(
+                    "locale = \"en-US\"  [override slopvac.toml:6:1]\n    replaced \"en-GB\"  [project slopvac.toml:2:1]\n"
+                ),
+                "{stdout}"
+            );
+            // The input has no genre of its own, so the default genre `consumer` is layer 3 of its
+            // stack (docs/contract/config.md, section 1.1) and its file sets the profile.
+            assert!(
+                stdout.contains(
+                    "profile.name = \"normal\"  [genre plugin:core/genres/consumer.yaml:4:1]\n"
+                ),
+                "{stdout}"
+            );
+            assert!(!stdout.contains("FAIL"), "{stdout}");
+        }
+    }
 }

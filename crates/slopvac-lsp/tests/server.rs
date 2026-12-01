@@ -257,6 +257,33 @@ fn initialize_answers_the_negotiated_position_encoding() {
     }
 }
 
+#[rstest::rstest]
+#[case::default_encoding(None, "utf-16")]
+#[case::offered_utf8(Some(&["utf-8", "utf-16"][..]), "utf-8")]
+fn initialize_answers_the_whole_result_the_protocol_defines(
+    #[case] offered: Option<&[&str]>,
+    #[case] encoding: &str,
+) {
+    // Worked out from the protocol: full sync is kind 1, and hover and code actions are
+    // plain booleans. `serverInfo` has no `version`, so the key is absent, not null.
+    let expected = json!({
+        "capabilities": {
+            "positionEncoding": encoding,
+            "textDocumentSync": {
+                "openClose": true,
+                "change": 1,
+                "save": {"includeText": false},
+            },
+            "hoverProvider": true,
+            "codeActionProvider": true,
+        },
+        "serverInfo": {"name": "slopvac"},
+    });
+    let client = Client::engine(offered);
+    assert_eq!(client.initialize, expected);
+    client.finish().unwrap();
+}
+
 #[test]
 fn diagnostic_columns_use_the_negotiated_unit_after_an_astral_character() {
     // U+1F600 is 4 UTF-8 bytes, 2 UTF-16 code units and 1 code point. `utilize` follows
@@ -521,6 +548,19 @@ fn a_bad_front_matter_key_shows_with_its_validate_code_at_the_key() {
     client.finish().unwrap();
 }
 
+/// A diagnostic of the `slopvac:` block carries fixed text, never a value of the document
+/// (policies.md, section 1.7), as a directive diagnostic does.
+#[test]
+fn a_bad_front_matter_value_is_not_quoted_in_its_diagnostic() {
+    let mut client = client_with_real_checks();
+    let published = client.open("---\nslopvac:\n  v: 3\n  locale: SECRET-VALUE-42\n---\nBody.\n");
+    let diagnostics = published["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{published}");
+    let message = diagnostics[0]["message"].as_str().unwrap();
+    assert!(!message.contains("SECRET-VALUE-42"), "{message}");
+    client.finish().unwrap();
+}
+
 #[test]
 fn the_engine_reports_a_misspelled_term_once_with_its_terms_code_at_the_term() {
     let mut client = client_with_real_checks();
@@ -529,6 +569,30 @@ fn the_engine_reports_a_misspelled_term_once_with_its_terms_code_at_the_term() {
     assert_eq!(
         codes_and_ranges(&published),
         [("core:terms.casing".to_owned(), [0, 7, 0, 13])]
+    );
+    client.finish().unwrap();
+}
+
+/// An HTML buffer has no front matter, as the engine reads it, so a `slopvac:` block at its top
+/// is prose: the block check publishes nothing for it, though the block lacks `v`. The engine's
+/// findings still publish. `<p>We use ` is 10 characters, so `github` runs from 10 to 16.
+#[test]
+fn an_html_buffer_publishes_no_front_matter_diagnostic_and_keeps_its_findings() {
+    let mut client = client_with_real_checks();
+    client.open_at(
+        "file:///work/page.html",
+        "---\nslopvac:\n  genre: reference\n---\n<p>We use github daily.</p>\n",
+    );
+    let published = codes_and_ranges(&client.diagnostics());
+    let checks: Vec<&str> = published
+        .iter()
+        .map(|(code, _)| code.as_str())
+        .filter(|code| !code.starts_with("core:"))
+        .collect();
+    assert_eq!(checks, Vec::<&str>::new(), "{published:?}");
+    assert!(
+        published.contains(&("core:terms.casing".to_owned(), [4, 10, 4, 16])),
+        "{published:?}"
     );
     client.finish().unwrap();
 }
@@ -654,6 +718,56 @@ fn a_lint_of_a_closed_document_does_not_leak_into_its_reopened_version() {
         "{published}"
     );
     client.finish().unwrap();
+}
+
+/// Reports the start of every lint on `started`, then waits on `release`, which the test
+/// never sends. Its sender lives as long as the test, so every lint stays held.
+struct HeldForever {
+    started: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+}
+
+impl Linter for HeldForever {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        self.started.send(()).unwrap();
+        // It fails only when the test ends and drops the sender, so the lint just returns.
+        let _ = self.release.recv();
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// A lint that never ends does not keep the server alive after `shutdown` and `exit`.
+#[test]
+fn serve_returns_after_exit_while_a_lint_never_ends() {
+    // The server waits up to 5 s for the worker and then up to 5 s for the writer, so it
+    // returns within 10 s. The bound is three times that, for a loaded machine.
+    const BOUND: Duration = Duration::from_secs(30);
+    let (started_tx, started) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded::<()>();
+    let linter = HeldForever {
+        started: started_tx,
+        release: release_rx,
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at(URI, "held");
+    started.recv_timeout(WAIT).unwrap();
+    client.request("shutdown", &Value::Null);
+    client.notify("exit", &Value::Null);
+    let server = client.server.take().unwrap();
+    let (done_tx, done) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        // It fails only when the test stopped waiting, and the test then fails on its own.
+        let _ = done_tx.send(server.join().unwrap());
+    });
+    let exit = done
+        .recv_timeout(BOUND)
+        .expect("serve returns within the bound");
+    assert_eq!(exit.unwrap(), Exit::AfterShutdown);
+    drop(release);
 }
 
 struct Unchecked;
@@ -821,6 +935,97 @@ fn no_allow_action_is_offered_for_mdx_which_rejects_html_comments() {
         .collect();
     assert_eq!(titles, ["Apply slopvac fix: core:cat.swap"]);
     client.finish().unwrap();
+}
+
+#[test]
+fn an_html_finding_is_shown_and_offers_no_fix_action() {
+    let html = "file:///work/page.html";
+    let mut client = Client::engine(None);
+    client.open_at(html, "<p>We utilize it.</p>\n");
+    let diagnostics = client.diagnostics()["diagnostics"].clone();
+    // `<p>We ` is 6 characters, so `utilize` runs from 6 to 13.
+    assert_eq!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(range_of)
+            .collect::<Vec<_>>(),
+        [[0, 6, 0, 13]],
+        "{diagnostics}"
+    );
+    let found = client.request(
+        "textDocument/codeAction",
+        &json!({"textDocument": {"uri": html},
+                "range": {"start": {"line": 0, "character": 7}, "end": {"line": 0, "character": 7}},
+                "context": {"diagnostics": []}}),
+    );
+    let titles: Vec<&str> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert!(
+        !titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
+        "{titles:?}"
+    );
+    client.finish().unwrap();
+}
+
+/// A plugin rule, loaded as the plugin loader loads one, whose replacement holds a character
+/// that `slopvac-sanitize` treats as unsafe. The finding shows, and no action
+/// writes that text into the document.
+#[rstest::rstest]
+#[case::a_bidi_override("u\u{202e}se")]
+#[case::an_escape("u\u{1b}[2Jse")]
+fn a_finding_whose_replacement_is_unsafe_offers_no_fix_action(#[case] to: &str) {
+    let rule = json!({
+        "id": "swap", "name": "n", "message": "Found {match}.", "severity": "warning",
+        "match": {"kind": "substitution", "substitutions": {"utilize": to}},
+        "citation": {"source": "s"}
+    });
+    let category = json!({
+        "schema_version": 3, "id": "style", "title": "t", "description": "d", "rules": [rule]
+    });
+    let set = RuleSet::from_sources(
+        &PackId::new("acme").unwrap(),
+        vec![("style.json".into(), category.to_string())],
+        &CompileOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let linter = EngineLinter::new(vec![set], engine_settings()).unwrap();
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    let published = client.open(FLAGGED);
+    assert_eq!(only_diagnostic(&published)["code"], "acme:style.swap");
+    let found = actions_at(&mut client, URI);
+    // Each string the reply holds, decoded: serialized JSON writes an escape as `\u001b`.
+    let texts = strings(&found);
+    assert!(!texts.iter().any(|t| t.contains(to)), "{texts:?}");
+    let titles: Vec<&str> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert!(
+        !titles.iter().any(|t| t.starts_with("Apply slopvac fix")),
+        "{titles:?}"
+    );
+    client.finish().unwrap();
+}
+
+/// Every string in `value`, keys and nested values included.
+fn strings(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(items) => items.iter().flat_map(strings).collect(),
+        Value::Object(map) => map
+            .iter()
+            .flat_map(|(k, v)| std::iter::once(k.as_str()).chain(strings(v)))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 #[test]
@@ -1627,6 +1832,75 @@ fn linting_a_buffer_that_finds_a_nested_config_registers_its_files() {
         )))
         .unwrap();
     expect_new_registration(&conn, &first, "/work/sub/base.toml");
+    end_session(&conn, handle);
+}
+
+#[test]
+fn the_watcher_registration_message_is_the_whole_register_request() {
+    let (linter, _) = Reloadable::new(Vec::new());
+    let (conn, handle) = watching_session(linter);
+    let register = next_request(&conn);
+    assert_eq!(
+        register.id,
+        RequestId::from("slopvac-watch-config-1".to_owned())
+    );
+    assert_eq!(register.method, "client/registerCapability");
+    assert_eq!(
+        register.params,
+        json!({"registrations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {"watchers": [
+                {"globPattern": "**/slopvac.toml"},
+                {"globPattern": "/work/slopvac.toml"},
+                {"globPattern": "/shared/base.toml"},
+            ]},
+        }]})
+    );
+    end_session(&conn, handle);
+}
+
+#[test]
+fn replacing_the_watch_list_sends_the_whole_unregister_then_register_request() {
+    let (conn, handle) = watching_session(growing(Some("/shared/new-base.toml"), None));
+    let _first = next_request(&conn);
+    conn.sender
+        .send(Message::Notification(Notification::new(
+            "textDocument/didSave".to_owned(),
+            json!({"textDocument": {"uri": CONFIG_URI}}),
+        )))
+        .unwrap();
+    let unregister = next_request(&conn);
+    assert_eq!(
+        unregister.id,
+        RequestId::from("slopvac-unwatch-config-1".to_owned())
+    );
+    assert_eq!(unregister.method, "client/unregisterCapability");
+    // `unregisterations` is the spelling the protocol itself uses.
+    assert_eq!(
+        unregister.params,
+        json!({"unregisterations": [{
+            "id": "slopvac-watch-config-1",
+            "method": "workspace/didChangeWatchedFiles",
+        }]})
+    );
+    let register = next_request(&conn);
+    assert_eq!(
+        register.id,
+        RequestId::from("slopvac-watch-config-2".to_owned())
+    );
+    assert_eq!(
+        register.params,
+        json!({"registrations": [{
+            "id": "slopvac-watch-config-2",
+            "method": "workspace/didChangeWatchedFiles",
+            "registerOptions": {"watchers": [
+                {"globPattern": "**/slopvac.toml"},
+                {"globPattern": "/work/slopvac.toml"},
+                {"globPattern": "/shared/new-base.toml"},
+            ]},
+        }]})
+    );
     end_session(&conn, handle);
 }
 

@@ -55,8 +55,9 @@
 mod cache;
 mod error;
 mod git;
+mod verified;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -64,36 +65,599 @@ use std::time::Duration;
 
 use semver::{Version, VersionReq};
 
+pub(crate) use cache::StagedArchive;
+use cache::{Accepted, Lookup};
 pub use cache::{Store, StoreLock, TreeState};
-pub use error::SyncError;
+pub use error::{CacheCause, FieldFault, NoKind, SyncError};
+use verified::Cached;
+pub use verified::VerifiedTree;
 
 use crate::extract::{
-    ExtractError, Limits, StagedTree, TreeHash, extract_targz, tree_hash, verify_tree,
+    ExtractError, Limits, StagedTree, TreeHash, extract_targz_accepting, tree_hash_capturing,
+    verify_tree_capturing,
 };
 use crate::launch::Launcher;
 use crate::lock::{
-    LockedPack, Lockfile, PackId, ResolvedPack, SourceKind, diff, outdated as lock_outdated,
+    LockedPack, Lockfile, PackId, PackKind, ResolvedPack, SourceKind, diff,
+    outdated as lock_outdated,
 };
+use crate::manifest_head::ManifestHead;
+use crate::messages::cli::Reported;
 use crate::messages::sync::{self as messages, SyncPhrase};
+use crate::messages::trust::SignPhrase;
 use crate::oci::{
     Client, Descriptor, Digest, MAX_MANIFEST_BYTES, MEDIA_MANIFEST, Manifest, OciError, Reference,
     Target,
 };
-use crate::pyenv::{EnvStore, InstallNetwork, Installer, PythonRuntime};
+use crate::pyenv::{EnvStore, InstallNetwork, Installer, MANIFEST_FILE, PythonRuntime};
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
-    Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT, signature_layers,
-    verify,
+    Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT, SignError,
+    signature_layers, verify,
 };
 
-/// `artifactType` of a pack artifact. Provisional: the contract names the
-/// field but not yet its value (`slopvac-8l4.9.5`).
-pub const ARTIFACT_TYPE_PACK: &str = "application/vnd.slopvac.pack.v1";
+/// `artifactType` of a data plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_DATA: &str = "application/vnd.slopvac.plugin.data.v1";
+/// `artifactType` of a code plugin artifact (threat model, section 5.1).
+pub const ARTIFACT_TYPE_CODE: &str = "application/vnd.slopvac.plugin.code.v1";
+
+/// The `artifactType` that names `kind`.
+#[must_use]
+pub fn artifact_type(kind: PackKind) -> &'static str {
+    match kind {
+        PackKind::Data => ARTIFACT_TYPE_DATA,
+        PackKind::Code => ARTIFACT_TYPE_CODE,
+    }
+}
+
+/// The plugin kind that `artifact_type` names, or `None` for a type that names no kind.
+#[must_use]
+pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
+    match artifact_type {
+        ARTIFACT_TYPE_DATA => Some(PackKind::Data),
+        ARTIFACT_TYPE_CODE => Some(PackKind::Code),
+        _ => None,
+    }
+}
 /// Media type of the layer that holds the pack as a `.tar.gz`.
 pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
 const MAX_MINISIG_BYTES: u64 = 4 * 1024;
 /// Longest the git commands of one pack may take together.
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// The key that signed `pack`, as the policy holds it now for the registry host and namespace
+/// of its OCI source. `None` for an entry with no signature or a source that is not OCI.
+///
+/// Every load of a synced plugin calls this before it reads the plugin's tree: a verification at
+/// sync time does not outlast the pin.
+///
+/// # Errors
+/// [`SyncError::Fetch`] when the OCI source does not parse, as sync reports it, and
+/// [`SyncError::Sign`] with [`crate::sign::SignError::KeyNotPinned`] or
+/// [`crate::sign::SignError::KeyReplaced`] when the policy holds no key with the entry's key id
+/// for the pair.
+pub fn pinned_signer<'p>(
+    pack: &LockedPack,
+    policy: &'p KeyPolicy,
+) -> Result<Option<&'p crate::sign::PublicKey>, SyncError> {
+    let Some(signature) = pack.signature.as_ref() else {
+        return Ok(None);
+    };
+    let SourceKind::Oci(text) = pack.source.kind() else {
+        return Ok(None);
+    };
+    let reference =
+        Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
+            SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            }
+        })?;
+    let namespace = reference.repository.split('/').next().unwrap_or_default();
+    policy
+        .pinned_signer(&reference.registry, namespace, signature.key_id.as_str())
+        .map(Some)
+        .map_err(|source| SyncError::Sign {
+            id: pack.id.clone(),
+            source,
+        })
+}
+
+/// The key that signed `pack`, for a load. For an OCI entry whose registry host and namespace
+/// have a key in `policy`, the cached statement and signature that sync stored must verify
+/// against that key, with the checks of [`Syncer::verify_cached_signature`], and the key comes
+/// from the verified bytes. An entry with no key for its pair is checked as [`pinned_signer`]
+/// checks it. `None` for a source that is not OCI, and for an unsigned entry with no key for its
+/// pair.
+///
+/// Every load of a synced plugin calls this before it reads the plugin's tree. It reads the
+/// cache only, and never the network.
+///
+/// # Errors
+/// As [`pinned_signer`], and for a pair with a key: [`SyncError::Unsigned`] when the lock
+/// records no signature, [`SyncError::Sign`] or [`SyncError::SignatureDiffersFromLock`] when the
+/// cached signature is missing or does not verify, or names another key than the lock, and the
+/// cache failures of [`Syncer::verify_cached_signature`].
+pub fn verified_signer<'p>(
+    pack: &LockedPack,
+    store: &Store,
+    policy: &'p KeyPolicy,
+) -> Result<Option<&'p crate::sign::PublicKey>, SyncError> {
+    let SourceKind::Oci(text) = pack.source.kind() else {
+        return Ok(None);
+    };
+    let reference =
+        Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(|source| {
+            SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            }
+        })?;
+    let namespace = reference.repository.split('/').next().unwrap_or_default();
+    if !policy.holds_keys_for(&reference.registry, namespace) {
+        return pinned_signer(pack, policy);
+    }
+    if pack.signature.is_none() {
+        return Err(SyncError::Unsigned {
+            id: pack.id.clone(),
+        });
+    }
+    // The key id the lock names must be pinned for the pair, before any cached file is read.
+    pinned_signer(pack, policy)?;
+    let gate = Gate {
+        store,
+        network: Network::Offline,
+        policy,
+    };
+    let sign = |source| SyncError::Sign {
+        id: pack.id.clone(),
+        source,
+    };
+    let key_id = match gate.verify_cached_signature(pack) {
+        Ok(key_id) => key_id,
+        // A pair with a user pin that does not hold the signer's key id had its key replaced.
+        // The namespace is the entry's own: the statement's is not verified. A statement whose
+        // key id the pair holds names another namespace, so it is a statement for another
+        // artifact. A pair with no user pin, the first-party namespace, was not replaced: its
+        // key selection refused the claimed key id.
+        Err(SyncError::Sign {
+            source: SignError::KeyNotPinned { key_id, .. },
+            ..
+        }) => {
+            return Err(sign(
+                if policy
+                    .signing_key(&reference.registry, namespace, &key_id)
+                    .is_some()
+                {
+                    SignError::Mismatch(SignPhrase::Identity.as_static().into())
+                } else if policy.is_first_party(namespace) {
+                    SignError::FirstPartyKeyRefused
+                } else {
+                    SignError::KeyReplaced {
+                        key_id,
+                        namespace: namespace.to_owned(),
+                    }
+                },
+            ));
+        }
+        // A cached statement or signature file that is absent is a missing signature. A
+        // missing manifest stays what it is: sync installed nothing.
+        Err(SyncError::OfflinePackMissing { what, .. })
+            if what == SyncPhrase::WhatStatement.as_static()
+                || what == SyncPhrase::WhatSignature.as_static() =>
+        {
+            return Err(sign(SignError::MissingSignature));
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
+}
+
+/// Refuse `pack` at load when the cached revocation list names its locked artifact or the key
+/// that signed it (threat model K5). Every load of a synced plugin calls this before it reads the
+/// plugin's tree, for data and code plugins alike.
+///
+/// It reads the cache only and never the network. A machine that never fetched the list has
+/// nothing cached, and every entry passes (threat model R3).
+///
+/// # Errors
+/// The refusal as [`Reported`] text with its own code: `plugin-revoked` when the list names the
+/// entry, and `revocation-cache-invalid` when the cached list does not verify or cannot be read,
+/// which stops the load. That failure renders as its code alone, because its detail names the
+/// state directory (policies section 1.7).
+pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<(), Reported> {
+    revocations
+        .cached()
+        .map_err(SyncError::from)
+        .and_then(|current| refuse_listed(pack, &current.list))
+        .map_err(|e| crate::cause::load_revocation(&e))
+}
+
+/// The `plugin-revoked` refusal of `pack`, for a caller whose own check found the plugin revoked
+/// after the load's list check passed: a refresh cached a list in between, or the store holds a
+/// local revocation. The refusal names the locked artifact and reads no list.
+#[must_use]
+pub fn revoked_refusal(pack: &LockedPack) -> Reported {
+    let refusal = SyncError::Revoked {
+        id: pack.id.clone(),
+        what: messages::revoked_artifact(&pack.digest),
+    };
+    crate::cause::load_revocation(&refusal)
+}
+
+/// The refusal for a revocation failure that a caller met after the load's list check: the
+/// code of the failure, such as `revocation-cache-invalid`, and no path.
+#[must_use]
+pub fn revocation_failure(error: &crate::revoke::RevocationError) -> Reported {
+    crate::cause::revocation(error)
+}
+
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack` or the key id its
+/// lock entry records.
+fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
+    refuse_listed_artifact(pack, revoked)?;
+    match pack.signature.as_ref() {
+        Some(signature) if revoked.revokes_key(signature.key_id.as_str()) => {
+            Err(SyncError::Revoked {
+                id: pack.id.clone(),
+                what: messages::revoked_key(&signature.key_id.as_str().to_ascii_uppercase()),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`.
+fn refuse_listed_artifact(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
+    if revoked.revokes_digest(pack.digest.as_str()) {
+        return Err(SyncError::Revoked {
+            id: pack.id.clone(),
+            what: messages::revoked_artifact(&pack.digest),
+        });
+    }
+    Ok(())
+}
+
+/// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
+/// none. The signature layers do not count.
+pub(crate) fn payload_layer<'m>(
+    manifest: &'m Manifest,
+    limits: &Limits,
+) -> Result<&'m Descriptor, &'static str> {
+    let mut payload = manifest
+        .layers
+        .iter()
+        .filter(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG);
+    let (Some(layer), None) = (payload.next(), payload.next()) else {
+        return Err(SyncPhrase::OneLayer.as_static());
+    };
+    if layer.media_type != MEDIA_PACK_LAYER {
+        return Err(SyncPhrase::LayerNotArchive.as_static());
+    }
+    if layer.size > limits.compressed_bytes {
+        return Err(SyncPhrase::LayerTooLarge.as_static());
+    }
+    Ok(layer)
+}
+
+/// A private copy of the pack layer `layer` of plugin `id`: the cached blob when the store holds
+/// it, else the blob pulled from `reference` through the client that `client` gives, committed
+/// to the store under its digest and copied from there. Sync and `plugins update` both get the
+/// layer this way. The caller holds the store lock, and calls this only after the signature and
+/// revocation checks of the manifest that names `layer` have passed, so the store never holds a
+/// layer that no verified manifest names.
+pub(crate) fn cached_layer<'c>(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: impl FnOnce() -> Result<&'c Client, SyncError>,
+) -> Result<StagedArchive, SyncError> {
+    if let Some(staged) = store.blob(id, &layer.digest, layer.size)? {
+        return Ok(staged);
+    }
+    let tmp = pull_layer(store, id, reference, layer, client()?)?;
+    store.commit_blob(tmp, &layer.digest)?;
+    store.stage_written(id, &layer.digest, layer.size)
+}
+
+/// The pack layer `layer` for `plugins update`, which removes nothing from the store. An intact
+/// cached copy is used, and an absent layer is fetched and cached as [`cached_layer`] does. A
+/// cached file that is over the cap or has another digest stays where it is: the layer is
+/// fetched to a private download file that is used once and not cached. Only `plugins sync`
+/// repairs the cache.
+pub(crate) fn update_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<StagedArchive, SyncError> {
+    match store.lookup_blob(id, &layer.digest, layer.size)? {
+        Lookup::Intact(staged) => Ok(staged),
+        Lookup::Absent => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            store.commit_blob(tmp, &layer.digest)?;
+            store.stage_written(id, &layer.digest, layer.size)
+        }
+        Lookup::Damaged => {
+            let tmp = pull_layer(store, id, reference, layer, client)?;
+            Store::stage_download(tmp, &layer.digest)
+        }
+    }
+}
+
+/// Fetch `layer` into a new private download file in the store's staging area.
+fn pull_layer(
+    store: &Store,
+    id: &PackId,
+    reference: &Reference,
+    layer: &Descriptor,
+    client: &Client,
+) -> Result<tempfile::NamedTempFile, SyncError> {
+    let mut tmp = store.blob_tempfile()?;
+    client
+        .pull_blob(reference, layer, tmp.as_file_mut())
+        .map_err(|source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        })?;
+    Ok(tmp)
+}
+
+/// The cached files of an OCI entry and the signature gate over them, which sync and every load
+/// share. It needs only the store, the key policy and the network.
+#[derive(Clone, Copy)]
+struct Gate<'a> {
+    store: &'a Store,
+    network: Network<'a>,
+    policy: &'a KeyPolicy,
+}
+
+impl<'a> Gate<'a> {
+    fn client(&self, pack: &LockedPack, what: &str) -> Result<&'a Client, SyncError> {
+        match self.network {
+            Network::Online(client) => Ok(client),
+            Network::Offline => Err(SyncError::OfflinePackMissing {
+                id: pack.id.clone(),
+                digest: pack.digest.to_string(),
+                what: what.to_owned(),
+            }),
+        }
+    }
+
+    /// The reference, the manifest and the namespace of an OCI entry: the manifest comes by the
+    /// locked digest, from the cache when it holds it. An unsigned entry costs no request.
+    fn oci_manifest(
+        &self,
+        pack: &LockedPack,
+        text: &str,
+        may_fetch: bool,
+    ) -> Result<(Reference, Manifest, String), SyncError> {
+        let id = &pack.id;
+        let layout = |why: &str| SyncError::Layout {
+            id: id.clone(),
+            why: why.to_owned(),
+        };
+        let fetch = |source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        };
+        // Checked first so an unsigned entry costs no request.
+        if pack.signature.is_none() {
+            return Err(SyncError::Unsigned { id: id.clone() });
+        }
+        let locked = Syncer::locked_digest(pack)?;
+        let parsed =
+            Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(fetch)?;
+        if let Target::Digest(named) = &parsed.target
+            && *named != locked
+        {
+            return Err(SyncError::DigestMismatch {
+                id: id.clone(),
+                expected: locked.to_string(),
+                actual: named.to_string(),
+            });
+        }
+        let reference = parsed.with_target(Target::Digest(locked.clone()));
+        let namespace = reference
+            .repository
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+
+        let body = self.manifest_bytes(pack, &reference, &locked, may_fetch)?;
+        let manifest: Manifest =
+            serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
+        if manifest
+            .media_type
+            .as_deref()
+            .is_some_and(|m| m != MEDIA_MANIFEST)
+        {
+            return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
+        }
+
+        Ok((reference, manifest, namespace))
+    }
+
+    /// [`Syncer::verify_cached_signature`].
+    fn verify_cached_signature(&self, pack: &LockedPack) -> Result<Option<String>, SyncError> {
+        let SourceKind::Oci(text) = pack.source.kind() else {
+            return Ok(None);
+        };
+        let (reference, manifest, namespace) = self.oci_manifest(pack, text, false)?;
+        self.verify_signature(pack, &reference, &manifest, &namespace, false)
+            .map(Some)
+    }
+
+    /// The signature gate: the statement is signed by a policy key, names this
+    /// artifact and is the one the lock records. Returns the signing key id.
+    fn verify_signature(
+        &self,
+        pack: &LockedPack,
+        reference: &Reference,
+        manifest: &Manifest,
+        namespace: &str,
+        fetch: bool,
+    ) -> Result<String, SyncError> {
+        let id = &pack.id;
+        let layout = |why: &str| SyncError::Layout {
+            id: id.clone(),
+            why: why.to_owned(),
+        };
+        let lock_signature = pack
+            .signature
+            .as_ref()
+            .ok_or_else(|| SyncError::Unsigned { id: id.clone() })?;
+        let (statement, minisig) =
+            signature_layers(manifest).map_err(|source| SyncError::Sign {
+                id: id.clone(),
+                source,
+            })?;
+        let statement_bytes = self.small_blob(
+            pack,
+            reference,
+            statement,
+            MAX_STATEMENT_BYTES as u64,
+            SyncPhrase::WhatStatement.as_static(),
+            fetch,
+        )?;
+        let minisig_bytes = self.small_blob(
+            pack,
+            reference,
+            minisig,
+            MAX_MINISIG_BYTES,
+            SyncPhrase::WhatSignature.as_static(),
+            fetch,
+        )?;
+        let minisig_text = String::from_utf8(minisig_bytes)
+            .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
+        let version = pack.version.to_string();
+        // The signed type carries the kind, so an artifact of another kind than the lock fails
+        // here, before anything is extracted.
+        let expect = Expectation {
+            id: id.as_str(),
+            registry: &reference.registry,
+            namespace,
+            version: &version,
+            artifact_types: &[artifact_type(pack.kind)],
+            floor: Some((&version, lock_signature.not_before.as_str())),
+            allow_downgrade: false,
+        };
+        let verified = verify(
+            manifest,
+            &statement_bytes,
+            &minisig_text,
+            self.policy,
+            &expect,
+        )
+        .map_err(|source| SyncError::Sign {
+            id: id.clone(),
+            source,
+        })?;
+        let differs = |why: String| SyncError::SignatureDiffersFromLock {
+            id: id.clone(),
+            why,
+        };
+        if verified.key().key_id() != lock_signature.key_id.as_str() {
+            return Err(differs(messages::signed_key(
+                &verified.key().key_id(),
+                &lock_signature.key_id,
+            )));
+        }
+        if verified.statement().not_before != lock_signature.not_before.as_str() {
+            return Err(differs(messages::signed_not_before(
+                &verified.statement().not_before,
+                &lock_signature.not_before,
+            )));
+        }
+
+        Ok(verified.key().key_id())
+    }
+
+    /// The cached bytes of a small blob, or `None` when it is absent or, under `repair`, was
+    /// removed because it was wrong. Only sync repairs (`repair`): a blob that is over `max` or
+    /// not what its name says is removed, so the caller fetches it again, and the repair is
+    /// recorded. Inspection (`repair` false) deletes nothing: a wrong digest is
+    /// [`SyncError::DigestMismatch`], and any other failure is [`SyncError::CacheUnreadable`].
+    fn cached_small(
+        &self,
+        pack: &LockedPack,
+        digest: &Digest,
+        max: u64,
+        repair: bool,
+    ) -> Result<Option<Vec<u8>>, SyncError> {
+        match self.store.read_cached(digest, max) {
+            Ok(Cached::Bytes(bytes)) => Ok(Some(bytes)),
+            Ok(Cached::Absent) => Ok(None),
+            Ok(Cached::Mismatch(_)) if repair => {
+                self.store.evict_blob(&pack.id, digest).map(|()| None)
+            }
+            Ok(Cached::Mismatch(actual)) => Err(SyncError::DigestMismatch {
+                id: pack.id.clone(),
+                expected: digest.to_string(),
+                actual: actual.to_string(),
+            }),
+            // Slopvac never writes a cached file over its cap, so an oversize file is as wrong
+            // as one with the wrong digest.
+            Err(CacheCause::TooLarge { .. }) if repair => {
+                self.store.evict_blob(&pack.id, digest).map(|()| None)
+            }
+            Err(cause) => Err(self.store.unreadable(&pack.id, digest, cause)),
+        }
+    }
+
+    fn manifest_bytes(
+        &self,
+        pack: &LockedPack,
+        reference: &Reference,
+        locked: &Digest,
+        fetch: bool,
+    ) -> Result<Vec<u8>, SyncError> {
+        if let Some(bytes) = self.cached_small(pack, locked, MAX_MANIFEST_BYTES as u64, fetch)? {
+            return Ok(bytes);
+        }
+        if !fetch {
+            return Err(Syncer::missing(pack, SyncPhrase::WhatManifest.as_static()));
+        }
+        let client = self.client(pack, SyncPhrase::WhatManifest.as_static())?;
+        let fetched = client
+            .fetch_manifest(reference)
+            .map_err(|source| SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            })?;
+        self.store.put_blob(locked, &fetched.body)?;
+        Ok(fetched.body)
+    }
+
+    fn small_blob(
+        &self,
+        pack: &LockedPack,
+        reference: &Reference,
+        desc: &Descriptor,
+        max: u64,
+        what: &str,
+        fetch: bool,
+    ) -> Result<Vec<u8>, SyncError> {
+        if let Some(bytes) = self.cached_small(pack, &desc.digest, max, fetch)? {
+            return Ok(bytes);
+        }
+        if !fetch {
+            return Err(Syncer::missing(pack, what));
+        }
+        let client = self.client(pack, what)?;
+        let bytes = client
+            .fetch_blob_bytes(reference, desc, max)
+            .map_err(|source| SyncError::Fetch {
+                id: pack.id.clone(),
+                source,
+            })?;
+        self.store.put_blob(&desc.digest, &bytes)?;
+        Ok(bytes)
+    }
+}
 
 /// Whether sync may use the network.
 #[derive(Clone, Copy)]
@@ -130,6 +694,9 @@ pub struct PackOutcome {
     pub tree: PathBuf,
     /// A modified tree too large to delete was moved here and keeps using storage.
     pub quarantined: Option<PathBuf>,
+    /// A cached file of this plugin was not what it must be (over its size cap, or hashing to
+    /// another digest), was removed and was fetched again. Only sync repairs the cache.
+    pub repaired: bool,
     /// Store key of the managed Python environment for this pack, when its
     /// manifest selects `runtime = "python"` and the syncer builds environments
     /// ([`Syncer::with_python`]).
@@ -146,15 +713,18 @@ pub struct SyncReport {
 }
 
 enum Acquired {
-    /// A verified archive in the blob cache.
-    Archive(PathBuf),
+    /// A private copy of an archive, verified while it was copied. The install extracts from
+    /// the copy and opens nothing by path.
+    Archive(StagedArchive),
     /// A tree fetched from a pinned git commit, hashed and equal to the lock,
     /// not yet in the store.
-    Staged(Box<StagedTree>),
-    /// A tree already in the store whose hash is the locked digest.
-    Stored(PathBuf),
-    /// A verified directory in the project.
-    InPlace(PathBuf),
+    Staged(Box<StagedTree>, Accepted),
+    /// A tree already in the store whose hash is the locked digest, and its manifest as the
+    /// pass that checked the hash read it.
+    Stored(PathBuf, Option<Vec<u8>>),
+    /// A verified directory in the project, and its manifest as the pass that checked the hash
+    /// read it.
+    InPlace(PathBuf, Option<Vec<u8>>),
 }
 
 /// Where and how sync builds managed Python environments (threat model
@@ -178,7 +748,6 @@ pub struct Syncer<'a> {
     project_root: &'a Path,
     revocations: &'a Revocations,
     limits: Limits,
-    executables: BTreeMap<PackId, HashSet<String>>,
     git: GitSettings,
     python: Option<PythonBuild<'a>>,
 }
@@ -212,7 +781,6 @@ impl<'a> Syncer<'a> {
             project_root,
             revocations,
             limits: Limits::default(),
-            executables: BTreeMap::new(),
             git: GitSettings {
                 timeout: GIT_TIMEOUT,
                 memory: git::GIT_MEMORY_BYTES,
@@ -278,16 +846,6 @@ impl<'a> Syncer<'a> {
         self
     }
 
-    /// Files that become executable in a pack's tree, by pack id.
-    // STUB(slopvac-8l4.9.28): the executable set of a plugin pack comes from
-    // its `[plugin]` command in the pack manifest. No manifest reader exists yet,
-    // so the CLI passes the set in; a pack without an entry has no executables.
-    #[must_use]
-    pub fn with_executables(mut self, executables: BTreeMap<PackId, HashSet<String>>) -> Self {
-        self.executables = executables;
-        self
-    }
-
     /// Install exactly `lock`.
     ///
     /// # Errors
@@ -301,14 +859,12 @@ impl<'a> Syncer<'a> {
         };
         let revoked = &current.list;
         for pack in lock.packs() {
-            if revoked.revokes_digest(pack.digest.as_str()) {
-                return Err(SyncError::Revoked {
-                    id: pack.id.clone(),
-                    what: messages::revoked_artifact(&pack.digest),
-                });
-            }
+            refuse_listed_artifact(pack, revoked)?;
         }
         let _lock = self.store.lock()?;
+        // A repair is reported by the run that made it. The marks are dropped under the store
+        // lock, so no other sync on this store can have a repair in flight.
+        self.store.clear_repaired();
         let mut acquired = Vec::with_capacity(lock.packs().len());
         for pack in lock.packs() {
             acquired.push((pack, self.acquire(pack, revoked)?));
@@ -316,7 +872,7 @@ impl<'a> Syncer<'a> {
 
         let mut states = Vec::with_capacity(acquired.len());
         for (pack, how) in &acquired {
-            if matches!(how, Acquired::Archive(_) | Acquired::Staged(_)) {
+            if matches!(how, Acquired::Archive(..) | Acquired::Staged(..)) {
                 let state = self.store.inspect(&pack.digest)?;
                 let mut set_aside = None;
                 if let TreeState::Tampered(dir) = &state {
@@ -340,8 +896,9 @@ impl<'a> Syncer<'a> {
             ..SyncReport::default()
         };
         for ((pack, how), (before, aside)) in acquired.into_iter().zip(states) {
-            let mut outcome = self.install(pack, how, &before)?;
-            outcome.python_env = self.python_env(pack, &outcome.tree)?;
+            let (mut outcome, accepted) = self.install(pack, how, &before)?;
+            outcome.python_env = self.python_env(pack, &outcome.tree, &accepted)?;
+            outcome.repaired = self.store.take_repaired(&pack.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
             outcome.quarantined = outcome.quarantined.or(aside);
             report.packs.push(outcome);
@@ -349,7 +906,40 @@ impl<'a> Syncer<'a> {
         Ok(report)
     }
 
-    fn python_env(&self, pack: &LockedPack, tree: &Path) -> Result<Option<String>, SyncError> {
+    /// The kind, `slopvac_api` and the `requires` ids that the accepted manifest declares must be
+    /// those of the lock entry; `requires` is compared as a set of ids. The install checks them
+    /// before it publishes or records a tree, so no Python environment is built either. A
+    /// manifest that is missing, is not TOML or names no kind cannot match, and is refused too,
+    /// and so is a `slopvac_api` or `requires` that no lock entry can hold.
+    fn check_manifest(pack: &LockedPack, manifest: Option<&[u8]>) -> Result<(), SyncError> {
+        let differs = |field| SyncError::ManifestMismatch {
+            id: pack.id.clone(),
+            field,
+        };
+        let head = ManifestHead::parse(&pack.id, manifest)?;
+        if head.kind() != pack.kind.as_str() {
+            return Err(differs("kind"));
+        }
+        let (api, requires) = head.lock_fields(&pack.id).map_err(|e| match e {
+            SyncError::ManifestField { field, .. } => differs(field),
+            other => other,
+        })?;
+        if api != pack.slopvac_api {
+            return Err(differs("slopvac_api"));
+        }
+        let locked: BTreeSet<&PackId> = pack.requires.iter().collect();
+        if requires.iter().collect::<BTreeSet<_>>() != locked {
+            return Err(differs("requires"));
+        }
+        Ok(())
+    }
+
+    fn python_env(
+        &self,
+        pack: &LockedPack,
+        tree: &Path,
+        accepted: &Accepted,
+    ) -> Result<Option<String>, SyncError> {
         let Some(build) = self.python else {
             return Ok(None);
         };
@@ -357,10 +947,15 @@ impl<'a> Syncer<'a> {
             id: pack.id.clone(),
             source,
         };
-        let Some(runtime) = PythonRuntime::read(tree).map_err(fail)? else {
+        // The hash and the manifest come from the pass that accepted the tree: the runtime is
+        // selected from the bytes that were accepted, and no second pass reads the tree.
+        let Accepted { hash, manifest } = accepted;
+        let Some(manifest) = manifest else {
             return Ok(None);
         };
-        let hash = tree_hash(tree).map_err(|e| fail(e.into()))?;
+        let Some(runtime) = PythonRuntime::from_manifest(tree, manifest).map_err(fail)? else {
+            return Ok(None);
+        };
         let installer = Installer {
             uv: build.uv.to_path_buf(),
             python_install_dir: build.python_install_dir.to_path_buf(),
@@ -370,8 +965,8 @@ impl<'a> Syncer<'a> {
                 Network::Online(_) => InstallNetwork::Online,
             },
         };
-        build.envs.ensure(&installer, tree, &hash).map_err(fail)?;
-        Ok(Some(EnvStore::key(&hash, &installer.python)))
+        build.envs.ensure(&installer, tree, hash).map_err(fail)?;
+        Ok(Some(EnvStore::key(hash, &installer.python)))
     }
 
     fn install(
@@ -379,54 +974,81 @@ impl<'a> Syncer<'a> {
         pack: &LockedPack,
         how: Acquired,
         before: &TreeState,
-    ) -> Result<PackOutcome, SyncError> {
+    ) -> Result<(PackOutcome, Accepted), SyncError> {
         let outcome = |change, tree, quarantined| PackOutcome {
             id: pack.id.clone(),
             version: pack.version.clone(),
             change,
             tree,
             quarantined,
+            repaired: false,
             python_env: None,
         };
         let extract = |source| SyncError::Extract {
             id: pack.id.clone(),
             source,
         };
-        let blob = match how {
-            Acquired::InPlace(dir) => return Ok(outcome(Change::InPlace, dir, None)),
-            Acquired::Stored(dir) => {
+        let archive = match how {
+            Acquired::InPlace(dir, manifest) => {
+                Self::check_manifest(pack, manifest.as_deref())?;
+                let hash = Self::locked_tree_hash(pack)?;
+                return Ok((
+                    outcome(Change::InPlace, dir, None),
+                    Accepted { hash, manifest },
+                ));
+            }
+            Acquired::Stored(dir, manifest) => {
+                Self::check_manifest(pack, manifest.as_deref())?;
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(pack)?;
                 self.store.record(&pack.digest, &hash)?;
-                return Ok(outcome(Change::Unchanged, dir, None));
+                return Ok((
+                    outcome(Change::Unchanged, dir, None),
+                    Accepted { hash, manifest },
+                ));
             }
-            Acquired::Staged(staged) => {
-                let done = staged.install(&self.store.trees()).map_err(extract)?;
+            Acquired::Staged(staged, accepted) => {
+                Self::check_manifest(pack, accepted.manifest.as_deref())?;
+                // The tree is hashed again to seal it. That hash must be the accepted one, and
+                // the manifest is the one the accepting pass read.
+                let done = staged
+                    .install(&self.store.trees(), &accepted.hash)
+                    .map_err(extract)?;
                 self.store.record(&pack.digest, &done.hash)?;
                 let change = match before {
                     TreeState::Tampered(_) => Change::Reinstalled,
                     _ => Change::Installed,
                 };
-                return Ok(outcome(change, done.root, done.quarantined));
+                return Ok((outcome(change, done.root, done.quarantined), accepted));
             }
-            Acquired::Archive(blob) => blob,
+            Acquired::Archive(archive) => archive,
         };
-        let file = File::open(&blob).map_err(|e| {
-            extract(ExtractError::Io {
-                what: messages::opening(&blob),
-                source: e,
-            })
-        })?;
-        let exec = self.executables.get(&pack.id).cloned().unwrap_or_default();
-        let done = extract_targz(file, &self.store.trees(), &exec, self.limits).map_err(extract)?;
+        // The copy was verified when acquisition made it. It is extracted from its own handle, and
+        // dropped (removed) when this function returns.
+        let done = extract_targz_accepting(
+            archive.reader(),
+            &self.store.trees(),
+            self.limits,
+            |manifest| Self::check_manifest(pack, manifest),
+        )
+        .map_err(extract)??;
+        drop(archive);
+        #[cfg(feature = "test-support")]
+        self.store.observe(&done.root);
         self.store.record(&pack.digest, &done.hash)?;
         let change = match before {
             TreeState::Intact(dir) if *dir == done.root => Change::Unchanged,
             TreeState::Tampered(_) => Change::Reinstalled,
             _ => Change::Installed,
         };
-        Ok(outcome(change, done.root, done.quarantined))
+        Ok((
+            outcome(change, done.root, done.quarantined),
+            Accepted {
+                hash: done.hash,
+                manifest: done.manifest,
+            },
+        ))
     }
 
     fn acquire(&self, pack: &LockedPack, revoked: &RevocationList) -> Result<Acquired, SyncError> {
@@ -439,13 +1061,15 @@ impl<'a> Syncer<'a> {
     }
 
     fn client(&self, pack: &LockedPack, what: &str) -> Result<&'a Client, SyncError> {
-        match self.network {
-            Network::Online(client) => Ok(client),
-            Network::Offline => Err(SyncError::OfflinePackMissing {
-                id: pack.id.clone(),
-                digest: pack.digest.to_string(),
-                what: what.to_owned(),
-            }),
+        self.gate().client(pack, what)
+    }
+
+    /// The cache reads and the signature gate of this syncer.
+    fn gate(&self) -> Gate<'a> {
+        Gate {
+            store: self.store,
+            network: self.network,
+            policy: self.policy,
         }
     }
 
@@ -454,6 +1078,34 @@ impl<'a> Syncer<'a> {
             id: pack.id.clone(),
             why,
         })
+    }
+
+    /// Check the signature of a cached OCI entry again. The cache is not trusted (threat model
+    /// E8), so `plugins trust` calls this before it records trust: a lock edited to name a
+    /// planted artifact has no signature that sync ever checked.
+    ///
+    /// It reads the cache and nothing else, whatever the network mode of this syncer: no
+    /// request, and no write into the cache. Each cached file is read once, checked against its
+    /// digest in memory, and the check uses those bytes. Returns the key id of the signature
+    /// that verified, or `None` for an entry from a source that has no signature (a directory,
+    /// an archive or a git commit).
+    ///
+    /// # Errors
+    /// [`SyncError::Unsigned`] when the lock records no signature for an OCI entry,
+    /// [`SyncError::OfflinePackMissing`] when the cache lacks the manifest or a signature file,
+    /// and [`SyncError::Sign`] or [`SyncError::SignatureDiffersFromLock`] when the signature
+    /// does not verify.
+    pub fn verify_cached_signature(&self, pack: &LockedPack) -> Result<Option<String>, SyncError> {
+        self.gate().verify_cached_signature(pack)
+    }
+
+    /// The failure for content that only the network could supply.
+    fn missing(pack: &LockedPack, what: &str) -> SyncError {
+        SyncError::OfflinePackMissing {
+            id: pack.id.clone(),
+            digest: pack.digest.to_string(),
+            what: what.to_owned(),
+        }
     }
 
     fn acquire_oci(
@@ -467,46 +1119,11 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why: why.to_owned(),
         };
-        let fetch = |source| SyncError::Fetch {
-            id: id.clone(),
-            source,
-        };
-        // Checked first so an unsigned entry costs no request.
-        if pack.signature.is_none() {
-            return Err(SyncError::Unsigned { id: id.clone() });
-        }
-        let locked = Self::locked_digest(pack)?;
-        let parsed =
-            Reference::parse(text.strip_prefix("oci://").unwrap_or(text)).map_err(fetch)?;
-        if let Target::Digest(named) = &parsed.target
-            && *named != locked
-        {
-            return Err(SyncError::DigestMismatch {
-                id: id.clone(),
-                expected: locked.to_string(),
-                actual: named.to_string(),
-            });
-        }
-        let reference = parsed.with_target(Target::Digest(locked.clone()));
-        let namespace = reference
-            .repository
-            .split('/')
-            .next()
-            .unwrap_or_default()
-            .to_owned();
+        let (reference, manifest, namespace) = self.gate().oci_manifest(pack, text, true)?;
 
-        let body = self.manifest_bytes(pack, &reference, &locked)?;
-        let manifest: Manifest =
-            serde_json::from_slice(&body).map_err(|e| layout(&messages::manifest_parse(&e)))?;
-        if manifest
-            .media_type
-            .as_deref()
-            .is_some_and(|m| m != MEDIA_MANIFEST)
-        {
-            return Err(layout(SyncPhrase::ManifestNotImage.as_static()));
-        }
-
-        let key_id = self.verify_signature(pack, &reference, &manifest, &namespace)?;
+        let key_id = self
+            .gate()
+            .verify_signature(pack, &reference, &manifest, &namespace, true)?;
         if revoked.revokes_key(&key_id) {
             return Err(SyncError::Revoked {
                 id: id.clone(),
@@ -514,155 +1131,11 @@ impl<'a> Syncer<'a> {
             });
         }
 
-        let mut payload = manifest
-            .layers
-            .iter()
-            .filter(|l| l.media_type != MEDIA_STATEMENT && l.media_type != MEDIA_MINISIG);
-        let (Some(layer), None) = (payload.next(), payload.next()) else {
-            return Err(layout(SyncPhrase::OneLayer.as_static()));
-        };
-        if layer.media_type != MEDIA_PACK_LAYER {
-            return Err(layout(SyncPhrase::LayerNotArchive.as_static()));
-        }
-        if layer.size > self.limits.compressed_bytes {
-            return Err(layout(SyncPhrase::LayerTooLarge.as_static()));
-        }
-        if let Some(path) = self.store.blob(&layer.digest, layer.size) {
-            return Ok(Acquired::Archive(path));
-        }
-        let client = self.client(pack, SyncPhrase::WhatArchive.as_static())?;
-        let mut tmp = self.store.blob_tempfile()?;
-        client
-            .pull_blob(&reference, layer, tmp.as_file_mut())
-            .map_err(fetch)?;
-        Ok(Acquired::Archive(
-            self.store.commit_blob(tmp, &layer.digest)?,
-        ))
-    }
-
-    /// The signature gate: the statement is signed by a policy key, names this
-    /// artifact and is the one the lock records. Returns the signing key id.
-    fn verify_signature(
-        &self,
-        pack: &LockedPack,
-        reference: &Reference,
-        manifest: &Manifest,
-        namespace: &str,
-    ) -> Result<String, SyncError> {
-        let id = &pack.id;
-        let layout = |why: &str| SyncError::Layout {
-            id: id.clone(),
-            why: why.to_owned(),
-        };
-        let lock_signature = pack
-            .signature
-            .as_ref()
-            .ok_or_else(|| SyncError::Unsigned { id: id.clone() })?;
-        let (statement, minisig) =
-            signature_layers(manifest).map_err(|source| SyncError::Sign {
-                id: id.clone(),
-                source,
-            })?;
-        let statement_bytes = self.small_blob(
-            pack,
-            reference,
-            statement,
-            MAX_STATEMENT_BYTES as u64,
-            SyncPhrase::WhatStatement.as_static(),
-        )?;
-        let minisig_bytes = self.small_blob(
-            pack,
-            reference,
-            minisig,
-            MAX_MINISIG_BYTES,
-            SyncPhrase::WhatSignature.as_static(),
-        )?;
-        let minisig_text = String::from_utf8(minisig_bytes)
-            .map_err(|_| layout(SyncPhrase::SignatureNotText.as_static()))?;
-        let version = pack.version.to_string();
-        let expect = Expectation {
-            id: id.as_str(),
-            namespace,
-            version: &version,
-            artifact_type: ARTIFACT_TYPE_PACK,
-            floor: Some((&version, lock_signature.not_before.as_str())),
-            allow_downgrade: false,
-        };
-        let verified = verify(
-            manifest,
-            &statement_bytes,
-            &minisig_text,
-            self.policy,
-            &expect,
-        )
-        .map_err(|source| SyncError::Sign {
-            id: id.clone(),
-            source,
-        })?;
-        let differs = |why: String| SyncError::SignatureDiffersFromLock {
-            id: id.clone(),
-            why,
-        };
-        if verified.key().key_id() != lock_signature.key_id.as_str() {
-            return Err(differs(messages::signed_key(
-                &verified.key().key_id(),
-                &lock_signature.key_id,
-            )));
-        }
-        if verified.statement().not_before != lock_signature.not_before.as_str() {
-            return Err(differs(messages::signed_not_before(
-                &verified.statement().not_before,
-                &lock_signature.not_before,
-            )));
-        }
-
-        Ok(verified.key().key_id())
-    }
-
-    fn manifest_bytes(
-        &self,
-        pack: &LockedPack,
-        reference: &Reference,
-        locked: &Digest,
-    ) -> Result<Vec<u8>, SyncError> {
-        if let Some(path) = self.store.blob(locked, MAX_MANIFEST_BYTES as u64)
-            && let Ok(bytes) = fs::read(path)
-        {
-            return Ok(bytes);
-        }
-        let client = self.client(pack, SyncPhrase::WhatManifest.as_static())?;
-        let fetched = client
-            .fetch_manifest(reference)
-            .map_err(|source| SyncError::Fetch {
-                id: pack.id.clone(),
-                source,
-            })?;
-        self.store.put_blob(locked, &fetched.body)?;
-        Ok(fetched.body)
-    }
-
-    fn small_blob(
-        &self,
-        pack: &LockedPack,
-        reference: &Reference,
-        desc: &Descriptor,
-        max: u64,
-        what: &str,
-    ) -> Result<Vec<u8>, SyncError> {
-        if let Some(path) = self.store.blob(&desc.digest, max)
-            && let Ok(bytes) = fs::read(path)
-        {
-            return Ok(bytes);
-        }
-        let client = self.client(pack, what)?;
-        let bytes = client
-            .fetch_blob_bytes(reference, desc, max)
-            .map_err(|source| SyncError::Fetch {
-                id: pack.id.clone(),
-                source,
-            })?;
-        self.store.put_blob(&desc.digest, &bytes)?;
-        Ok(bytes)
+        let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
+        cached_layer(self.store, id, &reference, layer, || {
+            self.client(pack, SyncPhrase::WhatArchive.as_static())
+        })
+        .map(Acquired::Archive)
     }
 
     fn locked_tree_hash(pack: &LockedPack) -> Result<TreeHash, SyncError> {
@@ -718,9 +1191,13 @@ impl<'a> Syncer<'a> {
         let expected = Self::locked_tree_hash(pack)?;
         let dir = self.store.tree_dir(&expected);
         if fs::symlink_metadata(&dir).is_ok() {
-            match verify_tree(&dir, &expected) {
-                Ok(()) => return Ok(Acquired::Stored(dir)),
-                Err(ExtractError::Tampered { .. }) => {
+            let verified = verify_tree_capturing(&dir, &expected);
+            #[cfg(feature = "test-support")]
+            self.store.observe(&dir);
+            match verified {
+                Ok(manifest) => return Ok(Acquired::Stored(dir, manifest)),
+                // A stored tree the walk refuses is repaired like one that changed.
+                Err(ExtractError::Tampered { .. } | ExtractError::Refused(_)) => {
                     if matches!(self.network, Network::Offline) {
                         let aside = cache::evict_tree(&dir)?;
                         return Err(SyncError::CacheTampered {
@@ -769,7 +1246,7 @@ impl<'a> Syncer<'a> {
             },
             git::GitError::Extract(source) => extract(source),
         })?;
-        let actual = staged.hash().map_err(extract)?;
+        let (actual, manifest) = staged.hash_capturing().map_err(extract)?;
         if actual != expected {
             return Err(SyncError::DigestMismatch {
                 id: id.clone(),
@@ -777,13 +1254,24 @@ impl<'a> Syncer<'a> {
                 actual: actual.to_string(),
             });
         }
-        Ok(Acquired::Staged(Box::new(staged)))
+        #[cfg(feature = "test-support")]
+        self.store.observe(staged.root());
+        Ok(Acquired::Staged(
+            Box::new(staged),
+            Accepted {
+                hash: actual,
+                manifest,
+            },
+        ))
     }
 
     fn acquire_archive(&self, pack: &LockedPack, url: &str) -> Result<Acquired, SyncError> {
         let locked = Self::locked_digest(pack)?;
-        if let Some(path) = self.store.blob(&locked, self.limits.compressed_bytes) {
-            return Ok(Acquired::Archive(path));
+        if let Some(staged) = self
+            .store
+            .blob(&pack.id, &locked, self.limits.compressed_bytes)?
+        {
+            return Ok(Acquired::Archive(staged));
         }
         let client = self.client(pack, SyncPhrase::WhatRelease.as_static())?;
         let mut tmp = self.store.blob_tempfile()?;
@@ -801,7 +1289,12 @@ impl<'a> Syncer<'a> {
                 actual: actual.to_string(),
             });
         }
-        Ok(Acquired::Archive(self.store.commit_blob(tmp, &locked)?))
+        self.store.commit_blob(tmp, &locked)?;
+        Ok(Acquired::Archive(self.store.stage_written(
+            &pack.id,
+            &locked,
+            self.limits.compressed_bytes,
+        )?))
     }
 
     fn acquire_path(&self, pack: &LockedPack, rel: &str) -> Result<Acquired, SyncError> {
@@ -810,46 +1303,36 @@ impl<'a> Syncer<'a> {
             id: id.clone(),
             why,
         };
-        let mut path = self.project_root.to_path_buf();
-        for part in rel.split('/') {
-            path.push(part);
-            let meta =
-                fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
-            if meta.file_type().is_symlink() {
-                return Err(source(messages::path_link(rel)));
-            }
-        }
-        // Defence in depth after the segment walk: the resolved path must stay inside
-        // the project root, whatever the platform makes of the segments.
-        let inside = fs::canonicalize(self.project_root)
-            .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
-            .map_err(|e| source(messages::path_io(rel, &e)))?;
-        if !inside {
-            return Err(source(messages::path_outside(rel)));
-        }
+        let path = confined_path(self.project_root, id, rel)?;
         let mismatch = |actual: &str| SyncError::DigestMismatch {
             id: id.clone(),
             expected: pack.digest.to_string(),
             actual: actual.to_owned(),
         };
         if fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
-            let hash = tree_hash(&path).map_err(|source| SyncError::Extract {
-                id: id.clone(),
-                source,
-            })?;
+            let (hash, manifest) =
+                tree_hash_capturing(&path, MANIFEST_FILE).map_err(|source| SyncError::Extract {
+                    id: id.clone(),
+                    source,
+                })?;
             if hash.as_str() != pack.digest.as_str() {
                 return Err(mismatch(hash.as_str()));
             }
-            return Ok(Acquired::InPlace(path));
+            #[cfg(feature = "test-support")]
+            self.store.observe(&path);
+            return Ok(Acquired::InPlace(path, manifest));
         }
         let locked = Self::locked_digest(pack)?;
-        if let Some(cached) = self.store.blob(&locked, self.limits.compressed_bytes) {
+        if let Some(staged) = self
+            .store
+            .blob(&pack.id, &locked, self.limits.compressed_bytes)?
+        {
             // Still check the file in the project: it is what the lock names.
             let actual = cache_hash(&path).map_err(|e| source(messages::path_reading(rel, &e)))?;
             if actual != locked {
                 return Err(mismatch(actual.as_str()));
             }
-            return Ok(Acquired::Archive(cached));
+            return Ok(Acquired::Archive(staged));
         }
         let mut tmp = self.store.blob_tempfile()?;
         let mut file = File::open(&path).map_err(|e| source(messages::path_reading(rel, &e)))?;
@@ -863,7 +1346,12 @@ impl<'a> Syncer<'a> {
         if actual != locked {
             return Err(mismatch(actual.as_str()));
         }
-        Ok(Acquired::Archive(self.store.commit_blob(tmp, &locked)?))
+        self.store.commit_blob(tmp, &locked)?;
+        Ok(Acquired::Archive(self.store.stage_written(
+            &pack.id,
+            &locked,
+            self.limits.compressed_bytes,
+        )?))
     }
 }
 
@@ -931,7 +1419,9 @@ impl PackStatus {
 /// What is installed against `lock`, sorted by id. Reads trees; never writes.
 ///
 /// # Errors
-/// [`SyncError::Store`] when a tree cannot be read.
+/// [`SyncError::Extract`] with the typed cause when a tree cannot be read or hashed: a walk that
+/// is refused, a manifest over the capture limit or a failed read. A tree whose finished hash
+/// differs from the lock or its record is reported in the state, not as an error.
 pub fn status(
     store: &Store,
     project_root: &Path,
@@ -948,7 +1438,8 @@ pub fn status(
 /// that no pack uses are listed by [`EnvStore::list`].
 ///
 /// # Errors
-/// [`SyncError::Store`] when a tree cannot be read.
+/// As [`status`]: [`SyncError::Extract`] with the typed cause when a tree cannot be read or
+/// hashed.
 pub fn status_with_python(
     store: &Store,
     envs: &EnvStore,
@@ -958,20 +1449,22 @@ pub fn status_with_python(
     status_in(store, Some(envs), project_root, lock)
 }
 
-fn python_state(envs: &EnvStore, tree: &Path) -> PythonState {
-    let runtime = match PythonRuntime::read(tree) {
+/// The state of the environment of an accepted tree. The hash and the manifest are those of the
+/// pass that accepted the tree; nothing here reads the tree again.
+fn python_state(envs: &EnvStore, tree: &Path, accepted: &Accepted) -> PythonState {
+    let Accepted { hash, manifest } = accepted;
+    let Some(manifest) = manifest else {
+        return PythonState::NotChecked;
+    };
+    let runtime = match PythonRuntime::from_manifest(tree, manifest) {
         Ok(None) => return PythonState::NotChecked,
         Ok(Some(r)) => r,
         Err(e) => return PythonState::Failed(e.to_string()),
     };
-    let hash = match tree_hash(tree) {
-        Ok(h) => h,
-        Err(e) => return PythonState::Failed(e.to_string()),
-    };
-    match envs.load(&hash, &runtime.python) {
+    match envs.load(hash, &runtime.python) {
         Ok(None) => PythonState::Missing,
         Ok(Some(env)) => match env.verify_full() {
-            Ok(()) => PythonState::Verified(EnvStore::key(&hash, &runtime.python)),
+            Ok(()) => PythonState::Verified(EnvStore::key(hash, &runtime.python)),
             Err(e) => PythonState::Failed(e.to_string()),
         },
         Err(e) => PythonState::Failed(e.to_string()),
@@ -987,25 +1480,43 @@ fn status_in(
     lock.packs()
         .iter()
         .map(|pack| {
+            let mut accepted = None;
             let state = match pack.source.kind() {
                 SourceKind::Path(rel) if project_root.join(rel).is_dir() => {
                     let dir = project_root.join(rel);
-                    match tree_hash(&dir) {
-                        Ok(hash) if hash.as_str() == pack.digest.as_str() => {
-                            PackState::InPlace(dir)
-                        }
-                        _ => PackState::InPlaceChanged(dir),
+                    let passed = tree_hash_capturing(&dir, MANIFEST_FILE);
+                    #[cfg(feature = "test-support")]
+                    store.observe(&dir);
+                    // Only a hash that differs from the lock is a change. A pass that could not
+                    // finish keeps its typed cause.
+                    let (hash, manifest) = passed.map_err(|source| SyncError::Extract {
+                        id: pack.id.clone(),
+                        source,
+                    })?;
+                    if hash.as_str() == pack.digest.as_str() {
+                        accepted = Some(Accepted { hash, manifest });
+                        PackState::InPlace(dir)
+                    } else {
+                        PackState::InPlaceChanged(dir)
                     }
                 }
-                _ => match store.inspect(&pack.digest)? {
-                    TreeState::Absent => PackState::NotInstalled,
-                    TreeState::Intact(dir) => PackState::Recorded(dir),
-                    TreeState::Tampered(dir) => PackState::Tampered(dir),
+                _ => match store.inspect_accepted(&pack.digest).map_err(|source| {
+                    SyncError::Extract {
+                        id: pack.id.clone(),
+                        source,
+                    }
+                })? {
+                    (TreeState::Absent, _) => PackState::NotInstalled,
+                    (TreeState::Intact(dir), seen) => {
+                        accepted = seen;
+                        PackState::Recorded(dir)
+                    }
+                    (TreeState::Tampered(dir), _) => PackState::Tampered(dir),
                 },
             };
-            let python = match (&state, envs) {
-                (PackState::Recorded(dir) | PackState::InPlace(dir), Some(envs)) => {
-                    python_state(envs, dir)
+            let python = match (&state, envs, &accepted) {
+                (PackState::Recorded(dir) | PackState::InPlace(dir), Some(envs), Some(seen)) => {
+                    python_state(envs, dir, seen)
                 }
                 _ => PythonState::NotChecked,
             };
@@ -1029,7 +1540,7 @@ pub fn check_lock(lock: &Lockfile, resolved: &[ResolvedPack]) -> Result<(), Sync
     if delta.is_empty() {
         Ok(())
     } else {
-        Err(SyncError::LockMismatch(delta))
+        Err(SyncError::LockMismatch(Box::new(delta)))
     }
 }
 
@@ -1077,4 +1588,33 @@ pub fn available_versions(
     versions.sort();
     versions.dedup();
     Ok(versions)
+}
+
+/// The project path `rel` of plugin `id` under `project_root`. No segment may be a symbolic
+/// link, and the resolved path must stay inside the root.
+///
+/// # Errors
+/// [`SyncError::Source`] when a segment cannot be read, is a link, or the path leaves the root.
+fn confined_path(project_root: &Path, id: &PackId, rel: &str) -> Result<PathBuf, SyncError> {
+    let source = |why: String| SyncError::Source {
+        id: id.clone(),
+        why,
+    };
+    let mut path = project_root.to_path_buf();
+    for part in rel.split('/') {
+        path.push(part);
+        let meta = fs::symlink_metadata(&path).map_err(|e| source(messages::path_io(rel, &e)))?;
+        if meta.file_type().is_symlink() {
+            return Err(source(messages::path_link(rel)));
+        }
+    }
+    // Defence in depth after the segment walk: the resolved path must stay inside
+    // the project root, whatever the platform makes of the segments.
+    let inside = fs::canonicalize(project_root)
+        .and_then(|root| fs::canonicalize(&path).map(|p| p.starts_with(root)))
+        .map_err(|e| source(messages::path_io(rel, &e)))?;
+    if !inside {
+        return Err(source(messages::path_outside(rel)));
+    }
+    Ok(path)
 }

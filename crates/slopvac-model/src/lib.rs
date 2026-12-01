@@ -24,11 +24,15 @@ mod values;
 pub use edit::{Edit, EditError, apply_edits};
 pub use ids::{
     ApiVersion, CategoryName, ContextTag, Contexts, DuplicateContext, IdError, PackId, RuleId,
-    SchemaVersion, Severity,
+    SchemaVersion, Severity, is_slug,
 };
-pub use messages::{message_entries, phrase_entries};
+pub use messages::{error_entries, message_entries, phrase_entries};
 pub use notice::{NoticeError, NoticeMessage, Result as NoticeResult};
-pub use notice_data::{BudgetNoticeData, NoticeData, RulesNoticeData, UnsupportedNoticeData};
+pub use notice_data::{
+    AuthorSource, BudgetNoticeData, DiagramUncheckedNoticeData, ItemLocation, ItemRole,
+    ModelMismatchNoticeData, ModelSameNoticeData, NoticeData, PathBudgetNoticeData,
+    RequestedSource, ReviewerSource, RulesNoticeData, UnknownRuleNoticeData, UnsupportedNoticeData,
+};
 pub use origin::{
     Origin, OriginError, OriginLabel, OriginLocator, Result as OriginResult, SegmentId,
     SegmentRange,
@@ -39,10 +43,12 @@ pub use report::{
     GenreReason, GenreResult, GenreSource, Notice, NoticeLevel, Report, RuleProvenance, RunSummary,
 };
 pub use reserved::{
-    FIRST_PARTY_NAMESPACE, RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace,
+    FIRST_PARTY_NAMESPACE, PluginId, RESERVED_ID, RESERVED_NAMESPACES, is_reserved_namespace,
+    plugin_id_pattern,
 };
 pub use schema::{
-    SLUG, absent_not_null, id as schema_id, if_then, settings as schema_settings, x_extensions,
+    KEBAB, SLUG, absent_not_null, id as schema_id, if_then, settings as schema_settings,
+    x_extensions,
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]

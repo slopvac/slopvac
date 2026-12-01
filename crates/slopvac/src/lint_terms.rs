@@ -7,15 +7,30 @@
 //! the CLI builds, for `lint` and for the language server, goes through [`build_engine`].
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value as Json;
 use slopvac_config::Resolved;
 use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
-use slopvac_model::PackId;
+use slopvac_messages::Catalog as _;
+use slopvac_model::{PackId, SchemaVersion};
 use slopvac_rules::RuleSet;
 use slopvac_terms::{Blocklist, TermsError, TermsFile};
 
 use crate::errors::CliError;
+
+pub(crate) mod messages;
+use messages::TermsMessage;
+
+/// An error with the code and text of `message`.
+fn refusal(message: &TermsMessage) -> CliError {
+    CliError::new(message.code(), slopvac_messages::render(message))
+}
+
+/// An `engine-unavailable` error whose detail is `detail`.
+fn engine_unavailable(detail: String) -> CliError {
+    refusal(&TermsMessage::EngineUnavailable { detail })
+}
 
 /// The files that feed an engine's term checks.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -32,7 +47,7 @@ pub struct TermInputs {
 /// `engine-unavailable` when the shipped term pack does not load.
 pub fn casing_rule_set() -> Result<RuleSet, CliError> {
     terms_rule_set(&PackId::new(CORE_PACK).expect("the core pack id is valid"))
-        .map_err(|e| CliError::new("engine-unavailable", e.to_string()))
+        .map_err(|e| engine_unavailable(e.to_string()))
 }
 
 fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
@@ -69,30 +84,41 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
 /// A terms error as a message that holds no word, term or key from the file, and a path that is
 /// safe to show. The file's text never reaches stderr, a report or the language server: only
 /// the entry number and the kind of failure do.
-fn failed(path: &Path, what: &str, error: &TermsError, cwd: &Path) -> CliError {
+fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
     let shown = slopvac_fs::display_under_root(path, cwd);
+    let version = || SchemaVersion::VALUE.to_string();
+    let say = slopvac_messages::render;
     let detail = match error {
-        TermsError::Io { .. } => "cannot be read".to_owned(),
-        TermsError::TooLarge { cap, .. } => format!("is larger than {cap} bytes"),
-        TermsError::Parse { .. } => "is malformed".to_owned(),
+        TermsError::Io { .. } => say(&TermsMessage::NotReadable),
+        TermsError::TooLarge { cap, .. } => say(&TermsMessage::TooLarge { cap: *cap }),
+        TermsError::Parse { .. } => say(&TermsMessage::Malformed),
         TermsError::MissingSchemaVersion { .. } => {
-            "has no `schema_version`; set `schema_version = 3`".to_owned()
+            say(&TermsMessage::NoSchemaVersion { version: version() })
         }
         TermsError::SchemaVersion { .. } => {
-            "has an unsupported `schema_version`; set `schema_version = 3`".to_owned()
+            say(&TermsMessage::SchemaVersionUnsupported { version: version() })
         }
-        TermsError::UnknownKey { .. } => "has an unknown key".to_owned(),
+        TermsError::UnknownKey { .. } => say(&TermsMessage::UnknownKey),
         TermsError::Entry {
             number: Some(number),
             problem,
             ..
-        } => format!("entry {number} {}", problem.describe()),
-        TermsError::Entry { problem, .. } => format!("has an entry that {}", problem.describe()),
+        } => say(&TermsMessage::EntryNumbered {
+            number: *number,
+            problem: problem.describe().to_owned(),
+        }),
+        TermsError::Entry { problem, .. } => say(&TermsMessage::EntryUnnumbered {
+            problem: problem.describe().to_owned(),
+        }),
     };
     // The path is the user's own text, so it is escaped for the terminal. The report keeps it raw.
-    let text = |shown: &str| format!("{shown}: {what}: {detail}");
-    CliError::new("terms-invalid", text(&slopvac_sanitize::line(&shown)))
-        .with_report_message(&text(&shown))
+    let invalid = |shown: String| TermsMessage::Invalid {
+        shown,
+        what: say(what),
+        detail: detail.clone(),
+    };
+    let on_terminal = invalid(slopvac_sanitize::line(&shown));
+    CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
 }
 
 /// Build the engine for `sets` and `settings` with the project's terms and blocklists.
@@ -101,7 +127,7 @@ fn failed(path: &Path, what: &str, error: &TermsError, cwd: &Path) -> CliError {
 /// `terms-invalid` for a terms file or blocklist that cannot be read or is malformed, and
 /// `engine-unavailable` when the engine cannot be built.
 pub fn build_engine(
-    sets: Vec<RuleSet>,
+    sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
     cwd: &Path,
@@ -112,7 +138,7 @@ pub fn build_engine(
 /// [`build_engine`] with the terms file read passed in, so a test can change a file between
 /// the one read and anything that would read it again.
 fn build_engine_reading(
-    sets: Vec<RuleSet>,
+    sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
     cwd: &Path,
@@ -123,25 +149,26 @@ fn build_engine_reading(
     let mut entries = Vec::new();
     for file in &terms.files {
         let loaded =
-            read_terms(file).map_err(|e| failed(file, "cannot load the terms file", &e, cwd))?;
+            read_terms(file).map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd))?;
         entries.extend(loaded.terms);
     }
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
         let loaded = Blocklist::load(file)
-            .map_err(|e| failed(file, "cannot load the blocklist", &e, cwd))?;
+            .map_err(|e| failed(file, &TermsMessage::LoadBlocklist, &e, cwd))?;
         blocklist.merge(loaded);
     }
-    let unavailable =
-        |e: slopvac_engine::EngineError| CliError::new("engine-unavailable", e.to_string());
-    let mut engine = Engine::new(sets, settings).map_err(unavailable)?;
+    let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
+    let mut engine = Engine::new_shared(sets, settings).map_err(unavailable)?;
     if !terms.files.is_empty() {
         engine = engine.with_term_entries(entries);
     }
     if !blocklist.is_empty() {
         // The engine's message can quote a word of the blocklist, so it is not forwarded.
         engine = engine.with_blocklist(&blocklist).map_err(|_| {
-            CliError::new("engine-unavailable", "a blocklist entry cannot be compiled")
+            engine_unavailable(slopvac_messages::render(
+                &TermsMessage::BlocklistUncompilable,
+            ))
         })?;
     }
     Ok(engine)
@@ -167,7 +194,11 @@ mod tests {
         )
         .expect("terms");
         let config = LoadedConfig::without_files(dir.path().to_path_buf());
-        let resolved = lint_settings::resolve(&config, Path::new("doc.md"));
+        let resolved = lint_settings::resolve(
+            &config,
+            Path::new("doc.md"),
+            &lint_settings::DocumentLayers::default(),
+        );
         let catalog = Catalog::load().expect("the rules load");
         let settings = lint_settings::build(&catalog, &resolved, Vec::new(), &Overrides::default())
             .expect("settings");

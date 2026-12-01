@@ -9,6 +9,7 @@
     "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186": "Diagnosed (slopvac-8l4.3.41), Vale-only behaviour; golden re-record tracked in slopvac-8l4.6.8: findings differ in presence for ai-tells-formatting.title-case-heading, prose-craft.hyphens, ste-procedural.multiple-instructions-per-sentence, ste-punctuation.hyphen-group-too-long because Vale and the 2.x native parser read the heading attribute `{#id}` as heading text, so it adds a word and gets hyphen and title-case findings; Rust treats it as heading syntax; and because 2.x runs the rule in Vale, which ignores its `text_type: procedural`, so the golden flags descriptive sentences; the 2.x native engine and Rust flag procedural sentences only (the rule's own data). Diagnosed (slopvac-8l4.3.41): Rust counts different paragraphs, words than 2.x; markup by design (departure from 2.x), because three headings carry a `{#id}` attribute, which 2.x counts as one extra word each (+3 words), and the image-only paragraph is a paragraph to 2.x but has no text for Rust (+1 paragraph); Rust reads the attributes as heading syntax. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them.",
     "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf": "Diagnosed (slopvac-8l4.3.41), Vale-only behaviour; golden re-record tracked in slopvac-8l4.6.8: findings differ in presence for ste-punctuation.hyphen-group-too-long because Vale and the 2.x native parser read the heading attribute `{#id}` as heading text, so it adds a word and gets hyphen and title-case findings; Rust treats it as heading syntax. Diagnosed (slopvac-8l4.3.41): Rust counts different words than 2.x; markup by design (departure from 2.x), because five headings carry a `{#id}` attribute, which 2.x counts as one extra word each (+5 words); Rust reads the attribute as heading syntax. The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them.",
     "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4": "Diagnosed (slopvac-8l4.3.41), Vale-only behaviour; golden re-record tracked in slopvac-8l4.6.8: findings differ in presence for prose-craft.negative-requirement, ste-descriptive.sentence-too-long-descriptive, ste-procedural.multiple-instructions-per-sentence because a match that spans a line break: Vale folds it into one text with no end position, or drops it, and Rust reports the exact source range; the 2.x native engine and Rust agree on every finding; and because metric: Vale puts the finding on the first token of the unit (`We`, `. `) where Rust and the 2.x native engine report an empty match at the unit start, so the same finding is both missing and extra; the 2.x native engine and Rust agree on every finding; and because 2.x runs the rule in Vale, which ignores its `text_type: procedural`, so the golden flags descriptive sentences; the 2.x native engine and Rust flag procedural sentences only (the rule's own data). The scores, tallies, density, category scores and gate follow from the findings and counts above; they are recorded as Rust reports them.",
+    "format-html": "Departure from 2.x by maintainer ruling (slopvac-8l4.3.84): in rc.1 a finding in a standalone HTML file carries no fix, so `--fix` leaves the file unchanged. 2.x gave `circle back` and `comprehensive` a replacement and rewrote the file with no HTML protection. Only the replacement differs: the rule ids, spans, messages, levels, counts, scores and gate match 2.x in every profile. The difference goes away when slopvac-8l4.3.92 brings safe HTML fixes.",
     "format-javascript-comments": "Every finding matches except in strict, where 2.x matched `unclear-demonstrative-this` on the text `.` + newline + `This can` across the two lines of one comment, and the engine reports `. This can` at the same column: the extractor joins the lines of a comment with a synthetic space (docs/contract/positions.md), so the matched text has a space where 2.x kept the line break. The gate reasons differ in the same way for all profiles: `comment-rules-not-run` is `info` and the run is complete, where 2.x reported the skipped rules as an incomplete check (slopvac-8l4.3.67 adds the warning for a rule the user enabled by name).",
     "format-mdx": "Diagnosed (slopvac-8l4.3.41): Rust counts different paragraphs, sentences, words than 2.x; markup by design (departure from 2.x), because the sample starts with the line `import { Callout } from \"../components\"`. 2.x reads it as a paragraph with one sentence and 4 words; Rust reads it as MDX ESM, not prose (+1 paragraph, +1 sentence, +4 words in 2.x).",
     "format-python-comments": "The module docstring is a string, so it is not read and the findings on its first and third lines are missing from every profile (8 in relaxed, 11 in strict and normal). The paragraph, sentence and word counts, the errors and the score follow from that. Python docstrings belong to slopvac-8l4.3.65. The three comments inside `load` match with the same spans. The `comment-rules-not-run` notice is `info` and the run is complete, where 2.x reported the rules it skipped as an incomplete check (slopvac-8l4.3.67 adds the warning for a rule the user enabled by name).",
@@ -818,6 +819,32 @@
           "matched_text": "For\nexample, failing to read a file and then",
           "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
           "severity": "warning"
+        }
+      ]
+    },
+    "normal/format-html": {
+      "changed": [
+        {
+          "category": "prose-discipline",
+          "column": 44,
+          "line": 6,
+          "matched_text": "circle back",
+          "rule_id": "core:prose-discipline.phrasal-verb",
+          "rust": {
+            "replacement": null
+          },
+          "severity": "error"
+        },
+        {
+          "category": "ste-practices",
+          "column": 14,
+          "line": 6,
+          "matched_text": "comprehensive",
+          "rule_id": "core:ste-practices.false-friend-term",
+          "rust": {
+            "replacement": null
+          },
+          "severity": "suggestion"
         }
       ]
     },
@@ -1837,25 +1864,25 @@
             "budget": 1.0,
             "category": "ste-procedural",
             "errors": 0,
-            "findings": 5,
+            "findings": 4,
             "gating_per_100_words": 0.014,
             "over_budget": false,
-            "per_100_words": 0.138,
-            "score": 99.3,
-            "suggestions": 4,
+            "per_100_words": 0.11,
+            "score": 99.4,
+            "suggestions": 3,
             "warnings": 1
           }
         },
-        "per_100_words": 3.728,
+        "per_100_words": 3.701,
         "prose": {
           "errors": 0,
-          "findings": 127,
-          "per_100_words": 3.507,
+          "findings": 126,
+          "per_100_words": 3.48,
           "warnings": 49
         },
-        "score": 86.9,
-        "suggestions": 80,
-        "total_findings": 135,
+        "score": 87.0,
+        "suggestions": 79,
+        "total_findings": 134,
         "warnings": 55
       },
       "extra": [
@@ -2267,20 +2294,6 @@
         {
           "ai_signal": "none",
           "category": "ste-procedural",
-          "column": 11,
-          "end_column": null,
-          "end_line": null,
-          "line": 281,
-          "matched_text": "Use `yolo` if the main agent must run them unattended.",
-          "message": "The condition follows the command (\"Use `yolo` if the main agent must run them unattended.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion",
-          "span": null
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
           "column": 69,
           "end_column": 18,
           "end_line": 38,
@@ -2615,14 +2628,6 @@
         },
         {
           "category": "ste-procedural",
-          "column": 11,
-          "line": 281,
-          "matched_text": "Use **** if the main agent must run them unattended.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "suggestion"
-        },
-        {
-          "category": "ste-procedural",
           "column": 21,
           "line": 138,
           "matched_text": "If the session is waiting on an MCP server authorization,\ncompleting or cancelling that authorization records a result for the waiting\ntool call without running it or resuming the turn, and the session then",
@@ -2792,6 +2797,21 @@
       "document": {
         "words": 250
       }
+    },
+    "relaxed/format-html": {
+      "changed": [
+        {
+          "category": "prose-discipline",
+          "column": 44,
+          "line": 6,
+          "matched_text": "circle back",
+          "rule_id": "core:prose-discipline.phrasal-verb",
+          "rust": {
+            "replacement": null
+          },
+          "severity": "suggestion"
+        }
+      ]
     },
     "relaxed/format-javascript-comments": {
       "document": {
@@ -4250,6 +4270,32 @@
         }
       ]
     },
+    "strict/format-html": {
+      "changed": [
+        {
+          "category": "prose-discipline",
+          "column": 44,
+          "line": 6,
+          "matched_text": "circle back",
+          "rule_id": "core:prose-discipline.phrasal-verb",
+          "rust": {
+            "replacement": null
+          },
+          "severity": "error"
+        },
+        {
+          "category": "ste-practices",
+          "column": 14,
+          "line": 6,
+          "matched_text": "comprehensive",
+          "rule_id": "core:ste-practices.false-friend-term",
+          "rust": {
+            "replacement": null
+          },
+          "severity": "warning"
+        }
+      ]
+    },
     "strict/format-javascript-comments": {
       "document": {
         "gate": {
@@ -4336,7 +4382,7 @@
           "message": "The condition follows the command (\"Choose `auto` when you want the checker to block findings.\"). Put the condition first.",
           "replacement": null,
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error",
+          "severity": "suggestion",
           "span": null
         }
       ],
@@ -4347,7 +4393,7 @@
           "line": 13,
           "matched_text": "Choose **** when you want the checker to block findings.",
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error"
+          "severity": "suggestion"
         }
       ]
     },
@@ -4445,22 +4491,22 @@
           "ste-procedural": {
             "budget": 0.4,
             "category": "ste-procedural",
-            "errors": 1,
+            "errors": 0,
             "findings": 1,
-            "gating_per_100_words": 0.372,
+            "gating_per_100_words": -0.0,
             "over_budget": false,
             "per_100_words": 0.372,
-            "score": 72.1,
-            "suggestions": 0,
+            "score": 99.1,
+            "suggestions": 1,
             "warnings": 0
           }
         },
-        "errors": 33,
+        "errors": 32,
         "gate": {
           "passed": false,
           "reasons": [
-            "33 error(s), limit 0",
-            "13.57 severity-weighted findings per 100 words, budget 1.5",
+            "32 error(s), limit 0",
+            "13.20 severity-weighted findings per 100 words, budget 1.5",
             "score 0.0, minimum 85.0",
             "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.4",
             "prose-inflation at 1.11 severity-weighted findings per 100 words, budget 0.3",
@@ -4471,7 +4517,7 @@
         },
         "per_100_words": 15.242,
         "prose": {
-          "errors": 33,
+          "errors": 32,
           "findings": 41,
           "per_100_words": 15.242,
           "warnings": 7
@@ -4713,26 +4759,26 @@
           "ste-procedural": {
             "budget": 0.4,
             "category": "ste-procedural",
-            "errors": 7,
+            "errors": 5,
             "findings": 7,
-            "gating_per_100_words": 2.622,
+            "gating_per_100_words": 1.873,
             "over_budget": true,
             "per_100_words": 2.622,
             "score": 0.0,
-            "suggestions": 0,
+            "suggestions": 2,
             "warnings": 0
           }
         },
-        "errors": 28,
+        "errors": 26,
         "gate": {
           "passed": false,
           "reasons": [
-            "28 error(s), limit 0",
-            "11.80 severity-weighted findings per 100 words, budget 1.5",
+            "26 error(s), limit 0",
+            "11.05 severity-weighted findings per 100 words, budget 1.5",
             "score 0.0, minimum 85.0",
             "prose-craft at 1.31 severity-weighted findings per 100 words, budget 0.8",
             "prose-inflation at 0.75 severity-weighted findings per 100 words, budget 0.3",
-            "ste-procedural at 2.62 severity-weighted findings per 100 words, budget 0.4",
+            "ste-procedural at 1.87 severity-weighted findings per 100 words, budget 0.4",
             "ste-sentences at 1.87 severity-weighted findings per 100 words, budget 0.5",
             "ste-verbs at 0.75 severity-weighted findings per 100 words, budget 0.4",
             "ste-words at 4.12 severity-weighted findings per 100 words, budget 0.5"
@@ -4740,7 +4786,7 @@
         },
         "per_100_words": 13.109,
         "prose": {
-          "errors": 28,
+          "errors": 26,
           "findings": 35,
           "per_100_words": 13.109,
           "warnings": 7
@@ -5338,35 +5384,35 @@
           "ste-procedural": {
             "budget": 0.4,
             "category": "ste-procedural",
-            "errors": 5,
-            "findings": 5,
-            "gating_per_100_words": 0.138,
+            "errors": 1,
+            "findings": 4,
+            "gating_per_100_words": 0.028,
             "over_budget": false,
-            "per_100_words": 0.138,
-            "score": 89.6,
-            "suggestions": 0,
+            "per_100_words": 0.11,
+            "score": 97.7,
+            "suggestions": 3,
             "warnings": 0
           }
         },
-        "errors": 81,
+        "errors": 77,
         "gate": {
           "passed": false,
           "reasons": [
-            "81 error(s), limit 0",
-            "2.98 severity-weighted findings per 100 words, budget 1.5",
-            "score 46.9, minimum 85.0",
+            "77 error(s), limit 0",
+            "2.87 severity-weighted findings per 100 words, budget 1.5",
+            "score 48.4, minimum 85.0",
             "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
             "ste-verbs at 0.69 severity-weighted findings per 100 words, budget 0.4"
           ]
         },
-        "per_100_words": 3.728,
+        "per_100_words": 3.701,
         "prose": {
-          "errors": 79,
-          "findings": 127,
-          "per_100_words": 3.507,
+          "errors": 75,
+          "findings": 126,
+          "per_100_words": 3.48,
           "warnings": 48
         },
-        "total_findings": 135,
+        "total_findings": 134,
         "warnings": 54
       },
       "extra": [
@@ -5772,21 +5818,7 @@
           "message": "The condition follows the command (\"Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.\"). Put the condition first.",
           "replacement": null,
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error",
-          "span": null
-        },
-        {
-          "ai_signal": "none",
-          "category": "ste-procedural",
-          "column": 11,
-          "end_column": null,
-          "end_line": null,
-          "line": 281,
-          "matched_text": "Use `yolo` if the main agent must run them unattended.",
-          "message": "The condition follows the command (\"Use `yolo` if the main agent must run them unattended.\"). Put the condition first.",
-          "replacement": null,
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error",
+          "severity": "suggestion",
           "span": null
         },
         {
@@ -5800,7 +5832,7 @@
           "message": "The condition follows the command (\"For headless servers and one-shot jobs, configure the permissions required by the workload before it starts.\"). Put the condition first.",
           "replacement": null,
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error",
+          "severity": "suggestion",
           "span": {
             "end": 1615,
             "start": 1507
@@ -5817,7 +5849,7 @@
           "message": "The condition follows the command (\"Choose\n`auto` when you want the checker to block findings.\"). Put the condition first.",
           "replacement": null,
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error",
+          "severity": "suggestion",
           "span": null
         },
         {
@@ -6122,15 +6154,7 @@
           "line": 42,
           "matched_text": "Pass ***************** when you start *******, *******, *******, or *********.",
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error"
-        },
-        {
-          "category": "ste-procedural",
-          "column": 11,
-          "line": 281,
-          "matched_text": "Use **** if the main agent must run them unattended.",
-          "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error"
+          "severity": "suggestion"
         },
         {
           "category": "ste-procedural",
@@ -6154,7 +6178,7 @@
           "line": 36,
           "matched_text": "For headless\nservers and one-shot jobs, configure the permissions required by the workload\nbefore it starts.",
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error"
+          "severity": "suggestion"
         },
         {
           "category": "ste-procedural",
@@ -6170,7 +6194,7 @@
           "line": 212,
           "matched_text": "Choose **** when you want the checker to block findings.",
           "rule_id": "core:ste-procedural.condition-after-command",
-          "severity": "error"
+          "severity": "suggestion"
         },
         {
           "category": "ste-sentences",

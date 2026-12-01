@@ -17,7 +17,35 @@ impl From<slopvac_rules::BudgetHit> for PackError {
             budget: hit.budget,
             limit: hit.limit,
             plugin: None,
+            tree: None,
         }
+    }
+}
+
+/// Where in a plugin tree a load crossed a budget: the tree directory, or a file under it.
+///
+/// It is for the caller, which redacts it before it leaves the process (policies.md, section
+/// 1.7): no message names it, and `Debug` shows no path.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TreePath(std::path::PathBuf);
+
+impl TreePath {
+    /// The tree at `dir`.
+    #[must_use]
+    pub fn new(dir: impl Into<std::path::PathBuf>) -> Self {
+        Self(dir.into())
+    }
+
+    /// The directory, as the load found it. Redact it before it leaves the process.
+    #[must_use]
+    pub fn as_path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for TreePath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TreePath(..)")
     }
 }
 
@@ -32,13 +60,25 @@ impl PackError {
         }
     }
 
-    /// The id of the plugin whose load crossed the budget, when the refusal names one. A caller
-    /// shows it as the `data.path` of a `rules-budget-exceeded` report, in its own path form.
+    /// The id of the plugin whose load crossed the budget, when the refusal names one.
     /// `None` for any other error, and for a budget crossed before the manifest was read.
     #[must_use]
     pub fn budget_plugin(&self) -> Option<&str> {
         match self {
             Self::Budget { plugin, .. } => plugin.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Where in a plugin tree the load crossed the budget: the tree directory, or for
+    /// `rule-entries` the rule file under it. A synced plugin's load always names it. A caller
+    /// shows it as the `data.path` of a `rules-budget-exceeded` report, redacted. `None` for any
+    /// other error and for a pack that no tree holds, such as the embedded core, except that a
+    /// `rule-entries` refusal there keeps its rule file relative to the pack.
+    #[must_use]
+    pub fn tree(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Budget { tree, .. } => tree.as_ref().map(TreePath::as_path),
             _ => None,
         }
     }
@@ -51,10 +91,56 @@ impl PackError {
                 budget,
                 limit,
                 plugin: None,
+                tree,
             } => Self::Budget {
                 budget,
                 limit,
                 plugin: Some(plugin.to_string()),
+                tree,
+            },
+            other => other,
+        }
+    }
+
+    /// Name `plugin`, when the refusal names none yet, and `dir`, the tree its load read, in a
+    /// budget refusal. A refusal that already holds a file inside the tree keeps that file,
+    /// now under `dir`.
+    #[must_use]
+    pub(crate) fn in_tree(self, plugin: &str, dir: &std::path::Path) -> Self {
+        match self {
+            Self::Budget {
+                budget,
+                limit,
+                plugin: named,
+                tree,
+            } => Self::Budget {
+                budget,
+                limit,
+                plugin: Some(named.unwrap_or_else(|| plugin.to_owned())),
+                tree: Some(TreePath::new(match tree {
+                    Some(file) => dir.join(file.as_path()),
+                    None => dir.to_path_buf(),
+                })),
+            },
+            other => other,
+        }
+    }
+
+    /// Keep `file`, a path inside the pack, as the place a budget refusal tripped: the rule file
+    /// of a `rule-entries` refusal.
+    #[must_use]
+    pub(crate) fn at_file(self, file: &std::path::Path) -> Self {
+        match self {
+            Self::Budget {
+                budget,
+                limit,
+                plugin,
+                ..
+            } => Self::Budget {
+                budget,
+                limit,
+                plugin,
+                tree: Some(TreePath::new(file)),
             },
             other => other,
         }
@@ -201,6 +287,9 @@ pub enum PackError {
         limit: u64,
         /// The id of the plugin whose load crossed it, when known.
         plugin: Option<String>,
+        /// Where in a plugin tree the load crossed it (see [`PackError::tree`]). No message
+        /// names it.
+        tree: Option<TreePath>,
     },
     /// An artifact name is not valid.
     #[error(transparent)]

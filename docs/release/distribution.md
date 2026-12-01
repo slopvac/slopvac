@@ -127,7 +127,26 @@ Plugin releases use `plugin-<name>-vX.Y.Z` tags, and they need their own ruleset
 
 `scripts/release_ruleset.py` holds one spec for each tag family: the `v*` release tags and the `plugin-*` plugin tags. `check` picks the spec from the tag. A `vX.Y.Z` tag needs a trusted ruleset that covers `refs/tags/v<semver>`, and a `plugin-<name>-vX.Y.Z` tag needs one that covers its own ref. A ruleset on `refs/tags/v*` never counts for a plugin tag, and one on `refs/tags/plugin-*` never counts for a release tag. For a plugin tag the script counts an include only if it is `~ALL`, `refs/tags/*`, `refs/tags/**`, `refs/tags/**/*`, `refs/tags/plugin-*`, or the exact tag ref. No workflow calls the check for plugin tags yet; the plugin release workflow will.
 
-GitHub can restrict who creates a matching tag. The `creation` rule allows only the bypass actors to create it, and a bypass list can hold a GitHub App. This repository does not use it for `plugin-*` yet. The script cannot verify a bypass for a non-admin actor, because only an admin token sees `bypass_actors`, and it rejects such a bypass on a ruleset that protects tags. The limit would need a separate ruleset that the script does not read. Decide it together with the plugin release workflow, which sets who creates plugin tags.
+GitHub can restrict who creates a matching tag. The `creation` rule allows only the bypass actors to create it, and a bypass list can hold a GitHub App. Plugin tags use this: only the release App, the one that runs release-please, creates them. Put the limit on a separate ruleset. An App bypass on the immutability ruleset would also let the App move and delete plugin tags. Create a third repository ruleset:
+
+- Target: tags, with exactly one include, `refs/tags/plugin-*`, and no exclude. A wider target such as `~ALL` would also stop maintainers from pushing the `rc/v*` candidate tags.
+- Enforcement: active.
+- Rules: `creation` and no other rule.
+- Bypass list: the release App with the bypass mode "always". You may add the repository admin role. Add no other actor.
+
+Then pin the rulesets again with `--release-app` (see [pin the tag rulesets](maintainer-setup.md#pin-the-tag-rulesets)). `update-pins` reads the bypass lists with your admin token and refuses to pin when:
+
+- a creation ruleset aimed at plugin tags has a target other than exactly `refs/tags/plugin-*`;
+- the creation ruleset has any rule besides `creation`;
+- its bypass list lacks the release App, or lists an actor other than the App and admins;
+- an immutability ruleset lists the App.
+
+It writes the creation ruleset to the pin file under `plugin_tag_creator`, together with the App slug and ID, apart from the immutability pins. `check` on a plugin tag then requires:
+
+- the update, deletion and non-fast-forward rules from pinned immutability rulesets;
+- the `creation` rule from a ruleset pinned under `plugin_tag_creator`, unchanged since pinning, with only that rule and exactly the `refs/tags/plugin-*` target.
+
+A `creation` rule on any other ruleset does not count, even an admin-only one. Without a `plugin_tag_creator` pin, every plugin tag fails. When GitHub shows the bypass list of the creation ruleset, it must be the pinned App and, at most, admins. The release App token can bypass the creation ruleset, so `check` accepts a reading token that can bypass a pinned creation ruleset. It still refuses a reading token that can bypass any immutability rule.
 
 `release-provenance.yml` runs `scripts/release_ruleset.py check` on every `vX.Y.Z` tag of major 3 and later, and the 2.x publish job runs it too. The script is read-only. It lists the tag rulesets (`GET /repos/{owner}/{repo}/rulesets`) and reads each one (`GET /repos/{owner}/{repo}/rulesets/{id}`). It trusts a ruleset that covers the tag only when all of these hold: the ruleset is active, `current_user_can_bypass` is `never` for the reading token, and its ID and `updated_at` match an entry in `scripts/release_ruleset_pins.json`. The active, trusted rulesets that cover the tag must together enforce the update, deletion and non-fast-forward rules. If the ruleset was edited, the check fails until a maintainer reviews it and updates the pin. When GitHub shows `bypass_actors`, the script also requires them to be the repository admin role (role id 5) or organization admins. It fails the release when the ruleset is missing, inactive, too narrow, changed since it was pinned, bypassable, or unreadable.
 

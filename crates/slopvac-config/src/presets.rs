@@ -44,6 +44,13 @@ pub trait Presets {
         Ok(())
     }
 
+    /// Whether the genre chain adds its settings for the `styles` list. It is `false` when any
+    /// listed style sets `genre_settings = false` (config.md, section 1.1): the genre layer then
+    /// adds nothing, and a later style cannot turn it back on. The default is `true`.
+    fn genre_settings(&self, _listed: &[String]) -> bool {
+        true
+    }
+
     /// The settings of a genre and of the genres it extends, lowest first, in layer `genre`.
     fn genre_chain(&self, name: &str) -> Vec<Vec<Setting>>;
 

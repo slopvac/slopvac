@@ -24,9 +24,12 @@ path = "src/main.rs"
 rustix = { workspace = true, features = ["fs", "system"] }
 
 [dependencies]
+cap-std.workspace = true
+caseless.workspace = true
 clap.workspace = true
 clap_complete = "4"
 clap_mangen = "0.3.3"
+crossbeam-channel.workspace = true
 schemars.workspace = true
 semver.workspace = true
 serde.workspace = true
@@ -54,6 +57,7 @@ slopvac-terms.workspace = true
 slopvac-text.workspace = true
 slopvac-update.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
 toml.workspace = true
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = [
@@ -63,6 +67,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
+flate2.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
 minisign.workspace = true
@@ -70,8 +75,11 @@ predicates = "3.1.4"
 proptest.workspace = true
 roxmltree.workspace = true
 rstest.workspace = true
+# The TM-19 test compares the JSON text of each request value as written.
+serde_json = { workspace = true, features = ["raw_value"] }
 slopvac-pcre2.workspace = true
 snapbox.workspace = true
+tar.workspace = true
 
 [lints]
 workspace = true

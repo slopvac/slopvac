@@ -13,24 +13,31 @@
 mod common;
 mod oci_server;
 mod revocations;
+mod signed_fixture;
 mod support;
 
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use std::collections::BTreeMap;
 use std::error::Error as _;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use slopvac_plugins::extract::tree_hash;
-use slopvac_plugins::lock::{PackId, VersionReq, parse_version_req};
+use slopvac_plugins::lock::{
+    ConfiguredPack, ConfiguredSource, LockedPack, PackId, parse_version_req,
+};
 use slopvac_plugins::oci::{Anonymous, Client};
 use slopvac_plugins::pyenv::EnvStore;
 use slopvac_plugins::revoke::Revocations;
-use slopvac_plugins::sign::KeyPolicy;
+use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::{Network, PythonBuild};
 use slopvac_plugins::trust::{DeclSummary, TrustGate, TrustRecord, TrustStore, VerifiedPlugin};
-use slopvac_plugins::{Dirs, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run};
+use slopvac_plugins::{
+    Dirs, LoadError, PluginLoader, PluginSpec, RunError, Runner, SpawnGate, command, run,
+};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
 const HASH: &str = "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
@@ -143,8 +150,7 @@ impl Fixture {
         };
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
         let mut runner = Runner::new(dirs, network, &policy, &revocations, NOW)
-            .with_ranges(setup.ranges)
-            .with_configured(setup.configured)
+            .with_configured_packs(setup.packs)
             .with_core_version("3.0.0");
         if let Some(loader) = &setup.loader {
             runner = runner.with_loader(loader.as_ref());
@@ -155,9 +161,10 @@ impl Fixture {
         if let Some(python) = setup.python {
             runner = runner.with_python(python);
         }
-        runner = runner
-            .with_executables(setup.executables)
-            .with_locked(setup.locked);
+        runner = runner.with_locked(setup.locked);
+        if let Some(api) = setup.host_api {
+            runner = runner.with_host_api(api);
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         run(&matches, &runner, out)
@@ -166,14 +173,13 @@ impl Fixture {
 
 #[derive(Default)]
 struct Setup<'a> {
-    ranges: BTreeMap<PackId, VersionReq>,
-    configured: Vec<String>,
+    packs: Vec<ConfiguredPack>,
     loader: Option<Box<dyn PluginLoader + 'a>>,
     policy: Option<KeyPolicy>,
-    executables: BTreeMap<PackId, std::collections::HashSet<String>>,
     envs: Option<&'a EnvStore>,
     python: Option<PythonBuild<'a>>,
     locked: bool,
+    host_api: Option<u64>,
 }
 
 impl<'a> Setup<'a> {
@@ -192,14 +198,26 @@ impl<'a> Setup<'a> {
         self
     }
 
-    fn range(mut self, id: &str, req: &str) -> Self {
-        self.ranges
-            .insert(id.parse().unwrap(), parse_version_req(req).unwrap());
-        self
+    /// A configured `id` with the version requirement `req`.
+    fn range(self, id: &str, req: &str) -> Self {
+        self.pack(id, Some(req))
     }
 
-    fn configured(mut self, ids: &[&str]) -> Self {
-        self.configured = ids.iter().map(ToString::to_string).collect();
+    /// Configured entries for `ids`, with no version requirement.
+    fn configured(self, ids: &[&str]) -> Self {
+        ids.iter().fold(self, |s, id| s.pack(id, None))
+    }
+
+    /// A configured entry for `id` from the OCI repository `r.example/acme/<id>`.
+    fn pack(mut self, id: &str, range: Option<&str>) -> Self {
+        let root = Path::new("/work/project");
+        let source =
+            ConfiguredSource::parse(&format!("oci://r.example/acme/{id}"), root, root).unwrap();
+        self.packs.push(ConfiguredPack::new(
+            id.parse().unwrap(),
+            source,
+            range.map(|r| parse_version_req(r).unwrap()),
+        ));
         self
     }
 
@@ -208,16 +226,13 @@ impl<'a> Setup<'a> {
         self
     }
 
-    fn executables(
-        mut self,
-        executables: BTreeMap<PackId, std::collections::HashSet<String>>,
-    ) -> Self {
-        self.executables = executables;
+    fn policy(mut self, policy: KeyPolicy) -> Self {
+        self.policy = Some(policy);
         self
     }
 
-    fn policy(mut self, policy: KeyPolicy) -> Self {
-        self.policy = Some(policy);
+    fn host_api(mut self, api: u64) -> Self {
+        self.host_api = Some(api);
         self
     }
 }
@@ -253,14 +268,15 @@ impl TreeLoader {
 }
 
 impl PluginLoader for TreeLoader {
-    fn load(&self, id: &PackId) -> Result<(VerifiedPlugin, PluginSpec), String> {
-        if id.as_str() != self.id {
-            return Err("no such plugin tree".to_owned());
+    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        if locked.id.as_str() != self.id {
+            return Err("no such plugin tree".to_owned().into());
         }
         let vp = VerifiedPlugin {
             name: self.id.clone(),
             version: Some("1.0.0".into()),
             source: "test".into(),
+            manifest: common::manifest_of(&self.root),
             root: self.root.clone(),
             tree: tree_hash(&self.root).unwrap(),
             manifest_digest: self.manifest_digest.clone(),
@@ -286,6 +302,12 @@ fn oci_entry(id: &str, kind: &str, version: &str, registry: &str, digest: &str) 
         "\n[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\nversion = \"{version}\"\n\
          slopvac_api = 1\nsource = \"oci://{registry}/acme/{id}:{version}\"\ndigest = \"{digest}\"\n"
     )
+}
+
+/// A lock entry for the code plugin `fake` that comes from the project, so `plugins trust` has
+/// no cached signature to check for it.
+fn fake_code_entry() -> String {
+    code_path_entry("fake", "plugins/fake", OTHER_HASH)
 }
 
 /// A lock entry for a project directory.
@@ -361,13 +383,15 @@ fn the_help_names_every_subcommand_with_its_text() {
 }
 
 #[test]
-fn pin_takes_a_namespace_a_fingerprint_and_an_optional_registry() {
+fn pin_takes_a_namespace_a_fingerprint_a_key_file_and_an_optional_registry() {
     let m = command()
         .try_get_matches_from([
             "plugins",
             "pin",
             "acme",
             &"a".repeat(64),
+            "--key",
+            "acme.pub",
             "--registry",
             "r.io",
         ])
@@ -376,12 +400,399 @@ fn pin_takes_a_namespace_a_fingerprint_and_an_optional_registry() {
     assert_eq!(name, "pin");
     assert_eq!(pin.get_one::<String>("namespace").unwrap(), "acme");
     assert_eq!(pin.get_one::<String>("registry").unwrap(), "r.io");
+    assert_eq!(
+        pin.get_one::<PathBuf>("key").unwrap(),
+        &PathBuf::from("acme.pub")
+    );
+}
+
+// ---- `plugins pin` and `plugins rotate` ----
+
+const ROTATION: &[u8] = include_bytes!("fixtures/revoke/rotation.json");
+const ROTATION_OLD_SIG: &str = include_str!("fixtures/revoke/rotation.old.minisig");
+const ROTATION_NEW_SIG: &str = include_str!("fixtures/revoke/rotation.new.minisig");
+const OLD_PUB: &str = include_str!("fixtures/revoke/old.pub");
+const NEW_PUB: &str = include_str!("fixtures/revoke/new.pub");
+
+fn pub_key(file: &str) -> slopvac_plugins::sign::PublicKey {
+    slopvac_plugins::sign::PublicKey::from_pub_file(file).unwrap()
+}
+
+impl Fixture {
+    /// Write `file` (a `minisign.pub` text) as `name` in the fixture and return its path.
+    fn key_file(&self, name: &str, file: &str) -> String {
+        let path = self.base.path().join(name);
+        fs::write(&path, file).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn pinned(&self) -> Vec<(String, String, String)> {
+        let mut pins: Vec<_> = slopvac_plugins::trust::TrustStore::open(self.state())
+            .pinned_map()
+            .unwrap()
+            .into_iter()
+            .flat_map(|(scope, keys)| {
+                keys.into_iter().map(move |k| {
+                    (
+                        scope.registry().to_owned(),
+                        scope.namespace().to_owned(),
+                        k.fingerprint(),
+                    )
+                })
+            })
+            .collect();
+        pins.sort();
+        pins
+    }
+}
+
+#[test]
+fn k10_pin_pins_the_key_file_on_ghcr_io_by_default() {
+    let f = Fixture::new();
+    let key = f.key_file("old.pub", OLD_PUB);
+    let fp = pub_key(OLD_PUB).fingerprint();
+    let ran = f.run(&["pin", "acme", &fp, "--key", &key], false, |s| s);
+    assert_eq!(ran.result.unwrap(), 0);
+    assert_eq!(
+        ran.out,
+        format!("pinned key {fp} for namespace `acme` on ghcr.io\n")
+    );
+    assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), fp)]);
+}
+
+#[test]
+fn k14_pin_with_a_registry_binds_the_namespace_on_that_host_only() {
+    let f = Fixture::new();
+    let (old, new) = (
+        f.key_file("old.pub", OLD_PUB),
+        f.key_file("new.pub", NEW_PUB),
+    );
+    let (old_fp, new_fp) = (
+        pub_key(OLD_PUB).fingerprint(),
+        pub_key(NEW_PUB).fingerprint(),
+    );
+    let first = f.run(&["pin", "acme", &old_fp, "--key", &old], false, |s| s);
+    assert_eq!(first.result.unwrap(), 0);
+    let other_host = f.run(
+        &[
+            "pin",
+            "acme",
+            &new_fp,
+            "--key",
+            &new,
+            "--registry",
+            "registry.example",
+        ],
+        false,
+        |s| s,
+    );
+    assert_eq!(other_host.result.unwrap(), 0);
+    let bound = f.run(&["pin", "acme", &new_fp, "--key", &new], false, |s| s);
+    let err = bound.result.unwrap_err();
+    assert_eq!((err.code(), err.exit_code()), ("namespace-bound", 2));
+    assert_eq!(
+        f.pinned(),
+        [
+            ("ghcr.io".to_owned(), "acme".to_owned(), old_fp),
+            ("registry.example".to_owned(), "acme".to_owned(), new_fp),
+        ]
+    );
+}
+
+#[rstest::rstest]
+#[case::uppercase_fingerprint(&["pin", "acme", &"A".repeat(64), "--key", "k.pub"], ErrorKind::ValueValidation, "<fingerprint>")]
+#[case::short_fingerprint(&["pin", "acme", &"a".repeat(63), "--key", "k.pub"], ErrorKind::ValueValidation, "<fingerprint>")]
+#[case::no_key(&["pin", "acme", &"a".repeat(64)], ErrorKind::MissingRequiredArgument, "--key <FILE>")]
+#[case::capital_namespace(&["pin", "Acme", &"a".repeat(64), "--key", "k.pub"], ErrorKind::ValueValidation, "<namespace>")]
+#[case::bad_registry(&["pin", "acme", &"a".repeat(64), "--key", "k.pub", "--registry", "a b"], ErrorKind::ValueValidation, "--registry <HOST>")]
+#[case::trailing_dot_registry(&["pin", "acme", &"a".repeat(64), "--key", "k.pub", "--registry", "ghcr.io."], ErrorKind::ValueValidation, "--registry <HOST>")]
+#[case::rotate_without_a_signature(&["rotate", "acme", &"a".repeat(64), "--statement", "s", "--old-signature", "o"], ErrorKind::MissingRequiredArgument, "--new-signature <FILE>")]
+fn k15_a_malformed_pin_or_rotate_is_a_usage_error(
+    #[case] args: &[&str],
+    #[case] kind: ErrorKind,
+    #[case] argument: &str,
+) {
+    let words = std::iter::once("plugins").chain(args.iter().copied());
+    let err = command().try_get_matches_from(words).unwrap_err();
+    assert_eq!(err.kind(), kind, "{err}");
+    assert_eq!(err.exit_code(), 2, "{err}");
+    let named = match err.get(ContextKind::InvalidArg) {
+        Some(ContextValue::String(arg)) => vec![arg.clone()],
+        Some(ContextValue::Strings(args)) => args.clone(),
+        other => panic!("{other:?}: {err}"),
+    };
+    assert_eq!(named, [argument.to_owned()], "{err}");
+}
+
+#[rstest::rstest]
+#[case::pin_core(&["pin", "core", &"a".repeat(64), "--key", "missing.pub"])]
+#[case::pin_slopvac(&["pin", "slopvac", &"a".repeat(64), "--key", "missing.pub"])]
+#[case::rotate_core(&["rotate", "core", &"a".repeat(64), "--statement", "m", "--old-signature", "m", "--new-signature", "m"])]
+#[case::rotate_slopvac(&["rotate", "slopvac", &"a".repeat(64), "--statement", "m", "--old-signature", "m", "--new-signature", "m"])]
+fn k13_pin_and_rotate_refuse_the_reserved_namespaces(#[case] args: &[&str]) {
+    let f = Fixture::uncached();
+    let err = f.run(args, false, |s| s).result.unwrap_err();
+    assert_eq!((err.code(), err.exit_code()), ("namespace-reserved", 2));
+    assert_eq!(f.pinned(), Vec::<(String, String, String)>::new());
+}
+
+/// `pin --key` given a FIFO refuses it at once, without waiting for a writer, and tells the
+/// user to save the key to a regular file. The run happens on its own thread, so a read that
+/// blocks fails the deadline instead of hanging the test.
+#[test]
+fn pin_refuses_a_key_path_that_is_a_fifo_at_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let f = Fixture::uncached();
+        let fifo = f.base.path().join("acme.fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo");
+        let (fp, key) = (
+            pub_key(OLD_PUB).fingerprint(),
+            fifo.to_string_lossy().into_owned(),
+        );
+        let err = f
+            .run(&["pin", "acme", &fp, "--key", &key], false, |s| s)
+            .result
+            .unwrap_err();
+        // The receiver is gone only when the deadline has already failed the test.
+        let _ = tx.send((err.code(), err.exit_code(), err.to_string(), f.pinned()));
+    });
+    let (code, exit, text, pinned) = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("pin finished within 20 s");
+    assert_eq!((code, exit), ("key-invalid", 2));
+    assert_eq!(
+        text,
+        "the key file <external>/acme.fifo cannot be used: it is not a regular file; save it to a regular file and pass that path"
+    );
+    assert_eq!(pinned, Vec::<(String, String, String)>::new());
+}
+
+impl Fixture {
+    /// Pin the fixture's old key for `acme` on ghcr.io and write the rotation files. Returns
+    /// the `rotate` arguments.
+    fn rotation(&self) -> Vec<String> {
+        let key = self.key_file("old.pub", OLD_PUB);
+        let fp = pub_key(OLD_PUB).fingerprint();
+        let ran = self.run(&["pin", "acme", &fp, "--key", &key], false, |s| s);
+        assert_eq!(ran.result.unwrap(), 0);
+        let dir = self.base.path();
+        fs::write(dir.join("rotation.json"), ROTATION).unwrap();
+        fs::write(dir.join("old.minisig"), ROTATION_OLD_SIG).unwrap();
+        fs::write(dir.join("new.minisig"), ROTATION_NEW_SIG).unwrap();
+        let path = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        vec![
+            "rotate".into(),
+            "acme".into(),
+            pub_key(NEW_PUB).fingerprint(),
+            "--statement".into(),
+            path("rotation.json"),
+            "--old-signature".into(),
+            path("old.minisig"),
+            "--new-signature".into(),
+            path("new.minisig"),
+        ]
+    }
+}
+
+#[test]
+fn k16_rotate_replaces_the_pin_and_names_both_fingerprints() {
+    let f = Fixture::new();
+    let args = f.rotation();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ran = f.run(&words, false, |s| s);
+    assert_eq!(ran.result.unwrap(), 0);
+    let (old, new) = (
+        pub_key(OLD_PUB).fingerprint(),
+        pub_key(NEW_PUB).fingerprint(),
+    );
+    assert_eq!(
+        ran.out,
+        format!("rotated the key for namespace `acme` on ghcr.io from {old} to {new}\n")
+    );
+    assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), new)]);
+}
+
+/// `rotate` with a statement that cannot be a rotation reports the fixed cause from the
+/// catalog, with the code `rotation-invalid`. The statement holds the marker `LEAKME`, and no
+/// output and no `source()` text quotes it.
+#[rstest::rstest]
+#[case::not_canonical(
+    ("{\"namespace\"", "{\"zLEAKME\":1,\"namespace\""),
+    "rotation refused: the signed statement is not canonical JSON: re-encoding differs"
+)]
+#[case::unknown_field(
+    ("{\"namespace\"", "{\"LEAKME\":1,\"namespace\""),
+    "rotation refused: the signed statement is invalid: not a version 1 rotation statement"
+)]
+#[case::malformed_new_key(
+    ("RWQgs2tDrY1ip2l9SfL958lf2hmUP8UvS/k8OgururPoo9yB2P0Sidyx", "LEAKME"),
+    "rotation refused: the signed statement is invalid: newKey is not a minisign public key"
+)]
+fn rotate_reports_a_statement_that_is_not_a_rotation_with_a_fixed_cause(
+    #[case] (from, to): (&str, &str),
+    #[case] text: &str,
+) {
+    let f = Fixture::new();
+    let args = f.rotation();
+    let rotation = std::str::from_utf8(ROTATION).unwrap();
+    assert_eq!(rotation.matches(from).count(), 1, "{from}");
+    fs::write(
+        f.base.path().join("rotation.json"),
+        rotation.replacen(from, to, 1),
+    )
+    .unwrap();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ran = f.run(&words, false, |s| s);
+    let err = ran.result.unwrap_err();
+    assert_eq!((err.code(), err.exit_code()), ("rotation-invalid", 2));
+    assert_eq!(err.to_string(), text);
+    let mut shown = vec![ran.out.clone(), format!("{err:?}")];
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        shown.push(e.to_string());
+        next = e.source();
+    }
+    for s in shown {
+        assert!(!s.contains("LEAKME"), "{s}");
+    }
+    let old = pub_key(OLD_PUB).fingerprint();
+    assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), old)]);
+}
+
+/// Damage that a read of only the pin a change touches does not see.
+#[derive(Debug, Clone, Copy)]
+enum Hidden {
+    /// A trust record whose hash is not a content hash.
+    RecordHash,
+    /// A pin for `registry.example/other` whose key is not a minisign public key.
+    PinKeyInAnotherScope,
+}
+
+/// Add `damage` to the fixture's store, and return the bytes the store file then holds.
+fn damage_store(f: &Fixture, damage: Hidden) -> Vec<u8> {
+    let file = f.state().join("trust.json");
+    let mut doc: serde_json::Value = fs::read(&file).map_or_else(
+        |_| serde_json::json!({"schema_version": 2}),
+        |b| serde_json::from_slice(&b).unwrap(),
+    );
+    let (list, entry) = match damage {
+        Hidden::RecordHash => (
+            "records",
+            serde_json::json!({
+                "hash": "sha256:not-a-content-hash",
+                "name": "fmt",
+                "version": null,
+                "source": "test",
+                "key_fingerprint": null,
+                "declaration": {
+                    "network": false,
+                    "hooks": [],
+                    "required_features": [],
+                    "optional_features": []
+                },
+                "recorded_at": "2026-11-01T00:00:00Z"
+            }),
+        ),
+        Hidden::PinKeyInAnotherScope => (
+            "pins",
+            serde_json::json!({
+                "registry": "registry.example",
+                "namespace": "other",
+                "fingerprint": "0".repeat(64),
+                "key": "not-a-minisign-key",
+                "pinned_at": "2026-11-01T00:00:00Z"
+            }),
+        ),
+    };
+    doc.as_object_mut()
+        .unwrap()
+        .entry(list)
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()
+        .unwrap()
+        .push(entry);
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    fs::create_dir_all(f.state()).unwrap();
+    fs::write(&file, &bytes).unwrap();
+    bytes
+}
+
+/// `pin` and `rotate` read the whole store before they change it. Damage outside the pair they
+/// change refuses the change as a damaged store, with the fixed phrase of the damage, and the
+/// file keeps its bytes.
+#[rstest::rstest]
+#[case::pin_record_hash(
+    false,
+    Hidden::RecordHash,
+    "a trust record holds a hash that is not a content hash"
+)]
+#[case::pin_key_in_another_scope(
+    false,
+    Hidden::PinKeyInAnotherScope,
+    "a key pin holds a key that is not a minisign public key"
+)]
+#[case::rotate_record_hash(
+    true,
+    Hidden::RecordHash,
+    "a trust record holds a hash that is not a content hash"
+)]
+#[case::rotate_key_in_another_scope(
+    true,
+    Hidden::PinKeyInAnotherScope,
+    "a key pin holds a key that is not a minisign public key"
+)]
+fn pin_and_rotate_refuse_a_store_that_is_damaged_elsewhere(
+    #[case] rotate: bool,
+    #[case] damage: Hidden,
+    #[case] phrase: &str,
+) {
+    let f = Fixture::new();
+    let args: Vec<String> = if rotate {
+        f.rotation()
+    } else {
+        let key = f.key_file("old.pub", OLD_PUB);
+        vec![
+            "pin".into(),
+            "acme".into(),
+            pub_key(OLD_PUB).fingerprint(),
+            "--key".into(),
+            key,
+        ]
+    };
+    let before = damage_store(&f, damage);
+
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let err = f.run(&words, false, |s| s).result.unwrap_err();
+
+    assert_eq!((err.code(), err.exit_code()), ("plugins-store-failed", 2));
+    assert_eq!(
+        err.to_string(),
+        format!("the trust store <external>/trust.json is damaged: {phrase}")
+    );
+    assert_eq!(fs::read(f.state().join("trust.json")).unwrap(), before);
+}
+
+#[test]
+fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
+    let f = Fixture::uncached();
+    let args = f.rotation();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let err = f.run(&words, false, |s| s).result.unwrap_err();
+    assert_eq!(
+        (err.code(), err.exit_code()),
+        ("rotation-revocations-missing", 2)
+    );
+    let old = pub_key(OLD_PUB).fingerprint();
+    assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), old)]);
 }
 
 #[rstest::rstest]
 #[case::search(&["search", "style"], "search")]
-#[case::pin(&["pin", "acme", "00"], "pin")]
-#[case::rotate(&["rotate", "acme"], "rotate")]
 #[case::new(&["new", "style"], "new")]
 #[case::validate(&["validate"], "validate")]
 #[case::run_tests(&["test"], "test")]
@@ -441,7 +852,7 @@ fn status_flags_a_plugin_that_the_revocation_list_names() {
 #[test]
 fn status_says_a_code_plugin_is_not_trusted_until_trust_is_recorded() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let before = f.run(&["status"], false, with_loader(&f));
     assert_eq!(before.result.unwrap(), 2);
     assert_eq!(
@@ -490,6 +901,11 @@ fn list_shows_the_core_each_locked_plugin_and_each_configured_one_not_locked() {
 fn in_place_project(f: &Fixture) -> String {
     let dir = f.project().join("plugins/style");
     fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("slopvac-plugin.toml"),
+        common::plugin_manifest("style", "1.0.0", "data"),
+    )
+    .unwrap();
     fs::write(dir.join("rules.yml"), "a: b\n").unwrap();
     tree_hash(&dir).unwrap().to_string()
 }
@@ -508,6 +924,46 @@ fn sync_installs_the_lock_and_tells_a_missing_revocation_list() {
     );
     assert!(
         ran.out.contains("notice[revocation-list-missing]:"),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+fn sync_reports_a_repaired_cache_file_by_plugin_and_without_a_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
+    let archive = signed_fixture::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("rules.yml", b"a: b\n"),
+    ]);
+    fs::create_dir_all(f.project().join("dist")).unwrap();
+    fs::write(f.project().join("dist/style.tar.gz"), &archive).unwrap();
+    let digest = slopvac_plugins::oci::Digest::of(&archive);
+    f.write_lock(&[path_entry(
+        "style",
+        "1.0.0",
+        "dist/style.tar.gz",
+        &digest.to_string(),
+    )]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    let blob = f.cache().join("blobs").join(digest.hex());
+    fs::set_permissions(&blob, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(&blob, b"swapped").unwrap();
+
+    let ran = f.run(&["sync"], false, |s| s);
+
+    assert_eq!(ran.result.unwrap(), 0);
+    assert!(
+        ran.out.contains(
+            "style: a cached file was not what it should be; it was removed and fetched again\n"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(
+        !ran.out.contains(f.base.path().to_str().unwrap()),
         "{}",
         ran.out
     );
@@ -605,6 +1061,22 @@ fn sync_in_ci_refuses_a_locked_plugin_that_is_no_longer_configured() {
             .contains("removed: old is locked but was not resolved"),
         "{err}"
     );
+}
+
+/// The configured entries are the one list of configured plugins: a caller that passes only
+/// them gets the same id check as from the config, so a configured and locked plugin is not
+/// reported as no longer needed.
+#[test]
+fn sync_in_ci_reads_the_configured_ids_from_the_configured_entries() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    let err = f
+        .run(&["sync"], false, |s| s.locked().pack("style", Some("^1.2")))
+        .result
+        .unwrap_err();
+    // The drift check passes, so sync goes on to the entry itself, which `oci_entry` locks
+    // with no signature record.
+    assert_eq!(err.code(), "sync-unsigned", "{err}");
 }
 
 // ---- outdated and update ------------------------------------------------------------
@@ -710,25 +1182,265 @@ fn update_offline_fails_with_the_update_error_as_its_cause() {
     assert_eq!(err.to_string(), "offline: plugins update needs the network");
 }
 
+/// A registry that serves the signed `style` 1.3.0 in `p` and lists the tags 1.2.0 and 1.3.0.
+fn style_registry(p: &signed_fixture::Published) -> Server {
+    let digest = p.digest.clone();
+    let manifest = p.manifest.clone();
+    let blobs = p.blobs.clone();
+    Server::start(move |req| {
+        let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
+            return Response::new(404);
+        };
+        if rest.starts_with("tags/list") {
+            return Response::new(200).json(&serde_json::json!({ "tags": ["1.2.0", "1.3.0"] }));
+        }
+        if let Some(reference) = rest.strip_prefix("manifests/") {
+            return if reference == "1.3.0" || reference == digest {
+                Response::new(200)
+                    .header("Content-Type", slopvac_plugins::oci::MEDIA_MANIFEST)
+                    .body(manifest.clone())
+            } else {
+                Response::new(404)
+            };
+        }
+        let wanted = rest.rsplit('/').next().unwrap_or_default();
+        blobs.get(wanted).map_or_else(
+            || Response::new(404),
+            |b| Response::new(200).body(b.clone()),
+        )
+    })
+}
+
+/// `style` 1.3.0, signed by the primary key, whose manifest targets extension API 2 and
+/// requires `b`.
+fn style_130() -> (signed_fixture::Key, signed_fixture::Published) {
+    let key = signed_fixture::Key::primary();
+    let manifest = format!(
+        "{}\n[[requires]]\nid = \"b\"\nversion = \"^1\"\n",
+        common::plugin_manifest("style", "1.3.0", "data")
+            .replace("slopvac_api = 1", "slopvac_api = 2")
+    );
+    let p = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.3.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    (key, p)
+}
+
+fn pinned(registry: &str, key: &signed_fixture::Key) -> KeyPolicy {
+    KeyPolicy {
+        pinned: BTreeMap::from([(PinScope::new(registry, "acme"), vec![key.public()])]),
+        ..KeyPolicy::default()
+    }
+}
+
+#[test]
+fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
+    let f = Fixture::new();
+    let (key, p) = style_130();
+    let server = style_registry(&p);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let policy = pinned(&server.registry(), &key);
+
+    let ran = f.run(&["update"], true, |s| {
+        s.range("style", "^1.2").policy(policy).host_api(2)
+    });
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        ran.out,
+        "style: updated 1.2.0 to 1.3.0\n\
+         plugin `style`: extension API 1 \u{2192} 2\n\
+         plugin `style`: adds `b` to its requirements\n"
+    );
+}
+
+/// `style` 1.3.0, signed by the primary key, whose manifest has one `[[requires]]` entry for
+/// each id in `requires`.
+fn style_130_requiring(requires: &[&str]) -> (signed_fixture::Key, signed_fixture::Published) {
+    let key = signed_fixture::Key::primary();
+    let mut manifest = common::plugin_manifest("style", "1.3.0", "data");
+    for id in requires {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "writing to a `String` cannot fail"
+        )]
+        let _ = write!(
+            manifest,
+            "\n[[requires]]\nid = \"{id}\"\nversion = \"^1\"\n"
+        );
+    }
+    let p = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.3.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    (key, p)
+}
+
+/// Update `style` from a 1.2.0 entry that requires `locked` to a 1.3.0 whose manifest requires
+/// `requires`; returns the exit code, the output and the lock text after.
+fn update_requires(locked: &[&str], requires: &[&str]) -> (u8, String, String) {
+    let f = Fixture::new();
+    let (key, p) = style_130_requiring(requires);
+    let server = style_registry(&p);
+    let ids: Vec<String> = locked.iter().map(|id| format!("\"{id}\"")).collect();
+    let entry = oci_entry("style", "data", "1.2.0", &server.registry(), OTHER_HASH).replace(
+        "slopvac_api = 1\n",
+        &format!("slopvac_api = 1\nrequires = [{}]\n", ids.join(", ")),
+    );
+    f.write_lock(&[entry]);
+    let policy = pinned(&server.registry(), &key);
+
+    let ran = f.run(&["update"], true, |s| {
+        s.range("style", "^1.2").policy(policy)
+    });
+
+    let lock = fs::read_to_string(f.project().join(".slopvac/plugins.lock")).unwrap();
+    (ran.result.unwrap(), ran.out, lock)
+}
+
+/// The update line for a change of `requires` names only the side that changed, each id in
+/// backticks.
+#[rstest::rstest]
+#[case::added_one(&[], &["b"], "plugin `style`: adds `b` to its requirements")]
+#[case::added_two(&[], &["b", "c"], "plugin `style`: adds `b`, `c` to its requirements")]
+#[case::dropped_one(&["b"], &[], "plugin `style`: drops `b` from its requirements")]
+#[case::dropped_two(&["b", "c"], &[], "plugin `style`: drops `b`, `c` from its requirements")]
+#[case::changed_one(&["b"], &["c"], "plugin `style`: adds `c` to its requirements and drops `b`")]
+#[case::changed_two(
+    &["b", "c"],
+    &["d", "e"],
+    "plugin `style`: adds `d`, `e` to its requirements and drops `b`, `c`"
+)]
+fn update_names_the_requires_that_the_new_version_adds_or_drops(
+    #[case] locked: &[&str],
+    #[case] requires: &[&str],
+    #[case] line: &str,
+) {
+    let (code, out, _) = update_requires(locked, requires);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, format!("style: updated 1.2.0 to 1.3.0\n{line}\n"));
+}
+
+#[test]
+fn update_prints_no_requires_line_when_the_ids_stay_the_same() {
+    let (code, out, _) = update_requires(&["b"], &["b"]);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "style: updated 1.2.0 to 1.3.0\n");
+}
+
+#[test]
+fn two_requirements_on_one_id_record_and_name_the_id_once() {
+    let (code, out, lock) = update_requires(&[], &["b", "b"]);
+
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out,
+        "style: updated 1.2.0 to 1.3.0\nplugin `style`: adds `b` to its requirements\n"
+    );
+    let lock = slopvac_plugins::lock::Lockfile::parse(&lock).unwrap();
+    let entry = lock.get(&"style".parse().unwrap()).unwrap();
+    assert_eq!(entry.requires, vec!["b".parse::<PackId>().unwrap()]);
+}
+
+#[test]
+fn outdated_leaves_the_plugin_store_unchanged() {
+    let f = Fixture::new();
+    let (key, p) = style_130();
+    let server = style_registry(&p);
+    f.write_lock(&[oci_entry(
+        "style",
+        "data",
+        "1.2.0",
+        &server.registry(),
+        OTHER_HASH,
+    )]);
+    let policy = pinned(&server.registry(), &key);
+    assert!(!f.cache().exists());
+
+    let ran = f.run(&["outdated"], true, |s| {
+        s.range("style", "^1.2").policy(policy)
+    });
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(ran.out.contains("1.3.0"), "{}", ran.out);
+    assert!(!f.cache().exists(), "outdated wrote into the plugin store");
+}
+
 // ---- trust and untrust --------------------------------------------------------------
 
 #[test]
 fn trust_records_the_content_hash_and_says_trust_is_not_containment() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let ran = f.run(&["trust", "fake"], false, |s| {
         s.loader(TreeLoader::new(f.base.path(), "fake"))
     });
     assert_eq!(ran.result.unwrap(), 0);
     let records = TrustStore::open(f.state()).records().unwrap();
     assert_eq!(records.len(), 1);
+    // The recorded hash covers the program, arguments and key as well as the tree, so it has no
+    // independent value here. The record and the output must agree, and the record names the
+    // plugin and the locked digest.
+    assert_eq!(records[0].name, "fake");
+    assert_eq!(records[0].manifest_digest.as_deref(), Some(OTHER_HASH));
     assert_eq!(
         ran.out,
         format!(
             "trusted `fake` with content hash {}\n\
+             source: path plugins/fake; unsigned\n\
              Trust is not containment: a trusted plugin runs with your rights, and slopvac has no sandbox.\n",
             records[0].hash
         )
+    );
+}
+
+/// The recorded hash covers the tree: one changed byte, with the program, arguments, key and
+/// lock the same, records a different hash, and the output prints the new one.
+#[test]
+fn trust_of_a_tree_changed_by_one_byte_records_and_prints_a_different_hash() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let first = f.run(&["trust", "fake"], false, |s| {
+        s.loader(TreeLoader::new(f.base.path(), "fake"))
+    });
+    assert_eq!(first.result.unwrap(), 0);
+    let before = TrustStore::open(f.state()).records().unwrap();
+    assert_eq!(before.len(), 1);
+    let old = before[0].hash.clone();
+
+    let loader = TreeLoader::new(f.base.path(), "fake");
+    fs::write(loader.root.join("plugin.py"), "print('y')\n").unwrap();
+    let second = f.run(&["trust", "fake"], false, |s| s.loader(loader));
+
+    assert_eq!(second.result.unwrap(), 0);
+    let records = TrustStore::open(f.state()).records().unwrap();
+    let new = records
+        .iter()
+        .find(|r| r.name == "fake" && r.hash != old)
+        .unwrap_or_else(|| panic!("no new hash recorded: {records:?}"));
+    assert!(
+        second
+            .out
+            .starts_with(&format!("trusted `fake` with content hash {}\n", new.hash)),
+        "{}",
+        second.out
     );
 }
 
@@ -750,6 +1462,8 @@ fn trust_of_a_data_plugin_exits_2_with_plugin_not_code_and_records_nothing() {
 #[test]
 fn trust_refuses_a_plugin_that_the_revocation_list_names() {
     let f = Fixture::new();
+    // An OCI entry with no signature: the revocation check must come before the signature
+    // check, or `trust` would report `sync-unsigned`.
     f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
     f.revoke(&[OTHER_HASH]);
     let err = f
@@ -785,6 +1499,42 @@ fn untrust_removes_the_trust_recorded_for_a_plugin() {
         .map(|r| r.name)
         .collect();
     assert_eq!(left, ["other"]);
+}
+
+/// A trust record whose hash is not a content hash makes the store damaged. `untrust` names the
+/// store as `<external>/trust.json` with a fixed reason. Neither its text nor any text in its
+/// `source()` chain quotes the hash, which carries the marker `LEAKME`, or names the state
+/// directory, and the file is kept as it is.
+#[test]
+fn untrust_of_a_record_whose_hash_is_not_a_content_hash_names_a_fixed_reason_only() {
+    let f = Fixture::new();
+    let store = TrustStore::open(f.state());
+    store.record(record("fake", HASH)).unwrap();
+    let file = f.state().join("trust.json");
+    let text = fs::read_to_string(&file)
+        .unwrap()
+        .replace(HASH, "sha256:LEAKME");
+    fs::write(&file, &text).unwrap();
+    let err = f
+        .run(&["untrust", "fake"], false, |s| s)
+        .result
+        .unwrap_err();
+    assert_eq!((err.code(), err.exit_code()), ("plugins-store-failed", 2));
+    assert_eq!(
+        err.to_string(),
+        "the trust store <external>/trust.json is damaged: a trust record holds a hash that is not a content hash"
+    );
+    let state = f.state().to_string_lossy().into_owned();
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        let shown = e.to_string();
+        assert!(
+            !shown.contains("LEAKME") && !shown.contains(&state),
+            "{shown}"
+        );
+        next = e.source();
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
 }
 
 #[test]
@@ -862,7 +1612,7 @@ mod python_env {
              source = \"plugins/py\"\ndigest = \"{digest}\"\n"
         )]);
         let uv = fake_uv(&f.base.path().join("uv-bin"), &Fake::real());
-        let envs = EnvStore::open(f.base.path().join("envs"));
+        let envs = EnvStore::open(f.base.path().join("envs"), f.project());
         Project { f, uv, envs }
     }
 
@@ -891,6 +1641,7 @@ mod python_env {
                 name: "py".into(),
                 version: Some("1.0.0".into()),
                 source: "test".into(),
+                manifest: common::manifest_of(&self.root),
                 root: self.root.clone(),
                 tree: tree_hash(&self.root).unwrap(),
                 manifest_digest: None,
@@ -911,7 +1662,7 @@ mod python_env {
     }
 
     impl PluginLoader for PyLoader {
-        fn load(&self, _: &PackId) -> Result<(VerifiedPlugin, PluginSpec), String> {
+        fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
             Ok(self.parts())
         }
     }
@@ -934,6 +1685,7 @@ mod python_env {
         // The spawn gate the host uses, wired to the managed environment of the plugin.
         let (vp, spec) = loader.parts();
         let gate = TrustGate::new(TrustStore::open(p.f.state()), vec![], vec![vp])
+            .with_run_dir(p.f.state().join("runs"))
             .with_python_plugins(&p.envs)
             .unwrap()
             .with_revocation_cache(p.f.revocations());
@@ -944,6 +1696,80 @@ mod python_env {
             ..spec
         };
         gate.check(&spec).unwrap();
+    }
+
+    /// Hands out `py` with captured manifest bytes that are not a manifest, while the file on
+    /// disk is a valid Python manifest.
+    struct BadCapture {
+        root: PathBuf,
+    }
+
+    impl PluginLoader for BadCapture {
+        fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+            let (mut vp, spec) = PyLoader {
+                root: self.root.clone(),
+            }
+            .parts();
+            vp.manifest = b"runtime = [".to_vec();
+            Ok((vp, spec))
+        }
+    }
+
+    #[test]
+    fn trust_selects_the_runtime_from_the_manifest_the_loader_captured() {
+        let p = project();
+        p.f.run(&["sync"], false, |s| s.python(p.build()))
+            .result
+            .unwrap();
+        let root = p.f.project().join("plugins/py");
+        let err =
+            p.f.run(&["trust", "py"], false, |s| {
+                s.envs(&p.envs).loader(BadCapture { root })
+            })
+            .result
+            .unwrap_err();
+        assert_eq!(err.code(), "plugins-trust-inputs-failed");
+        assert_eq!(err.exit_code(), 2);
+        assert_eq!(TrustStore::open(p.f.state()).records().unwrap().len(), 0);
+    }
+
+    /// Rewrites `pyvenv.cfg` of the environment in `dir` with other bytes of the same length and
+    /// the old modification time, so only the full check, which hashes content, sees it.
+    fn change_content_keeping_size_and_time(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let file = dir.join("pyvenv.cfg");
+        let before = fs::metadata(&file).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(&file, vec![b'#'; usize::try_from(before.len()).unwrap()]).unwrap();
+        let open = fs::File::options().write(true).open(&file).unwrap();
+        open.set_modified(before.modified().unwrap()).unwrap();
+        drop(open);
+        fs::set_permissions(&file, before.permissions()).unwrap();
+    }
+
+    #[test]
+    fn trust_names_the_hash_mismatch_code_beside_the_withheld_sentence_for_a_changed_environment() {
+        let p = project();
+        p.f.run(&["sync"], false, |s| s.python(p.build()))
+            .result
+            .unwrap();
+        let tree = tree_hash(&p.f.project().join("plugins/py")).unwrap();
+        let env = p
+            .envs
+            .load(&tree, "3.12")
+            .unwrap()
+            .expect("sync built the environment");
+        change_content_keeping_size_and_time(env.root());
+        let root = p.f.project().join("plugins/py");
+        let err =
+            p.f.run(&["trust", "py"], false, |s| {
+                s.envs(&p.envs).loader(PyLoader { root })
+            })
+            .result
+            .unwrap_err();
+        assert_eq!(err.code(), "plugin-hash-mismatch");
+        assert_eq!(err.to_string(), format!("plugin-hash-mismatch: {WITHHELD}"));
+        assert_eq!(TrustStore::open(p.f.state()).records().unwrap().len(), 0);
     }
 
     #[test]
@@ -982,8 +1808,8 @@ struct OutsideProgram {
 }
 
 impl PluginLoader for OutsideProgram {
-    fn load(&self, id: &PackId) -> Result<(VerifiedPlugin, PluginSpec), String> {
-        let (vp, mut spec) = self.inner.load(id)?;
+    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        let (vp, mut spec) = self.inner.load(locked)?;
         spec.program.clone_from(&self.program);
         Ok((vp, spec))
     }
@@ -1046,7 +1872,7 @@ fn a_damaged_revocation_cache_keeps_its_code_and_names_no_absolute_path() {
 #[test]
 fn a_refused_program_path_is_withheld_and_never_absolute() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let outside = f.base.path().join("elsewhere/prog");
     let loader = OutsideProgram {
         inner: TreeLoader::new(f.base.path(), "fake"),
@@ -1094,7 +1920,7 @@ fn an_output_failure_keeps_the_io_error_as_its_source() {
 #[test]
 fn trust_without_a_loader_says_so_in_registered_text() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let err = f.run(&["trust", "fake"], false, |s| s).result.unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -1168,15 +1994,87 @@ fn a_failed_sync_keeps_no_absolute_path_anywhere_in_its_source_chain() {
 struct FailingLoader;
 
 impl PluginLoader for FailingLoader {
-    fn load(&self, _: &PackId) -> Result<(VerifiedPlugin, PluginSpec), String> {
-        Err("cannot read /home/someone/secret-dir/plugin.toml".to_owned())
+    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        Err("cannot read /home/someone/secret-dir/plugin.toml"
+            .to_owned()
+            .into())
     }
+}
+
+/// A loader whose tree loses search permission on its parent once it is loaded, so the trust
+/// gate cannot resolve the tree's location.
+#[cfg(unix)]
+struct UnresolvableTreeLoader {
+    inner: TreeLoader,
+    parent: PathBuf,
+}
+
+#[cfg(unix)]
+impl UnresolvableTreeLoader {
+    fn new(base: &Path) -> Self {
+        let parent = base.join("locked");
+        Self {
+            inner: TreeLoader::new(&parent, "fake"),
+            parent,
+        }
+    }
+
+    fn set_mode(&self, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&self.parent, fs::Permissions::from_mode(mode)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+impl PluginLoader for &UnresolvableTreeLoader {
+    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        self.set_mode(0o755);
+        let loaded = self.inner.load(locked)?;
+        self.set_mode(0o000);
+        Ok(loaded)
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn trust_reports_a_tree_without_a_location_as_a_trust_input_failure() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let loader = UnresolvableTreeLoader::new(f.base.path());
+    let ran = f.run(&["trust", "fake"], false, |s| s.loader(&loader));
+    let status = f.run(&["status"], false, |s| s.loader(&loader));
+    // Root resolves a path below a mode 000 directory, so the test cannot trigger the refusal.
+    let searchable = fs::canonicalize(&loader.inner.root).is_ok();
+    loader.set_mode(0o755);
+    if searchable {
+        eprintln!(
+            "skipped: this user resolves a path below a mode 000 directory (running as root)"
+        );
+        return;
+    }
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.code(), "plugins-trust-inputs-failed");
+    let shown = format!("{}\n{err:?}", names_in_chain(&err));
+    assert!(
+        !shown.contains(&f.base.path().display().to_string()),
+        "{shown}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "resolving the plugin tree: permission denied"
+    );
+    assert_eq!(
+        status.out,
+        "fake 1.0.0 (code): not installed; run `slopvac plugins sync`; \
+         trust state unknown: plugins-trust-inputs-failed: resolving the plugin tree: \
+         permission denied\n"
+    );
 }
 
 #[test]
 fn loader_text_is_never_echoed_into_the_failure() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let err = f
         .run(&["trust", "fake"], false, |s| s.loader(FailingLoader))
         .result
@@ -1190,10 +2088,87 @@ fn loader_text_is_never_echoed_into_the_failure() {
         "cannot load `fake` to record trust: plugins-trust-inputs-failed: details are withheld because they can name paths outside the project"
     );
 }
+/// A loader whose refusal has a stable code.
+struct UnreadableCacheLoader;
+
+impl PluginLoader for UnreadableCacheLoader {
+    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        Err(LoadError::StoreUnreadable {
+            id: "fake".parse().unwrap(),
+        })
+    }
+}
+
+/// A loader that refuses with a text that names an absolute path.
+struct PathNamingLoader;
+
+impl PluginLoader for PathNamingLoader {
+    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        Err("cannot read /home/someone/secret-dir/blob"
+            .to_owned()
+            .into())
+    }
+}
+
+#[test]
+fn trust_shows_no_absolute_path_from_a_loader_refusal_in_its_text_or_chain() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let err = f
+        .run(&["trust", "fake"], false, |s| s.loader(PathNamingLoader))
+        .result
+        .unwrap_err();
+    let shown = format!("{}\n{err:?}", names_in_chain(&err));
+    assert!(!shown.contains("/home/someone"), "{shown}");
+    assert!(!shown.contains("secret-dir"), "{shown}");
+}
+
+/// A loader that names another plugin than the one that was loaded.
+struct OtherIdLoader;
+
+impl PluginLoader for OtherIdLoader {
+    fn load(&self, _: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        Err(LoadError::StoreUnreadable {
+            id: "other".parse().unwrap(),
+        })
+    }
+}
+
+#[test]
+fn trust_names_the_locked_plugin_and_never_the_id_a_loader_supplies() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let err = f
+        .run(&["trust", "fake"], false, |s| s.loader(OtherIdLoader))
+        .result
+        .unwrap_err();
+    let shown = format!("{}\n{err:?}", names_in_chain(&err));
+    assert!(!shown.contains("other"), "{shown}");
+    assert!(shown.contains("plugin `fake`"), "{shown}");
+}
+
+#[test]
+fn a_loader_refusal_with_a_code_is_reported_under_that_code() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let err = f
+        .run(&["trust", "fake"], false, |s| {
+            s.loader(UnreadableCacheLoader)
+        })
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugin-store-unreadable");
+    assert!(
+        err.to_string()
+            .contains("cannot read the cached files of plugin `fake`"),
+        "{err}"
+    );
+}
+
 #[test]
 fn status_names_the_code_beside_a_withheld_loader_failure() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let ran = f.run(&["status"], false, |s| s.loader(FailingLoader));
     assert!(
         ran.out.contains(
@@ -1208,9 +2183,22 @@ const STORE_WITHHELD: &str =
     "plugins-store-failed: details are withheld because they can name paths outside the project";
 
 #[test]
+fn trust_names_the_hash_mismatch_code_beside_the_withheld_sentence_for_a_changed_tree() {
+    let f = code_fixture();
+    let loader = ChangesTreeAfterHashing(TreeLoader::new(f.base.path(), "fake"));
+    let err = f
+        .run(&["trust", "fake"], false, |s| s.loader(loader))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugin-hash-mismatch");
+    assert_eq!(err.to_string(), format!("plugin-hash-mismatch: {WITHHELD}"));
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+#[test]
 fn trust_names_the_code_beside_a_withheld_damaged_store() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     fs::create_dir_all(f.state()).unwrap();
     fs::write(f.state().join("trust.json"), "not json").unwrap();
     let err = f
@@ -1221,10 +2209,42 @@ fn trust_names_the_code_beside_a_withheld_damaged_store() {
     assert_eq!(err.to_string(), STORE_WITHHELD);
 }
 
+/// A store this build does not read, a version 1 store or a version 2 store with a pin that
+/// names no registry host, is reported with the damaged-store text: the store's path under the
+/// project root (here outside it) and a fixed reason, never the parser's text.
+#[rstest::rstest]
+#[case::version_1(
+    r#"{"schema_version":1,"records":[],"pins":[]}"#,
+    "the trust store <external>/trust.json is damaged: unsupported schema_version"
+)]
+#[case::pin_without_a_host(
+    r#"{"schema_version":2,"records":[],"pins":[{"namespace":"acme","fingerprint":"LEAKME","key":"LEAKME","pinned_at":"2026-11-01T00:00:00Z"}]}"#,
+    "the trust store <external>/trust.json is damaged: a key pin names no registry host"
+)]
+fn trust_reports_a_store_it_does_not_read_with_the_damaged_store_text(
+    #[case] store: &str,
+    #[case] text: &str,
+) {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    fs::create_dir_all(f.state()).unwrap();
+    fs::write(f.state().join("trust.json"), store).unwrap();
+    let err = f
+        .run(&["trust", "fake"], false, with_loader(&f))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-store-failed");
+    assert_eq!(err.to_string(), text);
+    assert_eq!(
+        fs::read_to_string(f.state().join("trust.json")).unwrap(),
+        store
+    );
+}
+
 #[test]
 fn status_names_the_code_beside_a_withheld_damaged_store() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     fs::create_dir_all(f.state()).unwrap();
     fs::write(f.state().join("trust.json"), "not json").unwrap();
     let ran = f.run(&["status"], false, with_loader(&f));
@@ -1239,7 +2259,7 @@ fn status_names_the_code_beside_a_withheld_damaged_store() {
 #[test]
 fn trust_tells_a_missing_revocation_list_and_still_records_trust_offline() {
     let f = Fixture::uncached();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let ran = f.run(&["trust", "fake"], false, with_loader(&f));
     assert_eq!(ran.result.unwrap(), 0);
     assert!(
@@ -1266,7 +2286,7 @@ fn trust_tells_a_stale_revocation_list_and_still_records_trust() {
     .unwrap()
     .refresh(&client())
     .unwrap();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     let ran = f.run(&["trust", "fake"], false, with_loader(&f));
     assert_eq!(ran.result.unwrap(), 0);
     assert!(
@@ -1294,7 +2314,7 @@ fn a_malformed_revocation_cache_shows_no_parser_text_in_the_chain() {
 #[test]
 fn a_malformed_trust_store_shows_no_parser_text_in_the_chain() {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     fs::create_dir_all(f.state()).unwrap();
     fs::write(
         f.state().join("trust.json"),
@@ -1326,7 +2346,7 @@ fn seen(ran: &Ran) -> String {
 
 fn code_fixture() -> Fixture {
     let f = Fixture::new();
-    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    f.write_lock(&[fake_code_entry()]);
     f
 }
 
@@ -1352,10 +2372,27 @@ fn command_args(command: &str) -> Vec<&str> {
 fn run_with_missing_env(f: &Fixture, command: &str) -> String {
     let loader = TreeLoader::new(f.base.path(), "fake");
     fs::write(loader.root.join("slopvac-plugin.toml"), PY_MANIFEST).unwrap();
-    let envs = EnvStore::open(f.base.path().join("envs"));
+    let envs = EnvStore::open(f.base.path().join("envs"), f.project());
     seen(&f.run(&command_args(command), false, |s| {
         s.loader(loader).envs(&envs)
     }))
+}
+
+/// A loader whose tree changes after it hashed it, as a cached tree can between the load and
+/// the check that `trust` runs before it records anything.
+struct ChangesTreeAfterHashing(TreeLoader);
+
+impl PluginLoader for ChangesTreeAfterHashing {
+    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        let loaded = self.0.load(locked)?;
+        fs::write(self.0.root.join("plugin.py"), "print('changed')\n").unwrap();
+        Ok(loaded)
+    }
+}
+
+fn run_with_changed_tree(f: &Fixture, command: &str) -> String {
+    let loader = ChangesTreeAfterHashing(TreeLoader::new(f.base.path(), "fake"));
+    seen(&f.run(&command_args(command), false, |s| s.loader(loader)))
 }
 
 fn run_with_program_outside(f: &Fixture, command: &str) -> String {
@@ -1449,6 +2486,11 @@ fn store_sites() -> Vec<Site> {
             },
         },
         Site {
+            name: "changed tree, trust",
+            code: "plugin-hash-mismatch",
+            reach: || run_with_changed_tree(&code_fixture(), "trust"),
+        },
+        Site {
             name: "refused program, trust",
             code: "plugin-usage",
             reach: || run_with_program_outside(&code_fixture(), "trust"),
@@ -1507,9 +2549,16 @@ fn every_withheld_sentence_shows_the_code_of_its_failure() {
     for site in sites() {
         let shown = (site.reach)();
         let expected = format!("{}: {WITHHELD}", site.code);
+        // The code must be the whole token: a longer code that ends in it does not count.
+        let whole = shown.match_indices(&expected).any(|(at, _)| {
+            !shown[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
         assert!(
-            shown.contains(&expected),
-            "{}: expected `{expected}` in `{shown}`",
+            whole,
+            "{}: expected `{expected}` as a whole code in `{shown}`",
             site.name
         );
     }
@@ -1519,7 +2568,7 @@ fn every_withheld_sentence_shows_the_code_of_its_failure() {
 
 #[cfg(unix)]
 mod native_archive {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::io::{Cursor, Write};
     use std::os::unix::fs::PermissionsExt;
 
@@ -1529,7 +2578,7 @@ mod native_archive {
     use slopvac_plugins::sign::{
         ANNOTATION_ID, ANNOTATION_VERSION, MEDIA_MINISIG, MEDIA_STATEMENT, PublicKey, Statement,
     };
-    use slopvac_plugins::sync::{ARTIFACT_TYPE_PACK, MEDIA_PACK_LAYER};
+    use slopvac_plugins::sync::MEDIA_PACK_LAYER;
 
     use super::*;
 
@@ -1560,13 +2609,21 @@ mod native_archive {
     }
 
     fn artifact() -> Artifact {
+        let manifest = crate::common::plugin_manifest("style", "1.0.0", "code");
+        artifact_of(&[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("plugin", b"#!/bin/sh\n"),
+        ])
+    }
+
+    fn artifact_of(files: &[(&str, &[u8])]) -> Artifact {
         let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
         let public = PublicKey::from_base64(&pair.pk.to_base64()).unwrap();
-        let layer = archive(&[("plugin", b"#!/bin/sh\n")]);
+        let layer = archive(files);
         let mut manifest = Manifest {
             schema_version: 2,
             media_type: Some(MEDIA_MANIFEST.into()),
-            artifact_type: Some(ARTIFACT_TYPE_PACK.into()),
+            artifact_type: Some(crate::signed_fixture::CODE_TYPE.into()),
             config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
             layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
             subject: None,
@@ -1635,6 +2692,91 @@ mod native_archive {
         })
     }
 
+    /// The lock text and the key policy for `artifact`, served by `server`.
+    fn signed_style(a: &Artifact, server: &Server) -> (String, KeyPolicy) {
+        let entry = format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{}/acme/style:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{FLOOR}\"\n",
+            server.registry(),
+            a.digest,
+            a.key_id
+        );
+        let policy = KeyPolicy {
+            pinned: BTreeMap::from([(
+                PinScope::new(&server.registry(), "acme"),
+                vec![a.public.clone()],
+            )]),
+            ..KeyPolicy::default()
+        };
+        (entry, policy)
+    }
+
+    /// A manifest over 1 MiB in the archive is refused while it is extracted. The command
+    /// reports `sync-failed`, and no tree is installed.
+    #[test]
+    fn sync_of_an_archive_with_a_manifest_over_1_mib_exits_2_with_sync_failed() {
+        let f = Fixture::new();
+        let big = vec![b'#'; (1 << 20) + 1];
+        let a = artifact_of(&[("slopvac-plugin.toml", &big), ("plugin", b"#!/bin/sh\n")]);
+        let server = serve(&a);
+        let (entry, policy) = signed_style(&a, &server);
+        f.write_lock(&[entry]);
+
+        let err = f
+            .run(&["sync"], true, |s| s.policy(policy))
+            .result
+            .unwrap_err();
+
+        assert_eq!(err.code(), "sync-failed");
+        let trees = f.cache().join("trees");
+        // The staging directory stays, empty. No tree was published.
+        let installed: Vec<_> = fs::read_dir(&trees)
+            .map(|d| d.map(|e| e.unwrap().file_name()).collect())
+            .unwrap_or_default();
+        assert!(
+            installed.iter().all(|n| n.to_str() == Some(".staging")),
+            "{installed:?}"
+        );
+        assert_eq!(
+            fs::read_dir(trees.join(".staging")).map_or(0, Iterator::count),
+            0
+        );
+    }
+
+    /// A manifest that grows past 1 MiB after sync stops `plugins status`, which reports
+    /// `sync-failed`.
+    #[test]
+    fn status_of_an_installed_tree_with_a_manifest_over_1_mib_exits_2_with_sync_failed() {
+        let f = Fixture::new();
+        let manifest = crate::common::plugin_manifest("style", "1.0.0", "code");
+        let a = artifact_of(&[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("plugin", b"#!/bin/sh\n"),
+        ]);
+        let server = serve(&a);
+        let (entry, policy) = signed_style(&a, &server);
+        f.write_lock(&[entry]);
+        let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
+        assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
+        let tree = fs::read_dir(f.cache().join("trees"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.join("slopvac-plugin.toml").exists())
+            .expect("an installed tree holds the manifest");
+        let file = tree.join("slopvac-plugin.toml");
+        fs::set_permissions(&tree, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(&file, vec![b'#'; (1 << 20) + 1]).unwrap();
+
+        let err = f
+            .run(&["status"], false, |s| s.policy(policy))
+            .result
+            .unwrap_err();
+
+        assert_eq!(err.code(), "sync-failed");
+    }
+
     #[test]
     fn sync_installs_a_signed_native_archive_with_its_program_executable() {
         let f = Fixture::new();
@@ -1649,16 +2791,14 @@ mod native_archive {
             a.key_id
         )]);
         let policy = KeyPolicy {
-            pinned: BTreeMap::from([("acme".to_owned(), vec![a.public.clone()])]),
+            pinned: BTreeMap::from([(
+                PinScope::new(&server.registry(), "acme"),
+                vec![a.public.clone()],
+            )]),
             ..KeyPolicy::default()
         };
-        let executables = BTreeMap::from([(
-            "style".parse::<PackId>().unwrap(),
-            HashSet::from(["plugin".to_owned()]),
-        )]);
-        let ran = f.run(&["sync"], true, |s| {
-            s.policy(policy).executables(executables)
-        });
+        // The archive's own manifest names `plugin` as its native command.
+        let ran = f.run(&["sync"], true, |s| s.policy(policy));
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
         assert!(
             ran.out.starts_with("style 1.0.0: installed\n"),
@@ -1676,4 +2816,601 @@ mod native_archive {
             .mode();
         assert_eq!(mode & 0o111, 0o111, "mode {mode:o}");
     }
+}
+
+// ---- round 5: one lock snapshot, and where the trusted bytes came from ------------------
+
+const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
+const GIT_PIN: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// The line of `plugins trust` output that says where the trusted bytes came from.
+fn provenance_line(out: &str) -> &str {
+    out.lines()
+        .find(|l| l.starts_with("source: "))
+        .unwrap_or_else(|| panic!("no provenance line in:\n{out}"))
+}
+
+/// A lock entry for the code plugin `fake` from the first-party namespace, signed by `p`.
+fn signed_oci_entry(p: &signed_fixture::Published) -> String {
+    format!(
+        "\n[[plugins]]\nid = \"fake\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"oci://r.example/slopvac/fake:1.0.0\"\ndigest = \"{}\"\n\n\
+         [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{NOT_BEFORE}\"\n",
+        p.digest, p.key_id
+    )
+}
+
+#[test]
+fn trust_of_a_signed_oci_plugin_prints_its_source_kind_and_the_verified_key_id() {
+    let f = Fixture::new();
+    let key = signed_fixture::Key::primary();
+    let p = signed_fixture::publish_as(
+        signed_fixture::CODE_TYPE,
+        &key,
+        "slopvac",
+        "fake",
+        "1.0.0",
+        NOT_BEFORE,
+        &[("slopvac-plugin.toml", b"x")],
+    );
+    p.cache_into(&f.cache());
+    f.write_lock(&[signed_oci_entry(&p)]);
+    let policy = KeyPolicy {
+        first_party: vec![key.public()],
+        ..KeyPolicy::default()
+    };
+    let ran = f.run(&["trust", "fake"], false, |s| {
+        s.loader(TreeLoader::new(f.base.path(), "fake"))
+            .policy(policy)
+    });
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let line = provenance_line(&ran.out);
+    assert!(line.starts_with("source: oci "), "{line}");
+    assert!(
+        line.ends_with(&format!("; signed by {}", p.key_id)),
+        "{line}"
+    );
+}
+
+#[rstest::rstest]
+#[case::path("path", "plugins/fake".to_owned())]
+#[case::git("git", format!("git+https://example.invalid/acme/fake.git@{GIT_PIN}"))]
+fn trust_of_an_unsigned_path_or_git_plugin_succeeds_and_says_it_is_unsigned(
+    #[case] kind: &str,
+    #[case] source: String,
+) {
+    let f = Fixture::new();
+    f.write_lock(&[code_path_entry("fake", &source, OTHER_HASH)]);
+    let ran = f.run(&["trust", "fake"], false, with_loader(&f));
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let line = provenance_line(&ran.out);
+    assert!(line.starts_with(&format!("source: {kind} ")), "{line}");
+    assert!(line.ends_with("; unsigned"), "{line}");
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 1);
+}
+
+#[test]
+fn trust_of_an_unsigned_oci_entry_reports_sync_unsigned_and_records_nothing() {
+    let f = Fixture::new();
+    f.write_lock(&[oci_entry("fake", "code", "1.0.0", "r.example", OTHER_HASH)]);
+    let ran = f.run(&["trust", "fake"], false, with_loader(&f));
+    assert_eq!(ran.result.unwrap_err().code(), "sync-unsigned");
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+/// A loader that records the entry it was given.
+struct RecordingLoader {
+    inner: TreeLoader,
+    seen: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+}
+
+impl PluginLoader for RecordingLoader {
+    fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError> {
+        self.seen.borrow_mut().push(locked.digest.to_string());
+        self.inner.load(locked)
+    }
+}
+
+/// `trust` reads the lock once. After each read the lock file changes, so a second read, for
+/// any reason and at any point before the load, would see another entry.
+#[test]
+fn trust_reads_the_lock_once_and_everything_uses_that_read() {
+    let f = Fixture::new();
+    f.write_lock(&[fake_code_entry()]);
+    let reads = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let lock = f.project().join(".slopvac/plugins.lock");
+    let swapped = code_path_entry(
+        "fake",
+        &format!("git+https://example.invalid/acme/fake.git@{GIT_PIN}"),
+        HASH,
+    );
+    let loader = RecordingLoader {
+        inner: TreeLoader::new(f.base.path(), "fake"),
+        seen: std::rc::Rc::clone(&seen),
+    };
+    let counted = std::rc::Rc::clone(&reads);
+    // The reader itself reports every read, so a read that does not go through `Runner` is
+    // counted too.
+    let _observing = slopvac_plugins::lock::observe_lock_reads(
+        move || counted.set(counted.get() + 1),
+        move || fs::write(&lock, format!("schema_version = 3\n{swapped}")).unwrap(),
+    );
+    let ran = f.run(&["trust", "fake"], false, |s| s.loader(loader));
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(reads.get(), 1, "the lock was read more than once");
+    assert_eq!(*seen.borrow(), [OTHER_HASH]);
+    assert!(
+        provenance_line(&ran.out).starts_with("source: path plugins/fake;"),
+        "{}",
+        ran.out
+    );
+}
+
+/// A read that is refused still counts: the observer sees every read as it starts.
+#[test]
+fn a_refused_lock_read_is_counted_as_a_read() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.project().join(".slopvac/plugins.lock")).unwrap();
+    let reads = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let counted = std::rc::Rc::clone(&reads);
+    let _observing =
+        slopvac_plugins::lock::observe_lock_reads(move || counted.set(counted.get() + 1), || {});
+
+    let err = f
+        .run(&["trust", "fake"], false, with_loader(&f))
+        .result
+        .unwrap_err();
+
+    assert_eq!(err.code(), "plugins-lock-unreadable");
+    assert_eq!(reads.get(), 1);
+}
+
+/// An existing lock that cannot be read is not an empty lock. A directory in its place cannot
+/// be read for any user, so no mode bits are involved.
+#[test]
+fn trust_with_an_unreadable_lock_exits_2_with_its_code_and_records_nothing() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.project().join(".slopvac/plugins.lock")).unwrap();
+    let err = f
+        .run(&["trust", "fake"], false, with_loader(&f))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-lock-unreadable");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+#[test]
+fn trust_with_an_invalid_lock_exits_2_with_its_code_and_records_nothing() {
+    let f = Fixture::new();
+    fs::write(
+        f.project().join(".slopvac/plugins.lock"),
+        "schema_version = [\n",
+    )
+    .unwrap();
+    let err = f
+        .run(&["trust", "fake"], false, with_loader(&f))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-lock-invalid");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+// ---- conformance (policies.md section 4) ---------------------------------------------------
+
+mod conformance {
+    use std::collections::HashMap;
+
+    use slopvac_plugins::oci::MEDIA_MANIFEST;
+
+    use super::*;
+
+    const FLOOR: &str = "2026-11-01T00:00:00Z";
+    const LATER: &str = "2026-11-10T00:00:00Z";
+
+    /// A registry that lists and serves `acme/style` at every release of `releases`.
+    fn style_registry(releases: &[(&str, &signed_fixture::Published)]) -> Server {
+        let manifests: Vec<(String, String, Vec<u8>)> = releases
+            .iter()
+            .map(|(tag, p)| ((*tag).to_owned(), p.digest.clone(), p.manifest.clone()))
+            .collect();
+        let blobs: HashMap<String, Vec<u8>> =
+            releases.iter().flat_map(|(_, p)| p.blobs.clone()).collect();
+        Server::start(move |req| {
+            let Some(rest) = req.path.strip_prefix("/v2/acme/style/") else {
+                return Response::new(404);
+            };
+            if rest.starts_with("tags/list") {
+                let tags: Vec<&str> = manifests.iter().map(|(t, _, _)| t.as_str()).collect();
+                return Response::new(200).json(&serde_json::json!({ "tags": tags }));
+            }
+            if let Some(reference) = rest.strip_prefix("manifests/") {
+                return manifests
+                    .iter()
+                    .find(|(t, d, _)| t == reference || d == reference)
+                    .map_or_else(
+                        || Response::new(404),
+                        |(_, _, body)| {
+                            Response::new(200)
+                                .header("Content-Type", MEDIA_MANIFEST)
+                                .body(body.clone())
+                        },
+                    );
+            }
+            let blob = rest.rsplit('/').next().unwrap_or_default();
+            blobs.get(blob).map_or_else(
+                || Response::new(404),
+                |b| Response::new(200).body(b.clone()),
+            )
+        })
+    }
+
+    /// `plugins update` moves a locked code plugin to the newer release in its range, and records
+    /// no trust for it.
+    ///
+    /// Conformance: N8
+    #[test]
+    fn update_moves_the_pin_and_records_no_trust() {
+        let f = Fixture::new();
+        let key = signed_fixture::Key::primary();
+        let old = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            &key,
+            "acme",
+            "style",
+            "1.0.0",
+            FLOOR,
+            &[
+                ("plugin", b"#!/bin/sh\n"),
+                (
+                    "slopvac-plugin.toml",
+                    common::plugin_manifest("style", "1.0.0", "code").as_bytes(),
+                ),
+            ],
+        );
+        let new = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            &key,
+            "acme",
+            "style",
+            "1.1.0",
+            LATER,
+            &[
+                ("plugin", b"#!/bin/sh\nexit 0\n"),
+                (
+                    "slopvac-plugin.toml",
+                    common::plugin_manifest("style", "1.1.0", "code").as_bytes(),
+                ),
+            ],
+        );
+        let server = style_registry(&[("1.0.0", &old), ("1.1.0", &new)]);
+        f.write_lock(&[format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"oci://{}/acme/style:1.0.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{FLOOR}\"\n",
+            server.registry(),
+            old.digest,
+            old.key_id
+        )]);
+        let policy = KeyPolicy {
+            pinned: BTreeMap::from([(
+                PinScope::new(&server.registry(), "acme"),
+                vec![key.public()],
+            )]),
+            ..KeyPolicy::default()
+        };
+
+        let ran = f.run(&["update"], true, |s| {
+            s.range("style", "^1.0").policy(policy)
+        });
+
+        assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+        let lock = fs::read_to_string(f.project().join(".slopvac/plugins.lock")).unwrap();
+        assert!(
+            lock.contains("version = \"1.1.0\""),
+            "the pin did not move:\n{lock}"
+        );
+        assert!(
+            lock.contains(&new.digest),
+            "the digest did not move:\n{lock}"
+        );
+        assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+    }
+}
+
+// ---- The CLI prints the catalog text of each pin and rotate refusal ----
+
+#[test]
+fn pin_with_a_key_of_another_fingerprint_prints_both_fingerprints() {
+    let f = Fixture::new();
+    let key = f.key_file("old.pub", OLD_PUB);
+    let named = "a".repeat(64);
+    let err = f
+        .run(&["pin", "acme", &named, "--key", &key], false, |s| s)
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "key-fingerprint-mismatch");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "the key has fingerprint {}, not the fingerprint {named} that the command names",
+            pub_key(OLD_PUB).fingerprint()
+        )
+    );
+}
+
+#[test]
+fn pin_with_a_missing_key_file_names_the_file_and_the_reason() {
+    let f = Fixture::new();
+    let missing = f.base.path().join("missing.pub");
+    let err = f
+        .run(
+            &[
+                "pin",
+                "acme",
+                &"a".repeat(64),
+                "--key",
+                missing.to_str().unwrap(),
+            ],
+            false,
+            |s| s,
+        )
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "key-invalid");
+    assert_eq!(
+        err.to_string(),
+        "the key file <external>/missing.pub cannot be used: the file cannot be read"
+    );
+}
+
+#[test]
+fn rotate_without_a_revocation_list_prints_the_command_that_fetches_one() {
+    let f = Fixture::uncached();
+    let args = f.rotation();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let err = f.run(&words, false, |s| s).result.unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "rotation refused: no revocation list has been fetched, so a revoked key cannot be ruled out; run `slopvac plugins sync` online"
+    );
+}
+
+#[test]
+fn rotate_with_a_signature_file_over_its_cap_names_the_file() {
+    let f = Fixture::new();
+    let args = f.rotation();
+    fs::write(f.base.path().join("old.minisig"), vec![b'x'; 4097]).unwrap();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let err = f.run(&words, false, |s| s).result.unwrap_err();
+    assert_eq!(err.code(), "rotation-invalid");
+    assert_eq!(
+        err.to_string(),
+        "rotation refused: <external>/old.minisig cannot be read or holds more than 4 KiB"
+    );
+}
+
+/// A rotation file that is a FIFO is refused at once, with the regular-file text. The run
+/// happens on its own thread, so a read that blocks fails the deadline instead of hanging.
+#[test]
+fn rotate_with_a_signature_file_that_is_a_fifo_is_refused_at_once() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let f = Fixture::new();
+        let args = f.rotation();
+        let sig = f.base.path().join("old.minisig");
+        fs::remove_file(&sig).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(&sig)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo");
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        let err = f.run(&words, false, |s| s).result.unwrap_err();
+        // The receiver is gone only when the deadline has already failed the test.
+        let _ = tx.send((err.code(), err.to_string(), f.pinned()));
+    });
+    let (code, text, pinned) = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("rotate finished within 20 s");
+    assert_eq!(code, "rotation-invalid");
+    assert_eq!(
+        text,
+        "rotation refused: <external>/old.minisig cannot be used: it is not a regular file; save it to a regular file and pass that path"
+    );
+    let old = pub_key(OLD_PUB).fingerprint();
+    assert_eq!(pinned, [("ghcr.io".to_owned(), "acme".to_owned(), old)]);
+}
+
+/// A valid key file named through a link at the file itself is refused with the regular-file
+/// text, and nothing is pinned: the confined read does not follow a leaf link.
+#[test]
+fn pin_refuses_a_valid_key_file_reached_through_a_leaf_link() {
+    let f = Fixture::uncached();
+    let target = f.key_file("acme.pub", OLD_PUB);
+    let link = f.base.path().join("acme-link.pub");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let (fp, link) = (
+        pub_key(OLD_PUB).fingerprint(),
+        link.to_string_lossy().into_owned(),
+    );
+    let err = f
+        .run(&["pin", "acme", &fp, "--key", &link], false, |s| s)
+        .result
+        .unwrap_err();
+    assert_eq!((err.code(), err.exit_code()), ("key-invalid", 2));
+    assert_eq!(
+        err.to_string(),
+        "the key file <external>/acme-link.pub cannot be used: it is not a regular file; save it to a regular file and pass that path"
+    );
+    assert_eq!(f.pinned(), Vec::<(String, String, String)>::new());
+}
+
+/// A valid rotation signature named through a link at the file itself is refused with the
+/// regular-file text, and the pin is kept.
+#[test]
+fn rotate_refuses_a_valid_rotation_file_reached_through_a_leaf_link() {
+    let f = Fixture::new();
+    let mut args = f.rotation();
+    let dir = f.base.path();
+    let link = dir.join("old-link.minisig");
+    std::os::unix::fs::symlink(dir.join("old.minisig"), &link).unwrap();
+    let at = args.iter().position(|a| a == "--old-signature").unwrap() + 1;
+    args[at] = link.to_string_lossy().into_owned();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let err = f.run(&words, false, |s| s).result.unwrap_err();
+    assert_eq!((err.code(), err.exit_code()), ("rotation-invalid", 2));
+    assert_eq!(
+        err.to_string(),
+        "rotation refused: <external>/old-link.minisig cannot be used: it is not a regular file; save it to a regular file and pass that path"
+    );
+    let old = pub_key(OLD_PUB).fingerprint();
+    assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), old)]);
+}
+
+#[test]
+fn rotate_whose_new_key_did_not_sign_says_the_signature_does_not_verify() {
+    let f = Fixture::new();
+    let args = f.rotation();
+    fs::write(f.base.path().join("new.minisig"), ROTATION_OLD_SIG).unwrap();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let err = f.run(&words, false, |s| s).result.unwrap_err();
+    assert_eq!(err.code(), "rotation-invalid");
+    assert_eq!(
+        err.to_string(),
+        "rotation refused: the signature does not verify"
+    );
+}
+
+#[test]
+fn pin_on_the_default_port_pins_the_host_without_it() {
+    let f = Fixture::new();
+    let key = f.key_file("old.pub", OLD_PUB);
+    let fp = pub_key(OLD_PUB).fingerprint();
+    let ran = f.run(
+        &[
+            "pin",
+            "acme",
+            &fp,
+            "--key",
+            &key,
+            "--registry",
+            "GHCR.io:443",
+        ],
+        false,
+        |s| s,
+    );
+    assert_eq!(ran.result.unwrap(), 0);
+    assert_eq!(
+        ran.out,
+        format!("pinned key {fp} for namespace `acme` on ghcr.io\n")
+    );
+    assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), fp)]);
+}
+
+/// A registry that serves the signed `acme/style` releases: the tag list, each manifest by tag
+/// and by digest, and every blob.
+fn signed_registry(releases: Vec<(&'static str, signed_fixture::Published)>) -> Server {
+    Server::start(move |req| {
+        let last = req.path.rsplit('/').next().unwrap_or_default();
+        if req.path.starts_with("/v2/acme/style/tags/list") {
+            let tags: Vec<&str> = releases.iter().map(|(t, _)| *t).collect();
+            return Response::new(200).json(&serde_json::json!({ "tags": tags }));
+        }
+        if req.path.starts_with("/v2/acme/style/manifests/") {
+            return releases
+                .iter()
+                .find(|(tag, p)| *tag == last || p.digest == last)
+                .map_or_else(
+                    || Response::new(404),
+                    |(_, p)| {
+                        Response::new(200)
+                            .header("Content-Type", slopvac_plugins::oci::MEDIA_MANIFEST)
+                            .body(p.manifest.clone())
+                    },
+                );
+        }
+        releases
+            .iter()
+            .find_map(|(_, p)| p.blobs.get(last))
+            .map_or_else(
+                || Response::new(404),
+                |b| Response::new(200).body(b.clone()),
+            )
+    })
+}
+
+#[test]
+fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
+    let f = Fixture::new();
+    let key = signed_fixture::Key::primary();
+    let (m120, m130) = (
+        common::plugin_manifest("style", "1.2.0", "data"),
+        common::plugin_manifest("style", "1.3.0", "data"),
+    );
+    let pack: &[u8] = b"id = \"style\"\n";
+    let v120 = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.2.0",
+        NOT_BEFORE,
+        &[
+            ("pack.toml", pack),
+            ("slopvac-plugin.toml", m120.as_bytes()),
+        ],
+    );
+    let v130 = signed_fixture::publish(
+        &key,
+        "acme",
+        "style",
+        "1.3.0",
+        "2026-11-05T00:00:00Z",
+        &[
+            ("pack.toml", pack),
+            ("slopvac-plugin.toml", m130.as_bytes()),
+        ],
+    );
+    let digest = v130.digest.clone();
+    let entry = format!(
+        "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+         source = \"oci://{{reg}}/acme/style:1.2.0\"\ndigest = \"{}\"\n\n\
+         [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{NOT_BEFORE}\"\n",
+        v120.digest, v120.key_id
+    );
+    let server = signed_registry(vec![("1.2.0", v120), ("1.3.0", v130)]);
+    let reg = server.registry();
+    f.write_lock(&[entry.replace("{reg}", &reg)]);
+    let file = f.key_file(
+        "acme.pub",
+        &format!(
+            "untrusted comment: test key\n{}\n",
+            key.public().to_base64()
+        ),
+    );
+    let fp = key.public().fingerprint();
+    let pinned = f.run(
+        &["pin", "acme", &fp, "--key", &file, "--registry", &reg],
+        false,
+        |s| s,
+    );
+    assert_eq!(pinned.result.unwrap(), 0, "{}", pinned.out);
+
+    // The binary builds its key policy from the store's pins before any command runs.
+    let policy = KeyPolicy {
+        pinned: TrustStore::open(f.state()).pinned_map().unwrap(),
+        ..KeyPolicy::default()
+    };
+    let ran = f.run(&["update"], true, |s| {
+        s.range("style", "^1.2").policy(policy)
+    });
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let lock = slopvac_plugins::lock::read_project_lock(&f.project(), false).unwrap();
+    let style = lock.get(&"style".parse().unwrap()).unwrap();
+    assert_eq!(
+        (style.version.to_string(), style.digest.to_string()),
+        ("1.3.0".to_owned(), digest)
+    );
 }

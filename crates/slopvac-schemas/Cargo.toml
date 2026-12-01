@@ -15,19 +15,24 @@ serde_json = { workspace = true }
 similar = { workspace = true }
 slopvac = { workspace = true }
 slopvac-agents = { workspace = true }
+slopvac-config = { workspace = true }
 slopvac-context = { workspace = true }
 slopvac-model = { workspace = true }
 slopvac-packs = { workspace = true }
 slopvac-plugins = { workspace = true }
 slopvac-rules = { workspace = true }
 slopvac-sanitize = { workspace = true }
+slopvac-terms = { workspace = true }
+slopvac-update = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 jsonschema = { workspace = true }
 rstest = { workspace = true }
+slopvac-styles = { workspace = true }
 snapbox = { workspace = true }
 tempfile = { workspace = true }
+toml = { workspace = true }
 
 [lints]
 workspace = true

@@ -35,7 +35,7 @@ Lint prose and source comments. Bare paths run this command.
 | `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. |
 | `--fix` | Apply safe replacements. |
 | `--verbose` | Show categories with no findings. |
-| `--explain-config` | Print each resolved setting with its source, then exit. |
+| `--explain-config` | Print each resolved setting with its source, then exit. Takes --format text or json. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -154,7 +154,48 @@ Preview an issue report, and file it with the GitHub CLI.
 | `--body-file` | Write the previewed body to this file. The write replaces the file in one step. |
 | `--gh` | Print the exact `gh issue create` command for the body file. |
 | `--yes` | With --gh: run that command after the preview. Offline mode refuses it. |
+| `--unattended` | With --gh: file without a preview step. Only a release candidate does it, only after `report consent on`, and at most three times in 24 hours. |
 | `--open` | Open the prefilled issue form in a browser. |
+| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--color` | Colour output. NO_COLOR is honoured. |
+| `--no-color` | Alias for --color never. |
+
+#### `slopvac report consent`
+
+Record whether agents may report slopvac problems for you.
+
+| Argument | Description |
+| --- | --- |
+| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--color` | Colour output. NO_COLOR is honoured. |
+| `--no-color` | Alias for --color never. |
+
+##### `slopvac report consent on`
+
+Allow agents to report slopvac problems.
+
+| Argument | Description |
+| --- | --- |
+| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--color` | Colour output. NO_COLOR is honoured. |
+| `--no-color` | Alias for --color never. |
+
+##### `slopvac report consent off`
+
+Do not allow agents to report slopvac problems.
+
+| Argument | Description |
+| --- | --- |
+| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--color` | Colour output. NO_COLOR is honoured. |
+| `--no-color` | Alias for --color never. |
+
+##### `slopvac report consent show`
+
+Print the recorded answer and when it was recorded.
+
+| Argument | Description |
+| --- | --- |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -455,6 +496,7 @@ Pin a publisher key for one namespace on one registry host.
 | --- | --- |
 | `<NAMESPACE>` | The publisher namespace. |
 | `<FINGERPRINT>` | The key fingerprint: 64 lowercase hex digits. |
+| `--key` | The publisher's minisign.pub file, or a file with only its base64 line. At most 4 KiB. |
 | `--registry` | The registry host. Default: ghcr.io. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -467,6 +509,10 @@ Accept a key rotation for a pinned namespace and replace the pin.
 | Argument | Description |
 | --- | --- |
 | `<NAMESPACE>` | The publisher namespace. |
+| `<FINGERPRINT>` | The fingerprint of the new key: 64 lowercase hex digits. |
+| `--statement` | The rotation statement file. At most 4 KiB. |
+| `--old-signature` | The signature of the statement by the pinned key. At most 4 KiB. |
+| `--new-signature` | The signature of the statement by the new key. At most 4 KiB. |
 | `--registry` | The registry host. Default: ghcr.io. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
@@ -565,6 +611,8 @@ Generate or check the rules reference.
 
 | Argument | Description |
 | --- | --- |
+| `--write` | Write the reference to this file instead of standard output. |
+| `--check` | Compare the --write file with the reference; exit 1 when it is missing or differs. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

@@ -36,14 +36,20 @@ Run `just docs-site` to build the Starlight site in `site/dist` and copy the rus
 
 GitHub Pages publishes the site from `.github/workflows/docs-deploy.yml` on pushes to `main`. It calls `.github/workflows/docs-site.yml`, which also runs from `test.yml` on pull requests when the `docs-site` path class matches. A pull request builds everything and deploys nothing. The build steps are:
 
-1. Run the generator tests.
-2. Generate the pages into a temporary directory.
-3. Lint the generated Markdown with slopvac. `docs/site-lint.toml` holds the gate settings.
-4. Build the Starlight site.
-5. Build rustdoc with warnings denied and copy it to `dist/api`.
-6. Check internal links with lychee.
-7. On `main` only, upload the site as the Pages artifact and deploy that same artifact.
+1. Build the `slopvac` binary, which the generator runs for the rule listing.
+2. Run the generator tests. A push skips this step, because the merge-group run already ran the tests on the same tree.
+3. Generate the pages into a temporary directory.
+4. Lint the generated Markdown with slopvac. `docs/site-lint.toml` holds the gate settings.
+5. Build the Starlight site.
+6. Build rustdoc with warnings denied and copy it to `dist/api`.
+7. Check internal links with lychee.
+8. In a run of `docs-deploy.yml`, upload the site as the Pages artifact. That includes a manual run on another ref. Only a run on `main` deploys the artifact.
 
 The repository publishes with the GitHub Actions source. Changing the source in the repository settings stops deployment.
 
-The styles, genres, and plugin pages are placeholders until the style, genre, and plugin code exists. The rules page generator reads the Python rule data until the Rust rule loader replaces it.
+The generator takes each reference from the data that ships:
+
+- The rule pages come from the typed output of `slopvac rules --format json`. The generator builds the `slopvac` binary with cargo from the checkout and runs it. It needs the Rust toolchain.
+- The style, term and genre pages come from the `reference` example of the crate that owns them. The generator runs each example through cargo.
+- The command line and error code pages come from examples of the `slopvac` crate.
+- The plugin protocol, plugin manifest and configuration pages come from the committed schemas. The protocol page also reads its error codes from `docs/reference/plugin-protocol-codes.json`. The bundled plugin pages come from the plugin manifests under `packages/slopvac-plugin/examples`.

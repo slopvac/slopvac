@@ -12,16 +12,7 @@ use slopvac_schemas::ARTIFACTS;
 
 /// Schema files that are still hand-written, each with the bead that will generate it.
 /// A file that is generated now must leave this list, so the list only shrinks.
-const NOT_GENERATED: &[(&str, &str)] = &[
-    ("blocklist.schema.json", "slopvac-8l4.8.14"),
-    ("config.schema.json", "slopvac-8l4.4.18"),
-    ("frontmatter.schema.json", "slopvac-8l4.4.18"),
-    ("genre.schema.json", "slopvac-8l4.5.57"),
-    ("plugin-protocol.schema.json", "slopvac-8l4.2.95"),
-    ("rules-output.schema.json", "slopvac-8l4.12.88"),
-    ("style.schema.json", "slopvac-8l4.8.14"),
-    ("terms.schema.json", "slopvac-8l4.8.14"),
-];
+const NOT_GENERATED: &[(&str, &str)] = &[];
 
 fn on_disk() -> BTreeSet<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3");

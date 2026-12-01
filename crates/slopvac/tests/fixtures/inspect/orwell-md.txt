@@ -1,0 +1,148 @@
+# Slopvac rules
+
+This list has 5 rules, with the severities your config gives them.
+
+<!-- slopvac-disable -->
+## Orwell's rules, modernized (`orwell`), recommended for: consumer, reference, internal, change-comms, informal
+
+### `core:orwell.stale-figure`: Cut the stale figure
+
+- Category: `orwell`
+- Scope: `prose`
+- Kind: `tokens`
+- Severity: `error`
+- Message: "<match>" is a worn figure. State the fact it stands in for.
+- Fix: Delete the figure and state the underlying fact.
+- Example 1, `bad`:
+
+  ```text
+  This release unlock the power of your data.
+  ```
+
+  `good`:
+
+  ```text
+  The release adds nested-input parsing.
+  ```
+- Example 2, `bad`:
+
+  ```text
+  Error handling is the elephant in the room.
+  ```
+
+  `good`:
+
+  ```text
+  Errors from the retry path are unhandled.
+  ```
+- Exceptions: `dead-metaphor`, `domain-term`, `quotation`, `named-entity`, `fresh-figure`
+- Source: Orwell 1946; orwell_ref `stale-figure`
+- Source note: Orwell permits a fully dead metaphor ("can generally be used without loss of vividness") and wants a fresh one; only the middle band is a violation, which is why the allowlist exists.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/orwell/stale-figure/>
+
+### `core:orwell.not-un`: Drop the not-un formation
+
+- Category: `orwell`
+- Scope: `prose`
+- Kind: `pattern`
+- Severity: `warning`
+- Message: Replace "<match>" with the positive adjective.
+- Fix: State the positive.
+- Example 1, `bad`:
+
+  ```text
+  The result is not unexpected.
+  ```
+
+  `good`:
+
+  ```text
+  The result is expected.
+  ```
+- Exceptions: `quotation`, `grammatical-requirement`
+- Source: Orwell 1946; orwell_ref `cut-what-cuts`
+- Source note: Orwell names this formation directly and supplies a mnemonic for it.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/orwell/not-un/>
+
+### `core:orwell.compound-preposition`: Use the single preposition
+
+- Category: `orwell`
+- Scope: `prose`
+- Kind: `substitution`
+- Severity: `warning`
+- Message: Use "<replacement>" rather than "<match>".
+- Fix: Substitute the single word.
+- Example 1, `bad`:
+
+  ```text
+  The cache is cleared prior to each run.
+  ```
+
+  `good`:
+
+  ```text
+  The cache is cleared before each run.
+  ```
+- Exceptions: `quotation`, `normative-keyword`, `legal-force`
+- Source: Orwell 1946; orwell_ref `cut-what-cuts`
+- Source note: From the operators-or-verbal-false-limbs paragraph, which names compound prepositions as padding that eliminates simple connectives.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/orwell/compound-preposition/>
+
+### `core:orwell.unsupported-evaluative`: Back the adjective or cut it
+
+- Category: `orwell`
+- Scope: `prose`
+- Kind: `tokens`
+- Severity: `error`
+- Message: "<match>" evaluates without evidence. Add the number, or cut the word.
+- Fix: Delete the adjective and state the fact that motivated it.
+- Example 1, `bad`:
+
+  ```text
+  A robust parser with comprehensive coverage.
+  ```
+
+  `good`:
+
+  ```text
+  The parser survives 10^6 malformed inputs; coverage is 94%.
+  ```
+- Example 2, `bad`:
+
+  ```text
+  A seamless, powerful upgrade path.
+  ```
+
+  `good`:
+
+  ```text
+  The upgrade runs the converter once and keeps the old file as a backup.
+  ```
+- Exceptions: `quantified`, `defined-term-of-art`, `quotation`, `identifier`
+- Source: Orwell 1946; orwell_ref `empty-evaluative-word`
+- Source note: EXTENSION. Warranted by the meaningless-words section: these words do not point to a discoverable object, and their negation reads as a difference of opinion rather than a disagreement about fact. The allowlist holds the phrases the 2026-09-12 audit found in pre-2022 human prose where the noun supplies the evidence ("comprehensive test suite", "a more robust preprocessor"): all five human hits were of that shape, against eight bare-adjective hits in model prose. prose-inflation.slop-lexicon shares `robust`, `powerful`, and `comprehensive`; that duplicate is deliberate, because the fixes differ (Orwell asks for the fact, the lexicon rule for deletion).
+- Page: <https://slopvac.github.io/slopvac/v3/rules/orwell/unsupported-evaluative/>
+
+### `core:orwell.concrete-floor`: Name a checkable particular
+
+- Category: `orwell`
+- Scope: `document`
+- Kind: `judgement`
+- Severity: `suggestion`
+- Question: Does this paragraph name at least one number, identifier, path, command, or dated event? If the writer possesses a more specific term than the one used, did they use it?
+- Fix: Replace the category with the instance from the source material.
+- Example 1, `bad`:
+
+  ```text
+  The system handles a variety of edge cases to ensure reliable operation.
+  ```
+
+  `good`:
+
+  ```text
+  The parser rejects unterminated strings and nested depth over 64.
+  ```
+- Source: Orwell 1946; orwell_ref `concrete-floor`
+- Source note: EXTENSION, and the load-bearing one. All six of Orwell's rules PASS his own worst-case specimen ("success or failure in competitive activities exhibits no tendency to be commensurate with innate capacity"), which is the gap this rule closes.
+- Page: <https://slopvac.github.io/slopvac/v3/rules/orwell/concrete-floor/>
+<!-- slopvac-enable -->

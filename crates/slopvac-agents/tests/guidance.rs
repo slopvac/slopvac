@@ -24,7 +24,13 @@ fn write_config(dir: &Path, name: &str, guidance: &str) -> PathBuf {
 fn prime_out(root: &Path, args: &[&str]) -> Result<String, AgentsError> {
     let words = std::iter::once("prime").chain(args.iter().copied());
     let m = prime::command().try_get_matches_from(words).unwrap();
-    prime::run(&m, &clap::Command::new("slopvac"), root)
+    prime::run(
+        &m,
+        &clap::Command::new("slopvac"),
+        root,
+        prime::ReportChannel::default(),
+        prime::ReportConsent::default(),
+    )
 }
 
 #[test]

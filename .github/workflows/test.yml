@@ -239,6 +239,28 @@ jobs:
           # shellcheck disable=SC2086
           cargo clippy $RUST_MODIFIED --all-targets --all-features --locked -- -D warnings
 
+      # `--all-features` turns the `test-support` seams on, so production code that only
+      # compiles without them (an unused `self`, an unused import) escapes the step above.
+      # Lint each crate that declares a feature named `test-support` on its own, with default
+      # features and no target flag, so only the lib and bin targets build and no
+      # dev-dependency turns the feature back on. Test targets always need the seam and the
+      # step above lints them. A test seam must be named `test-support`, or this step does not
+      # see it. Clippy also lints workspace path dependencies, so dependents add nothing.
+      - name: Clippy without test-support
+        run: |
+          set -euo pipefail
+          crates=$(cargo metadata --format-version 1 --no-deps --locked \
+            | jq -r '.packages[] | select(.features | has("test-support")) | .name')
+          if [ -z "$crates" ]; then
+            echo "::error::No crate declares a test-support feature. Rename the seam or remove this step."
+            exit 1
+          fi
+          for crate in $crates; do
+            echo "::group::clippy -p $crate"
+            cargo clippy -p "$crate" --locked -- -D warnings
+            echo "::endgroup::"
+          done
+
       - name: Generated schemas
         run: cargo run -p slopvac-schemas --locked -- check
 
@@ -278,6 +300,59 @@ jobs:
           ast-grep test
           ast-grep scan
 
+      # The checker reads the rule file with PyYAML, which uv.lock pins, so it runs under uv.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+
+      # The no-hand-json allow list is closed and can only shrink. Every event runs the file
+      # checks (annotations, totals, counts against the scan). A pull request also compares
+      # the list with its base and fails on any growth. A permanent growth passes only while
+      # the PR carries the label `no-hand-json-growth`. A maintainer applies it and then
+      # re-runs this job, because the step reads the PR's current labels through the read-only
+      # token when it runs. Nothing here writes labels. TEMPORARY growth never passes.
+      # A merge_group event has no labels and no PR payload, so the queue skips only the
+      # growth comparison: the PR run enforced it at the reviewed head, and the queue requires
+      # that run. Event data reaches the script through env vars, never inline.
+      - name: No-hand-json allow list
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$EVENT" = pull_request ]; then
+            # The checkout is shallow, so fetch the base commit the comparison reads.
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            # A failed read leaves no label, so growth fails closed.
+            # The pulls endpoint needs `pull-requests: read`, which the workflow grants.
+            labels="$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '[.labels[].name]' || echo '[]')"
+            args=(--base "$BASE_SHA" --labels "$labels")
+          fi
+          uv run --locked --extra dev python scripts/ci/check_no_hand_json.py "${args[@]}"
+
+      # The checker's own tests, including the ones that run the rule. The pytest job has no
+      # ast-grep, so they run here, and REQUIRE_AST_GREP makes a missing binary a failure.
+      # pytest comes from the locked environment, so uv.lock pins it with hashes.
+      # A push to main skips them: the merge-queue run already ran them on the same tree.
+      - name: No-hand-json checker tests
+        if: github.event_name != 'push'
+        env:
+          REQUIRE_AST_GREP: "1"
+        run: uv run --locked --extra dev python -m pytest -q tests/test_no_hand_json_allow_list.py
+
+      # The user-text-literal rule's file globs: `ast-grep test` cannot check them. Same
+      # reason as above: this job has ast-grep, so a missing binary is a failure here.
+      - name: User-text-literal coverage tests
+        if: github.event_name != 'push'
+        env:
+          REQUIRE_AST_GREP: "1"
+        run: uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py
+
       # The fuzz crate is outside the workspace (cargo-fuzz needs nightly), so build it
       # here to keep the target compiling.
       - name: Check the fuzz targets
@@ -290,7 +365,12 @@ jobs:
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # In the merge queue, the slowest legs (macos-x64, linux-x64-musl) build and run the
+    # whole suite in up to about 32 minutes, an estimate from the slowest observed build
+    # and test run. At 30 minutes, jobs were cancelled while their tests were still
+    # running. nextest's ci profile still ends a hung test on its own, so the higher limit
+    # does not hide a hang.
+    timeout-minutes: 45
     env:
       RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
     strategy:
@@ -502,6 +582,10 @@ jobs:
       SLOPVAC_REQUIRE_BIN: "1"
       # tests/test_rust_scope.py runs the pinned cargo-delta on a throwaway workspace.
       SLOPVAC_REQUIRE_CARGO_DELTA: "1"
+      # tests/contract/test_release_gate_refuses_a_failing_row.py runs the gate's nextest command.
+      # tests/contract/test_policies_section4_rows.py runs `cargo nextest list` and checks each
+      # marked test against it.
+      SLOPVAC_REQUIRE_NEXTEST: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -510,6 +594,12 @@ jobs:
 
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Install cargo-nextest
+        if: github.event_name != 'push'
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

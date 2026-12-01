@@ -60,6 +60,8 @@ fn too_complex(glob: &str) -> bool {
 const META: [char; 4] = ['*', '?', '[', '{'];
 
 /// Replace every glob in `provides` with the files it matches, in sorted order, once each.
+/// The `prime` list stays as the manifest wrote it: a data load reads no snippet, so it neither
+/// expands nor counts that list, and an entry there cannot stop the load.
 ///
 /// `*` and `?` stay inside one path segment and `**` crosses segments. A glob that matches
 /// nothing adds nothing. A path without a glob stays as written, so a missing file still fails
@@ -77,7 +79,6 @@ pub(crate) fn expand(source: &dyn PackSource, provides: &Provides) -> Result<Pro
         &provides.terms,
         &provides.taggers,
         &provides.configs,
-        &provides.prime,
         &provides.blocklists,
     ];
     let has_glob = lists.iter().flat_map(|l| l.iter()).any(is_glob);
@@ -110,7 +111,6 @@ pub(crate) fn expand(source: &dyn PackSource, provides: &Provides) -> Result<Pro
     expanded.terms = one(&provides.terms)?;
     expanded.taggers = one(&provides.taggers)?;
     expanded.configs = one(&provides.configs)?;
-    expanded.prime = one(&provides.prime)?;
     expanded.blocklists = one(&provides.blocklists)?;
     Ok(expanded)
 }

@@ -7,11 +7,13 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::REPOSITORY;
+use super::messages::{ReportPhrase, ReportText, phrase, say};
 
 /// The only host a report goes to.
 pub const HOST: &str = "github.com";
@@ -22,21 +24,155 @@ pub const GH_TIMEOUT: Duration = Duration::from_secs(60);
 /// Why `gh` could not create the issue. The text holds no output of `gh`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GhError {
-    /// `gh` is not installed or not on `PATH`.
+    /// No trusted `PATH` directory holds `gh`, or it could not be started.
     Missing,
     /// `gh auth status` failed: no login.
     NotLoggedIn,
-    /// `gh issue create` failed or timed out.
+    /// `gh issue create` or `gh issue list` failed or timed out.
     Failed(Option<i32>),
+    /// `gh issue list` answered with more than could be read, or its answer could not be read.
+    Unreadable,
+    /// `gh issue list` answered with text that is not the expected list, or waiting for `gh` or
+    /// reading its answer failed. The cause holds the kind of failure and its position or code,
+    /// never the text.
+    Undecodable(Decode),
 }
+
+/// Why an answer could not be used: the kind of failure and where it is, never any of the answer.
+/// The error text of a decoder can quote a value (policies 1.7), so nothing of it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decode {
+    detail: Detail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Detail {
+    /// The answer is not the expected JSON: the kind of failure and its position.
+    Json {
+        category: &'static str,
+        line: usize,
+        column: usize,
+    },
+    /// The answer is not UTF-8: how far it is valid, and the length of the bad sequence.
+    Utf8 {
+        valid_up_to: usize,
+        error_len: Option<usize>,
+    },
+    /// A step that waits for the child or reads its answer failed.
+    Io {
+        step: &'static str,
+        kind: String,
+        os_code: Option<i32>,
+    },
+}
+
+impl Decode {
+    pub(super) fn json(error: &serde_json::Error) -> Self {
+        use serde_json::error::Category;
+        Self {
+            detail: Detail::Json {
+                category: match error.classify() {
+                    Category::Io => "io",
+                    Category::Syntax => "syntax",
+                    Category::Data => "data",
+                    Category::Eof => "end of input",
+                },
+                line: error.line(),
+                column: error.column(),
+            },
+        }
+    }
+
+    pub(super) fn utf8(error: &std::str::Utf8Error) -> Self {
+        Self {
+            detail: Detail::Utf8 {
+                valid_up_to: error.valid_up_to(),
+                error_len: error.error_len(),
+            },
+        }
+    }
+
+    /// A failed step, with the kind and the OS code of its I/O error. `kind` is a fixed phrase
+    /// of the standard library, so it holds no path.
+    pub(super) fn io(step: &'static str, error: &std::io::Error) -> Self {
+        Self {
+            detail: Detail::Io {
+                step,
+                kind: error.kind().to_string(),
+                os_code: error.raw_os_error(),
+            },
+        }
+    }
+
+    /// The reader gave no answer in time.
+    pub(super) fn unfinished() -> Self {
+        Self {
+            detail: Detail::Io {
+                step: "read",
+                kind: "no answer in time".to_owned(),
+                os_code: None,
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for Decode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match &self.detail {
+            Detail::Json {
+                category,
+                line,
+                column,
+            } => say(&ReportText::DecodeFailure {
+                category: (*category).to_owned(),
+                line: line.to_string(),
+                column: column.to_string(),
+            }),
+            Detail::Utf8 {
+                valid_up_to,
+                error_len,
+            } => say(&ReportText::Utf8Failure {
+                valid_up_to: valid_up_to.to_string(),
+                error_len: error_len
+                    .map_or_else(|| "cut off at the end".to_owned(), |n| n.to_string()),
+            }),
+            Detail::Io {
+                step,
+                kind,
+                os_code,
+            } => say(&ReportText::ReadFailure {
+                step: (*step).to_owned(),
+                kind: kind.clone(),
+                code: os_code.map_or_else(|| "none".to_owned(), |c| c.to_string()),
+            }),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for Decode {}
 
 impl std::fmt::Display for GhError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Missing => f.write_str("the GitHub CLI `gh` was not found on PATH"),
-            Self::NotLoggedIn => f.write_str("`gh auth status` failed; run `gh auth login`"),
-            Self::Failed(Some(code)) => write!(f, "`gh issue create` failed (exit {code})"),
-            Self::Failed(None) => f.write_str("`gh issue create` failed or timed out"),
+            Self::Missing => f.write_str(&phrase(ReportPhrase::GhMissingShort)),
+            Self::NotLoggedIn => f.write_str(&phrase(ReportPhrase::GhNotLoggedInShort)),
+            Self::Failed(Some(code)) => f.write_str(&say(&ReportText::GhFailedExit {
+                code: code.to_string(),
+            })),
+            Self::Failed(None) => f.write_str(&phrase(ReportPhrase::GhFailedTimeout)),
+            Self::Unreadable | Self::Undecodable(_) => {
+                f.write_str(&phrase(ReportPhrase::GhFailedUnreadable))
+            }
+        }
+    }
+}
+
+impl std::error::Error for GhError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Undecodable(cause) => Some(cause),
+            _ => None,
         }
     }
 }
@@ -47,22 +183,35 @@ pub trait Gh {
     fn check(&self) -> Result<(), GhError>;
     /// Create the issue and return what `gh` printed (the issue URL).
     fn create(&self, title: &str, body_file: &Path) -> Result<String, GhError>;
+    /// The open issues whose title may match `title`, at most [`SEARCH_LIMIT`] of them.
+    fn search(&self, title: &str) -> Result<Vec<Found>, GhError>;
 }
+
+/// An open issue that a search found.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct Found {
+    /// The issue title.
+    pub title: String,
+    /// The issue URL.
+    pub url: String,
+}
+
+/// The most issues one search returns.
+pub const SEARCH_LIMIT: usize = 30;
+
+/// The most bytes of the answer to a search that are read. A larger answer cannot be a list of
+/// [`SEARCH_LIMIT`] issues, so it is refused as unreadable.
+const SEARCH_ANSWER_CAP: usize = 64 * 1024;
+
+/// The most bytes of the answer to `create` or `auth status` that are read.
+const SHORT_ANSWER_CAP: usize = 1024;
 
 /// The real `gh`.
 #[derive(Debug, Clone)]
 pub struct SystemGh {
-    program: OsString,
+    /// The `gh` that every call starts, or `None` when no trusted directory holds one.
+    program: Option<PathBuf>,
     timeout: Duration,
-}
-
-impl Default for SystemGh {
-    fn default() -> Self {
-        Self {
-            program: "gh".into(),
-            timeout: GH_TIMEOUT,
-        }
-    }
 }
 
 impl SystemGh {
@@ -70,15 +219,61 @@ impl SystemGh {
     #[must_use]
     pub fn at(program: impl Into<OsString>, timeout: Duration) -> Self {
         Self {
-            program: program.into(),
+            program: Some(PathBuf::from(program.into())),
             timeout,
         }
+    }
+
+    /// The `gh` of one run: the first in a trusted directory of `search` (default: the `PATH`
+    /// variable). The lookup runs once, so every call starts the same file. `project_root`
+    /// anchors the check that `gh` is not in the project.
+    #[must_use]
+    pub fn find(search: Option<&OsStr>, project_root: &Path, timeout: Duration) -> Self {
+        Self {
+            program: slopvac_fs::find_trusted("gh", search, project_root),
+            timeout,
+        }
+    }
+
+    /// The program to start, or [`GhError::Missing`] when no trusted directory holds `gh`.
+    fn program(&self) -> Result<&OsStr, GhError> {
+        self.program
+            .as_deref()
+            .map(Path::as_os_str)
+            .ok_or(GhError::Missing)
     }
 }
 
 /// `owner/repo` with the host in front, so `gh` cannot read it as another host's repository.
 fn qualified_repository() -> String {
     format!("{HOST}/{REPOSITORY}")
+}
+
+/// The argument list of `gh issue list`, after the program name: the open issues of the
+/// repository whose title holds `title` as a phrase. The phrase is quoted, with each quote and
+/// backslash escaped, so words of the title cannot act as search qualifiers. Code compares the
+/// titles it gets back, so the search only has to find the candidates.
+#[must_use]
+pub fn search_args(title: &str) -> Vec<OsString> {
+    let phrase = title.replace('\\', r"\\").replace('"', "\\\"");
+    let query = format!("\"{phrase}\" in:title");
+    [
+        "issue",
+        "list",
+        "-R",
+        &qualified_repository(),
+        "--state",
+        "open",
+        "--search",
+        &query,
+        "--json",
+        "number,title,url",
+        "--limit",
+        &SEARCH_LIMIT.to_string(),
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect()
 }
 
 /// The argument list of `gh issue create`, after the program name. The body path stays an
@@ -138,14 +333,58 @@ pub fn command_line(title: &str, body_file: &Path) -> Option<String> {
     )
 }
 
-/// Run `program` with `args`, no input, and kill it at the deadline. Returns the exit status
-/// (`None` when it was killed) and the first kilobyte of standard output.
+/// What one run of `gh` answered.
+struct Answer {
+    /// The exit status, `None` when the run was killed at the deadline.
+    code: Option<i32>,
+    /// The first `cap` bytes of standard output, as written.
+    out: Vec<u8>,
+    /// Standard output held more than `cap` bytes.
+    overflow: bool,
+}
+
+/// Read standard output to its end, so the child never blocks on a full pipe. Keep the first
+/// `cap` bytes, and say whether there were more.
+fn drain(mut stdout: impl Read, cap: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut kept = Vec::new();
+    let limit = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(1);
+    stdout.by_ref().take(limit).read_to_end(&mut kept)?;
+    let overflow = kept.len() > cap;
+    if overflow {
+        kept.truncate(cap);
+        std::io::copy(&mut stdout, &mut std::io::sink())?;
+    }
+    Ok((kept, overflow))
+}
+
+/// Whether the child has exited. The exit stays unreaped, so its pid still names its process
+/// group and the group can be signalled safely.
+fn has_exited(child: &Child) -> std::io::Result<bool> {
+    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    Ok(waitid(WaitId::Pid(Pid::from_child(child)), options)?.is_some())
+}
+
+/// End the process group of an unreaped child: the child and everything it started. An error
+/// means the group is already empty.
+fn kill_group(child: &Child) {
+    use rustix::process::{Pid, Signal, kill_process_group};
+    let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
+}
+
+/// Run `program` with `args`, no input, in a process group of its own, and kill the group at
+/// the deadline. The program name it receives is `gh`, whatever the resolved file is called, so
+/// a shim that picks its tool by that name, such as a mise shim, runs `gh`. Standard output is
+/// read on a thread while the child runs. Standard error goes to the null device, so it cannot
+/// fill a pipe either.
 fn run(
     program: &OsStr,
     args: &[OsString],
     timeout: Duration,
-) -> Result<(Option<i32>, String), GhError> {
+    cap: usize,
+) -> Result<Answer, GhError> {
     let mut child = Command::new(program)
+        .arg0("gh")
         .args(args)
         .env("GH_PROMPT_DISABLED", "1")
         .env_remove("GH_HOST")
@@ -153,27 +392,67 @@ fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn()
         .map_err(|_| GhError::Missing)?;
+    let Some(stdout) = child.stdout.take() else {
+        kill_group(&child);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(GhError::Failed(None));
+    };
+    let (sender, receiver) = crossbeam_channel::bounded(1);
+    std::thread::spawn(move || {
+        // The receiver is gone after a timeout, and nobody needs the answer then.
+        let _ = sender.send(drain(stdout, cap));
+    });
     let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => {
+    loop {
+        match has_exited(&child) {
+            Ok(true) => break,
+            Ok(false) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            _ => {
+            Err(e) => {
+                kill_group(&child);
                 let _ = child.kill();
                 let _ = child.wait();
-                return Ok((None, String::new()));
+                return Err(GhError::Undecodable(Decode::io("wait", &e)));
+            }
+            Ok(false) => {
+                kill_group(&child);
+                let _ = child.kill();
+                let _ = child.wait();
+                // Every holder of the pipe is dead, so the reader ends at once. The wait is
+                // bounded anyway, and the answer is not needed.
+                let _ = receiver.recv_timeout(Duration::from_secs(1));
+                return Ok(Answer {
+                    code: None,
+                    out: Vec::new(),
+                    overflow: false,
+                });
             }
         }
-    };
-    let mut out = String::new();
-    if let Some(stdout) = child.stdout.take() {
-        let _ = stdout.take(1024).read_to_string(&mut out);
     }
-    Ok((status.code(), out))
+    // What `gh` started and left running would hold its output open: end it while the pid of
+    // the group is still reserved.
+    kill_group(&child);
+    let status = child
+        .wait()
+        .map_err(|e| GhError::Undecodable(Decode::io("wait", &e)))?;
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_secs(1));
+    let (kept, overflow) = match receiver.recv_timeout(wait) {
+        Ok(Ok(read)) => read,
+        Ok(Err(e)) => return Err(GhError::Undecodable(Decode::io("read", &e))),
+        Err(_) => return Err(GhError::Undecodable(Decode::unfinished())),
+    };
+    Ok(Answer {
+        code: status.code(),
+        out: kept,
+        overflow,
+    })
 }
 
 impl Gh for SystemGh {
@@ -182,16 +461,41 @@ impl Gh for SystemGh {
             .iter()
             .map(OsString::from)
             .collect();
-        match run(&self.program, &args, self.timeout)? {
-            (Some(0), _) => Ok(()),
+        match run(self.program()?, &args, self.timeout, SHORT_ANSWER_CAP)?.code {
+            Some(0) => Ok(()),
             _ => Err(GhError::NotLoggedIn),
         }
     }
 
     fn create(&self, title: &str, body_file: &Path) -> Result<String, GhError> {
-        match run(&self.program, &create_args(title, body_file), self.timeout)? {
-            (Some(0), out) => Ok(out.trim().to_owned()),
-            (code, _) => Err(GhError::Failed(code)),
+        let answer = run(
+            self.program()?,
+            &create_args(title, body_file),
+            self.timeout,
+            SHORT_ANSWER_CAP,
+        )?;
+        match answer.code {
+            Some(0) => Ok(String::from_utf8_lossy(&answer.out).trim().to_owned()),
+            code => Err(GhError::Failed(code)),
+        }
+    }
+
+    fn search(&self, title: &str) -> Result<Vec<Found>, GhError> {
+        let answer = run(
+            self.program()?,
+            &search_args(title),
+            self.timeout,
+            SEARCH_ANSWER_CAP,
+        )?;
+        match answer.code {
+            // More than the cap cannot be a list of `SEARCH_LIMIT` issues, whatever its start says.
+            Some(0) if answer.overflow => Err(GhError::Unreadable),
+            Some(0) => {
+                let text = String::from_utf8(answer.out)
+                    .map_err(|e| GhError::Undecodable(Decode::utf8(&e.utf8_error())))?;
+                serde_json::from_str(&text).map_err(|e| GhError::Undecodable(Decode::json(&e)))
+            }
+            code => Err(GhError::Failed(code)),
         }
     }
 }
@@ -294,5 +598,178 @@ mod tests {
     fn a_missing_program_is_reported_as_missing() {
         let gh = SystemGh::at("/nonexistent/slopvac-no-gh", GH_TIMEOUT);
         assert_eq!(gh.check(), Err(GhError::Missing));
+    }
+
+    #[test]
+    fn the_search_pins_the_repository_and_quotes_the_title_as_one_phrase() {
+        let args: Vec<String> = search_args(r#"a "b" \ label:x"#)
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "issue",
+                "list",
+                "-R",
+                "github.com/slopvac/slopvac",
+                "--state",
+                "open",
+                "--search",
+                r#""a \"b\" \\ label:x" in:title"#,
+                "--json",
+                "number,title,url",
+                "--limit",
+                "30",
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_reads_the_title_and_url_of_each_issue() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(
+            script(
+                dir.path(),
+                r#"echo '[{"number":4,"title":"[bug]: x","url":"https://github.com/slopvac/slopvac/issues/4"}]'"#,
+            ),
+            GH_TIMEOUT,
+        );
+        assert_eq!(
+            gh.search("x"),
+            Ok(vec![Found {
+                title: "[bug]: x".into(),
+                url: "https://github.com/slopvac/slopvac/issues/4".into(),
+            }])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_answer_that_is_not_a_list_is_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(script(dir.path(), "echo not-json"), GH_TIMEOUT);
+        assert!(matches!(gh.search("x"), Err(GhError::Undecodable(_))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_answer_over_64_kib_is_a_failed_search() {
+        let dir = tempfile::tempdir().unwrap();
+        // A valid list prefix, then 1 MiB: far past the pipe buffer and the cap.
+        let body = r#"printf '[{"number":1,"title":"x","url":"u"}'
+head -c 1048576 /dev/zero | tr '\0' ' '
+printf ']'"#;
+        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
+        let started = Instant::now();
+        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the answer must be drained, not wait for the deadline: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_answer_between_the_pipe_buffer_and_the_cap_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // An empty list padded to 60 000 bytes: more than a macOS pipe holds, less than the cap.
+        let body = r"printf '['
+head -c 60000 /dev/zero | tr '\0' ' '
+printf ']'";
+        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
+        let started = Instant::now();
+        assert_eq!(gh.search("x"), Ok(Vec::new()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_search_answer_over_the_cap_is_refused_even_when_its_first_64_kib_are_a_list() {
+        let dir = tempfile::tempdir().unwrap();
+        // `[]` is a whole list, and 70 000 bytes of blanks follow it.
+        let body = r"printf '[]'
+head -c 70000 /dev/zero | tr '\0' ' '";
+        let gh = SystemGh::at(script(dir.path(), body), Duration::from_secs(10));
+        assert_eq!(gh.search("x"), Err(GhError::Unreadable));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_undecodable_answer_keeps_its_position_but_none_of_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(script(dir.path(), r#"echo '["SECRETVALUE"]'"#), GH_TIMEOUT);
+        let err = gh.search("x").unwrap_err();
+        let cause = std::error::Error::source(&err)
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        assert!(cause.contains("data"), "{cause:?}");
+        assert!(cause.contains("line 1"), "{cause:?}");
+        assert!(!cause.contains("SECRETVALUE"), "{cause:?}");
+        assert!(!err.to_string().contains("SECRETVALUE"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_that_is_not_utf8_is_refused_even_when_it_would_repair_into_a_list() {
+        let dir = tempfile::tempdir().unwrap();
+        // The byte 0xFF inside a title: a lossy conversion turns it into valid JSON.
+        let body = r#"printf '[{"title":"a\377","url":"u"}]'"#;
+        let gh = SystemGh::at(script(dir.path(), body), GH_TIMEOUT);
+        let err = gh.search("x").unwrap_err();
+        let GhError::Undecodable(cause) = &err else {
+            panic!("{err:?}");
+        };
+        // `[{"title":"a` is 12 bytes, and the byte 0xFF is one bad byte.
+        assert_eq!(
+            cause.to_string(),
+            "not UTF-8: valid up to byte 12, bad sequence length 1"
+        );
+    }
+
+    /// Whether `pid` is gone: no such process, or one that is only waiting to be reaped.
+    #[cfg(unix)]
+    fn gone(pid: &str) -> bool {
+        for _ in 0..50 {
+            let out = Command::new("ps")
+                .args(["-o", "stat=", "-p", pid])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&out.stdout);
+            if state.trim().is_empty() || state.trim().starts_with('Z') {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_timeout_ends_what_gh_started_and_leaves_no_process_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        // A background process that holds standard output, then `gh` itself hangs.
+        let body = format!("sleep 60 &\necho $! > '{}'\nsleep 60", pid_file.display());
+        let gh = SystemGh::at(script(dir.path(), &body), Duration::from_millis(500));
+        let started = Instant::now();
+        assert_eq!(gh.search("x"), Err(GhError::Failed(None)));
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        assert!(gone(pid.trim()), "process {} is still running", pid.trim());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_search_reports_the_exit_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = SystemGh::at(script(dir.path(), "exit 4"), GH_TIMEOUT);
+        assert_eq!(gh.search("x"), Err(GhError::Failed(Some(4))));
     }
 }

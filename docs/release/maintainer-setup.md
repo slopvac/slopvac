@@ -46,12 +46,14 @@ No workflow checks this ruleset. `scripts/release_ruleset.py` accepts release `v
 `scripts/release_ruleset.py check` trusts a tag ruleset only while its ID and `updated_at` match `scripts/release_ruleset_pins.json`. The pins cover two tag families: the `v*` release tags and the `plugin-*` plugin tags, each with its own ruleset (see [protect version tags](distribution.md#protect-version-tags) and [protect plugin tags](distribution.md#protect-plugin-tags)). After you create or edit a tag ruleset, review it, then run this as a repository admin and commit the result:
 
 ```sh
-python3 scripts/release_ruleset.py update-pins --repo slopvac/slopvac
+python3 scripts/release_ruleset.py update-pins --repo slopvac/slopvac --release-app <slug>
 ```
 
-Without `--spec`, `update-pins` pins both families and refuses to write unless each has a covering ruleset with all three rules. To pin one family, pass `--spec release` or `--spec plugin`. The file then holds only that family's rulesets, so pin both families together unless you mean to drop the other's pins.
+`<slug>` is the release App slug, the value of the `RELEASE_APP_SLUG` repository variable. `update-pins` looks up its numeric ID, which bypass lists use.
 
-`update-pins` is the only writer of the pin file. It reads the rulesets with your token and refuses to write unless it can see each ruleset's `bypass_actors` and they are empty or admin-only. A token without admin rights therefore cannot update the pins. Review the pin file change like a change to the ruleset itself.
+Without `--spec`, `update-pins` pins both families and refuses to write unless each has a covering ruleset with all three rules. The plugin family also needs the creation-only ruleset from [protect plugin tags](distribution.md#protect-plugin-tags) and `--release-app`. To pin one family, pass `--spec release` or `--spec plugin`. The file then holds only that family's rulesets, so pin both families together unless you mean to drop the other's pins.
+
+`update-pins` is the only writer of the pin file. It reads the rulesets with your token and refuses to write unless it can see each ruleset's `bypass_actors`. They must be empty or admin-only, except on the plugin creation ruleset, which lists the release App. A token without admin rights therefore cannot update the pins. Review the pin file change like a change to the ruleset itself.
 
 ## Check the setup
 
@@ -145,6 +147,22 @@ The `revocations` environment is separate from `release` on purpose. This schedu
 3. Check the result without a login: `oras manifest fetch ghcr.io/slopvac/slopvac-revocations:latest` must show the artifact type `application/vnd.slopvac.revocations.v1` and two layers, the list and then its signature.
 
 Rerun the workflow, without `first_publication`, whenever the list has lapsed. A rerun issues a newer list, which replaces the old one. The CLI rejects a list with an older `issued` time than the one it cached.
+
+## The OCI client test package
+
+The `OCI client live test` workflow (`oci-live.yml`) checks the OCI client against a real registry. It pushes scratch artifacts to `ghcr.io/slopvac/oci-client-ci`, pulls them back by tag and by digest, reads the referrers through the tag-schema fallback that GHCR needs, lists the tags and pulls once without credentials. The package holds test artifacts only. It serves no user, and nothing trusts it.
+
+- **Who pushes:** only this workflow, from a weekly run (Monday) and from pushes to `main`. A pull request, a fork or a tag never pushes. The workflow has no `pull_request` trigger and each job checks for `main`.
+- **Tags:** each run pushes under `ci-<run id>-<attempt>-<name>`, plus the `sha256-<hex>` tag that the referrers fallback reads. Nothing uses `latest`, so runs never share a tag.
+- **Token:** the `live` and `cleanup` jobs use the workflow's `GITHUB_TOKEN` with `packages: write`, because GHCR does not accept App installation tokens. The departure is recorded in [engineering standards](../engineering.md#approved-departures).
+- **Cleanup:** the weekly run deletes every version older than 14 days, through the Packages REST API and `scripts/ci/oci_live_cleanup.py`. It skips any version tagged by its own run. Deleting a version from a workflow is a public preview at GitHub, and it needs the repository to hold the admin role on the package. A package that this workflow published gives the repository that role.
+- **Visibility:** the first push creates the package as private. Only an organisation owner can make it public, and the anonymous pull test needs that.
+
+### First run of the live test
+
+1. Run the `OCI client live test` workflow by hand on `main` (`workflow_dispatch`) with `first_publication` set to true. The run skips only the anonymous pull and says so in its log.
+2. After the first run, open the new `oci-client-ci` package under the `slopvac` organisation's packages and set its visibility to public. Check under "Manage Actions access" that `slopvac/slopvac` has the admin role.
+3. Run the workflow again without `first_publication`. Every scheduled run and every run on `main` fails when the anonymous pull fails.
 
 ### Recovery and key rotation
 

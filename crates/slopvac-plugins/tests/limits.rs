@@ -125,11 +125,12 @@ fn a_launcher_ended_by_sigterm_after_a_detached_descendant_leaves_the_teardown_i
 fn descendants_of_a_plugin_that_exits_on_its_own_die_and_its_status_is_kept() {
     let (dir, p) = start_logged("sweep", "leave-and-exit", &cfg());
     let pids = pids_n(&dir.join("pids"), 3);
+    let guard = EndBound::fixture(&dir.join("pids"), &pids);
     let err = failure_within(&p, NO_HANG).expect("the exit was not noticed");
     let gone = wait_gone(&pids);
     let left = p.teardown();
     if !gone {
-        end(&pids);
+        guard.end();
     }
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(gone, "descendants {pids:?} survived");

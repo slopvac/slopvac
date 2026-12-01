@@ -77,7 +77,7 @@ impl Fetched {
         serde_json::from_slice(&self.body).map_err(|e| {
             OciError::Invalid(
                 crate::messages::transport::TransportText::OciManifest {
-                    detail: e.to_string(),
+                    detail: crate::messages::transport::json_failure(&e).to_owned(),
                 }
                 .to_string(),
             )
@@ -95,7 +95,7 @@ impl Fetched {
         serde_json::from_slice(&self.body).map_err(|e| {
             OciError::Invalid(
                 crate::messages::transport::TransportText::OciIndex {
-                    detail: e.to_string(),
+                    detail: crate::messages::transport::json_failure(&e).to_owned(),
                 }
                 .to_string(),
             )
@@ -165,6 +165,21 @@ impl Client {
     #[must_use]
     pub fn with_credentials(creds: Box<dyn CredentialSource>) -> Self {
         Self::build(creds, false, Timeouts::default(), &TestNet::default())
+    }
+
+    /// Test seam: a production client (it refuses every `http://` URL) that adds one to
+    /// `attempts` each time it is asked to send a request, before it checks the URL. A test
+    /// proves that a path makes no request by asserting zero.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn counting_for_tests(
+        creds: Box<dyn CredentialSource>,
+        attempts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Self {
+        let mut client = Self::with_credentials(creds);
+        client.transport = client.transport.counting(attempts);
+        client
     }
 
     /// Test seam: like [`Client::with_credentials`] but speaks plain HTTP to
@@ -838,7 +853,7 @@ impl Client {
             let page: Tags = serde_json::from_slice(&body).map_err(|e| {
                 OciError::Invalid(
                     crate::messages::transport::TransportText::OciTagList {
-                        detail: e.to_string(),
+                        detail: crate::messages::transport::json_failure(&e).to_owned(),
                     }
                     .to_string(),
                 )

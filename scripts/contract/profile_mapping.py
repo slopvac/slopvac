@@ -197,6 +197,8 @@ def render_style(style: dict, profile: str) -> str:
         "# Judgement rules always get an entry: their level is the review level of the tier.",
         "schema_version = 3",
         f'description = "Category and rule levels that the 2.x {profile} profile set. `slopvac migrate` selects it."',
+        # 2.x had no genres, so no genre file may change a 2.x level (config.md, section 1.1).
+        "genre_settings = false",
         "",
     ]
     for name, dials in style["categories"].items():
@@ -226,6 +228,7 @@ def render_vocabulary_style(profile: str) -> str:
         "# when it moves a `vocabulary.path` into `terms.blocklists`.",
         "schema_version = 3",
         f'description = "The 2.x {profile} level of the vocabulary rules. Add it after `core:legacy-{profile}` when the project sets a word blocklist."',
+        "genre_settings = false",
         "",
         "[rules]",
     ]

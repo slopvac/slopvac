@@ -21,7 +21,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,7 +29,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, select};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::budget::RunBudget;
 use crate::error::{PluginError, StartError};
@@ -39,9 +40,12 @@ use crate::launch::Launcher;
 use crate::messages::host::{self as messages, HostPhrase, HostText};
 use crate::process::{Group, Leader, TableSource, Teardown};
 use crate::protocol::{
-    FEATURE_DOCUMENT_PATH, HookDecl, HookKind, InitializeResult, MIN_PROTOCOL_VERSION, NameVersion,
-    PROTOCOL_VERSION, PluginDeclaration,
+    CancelParams, FEATURE_DOCUMENT_PATH, HookDecl, HookKind, HostCapabilities, HostInfo,
+    HostLimits, InitializeParams, InitializeResult, InitializedParams, MIN_PROTOCOL_VERSION,
+    NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId, encode,
+    method,
 };
+use crate::run_copy::RunCopy;
 use crate::strict;
 
 /// Body limit that applies until `initialize` completes.
@@ -178,6 +182,18 @@ impl std::fmt::Debug for DrainHook {
     }
 }
 
+/// What the debug log keeps of a plugin's standard error (plugin-protocol.md section 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum StderrLog {
+    /// Each line, escaped to stay on one line.
+    #[default]
+    Lines,
+    /// The length in bytes of each line, and none of its text, for a plugin whose standard
+    /// error can quote the document it received (policies.md section 1.7).
+    Lengths,
+}
+
 /// What the host offers and proposes.
 #[derive(Debug, Clone)]
 pub struct HostConfig {
@@ -206,6 +222,8 @@ pub struct HostConfig {
     pub budget: Arc<RunBudget>,
     /// The program that starts each plugin on Unix.
     pub launcher: Launcher,
+    /// What the debug log keeps of the plugin's standard error.
+    pub stderr_log: StderrLog,
     /// Test seam: where a teardown reads the process table. `None`, the
     /// default, means `/bin/ps`; production code never sets it.
     #[doc(hidden)]
@@ -224,6 +242,14 @@ pub struct HostConfig {
     /// Test seam for the start of the shutdown drain; production code never sets it.
     #[doc(hidden)]
     pub drain_hook: Option<DrainHook>,
+    /// Test seam: called by [`Plugin::shutdown`] just before it registers the
+    /// `shutdown` request; production code never sets it.
+    #[doc(hidden)]
+    pub shutdown_request_hook: Option<DrainHook>,
+    /// Test seam: called once an end of the stream or of the process during
+    /// shutdown has failed the waiting requests; production code never sets it.
+    #[doc(hidden)]
+    pub release_hook: Option<DrainHook>,
 }
 
 impl Default for HostConfig {
@@ -241,11 +267,14 @@ impl Default for HostConfig {
             caps: RunCaps::default(),
             budget: Arc::default(),
             launcher: Launcher::CurrentExe,
+            stderr_log: StderrLog::default(),
             process_table: None,
             launcher_sweep: Duration::from_secs(2),
             limits_pause: Duration::ZERO,
             stderr_read_hook: None,
             drain_hook: None,
+            shutdown_request_hook: None,
+            release_hook: None,
         }
     }
 }
@@ -269,6 +298,59 @@ pub struct PluginSpec {
     pub env: Vec<(String, String)>,
 }
 
+/// Where a checked plugin starts: the program and the working directory that its
+/// [`SpawnGate`] chose.
+///
+/// The host spawns from these, never from the spec's own paths. A launch from a private copy
+/// of the tree owns that copy. The host hands it to the waiter, which drops it once it has
+/// reaped the plugin.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Launch {
+    program: PathBuf,
+    cwd: PathBuf,
+    /// Dropping it removes the copy.
+    copy: Option<RunCopy>,
+}
+
+impl Launch {
+    /// Start the program and working directory that `spec` names, as they are.
+    #[must_use]
+    pub fn as_named(spec: &PluginSpec) -> Self {
+        Self {
+            program: spec.program.clone(),
+            cwd: spec.cwd.clone(),
+            copy: None,
+        }
+    }
+
+    /// Start `program` in the private copy `copy`, which becomes the working directory.
+    pub(crate) fn from_copy(program: PathBuf, copy: RunCopy) -> Self {
+        Self {
+            program,
+            cwd: copy.tree().to_owned(),
+            copy: Some(copy),
+        }
+    }
+
+    /// Take the private copy out, so its owner decides when it goes.
+    fn take_copy(&mut self) -> Option<RunCopy> {
+        self.copy.take()
+    }
+
+    /// The program to run.
+    #[must_use]
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// The working directory of the plugin.
+    #[must_use]
+    pub fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+}
+
 /// The pre-spawn check that backs plugin-protocol.md section 4.3.
 ///
 /// [`crate::trust::TrustGate`] is the production implementation: it recomputes
@@ -276,11 +358,11 @@ pub struct PluginSpec {
 /// revocation list before every spawn. Signatures are verified earlier, at sync.
 pub trait SpawnGate: Send + Sync {
     /// Refuse the spawn with [`PluginError::Untrusted`] or
-    /// [`PluginError::HashMismatch`], or allow it.
+    /// [`PluginError::HashMismatch`], or allow it and say where it starts.
     ///
     /// # Errors
     /// Any reason the plugin must not run.
-    fn check(&self, spec: &PluginSpec) -> Result<(), PluginError>;
+    fn check(&self, spec: &PluginSpec) -> Result<Launch, PluginError>;
 }
 
 /// Allocates request ids: 1 up to a maximum, never reused, never wrapped.
@@ -338,6 +420,12 @@ struct Shared {
     budget: Arc<RunBudget>,
     stderr_read_hook: Option<ReadHook>,
     drain_hook: Option<DrainHook>,
+    shutdown_request_hook: Option<DrainHook>,
+    release_hook: Option<DrainHook>,
+    /// The end that failed the waiting requests during shutdown. Set and read under the
+    /// `pending` lock, so a request that registers after the end still sees it.
+    released: Mutex<Option<PluginError>>,
+    stderr_log: StderrLog,
     exit_timeout: Duration,
     stream: Activity,
 }
@@ -404,12 +492,23 @@ impl Shared {
     /// During shutdown the stream or process ending is expected: fail what is
     /// still waiting, but leave success and the kill to `Plugin::shutdown`.
     fn release_pending(&self) {
-        let drained: Vec<Pending> = lock(&self.pending).drain().map(|(_, p)| p).collect();
+        let ended = PluginError::Usage(HostPhrase::ShutDown.as_static().into());
+        let drained: Vec<Pending> = {
+            let mut pending = lock(&self.pending);
+            // Latched under the registration lock: a request that registers later fails
+            // with the same end, so the end is never lost.
+            let mut latch = lock(&self.released);
+            if latch.is_none() {
+                *latch = Some(ended.clone());
+            }
+            drop(latch);
+            pending.drain().map(|(_, p)| p).collect()
+        };
         for p in drained {
-            let _ = p.reply.try_send((
-                Instant::now(),
-                Err(PluginError::Usage(HostPhrase::ShutDown.as_static().into())),
-            ));
+            let _ = p.reply.try_send((Instant::now(), Err(ended.clone())));
+        }
+        if let Some(hook) = &self.release_hook {
+            (hook.0)();
         }
     }
 
@@ -643,6 +742,7 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
 struct LogLines {
     line: Vec<u8>,
     cut: bool,
+    mode: StderrLog,
 }
 
 impl LogLines {
@@ -660,9 +760,21 @@ impl LogLines {
 
     fn emit(&mut self, plugin: &str) {
         let line = self.line.strip_suffix(b"\r").unwrap_or(&self.line);
-        let text = slopvac_sanitize::line(&String::from_utf8_lossy(line));
-        let cut = if self.cut { " [cut]" } else { "" };
-        tracing::debug!(target: STDERR_LOG_TARGET, plugin, "{text}{cut}");
+        match self.mode {
+            StderrLog::Lines => {
+                let text = slopvac_sanitize::line(&String::from_utf8_lossy(line));
+                let cut = if self.cut { " [cut]" } else { "" };
+                tracing::debug!(target: STDERR_LOG_TARGET, plugin, "{text}{cut}");
+            }
+            StderrLog::Lengths => tracing::debug!(
+                target: STDERR_LOG_TARGET,
+                plugin,
+                bytes = line.len(),
+                cut = self.cut,
+                "{}",
+                HostPhrase::StderrLineWithheld.as_static()
+            ),
+        }
         self.line.clear();
         self.cut = false;
     }
@@ -674,6 +786,7 @@ fn stderr_loop(shared: &Shared, mut stderr: impl Read, done: Sender<()>) {
     let mut log = LogLines {
         line: Vec::new(),
         cut: false,
+        mode: shared.stderr_log,
     };
     loop {
         match stderr.read(&mut buf) {
@@ -764,15 +877,8 @@ impl Conn {
         lock(&self.shared.dead).clone()
     }
 
-    fn send_frame(&self, body: &Value, deadline: Instant) -> Result<(), PluginError> {
-        let bytes = serde_json::to_vec(body).map_err(|e| {
-            PluginError::Usage(
-                HostText::EncodeMessage {
-                    error: e.to_string(),
-                }
-                .to_string(),
-            )
-        })?;
+    fn send_frame<T: Serialize>(&self, msg: &T, deadline: Instant) -> Result<(), PluginError> {
+        let bytes = encode(msg)?;
         let max = self.shared.max_body.load(Ordering::SeqCst);
         if bytes.len() > max {
             return Err(PluginError::MessageTooLarge(
@@ -806,16 +912,13 @@ impl Conn {
         }
     }
 
-    fn notify(
+    fn notify<P: Serialize>(
         &self,
         method: &str,
-        params: Option<Value>,
+        params: Option<&P>,
         timeout: Duration,
     ) -> Result<(), PluginError> {
-        let mut msg = json!({"jsonrpc": "2.0", "method": method});
-        if let Some(p) = params {
-            msg["params"] = p;
-        }
+        let msg = Notification::new(method, params);
         self.send_frame(&msg, Instant::now() + timeout)
     }
 
@@ -823,14 +926,18 @@ impl Conn {
     ///
     /// With `escalate`, a missed deadline cancels the request and then kills the
     /// plugin when it stays silent. Without it, the caller just gives up.
-    fn request(
+    fn request<P: Serialize>(
         &self,
         method: &str,
-        params: Option<Value>,
+        params: Option<&P>,
         timeout: Duration,
         escalate: bool,
     ) -> Reply {
-        let id = match self.ids.next_id() {
+        let id = match self
+            .ids
+            .next_id()
+            .and_then(|n| RequestId::new(n).ok_or(PluginError::RequestIdExhausted))
+        {
             Ok(id) => id,
             Err(e) => return Err(self.shared.fail(e)),
         };
@@ -842,20 +949,20 @@ impl Conn {
             if let Some(e) = self.dead() {
                 return Err(e);
             }
+            if let Some(e) = lock(&self.shared.released).clone() {
+                return Err(e);
+            }
             pending.insert(
-                id,
+                id.get(),
                 Pending {
                     reply: reply_tx,
                     cancel: cancel_tx,
                 },
             );
         }
-        let mut msg = json!({"jsonrpc": "2.0", "id": id, "method": method});
-        if let Some(p) = params {
-            msg["params"] = p;
-        }
+        let msg = Request::new(id, method, params);
         if let Err(e) = self.send_frame(&msg, deadline) {
-            lock(&self.shared.pending).remove(&id);
+            lock(&self.shared.pending).remove(&id.get());
             return Err(e);
         }
         match wait_for(&reply_rx, &cancel_rx, deadline) {
@@ -867,7 +974,7 @@ impl Conn {
             Wake::Cancel => self.cancel_and_wait(id, &reply_rx, false, method),
             Wake::Deadline if escalate => self.cancel_and_wait(id, &reply_rx, true, method),
             Wake::Deadline => {
-                lock(&self.shared.pending).remove(&id);
+                lock(&self.shared.pending).remove(&id.get());
                 Err(self.timeout(
                     &HostText::MethodNoReply {
                         method: method.to_owned(),
@@ -881,18 +988,18 @@ impl Conn {
     /// Send `$/cancelRequest`, then give the plugin the grace period to answer.
     fn cancel_and_wait(
         &self,
-        id: u64,
+        id: RequestId,
         rx: &Receiver<Stamped>,
         deadline_passed: bool,
         method: &str,
     ) -> Reply {
         let _ = self.notify(
-            "$/cancelRequest",
-            Some(json!({"id": id})),
+            method::CANCEL_REQUEST,
+            Some(&CancelParams { id }),
             self.cancel_grace,
         );
         let Ok((_, answer)) = rx.recv_timeout(self.cancel_grace) else {
-            lock(&self.shared.pending).remove(&id);
+            lock(&self.shared.pending).remove(&id.get());
             let err = self.timeout(
                 &HostText::MethodIgnoredCancel {
                     method: method.to_owned(),
@@ -974,8 +1081,12 @@ impl std::fmt::Debug for Plugin {
     }
 }
 
-fn prespawn(spec: &PluginSpec, cfg: &HostConfig, gate: &dyn SpawnGate) -> Result<(), PluginError> {
-    gate.check(spec)?;
+fn prespawn(
+    spec: &PluginSpec,
+    cfg: &HostConfig,
+    gate: &dyn SpawnGate,
+) -> Result<Launch, PluginError> {
+    let launch = gate.check(spec)?;
     if spec.declaration.network && cfg.offline {
         return Err(PluginError::Offline(spec.name.clone()));
     }
@@ -984,7 +1095,7 @@ fn prespawn(spec: &PluginSpec, cfg: &HostConfig, gate: &dyn SpawnGate) -> Result
             return Err(PluginError::RequiredFeatureMissing(f.clone()));
         }
     }
-    Ok(())
+    Ok(launch)
 }
 
 fn check_reply(
@@ -1109,7 +1220,7 @@ impl Plugin {
                 teardown: Teardown::default(),
             });
         }
-        prespawn(spec, cfg, gate).map_err(|error| StartError {
+        let launch = prespawn(spec, cfg, gate).map_err(|error| StartError {
             error,
             teardown: Teardown::default(),
         })?;
@@ -1117,7 +1228,7 @@ impl Plugin {
         // start that waited in its gate cannot spawn after a breach.
         let conn = cfg
             .budget
-            .admit(|| spawn(spec, cfg))
+            .admit(|| spawn(spec, launch, cfg))
             .map_err(|m| StartError {
                 error: PluginError::ProtocolViolation(messages::named(&spec.name, &m)),
                 teardown: Teardown::default(),
@@ -1133,21 +1244,29 @@ impl Plugin {
 
     /// Run `initialize` and `initialized` over a fresh connection.
     fn handshake(mut conn: Conn, spec: &PluginSpec, cfg: &HostConfig) -> Result<Self, PluginError> {
-        let params = json!({
-            "protocolVersion": PROTOCOL_VERSION,
-            "minProtocolVersion": MIN_PROTOCOL_VERSION,
-            "hostInfo": {"name": cfg.host_name, "version": cfg.host_version},
-            "capabilities": {
-                "hooks": cfg.hook_kinds.iter().map(|k| k.as_str()).collect::<Vec<_>>(),
-                "features": cfg.features,
+        let params = InitializeParams {
+            capabilities: HostCapabilities {
+                features: &cfg.features,
+                hooks: cfg.hook_kinds.iter().map(|k| k.as_str()).collect(),
             },
-            "offline": cfg.offline,
-            "limits": {
-                "maxMessageBytes": cfg.max_message_bytes,
-                "maxBatchDocuments": cfg.max_batch_documents,
+            host_info: HostInfo {
+                name: &cfg.host_name,
+                version: &cfg.host_version,
             },
-        });
-        let result = match conn.request("initialize", Some(params), cfg.timeouts.initialize, true) {
+            limits: HostLimits {
+                max_batch_documents: cfg.max_batch_documents,
+                max_message_bytes: cfg.max_message_bytes,
+            },
+            min_protocol_version: MIN_PROTOCOL_VERSION,
+            offline: cfg.offline,
+            protocol_version: PROTOCOL_VERSION,
+        };
+        let result = match conn.request(
+            method::INITIALIZE,
+            Some(&params),
+            cfg.timeouts.initialize,
+            true,
+        ) {
             Ok(v) => v,
             Err(PluginError::Rpc(e)) if e.code_name() == "protocol-version-unsupported" => {
                 return Err(PluginError::ProtocolVersionUnsupported {
@@ -1180,7 +1299,11 @@ impl Plugin {
             }
             let _ = ready.send(());
         }
-        conn.notify("initialized", Some(json!({})), cfg.timeouts.initialize)?;
+        conn.notify(
+            method::INITIALIZED,
+            Some(&InitializedParams {}),
+            cfg.timeouts.initialize,
+        )?;
         let (inflight_tx, inflight_rx) = bounded(negotiated.max_in_flight);
         Ok(Self {
             conn,
@@ -1219,7 +1342,24 @@ impl Plugin {
     ///
     /// # Errors
     /// Any [`PluginError`]. A timeout or protocol failure kills the plugin.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the public signature takes the value, as it always did"
+    )]
     pub fn call(&self, kind: HookKind, id: &str, params: Value) -> Result<Value, PluginError> {
+        self.call_with(kind, id, &params)
+    }
+
+    /// [`call`](Self::call) with typed parameters.
+    ///
+    /// # Errors
+    /// Any [`PluginError`]. A timeout or protocol failure kills the plugin.
+    pub(crate) fn call_with<P: Serialize>(
+        &self,
+        kind: HookKind,
+        id: &str,
+        params: &P,
+    ) -> Result<Value, PluginError> {
         if !self.offers(kind, id) {
             return Err(PluginError::Usage(
                 HostText::HookNotOffered {
@@ -1276,18 +1416,37 @@ impl Plugin {
         // A descendant that left the group is lost to the final walk once its
         // parent exits, so it goes now. No snapshot is kept across the waits.
         shared.group.kill_strays();
-        // A plugin that a failure already ended is not asked.
+        // A plugin that a failure already ended is not asked; that failure is the reason.
         let mut acknowledged = false;
-        if self.conn.dead().is_none() {
-            acknowledged = self
+        let mut refused = self.conn.dead();
+        // The plugin's output or process ended before it answered `shutdown`.
+        let mut left_unanswered = false;
+        if refused.is_none() {
+            if let Some(hook) = &shared.shutdown_request_hook {
+                (hook.0)();
+            }
+            match self
                 .conn
-                .request("shutdown", None, self.timeouts.shutdown, false)
-                .is_ok_and(|v| v.is_null());
+                .request::<()>(method::SHUTDOWN, None, self.timeouts.shutdown, false)
+            {
+                Ok(v) if v.is_null() => acknowledged = true,
+                Ok(_) => {
+                    refused = Some(PluginError::ProtocolViolation(
+                        HostPhrase::ShutdownNotNull.as_static().to_owned(),
+                    ));
+                }
+                // While shutting down, an end of the stream or of the process fails the
+                // waiting request with a usage error, so the plugin left without an answer.
+                Err(PluginError::Usage(_)) => left_unanswered = true,
+                Err(e) => refused = Some(e),
+            }
             if acknowledged {
                 // Before `exit`, so the waiter sees it when the leader leaves.
                 shared.group.acknowledge();
             }
-            let _ = self.conn.notify("exit", None, self.timeouts.exit);
+            let _ = self
+                .conn
+                .notify::<()>(method::EXIT, None, self.timeouts.exit);
         }
         // Closing the pipe ends the writer after it flushes `exit`.
         lock(&shared.frames).take();
@@ -1312,10 +1471,21 @@ impl Plugin {
             Some(PluginError::ProtocolViolation(m)) => Some(m.clone()),
             _ => None,
         };
+        if left_unanswered {
+            refused = Some(PluginError::Exited {
+                plugin: shared.name.clone(),
+                status: shared
+                    .group
+                    .status()
+                    .unwrap_or_else(|| HostPhrase::StatusUnknown.as_static().into()),
+                stderr: shared.stderr_tail(),
+            });
+        }
         Shutdown {
             accounting_incomplete: !(stderr_drained && stdout_drained),
             violation,
             acknowledged,
+            refused,
             left,
             status: shared.group.exit_status(),
             teardown: shared.group.teardown(),
@@ -1336,6 +1506,11 @@ pub struct Shutdown {
     /// The plugin answered `shutdown` with `null`, and no failure had ended
     /// it before.
     pub acknowledged: bool,
+    /// Why the plugin did not acknowledge `shutdown`, or `None` when it did: the
+    /// failure that had already ended it, so it was not asked; the error that
+    /// the request ended with, such as an error answer, an exit or a timeout;
+    /// or a protocol violation for an answer that is not `null`.
+    pub refused: Option<PluginError>,
     /// The plugin left on its own, without a kill.
     pub left: bool,
     /// The leader's exit status, or `None` if it was not reaped by the end
@@ -1444,7 +1619,11 @@ fn limit_hit(_status: ExitStatus, _caps: &RunCaps) -> Option<String> {
         reason = "only the Unix launcher path can fail"
     )
 )]
-fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, PluginError> {
+fn plugin_command(
+    spec: &PluginSpec,
+    launch: &Launch,
+    cfg: &HostConfig,
+) -> Result<Command, PluginError> {
     let env = [("PATH", spec.path_env.as_str()), ("LANG", "C.UTF-8")]
         .into_iter()
         .chain(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -1467,7 +1646,7 @@ fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, Plugin
             &launcher,
             limits,
             cfg.launcher_sweep,
-            &spec.program,
+            launch.program(),
             &spec.args,
             env,
         ))
@@ -1475,7 +1654,7 @@ fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, Plugin
     #[cfg(not(unix))]
     {
         let _ = cfg;
-        let mut cmd = Command::new(&spec.program);
+        let mut cmd = Command::new(launch.program());
         cmd.args(&spec.args).env_clear().envs(env);
         Ok(cmd)
     }
@@ -1485,16 +1664,16 @@ fn plugin_command(spec: &PluginSpec, cfg: &HostConfig) -> Result<Command, Plugin
     clippy::too_many_lines,
     reason = "the catalog calls take more lines than the former literals; the body is unchanged"
 )]
-fn spawn(spec: &PluginSpec, cfg: &HostConfig) -> Result<Conn, StartError> {
+fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn, StartError> {
     let spawn_failed = |e: io::Error| StartError {
         error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
         teardown: Teardown::default(),
     };
-    let mut cmd = plugin_command(spec, cfg).map_err(|error| StartError {
+    let mut cmd = plugin_command(spec, &launch, cfg).map_err(|error| StartError {
         error,
         teardown: Teardown::default(),
     })?;
-    cmd.current_dir(&spec.cwd)
+    cmd.current_dir(launch.cwd())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1507,7 +1686,7 @@ fn spawn(spec: &PluginSpec, cfg: &HostConfig) -> Result<Conn, StartError> {
     let group = Group::register(child.id(), cfg.process_table.clone());
     let mut leader = Leader::new(child);
     let (Some(stdin), Some(stdout), Some(stderr)) = leader.take_pipes() else {
-        group.finish(leader);
+        group.finish(leader, || {});
         return Err(StartError {
             error: PluginError::SpawnFailed(messages::named(
                 &spec.name,
@@ -1536,15 +1715,21 @@ fn spawn(spec: &PluginSpec, cfg: &HostConfig) -> Result<Conn, StartError> {
         budget: Arc::clone(&cfg.budget),
         stderr_read_hook: cfg.stderr_read_hook.clone(),
         drain_hook: cfg.drain_hook.clone(),
+        shutdown_request_hook: cfg.shutdown_request_hook.clone(),
+        release_hook: cfg.release_hook.clone(),
+        released: Mutex::new(None),
+        stderr_log: cfg.stderr_log,
         exit_timeout: cfg.timeouts.exit,
         stream: Activity::new(),
     });
     {
         let shared = Arc::clone(&shared);
+        // The waiter owns the copy, so it goes only after the reap, however long that takes.
+        let copy = launch.take_copy();
         thread::spawn(move || {
             // Kill the group while the exited leader still holds its ids, then reap.
             leader.wait_exit();
-            shared.group.finish(leader);
+            shared.group.finish(leader, move || drop(copy));
             shared.on_process_exit();
         });
     }
@@ -1594,6 +1779,8 @@ fn spawn(spec: &PluginSpec, cfg: &HostConfig) -> Result<Conn, StartError> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]

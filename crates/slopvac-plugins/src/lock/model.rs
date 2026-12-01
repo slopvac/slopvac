@@ -24,6 +24,11 @@ pub const MAX_STRING_BYTES: usize = 4096;
 pub struct ValueError(String);
 
 impl ValueError {
+    /// A rejection with `message`, which must not repeat the rejected value.
+    pub(super) fn new(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+
     /// The reason as built, for a caller that escapes it itself.
     pub(super) fn raw(&self) -> &str {
         &self.0
@@ -298,6 +303,19 @@ pub enum SourceKind {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Source {
     kind: SourceKind,
+}
+
+impl SourceKind {
+    /// A stable name for the kind: `oci`, `archive`, `git` or `path`.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Oci(_) => "oci",
+            Self::Archive(_) => "archive",
+            Self::Git { .. } => "git",
+            Self::Path(_) => "path",
+        }
+    }
 }
 
 impl Source {

@@ -7,8 +7,18 @@ use std::io::IsTerminal;
 pub trait Env {
     /// The value of a variable, or `None` when unset or not Unicode.
     fn var(&self, name: &str) -> Option<String>;
+    /// The value of a variable as the operating system holds it, so a value of invalid UTF-8
+    /// shows. `None` when unset.
+    fn var_os(&self, name: &str) -> Option<std::ffi::OsString> {
+        self.var(name).map(Into::into)
+    }
     /// Whether standard output is a terminal.
     fn stdout_is_terminal(&self) -> bool;
+    /// Whether a variable is set, to any value. A value that is not Unicode counts as set,
+    /// which [`Env::var`] cannot show.
+    fn var_is_set(&self, name: &str) -> bool {
+        self.var(name).is_some()
+    }
 }
 
 /// The real process environment.
@@ -18,6 +28,14 @@ pub struct SystemEnv;
 impl Env for SystemEnv {
     fn var(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
+    }
+
+    fn var_os(&self, name: &str) -> Option<std::ffi::OsString> {
+        std::env::var_os(name)
+    }
+
+    fn var_is_set(&self, name: &str) -> bool {
+        std::env::var_os(name).is_some()
     }
 
     fn stdout_is_terminal(&self) -> bool {

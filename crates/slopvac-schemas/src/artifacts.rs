@@ -2,7 +2,7 @@ use schemars::generate::Contract;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value};
 use slopvac_model::{
-    ApiVersion, ConfigSource, ContextTag, Edit, LineCol, PackId, RESERVED_ID, Report, RuleId,
+    ApiVersion, ConfigSource, ContextTag, Edit, LineCol, PackId, PluginId, Report, RuleId,
     RuleProvenance, SchemaVersion, Severity, Span, schema_settings,
 };
 use slopvac_rules::{Category, RuleFile, schema_generator};
@@ -44,6 +44,61 @@ pub const ARTIFACTS: &[Artifact] = &[
         build: common,
     },
     Artifact {
+        file: "config.schema.json",
+        title: "slopvac v3 configuration (slopvac.toml)",
+        description: None,
+        imports: &["common.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: config,
+    },
+    Artifact {
+        file: "frontmatter.schema.json",
+        title: "slopvac v3 front matter",
+        description: None,
+        imports: &["common.schema.json", "config.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: frontmatter,
+    },
+    Artifact {
+        file: "terms.schema.json",
+        title: "slopvac v3 terms file",
+        description: Some(
+            "A list of project terms: product names, acronyms and other words that rules must \
+             not flag or must spell a fixed way. The project file is .slopvac/terms.toml, and \
+             plugins ship more. Semantics are specified in docs/contract/plugins.md.",
+        ),
+        imports: &["common.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: terms,
+    },
+    Artifact {
+        file: "blocklist.schema.json",
+        title: "slopvac v3 word blocklist",
+        description: Some(
+            "A list of words a project refuses, each with a part of speech and a reason. The \
+             opt-in vocabulary check reads it; it is off unless `terms.blocklists` or \
+             `[vocabulary] path` names a file. The file may be TOML, JSON or YAML (`.toml`, \
+             `.json`, `.yml` or `.yaml`); the file suffix picks the format. Semantics are \
+             specified in docs/contract/plugins.md.",
+        ),
+        imports: &["common.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: blocklist,
+    },
+    Artifact {
+        file: "style.schema.json",
+        title: "slopvac v3 style preset",
+        description: None,
+        imports: &["common.schema.json", "config.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: style,
+    },
+    Artifact {
         file: "rule.schema.json",
         title: "slopvac v3 rule",
         description: Some(
@@ -55,6 +110,25 @@ pub const ARTIFACTS: &[Artifact] = &[
         inline: &["AiSignal"],
         keep: &[],
         build: rule,
+    },
+    Artifact {
+        file: "genre.schema.json",
+        title: "slopvac v3 genre",
+        description: Some(
+            "A document purpose class as data. A genre may extend other genres, so a content \
+             type such as how-to extends a broader genre. Detection signals score a document, \
+             and the genre with the highest score at or above its threshold wins. A config \
+             [[genres]] block or front matter overrides detection. Semantics are specified in \
+             docs/contract/plugins.md.",
+        ),
+        imports: &[
+            "common.schema.json",
+            "rule.schema.json",
+            "config.schema.json",
+        ],
+        inline: &[],
+        keep: &[],
+        build: genre,
     },
     Artifact {
         file: "category.schema.json",
@@ -169,6 +243,45 @@ pub const ARTIFACTS: &[Artifact] = &[
         build: protocol_codes,
     },
     Artifact {
+        file: "error-codes.schema.json",
+        title: "slopvac v3 error codes",
+        description: None,
+        imports: &[],
+        inline: &[],
+        keep: &[],
+        build: error_codes,
+    },
+    Artifact {
+        file: "plugin-protocol.schema.json",
+        title: "slopvac plugin protocol v1",
+        description: Some(
+            "One JSON-RPC 2.0 message of plugin protocol v1, as carried in the body of a \
+             Content-Length frame. The root validates a whole message: a request or \
+             notification is dispatched on method, a response is checked as a success or an \
+             error. Result shapes are separate $defs because a response names no method; \
+             validate one against the def of the method it answers. No object here sets \
+             additionalProperties false: a reader ignores unknown fields, and keys with the \
+             prefix x- never carry meaning. Semantics are in \
+             docs/contract/plugin-protocol.md. Owner: slopvac-8l4.2.6.",
+        ),
+        imports: &["common.schema.json"],
+        inline: &[],
+        // The result definitions: a response names no method, so no message refers to them.
+        keep: &[
+            "BinaryExtractResult",
+            "CompleteResult",
+            "ExtractResult",
+            "FixResult",
+            "InitializeResult",
+            "PluginDeclaration",
+            "RecipeResult",
+            "RenderResult",
+            "ScoreResult",
+            "TagResult",
+        ],
+        build: plugin_protocol,
+    },
+    Artifact {
         file: "claims.schema.json",
         title: "slopvac v3 claims report",
         description: Some(
@@ -194,6 +307,61 @@ pub const ARTIFACTS: &[Artifact] = &[
         keep: &[],
         build: review_plan,
     },
+    Artifact {
+        file: "explain-config.schema.json",
+        title: "slopvac v3 explain-config",
+        description: Some(
+            "The document that `slopvac lint --explain-config --format json` prints: for each \
+             input, the resolved config with the layer and location that set each value, the \
+             rules a layer gave a level and whether the document's front matter and inline \
+             directives took part. Paths are relative to the working directory, or \
+             `<external>/<name>` outside it (policies.md, section 1.7). It carries no document \
+             text beyond the setting values that the front matter and inline directives set. \
+             Semantics are specified in docs/contract/config.md, section 1.4.1.",
+        ),
+        imports: &["common.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: explain_config,
+    },
+    Artifact {
+        file: "version.schema.json",
+        title: "slopvac v3 version",
+        description: Some(
+            "The document that `slopvac --version --json` prints: the binary version and how it \
+             was installed, the `schema_version` numbers the binary reads or writes for each \
+             versioned artifact, the `slopvac_api` numbers it supports, and the update notice \
+             when a newer release is known. `slopvac self update` reads the same document from \
+             the installed executable, and ignores the members it does not know. Unknown keys \
+             are errors, and keys that start with `x-` are ignored. Semantics are specified in \
+             docs/contract/policies.md, section 3.2.",
+        ),
+        imports: &["common.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: version_document,
+    },
+    Artifact {
+        file: "rules-output.schema.json",
+        title: "slopvac v3 rules output",
+        description: Some(
+            "The document that `slopvac rules --format json` prints. `slopvac explain RULE \
+             --format json` prints one entry of its `rules` list, described by \
+             `$defs/ExplainOutput`. Rule entries carry the qualified rule id and the facts the \
+             binary adds to the authoring shape in rule.schema.json: the category, the match \
+             kind, the documentation link and the severity after the configuration layers. \
+             This is an output document, so it is not valid input for a rule or category file. \
+             Unknown keys are errors, and keys that start with `x-` are ignored.",
+        ),
+        // Not lint-report.schema.json: it inlines `Genre`, which rule.schema.json publishes,
+        // and importing both would inline `Genre` here too.
+        imports: &["common.schema.json", "rule.schema.json"],
+        // Written in place: lint-report.schema.json publishes `CategoryId`, which a definition
+        // name allows one file to do. `tests/shared_category_id.rs` holds the two equal.
+        inline: &["CategoryId"],
+        keep: &["ExplainOutput"],
+        build: rules_output,
+    },
 ];
 
 /// The producer contract: what the generated reference file holds.
@@ -201,6 +369,14 @@ fn protocol_codes() -> Value {
     schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_plugins::ProtocolCodes>()
+        .to_value()
+}
+
+/// The code list of the message registry, as the generated file `docs/reference/error-codes.json`.
+fn error_codes() -> Value {
+    schema_settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_cli::messages::CodeList>()
         .to_value()
 }
 
@@ -220,6 +396,26 @@ fn plugins_lock() -> Value {
         .to_value()
 }
 
+/// One message of the plugin protocol. Both sides read and write messages, so the schema holds
+/// what a reader accepts.
+fn plugin_protocol() -> Value {
+    schema_settings(Contract::Deserialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_plugins::ProtocolMessage>()
+        .to_value()
+}
+
+/// The producer contract: what `slopvac rules --format json` serializes, and, as
+/// `$defs/ExplainOutput`, what `slopvac explain --format json` serializes. It uses the rule
+/// schema's generator, so the definitions that both files share come out equal.
+fn rules_output() -> Value {
+    let mut generator = schema_generator();
+    generator.subschema_for::<slopvac_cli::inspect_output::ExplainOutput<'static>>();
+    generator
+        .root_schema_for::<slopvac_cli::inspect_output::RulesOutput<'static>>()
+        .to_value()
+}
+
 /// The producer contract: what `slopvac claims` serializes.
 fn claims_report() -> Value {
     schema_settings(Contract::Serialize)
@@ -233,6 +429,22 @@ fn review_plan() -> Value {
     schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_agents::review::Plan>()
+        .to_value()
+}
+
+/// The producer contract: what `slopvac lint --explain-config --format json` serializes.
+fn explain_config() -> Value {
+    schema_settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_cli::explain_config::Document>()
+        .to_value()
+}
+
+/// The producer contract: what `slopvac --version --json` serializes.
+fn version_document() -> Value {
+    schema_settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_update::document::Document>()
         .to_value()
 }
 
@@ -283,17 +495,6 @@ fn define<T: JsonSchema>(generator: &mut SchemaGenerator) {
     generator.subschema_for::<T>();
 }
 
-/// Identifier of a plugin, or of the namespace a publisher signs for. Same character set as
-/// `PackId`. `core` is reserved for the built-in plugin that is compiled into the binary, so
-/// no manifest, lock entry, index entry or config entry may use it as an id or a namespace.
-/// Semantics: docs/contract/plugins.md, section 9.
-#[derive(JsonSchema)]
-// Schema only. No crate has a Rust type for it yet: the plugin lock and index readers and the
-// config validator check the value themselves. The generator owns this definition until a model
-// type replaces it.
-#[schemars(with = "String", extend("pattern" = plugin_id_pattern()))]
-pub(crate) struct PluginId;
-
 /// Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no
 /// leading zeros.
 #[derive(JsonSchema)]
@@ -304,9 +505,42 @@ pub(crate) struct PluginId;
 #[schemars(with = "String", extend("pattern" = r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?![\s\S])"))]
 pub(crate) struct Semver;
 
-/// Slug pattern that refuses the reserved id.
-fn plugin_id_pattern() -> String {
-    format!(r"^(?!{RESERVED_ID}(?![\s\S]))[a-z][a-z0-9-]*(?![\s\S])")
+/// The project config, which the reader accepts as input. The types are schema-only
+/// (`slopvac_config::config_schema`), and the reader validates with its own shape tree.
+fn config() -> Value {
+    slopvac_config::config_schema()
+}
+
+/// The front-matter block, which the reader accepts as input. Its settings refer to the
+/// config schema, which `slopvac-schemas` links.
+fn frontmatter() -> Value {
+    slopvac_config::frontmatter_schema()
+}
+
+/// The terms file, which the reader accepts as input. The types are schema-only
+/// (`slopvac_terms::terms_schema`), and the reader validates the file itself.
+fn terms() -> Value {
+    slopvac_terms::terms_schema()
+}
+
+/// The word blocklist, which the reader accepts as input, in the same way.
+fn blocklist() -> Value {
+    slopvac_terms::blocklist_schema()
+}
+
+/// A style preset, which the readers accept as input. Its levels, names and category dials
+/// refer to the config schema, which `slopvac-schemas` links.
+fn style() -> Value {
+    slopvac_config::style_schema()
+}
+
+/// A genre file, which the reader accepts as input. The types are schema-only
+/// (`slopvac_context::genre_schema`), and the reader checks the file itself.
+///
+/// A schema that cannot be built gives a value that is not an object, which the generator
+/// refuses. `generate` asks for the schema first, so it reports the reason by name.
+fn genre() -> Value {
+    slopvac_context::genre_schema().map_or(Value::Null, schemars::Schema::to_value)
 }
 
 fn rule() -> Value {

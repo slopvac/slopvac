@@ -14,6 +14,7 @@ use slopvac_messages::{Catalog, Entry};
 use slopvac_sanitize::line as esc;
 
 use crate::lock::{LockDiff, PackId};
+use crate::sync::{CacheCause, FieldFault};
 
 /// The published error codes of sync, the lock and update.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
@@ -101,6 +102,62 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-config-drift")]
     #[text("the lock does not match the configured plugins:\n{diff}")]
     ConfigDrift { diff: String },
+    /// A cached file of a plugin exists but cannot be read. The failure carries the code
+    /// `plugin-store-unreadable`.
+    #[code("plugins-sync-cache-unreadable")]
+    #[text("plugin `{id}`: cannot read the cached file {path}: {cause}")]
+    CacheUnreadable {
+        id: String,
+        #[display_path]
+        path: String,
+        cause: String,
+    },
+    /// The manifest of a plugin differs from what it is checked against in `field`. The
+    /// failure carries the code `plugin-manifest-mismatch`.
+    #[code("plugins-sync-manifest-mismatch")]
+    #[text("plugin `{id}`: the manifest has another {field} than the lock")]
+    ManifestMismatch { id: String, field: String },
+    /// A field of the manifest of a new version cannot go in the lock. `reason` is a fixed
+    /// phrase of this catalog, never manifest text. The failure carries the code `sync-failed`.
+    #[code("plugins-sync-manifest-field")]
+    #[text("plugin `{id}`: the manifest's `{field}` cannot go in the lock: {reason}")]
+    ManifestField {
+        id: String,
+        field: String,
+        reason: String,
+    },
+    /// A new version targets an extension API that this slopvac does not implement. The
+    /// failure carries the code `plugin-api-unsupported`.
+    #[code("plugins-sync-api-unsupported")]
+    #[text(
+        "plugin `{id}`: version {version} targets extension API {api}, which this slopvac does not implement; the lock keeps {locked}"
+    )]
+    ApiUnsupported {
+        id: String,
+        version: String,
+        #[count]
+        api: u64,
+        #[count]
+        locked: u64,
+    },
+    /// The extracted manifest gives no kind. The failure carries the code
+    /// `plugin-manifest-mismatch`.
+    #[code("plugins-sync-manifest-no-kind")]
+    #[text(
+        "plugin `{id}`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock"
+    )]
+    ManifestNoKind { id: String },
+    /// The cause of an unreadable cached file: the operating system refused the read.
+    #[code("plugins-sync-cache-io")]
+    #[text("{kind}")]
+    CacheIo { kind: String },
+    /// The cause of an unreadable cached file: it is larger than a cache file may be.
+    #[code("plugins-sync-cache-too-large")]
+    #[text("over the {cap} byte limit")]
+    CacheTooLarge {
+        #[count]
+        cap: u64,
+    },
     /// The lock entry cannot be resolved as written.
     #[code("plugins-sync-source")]
     #[text("plugin `{id}`: {why}")]
@@ -149,13 +206,6 @@ pub(crate) enum SyncText {
     #[code("plugins-sync-revoked-key")]
     #[text("publisher key {key_id}")]
     RevokedKey { key_id: String },
-    /// A blob could not be opened.
-    #[code("plugins-sync-opening")]
-    #[text("opening {path}")]
-    Opening {
-        #[display_path]
-        path: String,
-    },
     /// The manifest is not valid JSON of the expected shape.
     #[code("plugins-sync-manifest-parse")]
     #[text("the manifest does not parse: {reason}")]
@@ -476,6 +526,21 @@ pub(crate) enum SyncText {
     #[code("plugins-lock-diff-digest")]
     #[text("digest {locked} -> {resolved}")]
     DiffDigest { locked: String, resolved: String },
+    /// A configured source that names a different source from the lock. It names the plugin
+    /// only: the configured value can carry a credential.
+    #[code("plugins-lock-diff-config-source")]
+    #[text("source: {id} is configured with a different source from its lock entry")]
+    DiffConfigSource { id: String },
+    /// A locked version that the configured requirement does not allow.
+    #[code("plugins-lock-diff-out-of-range")]
+    #[text(
+        "out of range: {id} is locked at {locked}, which the configured requirement {range} does not allow"
+    )]
+    DiffOutOfRange {
+        id: String,
+        locked: String,
+        range: String,
+    },
     /// A version comparator has the wrong shape.
     #[code("plugins-lock-comparator-invalid")]
     #[text("`{comparator}` is not a version comparator in `{text}`")]
@@ -577,6 +642,10 @@ pub(crate) enum SyncText {
 /// refusals. Each reads as a `&'static str`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
 pub(crate) enum SyncPhrase {
+    /// The cause of an unreadable cached file: it is not a regular file.
+    #[code("plugins-sync-cache-not-regular")]
+    #[text("not a regular file")]
+    CacheNotRegular,
     /// What was missing: the plugin archive.
     #[code("plugins-sync-what-archive")]
     #[text("plugin archive")]
@@ -689,6 +758,13 @@ pub(crate) enum SyncPhrase {
     #[code("plugins-lock-oci-whitespace")]
     #[text("an oci:// source needs a reference without whitespace")]
     OciWhitespace,
+    /// An `oci://` source in the config is not a registry and a repository with an optional
+    /// valid tag or digest.
+    #[code("plugins-lock-oci-reference-invalid")]
+    #[text(
+        "an oci:// source needs a registry and a repository, and a valid tag or digest if it names one"
+    )]
+    OciReferenceInvalid,
     /// An `https://` source has whitespace or no URL.
     #[code("plugins-lock-https-whitespace")]
     #[text("an https:// source needs a URL without whitespace")]
@@ -871,6 +947,80 @@ pub(crate) fn layout(id: &PackId, why: &str) -> String {
     })
 }
 
+/// The text of the cause of an unreadable cached file.
+pub(crate) fn cache_cause(cause: &CacheCause) -> String {
+    match cause {
+        CacheCause::Io { kind, .. } => SyncText::CacheIo {
+            kind: kind.to_string(),
+        }
+        .to_string(),
+        CacheCause::NotRegular => SyncPhrase::CacheNotRegular.as_static().to_owned(),
+        CacheCause::TooLarge { cap } => SyncText::CacheTooLarge { cap: *cap }.to_string(),
+    }
+}
+
+/// The text of an unreadable cached file: the plugin, the path as given and the cause. The
+/// caller redacts the path before it shows the text.
+pub(crate) fn cache_unreadable(id: &PackId, path: &Path, cause: &CacheCause) -> String {
+    let cause = cache_cause(cause);
+    SyncText::CacheUnreadable {
+        id: s(id),
+        path: esc(&path.to_string_lossy()),
+        cause: esc(&cause),
+    }
+    .to_string()
+}
+
+/// `plugin-manifest-mismatch` for a manifest that differs in `field`.
+pub(crate) fn manifest_mismatch(id: &PackId, field: &str) -> String {
+    SyncText::ManifestMismatch {
+        id: esc(id.as_str()),
+        field: field.to_owned(),
+    }
+    .to_string()
+}
+
+/// `sync-failed` for a manifest field that cannot go in the lock. The reason is a fixed phrase
+/// for `fault`, so no manifest text reaches the sentence.
+pub(crate) fn manifest_field(id: &PackId, field: &str, fault: FieldFault) -> String {
+    let reason = match fault {
+        FieldFault::ApiRange => api_range(crate::lock::MAX_API_VERSION),
+        FieldFault::TooMany => too_many_requires(crate::lock::MAX_REQUIRES),
+        FieldFault::IdInvalid => SyncPhrase::RequiresArray.as_static().to_owned(),
+    };
+    SyncText::ManifestField {
+        id: esc(id.as_str()),
+        field: field.to_owned(),
+        reason,
+    }
+    .to_string()
+}
+
+/// `plugin-api-unsupported` for a new version whose extension API this slopvac does not
+/// implement.
+pub(crate) fn api_unsupported(
+    id: &PackId,
+    version: &impl Display,
+    api: u64,
+    locked: u64,
+) -> String {
+    SyncText::ApiUnsupported {
+        id: esc(id.as_str()),
+        version: s(version),
+        api,
+        locked,
+    }
+    .to_string()
+}
+
+/// `plugin-manifest-mismatch` for an extracted manifest that gives no kind.
+pub(crate) fn manifest_no_kind(id: &PackId) -> String {
+    SyncText::ManifestNoKind {
+        id: esc(id.as_str()),
+    }
+    .to_string()
+}
+
 /// `cache-tampered`.
 pub(crate) fn cache_tampered(id: &PackId, path: &Path) -> String {
     SyncMessage::CacheTampered {
@@ -923,14 +1073,6 @@ pub(crate) fn revoked_artifact(digest: &impl Display) -> String {
 pub(crate) fn revoked_key(key_id: &str) -> String {
     SyncText::RevokedKey {
         key_id: key_id.to_owned(),
-    }
-    .to_string()
-}
-
-/// The step "opening" a blob.
-pub(crate) fn opening(path: &Path) -> String {
-    SyncText::Opening {
-        path: path.display().to_string(),
     }
     .to_string()
 }
@@ -1330,6 +1472,25 @@ pub(crate) fn diff_unlocked(id: &impl Display) -> String {
     SyncText::DiffUnlocked { id: s(id) }.to_string()
 }
 
+/// The diff line for a configured source that differs from the lock. It names the id only.
+pub(crate) fn diff_config_source(id: &impl Display) -> String {
+    SyncText::DiffConfigSource { id: s(id) }.to_string()
+}
+
+/// The diff line for a locked version outside the configured requirement.
+pub(crate) fn diff_out_of_range(
+    id: &impl Display,
+    locked: &impl Display,
+    range: &impl Display,
+) -> String {
+    SyncText::DiffOutOfRange {
+        id: s(id),
+        locked: s(locked),
+        range: s(range),
+    }
+    .to_string()
+}
+
 /// The start of the diff line for a changed pack.
 pub(crate) fn diff_changed(id: &impl Display) -> String {
     SyncText::DiffChanged { id: s(id) }.to_string()
@@ -1658,7 +1819,44 @@ mod tests {
                 "artifact sha256:aa",
             ),
             (SyncText::RevokedKey { key_id: s("AB") }, "publisher key AB"),
-            (SyncText::Opening { path: s("/b/x") }, "opening /b/x"),
+            (
+                SyncText::CacheUnreadable {
+                    id: s("a"),
+                    path: s("/b/x"),
+                    cause: s("c"),
+                },
+                "plugin `a`: cannot read the cached file /b/x: c",
+            ),
+            (
+                SyncText::ManifestMismatch {
+                    id: s("a"),
+                    field: s("kind"),
+                },
+                "plugin `a`: the manifest has another kind than the lock",
+            ),
+            (
+                SyncText::ManifestField {
+                    id: s("a"),
+                    field: s("requires"),
+                    reason: s("r"),
+                },
+                "plugin `a`: the manifest's `requires` cannot go in the lock: r",
+            ),
+            (
+                SyncText::ApiUnsupported {
+                    id: s("a"),
+                    version: s("2.0.0"),
+                    api: 2,
+                    locked: 1,
+                },
+                "plugin `a`: version 2.0.0 targets extension API 2, which this slopvac does not implement; the lock keeps 1",
+            ),
+            (
+                SyncText::ManifestNoKind { id: s("a") },
+                "plugin `a`: the installed manifest is missing, is not valid TOML or names no kind, so it cannot match the lock",
+            ),
+            (SyncText::CacheIo { kind: s("k") }, "k"),
+            (SyncText::CacheTooLarge { cap: 7 }, "over the 7 byte limit"),
             (
                 SyncText::ManifestParse { reason: s("r") },
                 "the manifest does not parse: r",
@@ -1933,6 +2131,18 @@ mod tests {
             ),
             (SyncText::DiffChanged { id: s("a") }, "changed: a"),
             (
+                SyncText::DiffConfigSource { id: s("a") },
+                "source: a is configured with a different source from its lock entry",
+            ),
+            (
+                SyncText::DiffOutOfRange {
+                    id: s("a"),
+                    locked: s("1.0.0"),
+                    range: s("^2"),
+                },
+                "out of range: a is locked at 1.0.0, which the configured requirement ^2 does not allow",
+            ),
+            (
                 SyncText::DiffVersion {
                     locked: s("1.0.0"),
                     resolved: s("1.1.0"),
@@ -2043,6 +2253,7 @@ mod tests {
     fn every_phrase_keeps_its_text_and_is_registered() {
         let table: Vec<(SyncPhrase, &str)> = vec![
             (SyncPhrase::WhatArchive, "plugin archive"),
+            (SyncPhrase::CacheNotRegular, "not a regular file"),
             (SyncPhrase::WhatGitTree, "git tree"),
             (SyncPhrase::WhatRelease, "release archive"),
             (SyncPhrase::WhatManifest, "manifest"),
@@ -2126,6 +2337,10 @@ mod tests {
             (
                 SyncPhrase::OciWhitespace,
                 "an oci:// source needs a reference without whitespace",
+            ),
+            (
+                SyncPhrase::OciReferenceInvalid,
+                "an oci:// source needs a registry and a repository, and a valid tag or digest if it names one",
             ),
             (
                 SyncPhrase::HttpsWhitespace,
