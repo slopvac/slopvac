@@ -257,6 +257,53 @@ fn write_through_a_symlinked_directory_is_refused_and_the_target_is_unchanged() 
 }
 
 #[test]
+fn write_outside_the_working_directory_follows_a_symlinked_ancestor() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let work = root.join("work");
+    let real = root.join("real");
+    fs::create_dir(&work).unwrap();
+    fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, root.join("link")).unwrap();
+    let target = root.join("link/rules.md");
+    let out = run(&work, &["--write", target.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        fs::read_to_string(real.join("rules.md")).unwrap(),
+        printed()
+    );
+}
+
+#[rstest]
+#[case::under_the_working_directory(false)]
+#[case::outside_the_working_directory(true)]
+fn write_to_a_symlinked_file_is_refused_and_its_target_is_unchanged(#[case] outside: bool) {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let work = root.join("work");
+    fs::create_dir(&work).unwrap();
+    let home = if outside { root.clone() } else { work.clone() };
+    fs::write(home.join("target.md"), "kept\n").unwrap();
+    std::os::unix::fs::symlink(home.join("target.md"), home.join("out.md")).unwrap();
+    let arg = if outside {
+        home.join("out.md").to_str().unwrap().to_owned()
+    } else {
+        "out.md".to_owned()
+    };
+    let out = run(&work, &["--write", &arg]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with("error[output-failed]: "),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(
+        fs::read_to_string(home.join("target.md")).unwrap(),
+        "kept\n"
+    );
+}
+
+#[test]
 fn write_takes_an_absolute_path() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().canonicalize().unwrap().join("out/rules.md");

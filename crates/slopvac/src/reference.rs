@@ -174,9 +174,11 @@ fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usi
 /// Write `bytes` to `path` in one atomic replace, creating missing parent directories.
 ///
 /// `.` and `..` resolve lexically against the current directory first. A path under the
-/// current directory is written through a handle on it, and any other path through a handle on
-/// `/`. `slopvac_fs::write_atomic` opens every directory below the handle without following a
-/// link, so a symlinked parent refuses the write and the file it points to is left alone.
+/// current directory is written through a handle on that directory, which follows a link at it
+/// or above it. `slopvac_fs::write_atomic` then opens every directory below it without
+/// following a link, so a symlinked parent there refuses the write. A path outside the current
+/// directory is written through a handle on its parent, which follows links, so only a link at
+/// the file itself is refused there.
 fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
     let failed = |reason: String| {
         let entry = IoMessage::OutputFailed {
@@ -190,14 +192,26 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
     };
     let cwd = std::env::current_dir().map_err(|e| failed(e.kind().to_string()))?;
     let full = slopvac_fs::lexical_normalize(&cwd.join(path));
-    let (base, rel) = match full.strip_prefix(&cwd) {
-        Ok(rel) => (cwd.as_path(), rel),
-        Err(_) => (Path::new("/"), full.strip_prefix("/").unwrap_or(&full)),
+    let (base, rel, opts) = if let Ok(rel) = full.strip_prefix(&cwd) {
+        (
+            cwd.clone(),
+            rel.to_path_buf(),
+            WriteOptions::new().create_parents(true),
+        )
+    } else {
+        let (Some(parent), Some(name)) = (full.parent(), full.file_name()) else {
+            return Err(failed(std::io::ErrorKind::InvalidInput.to_string()));
+        };
+        std::fs::create_dir_all(parent).map_err(|e| failed(e.kind().to_string()))?;
+        (
+            parent.to_path_buf(),
+            PathBuf::from(name),
+            WriteOptions::new(),
+        )
     };
-    let dir = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())
+    let dir = cap_std::fs::Dir::open_ambient_dir(&base, cap_std::ambient_authority())
         .map_err(|e| failed(e.kind().to_string()))?;
-    slopvac_fs::write_atomic(&dir, rel, bytes, WriteOptions::new().create_parents(true))
-        .map_err(|e| failed(e.to_string()))
+    slopvac_fs::write_atomic(&dir, &rel, bytes, opts).map_err(|e| failed(e.to_string()))
 }
 
 /// The reference document for `catalog`.
