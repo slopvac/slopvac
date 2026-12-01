@@ -56,7 +56,7 @@ fn headings(doc: &str) -> Vec<&str> {
 fn stale_message(file: &str, line: usize) -> String {
     format!(
         "error[reference-stale]: {file} differs from the generated reference at line {line}. \
-         Run `slopvac reference --write {file}` to regenerate it.\n"
+         Run `slopvac reference --write` on it to regenerate it.\n"
     )
 }
 

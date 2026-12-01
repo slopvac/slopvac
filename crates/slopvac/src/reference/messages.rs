@@ -10,7 +10,7 @@ pub(crate) enum ReferenceText {
     /// `--check` found the file missing or different from the generated reference.
     #[code("reference-stale")]
     #[message(
-        "{path} differs from the generated reference at line {line}. Run `slopvac reference --write {path}` to regenerate it."
+        "{path} differs from the generated reference at line {line}. Run `slopvac reference --write` on it to regenerate it."
     )]
     Stale {
         /// The file, as shown to the user.
