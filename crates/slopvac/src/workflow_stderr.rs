@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn crlf_is_one_line_ending_and_a_lone_cr_is_escaped() {
         assert_eq!(
-            escaped(&[b"a\x85b\xe2\x80\xa8c.md\r\nnext\rline\n"]),
+            escaped(&["a\u{85}b\u{2028}c.md\r\nnext\rline\n".as_bytes()]),
             "a\\u{85}b\\u{2028}c.md\nnext%0Dline\n"
         );
     }

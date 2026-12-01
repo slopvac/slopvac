@@ -28,6 +28,8 @@ fn slopvac(dir: &Path) -> Command {
         "SLOPVAC_LOG",
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
+        // Under GitHub Actions the binary escapes its stderr for the job log.
+        "GITHUB_ACTIONS",
         "SLOPVAC_RST_CONVERTER",
     ] {
         cmd = cmd.env_remove(var);

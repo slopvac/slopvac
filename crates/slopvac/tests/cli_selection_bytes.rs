@@ -15,6 +15,8 @@ fn slopvac(dir: &Path) -> Command {
     Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env_remove("SLOPVAC_LOG")
+        // Under GitHub Actions the binary escapes its stderr for the job log.
+        .env_remove("GITHUB_ACTIONS")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
         .timeout(Duration::from_secs(60))

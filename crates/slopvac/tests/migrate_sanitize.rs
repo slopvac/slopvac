@@ -14,6 +14,8 @@ fn stderr_carries_no_raw_escape_from_a_file_name() {
     .expect("write");
     let out = Command::cargo_bin("slopvac")
         .expect("binary builds")
+        // Under GitHub Actions the binary escapes its stderr for the job log.
+        .env_remove("GITHUB_ACTIONS")
         .arg("migrate")
         .arg(dir.path())
         .assert()
