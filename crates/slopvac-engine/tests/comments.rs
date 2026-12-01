@@ -333,15 +333,16 @@ fn fixed(language: Language, source: &str) -> slopvac_engine::FixReport {
 /// the case of the match are kept.
 #[rstest]
 #[case::line_comment(Language::Rust, "// leverage it\n", "// use it\n")]
-#[case::trailing_comment(Language::Python, "x = 1  # leverage it\n", "x = 1  # use it\n")]
-#[case::star_column_is_kept(
-    Language::JavaScript,
-    "/*\n * leverage it\n */\n",
-    "/*\n * use it\n */\n"
+#[case::trailing_comment(
+    Language::Rust,
+    "let x = 1; // leverage it\n",
+    "let x = 1; // use it\n"
 )]
-#[case::crlf_is_kept(Language::Shell, "# leverage\r\n# it\r\n", "# use\r\n# it\r\n")]
-#[case::bom_is_kept(Language::Shell, "\u{feff}# leverage\n", "\u{feff}# use\n")]
-#[case::case_is_kept(Language::Shell, "# Leverage it\n", "# Use it\n")]
+#[case::star_column_is_kept(Language::Rust, "/*\n * leverage it\n */\n", "/*\n * use it\n */\n")]
+#[case::crlf_is_kept(Language::Rust, "// leverage\r\n// it\r\n", "// use\r\n// it\r\n")]
+#[case::bom_is_kept(Language::Rust, "\u{feff}// leverage\n", "\u{feff}// use\n")]
+#[case::case_is_kept(Language::Rust, "// Leverage it\n", "// Use it\n")]
+#[case::tree_sitter_grammar(Language::Go, "x := 1 // leverage it\n", "x := 1 // use it\n")]
 fn a_fix_changes_comment_text_only(
     #[case] language: Language,
     #[case] source: &str,
@@ -395,6 +396,109 @@ fn a_fix_across_a_delimiter_is_refused() {
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
+/// The first finding of `doc` with its fix replaced by one edit that writes `text` at
+/// `start..end`.
+fn with_edit(mut doc: Document, start: usize, end: usize, text: &str) -> Document {
+    doc.findings[0].fix = Some(
+        Fix::new(vec![Edit {
+            span: Span::new(start, end).unwrap(),
+            text: text.to_owned(),
+        }])
+        .unwrap(),
+    );
+    doc
+}
+
+/// A Rust raw string is a string: the `//` in it starts no comment, so it is not linted and
+/// a fix leaves it alone. The real comment after it is fixed.
+#[rstest]
+#[case::raw("let s = r#\"a \" // leverage\"#; // leverage it\n")]
+#[case::raw_no_hashes("let s = r\"C:\\\"; // leverage it\n")]
+#[case::raw_bytes("let s = br##\"a \"# // leverage\"##; // leverage it\n")]
+fn a_comment_marker_in_a_raw_string_is_string_text(#[case] source: &str) {
+    let report = fixed(Language::Rust, source);
+    assert_eq!(report.applied, 1);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    assert_eq!(report.text, source.replace("leverage it", "use it"));
+}
+
+/// A replacement that would end the comment it sits in, or open another, is refused. The
+/// fixes that keep every comment as it was still apply.
+#[rstest]
+#[case::newline_in_a_line_comment("// leverage it\n// leverage more\n", 3, 11, "use\n")]
+#[case::closes_a_block_comment("/* leverage it */\n// leverage more\n", 3, 11, "*/ use")]
+#[case::opens_a_block_comment("// leverage it\nfn f() {}\n// leverage more */\n", 3, 11, "use\n/*")]
+fn a_fix_that_moves_a_comment_boundary_is_refused(
+    #[case] source: &str,
+    #[case] start: usize,
+    #[case] end: usize,
+    #[case] text: &str,
+) {
+    let e = swaps();
+    let input = Input::comments("f", source, Language::Rust);
+    let doc = with_edit(e.lint(&input).unwrap(), start, end, text);
+    assert_eq!(doc.findings.len(), 2);
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, source.replace("leverage more", "use more"));
+    assert_eq!(report.applied, 1);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+}
+
+/// A language whose reader misses a literal form gets no fix in its comments, so a
+/// replacement cannot end a docstring or rewrite a string the reader took for a comment.
+#[rstest]
+#[case::python_docstring(Language::Python, "def f():\n    'do not stop'\n    return 1\n")]
+#[case::python_comment(Language::Python, "x = 1  # do not stop\n")]
+#[case::shell(Language::Shell, "# do not stop\n")]
+#[case::javascript(Language::JavaScript, "// do not stop\n")]
+fn a_language_the_reader_does_not_fully_know_gets_no_fix(
+    #[case] language: Language,
+    #[case] source: &str,
+) {
+    let e = engine(&[rule(
+        "contract",
+        &json!({"kind": "substitution", "substitutions": {"do not": "don't"}}),
+        &json!({}),
+    )]);
+    let input = Input::comments("f", source, language);
+    let doc = e.lint(&input).unwrap();
+    assert_eq!(doc.findings.len(), 1);
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+}
+
+/// An insertion lands strictly inside comment text or not at all: never at the edge of a run,
+/// where it may touch a delimiter, and never at the end of a file.
+#[rstest]
+#[case::at_the_end_of_a_file_without_comments("let x = 1;\n", 11, false)]
+#[case::at_the_start_of_comment_text("// leverage it\n", 3, false)]
+#[case::at_the_end_of_comment_text("// leverage it\n", 14, false)]
+#[case::at_the_end_of_the_file("// leverage it", 14, false)]
+#[case::inside_comment_text("// leverage it\n", 5, true)]
+fn an_insertion_must_sit_inside_comment_text(
+    #[case] source: &str,
+    #[case] at: usize,
+    #[case] applies: bool,
+) {
+    let e = swaps();
+    let linted = e
+        .lint(&Input::comments("f", "// leverage it\n", Language::Rust))
+        .unwrap();
+    let doc = with_edit(linted, at, at, "x");
+    let input = Input::comments("f", source, Language::Rust);
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.applied, usize::from(applies));
+    if applies {
+        assert_eq!(report.text, format!("{}x{}", &source[..at], &source[at..]));
+    } else {
+        assert_eq!(report.text, source);
+        assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+    }
+}
+
 /// An address or a link destination in a comment decides where a link goes, so a fix leaves
 /// it alone. The prose around it is still fixed.
 #[rstest]
@@ -426,23 +530,19 @@ fn a_fix_leaves_links_and_addresses_in_a_comment_alone(
 /// A finding from an older version of the file is refused when its bytes are no longer comment
 /// text, even if they read the same at the same offset.
 #[rstest]
-#[case::now_a_string("x = 1  # leverage\n", "x = 1;s=\"leverage\"\n")]
-#[case::now_code("x = 1  # leverage\n", "x = 1;   leverage\n")]
-#[case::now_directive_text("#     leverage\n", "# <!--leverage -->\n")]
+#[case::now_a_string("let x = 1; // leverage\n", "let x = \"     leverage\";\n")]
+#[case::now_a_raw_string("let x = 1; // leverage\n", "let x = r#\"   leverage\"#;\n")]
+#[case::now_code("let x = 1; // leverage\n", "let x = 1;    leverage;\n")]
+#[case::now_directive_text("//     leverage\n", "// <!--leverage -->\n")]
 fn a_stale_fix_cannot_rewrite_text_that_was_a_comment(#[case] before: &str, #[case] after: &str) {
     let e = swaps();
     let doc = e
-        .lint(&Input::comments("f", before, Language::Python))
+        .lint(&Input::comments("f", before, Language::Rust))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     assert_eq!(before.find("leverage"), after.find("leverage"));
-    let report = fix_document(
-        &e,
-        &Input::comments("f", after, Language::Python),
-        &doc,
-        None,
-    )
-    .unwrap();
+    let report =
+        fix_document(&e, &Input::comments("f", after, Language::Rust), &doc, None).unwrap();
     assert_eq!(report.text, after);
     assert_eq!(report.applied, 0);
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
@@ -463,7 +563,7 @@ fn a_stale_fix_cannot_rewrite_text_that_was_a_comment(#[case] before: &str, #[ca
     "let x = 1; // [docs](leverage.md) use it\n"
 )]
 #[case::block_doc_comment(
-    Language::JavaScript,
+    Language::Rust,
     "/**\n      * [docs](leverage.md) leverage it\n      */\n",
     "/**\n      * [docs](leverage.md) use it\n      */\n"
 )]
