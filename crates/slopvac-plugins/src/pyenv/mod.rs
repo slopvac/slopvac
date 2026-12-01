@@ -85,6 +85,7 @@ pub use runtime::{
     MANIFEST_FILE, PythonRuntime, RuntimeError, RuntimeResult, TomlCause, pep440_specifier,
 };
 
+use crate::error::scrub_io;
 use crate::extract::{Evicted, ExtractError, TreeHash, evict, verify_tree};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
@@ -245,7 +246,7 @@ impl PyEnvError {
             Self::Refused(m) => PyenvText::EnvRefused { detail: m.clone() }.to_string(),
             Self::UnsupportedPlatform => PyenvPhrase::UnsupportedPlatform.as_static().into(),
             Self::Record { path, why } => PyenvText::RecordDamaged {
-                path: path.to_string_lossy().into_owned(),
+                path: slopvac_fs::display_external(path),
                 why: why.clone(),
             }
             .to_string(),
@@ -307,14 +308,18 @@ impl From<ExtractError> for PyEnvError {
 impl PyEnvError {
     fn io(what: impl Into<String>) -> impl FnOnce(io::Error) -> Self {
         let what = what.into();
-        move |source| Self::Io { what, source }
+        move |source| Self::Io {
+            what,
+            source: scrub_io(&source),
+        }
     }
 }
 
-/// `NotAbsolute` for an installer path.
+/// `NotAbsolute` for an installer path. A relative path that climbs out of the working
+/// directory shows as `<external>/<file name>` (policies section 1.7).
 fn not_absolute(path: &Path) -> String {
     PyenvText::NotAbsolute {
-        path: path.display().to_string(),
+        path: slopvac_fs::display_under_root(path, Path::new(".")),
     }
     .to_string()
 }
@@ -498,7 +503,9 @@ impl ProjectRoot {
     /// that directory's components (policies section 1.7).
     fn show(&self, canonical: &Path) -> String {
         match self {
-            Self::Resolved { path, .. } => slopvac_fs::display_under_root(canonical, path),
+            Self::Resolved { path, id } if dir_id(path) == Some(*id) => {
+                slopvac_fs::display_under_root(canonical, path)
+            }
             // The `.` root accepts only relative paths, and a canonical path is absolute, so
             // this renders `<external>/<file name>`.
             _ => slopvac_fs::display_under_root(canonical, Path::new(".")),
@@ -1087,7 +1094,7 @@ impl Pin {
     fn verify(&self, env: &Path, project: &Path) -> Result<(), PyEnvError> {
         let now = Self::take(env, project)?;
         let changed = |path: &Path, why: &str| PyEnvError::Changed {
-            path: path.display().to_string(),
+            path: slopvac_fs::display_under_root(path, project),
             why: PyenvText::DuringBuild {
                 why: why.to_owned(),
             }
@@ -1281,7 +1288,7 @@ fn write_record(dir: &Path, path: &Path, r: &EnvRecord) -> Result<(), PyEnvError
         .map_err(PyEnvError::io(PyenvPhrase::WritingRecord.as_static()))?;
     tmp.persist(path).map_err(|e| PyEnvError::Io {
         what: PyenvPhrase::ReplacingRecord.as_static().into(),
-        source: e.error,
+        source: scrub_io(&e.error),
     })?;
     Ok(())
 }

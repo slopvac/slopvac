@@ -48,6 +48,7 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::error::PluginError;
+use crate::error::scrub_io as scrubbed;
 use crate::extract::{ExtractError, TreeHash, tree_snapshot, verify_tree};
 use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
@@ -301,7 +302,10 @@ fn read_named(path: &Path, cap: u64) -> Result<String, FileCause> {
 
 fn io_err(what: impl Into<String>) -> impl FnOnce(io::Error) -> TrustError {
     let what = what.into();
-    move |source| TrustError::Io { what, source }
+    move |source| TrustError::Io {
+        what,
+        source: scrubbed(&source),
+    }
 }
 
 /// Everything that goes into the trust hash.
@@ -739,12 +743,18 @@ impl TrustStore {
                     ..StoreFile::default()
                 });
             }
-            Err(e) => return Err(io_err(messages::opening(&path.display().to_string()))(e)),
+            Err(e) => {
+                return Err(io_err(messages::opening(&slopvac_fs::display_external(
+                    &path,
+                )))(e));
+            }
         };
         let mut raw = Vec::new();
         file.take(MAX_STORE_BYTES + 1)
             .read_to_end(&mut raw)
-            .map_err(io_err(messages::reading(&path.display().to_string())))?;
+            .map_err(io_err(messages::reading(&slopvac_fs::display_external(
+                &path,
+            ))))?;
         if raw.len() as u64 > MAX_STORE_BYTES {
             return Err(TrustError::Corrupt {
                 path,
@@ -815,7 +825,7 @@ impl TrustStore {
             .map_err(io_err(TrustPhrase::SyncStore.as_static()))?;
         tmp.persist(self.path()).map_err(|e| TrustError::Io {
             what: TrustPhrase::ReplaceStore.as_static().into(),
-            source: e.error,
+            source: scrubbed(&e.error),
         })?;
         Ok(out)
     }
@@ -1119,14 +1129,18 @@ fn create_private_dir(dir: &Path) -> Result<(), TrustError> {
         .recursive(true)
         .mode(0o700)
         .create(dir)
-        .map_err(io_err(messages::creating(&dir.display().to_string())))?;
+        .map_err(io_err(messages::creating(&slopvac_fs::display_external(
+            dir,
+        ))))?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
         .map_err(io_err(TrustPhrase::SecureDir.as_static()))
 }
 
 #[cfg(not(unix))]
 fn create_private_dir(dir: &Path) -> Result<(), TrustError> {
-    fs::create_dir_all(dir).map_err(io_err(messages::creating(&dir.display().to_string())))
+    fs::create_dir_all(dir).map_err(io_err(messages::creating(&slopvac_fs::display_external(
+        dir,
+    ))))
 }
 
 #[cfg(unix)]

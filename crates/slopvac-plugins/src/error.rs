@@ -248,3 +248,15 @@ pub struct StartError {
     /// What the teardowns left undone. Complete when no process started.
     pub teardown: Teardown,
 }
+
+/// An `io` error with only the kind and the raw OS code of `e`.
+///
+/// A `tempfile` error names the directory it failed in, and a per-user store sits outside every
+/// project, so the trust and Python environment stores keep no `io` error as it came (policies
+/// section 1.7).
+pub(crate) fn scrub_io(e: &std::io::Error) -> std::io::Error {
+    e.raw_os_error().map_or_else(
+        || std::io::Error::from(e.kind()),
+        std::io::Error::from_raw_os_error,
+    )
+}

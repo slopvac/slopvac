@@ -22,7 +22,7 @@ use std::path::Path;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
-use super::{TrustError, TrustRecord, TrustStore, io_err, set_private_file};
+use super::{TrustError, TrustRecord, TrustStore, io_err, scrubbed, set_private_file};
 use crate::messages::trust::{self as messages, TrustPhrase};
 
 /// The key file in the store directory.
@@ -234,7 +234,7 @@ fn create_key_file(dir: &Path, key: &TrustKey) -> Result<(), TrustError> {
     tmp.persist_noclobber(dir.join(KEY_FILE))
         .map_err(|e| TrustError::Io {
             what: TrustPhrase::InstallKey.as_static().into(),
-            source: e.error,
+            source: scrubbed(&e.error),
         })?;
     Ok(())
 }
