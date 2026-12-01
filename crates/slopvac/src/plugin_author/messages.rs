@@ -1,4 +1,4 @@
-//! The text of `slopvac plugins new`, `validate` and `test`: the lines they print and the
+//! The text of `slopvac plugins new`, `validate`, `test` and `build`: the lines they print and the
 //! messages of their refusals.
 
 use slopvac_messages::Catalog;
@@ -117,5 +117,56 @@ pub(super) enum AuthorText {
         code: String,
         /// The message of the problem.
         message: String,
+    },
+    /// `plugins build` needs the release time to put in the statement.
+    #[code("plugin-build-epoch-required")]
+    #[message(
+        "plugins build needs {var}, the release time in whole seconds since 1970-01-01 UTC, for the statement's notBefore; for example, set {var} to the output of git log -1 --format=%ct."
+    )]
+    EpochRequired {
+        /// The name of the variable.
+        var: String,
+    },
+    /// The `--to` of `plugins build` is not a repository the artifact can be published to.
+    #[code("plugin-destination-invalid")]
+    #[message(
+        "--to must name a repository as oci://<host>/<namespace>/<name>, with no tag or digest, and a namespace other than core."
+    )]
+    DestinationInvalid,
+    /// The `--key-id` of `plugins build` is not a minisign key id.
+    #[code("plugin-key-id-invalid")]
+    #[message("--key-id must be a minisign key id: 16 hex digits.")]
+    KeyIdInvalid,
+    /// A plugin directory holds an entry that an artifact cannot carry.
+    #[code("plugin-entry-refused")]
+    #[message(
+        "{path} is not a regular file or a directory, or its name is not UTF-8; plugins build packs only regular files."
+    )]
+    EntryRefused {
+        /// The entry as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// `plugins build` wrote the layout.
+    #[code("cli-plugins-built")]
+    #[text("built {id} {version} for {destination} in {path}")]
+    Built {
+        /// The plugin id.
+        id: String,
+        /// The plugin version.
+        version: String,
+        /// The repository the artifact is for.
+        destination: String,
+        /// The layout directory as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The last line of `plugins build`.
+    #[code("cli-plugins-build-next")]
+    #[text("next: sign {statement} with minisign -S, then run slopvac plugins publish")]
+    BuildNext {
+        /// The statement file as shown to the user.
+        #[display_path]
+        statement: String,
     },
 }

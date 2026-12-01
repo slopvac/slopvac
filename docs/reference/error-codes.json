@@ -875,6 +875,14 @@
       "summary": "A plugin targets an extension API that this build does not implement."
     },
     {
+      "catalog": "plugin authoring",
+      "code": "plugin-build-epoch-required",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins build` needs the release time to put in the statement."
+    },
+    {
       "code": "plugin-category-id-collision",
       "kind": "error",
       "retired": true
@@ -886,6 +894,14 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "The reply disagrees with the hashed manifest."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-destination-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The `--to` of `plugins build` is not a repository the artifact can be published to."
     },
     {
       "catalog": "plugin authoring",
@@ -902,6 +918,14 @@
       "retired": false,
       "source": "AuthorText",
       "summary": "The plugin directory does not exist, is not a directory, or cannot be read."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-entry-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A plugin directory holds an entry that an artifact cannot carry."
     },
     {
       "catalog": "slopvac-plugins",
@@ -958,6 +982,14 @@
       "retired": false,
       "source": "AuthorText",
       "summary": "A file of the plugin breaks its schema or a rule of the plugins contract."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-key-id-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The `--key-id` of `plugins build` is not a minisign key id."
     },
     {
       "catalog": "plugin authoring",

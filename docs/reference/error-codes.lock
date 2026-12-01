@@ -194,6 +194,8 @@ cli-output-report-path text
 cli-owners-output-failed text
 cli-plugins-author-output-failed text
 cli-plugins-author-problem text
+cli-plugins-build-next text
+cli-plugins-built text
 cli-plugins-new-next text
 cli-plugins-new-wrote text
 cli-plugins-valid text
@@ -969,10 +971,13 @@ parse-error error
 parse-mdx-syntax text
 parse-segments-disordered text
 plugin-api-unsupported error
+plugin-build-epoch-required error
 plugin-category-id-collision error
 plugin-declaration-mismatch error
+plugin-destination-invalid error
 plugin-dir-exists error
 plugin-dir-unreadable error
+plugin-entry-refused error
 plugin-exited error
 plugin-file-link error
 plugin-file-not-loaded text
@@ -981,6 +986,7 @@ plugin-glob-too-complex error
 plugin-hash-mismatch error
 plugin-id-invalid error
 plugin-invalid error
+plugin-key-id-invalid error
 plugin-kind-unsupported error
 plugin-loader-command-unsafe text
 plugin-loader-manifest-invalid text
@@ -1162,6 +1168,7 @@ plugins-help-arg-id text
 plugins-help-arg-ids text
 plugins-help-arg-index text
 plugins-help-arg-key text
+plugins-help-arg-key-id text
 plugins-help-arg-kind text
 plugins-help-arg-name text
 plugins-help-arg-namespace text
@@ -1172,6 +1179,7 @@ plugins-help-arg-path text
 plugins-help-arg-query text
 plugins-help-arg-registry text
 plugins-help-arg-statement text
+plugins-help-arg-to text
 plugins-help-build text
 plugins-help-list text
 plugins-help-new text

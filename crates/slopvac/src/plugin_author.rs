@@ -1,10 +1,12 @@
-//! `slopvac plugins new`, `validate` and `test`: create the files of a plugin, check them as a
-//! lint run would load them, and run the test cases of its rules.
+//! `slopvac plugins new`, `validate`, `test` and `build`: create the files of a plugin, check
+//! them as a lint run would load them, run the test cases of its rules, and pack it for a
+//! registry.
 //!
 //! These commands read a plugin in place, from the directory its author works in. They read
 //! no lock, store or trust store and use no network, so they run before the plugin is built
 //! or published.
 
+mod build;
 mod messages;
 
 use std::io::Write;
@@ -38,10 +40,13 @@ const CHANGELOG_TEMPLATE: &str = include_str!("../templates/plugin/CHANGELOG.md"
 
 /// Whether `m` selects a command this module runs.
 pub(crate) fn handles(m: &ArgMatches) -> bool {
-    matches!(m.subcommand_name(), Some("new" | "validate" | "test"))
+    matches!(
+        m.subcommand_name(),
+        Some("new" | "validate" | "test" | "build")
+    )
 }
 
-/// Run `plugins new`, `validate` or `test`, whichever `m` selects. Returns the exit code.
+/// Run `plugins new`, `validate`, `test` or `build`, whichever `m` selects. Returns the exit code.
 ///
 /// # Errors
 /// A [`CliError`], which exits 2.
@@ -51,6 +56,7 @@ pub(crate) fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         Some(("new", m)) => new(m, &cwd, out),
         Some(("validate", m)) => validate(&plugin_dir(m), &cwd, out),
         Some(("test", m)) => test(&plugin_dir(m), &cwd, out),
+        Some(("build", m)) => build::build(m, &plugin_dir(m), &cwd, out),
         _ => Ok(exit::INCOMPLETE),
     }
 }

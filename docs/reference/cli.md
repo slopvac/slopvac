@@ -560,6 +560,8 @@ Build the artifact of a plugin.
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
+| `--to` | The repository the artifact is for. Its namespace goes into the signed statement. |
+| `--key-id` | The minisign key id that will sign the statement: 16 hex digits. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

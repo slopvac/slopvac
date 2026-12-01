@@ -110,7 +110,7 @@ impl Reference {
     /// included.
     ///
     /// [`parse`]: Self::parse
-    pub(crate) fn parse_parts(s: &str) -> Result<(String, String, Option<Target>), OciError> {
+    pub fn parse_parts(s: &str) -> Result<(String, String, Option<Target>), OciError> {
         let bad = Self::invalid;
         let (rest, digest) = match s.split_once('@') {
             Some((r, d)) => {

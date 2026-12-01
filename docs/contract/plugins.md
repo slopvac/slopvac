@@ -135,7 +135,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 - `plugins pin` and `plugins rotate` refuse `slopvac` and `core` before they read any file. Neither command uses the network.
 - No command in the group prompts. Only `plugins trust` records trust, and only `plugins pin` and `plugins rotate` change a key pin.
 - Adding an index grants no trust. A key an index lists is for display, and a pin belongs to a pair of registry host and namespace, whichever index lists the plugin (plugin-index.md, section 10).
-- A later version of this contract specifies the output of `plugins build` and `plugins publish`.
+- A later version of this contract specifies `plugins publish`.
 
 The authoring commands `plugins new`, `plugins validate` and `plugins test` work on a plugin in place, in the directory of its author. They read no lockfile, store, trust store or project config, and they use no network.
 
@@ -184,6 +184,42 @@ Every other failure of the group exits 2. `plugins validate` is a check, like `s
 - The plugin does not load. The command reports the problem with the code that `plugins validate` gives.
 - The path gives `plugin-dir-unreadable`.
 - The case runner cannot run the rules: `plugin-test-not-run`.
+
+`plugins build [path] --to oci://<host>/<namespace>/<name> --key-id <hex>` packs the plugin in `path` for the repository that `--to` names. Like the other authoring commands, it reads no lockfile, store, trust store or project config, and it uses no network. It loads the plugin as `plugins validate` does, and a plugin that does not load exits 2 with the code that `plugins validate` gives. It signs nothing: the publisher signs the statement with minisign, outside slopvac.
+
+The command writes an OCI image layout to `<path>/target/plugin/`, and replaces the layout of an earlier build only after the new one is written whole:
+
+- `oci-layout`, `index.json` and the blobs under `blobs/sha256/`;
+- the manifest of threat-model.md section 5.1, without the two signature layers, with the `artifactType` of the plugin's kind, the empty config blob, one pack layer and the `dev.slopvac.id` and `dev.slopvac.version` annotations;
+- `statement.json`, the canonical statement for that manifest, unsigned.
+
+The one entry in `index.json` names the manifest. Its annotation `org.opencontainers.image.ref.name` holds the plugin version, and `dev.slopvac.destination` holds the repository of `--to`.
+
+The statement takes its fields from these sources:
+
+- `id` and `version` from the manifest;
+- `namespace` from the first segment of the repository in `--to`;
+- `keyId` from `--key-id`, in uppercase;
+- `notBefore` from the environment variable `SOURCE_DATE_EPOCH`, in whole seconds since 1970-01-01 UTC.
+
+The pack layer is a gzip-compressed tar archive of every regular file in `path`. It leaves out the top-level `target` directory and every file or directory whose name starts with a dot. The layer holds one entry per file, in byte order of the relative path, with these fixed fields:
+
+- mode 0644;
+- owner and group 0, with no user or group name;
+- a modification time of 0.
+
+The gzip header has a modification time of 0 and no file name. The same files, `--to`, `--key-id` and `SOURCE_DATE_EPOCH` give a byte-identical layout, whatever the times, owners and modes of the files on disk. Sync sets the executable bits of a code plugin from its manifest, so the archive carries none.
+
+`plugins build` refuses these inputs with exit 2, and then writes no layout:
+
+| Input | Code |
+| --- | --- |
+| `SOURCE_DATE_EPOCH` unset, or not a whole number of seconds from 0 to 253402300799. The message names the variable. | `plugin-build-epoch-required` |
+| A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` | `plugin-destination-invalid` |
+| A `--key-id` that is not 16 hex digits | `plugin-key-id-invalid` |
+| A symbolic link or another entry that is not a regular file or a directory, or a name that is not UTF-8 | `plugin-entry-refused` |
+
+A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2. A `target` or `target/plugin` that is a symbolic link counts as a layout it cannot write.
 
 The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.
 

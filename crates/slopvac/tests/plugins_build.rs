@@ -1,0 +1,335 @@
+//! `slopvac plugins build` through the installed binary: the layout and statement it writes,
+//! that the same files always give the same bytes, and the codes of its refusals
+//! (plugins.md, section 8).
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const TO: &str = "oci://ghcr.io/acme/slopvac-acme";
+const KEY_ID: &str = "0123456789abcdef";
+/// 2023-11-14T22:13:20Z.
+const EPOCH: &str = "1700000000";
+
+/// A working directory and per-user directories that belong to one test.
+struct Sandbox {
+    dir: tempfile::TempDir,
+}
+
+impl Sandbox {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("work")).unwrap();
+        Self { dir }
+    }
+
+    fn work(&self) -> PathBuf {
+        self.dir.path().join("work")
+    }
+
+    fn plugins(&self, epoch: Option<&str>, args: &[&str]) -> assert_cmd::assert::Assert {
+        let home = self.dir.path().join("home");
+        let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+        cmd.current_dir(self.work())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("NO_COLOR", "1");
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_TRUST",
+            "CI",
+            "SOURCE_DATE_EPOCH",
+        ] {
+            cmd.env_remove(var);
+        }
+        if let Some(epoch) = epoch {
+            cmd.env("SOURCE_DATE_EPOCH", epoch);
+        }
+        cmd.arg("plugins").args(args).assert()
+    }
+
+    /// A plugin made by `plugins new` at `work/<name>`.
+    fn new_plugin(&self, name: &str) -> PathBuf {
+        self.plugins(None, &["new", name]).success();
+        self.work().join(name)
+    }
+
+    fn build(&self, plugin: &str) -> assert_cmd::assert::Assert {
+        self.plugins(
+            Some(EPOCH),
+            &["build", plugin, "--to", TO, "--key-id", KEY_ID],
+        )
+    }
+}
+
+/// Every file under `dir`, by relative path.
+fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_string_lossy().into();
+                out.insert(rel, fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+fn json(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    slopvac_plugins::oci::Digest::of(bytes).to_string()
+}
+
+fn blob(layout: &Path, digest: &str) -> Vec<u8> {
+    let hex = digest.strip_prefix("sha256:").unwrap();
+    fs::read(layout.join("blobs/sha256").join(hex)).unwrap()
+}
+
+#[test]
+fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox
+        .build("acme")
+        .code(0)
+        .stdout(predicate::str::contains(
+            "built acme 0.1.0 for oci://ghcr.io/acme/slopvac-acme in acme/target/plugin",
+        ))
+        .stdout(predicate::str::contains(
+            "next: sign acme/target/plugin/statement.json",
+        ));
+    let layout = plugin.join("target/plugin");
+    assert_eq!(
+        json(&layout.join("oci-layout")),
+        serde_json::json!({"imageLayoutVersion": "1.0.0"})
+    );
+    let index = json(&layout.join("index.json"));
+    let entries = index["manifests"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{index}");
+    let entry = &entries[0];
+    assert_eq!(
+        entry["annotations"],
+        serde_json::json!({
+            "dev.slopvac.destination": TO,
+            "org.opencontainers.image.ref.name": "0.1.0",
+        })
+    );
+    let manifest_bytes = blob(&layout, entry["digest"].as_str().unwrap());
+    assert_eq!(sha256(&manifest_bytes), entry["digest"].as_str().unwrap());
+    let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
+    assert_eq!(
+        manifest["artifactType"],
+        "application/vnd.slopvac.plugin.data.v1"
+    );
+    assert_eq!(manifest["annotations"]["dev.slopvac.id"], "acme");
+    assert_eq!(manifest["annotations"]["dev.slopvac.version"], "0.1.0");
+
+    let statement_bytes = fs::read(layout.join("statement.json")).unwrap();
+    let statement: Value = serde_json::from_slice(&statement_bytes).unwrap();
+    assert_eq!(
+        slopvac_plugins::sign::canonical_json(&statement),
+        statement_bytes,
+        "the statement is canonical JSON"
+    );
+    assert_eq!(statement["schema_version"], 1);
+    assert_eq!(statement["id"], "acme");
+    assert_eq!(statement["version"], "0.1.0");
+    assert_eq!(statement["namespace"], "acme");
+    assert_eq!(statement["keyId"], "0123456789ABCDEF");
+    assert_eq!(statement["notBefore"], "2023-11-14T22:13:20Z");
+    assert_eq!(statement["artifactType"], manifest["artifactType"]);
+    assert_eq!(statement["config"], manifest["config"]["digest"]);
+    let layers = manifest["layers"].as_array().unwrap();
+    assert_eq!(layers.len(), 1, "no signature layers before publish");
+    assert_eq!(
+        statement["layers"],
+        serde_json::json!([{
+            "digest": layers[0]["digest"],
+            "size": layers[0]["size"],
+            "mediaType": "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+        }])
+    );
+    let layer = blob(&layout, layers[0]["digest"].as_str().unwrap());
+    assert_eq!(sha256(&layer), layers[0]["digest"].as_str().unwrap());
+    assert_eq!(
+        blob(&layout, manifest["config"]["digest"].as_str().unwrap()),
+        b"{}"
+    );
+}
+
+#[test]
+fn the_layer_holds_the_plugin_files_without_dot_files_or_build_output() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::create_dir_all(plugin.join(".git")).unwrap();
+    fs::write(plugin.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(plugin.join(".draft.md"), "notes\n").unwrap();
+    fs::create_dir_all(plugin.join("target/other")).unwrap();
+    fs::write(plugin.join("target/other/out.txt"), "x\n").unwrap();
+    sandbox.build("acme").code(0);
+    let layout = plugin.join("target/plugin");
+    let index = json(&layout.join("index.json"));
+    let manifest: Value = serde_json::from_slice(&blob(
+        &layout,
+        index["manifests"][0]["digest"].as_str().unwrap(),
+    ))
+    .unwrap();
+    let layer = blob(&layout, manifest["layers"][0]["digest"].as_str().unwrap());
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(layer.as_slice()));
+    let mut seen = BTreeMap::new();
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().into_owned();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        seen.insert(path, bytes);
+    }
+    let on_disk: BTreeMap<_, _> = [
+        "CHANGELOG.md",
+        "categories/words.json",
+        "slopvac-plugin.toml",
+    ]
+    .into_iter()
+    .map(|p| (p.to_owned(), fs::read(plugin.join(p)).unwrap()))
+    .collect();
+    assert_eq!(seen, on_disk);
+}
+
+#[test]
+fn two_builds_of_the_same_files_are_byte_identical() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.new_plugin("acme");
+    sandbox.build("acme").code(0);
+    let built = tree(&first.join("target/plugin"));
+
+    // The same files in another directory, written later and with another mode.
+    let second = sandbox.work().join("copy");
+    for (rel, bytes) in tree(&first) {
+        if rel.starts_with("target") {
+            continue;
+        }
+        let path = second.join(&rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(
+            second.join("CHANGELOG.md"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    sandbox.build("copy").code(0);
+    assert_eq!(tree(&second.join("target/plugin")), built);
+
+    // A second build in place replaces the layout with the same bytes.
+    sandbox.build("acme").code(0);
+    assert_eq!(tree(&first.join("target/plugin")), built);
+}
+
+#[rstest::rstest]
+#[case::unset(None)]
+#[case::not_a_number(Some("soon"))]
+#[case::negative(Some("-1"))]
+fn build_without_a_usable_source_date_epoch_exits_2_and_names_the_variable(
+    #[case] epoch: Option<&str>,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    sandbox
+        .plugins(epoch, &["build", "acme", "--to", TO, "--key-id", KEY_ID])
+        .code(2)
+        .stderr(predicate::str::starts_with(
+            "error[plugin-build-epoch-required]: ",
+        ))
+        .stderr(predicate::str::contains("SOURCE_DATE_EPOCH"));
+    assert!(!plugin.join("target").exists());
+}
+
+#[rstest::rstest]
+#[case::no_scheme("ghcr.io/acme/slopvac-acme")]
+#[case::no_namespace("oci://ghcr.io/slopvac-acme")]
+#[case::tag("oci://ghcr.io/acme/slopvac-acme:0.1.0")]
+#[case::digest(
+    "oci://ghcr.io/acme/slopvac-acme@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+)]
+#[case::core("oci://ghcr.io/core/slopvac-acme")]
+fn build_refuses_a_destination_that_is_not_a_bare_repository(#[case] to: &str) {
+    let sandbox = Sandbox::new();
+    sandbox.new_plugin("acme");
+    sandbox
+        .plugins(
+            Some(EPOCH),
+            &["build", "acme", "--to", to, "--key-id", KEY_ID],
+        )
+        .code(2)
+        .stderr(predicate::str::starts_with(
+            "error[plugin-destination-invalid]: ",
+        ));
+}
+
+#[rstest::rstest]
+#[case::short("0123456789abcde")]
+#[case::not_hex("0123456789abcdeg")]
+fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
+    let sandbox = Sandbox::new();
+    sandbox.new_plugin("acme");
+    sandbox
+        .plugins(
+            Some(EPOCH),
+            &["build", "acme", "--to", TO, "--key-id", key_id],
+        )
+        .code(2)
+        .stderr(predicate::str::starts_with(
+            "error[plugin-key-id-invalid]: ",
+        ));
+}
+
+#[cfg(unix)]
+#[test]
+fn build_refuses_a_symbolic_link_in_the_plugin() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    std::os::unix::fs::symlink("CHANGELOG.md", plugin.join("NEWS.md")).unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr(predicate::str::starts_with("error[plugin-entry-refused]: "))
+        .stderr(predicate::str::contains("acme/NEWS.md"));
+    assert!(!plugin.join("target/plugin").exists());
+}
+
+#[test]
+fn build_refuses_a_plugin_that_does_not_load_with_its_code() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::write(plugin.join("categories/words.json"), "{").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr(predicate::str::starts_with("error[plugin-"));
+    assert!(!plugin.join("target").exists());
+}
