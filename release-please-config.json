@@ -192,7 +192,20 @@
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-update')].version"
         }
+      ],
+      "exclude-paths": [
+        "packages/slopvac-plugin"
       ]
+    },
+    "packages/slopvac-plugin": {
+      "release-type": "python",
+      "package-name": "slopvac-plugin",
+      "component": "slopvac-plugin",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "draft": true,
+      "force-tag-creation": true,
+      "pull-request-title-pattern": "chore: release ${component} ${version}"
     }
   }
 }

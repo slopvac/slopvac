@@ -133,6 +133,8 @@ _NO_RUST_GROUPS = {
         ("publish-lint.yml", "build"),
         ("publish-lint.yml", "pypi-rc"),
         ("publish-lint.yml", "pypi"),
+        ("publish-plugin-sdk.yml", "build"),
+        ("publish-plugin-sdk.yml", "pypi"),
         ("release-provenance.yml", "provenance"),
         ("release-smoke.yml", "resolve"),
         ("test.yml", "quick-lint"),

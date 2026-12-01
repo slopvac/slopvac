@@ -15,14 +15,16 @@ PyPI matches the publishing workflow by file name and environment. Candidates an
 
 The PyPI trusted publisher owner is the `slopvac` GitHub organisation. The release GitHub App is installed on the `slopvac` organisation.
 
-The 2.x registration of `publish-lint.yml` stays while 2.x releases remain. No other workflow uploads to PyPI.
+The 2.x registration of `publish-lint.yml` stays while 2.x releases remain.
+
+The plugin SDK is a separate PyPI project, `slopvac-plugin`, and `publish-plugin-sdk.yml` uploads it. The project does not exist yet. Before the first SDK release, add a pending publisher at <https://pypi.org/manage/account/publishing/>. Use project name `slopvac-plugin`, workflow name `publish-plugin-sdk.yml`, and the same owner, repository and environment as above. Release-please tags the SDK `slopvac-plugin-vX.Y.Z`, and that tag starts the workflow. No other workflow uploads to PyPI.
 
 ## The `pypi` environment
 
 In Settings, Environments, `pypi`:
 
 - Add required reviewers (at least one maintainer who did not cut the tag).
-- Under deployment branches and tags, allow the `rc/v*` and `v*` tag patterns.
+- Under deployment branches and tags, allow the `rc/v*`, `v*` and `slopvac-plugin-v*` tag patterns.
 - Add no secrets. Trusted Publishing needs none.
 
 ## The `candidate-signing` environment
