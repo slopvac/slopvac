@@ -150,6 +150,50 @@ fn index_new_refuses_entries_whose_canonical_document_is_over_the_cap() {
     assert_eq!(err.pointer, "");
 }
 
+/// A compact document of `n` valid entries with sources and descriptions at their caps.
+fn compact_doc(n: usize) -> String {
+    let entries: Vec<String> = (0..n)
+        .map(|i| {
+            let prefix = format!("oci://ghcr.io/acme/p{i}/");
+            let source = format!("{prefix}{}", "s".repeat(MAX_SOURCE_CHARS - prefix.len()));
+            entry_json(&format!("p{i}"))
+                .replacen(&format!("oci://ghcr.io/acme/p{i}"), &source, 1)
+                .replacen(
+                    r#""description":"d""#,
+                    &format!(r#""description":"{}""#, "d".repeat(MAX_DESCRIPTION_CHARS)),
+                    1,
+                )
+        })
+        .collect();
+    format!(
+        r#"{{"schema_version":3,"plugins":[{}]}}"#,
+        entries.join(",")
+    )
+}
+
+/// The length of the canonical form of `doc`: two-space indent, as `Index::to_json` writes.
+fn canonical_len(doc: &str) -> usize {
+    let value: serde_json::Value = serde_json::from_str(doc).unwrap();
+    serde_json::to_string_pretty(&value).unwrap().len() + 1
+}
+
+#[test]
+fn parse_refuses_a_compact_document_under_the_cap_whose_canonical_form_is_over_it() {
+    let per_entry = compact_doc(2).len() - compact_doc(1).len();
+    let mut n = MAX_INDEX_BYTES / per_entry;
+    let mut doc = compact_doc(n);
+    while doc.len() > MAX_INDEX_BYTES {
+        n -= 1;
+        doc = compact_doc(n);
+    }
+    // The raw bytes pass the size check that runs before parsing, and every entry is valid,
+    // so only the canonical-size rule of `Index::new` can refuse it.
+    assert!(doc.len() <= MAX_INDEX_BYTES);
+    assert!(canonical_len(&doc) > MAX_INDEX_BYTES);
+    let err = Index::parse(doc.as_bytes()).unwrap_err();
+    assert_eq!(err.pointer, "");
+}
+
 // ---- build ----
 
 #[test]
