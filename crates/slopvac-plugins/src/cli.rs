@@ -27,8 +27,8 @@ use crate::pyenv::{EnvStore, PythonRuntime};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
-    Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, Syncer,
-    status, status_with_python, update_notices,
+    Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, SyncReport,
+    Syncer, status, status_with_python, update_notices,
 };
 use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
@@ -938,23 +938,47 @@ fn run_sync(
             .map_err(|e| provenance_failed(&e))?;
     }
     let store = Store::new(&runner.dirs.cache_dir);
-    let mut syncer = Syncer::new(
-        &store,
+    let report = syncer(runner, &store)
+        .sync(&lock)
+        .map_err(|e| RunError::Failed {
+            source: cause::sync(&runner.dirs.project_root, &e),
+        })?;
+    // Sync verified the signature of every OCI entry, so each one sets its floor.
+    provenance
+        .record(root, lock.packs(), allow_downgrade)
+        .map_err(|e| provenance_failed(&e))?;
+    say_sync(out, &report)?;
+    Ok(0)
+}
+
+/// The updater that `update` resolves with.
+fn updater<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Updater<'r> {
+    let updater = Updater::new(store, runner.network, runner.policy, runner.revocations);
+    #[cfg(feature = "test-support")]
+    let updater = match runner.host_api {
+        Some(api) => updater.with_host_api(api),
+        None => updater,
+    };
+    updater
+}
+
+/// The syncer that `sync` installs with.
+fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
+    let syncer = Syncer::new(
+        store,
         runner.network,
         runner.policy,
         &runner.dirs.project_root,
         runner.revocations,
     );
-    if let Some(python) = runner.python {
-        syncer = syncer.with_python(python);
+    match runner.python {
+        Some(python) => syncer.with_python(python),
+        None => syncer,
     }
-    let report = syncer.sync(&lock).map_err(|e| RunError::Failed {
-        source: cause::sync(&runner.dirs.project_root, &e),
-    })?;
-    // Sync verified the signature of every OCI entry, so each one sets its floor.
-    provenance
-        .record(root, lock.packs(), allow_downgrade)
-        .map_err(|e| provenance_failed(&e))?;
+}
+
+/// One line per installed plugin, then the revocation notices.
+fn say_sync(out: &mut dyn Write, report: &SyncReport) -> Result<(), RunError> {
     for p in &report.packs {
         let change = match p.change {
             Change::Installed => CliText::ChangeInstalled,
@@ -979,8 +1003,7 @@ fn run_sync(
             )?;
         }
     }
-    notices(out, &report.notices)?;
-    Ok(0)
+    notices(out, &report.notices)
 }
 
 fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
@@ -1021,13 +1044,7 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
     }
     let ranges = runner.ranges();
     let store = Store::new(&runner.dirs.cache_dir);
-    let updater = Updater::new(&store, runner.network, runner.policy, runner.revocations);
-    #[cfg(feature = "test-support")]
-    let updater = match runner.host_api {
-        Some(api) => updater.with_host_api(api),
-        None => updater,
-    };
-    let report = updater
+    let report = updater(runner, &store)
         .update(&runner.dirs.project_root, &ranges, &ids)
         .map_err(|e| RunError::Failed {
             source: cause::update(&runner.dirs.project_root, &e),
