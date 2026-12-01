@@ -198,3 +198,77 @@ fn the_cached_floor_never_falls() {
     assert_eq!(back.floor(), Some(&high));
     assert_eq!(back.index(), &one());
 }
+
+// ---- the record size and the cache lock ----
+
+const SRC: &str = "oci://ghcr.io/slopvac/plugin-index";
+
+/// The size of the cache file that `evidence` gives.
+fn record_len(evidence: &IndexEvidence) -> u64 {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    cache.write_default("slopvac", SRC, NOW, evidence).unwrap();
+    std::fs::metadata(cache.file("slopvac").unwrap())
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn a_record_at_the_read_cap_round_trips() {
+    let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    let evidence = IndexEvidence::for_tests(&one(), floor.clone());
+    let len = record_len(&evidence);
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::with_cap_for_tests(dir.path(), len);
+    cache.write_default("slopvac", SRC, NOW, &evidence).unwrap();
+    let back = cache.read("slopvac", SRC, true).unwrap();
+    assert_eq!((back.index(), back.floor()), (&one(), Some(&floor)));
+}
+
+#[test]
+fn a_record_over_the_read_cap_is_refused_and_keeps_the_old_cache_and_floor() {
+    let old = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    let small = IndexEvidence::for_tests(&Index::default(), old.clone());
+    let new = IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z");
+    let big = IndexEvidence::for_tests(&one(), new);
+    let dir = tempfile::tempdir().unwrap();
+    // The cap admits the small record and not the big one.
+    let cache = IndexCache::with_cap_for_tests(dir.path(), record_len(&big) - 1);
+    cache
+        .write_default("slopvac", SRC, EARLIER, &small)
+        .unwrap();
+    let refused = cache.write_default("slopvac", SRC, NOW, &big);
+    assert!(
+        matches!(refused, Err(IndexCacheError::TooLarge { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(refused.unwrap_err().code(), "plugins-index-too-big");
+    let kept = cache.read("slopvac", SRC, true).unwrap();
+    assert_eq!(
+        (kept.index(), kept.floor(), kept.fetched_at()),
+        (&Index::default(), Some(&old), EARLIER)
+    );
+}
+
+#[test]
+fn a_latest_read_without_the_lock_fails_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    cache
+        .write("acme", "https://a.example/i.json", EARLIER, &one())
+        .unwrap();
+    // A directory where the lock file goes: the lock cannot be taken.
+    let lock = dir.path().join(".lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let latest = cache.read_latest("acme", "https://a.example/i.json", false);
+    let err = latest.unwrap_err();
+    assert!(matches!(err, IndexCacheError::Io { .. }), "{err:?}");
+    assert_eq!(err.code(), "plugins-index-cache-lock");
+    // A plain read still sees the file; only the locked read refuses.
+    assert!(
+        cache
+            .read("acme", "https://a.example/i.json", false)
+            .is_some()
+    );
+}
