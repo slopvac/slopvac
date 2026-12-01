@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Keep release-please's Cargo.lock extra-files in step with the workspace crates.
+"""Keep release-please-config.json in step with the workspace crates and first-party plugins.
 
-Every workspace crate needs one Cargo.lock version entry in
-release-please-config.json, or release PRs leave its lock version stale.
-Run without arguments to rewrite the entries; use --check to fail on drift.
-Reads Cargo.toml files with tomllib, so it needs no Rust toolchain.
+Every workspace crate needs one Cargo.lock version entry on the root package, or
+release PRs leave its lock version stale. Every first-party plugin under
+plugins/<name>/ gets its own release-please package: component plugin-<name>,
+tag plugin-<name>-vX.Y.Z, and a version bump in its slopvac-plugin.toml. The
+root package excludes each plugin directory, so plugin commits don't bump the
+binary. Once a plugin exists, release PRs are separate per package.
+
+Run without arguments to rewrite the generated parts of the config and add a
+.release-please-manifest.json entry for each new plugin; use --check to fail on
+drift. Reads TOML with tomllib, so it needs no Rust toolchain.
 """
 
 from __future__ import annotations
@@ -12,13 +18,23 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import re
 import sys
 import tomllib
 from pathlib import Path
 
 CONFIG = "release-please-config.json"
+MANIFEST = ".release-please-manifest.json"
 COMMAND = "python3 scripts/sync_release_please_crates.py"
 JSONPATH = "$.package[?(@.name.value=='{name}')].version"
+PLUGINS_DIR = "plugins"
+PLUGIN_MANIFEST = "slopvac-plugin.toml"
+# Same name rule as the plugin tag pattern in scripts/release_ruleset.py.
+PLUGIN_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+class PluginError(ValueError):
+    """A plugins/<name>/ directory that cannot become a release-please package."""
 
 
 def workspace_crate_names(root: Path) -> list[str]:
@@ -40,14 +56,67 @@ def workspace_crate_names(root: Path) -> list[str]:
     return sorted(names)
 
 
+def first_party_plugins(root: Path) -> dict[str, str]:
+    """Map each plugins/<name>/ directory with a manifest to its manifest version.
+
+    The directory name is the plugin name. It must match the manifest id and the
+    plugin tag name rule, or the tag, the directory and the manifest disagree.
+    """
+    plugins: dict[str, str] = {}
+    base = root / PLUGINS_DIR
+    if not base.is_dir():
+        return plugins
+    for directory in sorted(p for p in base.iterdir() if p.is_dir()):
+        manifest_path = directory / PLUGIN_MANIFEST
+        if not manifest_path.is_file():
+            continue
+        name = directory.name
+        rel = f"{PLUGINS_DIR}/{name}/{PLUGIN_MANIFEST}"
+        if not PLUGIN_NAME.fullmatch(name):
+            raise PluginError(
+                f"{PLUGINS_DIR}/{name}: the name must match {PLUGIN_NAME.pattern}"
+            )
+        manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("id") != name:
+            raise PluginError(
+                f"{rel}: id {manifest.get('id')!r} does not match the directory name {name!r}"
+            )
+        version = manifest.get("version")
+        if not isinstance(version, str):
+            raise PluginError(f"{rel}: version must be a string")
+        plugins[name] = version
+    return plugins
+
+
+def plugin_package(name: str, existing: dict | None) -> dict:
+    """The release-please package for one plugin; keeps extra keys a maintainer added."""
+    package = dict(existing or {})
+    package.update(
+        {
+            "release-type": "simple",
+            "component": f"plugin-{name}",
+            "include-component-in-tag": True,
+            "changelog-path": "CHANGELOG.md",
+            "draft": True,
+            "force-tag-creation": True,
+            "pull-request-title-pattern": "chore: release ${component} ${version}",
+            "extra-files": [
+                {"type": "toml", "path": PLUGIN_MANIFEST, "jsonpath": "$.version"}
+            ],
+        }
+    )
+    return package
+
+
 def _is_lock_entry(entry: object) -> bool:
     return isinstance(entry, dict) and entry.get("path") == "Cargo.lock"
 
 
-def render(root: Path) -> str:
-    """The config text with one sorted Cargo.lock entry per workspace crate."""
-    config = json.loads((root / CONFIG).read_text(encoding="utf-8"))
-    package = config["packages"]["."]
+def _is_plugin_path(path: str) -> bool:
+    return path.startswith(f"{PLUGINS_DIR}/")
+
+
+def _render_lock_entries(root: Path, package: dict) -> None:
     extra = package["extra-files"]
     existing = {
         e["jsonpath"]: e for e in extra if _is_lock_entry(e) and "jsonpath" in e
@@ -63,33 +132,101 @@ def render(root: Path) -> str:
     kept = [e for e in extra if not _is_lock_entry(e)]
     before = sum(1 for e in extra[:first] if not _is_lock_entry(e))
     package["extra-files"] = kept[:before] + entries + kept[before:]
+
+
+def _render_plugins(config: dict, plugins: dict[str, str]) -> None:
+    packages = config["packages"]
+    root_package = packages["."]
+    kept_excludes = [
+        p for p in root_package.get("exclude-paths", []) if not _is_plugin_path(p)
+    ]
+    excludes = kept_excludes + [f"{PLUGINS_DIR}/{name}" for name in plugins]
+    if excludes:
+        root_package["exclude-paths"] = excludes
+    else:
+        root_package.pop("exclude-paths", None)
+
+    others = {k: v for k, v in packages.items() if k != "." and not _is_plugin_path(k)}
+    rendered = {".": root_package, **others}
+    for name in plugins:
+        path = f"{PLUGINS_DIR}/{name}"
+        rendered[path] = plugin_package(name, packages.get(path))
+    config["packages"] = rendered
+    # One release PR per package once a plugin exists, so a plugin release
+    # never rides along with a binary release. Without plugins, keep the single
+    # combined PR the root package has always had.
+    if plugins:
+        config["separate-pull-requests"] = True
+
+
+def render(root: Path) -> str:
+    """The config text with the generated crate entries and plugin packages."""
+    config = json.loads((root / CONFIG).read_text(encoding="utf-8"))
+    _render_lock_entries(root, config["packages"]["."])
+    _render_plugins(config, first_party_plugins(root))
     return json.dumps(config, indent=2, ensure_ascii=False) + "\n"
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--check", action="store_true", help="fail on drift")
-    parser.add_argument("--root", type=Path, default=Path(__file__).parents[1])
-    args = parser.parse_args(argv)
-    path = args.root / CONFIG
-    current = path.read_text(encoding="utf-8")
-    wanted = render(args.root)
+def render_manifest(root: Path) -> str | None:
+    """The release-please manifest with an entry for each plugin.
+
+    A new plugin starts at its manifest version. An existing entry belongs to
+    release-please and is never changed; an entry for a removed plugin is dropped.
+    Returns None when there is no manifest and no plugin needs one.
+    """
+    path = root / MANIFEST
+    plugins = first_party_plugins(root)
+    if not path.is_file() and not plugins:
+        return None
+    manifest = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    rendered = {k: v for k, v in manifest.items() if not _is_plugin_path(k)}
+    for name, version in plugins.items():
+        key = f"{PLUGINS_DIR}/{name}"
+        rendered[key] = manifest.get(key, version)
+    return json.dumps(rendered, indent=2, ensure_ascii=False) + "\n"
+
+
+def _sync(root: Path, name: str, wanted: str, check: bool) -> bool:
+    """Write or diff one file; return True when it was already in sync."""
+    path = root / name
+    current = path.read_text(encoding="utf-8") if path.is_file() else ""
     if current == wanted:
-        return 0
-    if args.check:
+        return True
+    if check:
         sys.stdout.writelines(
             difflib.unified_diff(
                 current.splitlines(keepends=True),
                 wanted.splitlines(keepends=True),
-                CONFIG,
-                f"{CONFIG} (expected)",
+                name,
+                f"{name} (expected)",
             )
         )
-        print(f"\n{CONFIG} is out of sync with the workspace crates.")
+        print(f"\n{name} is out of sync with the workspace crates and plugins.")
+        return False
+    path.write_text(wanted, encoding="utf-8")
+    print(f"updated {name}")
+    return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Sync release-please-config.json with the crates and plugins."
+    )
+    parser.add_argument("--check", action="store_true", help="fail on drift")
+    parser.add_argument("--root", type=Path, default=Path(__file__).parents[1])
+    args = parser.parse_args(argv)
+    try:
+        config = render(args.root)
+        manifest = render_manifest(args.root)
+    except PluginError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    in_sync = _sync(args.root, CONFIG, config, args.check)
+    if manifest is not None:
+        in_sync = _sync(args.root, MANIFEST, manifest, args.check) and in_sync
+    if args.check and not in_sync:
         print(f"Regenerate with: {COMMAND}")
         return 1
-    path.write_text(wanted, encoding="utf-8")
-    print(f"updated {CONFIG}")
     return 0
 
 
