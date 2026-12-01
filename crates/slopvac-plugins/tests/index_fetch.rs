@@ -253,8 +253,12 @@ fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick:
 
 #[test]
 fn a_refused_extra_index_logs_no_text_from_its_document() {
+    // An otherwise valid entry whose version is not semver: the reader's message quotes the
+    // version, so a log of that message would carry the marker.
     let marker = "LEAKED-FROM-THE-DOCUMENT";
-    let body = format!(r#"{{"schema_version":3,"plugins":[{{"id":"{marker}"}}]}}"#);
+    let mut doc: serde_json::Value = serde_json::from_str(&one().to_json()).unwrap();
+    doc["plugins"][0]["version"] = serde_json::Value::String(marker.to_owned());
+    let body = doc.to_string();
     let (_server, source) = https_index(200, body.into_bytes());
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
@@ -342,4 +346,24 @@ fn an_unsized_download_at_the_cap_is_accepted() {
     let mut sink = Counted::default();
     online().download(&url, 4096, &mut sink).unwrap();
     assert_eq!(sink.0, 4096);
+}
+
+#[test]
+fn a_fallback_that_cannot_take_the_cache_lock_shows_no_cache() {
+    let (_server, source) = https_index(500, Vec::new());
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    cache.write("acme", &source, EARLIER, &one()).unwrap();
+    let lock = dir.path().join(".lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let r = read(
+        &cache,
+        &IndexSpec::extra("acme", &source),
+        Network::Online(&online()),
+    );
+    assert_eq!(
+        (r.index(), r.notice()),
+        (None, Some(IndexNotice::FetchFailed))
+    );
 }
