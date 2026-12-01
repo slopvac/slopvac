@@ -2780,4 +2780,23 @@ mod scan_tests {
 
         assert_eq!(scanned.hash, extracted.hash);
     }
+
+    /// `plugins update` reads a new version's manifest through `manifest_of_targz`, so a native
+    /// archive that only the executable list takes past the node limit is refused there too.
+    #[test]
+    fn the_manifest_read_charges_the_executable_list_like_the_loader() {
+        let bytes = targz(&[
+            ("x", b"x"),
+            ("slopvac-plugin.toml", NATIVE.as_bytes()),
+            ("bin/run", b"#!"),
+        ]);
+        let at = |nodes| Limits {
+            nodes,
+            ..Limits::default()
+        };
+        // x, the manifest, bin and bin/run: four nodes, five with the executable list.
+        assert!(manifest_of_targz(bytes.as_slice(), at(5)).unwrap().is_some());
+        let err = manifest_of_targz(bytes.as_slice(), at(4)).expect_err("5 > 4");
+        assert!(matches!(err, ExtractError::Refused(_)), "{err:?}");
+    }
 }
