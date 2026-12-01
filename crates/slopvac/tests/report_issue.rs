@@ -1483,6 +1483,71 @@ mod conformance {
         assert!(calls(&log).is_empty(), "the untrusted gh ran");
     }
 
+    /// A `gh` without the execute bit in a trusted directory does not hide the working `gh`
+    /// after it. Through the binary, so the lookup wiring is covered.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_skips_a_gh_that_cannot_run_and_uses_the_next() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let layout = Layout::new();
+        let (early, early_log) = layout.trusted("early");
+        std::fs::set_permissions(early.join("gh"), Permissions::from_mode(0o644)).unwrap();
+        let (later, later_log) = layout.trusted("later");
+        let path = std::env::join_paths([&early, &later]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        assert_eq!(call_names(&later_log), ["auth status", "issue create"]);
+        assert!(calls(&early_log).is_empty());
+    }
+
+    /// With only a `gh` that cannot run, the run exits 2 with `report-gh-missing` and leaves the
+    /// tree as it was.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_with_only_a_gh_that_cannot_run_exits_two_and_changes_nothing() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let layout = Layout::new();
+        let (dir, log) = layout.trusted("early");
+        std::fs::set_permissions(dir.join("gh"), Permissions::from_mode(0o644)).unwrap();
+        let before = tree_without_body(&layout);
+        gh_yes_in(&layout, dir.as_os_str())
+            .code(2)
+            .stderr(predicate::str::contains(GH_MISSING_LINE));
+        assert!(calls(&log).is_empty());
+        assert_eq!(tree_without_body(&layout), before);
+    }
+
+    /// The tree of `layout` apart from the body file, which the run writes before it looks up `gh`.
+    #[cfg(unix)]
+    fn tree_without_body(layout: &Layout) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let mut tree = tree_of(&layout.base);
+        tree.remove(&layout.body());
+        tree
+    }
+
+    /// An empty `PATH` component means the working directory, so a `gh` there never starts: the
+    /// trusted one after it serves, and with nothing after it the run exits 2.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_ignores_an_empty_path_component() {
+        use std::ffi::OsStr;
+        let layout = Layout::new();
+        let (_, here_log) = layout.trusted("here");
+        std::fs::copy(layout.base.join("here").join("gh"), layout.cwd().join("gh")).unwrap();
+        let (trusted, trusted_log) = layout.trusted("trusted");
+        let path = std::env::join_paths([OsStr::new(""), trusted.as_os_str()]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        assert_eq!(call_names(&trusted_log), ["auth status", "issue create"]);
+        assert!(calls(&here_log).is_empty());
+
+        let before = tree_without_body(&layout);
+        gh_yes_in(&layout, OsStr::new(""))
+            .code(2)
+            .stderr(predicate::str::contains(GH_MISSING_LINE));
+        assert_eq!(tree_without_body(&layout), before);
+    }
+
     /// TM-94: every call starts `gh` with `gh` as its program name, also when the trusted `gh`
     /// is a link to a file of another name, as a mise shim is.
     #[cfg(unix)]

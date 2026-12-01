@@ -76,8 +76,32 @@ fn find_in(program: &str, path: &OsStr, project: &Path, host: &dyn Host) -> Opti
             // Run the program the checks saw, not a link that could be repointed.
             let real = std::fs::canonicalize(&found).ok()?;
             let regular = std::fs::metadata(&real).is_ok_and(|m| m.is_file());
-            (regular && !real.starts_with(project) && trusted_path(&real, host)).then_some(real)
+            (regular
+                && runnable(&real, host)
+                && !real.starts_with(project)
+                && trusted_path(&real, host))
+            .then_some(real)
         })
+}
+
+/// Whether the current user can run the regular file `path`: the execute bit
+/// of the class (owner, group or others) that the user falls in, or any
+/// execute bit for root.
+fn runnable(path: &Path, host: &dyn Host) -> bool {
+    let Some(meta) = host.stat(path) else {
+        return false;
+    };
+    let me = host.uid();
+    let bit = if me == 0 {
+        0o111
+    } else if meta.uid == me {
+        0o100
+    } else if host.in_group(meta.gid) {
+        0o010
+    } else {
+        0o001
+    };
+    meta.mode & bit != 0
 }
 
 /// `program` in the single directory `dir`, which is not parsed as a `PATH`
@@ -226,7 +250,7 @@ mod tests {
         let make = |rel: &str, mode: u32| {
             let path = base.join(rel);
             std::fs::create_dir_all(&path).unwrap();
-            std::fs::write(path.join("tool"), b"").unwrap();
+            write_exec(&path.join("tool"));
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
             path
         };
@@ -241,6 +265,13 @@ mod tests {
             trusted,
             open,
         }
+    }
+
+    #[cfg(unix)]
+    fn write_exec(path: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, b"").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[cfg(unix)]
@@ -308,9 +339,31 @@ mod tests {
         let l = layout();
         let inner = l.open.join("inner");
         std::fs::create_dir(&inner).unwrap();
-        std::fs::write(inner.join("tool"), b"").unwrap();
+        write_exec(&inner.join("tool"));
         std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(find(&path_of(&[&inner]), &l.project), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_the_user_cannot_run_does_not_hide_a_later_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let l = layout();
+        let early = l.trusted.parent().unwrap().join("early");
+        std::fs::create_dir(&early).unwrap();
+        std::fs::write(early.join("tool"), b"").unwrap();
+        std::fs::set_permissions(&early, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(early.join("tool"), std::fs::Permissions::from_mode(0o644))
+            .unwrap();
+        std::fs::set_permissions(
+            l.trusted.join("tool"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        assert_eq!(
+            find(&path_of(&[&early, &l.trusted]), &l.project),
+            Some(l.trusted.join("tool"))
+        );
     }
 
     #[cfg(unix)]
@@ -319,7 +372,7 @@ mod tests {
         let l = layout();
         let real_dir = l.trusted.parent().unwrap().join("real");
         std::fs::create_dir(&real_dir).unwrap();
-        std::fs::write(real_dir.join("tool-2"), b"").unwrap();
+        write_exec(&real_dir.join("tool-2"));
         let bin = l.trusted.parent().unwrap().join("bin");
         std::fs::create_dir(&bin).unwrap();
         std::os::unix::fs::symlink(real_dir.join("tool-2"), bin.join("tool")).unwrap();
@@ -361,7 +414,7 @@ mod tests {
         let base = l.trusted.parent().unwrap().to_owned();
         let apps = base.join("apps");
         std::fs::create_dir(&apps).unwrap();
-        std::fs::write(apps.join("desktop-tool"), b"").unwrap();
+        write_exec(&apps.join("desktop-tool"));
         std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o775)).unwrap();
         let bin = base.join("usr-bin");
         std::fs::create_dir(&bin).unwrap();
