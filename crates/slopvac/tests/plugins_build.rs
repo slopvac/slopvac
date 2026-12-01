@@ -413,7 +413,11 @@ fn build_ignores_a_malformed_config_around_the_plugin() {
 fn build_refuses_a_file_with_a_second_hard_link() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
-    fs::hard_link(plugin.join("CHANGELOG.md"), sandbox.work().join("outside.md")).unwrap();
+    fs::hard_link(
+        plugin.join("CHANGELOG.md"),
+        sandbox.work().join("outside.md"),
+    )
+    .unwrap();
     sandbox
         .build("acme")
         .code(2)

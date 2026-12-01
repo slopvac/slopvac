@@ -977,6 +977,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-input-excluded",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The manifest declares a file that `plugins build` leaves out of the artifact."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-invalid",
       "kind": "error",
       "retired": false,
@@ -998,6 +1006,14 @@
       "retired": false,
       "source": "AuthorText",
       "summary": "`plugins new --kind` names a kind that `new` cannot create yet."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-layer-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The pack layer breaks a rule that sync applies when it extracts an artifact."
     },
     {
       "catalog": "slopvac-packs",
