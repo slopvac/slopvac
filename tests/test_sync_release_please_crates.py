@@ -225,3 +225,29 @@ def test_directory_without_a_manifest_is_not_a_plugin(tmp_path: Path) -> None:
     (tmp_path / sync.PLUGINS_DIR / "notes").mkdir(parents=True)
     assert sync.main(["--root", str(tmp_path)]) == 0
     assert list(_config(tmp_path)["packages"]) == ["."]
+
+
+@pytest.mark.parametrize(
+    "version", ["next", "1.0", "v1.0.0", "01.0.0", "1.0.0-", "1.0.0+", " 1.0.0", ""]
+)
+def test_plugin_version_that_is_not_semver_is_refused(
+    tmp_path: Path, capsys, version: str
+) -> None:
+    # release-please parses every manifest version at startup; one bad entry stops
+    # every package, the root included.
+    _write_workspace(tmp_path, ["a"], ["a"])
+    _write_plugin(tmp_path, "terms", version)
+    before = (tmp_path / sync.CONFIG).read_text()
+    assert sync.main(["--check", "--root", str(tmp_path)]) == 1
+    assert "is not a SemVer version" in capsys.readouterr().err
+    assert sync.main(["--root", str(tmp_path)]) == 1
+    assert (tmp_path / sync.CONFIG).read_text() == before
+    assert not (tmp_path / sync.MANIFEST).exists()
+
+
+@pytest.mark.parametrize("version", ["0.1.0", "1.0.0-rc.1", "2.3.4+build.5", "10.20.30"])
+def test_plugin_semver_versions_are_accepted(tmp_path: Path, version: str) -> None:
+    _write_workspace(tmp_path, ["a"], ["a"])
+    _write_plugin(tmp_path, "terms", version)
+    assert sync.main(["--root", str(tmp_path)]) == 0
+    assert _manifest(tmp_path) == {"plugins/terms": version}
