@@ -185,6 +185,50 @@ mod tests {
 
     const SENTINEL: &str = "SENTINEL-NOT-A-TERMS-FILE {{{";
 
+    /// A local config in a directory named `plugin:local` names its files on disk, so its
+    /// `terms.files` and `terms.blocklists` stay, resolved against that directory. Its
+    /// `ConfigSource.file` starts with `plugin:`, the form a plugin file also takes.
+    #[cfg(unix)]
+    #[test]
+    fn a_local_config_under_a_plugin_colon_directory_keeps_its_terms() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let base = root.join("plugin:local");
+        std::fs::create_dir(&base).expect("base dir");
+        std::fs::write(
+            base.join("base.toml"),
+            "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\nblocklists = [\"block.toml\"]\n",
+        )
+        .expect("base config");
+        let config = root.join("slopvac.toml");
+        std::fs::write(
+            &config,
+            format!(
+                "schema_version = 3\nextends = [\"{}\"]\n",
+                base.join("base.toml").display()
+            ),
+        )
+        .expect("config");
+        let loaded =
+            slopvac_config::load(&config, lint_settings::presets()).expect("the config loads");
+        let resolved = lint_settings::resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &lint_settings::DocumentLayers::default(),
+        );
+        let file = resolved
+            .source(&["terms", "files"])
+            .and_then(|s| s.file.clone());
+        assert_eq!(file.as_deref(), Some("plugin:local/base.toml"));
+        assert_eq!(
+            inputs(&resolved, &root),
+            TermInputs {
+                files: vec![base.join("terms.toml")],
+                blocklists: vec![base.join("block.toml")],
+            }
+        );
+    }
+
     #[test]
     fn a_validated_terms_file_is_not_read_again() {
         let dir = tempfile::tempdir().expect("tempdir");
