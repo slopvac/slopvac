@@ -5,8 +5,8 @@
 use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
-    Index, IndexCache, IndexCacheError, IndexEntry, IndexFloor, PackKind, PublisherKey,
-    merge_search,
+    Index, IndexCache, IndexCacheError, IndexEntry, IndexFloor, MAX_DESCRIPTION_CHARS,
+    MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PackKind, PublisherKey, merge_search,
 };
 
 const NOW: &str = "2026-12-01T10:00:00Z";
@@ -120,12 +120,23 @@ fn one() -> Index {
     index(vec![style("acme", "oci://ghcr.io/acme/style", 'a')])
 }
 
+/// The canonical document of `index`, as a fetch would hand it to the cache.
+fn doc(index: &Index) -> Vec<u8> {
+    index.to_json().into_bytes()
+}
+
 #[test]
 fn a_cached_index_reads_back_with_its_fetch_time() {
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
     cache
-        .write("acme", "https://a.example/i.json", EARLIER, &one(), None)
+        .write(
+            "acme",
+            "https://a.example/i.json",
+            EARLIER,
+            &doc(&one()),
+            None,
+        )
         .unwrap();
     let back = cache
         .read("acme", "https://a.example/i.json", false)
@@ -139,7 +150,13 @@ fn i24_a_changed_source_discards_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
     cache
-        .write("acme", "https://a.example/i.json", EARLIER, &one(), None)
+        .write(
+            "acme",
+            "https://a.example/i.json",
+            EARLIER,
+            &doc(&one()),
+            None,
+        )
         .unwrap();
     assert!(
         cache
@@ -176,13 +193,13 @@ fn the_cached_floor_never_falls() {
     let src = "oci://ghcr.io/slopvac/plugin-index";
     let high = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
     cache
-        .write("slopvac", src, NOW, &one(), Some(&high))
+        .write("slopvac", src, NOW, &doc(&one()), Some(&high))
         .unwrap();
     for low in [
         IndexFloor::new("1.0.4", "2026-11-06T00:00:00Z"),
         IndexFloor::new("1.0.6", "2026-11-04T00:00:00Z"),
     ] {
-        let refused = cache.write("slopvac", src, NOW, &Index::default(), Some(&low));
+        let refused = cache.write("slopvac", src, NOW, &doc(&Index::default()), Some(&low));
         assert!(
             matches!(refused, Err(IndexCacheError::BelowFloor)),
             "{refused:?}"
@@ -191,4 +208,97 @@ fn the_cached_floor_never_falls() {
     let back = cache.read("slopvac", src, true).unwrap();
     assert_eq!(back.floor(), Some(&high));
     assert_eq!(back.index(), &one());
+}
+
+// ---- the cache keeps the bytes it was given, and decides a source change under the lock ----
+
+/// A compact document of `n` entries with sources and descriptions at their caps.
+fn compact(n: usize) -> Vec<u8> {
+    let entries = (0..n)
+        .map(|i| {
+            let prefix = format!("oci://ghcr.io/acme/p{i}/");
+            let mut e = entry("acme", &format!("p{i}"), "", 'a');
+            e.source = format!("{prefix}{}", "s".repeat(MAX_SOURCE_CHARS - prefix.len()));
+            e.description = "d".repeat(MAX_DESCRIPTION_CHARS);
+            e
+        })
+        .collect();
+    let pretty: serde_json::Value = serde_json::from_str(&index(entries).to_json()).unwrap();
+    serde_json::to_vec(&pretty).unwrap()
+}
+
+#[test]
+fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
+    // The largest compact document under the cap. Its pretty form is over the cap, so a cache
+    // that re-encoded it could not read it back.
+    let per_entry = compact(2).len() - compact(1).len();
+    let mut n = MAX_INDEX_BYTES / per_entry;
+    let mut bytes = compact(n);
+    while bytes.len() > MAX_INDEX_BYTES {
+        n -= 1;
+        bytes = compact(n);
+    }
+    let canonical = Index::parse(&bytes).unwrap();
+    assert!(
+        canonical.to_json().len() > MAX_INDEX_BYTES,
+        "the pretty form is over the cap"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    let src = "oci://ghcr.io/slopvac/plugin-index";
+    let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    cache
+        .write("slopvac", src, EARLIER, &bytes, Some(&floor))
+        .unwrap();
+    let back = cache.read("slopvac", src, true).unwrap();
+    assert_eq!((back.index(), back.floor()), (&canonical, Some(&floor)));
+    // An older index is still a rollback.
+    let older = IndexFloor::new("1.0.4", "2026-11-05T00:00:00Z");
+    let refused = cache.write("slopvac", src, NOW, &doc(&one()), Some(&older));
+    assert!(
+        matches!(refused, Err(IndexCacheError::BelowFloor)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        cache.read("slopvac", src, true).unwrap().fetched_at(),
+        EARLIER
+    );
+}
+
+#[test]
+fn a_reader_with_a_new_source_never_removes_a_file_written_for_it_meanwhile() {
+    let (old_src, new_src) = ("https://a.example/i.json", "https://b.example/i.json");
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    cache
+        .write("acme", old_src, EARLIER, &doc(&Index::default()), None)
+        .unwrap();
+    // The record that a search with the new source writes.
+    let other = tempfile::tempdir().unwrap();
+    let fresh_cache = IndexCache::new(other.path());
+    fresh_cache
+        .write("acme", new_src, NOW, &doc(&one()), None)
+        .unwrap();
+    let fresh = std::fs::read(fresh_cache.file("acme").unwrap()).unwrap();
+    // A writer holds the cache lock.
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.path().join(".lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    // A reader with the new source finds the old file meanwhile.
+    let reader = {
+        let cache = cache.clone();
+        std::thread::spawn(move || cache.read("acme", new_src, false))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // The writer installs the new record and lets go of the lock.
+    std::fs::write(cache.file("acme").unwrap(), &fresh).unwrap();
+    drop(lock);
+    let read = reader.join().unwrap();
+    assert!(
+        cache.file("acme").unwrap().exists(),
+        "the fresh file is kept"
+    );
+    assert_eq!(read.map(|r| r.index().clone()), Some(one()));
 }
