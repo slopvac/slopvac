@@ -638,6 +638,7 @@ engine-rst-unknown-boundaries text
 engine-rst-unplaced-detail text
 engine-rst-world-writable text
 engine-rule-inactive text
+engine-rule-match-failed text
 engine-rule-needs-blocklist text
 engine-rule-not-run text
 engine-sentence-budget text
@@ -2167,6 +2168,7 @@ terms-suggest-about text
 terms-unknown-key error
 text-match-failed text
 text-pattern-invalid text
+trust-env-invalid error
 trust-key-mismatch error
 trust-key-missing error
 trust-key-unusable error

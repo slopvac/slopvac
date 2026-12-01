@@ -100,13 +100,21 @@ impl LoadedConfig {
     pub fn dependencies(&self) -> &[PathBuf] {
         &self.dependencies
     }
-    /// The final value of a whole-run key, from core defaults up through the config files.
+    /// The setting that gives a whole-run key its value: the last one that a config file
+    /// sets, extended files first and the project config last. `None` when no file sets
+    /// the key, so the core default applies.
     #[must_use]
-    pub fn project_value(&self, path: &[&str]) -> Option<Json> {
+    pub fn project_setting(&self, path: &[&str]) -> Option<&Setting> {
         self.files
             .iter()
             .flat_map(|f| f.settings.iter())
             .rfind(|s| s.path == path)
+    }
+
+    /// The final value of a whole-run key, from core defaults up through the config files.
+    #[must_use]
+    pub fn project_value(&self, path: &[&str]) -> Option<Json> {
+        self.project_setting(path)
             .map(|s| s.value.clone())
             .or_else(|| {
                 crate::resolve::core_defaults()
