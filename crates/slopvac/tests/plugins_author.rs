@@ -344,6 +344,30 @@ fn validate_refuses_two_provided_configs_with_the_same_name() {
     );
 }
 
+/// Lint names a config by its file name without the last dotted suffix, a dotfile included,
+/// so `.first` and `.second` both take the name `acme:`.
+#[test]
+fn validate_refuses_two_provided_dotfile_configs_that_lint_names_alike() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        "[provides]\nconfigs = [\"configs/.first\", \"configs/.second\"]\n",
+    );
+    for rel in ["configs/.first", "configs/.second"] {
+        let path = plugin.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "schema_version = 3\n").unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-invalid]: ") && ran.out.contains("configs/.second"),
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn validate_exits_1_for_a_rule_that_takes_the_id_of_a_core_rule() {
     let sandbox = Sandbox::new();
