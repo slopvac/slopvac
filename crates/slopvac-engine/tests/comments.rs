@@ -332,17 +332,16 @@ fn fixed(language: Language, source: &str) -> slopvac_engine::FixReport {
 /// A fix edits comment text only: the delimiter, the decoration, the line endings, a BOM and
 /// the case of the match are kept.
 #[rstest]
-#[case::line_comment(Language::Rust, "// leverage it\n", "// use it\n")]
+#[case::line_comment(Language::Proto, "// leverage it\n", "// use it\n")]
 #[case::trailing_comment(
-    Language::Rust,
-    "let x = 1; // leverage it\n",
-    "let x = 1; // use it\n"
+    Language::Proto,
+    "message M {} // leverage it\n",
+    "message M {} // use it\n"
 )]
-#[case::star_column_is_kept(Language::Rust, "/*\n * leverage it\n */\n", "/*\n * use it\n */\n")]
-#[case::crlf_is_kept(Language::Rust, "// leverage\r\n// it\r\n", "// use\r\n// it\r\n")]
-#[case::bom_is_kept(Language::Rust, "\u{feff}// leverage\n", "\u{feff}// use\n")]
-#[case::case_is_kept(Language::Rust, "// Leverage it\n", "// Use it\n")]
-#[case::tree_sitter_grammar(Language::Go, "x := 1 // leverage it\n", "x := 1 // use it\n")]
+#[case::star_column_is_kept(Language::Proto, "/*\n * leverage it\n */\n", "/*\n * use it\n */\n")]
+#[case::crlf_is_kept(Language::Proto, "// leverage\r\n// it\r\n", "// use\r\n// it\r\n")]
+#[case::bom_is_kept(Language::Proto, "\u{feff}// leverage\n", "\u{feff}// use\n")]
+#[case::case_is_kept(Language::Proto, "// Leverage it\n", "// Use it\n")]
 fn a_fix_changes_comment_text_only(
     #[case] language: Language,
     #[case] source: &str,
@@ -360,7 +359,7 @@ fn a_fix_changes_comment_text_only(
 #[case::block_comment_lines("/* make use\n * of it */\n")]
 fn a_match_across_a_delimiter_is_reported_with_no_fix(#[case] source: &str) {
     let e = swaps();
-    let input = Input::comments("f", source, Language::Rust);
+    let input = Input::comments("f", source, Language::Proto);
     let doc = e.lint(&input).unwrap();
     assert_eq!(doc.findings.len(), 1);
     assert!(doc.findings[0].fix.is_none());
@@ -375,7 +374,7 @@ fn a_match_across_a_delimiter_is_reported_with_no_fix(#[case] source: &str) {
 fn a_fix_across_a_delimiter_is_refused() {
     let e = swaps();
     let source = "// make use\n// of it\n";
-    let input = Input::comments("f", source, Language::Rust);
+    let input = Input::comments("f", source, Language::Proto);
     let mut doc = e.lint(&input).unwrap();
     let finding = doc.findings.first_mut().unwrap();
     // `make use\n// of` is at bytes 3 to 17.
@@ -409,17 +408,22 @@ fn with_edit(mut doc: Document, start: usize, end: usize, text: &str) -> Documen
     doc
 }
 
-/// A Rust raw string is a string: the `//` in it starts no comment, so it is not linted and
-/// a fix leaves it alone. The real comment after it is fixed.
+/// A Rust raw string is a string: the `//` in it starts no comment, so only the real comment
+/// after it is linted.
 #[rstest]
 #[case::raw("let s = r#\"a \" // leverage\"#; // leverage it\n")]
 #[case::raw_no_hashes("let s = r\"C:\\\"; // leverage it\n")]
 #[case::raw_bytes("let s = br##\"a \"# // leverage\"##; // leverage it\n")]
 fn a_comment_marker_in_a_raw_string_is_string_text(#[case] source: &str) {
-    let report = fixed(Language::Rust, source);
-    assert_eq!(report.applied, 1);
-    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
-    assert_eq!(report.text, source.replace("leverage it", "use it"));
+    let doc = swaps()
+        .lint(&Input::comments("f", source, Language::Rust))
+        .unwrap();
+    let starts: Vec<usize> = doc
+        .findings
+        .iter()
+        .map(|f| f.extent.unwrap().span.start())
+        .collect();
+    assert_eq!(starts, [source.rfind("leverage").unwrap()]);
 }
 
 /// A replacement that would end the comment it sits in, or open another, is refused. The
@@ -427,7 +431,12 @@ fn a_comment_marker_in_a_raw_string_is_string_text(#[case] source: &str) {
 #[rstest]
 #[case::newline_in_a_line_comment("// leverage it\n// leverage more\n", 3, 11, "use\n")]
 #[case::closes_a_block_comment("/* leverage it */\n// leverage more\n", 3, 11, "*/ use")]
-#[case::opens_a_block_comment("// leverage it\nfn f() {}\n// leverage more */\n", 3, 11, "use\n/*")]
+#[case::opens_a_block_comment(
+    "// leverage it\nmessage M {}\n// leverage more */\n",
+    3,
+    11,
+    "use\n/*"
+)]
 fn a_fix_that_moves_a_comment_boundary_is_refused(
     #[case] source: &str,
     #[case] start: usize,
@@ -435,7 +444,7 @@ fn a_fix_that_moves_a_comment_boundary_is_refused(
     #[case] text: &str,
 ) {
     let e = swaps();
-    let input = Input::comments("f", source, Language::Rust);
+    let input = Input::comments("f", source, Language::Proto);
     let doc = with_edit(e.lint(&input).unwrap(), start, end, text);
     assert_eq!(doc.findings.len(), 2);
     let report = fix_document(&e, &input, &doc, None).unwrap();
@@ -470,10 +479,38 @@ fn a_language_the_reader_does_not_fully_know_gets_no_fix(
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
+/// The review cases of the languages that get no comment fixes: the reader takes code for a
+/// comment, or the toolchain reads the comment. Each finding still reports, and no fix
+/// applies.
+#[rstest]
+#[case::rust_inner_attribute(Language::Rust, "#! [cfg(feature = \"leverage\")]\nfn f() {}\n")]
+#[case::java_unicode_escape(Language::Java, "class A {\n  // note \\u000a int leverage = 1;\n}\n")]
+#[case::c_splice(Language::C, "// leverage it \\\nint leverage = 1;\n")]
+#[case::go_directive(Language::Go, "package p\n\n//go:embed leverage.txt\nvar f string\n")]
+#[case::go_cgo_preamble(Language::Go, "package p\n\n// int leverage(void);\nimport \"C\"\n")]
+fn a_fix_in_a_language_without_fix_safe_is_not_applied(
+    #[case] language: Language,
+    #[case] source: &str,
+) {
+    let e = swaps();
+    let input = Input::comments("f", source, language);
+    let doc = e.lint(&input).unwrap();
+    assert!(!doc.findings.is_empty());
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
+    assert!(
+        report
+            .skipped
+            .iter()
+            .all(|s| s.reason == SkipReason::Protected)
+    );
+}
+
 /// An insertion lands strictly inside comment text or not at all: never at the edge of a run,
 /// where it may touch a delimiter, and never at the end of a file.
 #[rstest]
-#[case::at_the_end_of_a_file_without_comments("let x = 1;\n", 11, false)]
+#[case::at_the_end_of_a_file_without_comments("message M {}\n", 13, false)]
 #[case::at_the_start_of_comment_text("// leverage it\n", 3, false)]
 #[case::at_the_end_of_comment_text("// leverage it\n", 14, false)]
 #[case::at_the_end_of_the_file("// leverage it", 14, false)]
@@ -485,10 +522,10 @@ fn an_insertion_must_sit_inside_comment_text(
 ) {
     let e = swaps();
     let linted = e
-        .lint(&Input::comments("f", "// leverage it\n", Language::Rust))
+        .lint(&Input::comments("f", "// leverage it\n", Language::Proto))
         .unwrap();
     let doc = with_edit(linted, at, at, "x");
-    let input = Input::comments("f", source, Language::Rust);
+    let input = Input::comments("f", source, Language::Proto);
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.applied, usize::from(applies));
     if applies {
@@ -518,7 +555,7 @@ fn a_fix_leaves_links_and_addresses_in_a_comment_alone(
     #[case] source: &str,
     #[case] expected: &str,
 ) {
-    let report = fixed(Language::Rust, source);
+    let report = fixed(Language::Proto, source);
     assert_eq!(report.text, expected);
     assert_eq!(report.applied, 1);
     let [skipped] = report.skipped.as_slice() else {
@@ -530,19 +567,23 @@ fn a_fix_leaves_links_and_addresses_in_a_comment_alone(
 /// A finding from an older version of the file is refused when its bytes are no longer comment
 /// text, even if they read the same at the same offset.
 #[rstest]
-#[case::now_a_string("let x = 1; // leverage\n", "let x = \"     leverage\";\n")]
-#[case::now_a_raw_string("let x = 1; // leverage\n", "let x = r#\"   leverage\"#;\n")]
-#[case::now_code("let x = 1; // leverage\n", "let x = 1;    leverage;\n")]
+#[case::now_a_string("message M {} // leverage\n", "option o = \"    leverage\";\n")]
+#[case::now_code("message M {} // leverage\n", "message M {}    leverage;\n")]
 #[case::now_directive_text("//     leverage\n", "// <!--leverage -->\n")]
 fn a_stale_fix_cannot_rewrite_text_that_was_a_comment(#[case] before: &str, #[case] after: &str) {
     let e = swaps();
     let doc = e
-        .lint(&Input::comments("f", before, Language::Rust))
+        .lint(&Input::comments("f", before, Language::Proto))
         .unwrap();
     assert_eq!(doc.findings.len(), 1);
     assert_eq!(before.find("leverage"), after.find("leverage"));
-    let report =
-        fix_document(&e, &Input::comments("f", after, Language::Rust), &doc, None).unwrap();
+    let report = fix_document(
+        &e,
+        &Input::comments("f", after, Language::Proto),
+        &doc,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.text, after);
     assert_eq!(report.applied, 0);
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
@@ -553,17 +594,17 @@ fn a_stale_fix_cannot_rewrite_text_that_was_a_comment(#[case] before: &str, #[ca
 /// past three columns would read as an indented code block with the decoration kept.
 #[rstest]
 #[case::doc_comment(
-    Language::Rust,
+    Language::Proto,
     "/// [docs](leverage.md) leverage it\n",
     "/// [docs](leverage.md) use it\n"
 )]
 #[case::trailing_comment(
-    Language::Rust,
-    "let x = 1; // [docs](leverage.md) leverage it\n",
-    "let x = 1; // [docs](leverage.md) use it\n"
+    Language::Proto,
+    "message M {} // [docs](leverage.md) leverage it\n",
+    "message M {} // [docs](leverage.md) use it\n"
 )]
 #[case::block_doc_comment(
-    Language::Rust,
+    Language::Proto,
     "/**\n      * [docs](leverage.md) leverage it\n      */\n",
     "/**\n      * [docs](leverage.md) use it\n      */\n"
 )]
@@ -589,19 +630,19 @@ fn a_relative_destination_in_a_comment_is_protected(
     "// See [the text][leverage] for more.\n//\n// [leverage]: https://example.com/docs\n"
 )]
 #[case::definition_in_another_comment(
-    "// See [leverage] for more.\nlet x = 1;\n// [leverage]: https://example.com/docs\n"
+    "// See [leverage] for more.\nmessage M {}\n// [leverage]: https://example.com/docs\n"
 )]
 #[case::collapsed_in_another_comment(
-    "// See [leverage][] for more.\nlet x = 1;\n// [leverage]: https://example.com/docs\n"
+    "// See [leverage][] for more.\nmessage M {}\n// [leverage]: https://example.com/docs\n"
 )]
 #[case::explicit_in_another_comment(
-    "// See [the text][leverage] for more.\nlet x = 1;\n// [leverage]: https://example.com/docs\n"
+    "// See [the text][leverage] for more.\nmessage M {}\n// [leverage]: https://example.com/docs\n"
 )]
 #[case::case_folded_label(
-    "// See [leverage \u{df}] for more.\nlet x = 1;\n// [leverage SS]: https://example.com/docs\n"
+    "// See [leverage \u{df}] for more.\nmessage M {}\n// [leverage SS]: https://example.com/docs\n"
 )]
 fn a_reference_link_and_its_definition_are_protected(#[case] source: &str) {
-    let report = fixed(Language::Rust, source);
+    let report = fixed(Language::Proto, source);
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
     assert_eq!(report.skipped.len(), 2);
@@ -616,7 +657,7 @@ fn a_reference_link_and_its_definition_are_protected(#[case] source: &str) {
 /// Brackets with no definition in any comment are prose, and a fix rewrites them.
 #[test]
 fn an_unresolved_reference_is_prose() {
-    let report = fixed(Language::Rust, "// See [leverage] for more.\n");
+    let report = fixed(Language::Proto, "// See [leverage] for more.\n");
     assert_eq!(report.text, "// See [use] for more.\n");
     assert_eq!(report.applied, 1);
 }
@@ -625,11 +666,11 @@ fn an_unresolved_reference_is_prose() {
 /// comment, past executable code, is still a link.
 #[test]
 fn an_open_fence_in_one_comment_does_not_hide_a_link_in_the_next() {
-    let source = "// ```\nlet x = 1;\n// [docs](leverage.md) leverage it\n";
-    let report = fixed(Language::Rust, source);
+    let source = "// ```\nmessage M {}\n// [docs](leverage.md) leverage it\n";
+    let report = fixed(Language::Proto, source);
     assert_eq!(
         report.text,
-        "// ```\nlet x = 1;\n// [docs](leverage.md) use it\n"
+        "// ```\nmessage M {}\n// [docs](leverage.md) use it\n"
     );
     assert_eq!(report.applied, 1);
     assert_eq!(report.skipped.len(), 1);
