@@ -137,7 +137,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 - Adding an index grants no trust. A key an index lists is for display, and a pin belongs to a pair of registry host and namespace, whichever index lists the plugin (plugin-index.md, section 10).
 - A later version of this contract specifies the output of `plugins build` and `plugins publish`.
 
-The authoring commands `plugins new`, `plugins validate` and `plugins test` work on a plugin in place, in the directory of its author. They read no lockfile, store, trust store or project config, and they use no network. A project config in the working directory or above it, valid or not, does not change what they do.
+The authoring commands `plugins new`, `plugins validate` and `plugins test` work on a plugin in place, in the directory of its author. They read no lockfile, store or trust store, and they use no network. They look for no project config: a `slopvac.toml` in the working directory or above it, valid or not, does not change what they do. The configs that the plugin provides are files of the plugin, and `validate` checks them as the next list says.
 
 `plugins new <name> [--kind data|code] [--dir <path>]` creates a data plugin. It writes into `--dir`, or into a new directory `<name>` under the working directory. It writes these files:
 
@@ -157,7 +157,7 @@ A file that the command cannot write stops it with `plugin-write-failed`, exit 2
 
 `plugins validate [path]` loads the plugin in `path`, by default the working directory. It loads it the way a lint run loads a synced plugin, with these checks:
 
-- the manifest, and every file that `provides` lists, against their schemas. A config file is loaded as a project config that extends it would load it;
+- the manifest, and every file that `provides` lists, against their schemas. A config file is checked on its own against the config schema: its keys, their types and their values. Nothing it names is resolved, neither a config it extends nor a style it lists, because both depend on the project that extends it and on the plugins that project syncs. A lint run that extends the config checks them. Two configs with the same file stem give `plugin-invalid`, because a project names a config `<plugin>:<stem>` and would reach only the first;
 - the `slopvac_api` of the manifest, which this slopvac must implement (`plugin-api-unsupported`), and each requirement on `core`, which this slopvac's version must meet (`plugin-requirement-unmet`). A requirement on another plugin is not checked, because no lockfile names that plugin;
 - the path rules of section 1;
 - the load budgets;

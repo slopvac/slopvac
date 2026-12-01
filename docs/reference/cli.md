@@ -533,7 +533,7 @@ Create the files of a new plugin.
 
 #### `slopvac plugins validate`
 
-Check a plugin's files against their schemas.
+Check a plugin's files against their schemas. A config it provides is checked on its own: a config it extends and a style it lists are not resolved.
 
 | Argument | Description |
 | --- | --- |

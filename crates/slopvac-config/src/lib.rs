@@ -36,7 +36,7 @@ pub use discover::Discovery;
 pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
 pub use level::Level;
-pub use load::{LoadedConfig, load, load_labeled, load_text};
+pub use load::{LoadedConfig, check_text, load, load_labeled, load_text};
 pub use messages::{
     document_size_message, error_entries, help_migrate, phrase_entries, text_entries,
 };

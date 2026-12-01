@@ -65,7 +65,9 @@ pub(crate) enum CliText {
     HelpNew,
     /// Help for `plugins validate`.
     #[code("plugins-help-validate")]
-    #[text("Check a plugin's files against their schemas.")]
+    #[text(
+        "Check a plugin's files against their schemas. A config it provides is checked on its own: a config it extends and a style it lists are not resolved."
+    )]
     HelpValidate,
     /// Help for `plugins test`.
     #[code("plugins-help-test")]

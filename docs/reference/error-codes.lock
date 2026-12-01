@@ -194,6 +194,7 @@ cli-output-report-path text
 cli-owners-output-failed text
 cli-plugins-author-output-failed text
 cli-plugins-author-problem text
+cli-plugins-config-name-taken text
 cli-plugins-new-next text
 cli-plugins-new-wrote text
 cli-plugins-valid text

@@ -79,6 +79,18 @@ pub(super) enum AuthorText {
         /// What went wrong, such as `broken pipe`.
         kind: String,
     },
+    /// Two configs of a plugin have the same file stem, so `<plugin>:<name>` reaches only the
+    /// first of them.
+    #[code("cli-plugins-config-name-taken")]
+    #[text("{first} and {second} are both the config {name}; give each config its own file name.")]
+    ConfigNameTaken {
+        /// The first config with the name.
+        first: String,
+        /// The next config with the same name.
+        second: String,
+        /// The name a project extends: `<plugin>:<stem>`.
+        name: String,
+    },
     /// `plugins new` wrote a file.
     #[code("cli-plugins-new-wrote")]
     #[text("wrote {path}")]
