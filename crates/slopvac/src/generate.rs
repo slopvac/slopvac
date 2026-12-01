@@ -53,7 +53,13 @@ fn section(out: &mut String, cmd: &Command, path: &str, depth: usize) {
     }
     let args: Vec<_> = cmd
         .get_arguments()
-        .filter(|a| !a.is_hide_set() && a.get_id() != "help" && a.get_id() != "version")
+        .filter(|a| {
+            !a.is_hide_set()
+                && a.get_id() != "help"
+                // Leave out clap's own `--version` flag. An option that a command defines under
+                // the id `version`, such as `plugins add --version`, is listed.
+                && !matches!(a.get_action(), clap::ArgAction::Version)
+        })
         .collect();
     if !args.is_empty() {
         out.push_str("| Argument | Description |\n| --- | --- |\n");
