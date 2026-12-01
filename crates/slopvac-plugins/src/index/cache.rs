@@ -84,7 +84,9 @@ impl CachedIndex {
         self.floor.as_ref()
     }
 
-    pub(super) fn into_index(self) -> Index {
+    /// The cached document, taken by value.
+    #[must_use]
+    pub fn into_index(self) -> Index {
         self.index
     }
 }
