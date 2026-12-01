@@ -3,9 +3,10 @@
 //! `index_signed.rs`, and the cache and the merge theirs in `index_cache.rs`.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+mod log_capture;
 mod oci_server;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use slopvac_plugins::index::{
     Index, IndexCache, IndexNotice, IndexRead, IndexReader, IndexSpec, MAX_INDEX_BYTES,
     MEDIA_PLUGIN_INDEX,
 };
-use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest};
+use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, OciError};
 use slopvac_plugins::sign::{MEDIA_MINISIG, MEDIA_STATEMENT};
 use slopvac_plugins::sync::Network;
 
@@ -84,7 +85,7 @@ fn i20_a_failed_fetch_shows_the_cache_with_a_notice(#[case] status: u16, #[case]
     let (_server, source) = https_index(status, body);
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
-    cache.write("acme", &source, EARLIER, &one(), None).unwrap();
+    cache.write("acme", &source, EARLIER, &one()).unwrap();
     let client = online();
     let r = read(
         &cache,
@@ -124,7 +125,7 @@ fn i21_offline_reads_only_the_caches() {
     let cache = IndexCache::new(dir.path());
     // Nothing listens here, so a connection attempt would fail the cached read.
     let (a, b) = ("https://127.0.0.1:9/a.json", "https://127.0.0.1:9/b.json");
-    cache.write("one", a, EARLIER, &one(), None).unwrap();
+    cache.write("one", a, EARLIER, &one()).unwrap();
     let r = read(&cache, &IndexSpec::extra("one", a), Network::Offline);
     assert_eq!(
         (r.index(), r.notice(), r.cached_at()),
@@ -228,7 +229,7 @@ fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick:
     let (_server, good) = https_index(200, one().to_json().into_bytes());
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
-    cache.write("slow", &slow, EARLIER, &one(), None).unwrap();
+    cache.write("slow", &slow, EARLIER, &one()).unwrap();
     let client = Client::with_recv_timeout_for_tests(Box::new(Anonymous), Duration::from_secs(1));
     let network = Network::Online(&client);
     let started = Instant::now();
@@ -246,4 +247,99 @@ fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick:
     assert_eq!(reads[0].notice(), Some(IndexNotice::FetchFailed));
     assert_eq!(reads[0].cached_at(), Some(EARLIER));
     assert_eq!((reads[1].index(), reads[1].notice()), (Some(&one()), None));
+}
+
+// ---- what a refused extra index logs, and the download cap ----
+
+#[test]
+fn a_refused_extra_index_logs_no_text_from_its_document() {
+    let marker = "LEAKED-FROM-THE-DOCUMENT";
+    let body = format!(r#"{{"schema_version":3,"plugins":[{{"id":"{marker}"}}]}}"#);
+    let (_server, source) = https_index(200, body.into_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    let capture = log_capture::Capture::default();
+    let r = tracing::subscriber::with_default(capture.clone(), || {
+        read(
+            &cache,
+            &IndexSpec::extra("acme", &source),
+            Network::Online(&online()),
+        )
+    });
+    assert_eq!(r.notice(), Some(IndexNotice::FetchFailed));
+    let events = capture.events();
+    assert!(!events.is_empty(), "the refusal is logged");
+    for (_, fields) in events {
+        for (name, value) in fields {
+            assert!(!value.contains(marker), "{name} = {value}");
+        }
+    }
+}
+
+/// A sink that counts what it is given and keeps none of it.
+#[derive(Default)]
+struct Counted(usize);
+
+impl Write for Counted {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_download_whose_content_length_is_over_the_cap_is_refused_before_its_body() {
+    let (_server, url) = https_index(200, vec![b' '; 4097]);
+    let mut sink = Counted::default();
+    let err = online().download(&url, 4096, &mut sink).unwrap_err();
+    assert!(matches!(err, OciError::TooLarge { .. }), "{err:?}");
+    assert_eq!(sink.0, 0, "no byte of the body reaches the sink");
+}
+
+/// A host that sends `len` bytes with no `Content-Length` and then closes.
+fn unsized_host(len: usize) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(mut conn) = conn else { continue };
+            let mut reader = BufReader::new(conn.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let head = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+            let _ = conn.write_all(head.as_bytes());
+            let _ = conn.write_all(&vec![b' '; len]);
+        }
+    });
+    format!("https://{addr}/index.json")
+}
+
+#[test]
+fn an_unsized_download_over_the_cap_never_gives_the_sink_more_than_the_cap() {
+    let url = unsized_host(64 * 1024);
+    let mut sink = Counted::default();
+    let err = online().download(&url, 4096, &mut sink).unwrap_err();
+    assert!(matches!(err, OciError::TooLarge { .. }), "{err:?}");
+    assert!(sink.0 <= 4096, "the sink got {} bytes", sink.0);
+    let mut buf = Vec::new();
+    let _ = online().download(&url, 4096, &mut buf);
+    assert!(
+        buf.len() <= 4096 && buf.capacity() <= 8192,
+        "{} of {}",
+        buf.len(),
+        buf.capacity()
+    );
+}
+
+#[test]
+fn an_unsized_download_at_the_cap_is_accepted() {
+    let url = unsized_host(4096);
+    let mut sink = Counted::default();
+    online().download(&url, 4096, &mut sink).unwrap();
+    assert_eq!(sink.0, 4096);
 }

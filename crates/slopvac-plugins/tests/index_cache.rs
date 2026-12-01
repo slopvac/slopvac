@@ -5,8 +5,8 @@
 use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
-    Index, IndexCache, IndexCacheError, IndexEntry, IndexFloor, PackKind, PublisherKey,
-    merge_search,
+    Index, IndexCache, IndexCacheError, IndexEntry, IndexEvidence, IndexFloor, PackKind,
+    PublisherKey, merge_search,
 };
 
 const NOW: &str = "2026-12-01T10:00:00Z";
@@ -125,7 +125,7 @@ fn a_cached_index_reads_back_with_its_fetch_time() {
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
     cache
-        .write("acme", "https://a.example/i.json", EARLIER, &one(), None)
+        .write("acme", "https://a.example/i.json", EARLIER, &one())
         .unwrap();
     let back = cache
         .read("acme", "https://a.example/i.json", false)
@@ -139,7 +139,7 @@ fn i24_a_changed_source_discards_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
     cache
-        .write("acme", "https://a.example/i.json", EARLIER, &one(), None)
+        .write("acme", "https://a.example/i.json", EARLIER, &one())
         .unwrap();
     assert!(
         cache
@@ -176,13 +176,19 @@ fn the_cached_floor_never_falls() {
     let src = "oci://ghcr.io/slopvac/plugin-index";
     let high = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
     cache
-        .write("slopvac", src, NOW, &one(), Some(&high))
+        .write_default(
+            "slopvac",
+            src,
+            NOW,
+            &IndexEvidence::for_tests(&one(), high.clone()),
+        )
         .unwrap();
     for low in [
         IndexFloor::new("1.0.4", "2026-11-06T00:00:00Z"),
         IndexFloor::new("1.0.6", "2026-11-04T00:00:00Z"),
     ] {
-        let refused = cache.write("slopvac", src, NOW, &Index::default(), Some(&low));
+        let low = IndexEvidence::for_tests(&Index::default(), low);
+        let refused = cache.write_default("slopvac", src, NOW, &low);
         assert!(
             matches!(refused, Err(IndexCacheError::BelowFloor)),
             "{refused:?}"
