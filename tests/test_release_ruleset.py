@@ -50,13 +50,22 @@ def ruleset(
 
 
 def fake_api(
-    rulesets: list[dict], *, summary_only_fields=("id", "target", "enforcement")
+    rulesets: list[dict],
+    *,
+    summary_only_fields=("id", "target", "enforcement"),
+    apps: dict[str, int] | None = None,
 ):
     """List endpoint returns summaries without rules; the item endpoint returns everything."""
 
     def runner(argv):
         assert argv[:2] == ["gh", "api"]
         path = argv[-1]
+        if path.startswith("apps/"):
+            slug = path.removeprefix("apps/")
+            known = apps or {}
+            if slug not in known:
+                raise RuntimeError("gh api failed: HTTP 404: Not Found")
+            return json.dumps({"id": known[slug], "slug": slug})
         if "/rulesets?" in path:
             query = dict(p.split("=") for p in path.split("?")[1].split("&"))
             page, per_page = int(query["page"]), int(query["per_page"])
@@ -73,9 +82,41 @@ def pinned(rulesets):
     return {r["id"]: datetime.fromisoformat(r["updated_at"]) for r in rulesets}
 
 
-def check(rulesets, tag="v3.0.0", pins=None):
-    pins = pinned(rulesets) if pins is None else pins
-    rs.check_tag_protection(tag, "o/r", fake_api(rulesets), pins)
+APP_ID = 4242
+APP_SLUG = "slopvac-release"
+
+
+def creation_ruleset(id_=900, *, bypass=None, **kwargs):
+    """The creation-only plugin ruleset; pass ``bypass`` for the admin view."""
+    kwargs.setdefault("include", ("refs/tags/plugin-*",))
+    return ruleset(id_, rules=["creation"], bypass=bypass, **kwargs)
+
+
+def _creation_only(r):
+    return [rule["type"] for rule in r["rules"]] == ["creation"]
+
+
+def check(
+    rulesets,
+    tag="v3.0.0",
+    pins=None,
+    creation=True,
+    creator: int | None = APP_ID,
+    creation_pins=None,
+):
+    """Check ``tag``; a plugin tag gets the pinned creation ruleset unless ``creation`` is False.
+
+    Creation-only rulesets are pinned under the release App (``creator``), the rest
+    as immutability rulesets, unless ``pins`` or ``creation_pins`` say otherwise.
+    """
+    if creation and tag.startswith("plugin-"):
+        rulesets = [*rulesets, creation_ruleset()]
+    if pins is None:
+        pins = pinned([r for r in rulesets if not _creation_only(r)])
+    if creation_pins is None:
+        creation_pins = pinned([r for r in rulesets if _creation_only(r)])
+    pin = None if creator is None else rs.Creator(creator, creation_pins)
+    rs.check_tag_protection(tag, "o/r", fake_api(rulesets), pins, pin)
 
 
 def test_an_active_tag_ruleset_with_all_three_rules_passes():
@@ -466,23 +507,37 @@ def test_the_update_pins_command_exits_one_with_the_hint_when_refused(
 
 
 PLUGIN_RULESET = {"include": ["refs/tags/plugin-*"], **ADMIN_VIEW}
+APP = actor("Integration", APP_ID)
+CREATION_ADMIN_VIEW = creation_ruleset(bypass=[APP])
+
+
+def pin_plugins(rulesets, path, specs, release_app: str | None = APP_SLUG):
+    api = fake_api(rulesets, apps={APP_SLUG: APP_ID})
+    rs.update_pins("o/r", api, path, specs, release_app)
 
 
 def test_update_pins_for_all_specs_pins_both_rulesets(tmp_path):
     release = ruleset(7, **ADMIN_VIEW)
     plugin = ruleset(8, **PLUGIN_RULESET)
     path = tmp_path / "pins.json"
-    rs.update_pins("o/r", fake_api([release, plugin]), path, list(rs.SPECS.values()))
+    pin_plugins([release, plugin, CREATION_ADMIN_VIEW], path, list(rs.SPECS.values()))
     written = json.loads(path.read_text(encoding="utf-8"))
     assert sorted(written["rulesets"]) == ["7", "8"]
+    assert written["plugin_tag_creator"] == {
+        "app_slug": APP_SLUG,
+        "app_id": APP_ID,
+        "rulesets": {"900": {"name": "ruleset 900", "updated_at": STAMP}},
+    }
 
 
 def test_update_pins_for_the_plugin_spec_skips_the_release_ruleset(tmp_path):
     release = ruleset(7, **ADMIN_VIEW)
     plugin = ruleset(8, **PLUGIN_RULESET)
     path = tmp_path / "pins.json"
-    rs.update_pins("o/r", fake_api([release, plugin]), path, [rs.PLUGIN])
-    assert sorted(json.loads(path.read_text(encoding="utf-8"))["rulesets"]) == ["8"]
+    pin_plugins([release, plugin, CREATION_ADMIN_VIEW], path, [rs.PLUGIN])
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert sorted(written["rulesets"]) == ["8"]
+    assert sorted(written["plugin_tag_creator"]["rulesets"]) == ["900"]
 
 
 def test_update_pins_refuses_when_a_spec_has_no_ruleset(tmp_path):
@@ -500,8 +555,10 @@ def test_update_pins_refuses_when_a_spec_has_no_ruleset(tmp_path):
 def test_one_wide_ruleset_pins_once_and_serves_both_specs(tmp_path):
     wide = ruleset(7, include=["refs/tags/*"], **ADMIN_VIEW)
     path = tmp_path / "pins.json"
-    rs.update_pins("o/r", fake_api([wide]), path, list(rs.SPECS.values()))
-    assert sorted(json.loads(path.read_text(encoding="utf-8"))["rulesets"]) == ["7"]
+    pin_plugins([wide, CREATION_ADMIN_VIEW], path, list(rs.SPECS.values()))
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert sorted(written["rulesets"]) == ["7"]
+    assert sorted(written["plugin_tag_creator"]["rulesets"]) == ["900"]
 
 
 @pytest.mark.parametrize(
@@ -511,7 +568,293 @@ def test_one_wide_ruleset_pins_once_and_serves_both_specs(tmp_path):
 def test_the_update_pins_command_selects_specs(monkeypatch, flags, expected):
     seen = []
     monkeypatch.setattr(
-        rs, "update_pins", lambda repo, specs: seen.append([s.key for s in specs])
+        rs,
+        "update_pins",
+        lambda repo, specs, release_app: seen.append([s.key for s in specs]),
     )
     assert rs.main(["update-pins", "--repo", "o/r", *flags]) == 0
     assert seen == [expected]
+
+
+# --- plugin tag creation: a creation-only ruleset with the release App bypass -------
+
+PLUGIN_TAG = "plugin-example-v1.0.0"
+
+
+def test_a_plugin_tag_without_a_creation_ruleset_fails():
+    with pytest.raises(ValueError, match="rules: creation"):
+        check([ruleset(include=["refs/tags/plugin-*"])], tag=PLUGIN_TAG, creation=False)
+
+
+def test_a_release_tag_needs_no_creation_ruleset():
+    check([ruleset()])
+
+
+def test_an_unpinned_creation_ruleset_does_not_count():
+    immutable = ruleset(include=["refs/tags/plugin-*"])
+    creation = creation_ruleset()
+    with pytest.raises(ValueError, match="creation.*ruleset 900 is not pinned"):
+        check(
+            [immutable, creation],
+            tag=PLUGIN_TAG,
+            pins=pinned([immutable]),
+            creation=False,
+            creation_pins={},
+        )
+
+
+def test_the_admin_view_of_the_creation_ruleset_passes_with_the_pinned_app():
+    immutable = ruleset(include=["refs/tags/plugin-*"], bypass=[ADMIN])
+    creation = creation_ruleset(bypass=[APP, ADMIN])
+    check([immutable, creation], tag=PLUGIN_TAG, creation=False)
+
+
+@pytest.mark.parametrize(
+    "bypass",
+    [
+        [actor("Integration", 1)],  # another App
+        [APP, actor("Team", 77)],
+        [actor("Integration", APP_ID, "pull_request")],
+        [ADMIN],  # admin-only: nothing proves the pinned App is the creator
+        [],
+    ],
+)
+def test_a_creation_ruleset_with_another_bypass_is_rejected(bypass):
+    immutable = ruleset(include=["refs/tags/plugin-*"], bypass=[ADMIN])
+    creation = creation_ruleset(bypass=bypass)
+    with pytest.raises(
+        ValueError, match="ruleset 900 does not limit creation to the pinned release App"
+    ):
+        check([immutable, creation], tag=PLUGIN_TAG, creation=False)
+
+
+def test_the_app_bypass_is_never_allowed_on_an_immutability_ruleset():
+    both = ruleset(
+        include=["refs/tags/plugin-*"], rules=[*ALL_RULES, "creation"], bypass=[APP]
+    )
+    with pytest.raises(ValueError, match="ruleset 1 has a bypass for a non-admin actor"):
+        check([both], tag=PLUGIN_TAG, creation=False)
+
+
+def test_update_pins_for_plugins_needs_the_release_app(tmp_path):
+    path = tmp_path / "pins.json"
+    plugin = ruleset(8, **PLUGIN_RULESET)
+    with pytest.raises(ValueError, match="--release-app"):
+        pin_plugins([plugin, CREATION_ADMIN_VIEW], path, [rs.PLUGIN], release_app=None)
+    assert not path.exists()
+
+
+def test_update_pins_refuses_when_no_creation_ruleset_exists(tmp_path):
+    path = tmp_path / "pins.json"
+    with pytest.raises(ValueError, match="no active creation-only tag ruleset"):
+        pin_plugins([ruleset(8, **PLUGIN_RULESET)], path, [rs.PLUGIN])
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "bypass",
+    [
+        [],
+        [ADMIN],
+        [actor("Integration", 1)],
+        [APP, actor("User", 9)],
+        [actor("Integration", APP_ID, "pull_request")],
+    ],
+)
+def test_update_pins_refuses_a_creation_ruleset_without_only_the_app(tmp_path, bypass):
+    path = tmp_path / "pins.json"
+    creation = creation_ruleset(bypass=bypass)
+    with pytest.raises(ValueError, match=f"must list the release App \\(id {APP_ID}\\)"):
+        pin_plugins([ruleset(8, **PLUGIN_RULESET), creation], path, [rs.PLUGIN])
+    assert not path.exists()
+
+
+def test_update_pins_refuses_a_creation_ruleset_with_other_rules(tmp_path):
+    path = tmp_path / "pins.json"
+    creation = ruleset(
+        900,
+        include=["refs/tags/plugin-*"],
+        rules=["creation", "required_signatures"],
+        bypass=[APP],
+    )
+    with pytest.raises(ValueError, match="rules besides creation"):
+        pin_plugins([ruleset(8, **PLUGIN_RULESET), creation], path, [rs.PLUGIN])
+
+
+def test_update_pins_refuses_when_the_creation_ruleset_hides_bypass_actors(tmp_path):
+    path = tmp_path / "pins.json"
+    with pytest.raises(ValueError, match="admin token"):
+        pin_plugins([ruleset(8, **PLUGIN_RULESET), creation_ruleset()], path, [rs.PLUGIN])
+
+
+@pytest.mark.parametrize("slug", ["unknown-app", "Bad Slug", "../repos"])
+def test_update_pins_refuses_an_app_slug_github_does_not_know(tmp_path, slug):
+    path = tmp_path / "pins.json"
+    with pytest.raises((ValueError, RuntimeError)):
+        pin_plugins(
+            [ruleset(8, **PLUGIN_RULESET), CREATION_ADMIN_VIEW],
+            path,
+            [rs.PLUGIN],
+            release_app=slug,
+        )
+    assert not path.exists()
+
+
+def test_pins_written_for_plugins_round_trip_into_check(tmp_path):
+    immutable = ruleset(8, **PLUGIN_RULESET)
+    path = tmp_path / "pins.json"
+    pin_plugins([immutable, CREATION_ADMIN_VIEW], path, [rs.PLUGIN])
+    # The release token sees neither bypass list and cannot bypass either ruleset.
+    reader_view = [
+        ruleset(8, include=["refs/tags/plugin-*"]),
+        creation_ruleset(),
+    ]
+    creator = rs.load_creator("o/r", path)
+    assert creator == rs.Creator(APP_ID, {900: datetime.fromisoformat(STAMP)})
+    rs.check_tag_protection(
+        PLUGIN_TAG, "o/r", fake_api(reader_view), rs.load_pins("o/r", path), creator
+    )
+
+
+CREATION_PIN = {"900": {"name": "c", "updated_at": STAMP}}
+
+
+@pytest.mark.parametrize(
+    "creator",
+    [
+        {"app_id": "4242", "rulesets": CREATION_PIN},
+        {"app_id": True, "rulesets": CREATION_PIN},
+        "4242",
+        {"app_id": APP_ID},
+        {"app_id": APP_ID, "rulesets": {}},
+        {"app_id": APP_ID, "rulesets": {"900": {"updated_at": "yesterday"}}},
+    ],
+)
+def test_a_malformed_creator_pin_is_refused(tmp_path, creator):
+    path = tmp_path / "pins.json"
+    path.write_text(
+        json.dumps({"repo": "o/r", "rulesets": {}, "plugin_tag_creator": creator}),
+        encoding="utf-8",
+    )
+    with pytest.raises((TypeError, ValueError), match="plugin_tag_creator"):
+        rs.load_creator("o/r", path)
+
+
+def test_the_update_pins_command_passes_the_release_app(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        rs,
+        "update_pins",
+        lambda repo, specs, release_app: seen.append(release_app),
+    )
+    assert rs.main(["update-pins", "--repo", "o/r", "--release-app", APP_SLUG]) == 0
+    assert seen == [APP_SLUG]
+
+
+@pytest.mark.parametrize("can_bypass", ["always", "pull_requests_only"])
+def test_the_release_app_may_read_its_own_creation_ruleset(can_bypass):
+    # release.yml reads rulesets with a release App token; the App bypasses creation.
+    immutable = ruleset(include=["refs/tags/plugin-*"])
+    creation = creation_ruleset(can_bypass=can_bypass)
+    check([immutable, creation], tag=PLUGIN_TAG, creation=False)
+
+
+def test_a_bypassable_ruleset_with_creation_and_immutability_rules_is_rejected():
+    both = ruleset(
+        include=["refs/tags/plugin-*"], rules=[*ALL_RULES, "creation"], can_bypass="always"
+    )
+    with pytest.raises(ValueError, match="lets the reading token bypass it"):
+        check([both], tag=PLUGIN_TAG, creation=False)
+
+
+# --- review of #891: creation counts only from a creation pin vetted for the App -----
+
+COMBINED = [*ALL_RULES, "creation"]
+
+
+@pytest.mark.parametrize("bypass", [None, [ADMIN], []], ids=["hidden", "admin", "empty"])
+def test_creation_from_an_immutability_pin_without_a_creator_pin_fails(bypass):
+    # An admin-only ruleset with every rule, and no release App pinned at all.
+    both = ruleset(include=["refs/tags/plugin-*"], rules=COMBINED, bypass=bypass)
+    with pytest.raises(ValueError, match="rules: creation.*no release App is pinned"):
+        check([both], tag=PLUGIN_TAG, creation=False, creator=None)
+
+
+@pytest.mark.parametrize("bypass", [None, [ADMIN]], ids=["hidden", "admin"])
+def test_creation_from_an_immutability_pin_does_not_count_with_a_creator_pin(bypass):
+    both = ruleset(include=["refs/tags/plugin-*"], rules=COMBINED, bypass=bypass)
+    with pytest.raises(ValueError, match="rules: creation"):
+        check([both], tag=PLUGIN_TAG, creation=False, creation_pins={})
+
+
+@pytest.mark.parametrize("bypass", [None, [ADMIN]], ids=["hidden", "admin"])
+def test_a_creation_only_ruleset_pinned_as_immutability_does_not_count(bypass):
+    immutable = ruleset(include=["refs/tags/plugin-*"])
+    creation = creation_ruleset(bypass=bypass)
+    with pytest.raises(ValueError, match="rules: creation"):
+        check(
+            [immutable, creation],
+            tag=PLUGIN_TAG,
+            pins=pinned([immutable, creation]),
+            creation=False,
+            creation_pins={},
+        )
+
+
+def test_a_proper_creation_ruleset_without_a_creator_pin_fails():
+    immutable = ruleset(include=["refs/tags/plugin-*"])
+    with pytest.raises(ValueError, match="no release App is pinned"):
+        check([immutable], tag=PLUGIN_TAG, creator=None)
+
+
+def test_a_creation_pin_edited_since_pinning_is_rejected():
+    immutable = ruleset(include=["refs/tags/plugin-*"])
+    creation = creation_ruleset(updated_at="2026-11-18T00:00:00+00:00")
+    with pytest.raises(ValueError, match="ruleset 900 changed since it was pinned"):
+        check(
+            [immutable, creation],
+            tag=PLUGIN_TAG,
+            creation=False,
+            creation_pins=pinned([creation_ruleset()]),
+        )
+
+
+SCOPES = [
+    pytest.param({"include": ["~ALL"]}, id="all"),
+    pytest.param({"include": ["refs/tags/*"]}, id="all-tags"),
+    pytest.param({"include": ["refs/tags/plugin-*", "refs/tags/rc/v*"]}, id="extra"),
+    pytest.param({"include": ["refs/tags/plugin-example-*"]}, id="narrower"),
+    pytest.param(
+        {"include": ["refs/tags/plugin-*"], "exclude": ["refs/tags/plugin-x-*"]},
+        id="exclude",
+    ),
+]
+
+
+@pytest.mark.parametrize("scope", SCOPES)
+def test_a_creation_pin_outside_the_exact_plugin_scope_is_rejected(scope):
+    immutable = ruleset(include=["refs/tags/plugin-*"])
+    creation = creation_ruleset(**scope)
+    with pytest.raises(ValueError, match="ruleset 900 must include exactly refs/tags/plugin-"):
+        check([immutable, creation], tag=PLUGIN_TAG, creation=False)
+
+
+@pytest.mark.parametrize("scope", SCOPES)
+def test_update_pins_refuses_a_creation_ruleset_outside_the_exact_plugin_scope(
+    tmp_path, scope
+):
+    path = tmp_path / "pins.json"
+    creation = creation_ruleset(bypass=[APP], **scope)
+    with pytest.raises(ValueError, match="ruleset 900 must include exactly refs/tags/plugin-"):
+        pin_plugins([ruleset(8, **PLUGIN_RULESET), creation], path, [rs.PLUGIN])
+    assert not path.exists()
+
+
+def test_update_pins_ignores_creation_rulesets_for_other_tags(tmp_path):
+    candidates = creation_ruleset(901, include=["refs/tags/rc/v*"], bypass=[ADMIN])
+    path = tmp_path / "pins.json"
+    pin_plugins(
+        [ruleset(8, **PLUGIN_RULESET), CREATION_ADMIN_VIEW, candidates], path, [rs.PLUGIN]
+    )
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert sorted(written["plugin_tag_creator"]["rulesets"]) == ["900"]
