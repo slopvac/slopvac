@@ -79,6 +79,57 @@ pub fn python() -> PathBuf {
     panic!("no usable python3 on PATH");
 }
 
+/// The oldest Python the SDK supports.
+pub const SDK_PYTHON: (u32, u32) = (3, 11);
+
+/// A `python3` that can run the Python SDK, or `None` when the local one is too old.
+///
+/// Only a version the probe reads may skip: a probe that fails panics. In CI (`CI` set) an old
+/// Python panics too, so the SDK tests never skip there. Outside CI the skip prints why.
+pub fn sdk_python() -> Option<PathBuf> {
+    let py = python();
+    let out = Command::new(&py)
+        .env_clear()
+        .args(["-c", "import sys; print(*sys.version_info[:2])"])
+        .output()
+        .unwrap_or_else(|e| panic!("running {}: {e}", py.display()));
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{} -c failed: {}",
+        py.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut parts = text.split_whitespace().map(str::parse::<u32>);
+    let version = match (parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor)), None) => (major, minor),
+        _ => panic!("{} printed an unreadable version: {text:?}", py.display()),
+    };
+    if version >= SDK_PYTHON {
+        return Some(py);
+    }
+    let why = format!(
+        "{} is Python {}.{}; the SDK needs {}.{} or later",
+        py.display(),
+        version.0,
+        version.1,
+        SDK_PYTHON.0,
+        SDK_PYTHON.1
+    );
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "{why}: CI must run the SDK tests"
+    );
+    #[expect(
+        clippy::print_stderr,
+        reason = "a local skip must say why on the test output"
+    )]
+    {
+        eprintln!("skipped: {why}");
+    }
+    None
+}
+
 pub fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_plugin.py")
 }
