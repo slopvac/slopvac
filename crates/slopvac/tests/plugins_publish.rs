@@ -1,0 +1,207 @@
+//! `slopvac plugins publish` through the installed binary, up to the network: the build output
+//! it reads, the signature it checks the way sync checks it, and the codes of its refusals
+//! (plugins.md, section 8). The push itself, its refusals and the round trip through sync run
+//! against a local registry in `slopvac-plugins/tests/publish.rs`.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+#[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
+mod signed_fixture;
+
+use snapbox::cmd::{Command, cargo_bin};
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use signed_fixture::Key;
+
+const TO: &str = "oci://ghcr.io/acme/slopvac-acme";
+/// 2023-11-14T22:13:20Z.
+const EPOCH: &str = "1700000000";
+
+/// A working directory and per-user directories that belong to one test.
+struct Sandbox {
+    dir: tempfile::TempDir,
+}
+
+/// What one run of the binary gave.
+struct Ran {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+impl Ran {
+    fn code(self, want: i32) -> Self {
+        assert_eq!(
+            self.code,
+            Some(want),
+            "stdout:\n{}\nstderr:\n{}",
+            self.out,
+            self.err
+        );
+        self
+    }
+
+    fn stderr_starts(self, prefix: &str) -> Self {
+        assert!(
+            self.err.starts_with(prefix),
+            "{prefix:?} does not start\n{}",
+            self.err
+        );
+        self
+    }
+
+    fn stderr_has(self, needle: &str) -> Self {
+        assert!(self.err.contains(needle), "{needle:?} not in\n{}", self.err);
+        self
+    }
+}
+
+impl Sandbox {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join("work")).unwrap();
+        Self { dir }
+    }
+
+    fn work(&self) -> PathBuf {
+        self.dir.path().join("work")
+    }
+
+    fn slopvac(&self, args: &[&str]) -> Ran {
+        let home = self.dir.path().join("home");
+        let mut cmd = Command::new(cargo_bin!("slopvac"))
+            .current_dir(self.work())
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("NO_COLOR", "1")
+            .env("SOURCE_DATE_EPOCH", EPOCH)
+            .timeout(Duration::from_secs(60));
+        for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "SLOPVAC_TRUST", "CI"] {
+            cmd = cmd.env_remove(var);
+        }
+        let assert = cmd.args(args).assert();
+        let output = assert.get_output();
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    /// The plugin `acme` made by `plugins new` and built for `key`, with its statement signed
+    /// by `signer` into `acme.minisig` in the working directory.
+    fn built_and_signed(&self, key: &Key, signer: &Key) {
+        self.slopvac(&["plugins", "new", "acme"]).code(0);
+        let key_id = key.public().key_id();
+        self.slopvac(&["plugins", "build", "acme", "--to", TO, "--key-id", &key_id])
+            .code(0);
+        let statement = fs::read(self.work().join("acme/target/plugin/statement.json")).unwrap();
+        fs::write(self.work().join("acme.minisig"), signer.sign(&statement)).unwrap();
+    }
+
+    /// Pin `key` for the namespace `acme` on the default registry.
+    fn pin(&self, key: &Key) {
+        let file = self.dir.path().join("acme.pub");
+        fs::write(
+            &file,
+            format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        )
+        .unwrap();
+        let fingerprint = key.public().fingerprint();
+        self.slopvac(&[
+            "--offline",
+            "plugins",
+            "pin",
+            "acme",
+            &fingerprint,
+            "--key",
+            file.to_str().unwrap(),
+        ])
+        .code(0);
+    }
+
+    fn publish(&self, offline: bool) -> Ran {
+        let mut args = vec!["plugins", "publish", "acme", "--signature", "acme.minisig"];
+        if offline {
+            args.insert(0, "--offline");
+        }
+        self.slopvac(&args)
+    }
+}
+
+#[test]
+fn publish_without_a_build_points_at_plugins_build() {
+    let sandbox = Sandbox::new();
+    sandbox.slopvac(&["plugins", "new", "acme"]).code(0);
+    fs::write(sandbox.work().join("acme.minisig"), "sig").unwrap();
+    sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[plugin-invalid]: ")
+        .stderr_has("run slopvac plugins build first");
+}
+
+#[test]
+fn publish_without_the_signature_file_names_it() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    fs::remove_file(sandbox.work().join("acme.minisig")).unwrap();
+    sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[plugin-invalid]: ")
+        .stderr_has("acme.minisig");
+}
+
+#[test]
+fn publish_refuses_a_key_the_trust_store_does_not_pin_and_names_plugins_pin() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[signature-invalid]: ")
+        .stderr_has("slopvac plugins pin acme");
+}
+
+#[test]
+fn publish_refuses_a_signature_by_another_key_than_the_pinned_one() {
+    let sandbox = Sandbox::new();
+    let (key, other) = (Key::primary(), Key::secondary());
+    sandbox.built_and_signed(&key, &other);
+    sandbox.pin(&key);
+    sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[signature-invalid]: ");
+}
+
+/// The signature checks before the network is needed, so offline mode stops a publish whose
+/// signature a consumer with the same pin would accept, and only then.
+#[test]
+fn a_signature_that_a_consumer_accepts_gets_as_far_as_the_network() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    sandbox.pin(&key);
+    let ran = sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[offline-network-needed]: ")
+        .stderr_has("plugins publish");
+    assert!(ran.out.is_empty(), "{}", ran.out);
+}
