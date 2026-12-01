@@ -175,20 +175,43 @@ def version_of(binary: Path) -> str:
     return out.stdout.strip() or "unknown"
 
 
+BUDGET_KEYS = ("median_ms", "p95_ms", "peak_rss_kb")
+
+
 def check_budgets(result: dict[str, Any], budgets: dict[str, Any]) -> list[str]:
-    """Return one line per exceeded budget; budgets are upper bounds."""
+    """Return one line per budget violation; budgets are upper bounds.
+
+    The check walks the scenarios that the run selected, so nothing it measured or failed
+    to measure goes unchecked. A scenario with no budget entry, a scenario that was not
+    measured, and a budgeted value that the result lacks are each a violation. So is a
+    missing binary size budget. A budget for a scenario that the run did not select is
+    not checked.
+    """
     over: list[str] = []
     size_limit = budgets.get("binary_size_bytes")
-    if size_limit is not None and result["binary_size_bytes"] > size_limit:
+    if size_limit is None:
+        over.append("binary size: no budget entry")
+    elif result["binary_size_bytes"] > size_limit:
         over.append(f"binary size {result['binary_size_bytes']} > {size_limit} bytes")
-    for name, limits in budgets.get("scenario", {}).items():
-        found = next((s for s in result["scenarios"] if s["name"] == name), None)
-        if found is None or found["status"] != "ok":
-            over.append(f"{name}: no measurement")
+    limits_by_name = budgets.get("scenario", {})
+    for found in result["scenarios"]:
+        name = found["name"]
+        limits = limits_by_name.get(name)
+        if limits is None:
+            over.append(f"{name}: no budget entry")
+        if found.get("status") != "ok":
+            over.append(f"{name}: no measurement (exit {found.get('exit_code')})")
             continue
-        for key in ("median_ms", "p95_ms", "peak_rss_kb"):
-            if key in limits and found[key] > limits[key]:
-                over.append(f"{name}: {key} {found[key]} > {limits[key]}")
+        if limits is None:
+            continue
+        for key in BUDGET_KEYS:
+            if key not in limits:
+                continue
+            value = found.get(key)
+            if value is None:
+                over.append(f"{name}: {key} not measured")
+            elif value > limits[key]:
+                over.append(f"{name}: {key} {value} > {limits[key]}")
     return over
 
 

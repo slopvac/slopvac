@@ -67,6 +67,53 @@ def test_budget_lists_only_exceeded_limits():
     assert over == ["binary size 1000 > 500 bytes", "s: median_ms 60.0 > 50.0"]
 
 
+FULL_LIMITS = {"median_ms": 500.0, "p95_ms": 500.0, "peak_rss_kb": 5000}
+
+
+def test_a_measured_scenario_without_a_budget_entry_is_a_violation():
+    over = bb.check_budgets(result(60.0), {"binary_size_bytes": 5000, "scenario": {}})
+    assert over == ["s: no budget entry"]
+
+
+def test_an_unbudgeted_scenario_that_failed_is_a_violation():
+    failed = result(0, status="error")
+    failed["scenarios"][0]["exit_code"] = 3
+    over = bb.check_budgets(failed, {"binary_size_bytes": 5000})
+    assert over == ["s: no budget entry", "s: no measurement (exit 3)"]
+
+
+def test_a_budgeted_scenario_that_failed_is_a_violation():
+    failed = result(0, status="error")
+    failed["scenarios"][0]["exit_code"] = 3
+    over = bb.check_budgets(
+        failed, {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+    )
+    assert over == ["s: no measurement (exit 3)"]
+
+
+def test_a_missing_measurement_value_is_a_violation():
+    partial = result(60.0)
+    del partial["scenarios"][0]["p95_ms"]
+    over = bb.check_budgets(
+        partial, {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+    )
+    assert over == ["s: p95_ms not measured"]
+
+
+def test_a_budget_for_a_scenario_that_was_not_selected_is_not_checked():
+    budgets = {
+        "binary_size_bytes": 5000,
+        "scenario": {"s": FULL_LIMITS, "other": FULL_LIMITS},
+    }
+    assert bb.check_budgets(result(60.0), budgets) == []
+
+
+def test_a_missing_binary_size_budget_is_a_violation():
+    assert bb.check_budgets(result(60.0), {"scenario": {"s": FULL_LIMITS}}) == [
+        "binary size: no budget entry"
+    ]
+
+
 def test_run_measures_a_real_command_and_records_failures(tmp_path, capsys):
     scenarios = tmp_path / "scenarios.toml"
     scenarios.write_text(
@@ -257,6 +304,38 @@ def test_enforce_fails_when_over_budget(tmp_path):
     ]
     assert bb.main(argv) == 0
     assert bb.main([*argv, "--enforce"]) == 1
+
+
+def test_enforce_fails_on_a_scenario_with_no_budget_entry(tmp_path, capsys):
+    budgets = tmp_path / "b.toml"
+    budgets.write_text(
+        "binary_size_bytes = 1000000000\n"
+        '[scenario."budgeted"]\n'
+        "median_ms = 100000\np95_ms = 100000\npeak_rss_kb = 100000000\n"
+    )
+    scenarios = tmp_path / "s.toml"
+    scenarios.write_text(
+        '[[scenario]]\nname = "budgeted"\nargs = ["-c", "pass"]\n'
+        '[[scenario]]\nname = "unbudgeted"\nargs = ["-c", "pass"]\n'
+    )
+    argv = [
+        "run",
+        "--binary",
+        sys.executable,
+        "--scenarios",
+        str(scenarios),
+        "--runs",
+        "1",
+        "--warmup",
+        "0",
+        "--output",
+        str(tmp_path / "o.json"),
+        "--budgets",
+        str(budgets),
+        "--enforce",
+    ]
+    assert bb.main(argv) == 1
+    assert "over budget: unbudgeted: no budget entry" in capsys.readouterr().err
 
 
 def test_shipped_scenarios_load_with_unique_names():

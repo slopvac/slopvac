@@ -204,9 +204,10 @@ def test_missing_nextest_is_incomplete_not_fail(cli, evidence, monkeypatch):
     code, rows = cli(evidence)
     statuses = {r["id"]: r["status"] for r in rows}
     assert code == 2
-    assert {statuses[i] for i in ("golden", "migration-e2e", "perf-budgets")} == {
-        "incomplete"
-    }
+    assert {
+        statuses[i]
+        for i in ("golden", "migration-e2e", "conformance", "perf-budgets")
+    } == {"incomplete"}
     assert "fail" not in statuses.values()
 
 

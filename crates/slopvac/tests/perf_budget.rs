@@ -4,7 +4,11 @@
 //! nextest builds a debug binary, so these tests set no absolute time or memory number. Each
 //! test runs the binary on an input and on the same input repeated [`SCALE`] times, and bounds
 //! the ratio of the two costs. A cost that grows linearly with the input stays well inside the
-//! bound. A cost that grows with the square of the input passes it. The absolute numbers for the
+//! bound. A cost that grows with the square of the input and dominates the run exceeds the
+//! bound, so the test fails: on the measured inputs a fully quadratic lint would give a ratio
+//! of about 34 (Markdown) and 44 (comments). The fixed start-up cost of each run dilutes the
+//! ratio, so a smaller quadratic part next to a large linear part can stay under the bound.
+//! The absolute numbers for the
 //! release binary are in `scripts/perf/binary-budgets.toml`, which the gate's
 //! `perf-installed-binary` item enforces.
 //!
@@ -209,8 +213,9 @@ mod perf_budget {
         let source =
             fs::read_to_string(repo_root().join("scripts/perf/fixtures/comments/example.py"))
                 .expect("read scripts/perf/fixtures/comments/example.py");
-        // 64 copies, so the lint of the comments costs more than starting the binary, and a
-        // cost that grows faster than the input passes the bound.
+        // 64 copies, so the lint of the comments costs more than starting the binary. With
+        // fewer, start-up hides most of the lint cost and a quadratic part stays under the
+        // bound.
         check_scaling(
             "example.py",
             &source.repeat(64),
