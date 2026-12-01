@@ -364,6 +364,9 @@ fn tm4_children_in_the_group_after_setsid_and_by_double_fork_die_with_a_hung_plu
 #[cfg(target_os = "linux")]
 #[test]
 fn the_unwind_guard_ends_a_held_process_that_the_teardown_left_running() {
+    if skip_without_pidfd("the_unwind_guard_ends_a_held_process_that_the_teardown_left_running") {
+        return;
+    }
     let tmp = tempfile::Builder::new()
         .prefix("slopvac-plugins-guard-unwind-")
         .tempdir()
@@ -378,6 +381,7 @@ fn the_unwind_guard_ends_a_held_process_that_the_teardown_left_running() {
     let pids = pids_from(&pidfile);
     let watched = marker
         .hold(pids[1])
+        .expect("cannot bind the detached child")
         .expect("the detached child carries the marker");
     let guard = EndBound::fixture(&pidfile, &pids);
     let bound = format!("{guard:?}");
@@ -399,6 +403,9 @@ fn the_unwind_guard_ends_a_held_process_that_the_teardown_left_running() {
 /// unwind, and signals no process without the marker.
 #[test]
 fn the_owner_ends_its_marked_processes_on_unwind_and_no_other() {
+    if skip_without_pidfd("the_owner_ends_its_marked_processes_on_unwind_and_no_other") {
+        return;
+    }
     let marker = Marker::new("owner-unwind");
     let sleeper = ["-c", "import time; time.sleep(300)"];
     let mut ours = OwnedChild::new(marker.command(python()).args(sleeper).spawn().unwrap());
@@ -442,6 +449,9 @@ fn the_owner_ends_its_marked_processes_on_unwind_and_no_other() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_held_process_reads_as_exited_while_it_is_a_zombie() {
+    if skip_without_pidfd("a_held_process_reads_as_exited_while_it_is_a_zombie") {
+        return;
+    }
     let marker = Marker::new("zombie");
     let mut child = OwnedChild::new(
         marker
@@ -451,7 +461,10 @@ fn a_held_process_reads_as_exited_while_it_is_a_zombie() {
             .unwrap(),
     );
     let id = i32::try_from(child.get_mut().id()).unwrap();
-    let held = marker.hold(id).expect("the child carries the marker");
+    let held = marker
+        .hold(id)
+        .expect("cannot bind the child")
+        .expect("the child carries the marker");
     let target = rustix::process::Pid::from_raw(id).unwrap();
     rustix::process::kill_process(target, rustix::process::Signal::KILL).unwrap();
     let exited = held.exited_within(Duration::from_secs(10));
@@ -1289,8 +1302,9 @@ fn a_plugin_that_ended_before_shutdown_has_not_shut_down_cleanly_even_with_statu
 
 /// A start that fails after the spawn still reports what its teardown left:
 /// a child outside the group dies on Linux and is reported elsewhere. The
-/// test ends a survivor through its marker owner, so it never signals a saved
-/// id, and signals nothing once the child is gone.
+/// test reads liveness by process id and ends a survivor only through its
+/// marker owner, so it never signals a saved id, and signals nothing once the
+/// child is gone.
 #[test]
 fn a_failed_start_reports_what_its_teardown_left() {
     let tmp = tempfile::Builder::new()
@@ -1306,22 +1320,25 @@ fn a_failed_start_reports_what_its_teardown_left() {
     marker.mark(&mut s);
     let err = Plugin::start(&s, &cfg(), &Allow).unwrap_err();
     let stray = pids_n(&pidfile, 1);
-    let left = if cfg!(target_os = "linux") {
-        marker.wait_none(Duration::from_secs(10))
+    // The probe fails the test when it cannot read the process table, so an
+    // unreadable answer never passes for a dead child.
+    let gone = if cfg!(target_os = "linux") {
+        wait_gone(&stray)
     } else {
-        marker.live()
+        !alive(stray[0])
     };
     let ended = marker.end_all(NO_HANG);
+    // A survivor that the owner could not see is still found here.
+    let cleaned = gone || wait_gone(&stray);
     assert_eq!(err.error.slopvac_code(), "plugin-output-invalid", "{err:?}");
+    let ended = ended.expect("the owner could not end the marked processes");
     assert!(ended.is_empty(), "the owner could not end {ended:?}");
+    assert!(cleaned, "the child {stray:?} outlived the owner's cleanup");
     if cfg!(target_os = "linux") {
-        assert!(left.is_empty(), "the child {left:?} survived");
+        assert!(gone, "the child {stray:?} survived");
         assert!(err.teardown.is_complete(), "{err:?}");
     } else {
-        assert!(
-            left.contains(&stray[0]),
-            "the host signalled the child {stray:?}"
-        );
+        assert!(!gone, "the host signalled the child {stray:?}");
         assert_eq!(err.teardown.escaped, [stray[0].unsigned_abs()], "{err:?}");
     }
 }

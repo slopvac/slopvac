@@ -6,6 +6,11 @@
 //! test's processes without a saved process id and without the guard that a
 //! test may be checking. The owner ends them when it drops, on unwind too.
 //!
+//! The marker authorises cleanup only. A scan can miss a live process whose
+//! marker it cannot read, so no test reads "no marked process" as "no live
+//! process": each test checks liveness on its own, by process id, pidfd or
+//! process group.
+//!
 //! How a process is found and ended:
 //!
 //! - Linux: the owner reads `/proc/<pid>/environ`, opens a pidfd, reads the
@@ -15,12 +20,15 @@
 //!   live.
 //! - macOS has no pidfd. The owner reads environments with `ps -E`, checks the
 //!   marker of one id again just before it signals that id, and signals by id.
-//!   A process could take the id between that check and the signal, a window
-//!   of one `ps` run. `ps -E` shows no environment for a platform binary such
-//!   as `/bin/sleep`, so a marked macOS fixture must run a binary outside the
-//!   system, such as the test's `python3`. `ps` prints the command line and
-//!   the environment as one list of words, so a command-line word equal to
-//!   the marker's entry would match too; no fixture passes one.
+//!   The second check narrows the race with a process that takes a reused id,
+//!   but it does not bound it: the id can still change hands between the
+//!   check and the signal. `ps -E` shows no environment for a platform binary
+//!   such as `/bin/sleep`, so a marked macOS fixture runs the test's
+//!   `python3`. Python does not guarantee that the marker is visible either:
+//!   the `/usr/bin/python3` shim, for one, hides it while it starts the real
+//!   interpreter. `ps` prints the command line and the environment as one
+//!   list of words, so a command-line word equal to the marker's entry would
+//!   match too; no fixture passes one.
 
 use std::io;
 use std::process::Command;
@@ -87,32 +95,21 @@ impl Marker {
             .unwrap_or_else(|e| panic!("cannot list the processes of {}: {e}", self.value))
     }
 
-    /// Wait up to `within` until no live process carries the marker, and
-    /// signal none. Returns the ids still live at the end.
-    pub fn wait_none(&self, within: Duration) -> Vec<i32> {
-        let end = Instant::now() + within;
-        loop {
-            let left = self.live();
-            if left.is_empty() || Instant::now() >= end {
-                return left;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
     /// Kill every live process that carries the marker, again and again for
     /// up to `within`, so a process forked meanwhile dies too. Returns the ids
-    /// still live at the end. A failed read counts as none left, so a drop
-    /// may call it.
-    pub fn end_all(&self, within: Duration) -> Vec<i32> {
+    /// still live at the end, or the first error: a failed scan or an
+    /// unexpected signal or pidfd error. An error is never read as a clean
+    /// end. The marker only authorises the kill: a process whose marker the
+    /// scan cannot see is not found, so a test checks liveness on its own.
+    pub fn end_all(&self, within: Duration) -> io::Result<Vec<i32>> {
         let end = Instant::now() + within;
         loop {
-            let left = self.scan().unwrap_or_default();
+            let left = self.scan()?;
             if left.is_empty() || Instant::now() >= end {
-                return left;
+                return Ok(left);
             }
             for pid in left {
-                self.kill(pid);
+                self.kill(pid)?;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -130,36 +127,88 @@ impl Marker {
         Ok(found)
     }
 
-    /// Kill `pid` if it still carries the marker. Best effort.
+    /// Kill `pid` through its pidfd if it still carries the marker. A process
+    /// that has gone is no error.
     #[cfg(target_os = "linux")]
-    fn kill(&self, pid: i32) {
-        if let Some(held) = self.hold(pid) {
-            let _ = rustix::process::pidfd_send_signal(&held.fd, Signal::KILL);
+    fn kill(&self, pid: i32) -> io::Result<()> {
+        let Some(held) = self.hold(pid)? else {
+            return Ok(());
+        };
+        match rustix::process::pidfd_send_signal(&held.fd, Signal::KILL) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            Err(e) => Err(e.into()),
         }
     }
 
-    /// Kill `pid` if it still carries the marker. Best effort.
+    /// Kill `pid` if it still carries the marker. A process that has gone is
+    /// no error.
     #[cfg(not(target_os = "linux"))]
-    fn kill(&self, pid: i32) {
+    fn kill(&self, pid: i32) -> io::Result<()> {
         let Some(target) = Pid::from_raw(pid) else {
-            return;
+            return Ok(());
         };
-        if environment_of(pid).is_some_and(|env| carries(&env, &self.entry())) {
-            let _ = rustix::process::kill_process(target, Signal::KILL);
+        if !environment_of(pid).is_some_and(|env| carries(&env, &self.entry())) {
+            return Ok(());
+        }
+        match rustix::process::kill_process(target, Signal::KILL) {
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            Err(e) => Err(e.into()),
         }
     }
 
     /// A pidfd bound to `pid`, if `pid` is a live process that carries the
     /// marker: the environment is read after the pidfd opens, and the pidfd
-    /// shows no exit after that read.
+    /// shows no exit after that read. `Ok(None)` means the process is gone or
+    /// does not carry the marker. A pidfd or poll error other than "no such
+    /// process" is returned, so a test can tell it from a process that is
+    /// gone.
     #[cfg(target_os = "linux")]
-    pub fn hold(&self, pid: i32) -> Option<Held> {
-        let target = Pid::from_raw(pid)?;
-        let fd = rustix::process::pidfd_open(target, rustix::process::PidfdFlags::empty()).ok()?;
-        let env = environment_of(pid)?;
+    pub fn hold(&self, pid: i32) -> io::Result<Option<Held>> {
+        let Some(target) = Pid::from_raw(pid) else {
+            return Ok(None);
+        };
+        let fd = match rustix::process::pidfd_open(target, rustix::process::PidfdFlags::empty()) {
+            Ok(fd) => fd,
+            Err(rustix::io::Errno::SRCH) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let Some(env) = environment_of(pid) else {
+            return Ok(None);
+        };
         let held = Held { pid, fd };
-        (carries(&env, &self.entry()) && !held.exited_within(Duration::ZERO)).then_some(held)
+        if carries(&env, &self.entry()) && !held.poll_exit(Duration::ZERO)? {
+            Ok(Some(held))
+        } else {
+            Ok(None)
+        }
     }
+}
+
+/// Whether this test should not run because `pidfd_open` is unsupported or
+/// blocked here, as under a seccomp filter. It probes on this test's own
+/// process before the test starts a fixture, and prints a line that labels
+/// the test as skipped, so the skip never reads as a pass in the log. Any
+/// other error fails the test. Without Linux, no test needs a pidfd.
+#[cfg(target_os = "linux")]
+pub fn skip_without_pidfd(test: &str) -> bool {
+    use rustix::io::Errno;
+    let me = rustix::process::getpid();
+    match rustix::process::pidfd_open(me, rustix::process::PidfdFlags::empty()) {
+        Ok(_) => false,
+        Err(e) if e == Errno::NOSYS || e == Errno::PERM || e == Errno::ACCESS => {
+            eprintln!(
+                "SKIPPED {test}: pidfd_open is unsupported or blocked here ({e}); it did not run"
+            );
+            true
+        }
+        Err(e) => panic!("pidfd_open on this test process failed: {e}"),
+    }
+}
+
+/// Whether this test should not run for lack of a pidfd: never off Linux.
+#[cfg(not(target_os = "linux"))]
+pub fn skip_without_pidfd(_test: &str) -> bool {
+    false
 }
 
 /// Ends the processes of its marker when it drops, on every path. The test's
@@ -170,7 +219,8 @@ pub struct Owner(Marker);
 
 impl Drop for Owner {
     fn drop(&mut self) {
-        // Best effort: on unwind the test has failed already.
+        // Best effort, and only here: on unwind the test has failed already,
+        // and a second panic would abort the whole run.
         let _ = self.0.end_all(Duration::from_secs(10));
     }
 }
@@ -187,8 +237,14 @@ pub struct Held {
 impl Held {
     /// Whether the process exits within `within`. The pidfd polls readable
     /// once the process has exited, before any reap, so a zombie reads as
-    /// exited. A poll that fails shows no exit.
+    /// exited. A poll that fails fails the test.
     pub fn exited_within(&self, within: Duration) -> bool {
+        self.poll_exit(within)
+            .unwrap_or_else(|e| panic!("cannot poll the pidfd of {}: {e}", self.pid))
+    }
+
+    /// `exited_within`, with a failed poll returned.
+    fn poll_exit(&self, within: Duration) -> io::Result<bool> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
         let end = Instant::now() + within;
         loop {
@@ -199,11 +255,10 @@ impl Held {
             };
             let mut fds = [PollFd::new(&self.fd, PollFlags::IN)];
             match poll(&mut fds, Some(&timeout)) {
-                Ok(n) if n > 0 => {
-                    return fds[0].revents().intersects(PollFlags::IN | PollFlags::HUP);
-                }
+                Ok(0) => return Ok(false),
+                Ok(_) => return Ok(fds[0].revents().intersects(PollFlags::IN | PollFlags::HUP)),
                 Err(rustix::io::Errno::INTR) if Instant::now() < end => {}
-                _ => return false,
+                Err(e) => return Err(e.into()),
             }
         }
     }

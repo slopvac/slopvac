@@ -437,7 +437,7 @@ pub use owner::Held;
     unused_imports,
     reason = "test support: each test binary uses a subset of the helpers"
 )]
-pub use owner::{Marker, OWNER_VAR, Owner};
+pub use owner::{Marker, OWNER_VAR, Owner, skip_without_pidfd};
 
 #[cfg(target_os = "linux")]
 mod bound;
