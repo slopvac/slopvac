@@ -31,6 +31,16 @@ PLUGINS_DIR = "plugins"
 PLUGIN_MANIFEST = "slopvac-plugin.toml"
 # Same name rule as the plugin tag pattern in scripts/release_ruleset.py.
 PLUGIN_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+# SemVer 2.0.0 (semver.org). release-please parses every manifest version at
+# startup, and one entry it cannot parse stops every package, the root included.
+_NUM = r"(?:0|[1-9][0-9]*)"
+_PRE_ID = r"(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+_BUILD_ID = r"[0-9a-zA-Z-]+"
+SEMVER = re.compile(
+    rf"{_NUM}\.{_NUM}\.{_NUM}"
+    rf"(?:-{_PRE_ID}(?:\.{_PRE_ID})*)?"
+    rf"(?:\+{_BUILD_ID}(?:\.{_BUILD_ID})*)?"
+)
 
 
 class PluginError(ValueError):
@@ -84,6 +94,8 @@ def first_party_plugins(root: Path) -> dict[str, str]:
         version = manifest.get("version")
         if not isinstance(version, str):
             raise PluginError(f"{rel}: version must be a string")
+        if not SEMVER.fullmatch(version):
+            raise PluginError(f"{rel}: version {version!r} is not a SemVer version")
         plugins[name] = version
     return plugins
 

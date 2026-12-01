@@ -47,7 +47,16 @@ Each first-party plugin in `plugins/<name>/` has its own version and its own rel
 - A version bump in the manifest `version` key.
 - The same `draft` and `force-tag-creation` settings as the root package.
 
-The root package lists every plugin directory under `exclude-paths`, so a plugin commit doesn't bump the binary. Once a plugin exists, the config sets `separate-pull-requests`, so a plugin release never shares a PR with a binary release. A new plugin gets a `.release-please-manifest.json` entry at its manifest version. After that, release-please owns the entry. The quick-lint CI job runs the script with `--check` and fails when a plugin has no package.
+The root package lists every plugin directory under `exclude-paths`. Release-please skips a commit for the root package only when every file the commit changes sits under one of those directories. Release-please 17.6.0 (`src/util/commit-exclude.ts`) matches an `exclude-paths` entry only as a directory prefix. It cannot exclude a top-level file such as `release-please-config.json` or `.release-please-manifest.json`. A releasable commit that adds a plugin also changes both of those files, so it counts for the root package and bumps the binary. A releasable commit has a `feat`, `fix` or `perf` type, or a breaking change.
+
+Once a plugin exists, the config sets `separate-pull-requests`, so a plugin release never shares a PR with a binary release. A new plugin gets a `.release-please-manifest.json` entry at its manifest version. After that, release-please owns the entry. The quick-lint CI job runs the script with `--check`. It fails when a plugin has no package, and when a plugin manifest `version` is not a SemVer version. Release-please parses every manifest version at startup, and one version it cannot parse stops every package, the root included.
+
+#### Add a plugin without a binary release
+
+1. In one PR, add `plugins/<name>/`, run `just sync-release-please`, and commit the plugin with the generated config and manifest. Give the PR a `chore:` title, because the squash commit takes the title. A `chore` commit releases nothing, so neither the root package nor the plugin gets a release PR from it.
+2. In a second PR, cut the first plugin release with a commit that changes only files in `plugins/<name>/`, for example its `CHANGELOG.md`. Give it a `feat(<name>):` title and a `Release-As: X.Y.Z` footer, where `X.Y.Z` is the manifest version. Release-please skips that commit for the root package, and opens a release PR for `plugin-<name>` only.
+
+A later plugin change stays out of the root package when its commit changes only files in `plugins/<name>/`. Removing a plugin changes the config and the manifest too, so give that PR a `chore:` title as well.
 
 A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*`. The plugin release workflow that signs and pushes plugins is not on main yet. Until it lands, a merged plugin release PR leaves an unpublished GitHub release and its tag.
 

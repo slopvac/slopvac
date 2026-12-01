@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ def _lock_entry(name: str) -> dict:
 
 
 def _write_workspace(
-    root: Path, crates: list[str], entries: list[str], exclude: list[str] = ()
+    root: Path, crates: list[str], entries: list[str], exclude: Sequence[str] = ()
 ) -> None:
     excluded = ", ".join(f'"crates/{name}"' for name in exclude)
     (root / "Cargo.toml").write_text(
