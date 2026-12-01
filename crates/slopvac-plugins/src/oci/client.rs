@@ -1182,8 +1182,10 @@ mod tests {
         (url, rx)
     }
 
+    /// The request opens a tunnel to `auth.docker.io` and the registry-1 login is
+    /// looked up. The proxy hangs up before TLS, so the header itself is not seen.
     #[test]
-    fn a_docker_hub_scoped_token_goes_to_auth_docker_io() {
+    fn a_docker_hub_realm_looks_up_the_registry_1_login() {
         let (proxy, line) = first_proxy_line();
         let (client, asked) = scoped_client("registry-1.docker.io", Some(proxy));
         let r = Reference::parse("registry-1.docker.io/library/x:1").unwrap();
