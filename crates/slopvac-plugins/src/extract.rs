@@ -1423,6 +1423,57 @@ pub(crate) fn open_regular(path: &Path) -> io::Result<File> {
     }
 }
 
+/// Open the entry `path` under `root` for reading, as [`open_regular`] does, without following a
+/// link at any component. Each directory of `path` is opened from the one above it through a
+/// handle that refuses a link, so a link put in place of a parent directory is refused, not
+/// followed. `root` itself is opened as named.
+///
+/// # Errors
+/// An [`io::ErrorKind::InvalidInput`] error when a component is a link or not a directory, or the
+/// handle is not a regular file, and the open's own error otherwise.
+#[cfg(unix)]
+pub(crate) fn open_regular_under(root: &Path, path: &Path) -> io::Result<File> {
+    use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
+    use cap_std::fs::OpenOptionsExt as _;
+    use std::path::Component;
+    // A link, or something other than a directory, where a directory is expected.
+    let refused = |e: io::Error| {
+        let link = [rustix::io::Errno::LOOP, rustix::io::Errno::NOTDIR]
+            .iter()
+            .any(|errno| e.raw_os_error() == Some(errno.raw_os_error()));
+        if link { not_regular() } else { e }
+    };
+    let mut names = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => names.push(name),
+            _ => return Err(not_regular()),
+        }
+    }
+    let Some((file_name, parents)) = names.split_last() else {
+        return Err(not_regular());
+    };
+    let mut dir = cap_std::fs::Dir::open_ambient_dir(root, cap_std::ambient_authority())?;
+    for name in parents {
+        dir = dir.open_dir_nofollow(name).map_err(refused)?;
+    }
+    let mut opts = cap_std::fs::OpenOptions::new();
+    opts.read(true).follow(FollowSymlinks::No);
+    opts.custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+    let file = dir.open_with(file_name, &opts).map_err(refused)?.into_std();
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(not_regular())
+    }
+}
+
+/// [`open_regular`] on `root` joined with `path` off Unix, where no handle walk is used.
+#[cfg(not(unix))]
+pub(crate) fn open_regular_under(root: &Path, path: &Path) -> io::Result<File> {
+    open_regular(&root.join(path))
+}
+
 /// The error of a handle that is not a regular file.
 fn not_regular() -> io::Error {
     io::Error::new(
@@ -1468,6 +1519,8 @@ enum Keep<'a> {
     Nothing,
     /// The file with this name at the root of the tree, up to [`MAX_CAPTURE_BYTES`].
     File(&'a str),
+    /// The file with this name at the root of the tree, up to this many bytes.
+    Sized(&'a str, u64),
     /// Every file, up to this many bytes in all.
     All(u64),
 }
@@ -1944,13 +1997,14 @@ fn hash_walk_with(
                 claim(&mut names, &rel, false)?;
                 let wanted = match keep {
                     Keep::Nothing => false,
-                    Keep::File(name) => *name == rel,
+                    Keep::File(name) | Keep::Sized(name, _) => *name == rel,
                     Keep::All(_) => true,
                 };
                 // The capture cap is checked first, before the tree budget, so a file over
                 // both is a capture limit and never a tree size violation.
                 let (capture_cap, reported_cap) = match keep {
                     Keep::All(total) => (keep_left, *total),
+                    Keep::Sized(_, cap) => (*cap, *cap),
                     _ => (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES),
                 };
                 if wanted && meta.len() > capture_cap {
@@ -2105,8 +2159,25 @@ fn mark_executables(bytes: &[u8], files: &mut [FileRecord]) -> Result<(), Extrac
 /// # Errors
 /// [`ExtractError::Tampered`] on any difference. Callers evict the entry and fail the run (exit 2).
 pub fn verify_tree(dir: &Path, expected: &TreeHash) -> Result<(), ExtractError> {
-    match tree_hash(dir) {
-        Ok(actual) if actual == *expected => Ok(()),
+    verify_tree_keeping(dir, expected, None).map(|_| ())
+}
+
+/// [`verify_tree`], and the file `keep` names at the root of the tree as the same pass hashed
+/// it, up to the byte cap it gives, or `None` when the tree has no such file. A caller that uses
+/// these bytes never opens the file again, so what it uses is what the hash covers.
+///
+/// # Errors
+/// As [`verify_tree`], and [`ExtractError::CaptureLimit`] when the kept file is over its cap.
+pub(crate) fn verify_tree_keeping(
+    dir: &Path,
+    expected: &TreeHash,
+    keep: Option<(&str, u64)>,
+) -> Result<Option<Vec<u8>>, ExtractError> {
+    let rule = keep.map_or(Keep::Nothing, |(name, cap)| Keep::Sized(name, cap));
+    match hash_walk(dir, &rule, &mut |_, _| {}) {
+        Ok((actual, mut kept)) if actual == *expected => {
+            Ok(keep.and_then(|(name, _)| kept.remove(name)))
+        }
         Ok(_) | Err(ExtractError::Refused(_)) => Err(ExtractError::Tampered {
             path: dir.to_owned(),
         }),

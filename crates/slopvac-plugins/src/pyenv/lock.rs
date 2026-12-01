@@ -15,7 +15,7 @@ use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 
 /// Largest lock file read.
-const MAX_LOCK_BYTES: u64 = 4 << 20;
+pub(crate) const MAX_LOCK_BYTES: u64 = 4 << 20;
 /// Most packages in one lock.
 const MAX_PACKAGES: usize = 2_000;
 /// Package keys that name something other than a vendored wheel. Each needs a
@@ -64,6 +64,15 @@ impl PyLock {
         File::open(path)
             .and_then(|f| f.take(MAX_LOCK_BYTES + 1).read_to_end(&mut raw))
             .map_err(PyEnvError::io(messages::reading(path, root)))?;
+        Self::from_bytes(raw)
+    }
+
+    /// Check and parse lock bytes that a verifying pass read, at most [`MAX_LOCK_BYTES`].
+    ///
+    /// # Errors
+    /// [`PyEnvError::Lock`] when the bytes are over the cap or not UTF-8, otherwise as
+    /// [`Self::parse`].
+    pub(crate) fn from_bytes(raw: Vec<u8>) -> Result<Self, PyEnvError> {
         if raw.len() as u64 > MAX_LOCK_BYTES {
             return Err(PyEnvError::Lock(
                 PyenvPhrase::LockTooLarge.as_static().into(),
@@ -250,6 +259,69 @@ fn path_problem(path: &str, reason: &dyn std::fmt::Display) -> String {
         reason: reason.to_string(),
     }
     .to_string()
+}
+
+impl PyLock {
+    /// Copy every locked wheel from the plugin tree at `root` into the private directory `to`,
+    /// under the same relative path, hashing each as it is copied. A wheel is opened without
+    /// following a link at any component, and a copy whose sha256 differs from the lock is
+    /// refused. The installer then reads only these copies, so a wheel changed in the tree after
+    /// the tree was verified is never installed (slopvac-8l4.9.111).
+    ///
+    /// # Errors
+    /// [`PyEnvError::Wheel`] naming the package and the problem.
+    pub(crate) fn stage_wheels(&self, root: &Path, to: &Path) -> Result<(), PyEnvError> {
+        for p in &self.packages {
+            for w in &p.wheels {
+                let wrong = |why: String| PyEnvError::Wheel {
+                    package: p.name.clone(),
+                    why,
+                };
+                let problem = |e: &std::io::Error| wrong(path_problem(&w.path, e));
+                let mut from = crate::extract::open_regular_under(root, Path::new(&w.path))
+                    .map_err(|e| problem(&e))?;
+                let target = to.join(&w.path);
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| problem(&e))?;
+                }
+                let mut out = create_copy(&target).map_err(|e| problem(&e))?;
+                let mut h = Sha256::new();
+                let mut buf = vec![0u8; 64 * 1024];
+                loop {
+                    let n = from.read(&mut buf).map_err(|e| problem(&e))?;
+                    if n == 0 {
+                        break;
+                    }
+                    h.update(&buf[..n]);
+                    std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| problem(&e))?;
+                }
+                let actual = hex(&h.finalize());
+                if actual != w.sha256 {
+                    return Err(wrong(
+                        PyenvText::WheelHashMismatch {
+                            path: w.path.clone(),
+                            actual,
+                            pinned: w.sha256.clone(),
+                        }
+                        .to_string(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A new file at `path` that must not exist yet, readable by the user only.
+fn create_copy(path: &Path) -> std::io::Result<File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    opts.open(path)
 }
 
 fn package(v: &toml::Value) -> Result<LockedPackage, PyEnvError> {

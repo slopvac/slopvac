@@ -80,12 +80,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use slopvac_sanitize::{line as esc, terminal};
 
+use lock::MAX_LOCK_BYTES;
 pub use lock::{LockedPackage, LockedWheel, PyLock};
 pub use runtime::{
     MANIFEST_FILE, PythonRuntime, RuntimeError, RuntimeResult, TomlCause, pep440_specifier,
 };
 
-use crate::extract::{Evicted, ExtractError, TreeHash, evict, verify_tree};
+use crate::extract::{Evicted, ExtractError, TreeHash, evict, verify_tree_keeping};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 use crate::sign::canonical_json;
@@ -801,6 +802,31 @@ impl EnvStore {
         self.build(installer, plugin_root, tree)
     }
 
+    /// Verify the plugin tree at `plugin_root` against `tree`, and parse its lock from the bytes
+    /// that the verifying pass hashed. The build then installs only private copies of the
+    /// wheels, each checked against this lock, so nothing the build uses is read from the tree
+    /// again (slopvac-8l4.9.111).
+    fn verified_lock(&self, plugin_root: &Path, tree: &TreeHash) -> Result<PyLock, PyEnvError> {
+        let kept = verify_tree_keeping(plugin_root, tree, Some((LOCK_FILE, MAX_LOCK_BYTES)))
+            .map_err(|e| match e {
+                ExtractError::CaptureLimit { .. } => {
+                    PyEnvError::Lock(PyenvPhrase::LockTooLarge.as_static().into())
+                }
+                e => e.into(),
+            })?;
+        #[cfg(feature = "test-support")]
+        if let Some(AfterVerify(hook)) = &self.after_verify {
+            hook(plugin_root);
+        }
+        let bytes = kept.ok_or_else(|| {
+            PyEnvError::io(messages::reading(
+                &plugin_root.join(LOCK_FILE),
+                &self.project,
+            ))(io::Error::from(io::ErrorKind::NotFound))
+        })?;
+        PyLock::from_bytes(bytes)
+    }
+
     /// Build the environment for the verified plugin tree at `plugin_root`,
     /// replacing any earlier one for the same tree and interpreter request.
     ///
@@ -817,13 +843,8 @@ impl EnvStore {
     ) -> Result<ManagedEnv, PyEnvError> {
         supported_platform()?;
         installer.check()?;
-        verify_tree(plugin_root, tree)?;
-        #[cfg(feature = "test-support")]
-        if let Some(AfterVerify(hook)) = &self.after_verify {
-            hook(plugin_root);
-        }
         let project = self.project.as_path();
-        let lock = PyLock::read(&plugin_root.join(LOCK_FILE), project)?;
+        let lock = self.verified_lock(plugin_root, tree)?;
         lock.verify_wheels(plugin_root)?;
 
         create_private_dir(&self.root, project)?;
@@ -848,11 +869,14 @@ impl EnvStore {
             true,
         );
         let env = staging.0.join("env");
+        let wheels = staging.0.join("wheels");
+        lock.stage_wheels(plugin_root, &wheels)?;
+        lock.verify_wheels(&wheels)?;
 
         let final_root = self.root.join(&key);
         let (python, pin) = install(
             installer,
-            plugin_root,
+            &wheels,
             &lock,
             &BuildDirs {
                 scratch: &staging.0,
@@ -973,10 +997,11 @@ struct BuildDirs<'a> {
 /// Create the environment at `env` and install the lock into it: the uv runs
 /// and the bytecode compilation of [`EnvStore::build`]. Bytecode is hash-checked
 /// and names the files at `final_root`, so a rebuild of the same content
-/// writes the same bytes. Returns the environment's interpreter.
+/// writes the same bytes. The installer finds the wheels only under `wheels`, the private copies
+/// of [`PyLock::stage_wheels`]. Returns the environment's interpreter.
 fn install(
     installer: &Installer,
-    plugin_root: &Path,
+    wheels: &Path,
     lock: &PyLock,
     dirs: &BuildDirs<'_>,
     limits: Limits,
@@ -1027,7 +1052,7 @@ fn install(
             .args(["--link-mode", "copy", "--quiet"])
             .arg("--python")
             .arg(&python);
-        for dir in lock.wheel_dirs(plugin_root) {
+        for dir in lock.wheel_dirs(wheels) {
             pip.arg("--find-links").arg(dir);
         }
         pip.arg("-r").arg(&req);
