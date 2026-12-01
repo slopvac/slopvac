@@ -945,13 +945,89 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
     );
 }
 
+/// A launcher that appends a line to `starts` for each start and then runs
+/// the package's launcher. The script finds both files from its own path, so
+/// no path is part of its text, and it sits in a directory whose name holds
+/// an apostrophe.
+#[cfg(unix)]
+struct Recorder {
+    _dir: support::Scratch,
+    program: PathBuf,
+    starts: PathBuf,
+}
+
+#[cfg(unix)]
+impl Recorder {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = support::scratch();
+        let home = dir.path().join("it's");
+        fs::create_dir(&home).unwrap();
+        fs::write(home.join("real"), format!("{}\n", launcher())).unwrap();
+        let program = home.join("launcher");
+        fs::write(
+            &program,
+            "#!/bin/sh\nhere=${0%/*}\necho start >> \"$here/starts\"\n\
+             IFS= read -r real < \"$here/real\"\nexec \"$real\" \"$@\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        Self {
+            starts: home.join("starts"),
+            program,
+            _dir: dir,
+        }
+    }
+
+    fn launcher(&self) -> Launcher {
+        Launcher::Program(self.program.clone())
+    }
+}
+
+/// The control for the refusals below: the same recorder logs the starts of
+/// git on the `file://` URL that the seam accepts, so a recorder that logs
+/// nothing fails here.
+#[cfg(unix)]
 #[test]
-fn a_transport_other_than_https_is_refused_before_git_starts() {
+fn the_recording_launcher_logs_git_on_an_allowed_transport() {
+    let remote = Remote::with_files(FILES, &[]);
+    let env = Env::new();
+    let c = client();
+    let lock = remote.lock(&expected_digest(FILES));
+    let recorder = Recorder::new();
+
+    env.sync_through(
+        recorder.launcher(),
+        Network::Online(&c),
+        &remote.served_from(),
+        &lock,
+        Limits::default(),
+        None,
+    )
+    .unwrap();
+
+    // A missing file reads as no start, so a recorder that logs nothing fails the assertion.
+    let starts = fs::read_to_string(&recorder.starts).unwrap_or_default();
+    assert_ne!(starts, "", "no start logged");
+    assert!(starts.lines().all(|l| l == "start"), "{starts:?}");
+}
+
+/// Threat model N10 and TM-40: neither `ext::` nor `file::` reaches git. The
+/// `file::` case wraps the `file://` URL that the seam otherwise accepts.
+/// Every git command starts through the launcher, so a launcher that records
+/// each start shows that no git ran in either case.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::ext("ext")]
+#[case::file("file")]
+fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: &str) {
     let remote = Remote::with_files(FILES, &[]);
     let env = Env::new();
     let c = client();
     let lock = remote.lock(&expected_digest(FILES));
     let marker = env.project.path().join("ran");
+    let recorder = Recorder::new();
+    let starts = &recorder.starts;
     let store = env.store();
     let revocations = Revocations::new(
         env.data.path().join("state"),
@@ -961,7 +1037,11 @@ fn a_transport_other_than_https_is_refused_before_git_starts() {
     )
     .unwrap();
     let policy = KeyPolicy::default();
-    let hostile = format!("ext::sh -c 'touch {}' #", marker.display());
+    let hostile = match transport {
+        "ext" => format!("ext::sh -c 'touch {}' #", marker.display()),
+        "file" => format!("file::{}", remote.served_from()),
+        other => panic!("no case for {other}"),
+    };
 
     let err = Syncer::new(
         &store,
@@ -970,11 +1050,16 @@ fn a_transport_other_than_https_is_refused_before_git_starts() {
         env.project.path(),
         &revocations,
     )
-    .with_launcher(Launcher::Program(launcher().into()))
+    .with_launcher(recorder.launcher())
     .with_git_rewrite_for_tests(LOCKED_HOST, &hostile)
     .sync(&lock)
     .unwrap_err();
 
+    assert!(
+        !starts.exists(),
+        "git started: {:?}",
+        fs::read_to_string(starts)
+    );
     assert!(git_error(&err).contains("https"), "{err}");
     assert!(!marker.exists());
     env.assert_no_trees();

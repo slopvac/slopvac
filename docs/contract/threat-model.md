@@ -639,12 +639,13 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | Tests | File | Covers |
 |---|---|---|
 | H-tests (`h<N>_...`), TM-2, TM-3, TM-4, TM-5, TM-8, TM-10, TM-20 | `host.rs`, `teardown.rs`, `interrupt.rs` | P1 to P5, P7 to P9, P12, P14, O11 |
+| TM-1 | `host.rs` | P1 |
 | TM-6, TM-7, TM-9, TM-26, TM-28, TM-29, TM-82 | `trust.rs` | P10, P11, P13, K5 (revoked inputs), K7, K8, K9, O13 |
 | TM-26 (spawn and status), TM-27, rotation | `revoke.rs` | K5, K6 |
 | TM-22, TM-23, TM-24, TM-25, TM-30 | `sign.rs` | K1 to K4, K10 |
 | TM-22, TM-26, TM-27, TM-39, TM-46, TM-48 | `sync.rs` | K1, K5, K6, N9, E8, E10 |
 | TM-31 | `sync.rs`, `sync_git.rs` | K11 |
-| TM-40 (hooks, filters and a submodule) | `sync_git.rs` | N10 |
+| TM-40 | `sync_git.rs` | N10 |
 | TM-41 | `index.rs` | N11 |
 | TM-33, TM-34, TM-35, TM-36, TM-38 | `oci.rs` | N1 to N4, N6 |
 | TM-37 | `oci_wire.rs` | N5 |
@@ -674,11 +675,6 @@ Not mitigated in 3.0.0-rc.1, because the feature is not in that release:
 - TM-42: `plugins publish` is not built and reports `command-not-wired` (`slopvac-8l4.9.9`).
 - TM-62 to TM-65, and the first-party index in TM-60: fetching a plugin index is not built (`slopvac-8l4.9.62`).
 - TM-66 to TM-79: slopvac reads no binary container (`slopvac-8l4.20`).
-
-Tests with no implementation yet, which 3.0.0-rc.1 needs:
-
-- TM-1: the kill after an oversized frame, and no reuse of that process. The length check passes at the component level (`frame.rs` in `slopvac-plugins`, and H1).
-- TM-40: the `file::` URL.
 
 TM-11 to TM-13 pass at the component level (`slopvac-8l4.9.32`). The renderer and Action wiring is open in `slopvac-8l4.12.2` and `slopvac-8l4.13.6`, which add the end-to-end checks.
 

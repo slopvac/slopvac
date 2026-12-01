@@ -165,6 +165,8 @@ if pidfile:
     # The host's leader heads the plugin's process group: the launcher on
     # Linux, the plugin itself elsewhere.
     write_pids(pidfile + ".leader", [os.getpgrp()])
+    # The plugin itself, which the tests' process guard checks parents against.
+    write_pids(pidfile + ".plugin", [os.getpid()])
 
 
 def wait_for(path):
@@ -331,7 +333,7 @@ while True:
                 }
             )
             continue
-        if mode in ("hang", "stderr-after-exit") and pidfile:
+        if mode in ("hang", "stderr-after-exit", "oversize-4g") and pidfile:
             write_pids(pidfile, [os.getpid()])
         if mode == "stray-init":
             # A child outside the group, started before a reply the host refuses.
@@ -522,6 +524,16 @@ while True:
         elif mode == "oversize":
             out.write(b"Content-Length: 99999999\r\n\r\n")
             out.flush()
+            time.sleep(300)
+        elif mode == "oversize-4g":
+            # Threat model TM-1: a 4 GiB header, then a 16 MiB + 1 byte body.
+            # A closed pipe does not end the plugin, so only a kill does.
+            try:
+                out.write(b"Content-Length: 4294967296\r\n\r\n")
+                out.write(b"x" * (16 * 1024 * 1024 + 1))
+                out.flush()
+            except OSError:
+                pass
             time.sleep(300)
         elif mode == "doc-error":
             docs = msg["params"]["documents"]
