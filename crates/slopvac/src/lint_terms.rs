@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value as Json;
-use slopvac_config::Resolved;
+use slopvac_config::{ConfigLayer, Resolved};
 use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
@@ -56,10 +56,14 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     // The paths are relative to the file that holds the value: the directory of the config
-    // file, or the project root when no file is known. A file inside a plugin, such as a
-    // style's `plugin:<id>/<path>`, lies outside the project root and names no files.
-    let base = match resolved.source(&path).and_then(|s| s.file.as_deref()) {
-        Some(file) if file.starts_with("plugin:") => return Vec::new(),
+    // file, or the project root when no file is known. A style lives in a plugin, outside the
+    // project root, so a value from the style layer names no files. The layer decides, never
+    // the file name: a local config may sit in a directory named `plugin:<id>`.
+    let source = resolved.source(&path);
+    if source.is_some_and(|s| s.layer == ConfigLayer::Style) {
+        return Vec::new();
+    }
+    let base = match source.and_then(|s| s.file.as_deref()) {
         Some(file) => root
             .join(file)
             .parent()
