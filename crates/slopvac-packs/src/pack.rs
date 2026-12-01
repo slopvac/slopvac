@@ -96,6 +96,18 @@ impl Reader<'_> {
         paths
             .iter()
             .map(|p| {
+                // A source that holds the bytes already says their length, so both byte budgets
+                // are charged before the file is decoded: a file past what is left of a budget is
+                // refused by that budget, whatever its bytes are. A file over the cap of its kind
+                // is left to the read, which refuses it under the cap's own code.
+                let kind_cap = match cap {
+                    FileCap::None | FileCap::Rules => slopvac_rules::MAX_RULE_FILE_BYTES,
+                    FileCap::Style => slopvac_styles::MAX_STYLE_BYTES,
+                };
+                let known = self.source.byte_len(p).filter(|&len| len <= kind_cap);
+                if let Some(len) = known {
+                    self.charge(len)?;
+                }
                 let text = match cap {
                     FileCap::None => self.source.read(p)?,
                     FileCap::Rules => self
@@ -112,15 +124,21 @@ impl Reader<'_> {
                             other => other,
                         })?,
                 };
-                let len = text.len() as u64;
-                self.bytes = self.bytes.saturating_add(len);
-                if self.bytes > self.budget.limits().pack_bytes {
-                    return Err(refusal(PackBudget::Bytes, self.budget.limits().pack_bytes));
+                if known.is_none() {
+                    self.charge(text.len() as u64)?;
                 }
-                self.budget.charge_bytes(len)?;
                 Ok((p.clone(), text))
             })
             .collect()
+    }
+
+    /// Count `len` bytes against the per-pack and the run byte budget.
+    fn charge(&mut self, len: u64) -> Result<(), PackError> {
+        self.bytes = self.bytes.saturating_add(len);
+        if self.bytes > self.budget.limits().pack_bytes {
+            return Err(refusal(PackBudget::Bytes, self.budget.limits().pack_bytes));
+        }
+        self.budget.charge_bytes(len)
     }
 }
 
@@ -899,7 +917,10 @@ mod tests {
     fn source() -> MemorySource {
         MemorySource::new(
             [
-                (crate::MANIFEST_FILE.to_owned(), MANIFEST.as_bytes().to_vec()),
+                (
+                    crate::MANIFEST_FILE.to_owned(),
+                    MANIFEST.as_bytes().to_vec(),
+                ),
                 ("prime/a.md".to_owned(), vec![0xff; 64]),
             ]
             .into_iter()
@@ -909,13 +930,9 @@ mod tests {
 
     fn prime_load(limits: Limits) -> PackError {
         let mut budget = Budget::new(limits);
-        match LoadedPack::load_checked(
-            &source(),
-            Source::Pack,
-            &mut budget,
-            LoadFor::Prime,
-            |_| Ok::<(), PackError>(()),
-        ) {
+        match LoadedPack::load_checked(&source(), Source::Pack, &mut budget, LoadFor::Prime, |_| {
+            Ok::<(), PackError>(())
+        }) {
             Err(e) => e,
             Ok(_) => panic!("the snippet loaded"),
         }
@@ -930,14 +947,22 @@ mod tests {
             pack_bytes: room,
             ..Limits::default()
         });
-        assert_eq!(pack.budget().map(|(b, _)| b), Some(PackBudget::Bytes), "{pack:?}");
+        assert_eq!(
+            pack.budget().map(|(b, _)| b),
+            Some(PackBudget::Bytes),
+            "{pack:?}"
+        );
         assert_eq!(pack.code(), Some("rules-budget-exceeded"));
 
         let run = prime_load(Limits {
             run_bytes: room,
             ..Limits::default()
         });
-        assert_eq!(run.budget().map(|(b, _)| b), Some(PackBudget::RunBytes), "{run:?}");
+        assert_eq!(
+            run.budget().map(|(b, _)| b),
+            Some(PackBudget::RunBytes),
+            "{run:?}"
+        );
         assert_eq!(run.code(), Some("rules-budget-exceeded"));
     }
 
