@@ -1,7 +1,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek as _, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::ambient_authority;
@@ -76,7 +76,11 @@ impl StagedArchive {
     pub(crate) fn open(&self) -> Result<File, SyncError> {
         let unreadable = |cause| Store::unreadable_at(&self.id, &self.blob, cause);
         let mut opts = DirOptions::new();
-        opts.read(true).follow(FollowSymlinks::No);
+        // Non-blocking, so a FIFO put in place of the copy cannot hang the open while the store
+        // lock is held. A regular file ignores the flag, and the check below runs on the handle.
+        opts.read(true)
+            .follow(FollowSymlinks::No)
+            .custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
         let mut file = self
             .staging
             .open_with(&self.name, &opts)
@@ -155,9 +159,14 @@ enum Verdict {
 }
 
 /// The exclusive store lock. Dropping it releases the lock.
+///
+/// It also holds the handle on the staging area `blobs/.tmp` that this lock holder opened after
+/// it took the lock. Every staged copy of the holder is made through that handle, so a second
+/// caller that prepares the store cannot redirect them.
 #[derive(Debug)]
 pub struct StoreLock {
     _file: File,
+    staging: Arc<Dir>,
 }
 
 /// The per-user data directory of packs: extracted trees, the downloaded
@@ -193,9 +202,6 @@ pub struct Store {
     staging_seek_fault: Option<i32>,
     /// Plugins whose cached files sync removed and fetched again in this run.
     repaired: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<PackId>>>,
-    /// The handle on `blobs/.tmp` that [`Store::prepare`] opened last, without following a link.
-    /// Every staged copy is made, reopened and removed through it.
-    staging: Arc<Mutex<Option<Arc<Dir>>>>,
 }
 
 /// What a test hangs on the lock of the store.
@@ -239,7 +245,6 @@ impl Store {
             #[cfg(feature = "test-support")]
             staging_seek_fault: None,
             repaired: std::sync::Arc::default(),
-            staging: Arc::default(),
         }
     }
 
@@ -360,12 +365,7 @@ impl Store {
         for dir in [self.trees(), self.blobs(), self.refs()] {
             ensure_private_child(&dir).map_err(store)?;
         }
-        ensure_private_child(&self.blobs().join(STAGING)).map_err(store)?;
-        let staging = self
-            .open_staging()
-            .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
-        *self.staging.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(staging));
-        Ok(())
+        ensure_private_child(&self.blobs().join(STAGING)).map_err(store)
     }
 
     /// Open `blobs/.tmp` from the store root without following a link at `blobs` or `.tmp`, and
@@ -382,30 +382,16 @@ impl Store {
         Ok(staging)
     }
 
-    /// The handle on the staging area, opened by [`Store::prepare`] if no call has opened it yet.
-    fn staging_dir(&self) -> Result<Arc<Dir>, SyncError> {
-        let held = || {
-            self.staging
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
-        };
-        if let Some(dir) = held() {
-            return Ok(dir);
-        }
-        self.prepare()?;
-        held().ok_or_else(|| {
-            SyncError::Store(messages::download_file(&io::Error::from(
-                io::ErrorKind::NotFound,
-            )))
-        })
-    }
-
-    /// A new empty copy for the archive `digest` of `id`, made through the staging handle under
-    /// a random name that must not exist, and the file to write it through.
-    fn new_copy(&self, id: &PackId, digest: &Digest) -> Result<(StagedArchive, File), SyncError> {
+    /// A new empty copy for the archive `digest` of `id`, made through the staging handle of
+    /// `lock` under a random name that must not exist, and the file to write it through.
+    fn new_copy(
+        &self,
+        lock: &StoreLock,
+        id: &PackId,
+        digest: &Digest,
+    ) -> Result<(StagedArchive, File), SyncError> {
         let failed = |e: &io::Error| SyncError::Store(messages::download_file(e));
-        let staging = self.staging_dir()?;
+        let staging = Arc::clone(&lock.staging);
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(|e| failed(&io::Error::other(e)))?;
         let name = random.iter().fold(String::from(".copy-"), |mut name, b| {
@@ -463,7 +449,14 @@ impl Store {
             .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?;
         file.lock()
             .map_err(|e| SyncError::Store(messages::store_lock_take(&e)))?;
-        Ok(StoreLock { _file: file })
+        // Opened only once the lock is held, and kept with it.
+        let staging = self
+            .open_staging()
+            .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
+        Ok(StoreLock {
+            _file: file,
+            staging: Arc::new(staging),
+        })
     }
 
     /// The directory of a tree.
@@ -485,11 +478,12 @@ impl Store {
     /// file, or cannot be removed. Nothing is removed in the first two cases.
     pub(super) fn blob(
         &self,
+        lock: &StoreLock,
         id: &PackId,
         digest: &Digest,
         max: u64,
     ) -> Result<Option<StagedArchive>, SyncError> {
-        match self.lookup_blob(id, digest, max)? {
+        match self.lookup_blob(lock, id, digest, max)? {
             Lookup::Intact(staged) => Ok(Some(staged)),
             Lookup::Absent => Ok(None),
             Lookup::Damaged => {
@@ -508,11 +502,12 @@ impl Store {
     /// file.
     pub(super) fn lookup_blob(
         &self,
+        lock: &StoreLock,
         id: &PackId,
         digest: &Digest,
         max: u64,
     ) -> Result<Lookup, SyncError> {
-        Ok(match self.copy_verified(id, digest, max)? {
+        Ok(match self.copy_verified(lock, id, digest, max)? {
             Copied::Staged(staged) => Lookup::Intact(staged),
             Copied::Absent => Lookup::Absent,
             Copied::Wrong(_) => Lookup::Damaged,
@@ -528,6 +523,7 @@ impl Store {
     /// [`SyncError::CacheUnreadable`] when the copy cannot be written.
     pub(super) fn stage_download(
         &self,
+        lock: &StoreLock,
         id: &PackId,
         mut tmp: NamedTempFile,
         digest: &Digest,
@@ -536,7 +532,7 @@ impl Store {
         tmp.as_file_mut()
             .rewind()
             .map_err(|e| SyncError::Store(e.to_string()))?;
-        match self.stage_from(id, digest, max, tmp.as_file_mut())? {
+        match self.stage_from(lock, id, digest, max, tmp.as_file_mut())? {
             Copied::Staged(staged) => Ok(staged),
             Copied::Wrong(Verdict::Digest(actual)) => {
                 Err(SyncError::Store(messages::download_hash(&actual, digest)))
@@ -555,11 +551,12 @@ impl Store {
     /// [`SyncError::DigestMismatch`] for other bytes.
     pub(super) fn stage_written(
         &self,
+        lock: &StoreLock,
         id: &PackId,
         digest: &Digest,
         max: u64,
     ) -> Result<StagedArchive, SyncError> {
-        match self.copy_verified(id, digest, max)? {
+        match self.copy_verified(lock, id, digest, max)? {
             Copied::Staged(staged) => Ok(staged),
             Copied::Absent => Err(self.unreadable(
                 id,
@@ -580,14 +577,20 @@ impl Store {
         }
     }
 
-    fn copy_verified(&self, id: &PackId, digest: &Digest, max: u64) -> Result<Copied, SyncError> {
+    fn copy_verified(
+        &self,
+        lock: &StoreLock,
+        id: &PackId,
+        digest: &Digest,
+        max: u64,
+    ) -> Result<Copied, SyncError> {
         let path = self.blob_path(digest);
         let mut file = match open_regular(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Copied::Absent),
             Err(e) => return Err(self.unreadable(id, digest, cause_of(&e))),
         };
-        let copied = self.stage_from(id, digest, max, &mut file)?;
+        let copied = self.stage_from(lock, id, digest, max, &mut file)?;
         #[cfg(feature = "test-support")]
         if matches!(copied, Copied::Staged(_)) {
             self.observe(&path);
@@ -600,12 +603,13 @@ impl Store {
     /// another digest is removed.
     fn stage_from(
         &self,
+        lock: &StoreLock,
         id: &PackId,
         digest: &Digest,
         max: u64,
         source: &mut File,
     ) -> Result<Copied, SyncError> {
-        let (mut staged, mut out) = self.new_copy(id, digest)?;
+        let (mut staged, mut out) = self.new_copy(lock, id, digest)?;
         let mut reader = source.take(max.saturating_add(1));
         let mut hasher = Sha256::new();
         let mut read = 0u64;

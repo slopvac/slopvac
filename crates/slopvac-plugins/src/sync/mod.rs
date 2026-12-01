@@ -345,20 +345,21 @@ pub(crate) fn payload_layer<'m>(
 /// to the store under its digest and copied from there. Sync and `plugins update` both get the
 /// layer this way. The caller holds the store lock, and calls this only after the signature and
 /// revocation checks of the manifest that names `layer` have passed, so the store never holds a
-/// layer that no verified manifest names.
+/// layer that no verified manifest names. The copy is made through the staging handle of `lock`.
 pub(crate) fn cached_layer<'c>(
     store: &Store,
+    lock: &StoreLock,
     id: &PackId,
     reference: &Reference,
     layer: &Descriptor,
     client: impl FnOnce() -> Result<&'c Client, SyncError>,
 ) -> Result<StagedArchive, SyncError> {
-    if let Some(staged) = store.blob(id, &layer.digest, layer.size)? {
+    if let Some(staged) = store.blob(lock, id, &layer.digest, layer.size)? {
         return Ok(staged);
     }
     let tmp = pull_layer(store, id, reference, layer, client()?)?;
     store.commit_blob(tmp, &layer.digest)?;
-    store.stage_written(id, &layer.digest, layer.size)
+    store.stage_written(lock, id, &layer.digest, layer.size)
 }
 
 /// The pack layer `layer` for `plugins update`, which removes nothing from the store. An intact
@@ -368,21 +369,22 @@ pub(crate) fn cached_layer<'c>(
 /// repairs the cache.
 pub(crate) fn update_layer(
     store: &Store,
+    lock: &StoreLock,
     id: &PackId,
     reference: &Reference,
     layer: &Descriptor,
     client: &Client,
 ) -> Result<StagedArchive, SyncError> {
-    match store.lookup_blob(id, &layer.digest, layer.size)? {
+    match store.lookup_blob(lock, id, &layer.digest, layer.size)? {
         Lookup::Intact(staged) => Ok(staged),
         Lookup::Absent => {
             let tmp = pull_layer(store, id, reference, layer, client)?;
             store.commit_blob(tmp, &layer.digest)?;
-            store.stage_written(id, &layer.digest, layer.size)
+            store.stage_written(lock, id, &layer.digest, layer.size)
         }
         Lookup::Damaged => {
             let tmp = pull_layer(store, id, reference, layer, client)?;
-            store.stage_download(id, tmp, &layer.digest, layer.size)
+            store.stage_download(lock, id, tmp, &layer.digest, layer.size)
         }
     }
 }
@@ -861,13 +863,13 @@ impl<'a> Syncer<'a> {
         for pack in lock.packs() {
             refuse_listed_artifact(pack, revoked)?;
         }
-        let _lock = self.store.lock()?;
+        let store_lock = self.store.lock()?;
         // A repair is reported by the run that made it. The marks are dropped under the store
         // lock, so no other sync on this store can have a repair in flight.
         self.store.clear_repaired();
         let mut acquired = Vec::with_capacity(lock.packs().len());
         for pack in lock.packs() {
-            acquired.push((pack, self.acquire(pack, revoked)?));
+            acquired.push((pack, self.acquire(&store_lock, pack, revoked)?));
         }
 
         let mut states = Vec::with_capacity(acquired.len());
@@ -1051,11 +1053,16 @@ impl<'a> Syncer<'a> {
         ))
     }
 
-    fn acquire(&self, pack: &LockedPack, revoked: &RevocationList) -> Result<Acquired, SyncError> {
+    fn acquire(
+        &self,
+        lock: &StoreLock,
+        pack: &LockedPack,
+        revoked: &RevocationList,
+    ) -> Result<Acquired, SyncError> {
         match pack.source.kind() {
-            SourceKind::Oci(text) => self.acquire_oci(pack, text, revoked),
-            SourceKind::Archive(url) => self.acquire_archive(pack, url),
-            SourceKind::Path(rel) => self.acquire_path(pack, rel),
+            SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
+            SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
+            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel),
             SourceKind::Git { url, commit } => self.acquire_git(pack, url, commit),
         }
     }
@@ -1110,6 +1117,7 @@ impl<'a> Syncer<'a> {
 
     fn acquire_oci(
         &self,
+        lock: &StoreLock,
         pack: &LockedPack,
         text: &str,
         revoked: &RevocationList,
@@ -1132,7 +1140,7 @@ impl<'a> Syncer<'a> {
         }
 
         let layer = payload_layer(&manifest, &self.limits).map_err(layout)?;
-        cached_layer(self.store, id, &reference, layer, || {
+        cached_layer(self.store, lock, id, &reference, layer, || {
             self.client(pack, SyncPhrase::WhatArchive.as_static())
         })
         .map(Acquired::Archive)
@@ -1265,11 +1273,16 @@ impl<'a> Syncer<'a> {
         ))
     }
 
-    fn acquire_archive(&self, pack: &LockedPack, url: &str) -> Result<Acquired, SyncError> {
+    fn acquire_archive(
+        &self,
+        lock: &StoreLock,
+        pack: &LockedPack,
+        url: &str,
+    ) -> Result<Acquired, SyncError> {
         let locked = Self::locked_digest(pack)?;
         if let Some(staged) = self
             .store
-            .blob(&pack.id, &locked, self.limits.compressed_bytes)?
+            .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
             return Ok(Acquired::Archive(staged));
         }
@@ -1291,13 +1304,19 @@ impl<'a> Syncer<'a> {
         }
         self.store.commit_blob(tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
+            lock,
             &pack.id,
             &locked,
             self.limits.compressed_bytes,
         )?))
     }
 
-    fn acquire_path(&self, pack: &LockedPack, rel: &str) -> Result<Acquired, SyncError> {
+    fn acquire_path(
+        &self,
+        lock: &StoreLock,
+        pack: &LockedPack,
+        rel: &str,
+    ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
         let source = |why: String| SyncError::Source {
             id: id.clone(),
@@ -1325,7 +1344,7 @@ impl<'a> Syncer<'a> {
         let locked = Self::locked_digest(pack)?;
         if let Some(staged) = self
             .store
-            .blob(&pack.id, &locked, self.limits.compressed_bytes)?
+            .blob(lock, &pack.id, &locked, self.limits.compressed_bytes)?
         {
             // Still check the file in the project: it is what the lock names.
             let actual = cache_hash(&path).map_err(|e| source(messages::path_reading(rel, &e)))?;
@@ -1348,6 +1367,7 @@ impl<'a> Syncer<'a> {
         }
         self.store.commit_blob(tmp, &locked)?;
         Ok(Acquired::Archive(self.store.stage_written(
+            lock,
             &pack.id,
             &locked,
             self.limits.compressed_bytes,

@@ -802,8 +802,8 @@ impl Updater<'_> {
     ) -> Result<(u64, Vec<PackId>), SyncError> {
         let id = &pack.id;
         let staged = {
-            let _lock = self.store.lock()?;
-            update_layer(self.store, id, by_digest, layer, client)?
+            let store_lock = self.store.lock()?;
+            update_layer(self.store, &store_lock, id, by_digest, layer, client)?
         };
         let file = staged.open()?;
         let bytes =
