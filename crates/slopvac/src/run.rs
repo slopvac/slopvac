@@ -578,18 +578,19 @@ fn index_specs(
     config: Option<&slopvac_config::LoadedConfig>,
 ) -> Vec<slopvac_plugins::index::IndexSpec> {
     use slopvac_plugins::index::IndexSpec;
-    let table = config.and_then(|c| c.project_value(&["index"]));
-    let table = table.as_ref();
-    let default = table
-        .and_then(|t| t.get("default"))
+    // The loader keeps one setting per leaf key, so `[index]` is read as `index.default` and
+    // `index.extra`, never as a table.
+    let value = |key: &str| config.and_then(|c| c.project_value(&["index", key]));
+    let default = value("default")
+        .as_ref()
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(true);
     let mut specs = Vec::new();
     if default {
         specs.push(IndexSpec::default_index());
     }
-    if let Some(serde_json::Value::Array(extras)) = table.and_then(|t| t.get("extra")) {
-        for extra in extras {
+    if let Some(serde_json::Value::Array(extras)) = value("extra") {
+        for extra in &extras {
             let field = |k: &str| extra.get(k).and_then(serde_json::Value::as_str);
             if let (Some(name), Some(source)) = (field("name"), field("source")) {
                 specs.push(IndexSpec::extra(name, source));

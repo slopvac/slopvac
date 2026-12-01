@@ -32,6 +32,7 @@ const SYNC_MESSAGE: Source = ("slopvac-plugins", "SyncMessage");
 const TRUST_MESSAGE: Source = ("slopvac-plugins", "TrustMessage");
 const RUN_ERROR: Source = ("slopvac-plugins", "RunError");
 const HOST_MESSAGE: Source = ("slopvac-plugins", "HostMessage");
+const SEARCH_NOTICE: Source = ("slopvac-plugins", "SearchNotice");
 const PACK_MESSAGE: Source = ("slopvac-packs", "PackMessage");
 
 /// Engine notices that the lint-notice table leaves out, with the reason.
@@ -85,7 +86,11 @@ const PACK_MESSAGE_SUBSET: &[&str] = &[
 ];
 
 /// The `RunError` codes that the sync-trust table lists.
-const RUN_ERROR_SUBSET: &[&str] = &["plugins-trust-inputs-failed", "plugins-store-failed"];
+const RUN_ERROR_SUBSET: &[&str] = &[
+    "plugins-trust-inputs-failed",
+    "plugins-store-failed",
+    "index-unknown",
+];
 
 /// The `HostMessage` codes that section 3.5 lists. Their rows are in plugin-protocol.md
 /// section 10.
@@ -173,6 +178,7 @@ fn the_sync_table_lists_every_sync_and_trust_code() {
     expected.extend(subset(PACK_MESSAGE, PACK_MESSAGE_SUBSET));
     expected.extend(subset(RUN_ERROR, RUN_ERROR_SUBSET));
     expected.extend(subset(HOST_MESSAGE, HOST_MESSAGE_SUBSET));
+    expected.extend(whole(SEARCH_NOTICE, &[]));
     assert_eq!(differences("sync-trust", &expected), Vec::<String>::new());
 }
 
