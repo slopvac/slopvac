@@ -79,13 +79,44 @@ mod tests {
         Position::new(number(&v["line"]), number(&v["character"]))
     }
 
+    /// Every `lsp_ranges` vector of positions vectors format 1. The test runs only when the file
+    /// holds exactly these, each once, so a vector that goes missing or repeats fails it.
+    const LSP_RANGE_IDS: [&str; 19] = [
+        "emoji_char",
+        "emoji_and_following",
+        "emoji_insert_point",
+        "astral_math_letter",
+        "combining_pair",
+        "combining_base_only",
+        "cjk_middle",
+        "tab_is_one_column",
+        "crlf_line_with_eol",
+        "crlf_multi_line",
+        "crlf_empty_line",
+        "u2028_is_not_a_line_end",
+        "span_to_eof_after_newline",
+        "lone_cr_ends_line",
+        "empty_file",
+        "bom_word",
+        "bom_from_buffer_start",
+        "zwj_whole_sequence",
+        "zwj_mid_sequence",
+    ];
+
     /// The server turns a finding's byte span into a range over the buffer it received, in the
     /// encoding it negotiated. Each `lsp_ranges` vector pins that range in all three encodings.
     #[test]
     fn every_lsp_ranges_vector_converts_to_its_range_in_each_encoding() {
         let v = vectors();
         let cases = v["lsp_ranges"].as_array().unwrap();
-        assert!(!cases.is_empty(), "the vectors file has no lsp_ranges");
+        let mut ids: Vec<&str> = cases.iter().map(|c| c["id"].as_str().unwrap()).collect();
+        ids.sort_unstable();
+        let mut want = LSP_RANGE_IDS.to_vec();
+        want.sort_unstable();
+        assert_eq!(
+            ids, want,
+            "the lsp_ranges vectors differ from the required set"
+        );
         for case in cases {
             let id = &case["id"];
             let document = case["document"].as_str().unwrap();
