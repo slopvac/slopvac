@@ -1309,7 +1309,7 @@
       "kind": "error",
       "retired": false,
       "source": "ReportError",
-      "summary": "The GitHub CLI (`gh`) was not found."
+      "summary": "No trusted `PATH` directory holds the GitHub CLI (`gh`)."
     },
     {
       "catalog": "report issue",
