@@ -24,10 +24,10 @@ pub enum ReportError {
         /// A fixed phrase that names the problem.
         reason: String,
     },
-    /// The GitHub CLI (`gh`) was not found.
+    /// No trusted `PATH` directory holds the GitHub CLI (`gh`).
     #[code("report-gh-missing")]
     #[message(
-        "the GitHub CLI `gh` was not found on PATH. Nothing was created. Install it from https://cli.github.com/, or run the printed command yourself."
+        "the GitHub CLI `gh` was not found in a trusted PATH directory. Nothing was created. Install it in a directory that only you or root can write, from https://cli.github.com/, or run the printed command yourself."
     )]
     GhMissing,
     /// The GitHub CLI is not logged in to github.com.
@@ -223,9 +223,9 @@ pub enum ReportPhrase {
     #[code("cli-report-gh-timed-out")]
     #[text("it failed or timed out")]
     GhTimedOut,
-    /// `gh` was not found, as a short phrase.
+    /// No trusted `PATH` directory holds `gh`, as a short phrase.
     #[code("cli-report-gh-missing-short")]
-    #[text("the GitHub CLI `gh` was not found on PATH")]
+    #[text("the GitHub CLI `gh` was not found in a trusted PATH directory")]
     GhMissingShort,
     /// `gh` is not logged in, as a short phrase.
     #[code("cli-report-gh-not-logged-in-short")]
