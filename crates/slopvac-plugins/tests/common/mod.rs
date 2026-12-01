@@ -424,6 +424,21 @@ pub fn scratch(name: &str) -> PathBuf {
 #[cfg(unix)]
 pub mod fake_uv;
 
+#[cfg(unix)]
+mod owner;
+#[cfg(target_os = "linux")]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
+pub use owner::Held;
+#[cfg(unix)]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
+pub use owner::{Marker, OWNER_VAR, Owner};
+
 #[cfg(target_os = "linux")]
 mod bound;
 #[cfg(target_os = "linux")]
