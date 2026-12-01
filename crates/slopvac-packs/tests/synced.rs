@@ -3118,3 +3118,180 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
         "the load changed the store"
     );
 }
+
+/// A plugin `acme` of `kind` whose `prime` list is `entries` and whose files are `files`.
+fn prime_plugin(kind: &'static str, entries: &str, files: Vec<(&'static str, String)>) -> Spec {
+    let mut spec = Spec {
+        kind,
+        locked_kind: kind,
+        ..Spec::new("acme")
+    };
+    spec.provides = format!("prime = [{entries}]");
+    spec.files = files;
+    spec
+}
+
+fn prime_load(w: &World, trust: &dyn TrustQuery) -> Result<Packs, SyncedError> {
+    Packs::with_synced_for_prime(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        trust,
+        &KeyPolicy::default(),
+        &[],
+    )
+}
+
+// The prime command's load expands a `prime` glob in sorted order and reads each snippet.
+// A run's load reads none.
+#[test]
+fn the_prime_load_expands_a_glob_and_reads_each_snippet() {
+    let mut w = World::new();
+    w.install(&prime_plugin(
+        "data",
+        "\"prime/*.md\"",
+        vec![
+            ("prime/b.md", "B\n".to_owned()),
+            ("prime/a.md", "A\n".to_owned()),
+            ("other/c.md", "C\n".to_owned()),
+        ],
+    ));
+
+    let packs = prime_load(&w, NO_TRUST).unwrap();
+    let got: Vec<(String, &str, &str)> = packs
+        .prime_snippets()
+        .map(|s| (s.plugin.to_string(), s.path, s.text))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("acme".to_owned(), "prime/a.md", "A\n"),
+            ("acme".to_owned(), "prime/b.md", "B\n"),
+        ]
+    );
+
+    let run = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(run.prime_snippets().count(), 0);
+}
+
+// A `prime` glob the prime load cannot use refuses the plugin there, with the glob codes of
+// every other list. A run's load leaves the list alone, so the same plugin loads for lint.
+#[rstest]
+#[case::does_not_parse("\"prime/[a.md\"", None)]
+#[case::too_complex("\"prime/{{{{{{{{{a}}}}}}}}}.md\"", Some("plugin-glob-too-complex"))]
+fn a_refused_prime_glob_stops_only_the_prime_load(#[case] entry: &str, #[case] code: Option<&str>) {
+    let mut w = World::new();
+    w.install(&prime_plugin(
+        "data",
+        entry,
+        vec![("prime/a.md", "A\n".to_owned())],
+    ));
+
+    let err = prime_load(&w, NO_TRUST).err().unwrap();
+    assert!(
+        matches!(
+            err,
+            SyncedError::Pack(PackError::Glob { .. } | PackError::GlobTooComplex)
+        ),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), code, "{err}");
+
+    let run = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    );
+    assert!(run.is_ok(), "{:?}", run.err());
+}
+
+// Snippets count toward the per-plugin file cap in the prime load: one past the cap is
+// refused with `rules-budget-exceeded` for `plugin-files`, and exactly the cap loads.
+#[rstest]
+#[case::at_the_cap(slopvac_packs::MAX_PACK_FILES, true)]
+#[case::one_over(slopvac_packs::MAX_PACK_FILES + 1, false)]
+fn prime_snippets_count_toward_the_file_cap(#[case] count: usize, #[case] loads: bool) {
+    let files: Vec<(&'static str, String)> = (0..count)
+        .map(|n| {
+            let path: &'static str = Box::leak(format!("prime/n{n}.md").into_boxed_str());
+            (path, "x\n".to_owned())
+        })
+        .collect();
+    let mut w = World::new();
+    w.install(&prime_plugin("data", "\"prime/*.md\"", files));
+
+    match prime_load(&w, NO_TRUST) {
+        Ok(packs) => {
+            assert!(loads, "loaded past the cap");
+            assert_eq!(packs.prime_snippets().count(), count);
+        }
+        Err(err) => {
+            assert!(!loads, "{err}");
+            assert_eq!(err.code(), Some("rules-budget-exceeded"), "{err}");
+            assert_eq!(
+                err.budget().map(|(b, _)| b),
+                Some(PackBudget::Files),
+                "{err}"
+            );
+        }
+    }
+}
+
+// A code plugin that provides only snippets needs no trust for a run, which reads none of
+// them. The prime load reads them, so it refuses the untrusted plugin with `plugin-untrusted`.
+#[test]
+fn the_prime_load_refuses_an_untrusted_code_plugin_with_snippets() {
+    let mut w = World::new();
+    w.install(&prime_plugin(
+        "code",
+        "\"prime/a.md\"",
+        vec![("prime/a.md", "A\n".to_owned())],
+    ));
+
+    let err = prime_load(&w, NO_TRUST).err().unwrap();
+    assert!(matches!(err, SyncedError::Untrusted { .. }), "{err:?}");
+    assert_eq!(err.code(), Some("plugin-untrusted"));
+
+    let run = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &[],
+    );
+    assert!(run.is_ok(), "{:?}", run.err());
+}
+
+#[test]
+fn the_prime_load_reads_the_snippets_of_a_trusted_code_plugin() {
+    let mut w = World::new();
+    let tree = w.install(&prime_plugin(
+        "code",
+        "\"prime/a.md\"",
+        vec![("prime/a.md", "A\n".to_owned())],
+    ));
+    let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
+
+    let packs = prime_load(&w, &record).unwrap();
+
+    assert_eq!(
+        packs.prime_snippets().map(|s| s.text).collect::<Vec<_>>(),
+        ["A\n"]
+    );
+}
