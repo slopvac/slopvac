@@ -582,7 +582,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-39 | A release archive over HTTP, and with a wrong digest. | Refused before extraction. |
 | TM-40 | A git repository with hooks, a submodule, a filter and a `file::` URL. | No code runs. The URL is refused. |
 | TM-41 | An index with hostile text, an oversized body and a changed key. | Sanitised, refused, ignored. |
-| TM-42 | `plugins publish` with no write scope. | Clear failure, no secrets printed. Pending `slopvac-8l4.9.9`, because `plugins publish` is not built yet. |
+| TM-42 | `plugins publish` with no write scope: a registry that answers 401 or 403 to the upload. | `registry-write-denied`, exit 2. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry. |
 | TM-43 | A corpus of archives: `..`, absolute, drive letter, NUL, symlink, hardlink, device, FIFO, duplicate, case collision, setuid mode, overlong path, depth 33, and a `.slopvac-exec` entry. Also an archive that gives mode 0755 to a file other than the `command`. | Each corpus archive fails. The tree holds nothing outside staging, no links and no special modes. The file with mode 0755 installs as 0444. |
 | TM-44 | A 1 GiB bomb, a ratio bomb and 100,000 entries. | Stopped at the limits with bounded disk and memory. |
 | TM-45 | Kill the process during extraction. | The next run finds no entry and no staging leftovers. |
@@ -648,6 +648,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-31 | `sync.rs`, `sync_git.rs` | K11 |
 | TM-40 | `sync_git.rs` | N10 |
 | TM-41 | `index.rs` | N11 |
+| TM-42 | `publish.rs` in `slopvac-plugins`, `crates/slopvac/tests/plugins_publish.rs` | N13 |
 | TM-33, TM-34, TM-35, TM-36, TM-38 | `oci.rs` | N1 to N4, N6 |
 | TM-37 | `oci_wire.rs` | N5 |
 | TM-43, TM-44, TM-45, TM-46, TM-47 | `extract.rs` | E1 to E9 |
@@ -672,7 +673,6 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 
 Not mitigated in 3.0.0-rc.1, because the feature is not in that release:
 
-- TM-42: `plugins publish` is not built and reports `command-not-wired` (`slopvac-8l4.9.9`).
 - TM-62 to TM-65, and the first-party index in TM-60: fetching a plugin index is not built (`slopvac-8l4.9.62`).
 - TM-66 to TM-79: slopvac reads no binary container (`slopvac-8l4.20`).
 

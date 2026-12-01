@@ -443,6 +443,10 @@ fn plugins(
     if crate::plugin_author::handles(m) {
         return crate::plugin_author::run(m, out);
     }
+    // Publish reads a plugin in place too, with the trust store and no project config.
+    if m.subcommand_name() == Some("publish") {
+        return crate::plugin_author::run_publish(m, offline, env, out);
+    }
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)

@@ -181,4 +181,94 @@ pub(super) enum AuthorText {
         #[display_path]
         statement: String,
     },
+    /// The plugin has no layout that `plugins publish` can read.
+    #[code("cli-plugins-layout-missing")]
+    #[text("there is no build output in {path}; run slopvac plugins build first")]
+    LayoutMissing {
+        /// The layout directory as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The layout is not what `plugins build` writes.
+    #[code("cli-plugins-layout-damaged")]
+    #[text("the build output in {path} is damaged or incomplete; run slopvac plugins build again")]
+    LayoutDamaged {
+        /// The layout directory as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The `--signature` file of `plugins publish` cannot be read or is not a signature.
+    #[code("cli-plugins-signature-unreadable")]
+    #[text("cannot read {path} as a minisign signature ({kind})")]
+    SignatureUnreadable {
+        /// The signature file as shown to the user.
+        #[display_path]
+        path: String,
+        /// What went wrong, such as `not found`.
+        kind: String,
+    },
+    /// The tag of the version names another artifact.
+    #[code("plugin-version-exists")]
+    #[message(
+        "{destination}:{version} already names another artifact, {existing}; a published version never changes, so raise the version and build again."
+    )]
+    VersionExists {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest that the tag names.
+        existing: String,
+    },
+    /// The registry refused the credentials with 401 or 403 (threat model TM-42).
+    #[code("registry-write-denied")]
+    #[message(
+        "the registry refused to store the artifact in {destination}; publishing needs credentials with write access to it, such as a GitHub token with the write:packages scope."
+    )]
+    WriteDenied {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+    },
+    /// Any other registry failure of `plugins publish`.
+    #[code("plugin-publish-failed")]
+    #[message("publishing to {destination} failed: {reason}")]
+    PublishFailed {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The registry failure, with any URL redacted.
+        reason: String,
+    },
+    /// `plugins publish` is about to push.
+    #[code("cli-plugins-publishing")]
+    #[text("publishing {id} {version} to {destination}")]
+    Publishing {
+        /// The plugin id.
+        id: String,
+        /// The plugin version.
+        version: String,
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+    },
+    /// `plugins publish` pushed the artifact and the tag.
+    #[code("cli-plugins-published")]
+    #[text("published {destination}:{version} as {digest}")]
+    Published {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest of the signed manifest.
+        digest: String,
+    },
+    /// The tag already names this artifact.
+    #[code("cli-plugins-publish-unchanged")]
+    #[text("{destination}:{version} already names {digest}; nothing to push")]
+    PublishUnchanged {
+        /// The repository, as `oci://<host>/<repository>`.
+        destination: String,
+        /// The version tag.
+        version: String,
+        /// The digest of the signed manifest.
+        digest: String,
+    },
 }

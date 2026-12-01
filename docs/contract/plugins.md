@@ -135,7 +135,6 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 - `plugins pin` and `plugins rotate` refuse `slopvac` and `core` before they read any file. Neither command uses the network.
 - No command in the group prompts. Only `plugins trust` records trust, and only `plugins pin` and `plugins rotate` change a key pin.
 - Adding an index grants no trust. A key an index lists is for display, and a pin belongs to a pair of registry host and namespace, whichever index lists the plugin (plugin-index.md, section 10).
-- A later version of this contract specifies `plugins publish`.
 
 The authoring commands `plugins new`, `plugins validate` and `plugins test` work on a plugin in place, in the directory of its author. They read no lockfile, store or trust store, and they use no network. They look for no project config: a `slopvac.toml` in the working directory or above it, valid or not, does not change what they do. The configs that the plugin provides are files of the plugin, and `validate` checks them as the next list says.
 
@@ -222,6 +221,28 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 
 The load of the plugin refuses a symbolic link anywhere in `path`, `target` included, with `plugin-file-link`, as `plugins validate` does.
 A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2.
+
+`plugins publish [path] --signature <file>` pushes the layout that `plugins build` wrote to `<path>/target/plugin/`. `--signature` names the minisign signature of `statement.json`, made outside slopvac. A publisher signs with `minisign -S -H -m statement.json`. slopvac takes no secret key. The command reads no lockfile, store or project config.
+
+Before it uses the network, the command checks the artifact as `plugins sync` checks a fetched one:
+
+- the signature over the statement, by the key that the trust store pins for the registry host and namespace of the destination with the statement's `keyId`. The publisher pins their own key first with `slopvac plugins pin`;
+- the statement against the manifest: its layers, config, `artifactType`, id, namespace and version;
+- the cached revocation list, for the key and the artifact. The check never fetches the list.
+
+The refusals are those of `plugins sync`. A signature that does not verify, or a key that the trust store does not pin, gives `signature-invalid`. The message names `slopvac plugins pin` when no key is pinned for the pair. A revoked key or artifact gives `plugin-revoked`.
+
+Then the command prints the destination, and pushes the blobs and the manifest by digest. It then sets one tag, the version. It sets no other tag, such as `latest`. A tag that already names this artifact leaves the registry as it is, and the command exits 0. A published version never changes. A tag that names another artifact stops the command before any upload.
+
+`plugins publish` exits 2 in these cases:
+
+| Case | Code |
+| --- | --- |
+| No layout, or a layout that is not what `plugins build` writes, or a signature file that cannot be read, is over 4 KiB or is not UTF-8 | `plugin-invalid` |
+| The version tag names another artifact. The message names both. | `plugin-version-exists` |
+| The registry answers 401 or 403. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry (threat-model.md, TM-42). | `registry-write-denied` |
+| Any other registry failure | `plugin-publish-failed` |
+| Offline mode, after the signature checks | `offline-network-needed` |
 
 The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.
 

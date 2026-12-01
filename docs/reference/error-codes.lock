@@ -197,8 +197,14 @@ cli-plugins-author-problem text
 cli-plugins-build-next text
 cli-plugins-built text
 cli-plugins-config-name-taken text
+cli-plugins-layout-damaged text
+cli-plugins-layout-missing text
 cli-plugins-new-next text
 cli-plugins-new-wrote text
+cli-plugins-publish-unchanged text
+cli-plugins-published text
+cli-plugins-publishing text
+cli-plugins-signature-unreadable text
 cli-plugins-valid text
 cli-removed-comments text
 cli-removed-no-vale text
@@ -1002,6 +1008,7 @@ plugin-not-loaded error
 plugin-not-locked error
 plugin-output-invalid error
 plugin-protocol-violation error
+plugin-publish-failed error
 plugin-requirement-unmet error
 plugin-requires-cycle error
 plugin-revoked error
@@ -1017,6 +1024,7 @@ plugin-trust-store-unreadable text
 plugin-trust-unchecked text
 plugin-untrusted error
 plugin-usage error
+plugin-version-exists error
 plugin-write-failed error
 plugins-api-document-too-large text
 plugins-api-encode-document text
@@ -1179,6 +1187,7 @@ plugins-help-arg-old-signature text
 plugins-help-arg-path text
 plugins-help-arg-query text
 plugins-help-arg-registry text
+plugins-help-arg-signature text
 plugins-help-arg-statement text
 plugins-help-arg-to text
 plugins-help-build text
@@ -1913,6 +1922,7 @@ prime-topic-disabled-in text
 prime-topic-render-failed text
 prime-topic-unknown text
 protocol-version-unsupported error
+registry-write-denied error
 removed-option error
 render-failed error
 render-json error

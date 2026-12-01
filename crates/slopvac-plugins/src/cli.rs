@@ -572,7 +572,16 @@ pub fn command() -> Command {
                         .help(render(&CliText::ArgKeyId)),
                 ),
         )
-        .subcommand(sub("publish", &CliText::HelpPublish).arg(path_arg()))
+        .subcommand(
+            sub("publish", &CliText::HelpPublish).arg(path_arg()).arg(
+                Arg::new("signature")
+                    .long("signature")
+                    .value_name("FILE")
+                    .required(true)
+                    .value_parser(clap::value_parser!(std::path::PathBuf))
+                    .help(render(&CliText::ArgSignature)),
+            ),
+        )
 }
 
 impl RunError {
@@ -654,10 +663,9 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
         Some(("pin", m)) => run_pin(runner, m, out),
         Some(("rotate", m)) => run_rotate(runner, m, out),
         // STUB(slopvac-8l4.9.62): `search` needs the index fetch, verify, cache and merge.
-        // `new`, `validate`, `test` and `build` run in the binary, which loads a plugin
-        // together with the core rules. This library has no loader for plugin files, so here
-        // they stay unavailable.
-        // STUB(slopvac-8l4.9.63): `publish`.
+        // `new`, `validate`, `test`, `build` and `publish` run in the binary, which loads a
+        // plugin together with the core rules and reads the trust store for publish. This
+        // library has no loader for plugin files, so here they stay unavailable.
         Some((name, _)) => Err(RunError::NotWired {
             command: render(&CliText::CommandPath {
                 name: name.to_owned(),

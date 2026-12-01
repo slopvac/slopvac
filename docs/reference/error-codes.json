@@ -1056,6 +1056,14 @@
       "summary": "A framing error, a limit breach or a duplicate key."
     },
     {
+      "catalog": "plugin authoring",
+      "code": "plugin-publish-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "Any other registry failure of `plugins publish`."
+    },
+    {
       "catalog": "slopvac-packs",
       "code": "plugin-requirement-unmet",
       "kind": "error",
@@ -1158,6 +1166,14 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-version-exists",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The tag of the version names another artifact."
     },
     {
       "catalog": "plugin authoring",
@@ -1302,6 +1318,14 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "No common protocol version."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "registry-write-denied",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The registry refused the credentials with 401 or 403 (threat model TM-42)."
     },
     {
       "catalog": "cli io",
