@@ -6,6 +6,13 @@
 use rstest::rstest;
 use slopvac_pcre2::{Limits, MatchError, Options, Regex};
 
+/// Targets where PCRE2's JIT is available and the build must have produced it, as in `jit.rs`.
+const JIT_EXPECTED: bool = cfg!(all(
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    any(target_os = "macos", target_os = "linux"),
+    not(target_env = "musl")
+));
+
 const CATASTROPHIC: &str = r"^(a|aa)+$";
 
 /// 64 `a`s then `b`: the alternation can split the run in about 2^40 ways before failing.
@@ -274,7 +281,9 @@ const ANCHORED_QUADRATIC: &str = r"(*NO_AUTO_POSSESS)(*NO_START_OPT)^a*a*b";
 /// reports, which the wrapper takes from its own limits. On 6,000 `a`s the search takes about
 /// 1.8e7 steps: 1.8 times the policy limit of 1e7, and a fifth of the verb's 1e8. So the search
 /// fails at the policy limit and ends with no match under the verb's. If the verb raised the
-/// applied limit, the search would end with no match.
+/// applied limit to about 1.8e7 or more, the search would end with no match and the test would
+/// fail. A smaller rise goes unseen: the search still hits a limit, and the error carries the
+/// wrapper's policy value whatever limit PCRE2 applied.
 #[test]
 fn a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_policy() {
     let verb = Limits::MATCH * 10;
@@ -297,7 +306,8 @@ fn a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_polic
 
 /// `pcre2-sys` 0.2.10 has no binding for `pcre2_set_callout`, so the wrapper sets no callout
 /// function, and PCRE2 passes over a callout. It changes no match: `ab` is found at bytes 0..2
-/// and 4..6 of `ab xab`, on either engine.
+/// and 4..6 of `ab xab`, on either engine. A JIT case checks that the pattern has JIT code on a
+/// target that has a JIT, so it cannot pass on the interpreter.
 #[rstest]
 #[case::numbered_interpreter(r"a(?C1)b", false)]
 #[case::numbered_jit(r"a(?C1)b", true)]
@@ -305,6 +315,7 @@ fn a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_polic
 #[case::string_jit(r#"a(?C"tag")b"#, true)]
 fn a_callout_changes_no_match(#[case] pattern: &str, #[case] jit: bool) {
     let re = Regex::new(pattern, Options::new().jit(jit)).unwrap();
+    assert_eq!(re.is_jit(), jit && JIT_EXPECTED, "JIT code for {pattern:?}");
     assert_eq!(re.find_all("ab xab"), Ok(vec![0..2, 4..6]));
 }
 
