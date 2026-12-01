@@ -101,7 +101,7 @@ def check(
     tag="v3.0.0",
     pins=None,
     creation=True,
-    creator=APP_ID,
+    creator: int | None = APP_ID,
     creation_pins=None,
 ):
     """Check ``tag``; a plugin tag gets the pinned creation ruleset unless ``creation`` is False.
