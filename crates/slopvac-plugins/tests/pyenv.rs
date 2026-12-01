@@ -666,7 +666,8 @@ fn a_manifest_error_shows_the_file_not_the_cache_path() {
     let s = Scratch::new("rt-redact");
     let tree = s.dir("cache/trees/tree-abc");
     assert!(tree.is_absolute());
-    let manifest = b"[plugin]\nruntime = \"python\"\npython = \"3.12\"\ncommand = \"-c\"\n";
+    let manifest =
+        b"schema_version = 3\n[plugin]\nruntime = \"python\"\npython = \"3.12\"\ncommand = \"-c\"\n";
     let err = PythonRuntime::select(&FixtureManifests, &tree, manifest).unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -1083,7 +1084,7 @@ mod unix_only {
     #[case::disk_asks_for_native(true, false)]
     #[case::captured_bytes_are_not_a_manifest(false, true)]
     fn wiring_uses_the_runtime_the_loader_read(#[case] rewrite_disk: bool, #[case] garble: bool) {
-        let s = Scratch::new("u-wire-captured");
+        let s = Scratch::new(&format!("u-wire-captured-{rewrite_disk}-{garble}"));
         let (mut b, _) = manifest_plugin(&s, PY_MANIFEST, Some(py_runtime()));
         if rewrite_disk {
             let path = b.vp.root.join(MANIFEST_FILE);

@@ -21,7 +21,8 @@ use slopvac_plugins::{
 
 /// Stands in for the pack loader's manifest reader, which this crate cannot depend on. The
 /// fixture manifests write `runtime`, `python` and `command` each on a line of their own as
-/// `key = "value"`, so a line scan finds them. It reads no `args`: the environment build and its
+/// `key = "value"`, so a line scan finds them. Bytes without `schema_version = 3` and a
+/// `runtime` that is not `native` or `python` are refused, as the pack loader refuses them. It reads no `args`: the environment build and its
 /// status key on the request alone. The pack loader's own tests hold the real reader to the
 /// contract (`slopvac-packs/tests/python_runtime.rs`).
 #[derive(Debug)]
@@ -40,8 +41,16 @@ impl slopvac_plugins::pyenv::ManifestReader for FixtureManifests {
                 Some(rest.trim().strip_prefix('"')?.strip_suffix('"')?.to_owned())
             })
         };
-        if value("runtime").as_deref() != Some("python") {
-            return Ok(None);
+        // Every fixture manifest has this line, so bytes without it are not a manifest.
+        if !text.lines().any(|line| line.trim() == "schema_version = 3") {
+            return Err(RuntimeError::Invalid);
+        }
+        let has_runtime = text.lines().any(|line| line.starts_with("runtime"));
+        match value("runtime").as_deref() {
+            Some("python") => {}
+            Some("native") => return Ok(None),
+            None if !has_runtime => return Ok(None),
+            _ => return Err(RuntimeError::Invalid),
         }
         let python = value("python").ok_or(RuntimeError::Invalid)?;
         let command = value("command").ok_or(RuntimeError::Invalid)?;
