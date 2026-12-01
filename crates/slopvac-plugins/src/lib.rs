@@ -41,6 +41,7 @@ mod messages;
 pub mod oci;
 pub mod process;
 pub mod protocol;
+pub mod publish;
 pub mod pyenv;
 pub mod revoke;
 mod run_copy;
