@@ -41,6 +41,16 @@ fn plain_directories_dot_and_a_missing_tail_resolve_by_name() {
     let got = resolve_stepwise(&work, Path::new("./sub/../new/deep/../f.md")).unwrap();
     assert_eq!(got.path, work.join("new/f.md"));
     assert_eq!(got.links, Vec::<PathBuf>::new());
+    assert!(got.through_missing);
+}
+
+#[test]
+fn a_path_of_existing_directories_is_not_through_a_missing_one() {
+    let (_t, base) = tree();
+    let work = base.join("work");
+    let got = resolve_stepwise(&work, Path::new("sub/../link/f.md")).unwrap();
+    assert_eq!(got.path, base.join("elsewhere/dir/f.md"));
+    assert!(!got.through_missing);
 }
 
 #[test]
@@ -50,6 +60,7 @@ fn dot_dot_out_of_a_missing_directory_resolves_links_again() {
     let got = resolve_stepwise(&work, Path::new("new/../link/f.md")).unwrap();
     assert_eq!(got.path, base.join("elsewhere/dir/f.md"));
     assert_eq!(got.links, vec![work]);
+    assert!(got.through_missing);
 }
 
 #[test]

@@ -202,6 +202,21 @@ fn check_treats_a_missing_file_as_stale_at_line_1() {
 }
 
 #[test]
+fn check_treats_dot_dot_out_of_a_missing_directory_as_a_missing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("rules.md"), printed()).unwrap();
+    let out = run(dir.path(), &["--write", "new/../rules.md", "--check"]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).starts_with("error[reference-stale]: "),
+        "{}",
+        stderr(&out)
+    );
+    assert!(stderr(&out).contains(" at line 1. "), "{}", stderr(&out));
+    assert!(!dir.path().join("new").exists(), "--check writes nothing");
+}
+
+#[test]
 fn check_leaves_a_stale_file_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("rules.md"), "old\n").unwrap();

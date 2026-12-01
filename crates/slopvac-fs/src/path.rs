@@ -162,6 +162,11 @@ pub struct Stepwise {
     pub path: PathBuf,
     /// The directory that holds each link the path went through, in the order followed.
     pub links: Vec<PathBuf>,
+    /// Whether a directory before the last component did not exist. The kernel fails to open
+    /// such a path, even when a later `..` leads back to a directory that exists, so a reader
+    /// treats the file as missing. A writer that creates missing parents can still use
+    /// [`Stepwise::path`], which applies `..` after the missing directory to the names.
+    pub through_missing: bool,
 }
 
 /// The most links one [`resolve_stepwise`] call follows, the `ELOOP` limit of Linux.
@@ -173,8 +178,9 @@ pub const MAX_LINKS: usize = 40;
 /// `..` leaves the directory reached so far, and a link before the last component is
 /// followed to its target before any later component applies, so `link/../f` names `f` beside
 /// the link's target. [`Stepwise::links`] records where each link sat, so a caller can refuse
-/// links by location. The last component is not followed. Once a directory is missing, the rest
-/// of the path applies to the names alone, because nothing below it exists.
+/// links by location. The last component is not followed. Once a directory is missing,
+/// [`Stepwise::through_missing`] is set and the rest of the path applies to the names alone,
+/// until a `..` leads back to a directory that exists.
 ///
 /// Like [`write_atomic`](crate::write_atomic), the result describes the tree at the time of
 /// the call (residual risk R6); a caller that writes through it confines the write again.
@@ -190,6 +196,7 @@ pub fn resolve_stepwise(base: &Path, path: &Path) -> std::io::Result<Stepwise> {
     };
     let mut left: VecDeque<OsString> = component_names(path).collect();
     let mut missing = false;
+    let mut through_missing = false;
     let mut links = Vec::new();
     while let Some(name) = left.pop_front() {
         if name == ".." {
@@ -210,6 +217,7 @@ pub fn resolve_stepwise(base: &Path, path: &Path) -> std::io::Result<Stepwise> {
         match std::fs::symlink_metadata(&next) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 missing = true;
+                through_missing = true;
                 at = next;
             }
             Err(e) => return Err(e),
@@ -228,7 +236,11 @@ pub fn resolve_stepwise(base: &Path, path: &Path) -> std::io::Result<Stepwise> {
             Ok(_) => return Err(std::io::ErrorKind::NotADirectory.into()),
         }
     }
-    Ok(Stepwise { path: at, links })
+    Ok(Stepwise {
+        path: at,
+        links,
+        through_missing,
+    })
 }
 
 /// The components of `path` as names: `/` for the root, `..` for a parent, and no `.`.

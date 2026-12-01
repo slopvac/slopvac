@@ -154,8 +154,11 @@ fn first_difference(path: &Path, want: &[u8], shown: &Path) -> Result<Option<usi
         };
         CliError::escaping(entry.code(), &entry.text())
     };
+    // A path through a missing directory names no file, as the kernel would open it, even
+    // when a later `..` leads back to one that exists. Only `--write` resolves it by name.
     let resolved =
         match std::env::current_dir().and_then(|cwd| slopvac_fs::resolve_stepwise(&cwd, path)) {
+            Ok(resolved) if resolved.through_missing => None,
             Ok(resolved) => Some(resolved.path),
             Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => None,
             Err(e) => return Err(unreadable(e.kind().to_string())),
