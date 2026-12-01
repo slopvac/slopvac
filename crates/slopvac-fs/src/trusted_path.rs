@@ -76,32 +76,24 @@ fn find_in(program: &str, path: &OsStr, project: &Path, host: &dyn Host) -> Opti
             // Run the program the checks saw, not a link that could be repointed.
             let real = std::fs::canonicalize(&found).ok()?;
             let regular = std::fs::metadata(&real).is_ok_and(|m| m.is_file());
-            (regular
-                && runnable(&real, host)
-                && !real.starts_with(project)
-                && trusted_path(&real, host))
-            .then_some(real)
+            (regular && runnable(&real) && !real.starts_with(project) && trusted_path(&real, host))
+                .then_some(real)
         })
 }
 
-/// Whether the current user can run the regular file `path`: the execute bit
-/// of the class (owner, group or others) that the user falls in, or any
-/// execute bit for root.
-fn runnable(path: &Path, host: &dyn Host) -> bool {
-    let Some(meta) = host.stat(path) else {
-        return false;
-    };
-    let me = host.uid();
-    let bit = if me == 0 {
-        0o111
-    } else if meta.uid == me {
-        0o100
-    } else if host.in_group(meta.gid) {
-        0o010
-    } else {
-        0o001
-    };
-    meta.mode & bit != 0
+/// Whether the OS lets this process run the file `path`, asked with the
+/// effective credentials (`AT_EACCESS`). Mode bits alone are not proof: a
+/// `noexec` mount refuses a file whose bits allow it, and a POSIX ACL can grant
+/// access the bits do not show. A `noexec` mount cannot be set up portably in a
+/// unit test, so only the missing execute bit is tested.
+fn runnable(path: &Path) -> bool {
+    rustix::fs::accessat(
+        rustix::fs::CWD,
+        path,
+        rustix::fs::Access::EXEC_OK,
+        rustix::fs::AtFlags::EACCESS,
+    )
+    .is_ok()
 }
 
 /// `program` in the single directory `dir`, which is not parsed as a `PATH`
@@ -364,6 +356,27 @@ mod tests {
             find(&path_of(&[&early, &l.trusted]), &l.project),
             Some(l.trusted.join("tool"))
         );
+    }
+
+    /// An empty entry means the working directory. The program is planted there, and the
+    /// project is elsewhere, so only the rule for an empty entry refuses it.
+    #[cfg(unix)]
+    #[test]
+    fn an_empty_path_entry_never_finds_a_program_in_the_working_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        struct Planted(PathBuf);
+        impl Drop for Planted {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let l = layout();
+        let name = format!("tool-empty-entry-{}", std::process::id());
+        let planted = Planted(std::env::current_dir().unwrap().join(&name));
+        std::fs::write(&planted.0, b"").unwrap();
+        std::fs::set_permissions(&planted.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = path_of(&[Path::new("")]);
+        assert_eq!(find_in(&name, &path, &l.project, &SystemHost), None);
     }
 
     #[cfg(unix)]

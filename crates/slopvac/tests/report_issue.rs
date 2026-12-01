@@ -1533,6 +1533,8 @@ mod conformance {
     fn the_binary_gh_yes_ignores_an_empty_path_component() {
         use std::ffi::OsStr;
         let layout = Layout::new();
+        // The working directory always lies inside the discovered project here, so the project
+        // rule also refuses this `gh`. The unit test in `slopvac-fs` isolates the empty-entry rule.
         let (_, here_log) = layout.trusted("here");
         std::fs::copy(layout.base.join("here").join("gh"), layout.cwd().join("gh")).unwrap();
         let (trusted, trusted_log) = layout.trusted("trusted");
