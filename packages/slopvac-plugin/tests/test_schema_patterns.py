@@ -40,6 +40,17 @@ def test_pattern_equals_the_schema_pattern(compiled, document, pointer):
     assert compiled.pattern == schema_pattern(document, *pointer).replace(END, r"\Z")
 
 
+def causes(exc):
+    """``exc`` and every exception it was raised from, outermost first."""
+    while exc is not None:
+        yield exc
+        exc = exc.__cause__
+
+
+def caused_by(exc, kind):
+    return any(isinstance(link, kind) for link in causes(exc.__cause__))
+
+
 def scratch_schemas(tmp_path, pattern):
     (tmp_path / COMMON).write_text(
         json.dumps({"$defs": {"Name": {"type": "string", "pattern": pattern}}})
@@ -61,8 +72,7 @@ def test_a_missing_pointer_names_the_file_and_pointer_and_keeps_the_cause(tmp_pa
         load_pattern(COMMON, "/$defs/Gone/pattern", directory=directory)
     assert COMMON in str(caught.value)
     assert "/$defs/Gone/pattern" in str(caught.value)
-    assert isinstance(caught.value.__cause__, SchemaError)
-    assert isinstance(caught.value.__cause__.__cause__, KeyError)
+    assert caused_by(caught.value, KeyError)
 
 
 def test_a_schema_that_is_not_json_names_the_file_and_pointer_and_keeps_the_cause(
@@ -73,7 +83,7 @@ def test_a_schema_that_is_not_json_names_the_file_and_pointer_and_keeps_the_caus
         load_pattern(PROTOCOL, "/$defs/X/pattern", directory=tmp_path)
     assert PROTOCOL in str(caught.value)
     assert "/$defs/X/pattern" in str(caught.value)
-    assert isinstance(caught.value.__cause__.__cause__, json.JSONDecodeError)
+    assert caused_by(caught.value, json.JSONDecodeError)
 
 
 def test_a_missing_schema_file_names_the_file_and_pointer_and_keeps_the_cause(
@@ -83,4 +93,4 @@ def test_a_missing_schema_file_names_the_file_and_pointer_and_keeps_the_cause(
         load_pattern(PROTOCOL, "/$defs/X/pattern", directory=tmp_path)
     assert PROTOCOL in str(caught.value)
     assert "/$defs/X/pattern" in str(caught.value)
-    assert isinstance(caught.value.__cause__.__cause__, OSError)
+    assert caused_by(caught.value, OSError)

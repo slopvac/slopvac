@@ -63,7 +63,10 @@ def site():
         vendor(installed / "slopvac_plugin" / "schemas")
         yield installed
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            shutil.rmtree(root)
+        except OSError as exc:
+            pytest.fail(f"could not remove the scratch layout {root}: {exc}")
 
 
 PROBE = """
@@ -91,6 +94,19 @@ def test_an_installed_package_in_a_checkout_loads_its_vendored_patterns(site):
     assert pattern == CONTEXT_TAG.replace("(?![\\s\\S])", r"\Z")
 
 
+BROKEN_PROBE = """
+try:
+    import slopvac_plugin
+except Exception as exc:
+    print(type(exc).__name__)
+    print(exc)
+    print(type(exc.__cause__).__name__)
+    print(exc.__cause__)
+else:
+    raise SystemExit("the import passed without the vendored schemas")
+"""
+
+
 def test_an_installed_package_without_its_schemas_refuses_to_import(site):
     found = run("import slopvac_plugin; print(slopvac_plugin.__file__)", site)
     assert found.returncode == 0, found.stderr
@@ -98,10 +114,15 @@ def test_an_installed_package_without_its_schemas_refuses_to_import(site):
     vendored = site / "slopvac_plugin" / "schemas"
     assert vendored.is_dir()
     shutil.rmtree(vendored)
-    result = run("import slopvac_plugin", site)
-    assert result.returncode != 0
-    assert "plugin-protocol.schema.json" in result.stderr
-    assert "vendored" in result.stderr
+    result = run(BROKEN_PROBE, site)
+    assert result.returncode == 0, result.stderr
+    kind, message, cause_kind, cause = result.stdout.splitlines()
+    assert kind == "SchemaError"
+    assert message.startswith("common.schema.json#/$defs/ContextTag/pattern: ")
+    assert cause_kind == "SchemaError"
+    assert cause.startswith("plugin-protocol.schema.json is missing from the vendored")
+    assert str(vendored) in cause
+    assert message.endswith(cause)
 
 
 @pytest.mark.parametrize(
