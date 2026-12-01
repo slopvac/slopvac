@@ -8,16 +8,23 @@ window, and only a maintainer can create it. Plugin release tags
 (``plugin-<name>-vX.Y.Z``) get the same protection from their own ruleset on
 ``refs/tags/plugin-*``. Each protected tag family is a ``RulesetSpec``.
 
+Plugin tags also need a creation-only ruleset on ``refs/tags/plugin-*``: its one
+rule is ``creation`` and its bypass list is the release GitHub App (plus admins),
+so only that App creates plugin tags. It must not carry the update, deletion or
+non-fast-forward rules, because the App bypass would then lift them too.
+
 GitHub shows ``bypass_actors`` only to callers that can write the ruleset, so the
 read-only release token cannot inspect them. Instead ``check`` trusts a ruleset
 only when its ID and ``updated_at`` match a committed pin (``updated_at`` changes
 on every edit) and GitHub reports ``current_user_can_bypass`` as ``never`` for the
 reading token. ``update-pins`` is the only writer of the pin file and needs an
-admin token, which sees ``bypass_actors``.
+admin token, which sees ``bypass_actors``. It also records the release App's ID,
+resolved from its slug, as the one non-admin actor a creation ruleset may list.
 
 Usage:
     release_ruleset.py check TAG --repo OWNER/NAME
     release_ruleset.py update-pins --repo OWNER/NAME [--spec release|plugin ...]
+        [--release-app SLUG]
 """
 
 from __future__ import annotations
@@ -33,6 +40,7 @@ from datetime import datetime
 from pathlib import Path
 
 REQUIRED_RULES = frozenset({"update", "deletion", "non_fast_forward"})
+CREATION_RULE = "creation"
 PER_PAGE = 100
 MAX_PAGES = 5
 _NUM = r"(?:0|[1-9][0-9]*)"  # SemVer: no leading zeros
@@ -49,6 +57,8 @@ class RulesetSpec:
     tag: re.Pattern[str]
     sample_tag: str
     includes: frozenset[str]
+    # True when a pinned creation-only ruleset must limit who creates the tags.
+    creation_limited: bool = False
 
 
 RELEASE = RulesetSpec(
@@ -64,6 +74,7 @@ PLUGIN = RulesetSpec(
     tag=re.compile(rf"plugin-[a-z0-9]+(?:-[a-z0-9]+)*-{_SEMVER}"),
     sample_tag="plugin-example-v1.0.0",
     includes=frozenset({*_WIDE_INCLUDES, "refs/tags/plugin-*"}),
+    creation_limited=True,
 )
 SPECS = {spec.key: spec for spec in (RELEASE, PLUGIN)}
 
@@ -79,9 +90,10 @@ Runner = Callable[[Sequence[str]], str]
 HINT = (
     "Create a repository ruleset that targets the tags to protect (refs/tags/v* "
     "or refs/tags/plugin-*), is active, and has the update, deletion and non_fast_forward rules (see "
-    "docs/release/distribution.md). If you changed or added a ruleset, review it, "
+    "docs/release/distribution.md). Plugin tags also need a creation-only ruleset "
+    "on refs/tags/plugin-* whose bypass is the release App. If you changed or added a ruleset, review it, "
     "then have a repository admin run `scripts/release_ruleset.py update-pins "
-    "--repo OWNER/NAME` and commit the pin file."
+    "--repo OWNER/NAME --release-app SLUG` and commit the pin file."
 )
 
 
@@ -152,17 +164,53 @@ def _covers(ruleset: dict, ref: str, spec: RulesetSpec) -> bool:
 ADMIN_ROLE_ID = 5
 
 
-def _admin_only_bypass(actors: object) -> bool:
-    """True when every bypass actor is the repository admin role or an organization admin."""
-    if not isinstance(actors, list):
-        return False
-    return all(
+def _is_admin(actor: object) -> bool:
+    return isinstance(actor, dict) and (
         actor.get("actor_type") == "OrganizationAdmin"
         or (
             actor.get("actor_type") == "RepositoryRole"
             and actor.get("actor_id") == ADMIN_ROLE_ID
         )
-        for actor in actors
+    )
+
+
+def _admin_only_bypass(actors: object) -> bool:
+    """True when every bypass actor is the repository admin role or an organization admin."""
+    if not isinstance(actors, list):
+        return False
+    return all(_is_admin(actor) for actor in actors)
+
+
+def _rule_types(ruleset: dict) -> set[str]:
+    types = (rule.get("type") for rule in ruleset.get("rules", []))
+    return {t for t in types if isinstance(t, str)}
+
+
+def _creation_only(ruleset: dict) -> bool:
+    return _rule_types(ruleset) == {CREATION_RULE}
+
+
+# Bypass modes that let the App push a tag directly; `pull_request` does not apply
+# to tags, so an App with that mode could not create one.
+_DIRECT_BYPASS = frozenset({"always", "exempt"})
+
+
+def _creator_bypass(actors: object, app_id: int | None) -> bool:
+    """True when the bypass list is the release App plus, at most, admins."""
+    if not isinstance(actors, list) or not isinstance(app_id, int):
+        return False
+    app = [
+        a
+        for a in actors
+        if isinstance(a, dict)
+        and a.get("actor_type") == "Integration"
+        and a.get("actor_id") == app_id
+    ]
+    rest = [a for a in actors if a not in app]
+    return (
+        bool(app)
+        and all(a.get("bypass_mode") in _DIRECT_BYPASS for a in app)
+        and _admin_only_bypass(rest)
     )
 
 
@@ -191,7 +239,23 @@ def load_pins(repo: str, path: Path = PINS_PATH) -> dict[int, datetime]:
     return pins
 
 
-def _rejection(ruleset: dict, pins: dict[int, datetime]) -> str | None:
+def load_creator(repo: str, path: Path = PINS_PATH) -> int | None:
+    """Return the pinned ID of the release App that may create plugin tags, if any."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("repo") != repo:
+        raise ValueError(f"{path.name} pins rulesets of {data.get('repo')}, not {repo}")
+    creator = data.get("plugin_tag_creator")
+    if creator is None:
+        return None
+    app_id = creator.get("app_id") if isinstance(creator, dict) else None
+    if not isinstance(app_id, int) or isinstance(app_id, bool):
+        raise ValueError(f"{path.name}: plugin_tag_creator has no valid app_id")
+    return app_id
+
+
+def _rejection(
+    ruleset: dict, pins: dict[int, datetime], creator_app_id: int | None = None
+) -> str | None:
     """Why a covering ruleset cannot be trusted, or ``None`` when it can."""
     rid = ruleset.get("id")
     pinned = pins.get(rid) if isinstance(rid, int) else None
@@ -199,10 +263,16 @@ def _rejection(ruleset: dict, pins: dict[int, datetime]) -> str | None:
         return f"ruleset {rid} is not pinned"
     if _instant(ruleset.get("updated_at")) != pinned:
         return f"ruleset {rid} changed since it was pinned (updated_at {ruleset.get('updated_at')})"
-    if ruleset.get("current_user_can_bypass") != "never":
+    # The release App that reads rulesets in the release workflows is the creation
+    # ruleset's own bypass actor. Its bypass list was checked when it was pinned, so
+    # a reader that can bypass only the creation rule weakens no immutability rule.
+    if ruleset.get("current_user_can_bypass") != "never" and not _creation_only(ruleset):
         return f"ruleset {rid} lets the reading token bypass it (current_user_can_bypass={ruleset.get('current_user_can_bypass')})"
-    if "bypass_actors" in ruleset and not _admin_only_bypass(ruleset["bypass_actors"]):
-        return f"ruleset {rid} has a bypass for a non-admin actor"
+    if "bypass_actors" in ruleset:
+        actors = ruleset["bypass_actors"]
+        creator = _creation_only(ruleset) and _creator_bypass(actors, creator_app_id)
+        if not creator and not _admin_only_bypass(actors):
+            return f"ruleset {rid} has a bypass for a non-admin actor"
     return None
 
 
@@ -211,17 +281,23 @@ def check_tag_protection(
     repo: str,
     runner: Runner | None = None,
     pins: dict[int, datetime] | None = None,
+    creator_app_id: int | None = None,
 ) -> None:
     """Raise ``ValueError`` unless pinned, active tag rulesets cover ``tag`` with every required rule.
 
     The spec comes from the tag: ``vX.Y.Z`` is a release tag, ``plugin-<name>-vX.Y.Z`` a plugin tag.
+    A plugin tag also needs the ``creation`` rule. Pins and the creator App come from the pin
+    file unless ``pins`` is given.
     """
     spec = next((s for s in SPECS.values() if s.tag.fullmatch(tag)), None)
     if spec is None:
         expected = " or ".join(s.label for s in SPECS.values())
         raise ValueError(f"not a release tag (expected {expected}): {tag}")
     runner = runner or run_command
-    pins = load_pins(repo) if pins is None else pins
+    if pins is None:
+        pins = load_pins(repo)
+        creator_app_id = load_creator(repo) if spec.creation_limited else None
+    required = REQUIRED_RULES | ({CREATION_RULE} if spec.creation_limited else set())
     ref = f"refs/tags/{tag}"
     enforced: set[str] = set()
     rejected: list[str] = []
@@ -233,12 +309,12 @@ def check_tag_protection(
             continue
         if not _covers(ruleset, ref, spec):
             continue
-        reason = _rejection(ruleset, pins)
+        reason = _rejection(ruleset, pins, creator_app_id)
         if reason is None:
-            enforced |= {rule.get("type") for rule in ruleset.get("rules", [])}
+            enforced |= _rule_types(ruleset)
         else:
             rejected.append(reason)
-    missing = sorted(REQUIRED_RULES - enforced)
+    missing = sorted(required - enforced)
     if missing:
         detail = f" ({'; '.join(rejected)})" if rejected else ""
         raise ValueError(
@@ -246,15 +322,64 @@ def check_tag_protection(
         )
 
 
+def _pin_entry(ruleset: dict) -> dict[str, str]:
+    if _instant(ruleset.get("updated_at")) is None:
+        raise ValueError(f"ruleset {ruleset.get('id')} has no valid updated_at")
+    return {"name": str(ruleset.get("name", "")), "updated_at": ruleset["updated_at"]}
+
+
+def _require_bypass_actors(ruleset: dict) -> None:
+    if "bypass_actors" not in ruleset:
+        raise ValueError(
+            f"ruleset {ruleset.get('id')} shows no bypass_actors: run update-pins with a repository admin token"
+        )
+
+
+def _creation_entries(
+    details: Sequence[dict], ref: str, spec: RulesetSpec, app_id: int | None
+) -> dict[str, dict[str, str]]:
+    """Pin the creation-only rulesets that cover ``ref``; refuse unless one limits creation to the App."""
+    if app_id is None:
+        raise ValueError(
+            "plugin tags need --release-app SLUG, the release App that creates them"
+        )
+    entries: dict[str, dict[str, str]] = {}
+    for ruleset in details:
+        types = _rule_types(ruleset)
+        if not _covers(ruleset, ref, spec) or CREATION_RULE not in types:
+            continue
+        if types & REQUIRED_RULES:
+            continue  # an immutability ruleset; its admin-only bypass is checked there
+        _require_bypass_actors(ruleset)
+        if not _creation_only(ruleset):
+            raise ValueError(
+                f"ruleset {ruleset.get('id')} has rules besides creation; the release App bypass would lift them too"
+            )
+        if not _creator_bypass(ruleset["bypass_actors"], app_id):
+            raise ValueError(
+                f"ruleset {ruleset.get('id')} must list the release App (id {app_id}) with bypass mode "
+                "always, and no other actor except admins"
+            )
+        entries[str(ruleset["id"])] = _pin_entry(ruleset)
+    if not entries:
+        raise ValueError(
+            f"no active creation-only tag ruleset covers {ref} with the release App (id {app_id}) as its bypass"
+        )
+    return entries
+
+
 def pin_entries(
     repo: str,
     runner: Runner | None = None,
     specs: Sequence[RulesetSpec] = (RELEASE,),
+    app_id: int | None = None,
 ) -> dict[str, dict[str, str]]:
     """Read the rulesets to pin; raise unless the caller is an admin who sees them all.
 
     For each spec, pins every active tag ruleset that covers its sample tag and has
     a required rule, and refuses unless together they enforce all required rules.
+    For a creation-limited spec it also pins the creation-only rulesets whose bypass
+    is the release App ``app_id``, and refuses when there is none.
     A ruleset that covers several specs is pinned once.
     """
     runner = runner or run_command
@@ -271,30 +396,40 @@ def pin_entries(
         ref = f"refs/tags/{spec.sample_tag}"
         enforced: set[str] = set()
         for ruleset in details:
-            types = {rule.get("type") for rule in ruleset.get("rules", [])}
+            types = _rule_types(ruleset)
             if not _covers(ruleset, ref, spec) or not types & REQUIRED_RULES:
                 continue
-            if "bypass_actors" not in ruleset:
-                raise ValueError(
-                    f"ruleset {ruleset.get('id')} shows no bypass_actors: run update-pins with a repository admin token"
-                )
+            _require_bypass_actors(ruleset)
             if not _admin_only_bypass(ruleset["bypass_actors"]):
                 raise ValueError(
                     f"ruleset {ruleset.get('id')} has a bypass for a non-admin actor; fix the ruleset before pinning"
                 )
-            if _instant(ruleset.get("updated_at")) is None:
-                raise ValueError(f"ruleset {ruleset.get('id')} has no valid updated_at")
-            entries[str(ruleset["id"])] = {
-                "name": str(ruleset.get("name", "")),
-                "updated_at": ruleset["updated_at"],
-            }
+            entries[str(ruleset["id"])] = _pin_entry(ruleset)
             enforced |= types
         missing = sorted(REQUIRED_RULES - enforced)
         if missing:
             raise ValueError(
                 f"no active tag ruleset covers {ref} with the rules: {', '.join(missing)}"
             )
+        if spec.creation_limited:
+            entries.update(_creation_entries(details, ref, spec, app_id))
     return dict(sorted(entries.items(), key=lambda item: int(item[0])))
+
+
+_APP_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def resolve_app_id(slug: str, runner: Runner | None = None) -> int:
+    """The numeric ID of the GitHub App ``slug``, as bypass lists name it."""
+    if not _APP_SLUG.fullmatch(slug):
+        raise ValueError(f"not a GitHub App slug: {slug!r}")
+    app = _get(f"apps/{slug}", runner or run_command)
+    if not isinstance(app, dict) or app.get("slug") != slug:
+        raise ValueError(f"GitHub returned no App for the slug {slug!r}")
+    app_id = app.get("id")
+    if not isinstance(app_id, int) or isinstance(app_id, bool):
+        raise ValueError(f"GitHub returned no App for the slug {slug!r}")
+    return app_id
 
 
 def update_pins(
@@ -302,10 +437,19 @@ def update_pins(
     runner: Runner | None = None,
     path: Path = PINS_PATH,
     specs: Sequence[RulesetSpec] = (RELEASE,),
+    release_app: str | None = None,
 ) -> None:
     """Rewrite the pin file from the live rulesets; the only writer of that file."""
-    entries = pin_entries(repo, runner, specs)
-    document = {"_comment": PINS_COMMENT, "repo": repo, "rulesets": entries}
+    needs_app = any(spec.creation_limited for spec in specs)
+    app_id = resolve_app_id(release_app, runner) if needs_app and release_app else None
+    entries = pin_entries(repo, runner, specs, app_id)
+    document: dict[str, object] = {
+        "_comment": PINS_COMMENT,
+        "repo": repo,
+        "rulesets": entries,
+    }
+    if app_id is not None:
+        document["plugin_tag_creator"] = {"app_slug": release_app, "app_id": app_id}
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
@@ -325,12 +469,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=sorted(SPECS),
         help="tag family to pin (repeatable); default: all",
     )
+    pins.add_argument(
+        "--release-app",
+        metavar="SLUG",
+        help="slug of the release GitHub App, the only non-admin that may create plugin tags; "
+        "required when the plugin spec is pinned",
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == "check":
             check_tag_protection(args.tag, args.repo)
         else:
-            update_pins(args.repo, specs=[SPECS[k] for k in args.spec or SPECS])
+            update_pins(
+                args.repo,
+                specs=[SPECS[k] for k in args.spec or SPECS],
+                release_app=args.release_app,
+            )
     except (ValueError, TypeError, RuntimeError, KeyError, OSError) as err:
         print(f"error: {err}\n{HINT}", file=sys.stderr)
         return 1
