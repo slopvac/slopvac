@@ -429,7 +429,10 @@ fn file_count(p: &Provides) -> usize {
     .sum()
 }
 
-fn stem(path: &PackPath) -> &str {
+/// The name that lint gives a file a pack provides: its file name without the last dotted
+/// suffix. A dotfile such as `.first` gives the empty name.
+#[must_use]
+pub fn stem(path: &PackPath) -> &str {
     let file = path.as_str().rsplit('/').next().unwrap_or_default();
     file.rsplit_once('.').map_or(file, |(stem, _)| stem)
 }
