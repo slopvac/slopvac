@@ -1388,6 +1388,72 @@
       "input": "Acme:style",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "bin/run",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "bin/run\n",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "run",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "../run",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": ".hidden/run",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "./bin/run",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "bin//run",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "bin/./run",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": ".",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "bin/run/",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^(?:[^/.][^/]*|\\.[^/]+)(?:/(?:[^/.][^/]*|\\.[^/]+))*(?![\\s\\S])",
+      "input": "/bin/run",
+      "python": false,
+      "rust": false
     }
   ]
 }
