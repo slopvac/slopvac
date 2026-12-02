@@ -33,9 +33,9 @@
 //! [`sniff_png`] and for [`extract_bytes`] with [`Format::DrawioPng`]. It checks the PNG
 //! signature and the CRC of every chunk, and it reads the chunk stream up to `IEND` before
 //! it uses the source, so a bad chunk after the source still fails the file. The first
-//! chunk must be the one `IHDR`, of 13 bytes, and at least one `IDAT` must come before an
-//! empty `IEND`. Bytes after `IEND` are ignored. It reads `tEXt`, `zTXt` and `iTXt`
-//! chunks. The keyword `mxfile`
+//! chunk must be the one `IHDR`, of 13 bytes, and a run of consecutive `IDAT` chunks must
+//! come before an empty `IEND`. Bytes after `IEND` are ignored. It reads `tEXt`, `zTXt` and
+//! `iTXt` chunks. The keyword `mxfile`
 //! marks draw.io, `application/vnd.excalidraw+json` in `tEXt` marks Excalidraw, and
 //! `plantuml` marks `PlantUML`. Other text chunks, such as `Software`, are ignored.
 //!
@@ -416,7 +416,8 @@ fn png_not_read() -> Extraction {
 ///   - no PNG signature, a bad CRC, a truncated chunk, or a chunk length over 2^31 - 1;
 ///   - a first chunk that is not `IHDR`, an `IHDR` that is not 13 bytes, or a second
 ///     `IHDR`;
-///   - no `IDAT` before `IEND`, an `IEND` with data, or no `IEND`;
+///   - no `IDAT` before `IEND`, an `IDAT` after the run of `IDAT` chunks ended, an `IEND`
+///     with data, or no `IEND`;
 ///   - a keyword that is empty or over 79 bytes, an unknown compression method or flag,
 ///     or an `iTXt` chunk cut inside its fields;
 ///   - two source chunks, with the same keyword or with different ones.

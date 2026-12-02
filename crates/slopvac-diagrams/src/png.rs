@@ -3,8 +3,8 @@
 //! [`walk`] checks the PNG signature and the CRC of every chunk, and reads the chunk stream
 //! up to `IEND` before it returns anything, so a bad chunk after the source is still seen.
 //! The first chunk must be the one `IHDR`, of 13 data bytes. At least one `IDAT` must
-//! come before an `IEND` with no data. The walk inflates no pixel data. Bytes after
-//! `IEND` are ignored. It reads three text chunk types:
+//! come before an `IEND` with no data, and the `IDAT` chunks must be consecutive. The walk
+//! inflates no pixel data. Bytes after `IEND` are ignored. It reads three text chunk types:
 //!
 //! - `tEXt`: a keyword, a NUL byte, then Latin-1 text.
 //! - `zTXt`: a keyword, a NUL byte, compression method 0, then a zlib stream of Latin-1 text.
@@ -137,6 +137,18 @@ impl Source<'_> {
     }
 }
 
+/// Where the walk is in the run of `IDAT` chunks, which the PNG specification requires to
+/// be consecutive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Image {
+    /// No `IDAT` chunk yet.
+    NotStarted,
+    /// The last chunk was an `IDAT`.
+    Reading,
+    /// Another chunk followed the run of `IDAT` chunks.
+    Ended,
+}
+
 /// Check a PNG and find its diagram source.
 ///
 /// Return `Ok(None)` for a valid PNG with no source chunk. Every other failure is
@@ -147,21 +159,11 @@ pub(crate) fn walk(bytes: &[u8]) -> Result<Option<Source<'_>>, ExtractionStatus>
     }
     let mut at = SIGNATURE.len();
     let mut source: Option<Source<'_>> = None;
-    let mut image = false;
+    let mut image = Image::NotStarted;
     for index in 0..MAX_CHUNKS {
         let chunk = chunk(bytes, at)?;
-        let header = &chunk.kind == b"IHDR";
-        if (index == 0) != header || (header && chunk.data.len() != HEADER_LENGTH) {
-            return Err(malformed(DiagramPhrase::PngHeader));
-        }
-        match &chunk.kind {
-            b"IEND" if !chunk.data.is_empty() => {
-                return Err(malformed(DiagramPhrase::PngEndData));
-            }
-            b"IEND" if !image => return Err(malformed(DiagramPhrase::PngNoImage)),
-            b"IEND" => return Ok(source),
-            b"IDAT" => image = true,
-            _ => {}
+        if envelope(index, &chunk, &mut image)? {
+            return Ok(source);
         }
         if let Some(found) = text_chunk(&chunk)? {
             if source.is_some() {
@@ -175,6 +177,31 @@ pub(crate) fn walk(bytes: &[u8]) -> Result<Option<Source<'_>>, ExtractionStatus>
         CAP_PNG_CHUNKS,
         MAX_CHUNKS as u64,
     )))
+}
+
+/// Check where `chunk`, the chunk at `index`, sits in the PNG envelope, and track the run
+/// of `IDAT` chunks in `image`. Return whether the chunk is the `IEND` that ends the walk.
+fn envelope(index: usize, chunk: &Chunk<'_>, image: &mut Image) -> Result<bool, ExtractionStatus> {
+    let header = &chunk.kind == b"IHDR";
+    if (index == 0) != header || (header && chunk.data.len() != HEADER_LENGTH) {
+        return Err(malformed(DiagramPhrase::PngHeader));
+    }
+    match &chunk.kind {
+        b"IEND" if !chunk.data.is_empty() => Err(malformed(DiagramPhrase::PngEndData)),
+        b"IEND" if *image == Image::NotStarted => Err(malformed(DiagramPhrase::PngNoImage)),
+        b"IEND" => Ok(true),
+        b"IDAT" if *image == Image::Ended => Err(malformed(DiagramPhrase::PngImageSplit)),
+        b"IDAT" => {
+            *image = Image::Reading;
+            Ok(false)
+        }
+        _ => {
+            if *image == Image::Reading {
+                *image = Image::Ended;
+            }
+            Ok(false)
+        }
+    }
 }
 
 /// One chunk whose length and CRC were checked.

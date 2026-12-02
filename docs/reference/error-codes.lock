@@ -506,6 +506,7 @@ diagram-reason-png-crc text
 diagram-reason-png-end-data text
 diagram-reason-png-format-not-read text
 diagram-reason-png-header text
+diagram-reason-png-image-split text
 diagram-reason-png-invalid-compressed text
 diagram-reason-png-keyword text
 diagram-reason-png-length text

@@ -168,6 +168,10 @@ pub(crate) enum DiagramPhrase {
     #[code("diagram-reason-png-no-image")]
     #[text("PNG has no image data")]
     PngNoImage,
+    /// An `IDAT` chunk of a PNG follows another chunk after the run of `IDAT` chunks.
+    #[code("diagram-reason-png-image-split")]
+    #[text("PNG image data is not consecutive")]
+    PngImageSplit,
     /// The `IEND` chunk of a PNG carries data.
     #[code("diagram-reason-png-end-data")]
     #[text("PNG end chunk has data")]
@@ -278,6 +282,7 @@ mod tests {
     #[case::png_header(DiagramPhrase::PngHeader, "invalid PNG header chunk")]
     #[case::png_no_image(DiagramPhrase::PngNoImage, "PNG has no image data")]
     #[case::png_end_data(DiagramPhrase::PngEndData, "PNG end chunk has data")]
+    #[case::png_image_split(DiagramPhrase::PngImageSplit, "PNG image data is not consecutive")]
     #[case::png_keyword(DiagramPhrase::PngKeyword, "invalid PNG text keyword")]
     #[case::png_compression(DiagramPhrase::PngCompression, "unknown PNG text compression")]
     #[case::png_layout(DiagramPhrase::PngTextLayout, "invalid PNG text chunk")]
@@ -308,7 +313,7 @@ mod tests {
             ]
         );
         let phrases = phrase_entries();
-        assert_eq!(phrases.len(), 35);
+        assert_eq!(phrases.len(), 36);
         assert!(phrases.iter().all(|e| e.kind == Kind::Text));
         assert!(
             phrases
