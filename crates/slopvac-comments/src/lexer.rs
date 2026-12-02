@@ -192,6 +192,23 @@ fn in_quote(
     }
 }
 
+/// A sigil at `at` opens a quote that runs to its closer whatever it holds, so nothing inside
+/// it is a comment.
+fn sigil_quote(here: &[u8], at: usize) -> Option<(usize, State)> {
+    let (len, delim) = sigil(here)?;
+    Some((
+        at + len,
+        State::Quote {
+            quote: Quote {
+                delim,
+                multiline: true,
+                char_literal: false,
+            },
+            start: at,
+        },
+    ))
+}
+
 /// Look for something that starts at `at` in code. Returns the next offset and state. A
 /// char literal is recorded in `strings`, when given, so a docstring pass can skip it.
 fn code(
@@ -268,20 +285,9 @@ fn code(
         return Some((at + len, State::Long { close }));
     }
     if syntax.sigils
-        && let Some((len, delim)) = sigil(here)
+        && let Some(next) = sigil_quote(here, at)
     {
-        // A sigil runs to its closer whatever it holds, so nothing inside it is a comment.
-        return Some((
-            at + len,
-            State::Quote {
-                quote: Quote {
-                    delim,
-                    multiline: true,
-                    char_literal: false,
-                },
-                start: at,
-            },
-        ));
+        return Some(next);
     }
     for quote in syntax.strings {
         if !here.starts_with(quote.delim.as_bytes()) {
