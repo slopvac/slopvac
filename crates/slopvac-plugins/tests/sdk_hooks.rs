@@ -125,7 +125,11 @@ fn every_python_sdk_hook_answers_through_the_host() {
     let scratch = tempfile::tempdir().unwrap();
     install(scratch.path());
     let before = snapshot(scratch.path());
-    assert!(before.contains_key("plugin.py"), "{:?}", before.keys());
+    assert!(
+        before.contains_key(Path::new("plugin.py")),
+        "{:?}",
+        before.keys()
+    );
     let p = Plugin::start(&spec(py, scratch.path()), &cfg(), &Allow).unwrap();
     assert_eq!(p.negotiated().info.name, "sdk-hooks");
 
@@ -204,10 +208,12 @@ fn every_python_sdk_hook_answers_through_the_host() {
     );
 
     assert!(p.shutdown().clean());
-    // Every path and every byte, so a new file anywhere in the tree (a byte-code cache under
-    // the SDK included, which `-B` must prevent) or a changed file fails the test.
+    // Each entry's type, mode and content (a symlink's target, not what it points at), so a
+    // new entry anywhere in the tree (a byte-code cache under the SDK included, which `-B` must
+    // prevent), a changed file, a file swapped for a link or a mode change fails the test. It
+    // compares the tree after shutdown only, so a write the plugin undoes before then passes.
     let after = snapshot(scratch.path());
-    let changed: Vec<&String> = before
+    let changed: Vec<&PathBuf> = before
         .keys()
         .chain(after.keys())
         .filter(|path| before.get(*path) != after.get(*path))
@@ -218,26 +224,77 @@ fn every_python_sdk_hook_answers_through_the_host() {
     );
 }
 
-/// Every path under `root`, recursively, relative to it: a directory maps to `None`, a file to
-/// its contents.
-fn snapshot(root: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
+/// What the snapshot records for one entry of the tree.
+#[derive(Debug, PartialEq, Eq)]
+enum Entry {
+    Dir { mode: u32 },
+    File { mode: u32, bytes: Vec<u8> },
+    Link { target: PathBuf },
+    Other { mode: u32 },
+}
+
+/// Every entry under `root`, recursively, keyed by its path relative to `root`: its type, its
+/// mode, and a file's bytes or a symlink's target. A symlink is read, never followed.
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, Entry> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
-            let name = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
-            if fs::symlink_metadata(&path).unwrap().is_dir() {
-                out.insert(name, None);
+            let meta = fs::symlink_metadata(&path).unwrap();
+            let mode = meta.permissions().mode();
+            let kind = meta.file_type();
+            let found = if kind.is_symlink() {
+                Entry::Link {
+                    target: fs::read_link(&path).unwrap(),
+                }
+            } else if kind.is_dir() {
                 walk(root, &path, out);
+                Entry::Dir { mode }
+            } else if kind.is_file() {
+                Entry::File {
+                    mode,
+                    bytes: fs::read(&path).unwrap(),
+                }
             } else {
-                out.insert(name, Some(fs::read(&path).unwrap()));
-            }
+                Entry::Other { mode }
+            };
+            out.insert(path.strip_prefix(root).unwrap().to_path_buf(), found);
         }
     }
     let mut out = BTreeMap::new();
     walk(root, root, &mut out);
     out
+}
+
+/// A tree with `plugin.py` and an identical `same.py` beside it.
+fn two_equal_files() -> tempfile::TempDir {
+    let scratch = tempfile::tempdir().unwrap();
+    fs::write(scratch.path().join("plugin.py"), "print(1)\n").unwrap();
+    fs::write(scratch.path().join("same.py"), "print(1)\n").unwrap();
+    scratch
+}
+
+#[test]
+fn the_snapshot_sees_a_file_replaced_by_a_symlink_to_equal_bytes() {
+    let scratch = two_equal_files();
+    let before = snapshot(scratch.path());
+    let plugin = scratch.path().join("plugin.py");
+    fs::remove_file(&plugin).unwrap();
+    std::os::unix::fs::symlink("same.py", &plugin).unwrap();
+    assert_eq!(fs::read(&plugin).unwrap(), b"print(1)\n");
+    assert_ne!(snapshot(scratch.path()), before);
+}
+
+#[test]
+fn the_snapshot_sees_a_mode_change_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let scratch = two_equal_files();
+    let before = snapshot(scratch.path());
+    let plugin = scratch.path().join("plugin.py");
+    let mut mode = fs::metadata(&plugin).unwrap().permissions();
+    mode.set_mode(mode.mode() ^ 0o111);
+    fs::set_permissions(&plugin, mode).unwrap();
+    assert_ne!(snapshot(scratch.path()), before);
 }
