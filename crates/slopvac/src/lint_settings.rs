@@ -27,8 +27,9 @@ use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    CategoryName, ConfigLayer, ConfigSource, GenreRef, GenreResult, GenreSource, KebabName,
-    NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
+    CategoryName, ConfigLayer, ConfigSource, GenreId, GenreRef, GenreResult, GenreSource,
+    KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId,
+    Severity,
 };
 use slopvac_packs::Packs;
 use slopvac_rules::MatchKind;
@@ -845,6 +846,9 @@ fn base_settings(
     let genre = match (named, detected) {
         (Some(name), _) => {
             check_genre(resolved)?;
+            // A genre that config or a document names is a bare genre id: the run takes no
+            // pack prefix from either.
+            GenreId::new(name).map_err(|e| internal("genre", e))?;
             GenreResult {
                 id: GenreRef::new(name).map_err(|e| internal("genre", e))?,
                 source: GenreSource::Explicit,
