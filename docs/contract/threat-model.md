@@ -240,13 +240,13 @@ An archive over the expanded-size, expansion-ratio, entry or node limit is rejec
 
 The first-party extractors for OOXML and ODF, and the hardened PNG reader, are specified, not implemented, and set these limits. Today the only PNG reader is the draw.io extractor's PNG walker (see "State on main" below). They apply to the in-process adapter and to the same extractors run through the wire adapter. A breach is never a clean empty result: the document is incomplete, the run exits 2, and the diagnostic names the limit.
 
-State on main. Only the draw.io extractor in `slopvac-diagrams` exists, and it enforces four caps: 1,000,000 XML nodes (`xml-nodes`), 32 MiB of inflated bytes across all compressed pages of one file (`inflated-bytes`), 100,000 fragments (`fragments`) and 16 MiB of retained text (`retained-bytes`). The plugin host enforces the frame limit (`maxMessageBytes`, `message-too-large`) and the 30 s hook timeout (`plugin-timeout`). Every other row below is specified, not implemented: no ZIP, OOXML or ODF code exists, the draw.io reader enables the DTD (`allow_dtd: true`), and the PNG walker checks no CRC and no chunk cap. A specified value that is not implemented is a target, not a measured behaviour. A row marked "set by" has no number yet.
+State on main. Only the draw.io extractor in `slopvac-diagrams` exists, and it enforces four caps: 1,000,000 XML nodes (`xml-nodes`), 32 MiB of inflated bytes across all compressed pages of one file (`inflated-bytes`), 100,000 fragments (`fragments`) and 16 MiB of retained text (`retained-bytes`). The plugin host enforces the frame limit (`maxMessageBytes`, `message-too-large`) and the 30 s hook timeout (`plugin-timeout`). Every other row below is specified, not implemented: no ZIP, OOXML or ODF extractor exists, the draw.io reader enables the DTD (`allow_dtd: true`), and the PNG walker checks no CRC and no chunk cap. A specified value that is not implemented is a target, not a measured behaviour.
 
 | Limit | Value | Bead |
 |---|---|---|
 | Input file | specified, not implemented: 256 MiB | `slopvac-8l4.20.7` |
 | ZIP entries | specified, not implemented: 10,000, checked from the end-of-central-directory record before `ZipArchive::new` | `slopvac-8l4.20.7` |
-| ZIP central directory bytes | no value yet; checked from the same record, before `ZipArchive::new`, in bytes | value set by `slopvac-8l4.20.7` |
+| ZIP central directory bytes | specified, not implemented: 16 MiB (16,777,216 bytes), checked from the same record, before `ZipArchive::new` | `slopvac-8l4.20.7` |
 | Bytes read from one ZIP entry | specified, not implemented: 64 MiB, enforced with `take(limit + 1)` | `slopvac-8l4.20.7` |
 | Bytes read from all entries of one container | specified, not implemented: 256 MiB | `slopvac-8l4.20.7` |
 | ZIP compression ratio | specified, not implemented: 100 to 1 at most, after a grace size of 100 KiB | `slopvac-8l4.20.7` |
@@ -254,7 +254,8 @@ State on main. Only the draw.io extractor in `slopvac-diagrams` exists, and it e
 | Parts read | specified, not implemented: only known text parts and the relationships that name them. A part or embedded type outside that list in a readable container gives an `info` notice `extract-unsupported` and the run continues (C11). | `slopvac-8l4.20.7` |
 | Entry names | specified, not implemented: `..`, absolute paths and duplicates are rejected (`extract-malformed`); an encrypted container is rejected as `binary-encrypted` | `slopvac-8l4.20.7` |
 | XML nodes | 1,000,000 per file, implemented for draw.io (`MAX_NODES`, reported as `xml-nodes`); specified, not implemented, for OOXML and ODF | `slopvac-8l4.20.7` |
-| XML depth, attributes per element and namespaces | no values yet; counted before the DOM is built, in levels, attributes and namespace declarations | value set by `slopvac-8l4.20.7` |
+| XML part size | specified, not implemented: 64 MiB per part (`xml-bytes`), checked before the part is scanned | `slopvac-8l4.20.7` |
+| XML depth, attributes per element and namespaces | specified, not implemented: 256 levels, 1,024 attributes per element and 1,024 namespace declarations per part, counted before the DOM is built | `slopvac-8l4.20.7` |
 | XML DTD | specified, not implemented: `allow_dtd = false` in every parser. Today the draw.io reader sets `allow_dtd: true` (`drawio.rs`). | `slopvac-8l4.20.7`, `slopvac-8l4.20.4` |
 | PNG chunks | specified, not implemented: 10,000 at most; chunks after `IEND` are ignored | `slopvac-8l4.20.4` |
 | One PNG text chunk | specified, not implemented: 16 MiB | `slopvac-8l4.20.4` |

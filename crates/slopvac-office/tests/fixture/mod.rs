@@ -25,7 +25,21 @@ pub fn written(entries: &[(&str, &[u8], CompressionMethod)]) -> Vec<u8> {
 /// A container with one deflated entry of `len` zero bytes, written in chunks so the
 /// uncompressed bytes are never held at once.
 pub fn zero_bomb(name: &str, len: usize) -> Vec<u8> {
+    zero_bomb_beside(name, len, &[])
+}
+
+/// The entries of `others`, then a deflated entry `name` of `len` zero bytes.
+pub fn zero_bomb_beside(
+    name: &str,
+    len: usize,
+    others: &[(&str, &[u8], CompressionMethod)],
+) -> Vec<u8> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    for (other, data, method) in others {
+        let options = SimpleFileOptions::default().compression_method(*method);
+        writer.start_file(*other, options).expect("start entry");
+        writer.write_all(data).expect("write entry");
+    }
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(9))
@@ -146,7 +160,11 @@ pub fn central_header(item: &Item, offset: u32) -> Vec<u8> {
     out.extend_from_slice(&crc32(&item.data).to_le_bytes());
     out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(&item.declared.unwrap_or(size).to_le_bytes());
-    out.extend_from_slice(&u16::try_from(item.name.len()).expect("short name").to_le_bytes());
+    out.extend_from_slice(
+        &u16::try_from(item.name.len())
+            .expect("short name")
+            .to_le_bytes(),
+    );
     out.extend_from_slice(&[0; 12]);
     out.extend_from_slice(&offset.to_le_bytes());
     out.extend_from_slice(&item.name);

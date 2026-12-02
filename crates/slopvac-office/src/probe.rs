@@ -1,0 +1,111 @@
+//! The detection probe: the two markers that tell ZIP-based formats apart.
+//!
+//! Detection needs to know two things about a ZIP package: the value of an ODF or EPUB
+//! `mimetype` entry, and whether an OPC `[Content_Types].xml` part exists and which main
+//! part it names. [`probe_markers`] opens the package with every check of
+//! [`Package::open`], then reads only those two entries under the same limits. It
+//! decompresses no other entry.
+
+use roxmltree::Document;
+
+use crate::central::STORED;
+use crate::error::Result;
+use crate::limits::Limits;
+use crate::package::Package;
+use crate::xml::parse_xml;
+
+/// The name of the ODF and EPUB marker entry.
+const MIMETYPE: &[u8] = b"mimetype";
+/// The name of the OPC content types part.
+const CONTENT_TYPES: &[u8] = b"[Content_Types].xml";
+/// The namespace of the OPC content types part.
+const CONTENT_TYPES_NS: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
+/// The suffix that marks the content type of a package's main part.
+const MAIN_SUFFIX: &str = ".main+xml";
+
+/// The detection markers of one ZIP package.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ZipMarkers {
+    mimetype: Option<String>,
+    content_types: bool,
+    main_content_type: Option<String>,
+}
+
+impl ZipMarkers {
+    /// The value of the `mimetype` entry.
+    ///
+    /// `Some` only when an entry is named exactly `mimetype`, is stored (method 0), declares
+    /// at most [`Limits::entry_bytes`] and holds UTF-8. A deflated, oversized or non-UTF-8
+    /// `mimetype` entry is not a marker and gives `None`. The value is returned as stored,
+    /// without trimming.
+    #[must_use]
+    pub fn mimetype(&self) -> Option<&str> {
+        self.mimetype.as_deref()
+    }
+
+    /// Whether the package holds an entry named exactly `[Content_Types].xml`.
+    #[must_use]
+    pub const fn has_content_types(&self) -> bool {
+        self.content_types
+    }
+
+    /// The content type of the package's main part.
+    ///
+    /// The rule: take the `ContentType` of every `Override` element in the OPC content
+    /// types namespace whose value ends in `.main+xml`. Exactly one distinct value gives
+    /// `Some`; no value, or several distinct values, give `None`. Always `None` when
+    /// [`ZipMarkers::has_content_types`] is false.
+    #[must_use]
+    pub fn main_content_type(&self) -> Option<&str> {
+        self.main_content_type.as_deref()
+    }
+}
+
+/// Read the detection markers of the ZIP package in `bytes` under `limits`.
+///
+/// The package is opened with [`Package::open`], so every bound and structural check of
+/// that function applies and refuses the same way. Then only the `mimetype` entry (when it
+/// is a marker, see [`ZipMarkers::mimetype`]) and `[Content_Types].xml` are read, each under
+/// the entry, container and ratio limits. `[Content_Types].xml` is parsed with
+/// [`parse_xml`], so a DTD, a breached XML limit or a part that does not parse is refused.
+pub fn probe_markers(bytes: &[u8], limits: &Limits) -> Result<ZipMarkers> {
+    let mut package = Package::open(bytes, limits)?;
+    let mimetype = match package.shape(MIMETYPE) {
+        Some((STORED, declared)) if declared <= limits.entry_bytes => package
+            .read(MIMETYPE)?
+            .and_then(|value| String::from_utf8(value).ok()),
+        _ => None,
+    };
+    let Some(part) = package.read(CONTENT_TYPES)? else {
+        return Ok(ZipMarkers {
+            mimetype,
+            ..ZipMarkers::default()
+        });
+    };
+    let document = parse_xml(&part, limits)?;
+    Ok(ZipMarkers {
+        mimetype,
+        content_types: true,
+        main_content_type: main_content_type(&document),
+    })
+}
+
+/// The one distinct main part content type that `document` names, if exactly one exists.
+fn main_content_type(document: &Document<'_>) -> Option<String> {
+    let mut found: Option<&str> = None;
+    let overrides = document
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name((CONTENT_TYPES_NS, "Override")))
+        .filter_map(|node| node.attribute("ContentType"))
+        .filter(|value| value.ends_with(MAIN_SUFFIX));
+    for value in overrides {
+        match found {
+            None => found = Some(value),
+            Some(seen) if seen == value => {}
+            Some(_) => return None,
+        }
+    }
+    found.map(str::to_owned)
+}

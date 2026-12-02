@@ -39,7 +39,12 @@ fn a_normal_part_parses() {
 fn a_doctype_is_refused() {
     let text = br#"<?xml version="1.0"?><!DOCTYPE a [<!ENTITY x "xxxxxxxx">]><a>&x;</a>"#;
     let err = parse_xml(text, &Limits::default()).expect_err("refuse");
-    assert_eq!(err, ReadError::Malformed { check: Check::XmlDtd });
+    assert_eq!(
+        err,
+        ReadError::Malformed {
+            check: Check::XmlDtd
+        }
+    );
     assert_eq!(err.check(), Some("xml-dtd"));
     assert_eq!(prescan(text, &Limits::default()), Err(err));
 }
@@ -149,7 +154,12 @@ fn a_part_over_the_byte_cap_is_refused_before_scanning() {
 #[test]
 fn a_duplicate_attribute_is_still_refused() {
     let err = parse_xml(br#"<a x="1" x="2"/>"#, &Limits::default()).expect_err("refuse");
-    assert_eq!(err, ReadError::Malformed { check: Check::XmlSyntax });
+    assert_eq!(
+        err,
+        ReadError::Malformed {
+            check: Check::XmlSyntax
+        }
+    );
 }
 
 #[rstest::rstest]
@@ -158,6 +168,11 @@ fn a_duplicate_attribute_is_still_refused() {
 #[case::empty(b"".as_slice())]
 fn a_part_that_does_not_parse_is_malformed(#[case] bytes: &[u8]) {
     let err = parse_xml(bytes, &Limits::default()).expect_err("refuse");
-    assert_eq!(err, ReadError::Malformed { check: Check::XmlSyntax });
+    assert_eq!(
+        err,
+        ReadError::Malformed {
+            check: Check::XmlSyntax
+        }
+    );
     assert_eq!(err.check(), Some("xml-syntax"));
 }

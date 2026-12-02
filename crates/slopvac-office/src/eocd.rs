@@ -110,41 +110,51 @@ pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
     } else {
         None
     };
-    let (dir, end) = match zip64 {
-        Some((dir64, at64)) => {
-            // Bound the classic fields as well, unless they hold the sentinel.
-            if record.entries != u16::MAX {
-                bound(u64::from(record.entries), limits.zip_entries, Budget::ZipEntries)?;
-            }
-            if record.size != u32::MAX {
-                bound(u64::from(record.size), limits.zip_directory_bytes, Budget::ZipDirectory)?;
-            }
-            bound(dir64.entries, limits.zip_entries, Budget::ZipEntries)?;
-            bound(dir64.size, limits.zip_directory_bytes, Budget::ZipDirectory)?;
-            let agrees = (record.entries == u16::MAX || u64::from(record.entries) == dir64.entries)
-                && (record.size == u32::MAX || u64::from(record.size) == dir64.size)
-                && (record.offset == u32::MAX || u64::from(record.offset) == dir64.offset);
-            if !agrees {
-                return Err(broken());
-            }
-            (dir64, at64)
+    let (dir, end) = if let Some((dir64, at64)) = zip64 {
+        // Bound the classic fields as well, unless they hold the sentinel.
+        if record.entries != u16::MAX {
+            bound(
+                u64::from(record.entries),
+                limits.zip_entries,
+                Budget::ZipEntries,
+            )?;
         }
-        None => {
-            bound(u64::from(record.entries), limits.zip_entries, Budget::ZipEntries)?;
-            bound(u64::from(record.size), limits.zip_directory_bytes, Budget::ZipDirectory)?;
-            if record.disk != 0
-                || record.directory_disk != 0
-                || record.disk_entries != record.entries
-            {
-                return Err(broken());
-            }
-            let dir = Directory {
-                entries: u64::from(record.entries),
-                offset: u64::from(record.offset),
-                size: u64::from(record.size),
-            };
-            (dir, at)
+        if record.size != u32::MAX {
+            bound(
+                u64::from(record.size),
+                limits.zip_directory_bytes,
+                Budget::ZipDirectory,
+            )?;
         }
+        bound(dir64.entries, limits.zip_entries, Budget::ZipEntries)?;
+        bound(dir64.size, limits.zip_directory_bytes, Budget::ZipDirectory)?;
+        let agrees = (record.entries == u16::MAX || u64::from(record.entries) == dir64.entries)
+            && (record.size == u32::MAX || u64::from(record.size) == dir64.size)
+            && (record.offset == u32::MAX || u64::from(record.offset) == dir64.offset);
+        if !agrees {
+            return Err(broken());
+        }
+        (dir64, at64)
+    } else {
+        bound(
+            u64::from(record.entries),
+            limits.zip_entries,
+            Budget::ZipEntries,
+        )?;
+        bound(
+            u64::from(record.size),
+            limits.zip_directory_bytes,
+            Budget::ZipDirectory,
+        )?;
+        if record.disk != 0 || record.directory_disk != 0 || record.disk_entries != record.entries {
+            return Err(broken());
+        }
+        let dir = Directory {
+            entries: u64::from(record.entries),
+            offset: u64::from(record.offset),
+            size: u64::from(record.size),
+        };
+        (dir, at)
     };
     // The comment ends the input, and the directory ends where its end record starts.
     if at.checked_add(EOCD_LEN + comment) != Some(bytes.len())
@@ -167,7 +177,11 @@ fn zip64(bytes: &[u8], at: usize) -> Result<Option<(Directory, usize)>> {
     let disks = u32_at(bytes, locator + 16).ok_or_else(broken)?;
     let record = u64_at(bytes, locator + 8).ok_or_else(broken)?;
     let record = usize::try_from(record).map_err(|_| broken())?;
-    if disks > 1 || record.checked_add(EOCD64_LEN).is_none_or(|end| end > locator) {
+    if disks > 1
+        || record
+            .checked_add(EOCD64_LEN)
+            .is_none_or(|end| end > locator)
+    {
         return Err(broken());
     }
     let field = |offset: usize| u64_at(bytes, record + offset).ok_or_else(broken);

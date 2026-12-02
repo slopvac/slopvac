@@ -40,7 +40,9 @@ fn hostile_inputs_are_refused_within_a_small_allocation() {
     );
     assert!(bytes < 4 * 1024, "open allocated {bytes} bytes");
 
-    // TM-71: one element with 1,000,000 attributes.
+    // TM-71: one element with 1,000,000 attributes, about 8 MiB of markup. Refused at the
+    // cap, and also scanned to its end with no cap: the pre-scan counts and never collects,
+    // so its allocation does not grow with the number of attributes.
     let mut wide = String::from("<a");
     for i in 0..1_000_000 {
         write!(wide, " a{i}=\"\"").expect("write to a String");
@@ -54,9 +56,20 @@ fn hostile_inputs_are_refused_within_a_small_allocation() {
             limit: 1024
         })
     );
-    assert!(bytes < 4 * 1024, "the pre-scan allocated {bytes} bytes");
+    assert!(bytes < 64 * 1024, "the pre-scan allocated {bytes} bytes");
+    let uncapped = Limits {
+        xml_attributes: u32::MAX,
+        ..limits
+    };
+    let (bytes, result) = allocated_by(|| prescan(wide.as_bytes(), &uncapped));
+    assert_eq!(result, Ok(()));
+    assert!(
+        bytes < 64 * 1024,
+        "the full pre-scan allocated {bytes} bytes"
+    );
 
-    // TM-71: 10,000 nested elements.
+    // TM-71: 10,000 nested elements. The reader keeps the names of the open elements, so
+    // the allocation grows with depth only up to the depth cap of 256.
     let deep = format!("{}{}", "<a>".repeat(10_000), "</a>".repeat(10_000));
     let (bytes, result) = allocated_by(|| prescan(deep.as_bytes(), &limits));
     assert_eq!(
@@ -66,7 +79,7 @@ fn hostile_inputs_are_refused_within_a_small_allocation() {
             limit: 256
         })
     );
-    assert!(bytes < 4 * 1024, "the pre-scan allocated {bytes} bytes");
+    assert!(bytes < 64 * 1024, "the pre-scan allocated {bytes} bytes");
 
     // A deflate bomb of 48 MiB of zeros, under the entry cap. The read stops at 100 times
     // the compressed size, far below what the entry declares.

@@ -11,6 +11,8 @@
 //! - [`parse_xml`] parses one XML part. A counting pre-scan ([`prescan`]) bounds the part
 //!   size, depth, attributes per element and namespace declarations and refuses a DTD
 //!   before `roxmltree` builds the tree under a node limit.
+//! - [`probe_markers`] opens a package like [`Package::open`] and reads only the two
+//!   entries that detection needs: `mimetype` and `[Content_Types].xml`.
 //!
 //! [`Limits`] holds the limits, and its default is the contract values. Every refusal is a
 //! [`ReadError`] that carries the contract's `data.budget` or `data.check` name.
@@ -22,6 +24,7 @@ mod error;
 mod le;
 mod limits;
 mod package;
+mod probe;
 mod xml;
 
 pub use error::{Budget, Check, ReadError, Result};
@@ -30,4 +33,5 @@ pub use limits::{
     XML_NAMESPACES, XML_NODES, ZIP_DIRECTORY_BYTES, ZIP_ENTRIES, ZIP_RATIO, ZIP_RATIO_GRACE_BYTES,
 };
 pub use package::Package;
+pub use probe::{ZipMarkers, probe_markers};
 pub use xml::{parse_xml, prescan};

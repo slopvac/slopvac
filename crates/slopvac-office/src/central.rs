@@ -38,7 +38,7 @@ const FLAGS_COMPARED: u16 = FLAG_ENCRYPTED | FLAG_DESCRIPTOR | FLAG_STRONG_ENCRY
 pub(crate) const STORED: u16 = 0;
 /// Compression method: deflate.
 pub(crate) const DEFLATED: u16 = 8;
-/// Compression method: WinZip AES, which marks an encrypted entry.
+/// Compression method: `WinZip` AES, which marks an encrypted entry.
 const AES: u16 = 99;
 
 /// One checked entry.
@@ -50,6 +50,8 @@ pub(crate) struct Entry {
     pub(crate) compressed: u64,
     /// The uncompressed size the central directory declares.
     pub(crate) declared: u64,
+    /// The compression method: [`STORED`] or [`DEFLATED`].
+    pub(crate) method: u16,
     /// The bytes of the local header and the compressed data.
     span: Range<u64>,
 }
@@ -82,7 +84,10 @@ pub(crate) fn entries(bytes: &[u8], dir: Directory) -> Result<Vec<Entry>> {
         return Err(broken());
     }
     duplicates(bytes, &out)?;
-    overlaps(&mut out.iter().map(|e| e.span.clone()).collect::<Vec<_>>(), dir.offset)?;
+    overlaps(
+        &mut out.iter().map(|e| e.span.clone()).collect::<Vec<_>>(),
+        dir.offset,
+    )?;
     Ok(out)
 }
 
@@ -136,6 +141,7 @@ fn central(bytes: &[u8], region: &[u8], base: usize, at: usize) -> Result<(Entry
         name: name_start..name_start + name_len,
         compressed: sizes.compressed,
         declared: sizes.declared,
+        method,
         span,
     };
     Ok((entry, next))

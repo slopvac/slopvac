@@ -106,27 +106,33 @@ impl<'a> Package<'a> {
         self.read
     }
 
+    /// The index and the checked entry whose raw name is `name`.
+    fn find(&self, name: &[u8]) -> Option<(usize, &Entry)> {
+        let bytes = self.bytes;
+        self.entries
+            .iter()
+            .enumerate()
+            .find(|(_, e)| bytes.get(e.name.clone()) == Some(name))
+    }
+
+    /// The compression method and declared size of the entry whose raw name is `name`.
+    pub(crate) fn shape(&self, name: &[u8]) -> Option<(u16, u64)> {
+        self.find(name).map(|(_, e)| (e.method, e.declared))
+    }
+
     /// Read the entry whose raw name is `name`. `None` when no entry has that name.
     ///
     /// The read stops with a budget refusal as soon as the entry passes
     /// [`Limits::entry_bytes`], all reads together pass [`Limits::container_bytes`], or the
     /// entry passes [`Limits::zip_ratio`] times its compressed size after
     /// [`Limits::zip_ratio_grace_bytes`]. The bytes read before a refusal still count
-    /// toward the container total.
+    /// toward the container total. An entry that yields more bytes than its central header
+    /// declares is refused as a broken structure.
     pub fn read(&mut self, name: &[u8]) -> Result<Option<Vec<u8>>> {
-        let bytes = self.bytes;
-        let Some(index) = self
-            .entries
-            .iter()
-            .position(|e| bytes.get(e.name.clone()) == Some(name))
-        else {
+        let Some((index, entry)) = self.find(name) else {
             return Ok(None);
         };
-        let (compressed, declared) = self
-            .entries
-            .get(index)
-            .map(|e| (e.compressed, e.declared))
-            .ok_or_else(broken)?;
+        let (compressed, declared) = (entry.compressed, entry.declared);
         let limits = self.limits;
         if declared > limits.entry_bytes {
             return Err(ReadError::budget(Budget::Entry, limits.entry_bytes));

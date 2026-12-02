@@ -30,15 +30,25 @@ fn read_err(bytes: &[u8], limits: &Limits, name: &[u8]) -> ReadError {
 fn a_normal_package_lists_and_reads_its_entries() {
     let doc = b"<w:document/>".repeat(50);
     let bytes = written(&[
-        ("[Content_Types].xml", b"<Types/>", CompressionMethod::Stored),
+        (
+            "[Content_Types].xml",
+            b"<Types/>",
+            CompressionMethod::Stored,
+        ),
         ("word/document.xml", &doc, CompressionMethod::Deflated),
     ]);
     let mut package = Package::open(&bytes, &Limits::default()).expect("open");
 
     let names: Vec<&[u8]> = package.names().collect();
     assert_eq!(names, [&b"[Content_Types].xml"[..], b"word/document.xml"]);
-    assert_eq!(package.read(b"word/document.xml").expect("read"), Some(doc.clone()));
-    assert_eq!(package.read(b"[Content_Types].xml").expect("read"), Some(b"<Types/>".to_vec()));
+    assert_eq!(
+        package.read(b"word/document.xml").expect("read"),
+        Some(doc.clone())
+    );
+    assert_eq!(
+        package.read(b"[Content_Types].xml").expect("read"),
+        Some(b"<Types/>".to_vec())
+    );
     assert_eq!(package.bytes_read(), 8 + 650);
 }
 
@@ -52,9 +62,15 @@ fn a_missing_entry_reads_as_none() {
 
 #[test]
 fn a_hand_built_container_opens_and_reads() {
-    let bytes = build(&[Item::stored(b"a.xml", b"<a/>"), Item::stored(b"b.xml", b"<b/>")]);
+    let bytes = build(&[
+        Item::stored(b"a.xml", b"<a/>"),
+        Item::stored(b"b.xml", b"<b/>"),
+    ]);
     let mut package = Package::open(&bytes, &Limits::default()).expect("open");
-    assert_eq!(package.read(b"b.xml").expect("read"), Some(b"<b/>".to_vec()));
+    assert_eq!(
+        package.read(b"b.xml").expect("read"),
+        Some(b"<b/>".to_vec())
+    );
 }
 
 #[test]
@@ -98,16 +114,23 @@ fn an_entry_that_declares_more_than_the_cap_is_refused() {
     assert_eq!(err.budget_name(), Some("entry"));
 }
 
+/// The `zip` crate stops a stored or deflated entry at the size its central header
+/// declares, so an entry that understates its size never yields its real bytes.
 #[test]
-fn an_entry_that_understates_its_size_stops_at_the_cap() {
+fn an_entry_that_understates_its_size_is_malformed() {
     let mut item = Item::stored(b"big.bin", &[7u8; 2048]);
     item.declared = Some(100);
     let bytes = build(&[item]);
-    let limits = Limits {
-        entry_bytes: 1024,
-        ..Limits::default()
-    };
-    assert_eq!(read_err(&bytes, &limits, b"big.bin"), budget(Budget::Entry, 1024));
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+    assert_eq!(
+        package.read(b"big.bin").expect_err("read must refuse"),
+        malformed(Check::ZipStructure)
+    );
+    assert!(
+        package.bytes_read() <= 101,
+        "read {} bytes of an entry that declares 100",
+        package.bytes_read()
+    );
 }
 
 #[test]
@@ -127,25 +150,6 @@ fn reads_past_the_container_total_are_refused() {
     assert_eq!(err.budget_name(), Some("container"));
 }
 
-#[test]
-fn understated_reads_past_the_container_total_are_refused() {
-    let mut a = Item::stored(b"a.bin", &[1u8; 600]);
-    let mut b = Item::stored(b"b.bin", &[2u8; 600]);
-    a.declared = Some(1);
-    b.declared = Some(1);
-    let bytes = build(&[a, b]);
-    let limits = Limits {
-        container_bytes: 1000,
-        ..Limits::default()
-    };
-    let mut package = Package::open(&bytes, &limits).expect("open");
-    package.read(b"a.bin").expect("first read");
-    assert_eq!(
-        package.read(b"b.bin").expect_err("second read must refuse"),
-        budget(Budget::Container, 1000)
-    );
-}
-
 /// TM-71: the end record alone decides the refusal. Each input is only an end record,
 /// with no central directory behind it.
 #[rstest]
@@ -159,7 +163,10 @@ fn a_forged_end_record_is_refused_from_its_claim(
     #[case] limit: u64,
 ) {
     assert!(bytes.len() < 200, "the fixture is a tiny file");
-    assert_eq!(open_err(&bytes, &Limits::default()), budget(expected, limit));
+    assert_eq!(
+        open_err(&bytes, &Limits::default()),
+        budget(expected, limit)
+    );
 }
 
 #[test]
@@ -280,7 +287,10 @@ fn an_encrypted_entry_is_refused(#[case] item: Item) {
 
 #[test]
 fn an_unsupported_compression_method_is_refused() {
-    let item = Item { method: 12, ..Item::stored(b"a.xml", b"BZh9") };
+    let item = Item {
+        method: 12,
+        ..Item::stored(b"a.xml", b"BZh9")
+    };
     assert_eq!(
         open_err(&build(&[item]), &Limits::default()),
         ReadError::UnsupportedMethod { method: 12 }
@@ -300,10 +310,17 @@ fn a_broken_structure_is_malformed(#[case] bytes: Vec<u8>) {
 
 #[test]
 fn a_damaged_deflate_stream_is_malformed_on_read() {
-    let mut bytes = written(&[("a.xml", &b"<a>text</a>".repeat(100), CompressionMethod::Deflated)]);
+    let mut bytes = written(&[(
+        "a.xml",
+        &b"<a>text</a>".repeat(100),
+        CompressionMethod::Deflated,
+    )]);
     // The compressed data starts after the 30-byte local header and the 5-byte name.
     for byte in &mut bytes[35..45] {
         *byte ^= 0xFF;
     }
-    assert_eq!(read_err(&bytes, &Limits::default(), b"a.xml"), malformed(Check::ZipStructure));
+    assert_eq!(
+        read_err(&bytes, &Limits::default(), b"a.xml"),
+        malformed(Check::ZipStructure)
+    );
 }
