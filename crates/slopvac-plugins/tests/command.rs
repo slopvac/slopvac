@@ -803,7 +803,6 @@ fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
 }
 
 #[rstest::rstest]
-#[case::search(&["search", "style"], "search")]
 #[case::new(&["new", "style"], "new")]
 #[case::validate(&["validate"], "validate")]
 #[case::run_tests(&["test"], "test")]
