@@ -496,16 +496,47 @@ mod unix {
         expect(dead_code, reason = "only the macOS ACL check parses `ls` output")
     )]
     pub(super) fn lists_acl(output: &str, which: Acl) -> bool {
-        /// Whether an entry, the text after `N: `, denies without being inherited by new
-        /// files. The permissions are the last field, a comma-separated list, and the kind
-        /// is the field before them. A principal name can hold spaces or the word `allow`,
-        /// so the fields are read from the end. An entry of any other shape fails.
+        /// Whether an entry, the text after `N: `, denies without new files inheriting it.
+        /// `ls` prints it as `<principal>[ inherited] <kind> <rights>`, with one space
+        /// before and one after the kind even when no rights follow, and the rights as a
+        /// comma-separated list of names without spaces (`printacl` in Apple's `file_cmds`
+        /// `ls/print.c`). A principal name can hold spaces or a kind word, so the parser
+        /// splits the rights off at the last space and the kind off the end of the rest.
+        /// An entry without a principal, or with a right it does not know, fails.
         fn denies_without_file_inherit(entry: &str) -> bool {
-            let mut fields = entry.split_whitespace().rev();
-            let (Some(permissions), Some(kind)) = (fields.next(), fields.next()) else {
+            /// The rights and flags `ls` prints for a directory.
+            const DIRECTORY_RIGHTS: [&str; 17] = [
+                "list",
+                "add_file",
+                "search",
+                "delete",
+                "add_subdirectory",
+                "delete_child",
+                "readattr",
+                "writeattr",
+                "readextattr",
+                "writeextattr",
+                "readsecurity",
+                "writesecurity",
+                "chown",
+                "file_inherit",
+                "directory_inherit",
+                "limit_inherit",
+                "only_inherit",
+            ];
+            let Some((head, rights)) = entry.rsplit_once(' ') else {
                 return false;
             };
-            kind == "deny" && !permissions.split(',').any(|p| p == "file_inherit")
+            let Some(principal) = head.strip_suffix(" deny") else {
+                return false;
+            };
+            let principal = principal.strip_suffix(" inherited").unwrap_or(principal);
+            let rights_known =
+                rights.is_empty() || rights.split(',').all(|r| DIRECTORY_RIGHTS.contains(&r));
+            !principal.is_empty()
+                && principal.trim() == principal
+                && rights_known
+                && !rights.split(',').any(|r| r == "file_inherit")
         }
         output.lines().skip(1).any(|line| {
             let Some((index, entry)) = line.trim_start().split_once(": ") else {
@@ -900,7 +931,7 @@ mod unix {
         }
 
         // `ls` prints an entry as ` N: <principal>[ inherited] <kind> <rights>`, with a
-        // space after the kind even when no rights follow (`printacl` in Apple's file_cmds
+        // space after the kind even when no rights follow (`printacl` in Apple's `file_cmds`
         // `ls/print.c`).
 
         #[test]
