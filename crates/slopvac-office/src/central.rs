@@ -2,8 +2,10 @@
 //!
 //! The checks here run before the `zip` crate opens the archive, so a refusal names the
 //! check that failed (threat model C3): an encrypted entry, an unsupported method, an
-//! unsafe name, a duplicate name, a local header that differs from the central one, and
-//! two entries that share bytes.
+//! unsafe name, a duplicate name, a local header or data descriptor that differs from the
+//! central header, and two entries that share bytes. A data descriptor counts as part of
+//! its entry's bytes, so a missing one, or one that runs into the next record or the
+//! central directory, is an overlap.
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -20,6 +22,8 @@ const CENTRAL_LEN: usize = 46;
 const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
 /// The fixed size of a local file header.
 const LOCAL_LEN: usize = 30;
+/// The signature that may open a data descriptor.
+const DESCRIPTOR_SIGNATURE: u32 = 0x0807_4b50;
 /// The id of the ZIP64 extended information extra field.
 const ZIP64_EXTRA: u16 = 0x0001;
 /// The 32-bit sentinel that moves a size or offset into the ZIP64 extra field.
@@ -54,8 +58,10 @@ pub(crate) struct Entry {
     pub(crate) method: u16,
     /// Where the compressed data sits in the input.
     pub(crate) data: Range<usize>,
-    /// The bytes of the local header and the compressed data.
+    /// The bytes of the local header, the compressed data and the data descriptor.
     span: Range<u64>,
+    /// Whether the data descriptor, if the entry has one, agrees with the central header.
+    descriptor_agrees: bool,
 }
 
 /// A structural refusal.
@@ -90,6 +96,11 @@ pub(crate) fn entries(bytes: &[u8], dir: Directory) -> Result<Vec<Entry>> {
         &mut out.iter().map(|e| e.span.clone()).collect::<Vec<_>>(),
         dir.offset,
     )?;
+    // A descriptor that differs is checked after the overlaps, so a descriptor that is
+    // missing, and whose bytes are the next record, reports the overlap.
+    if out.iter().any(|e| !e.descriptor_agrees) {
+        return Err(mismatch());
+    }
     Ok(out)
 }
 
@@ -135,6 +146,7 @@ fn central(bytes: &[u8], region: &[u8], base: usize, at: usize) -> Result<(Entry
         declared32,
         name,
         compressed: sizes.compressed,
+        declared: sizes.declared,
         local: sizes.local,
     };
     let local = local(bytes, &header)?;
@@ -146,6 +158,7 @@ fn central(bytes: &[u8], region: &[u8], base: usize, at: usize) -> Result<(Entry
         method,
         data: local.data,
         span: local.span,
+        descriptor_agrees: local.descriptor_agrees,
     };
     Ok((entry, next))
 }
@@ -159,6 +172,7 @@ struct Central<'a> {
     declared32: u32,
     name: &'a [u8],
     compressed: u64,
+    declared: u64,
     local: u64,
 }
 
@@ -214,8 +228,10 @@ fn extra_field(extra: &[u8], id: u16) -> Option<&[u8]> {
 struct Local {
     /// The compressed data.
     data: Range<usize>,
-    /// The local header and the compressed data.
+    /// The local header, the compressed data and the data descriptor.
     span: Range<u64>,
+    /// Whether the data descriptor, if any, agrees with the central header.
+    descriptor_agrees: bool,
 }
 
 /// Check the local header of `header` and return where its entry's bytes sit.
@@ -253,10 +269,53 @@ fn local(bytes: &[u8], header: &Central<'_>) -> Result<Local> {
     let start = at + LOCAL_LEN + name_len + extra_len;
     let len = usize::try_from(header.compressed).map_err(|_| broken())?;
     let end = start.checked_add(len).ok_or_else(broken)?;
+    let (descriptor_len, descriptor_agrees) = if header.flags & FLAG_DESCRIPTOR == 0 {
+        (0, true)
+    } else {
+        let extra = slice_at(bytes, at + LOCAL_LEN + name_len, extra_len).ok_or_else(broken)?;
+        descriptor(
+            bytes,
+            end,
+            extra_field(extra, ZIP64_EXTRA).is_some(),
+            header,
+        )
+    };
+    let occupied = end.checked_add(descriptor_len).ok_or_else(broken)?;
     Ok(Local {
         data: start..end,
-        span: header.local..u64::try_from(end).map_err(|_| broken())?,
+        span: header.local..u64::try_from(occupied).map_err(|_| broken())?,
+        descriptor_agrees,
     })
+}
+
+/// The length of the data descriptor at `at`, and whether it agrees with `header`.
+///
+/// The descriptor holds the CRC-32 and the compressed and uncompressed sizes, with 8-byte
+/// sizes when the local header has a ZIP64 extra field (`zip64`), and may open with a
+/// signature. When the first four bytes are the signature, the descriptor is read with it
+/// first and then, should that not agree, without it, since a CRC-32 can equal the
+/// signature. A descriptor that agrees in neither form takes the length its first four
+/// bytes suggest, so a missing or cut one still covers the bytes it would need.
+fn descriptor(bytes: &[u8], at: usize, zip64: bool, header: &Central<'_>) -> (usize, bool) {
+    let body = if zip64 { 20 } else { 12 };
+    let fields = |from: usize| -> Option<(u32, u64, u64)> {
+        let crc = u32_at(bytes, from)?;
+        if zip64 {
+            Some((crc, u64_at(bytes, from + 4)?, u64_at(bytes, from + 12)?))
+        } else {
+            let compressed = u64::from(u32_at(bytes, from + 4)?);
+            Some((crc, compressed, u64::from(u32_at(bytes, from + 8)?)))
+        }
+    };
+    let expected = Some((header.crc, header.compressed, header.declared));
+    let signed = u32_at(bytes, at) == Some(DESCRIPTOR_SIGNATURE);
+    if signed && fields(at + 4) == expected {
+        return (4 + body, true);
+    }
+    if fields(at) == expected {
+        return (body, true);
+    }
+    (if signed { 4 + body } else { body }, false)
 }
 
 /// Whether an entry name is a relative path that stays inside the container.

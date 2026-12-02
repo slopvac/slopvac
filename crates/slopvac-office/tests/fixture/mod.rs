@@ -127,6 +127,28 @@ impl Item {
     pub fn checksum(&self) -> u32 {
         self.crc.unwrap_or_else(|| crc32(&self.data))
     }
+
+    /// The entry with general-purpose flag bit 3 set and `trailer` written after its data.
+    pub fn with_descriptor(self, trailer: Vec<u8>) -> Self {
+        Self {
+            flags: self.flags | 8,
+            trailer,
+            ..self
+        }
+    }
+
+    /// The 32-bit data descriptor of the entry, with or without its signature.
+    pub fn descriptor(&self, signature: bool) -> Vec<u8> {
+        let size = u32::try_from(self.data.len()).expect("small data");
+        let mut out = Vec::new();
+        if signature {
+            out.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
+        }
+        out.extend_from_slice(&self.checksum().to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&self.declared.unwrap_or(size).to_le_bytes());
+        out
+    }
 }
 
 /// The raw deflate stream of `raw`.

@@ -252,6 +252,68 @@ fn a_second_end_record_signature_near_the_end_is_malformed() {
     );
 }
 
+/// A data descriptor follows its entry's data, so it belongs to the entry's bytes. With
+/// none there, the bytes the descriptor would take are the next local header.
+#[test]
+fn a_missing_data_descriptor_is_malformed() {
+    let flagged = Item::stored(b"a.xml", b"<a/>").with_descriptor(Vec::new());
+    let next = Item::stored(b"b.xml", b"<b/>");
+    let err = open_err(&build(&[flagged, next]), &Limits::default());
+    assert_eq!(err, malformed(Check::OverlappingEntries));
+}
+
+/// A missing descriptor on the last entry would take bytes of the central directory.
+#[test]
+fn a_missing_data_descriptor_before_the_directory_is_malformed() {
+    let flagged = Item::stored(b"a.xml", b"<a/>").with_descriptor(Vec::new());
+    let err = open_err(&build(&[flagged]), &Limits::default());
+    assert_eq!(err, malformed(Check::OverlappingEntries));
+}
+
+/// A descriptor with its signature takes 16 bytes. One cut to 12 bytes runs into the next
+/// local header.
+#[test]
+fn a_data_descriptor_that_overlaps_the_next_record_is_malformed() {
+    let item = Item::stored(b"a.xml", b"<a/>");
+    let cut = item.descriptor(true)[..12].to_vec();
+    let flagged = item.with_descriptor(cut);
+    let next = Item::stored(b"b.xml", b"<b/>");
+    let err = open_err(&build(&[flagged, next]), &Limits::default());
+    assert_eq!(err, malformed(Check::OverlappingEntries));
+}
+
+#[rstest]
+#[case::checksum(0)]
+#[case::compressed_size(1)]
+#[case::uncompressed_size(2)]
+fn a_data_descriptor_that_differs_from_the_central_header_is_malformed(#[case] field: usize) {
+    let item = Item::stored(b"a.xml", b"<a/>");
+    let mut descriptor = item.descriptor(true);
+    descriptor[4 + 4 * field] ^= 0xFF;
+    let flagged = item.with_descriptor(descriptor);
+    let next = Item::stored(b"b.xml", b"<b/>");
+    let err = open_err(&build(&[flagged, next]), &Limits::default());
+    assert_eq!(err, malformed(Check::LocalCentralMismatch));
+}
+
+#[rstest]
+#[case::with_signature(true)]
+#[case::without_signature(false)]
+fn an_entry_with_a_data_descriptor_reads(#[case] signature: bool) {
+    let raw = b"<a>text</a>".repeat(20);
+    let item = Item::deflated(b"a.xml", &raw);
+    let descriptor = item.descriptor(signature);
+    let flagged = item.with_descriptor(descriptor);
+    let next = Item::stored(b"b.xml", b"<b/>");
+    let bytes = build(&[flagged, next]);
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+    assert_eq!(package.read(b"a.xml").expect("read"), Some(raw));
+    assert_eq!(
+        package.read(b"b.xml").expect("read"),
+        Some(b"<b/>".to_vec())
+    );
+}
+
 #[test]
 fn the_entry_cap_applies_to_a_real_directory() {
     let items: Vec<Item> = (0..5)
