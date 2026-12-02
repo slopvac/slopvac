@@ -304,7 +304,26 @@ fn walk(
         if *seen > MAX_ENTRIES || depth > MAX_DEPTH {
             return Err(SourceError::TooManyEntries);
         }
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = match entry.file_name().into_string() {
+            Ok(name) => name,
+            Err(raw) => {
+                // A lossy spelling could equal the name of another file, so refuse it before
+                // any conversion. The error keeps the lossy spelling for the message only.
+                let cause = match std::str::from_utf8(raw.as_encoded_bytes()) {
+                    Err(cause) => cause,
+                    Ok(_) => return Err(SourceError::TooManyEntries),
+                };
+                let shown = raw.to_string_lossy();
+                return Err(SourceError::NotText {
+                    path: if prefix.is_empty() {
+                        shown.into_owned()
+                    } else {
+                        format!("{prefix}/{shown}")
+                    },
+                    cause,
+                });
+            }
+        };
         let path = if prefix.is_empty() {
             name
         } else {
