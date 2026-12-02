@@ -31,7 +31,7 @@ pub use core::core_source;
 pub use error::{PackError, TreePath};
 pub use expand::{GLOB_MAX_ALTERNATIVES, GLOB_MAX_BYTES, GLOB_MAX_DEPTH};
 pub use messages::{TooLargePart, message_entries};
-pub use pack::{LoadedPack, Packs};
+pub use pack::{LoadedPack, Packs, PrimeSnippet};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
 pub use source::{DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, PackSource, SourceError};
 pub use source_cause::{SourceCause, source_phrase_entries};
@@ -42,8 +42,8 @@ pub use synced::{
 };
 
 pub use manifest::{
-    HookDecl, MANIFEST_SCHEMA_VERSION, Manifest, ManifestError, PackKind, PackPath, PluginRuntime,
-    PluginTable, Provides, Requirement,
+    BINARY_EXTRACTOR_KIND, BINARY_FORMATS, HookDecl, MANIFEST_SCHEMA_VERSION, Manifest,
+    ManifestError, PackKind, PackPath, PluginRuntime, PluginTable, Provides, Requirement,
 };
 pub use name::{NameError, QualifiedName};
 pub use pack_id::{PackIdError, from_lock_id, to_lock_id};

@@ -54,6 +54,19 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
   incomplete run, which exits 2, reports `false`, also when it linted no document.
   With `--out`, the saved file records the verdict of the lint run. If slopvac then fails
   to print the line that names the file, the run exits 2, and the file keeps its verdict.
+- With `--fix`, slopvac writes the safe fixes to each file first and then lints the file
+  as it is after the write. The report describes the fixed file, and the findings that
+  remain decide exit 0 or 1. A file that the fix refuses to write, such as a file outside
+  the project root, stays unchanged and does not appear in `documents`. The report
+  carries a `warning` notice with the refusal code, such as `fix-outside-root`, and the
+  file's path, and the run exits 2.
+- `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
+  place.
+- `--out` must name a file apart from every lint input. Slopvac does not refuse a
+  collision yet: when `--out` names an input, the report overwrites that file once the
+  lint run ends, after the fix pass with `--fix`, so the input's text is lost.
+- `--fix` with `--stdin` is a usage error (`usage`). The run exits 2, writes nothing to
+  stdout, and changes no file.
 
 ## New in v3
 

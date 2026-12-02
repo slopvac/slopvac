@@ -10,6 +10,9 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(unix)]
+mod gh_layout;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +24,9 @@ use slopvac_cli::env::MapEnv;
 use slopvac_cli::report::gh::{Found, Gh, GhError};
 use slopvac_cli::report::github::{Opener, prefilled_url};
 use slopvac_cli::report::{Deps, run};
+
+#[cfg(unix)]
+use gh_layout::{Layout, Untrusted, call_names, calls, names};
 
 const COMPLETE_BUG: [&str; 12] = [
     "--field",
@@ -1405,6 +1411,177 @@ mod conformance {
                 "gh issue create -R github.com/slopvac/slopvac --title",
             ))
             .stderr(predicate::str::contains("error[report-gh-missing]"));
+    }
+
+    /// The error line of `report-gh-missing`, with its text from the message catalog.
+    #[cfg(unix)]
+    const GH_MISSING_LINE: &str = "error[report-gh-missing]: the GitHub CLI `gh` was not found in a trusted PATH directory. Nothing was created. Install it in a directory that only you or root can write, from https://cli.github.com/, or run the printed command yourself.";
+
+    /// `report --gh --yes` of the complete bug in `layout`, with `path` as `PATH`.
+    #[cfg(unix)]
+    fn gh_yes_in(layout: &Layout, path: &std::ffi::OsStr) -> assert_cmd::assert::Assert {
+        let body = layout.body();
+        let args = bug(&["--body-file", body.to_str().unwrap(), "--gh", "--yes"]);
+        slopvac()
+            .env("PATH", path)
+            .current_dir(layout.cwd())
+            .arg("report")
+            .args(&args)
+            .assert()
+    }
+
+    /// TM-94: an untrusted `gh` comes before a trusted one on `PATH`. Only the trusted one
+    /// starts, for every call, with the arguments of the printed command.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::relative(Untrusted::Relative)]
+    #[case::project(Untrusted::Project)]
+    #[case::others(Untrusted::Others)]
+    #[case::group(Untrusted::Group)]
+    fn the_binary_gh_yes_runs_only_the_trusted_gh_after_an_untrusted_one(#[case] kind: Untrusted) {
+        let layout = Layout::new();
+        let (entry, untrusted_log) = layout.untrusted(kind, &layout.cwd());
+        let (trusted, trusted_log) = layout.trusted("trusted");
+        let path = std::env::join_paths([entry, trusted.into_os_string()]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        let body = layout.body().display().to_string();
+        assert_eq!(
+            calls(&trusted_log),
+            [
+                vec!["auth", "status", "--hostname", "github.com"],
+                vec![
+                    "issue",
+                    "create",
+                    "-R",
+                    "github.com/slopvac/slopvac",
+                    "--title",
+                    "[bug]: crash on empty input",
+                    "--body-file",
+                    body.as_str(),
+                ],
+            ]
+        );
+        assert!(calls(&untrusted_log).is_empty(), "the untrusted gh ran");
+    }
+
+    /// TM-94: with only an untrusted `gh` on `PATH`, nothing starts and the run exits 2 with
+    /// `report-gh-missing`.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::relative(Untrusted::Relative)]
+    #[case::project(Untrusted::Project)]
+    #[case::others(Untrusted::Others)]
+    #[case::group(Untrusted::Group)]
+    fn the_binary_gh_yes_with_only_an_untrusted_gh_exits_two_with_report_gh_missing(
+        #[case] kind: Untrusted,
+    ) {
+        let layout = Layout::new();
+        let (entry, log) = layout.untrusted(kind, &layout.cwd());
+        gh_yes_in(&layout, &entry)
+            .code(2)
+            .stderr(predicate::str::contains(GH_MISSING_LINE));
+        assert!(calls(&log).is_empty(), "the untrusted gh ran");
+    }
+
+    /// A `gh` without the execute bit in a trusted directory does not hide the working `gh`
+    /// after it. Through the binary, so the lookup wiring is covered.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_skips_a_gh_that_cannot_run_and_uses_the_next() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let layout = Layout::new();
+        let (early, early_log) = layout.trusted("early");
+        std::fs::set_permissions(early.join("gh"), Permissions::from_mode(0o644)).unwrap();
+        let (later, later_log) = layout.trusted("later");
+        let path = std::env::join_paths([&early, &later]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        assert_eq!(call_names(&later_log), ["auth status", "issue create"]);
+        assert_eq!(calls(&early_log), Vec::<Vec<String>>::new());
+    }
+
+    /// With only a `gh` that cannot run, the run exits 2 with `report-gh-missing` and leaves the
+    /// tree as it was.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_with_only_a_gh_that_cannot_run_exits_two_and_changes_nothing() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let layout = Layout::new();
+        let (dir, log) = layout.trusted("early");
+        std::fs::set_permissions(dir.join("gh"), Permissions::from_mode(0o644)).unwrap();
+        let before = tree_without_body(&layout);
+        gh_yes_in(&layout, dir.as_os_str())
+            .code(2)
+            .stderr(predicate::str::contains(GH_MISSING_LINE));
+        assert_eq!(calls(&log), Vec::<Vec<String>>::new());
+        assert_eq!(tree_without_body(&layout), before);
+    }
+
+    /// The tree of `layout` apart from the body file, which the run writes before it looks up `gh`.
+    #[cfg(unix)]
+    fn tree_without_body(layout: &Layout) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let mut tree = tree_of(&layout.base);
+        tree.remove(&layout.body());
+        tree
+    }
+
+    /// An empty `PATH` component means the working directory, so a `gh` there never starts: the
+    /// trusted one after it serves, and with nothing after it the run exits 2.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_ignores_an_empty_path_component() {
+        use std::ffi::OsStr;
+        let layout = Layout::new();
+        // The working directory always lies inside the discovered project here, so the project
+        // rule also refuses this `gh`. The unit test in `slopvac-fs` isolates the empty-entry rule.
+        let (_, here_log) = layout.trusted("here");
+        std::fs::copy(layout.base.join("here").join("gh"), layout.cwd().join("gh")).unwrap();
+        let (trusted, trusted_log) = layout.trusted("trusted");
+        let path = std::env::join_paths([OsStr::new(""), trusted.as_os_str()]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        assert_eq!(call_names(&trusted_log), ["auth status", "issue create"]);
+        assert_eq!(calls(&here_log), Vec::<Vec<String>>::new());
+
+        let before = tree_without_body(&layout);
+        gh_yes_in(&layout, OsStr::new(""))
+            .code(2)
+            .stderr(predicate::str::contains(GH_MISSING_LINE));
+        assert_eq!(tree_without_body(&layout), before);
+    }
+
+    /// TM-94: every call starts `gh` with `gh` as its program name, also when the trusted `gh`
+    /// is a link to a file of another name, as a mise shim is.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_starts_a_linked_gh_under_the_name_gh() {
+        let layout = Layout::new();
+        let (dir, log) = layout.trusted_link("linked");
+        gh_yes_in(&layout, dir.as_os_str()).code(0);
+        assert_eq!(names(&log), ["gh", "gh"]);
+    }
+
+    /// One lookup per run: a `gh` that appears earlier on `PATH` after the first call does not
+    /// serve a later call.
+    #[cfg(unix)]
+    #[test]
+    fn the_binary_gh_yes_starts_the_same_gh_for_every_call() {
+        let layout = Layout::new();
+        let (late, late_log) = layout.trusted("late");
+        let spare = layout.base.join("spare-gh");
+        std::fs::rename(late.join("gh"), &spare).unwrap();
+        let (first, first_log) = layout.trusted_planting("first", &spare, &late);
+        let path = std::env::join_paths([&late, &first]).unwrap();
+        gh_yes_in(&layout, &path).code(0);
+        assert!(
+            late.join("gh").is_file(),
+            "the first call planted no second gh"
+        );
+        assert_eq!(call_names(&first_log), ["auth status", "issue create"]);
+        assert!(
+            calls(&late_log).is_empty(),
+            "a gh that appeared during the run started"
+        );
     }
 
     #[test]
