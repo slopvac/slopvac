@@ -1146,20 +1146,62 @@ mod tests {
         table
     }
 
+    /// Check section 5.1 of `doc`: it must hold the generated method table in its `hooks` block,
+    /// and no other table.
+    fn method_table_drift(doc: &str) -> Result<(), String> {
+        let expected = hook_method_table();
+        let found = doc_blocks::block_in(doc, &SECTION_5_1, "hooks")?;
+        if found != expected {
+            return Err(format!(
+                "plugin-protocol.md section 5.1 is out of date; replace the `hooks` block with:\n{expected}"
+            ));
+        }
+        let scan = doc_blocks::scan(doc, &SECTION_5_1)?;
+        let names: Vec<&str> = scan.blocks.iter().map(|b| b.name.as_str()).collect();
+        if names != ["hooks"] {
+            return Err(format!(
+                "section 5.1 needs exactly one `method-table:` block, `hooks`; found {names:?}"
+            ));
+        }
+        // A table is what a Markdown renderer draws, outer pipes or not, inside a block or out.
+        let text = doc_blocks::section_text(doc, &SECTION_5_1)
+            .ok_or_else(|| "the `### 5.1 Methods` heading is missing".to_owned())?;
+        let tables = pulldown_cmark::Parser::new_ext(&text, pulldown_cmark::Options::ENABLE_TABLES)
+            .filter(|event| {
+                matches!(
+                    event,
+                    pulldown_cmark::Event::Start(pulldown_cmark::Tag::Table(_))
+                )
+            })
+            .count();
+        if tables != 1 {
+            return Err(format!(
+                "section 5.1 needs exactly one table, the generated one; found {tables}"
+            ));
+        }
+        Ok(())
+    }
+
     #[test]
     fn the_committed_method_table_matches_the_generated_one() {
-        let expected = hook_method_table();
-        assert_eq!(
-            doc_blocks::block_in(DOC, &SECTION_5_1, "hooks"),
-            Ok(expected.clone()),
-            "plugin-protocol.md section 5.1 is out of date; replace the `hooks` block with:\n{expected}"
-        );
-        let scan = doc_blocks::scan(DOC, &SECTION_5_1).unwrap();
-        assert_eq!(
-            scan.stray,
-            Vec::<String>::new(),
-            "a table row outside the block"
-        );
+        assert_eq!(method_table_drift(DOC), Ok(()));
+    }
+
+    /// The committed document with `extra` added after the `hooks` block of section 5.1.
+    fn with_after_the_table(extra: &str) -> String {
+        let end = "<!-- method-table:hooks end -->\n";
+        assert_eq!(DOC.matches(end).count(), 1);
+        DOC.replacen(end, &format!("{end}\n{extra}\n"), 1)
+    }
+
+    #[rstest]
+    #[case::without_outer_pipes("Kind | Method\n--- | ---\nx | `x/y`\n")]
+    #[case::in_another_block(
+        "<!-- method-table:other begin -->\n| Kind | Method |\n|---|---|\n| x | `x/y` |\n<!-- method-table:other end -->\n"
+    )]
+    fn a_second_table_in_section_5_1_fails_the_drift_check(#[case] extra: &str) {
+        let doc = with_after_the_table(extra);
+        assert!(method_table_drift(&doc).is_err(), "passed with:\n{extra}");
     }
 
     #[test]

@@ -2775,6 +2775,7 @@ dependencies = [
  "jsonschema",
  "minisign",
  "minisign-verify",
+ "pulldown-cmark",
  "regex",
  "rstest",
  "rustix",
