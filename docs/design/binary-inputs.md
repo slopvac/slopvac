@@ -169,17 +169,20 @@ First-party extractors enforce these limits. A breach makes the run incomplete a
 - PNG: signature and CRC checked, at most 10,000 chunks, at most 16 MiB per text chunk, at most 32 MiB inflated in total, and chunks after `IEND` ignored.
 - Extracted text: at most 32 MiB. Plugin requests and replies must fit the negotiated `maxMessageBytes`.
 
-Bounds apply before expensive work. The extractor reads the ZIP end-of-central-directory record itself and bounds the central-directory size and entry count before `ZipArchive::new`, which allocates headers when it opens. XML limits apply before `roxmltree` runs, because it reserves vectors from raw `<` and `=` counts and its attribute check is quadratic. A per-document and an aggregate memory budget cover concurrent runs.
+Bounds apply before expensive work. The extractor reads the ZIP end-of-central-directory record itself and bounds the central-directory size and entry count before `ZipArchive::new`, which allocates headers when it opens. The Office reader bounds the bytes of an XML part before it parses it. It checks the depth, attribute, namespace and node limits as it builds its tree, and it sizes no storage from raw counts of markup characters. A per-document and an aggregate memory budget cover concurrent runs.
 
 First-party timeouts are cooperative. An extractor checks its deadline between parts, so one part can overrun the deadline by the time the extractor needs to read it.
 
 ## Libraries
 
-The first-party extractors use `zip` and `roxmltree` (already a workspace dependency), plus a PNG chunk walker written in the repository. The crate research found:
+The Office reader is in place:
 
-- `zip` 9.6 has no read-side bomb guards. It offers `validate_header_consistency`, which the extractor must call.
-- `roxmltree` 0.21 supports `allow_dtd = false` and an entity-depth limit, but has no depth option.
-- `quick-xml` does not expand a DTD, but gives no node limit.
+- It builds its own bounded tree from a streaming XML tokenizer and refuses DTDs.
+- It inflates entries itself under the caps.
+- It uses the ZIP library only for metadata and header-consistency checks, after its own preflight.
+
+The extractors that read text from that tree are not yet written. PNG images use a chunk walker written in the repository. The crate research found:
+
 - The writer-centric DOCX crates (`docx-rs`, `docx-rust`, `ooxmlsdk`, `undoc`) give no byte spans and are immature or heavy.
 - `calamine` reads spreadsheets but gives no byte spans.
 
