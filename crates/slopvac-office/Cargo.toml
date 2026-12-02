@@ -18,6 +18,8 @@ zip.workspace = true
 cap.workspace = true
 proptest.workspace = true
 rstest.workspace = true
+# The fixtures write deflated entries with zip's writer.
+zip = { workspace = true, features = ["deflate-flate2"] }
 
 [lints]
 workspace = true
