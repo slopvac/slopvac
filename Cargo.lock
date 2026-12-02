@@ -2747,7 +2747,6 @@ dependencies = [
  "flate2",
  "proptest",
  "quick-xml",
- "roxmltree",
  "rstest",
  "thiserror",
  "zip",

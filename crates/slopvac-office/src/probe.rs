@@ -6,13 +6,11 @@
 //! [`Package::open`], then reads only those two entries under the same limits. It
 //! decompresses no other entry.
 
-use roxmltree::Document;
-
 use crate::central::STORED;
 use crate::error::Result;
 use crate::limits::Limits;
 use crate::package::Package;
-use crate::xml::parse_xml;
+use crate::xml::{Document, Node, parse_xml};
 
 /// The name of the ODF and EPUB marker entry.
 const MIMETYPE: &[u8] = b"mimetype";
@@ -95,10 +93,14 @@ pub fn probe_markers(bytes: &[u8], limits: &Limits) -> Result<ZipMarkers> {
 fn main_content_type(document: &Document<'_>) -> Option<String> {
     let mut found: Option<&str> = None;
     let overrides = document
-        .root_element()
+        .root()
         .children()
-        .filter(|node| node.has_tag_name((CONTENT_TYPES_NS, "Override")))
-        .filter_map(|node| node.attribute("ContentType"))
+        .filter_map(|node| match node {
+            Node::Element(element) if element.has_name(Some(CONTENT_TYPES_NS), "Override") => {
+                element.attribute(None, "ContentType")
+            }
+            _ => None,
+        })
         .filter(|value| value.ends_with(MAIN_SUFFIX));
     for value in overrides {
         match found {

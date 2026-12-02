@@ -1,107 +1,734 @@
-//! The hardened XML reader: a counting pre-scan, then `roxmltree` without a DTD.
+//! The hardened XML reader: one pass over a `quick-xml` event stream that bounds the part
+//! and builds a small tree.
 //!
-//! `roxmltree` reserves memory from raw counts of `<` and `=` in its input and checks
-//! attribute names in quadratic time, so the pre-scan bounds the part before `roxmltree`
-//! sees it (threat model C6). It counts and never collects: its memory does not grow with
-//! the number of attributes or declarations.
+//! A tree builder that sizes its storage from raw counts of `<` or `=` reserves memory that
+//! a part full of CDATA never uses (threat model C6). This reader reserves nothing up front.
+//! Each element, text run and attribute is charged against [`Limits::xml_nodes`] before it
+//! is stored, and every other store is bounded by a limit too: open elements by
+//! [`Limits::xml_depth`], namespace bindings by [`Limits::xml_namespaces`], and the
+//! attributes of one element by [`Limits::xml_attributes`], which are counted in a first
+//! pass that stores nothing. Text and attribute values borrow from the part unless an
+//! entity, a character reference or a line end has to be replaced, so they never take more
+//! bytes than the part holds. A document type declaration is refused, so no entity is ever
+//! defined or expanded.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt;
+use std::ops::Range;
 
 use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
-use roxmltree::{Document, ParsingOptions};
+use quick_xml::XmlVersion;
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::attributes::{Attribute as RawAttribute, Attributes};
+use quick_xml::events::{BytesRef, BytesStart, Event};
+use quick_xml::name::{PrefixDeclaration, QName};
 
 use crate::error::{Budget, Check, ReadError, Result};
 use crate::limits::Limits;
+
+/// The namespace that the `xml` prefix is bound to in every part, for example in
+/// `xml:space`.
+pub const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+
+/// The index of [`XML_NAMESPACE`] in the namespace table of every document.
+const XML_INDEX: u32 = 0;
+/// The UTF-8 byte order mark, which may open a part.
+const BOM: &str = "\u{FEFF}";
+/// The markup that opens a CDATA section.
+const CDATA_OPEN: &str = "<![CDATA[";
+/// The markup that closes a CDATA section.
+const CDATA_CLOSE: &str = "]]>";
 
 /// A refusal for a part that does not parse.
 const fn syntax() -> ReadError {
     ReadError::malformed(Check::XmlSyntax)
 }
 
+/// A parsed XML part.
+///
+/// The nodes are stored in document order. Names and values borrow from the part where
+/// they can. Comments and processing instructions are not kept, and the whitespace
+/// outside the root element is dropped.
+pub struct Document<'a> {
+    nodes: Vec<NodeData<'a>>,
+    attributes: Vec<AttributeData<'a>>,
+    namespaces: Vec<Cow<'a, str>>,
+}
+
+impl fmt::Debug for Document<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Document")
+            .field("nodes", &self.nodes.len())
+            .field("attributes", &self.attributes.len())
+            .field("namespaces", &self.namespaces.len())
+            .finish()
+    }
+}
+
+/// One stored node.
+enum NodeData<'a> {
+    Element(ElementData<'a>),
+    Text(TextData<'a>),
+}
+
+/// A stored element.
+struct ElementData<'a> {
+    /// The local part of the name.
+    local: &'a str,
+    /// The index of the namespace in [`Document::namespaces`].
+    namespace: Option<u32>,
+    /// The attributes, as a range of [`Document::attributes`].
+    attributes: Range<u32>,
+    /// The index past the last descendant in [`Document::nodes`].
+    end: u32,
+    /// The bytes of the start tag in the part.
+    span: Range<usize>,
+}
+
+/// A stored text run.
+struct TextData<'a> {
+    text: Cow<'a, str>,
+    span: Range<usize>,
+}
+
+/// A stored attribute.
+struct AttributeData<'a> {
+    local: &'a str,
+    namespace: Option<u32>,
+    value: Cow<'a, str>,
+}
+
+/// The element a document without one would show. Parsing refuses such a part, so no
+/// caller sees it.
+static NO_ELEMENT: ElementData<'static> = ElementData {
+    local: "",
+    namespace: None,
+    attributes: 0..0,
+    end: 0,
+    span: 0..0,
+};
+
+impl<'a> Document<'a> {
+    /// The root element.
+    #[must_use]
+    pub fn root(&self) -> Element<'_> {
+        let data = match self.nodes.first() {
+            Some(NodeData::Element(data)) => data,
+            _ => &NO_ELEMENT,
+        };
+        Element {
+            doc: self,
+            index: 0,
+            data,
+        }
+    }
+
+    /// Every element and text run, in document order.
+    pub fn nodes(&self) -> impl Iterator<Item = Node<'_>> + '_ {
+        let doc: &Document<'_> = self;
+        (0..self.nodes.len()).filter_map(move |index| doc.node_at(index))
+    }
+
+    /// The node at `index` of the node table.
+    fn node_at<'d>(&'d self, index: usize) -> Option<Node<'d>>
+    where
+        'a: 'd,
+    {
+        let doc: &'d Document<'d> = self;
+        match doc.nodes.get(index)? {
+            NodeData::Element(data) => Some(Node::Element(Element {
+                doc,
+                index: u32::try_from(index).ok()?,
+                data,
+            })),
+            NodeData::Text(data) => Some(Node::Text(Text { data })),
+        }
+    }
+
+    /// The namespace name at `index` of the namespace table.
+    fn namespace(&self, index: Option<u32>) -> Option<&str> {
+        let index = usize::try_from(index?).ok()?;
+        self.namespaces.get(index).map(AsRef::as_ref)
+    }
+}
+
+/// A node of a [`Document`]: an element or a text run.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub enum Node<'d> {
+    /// An element.
+    Element(Element<'d>),
+    /// A text run.
+    Text(Text<'d>),
+}
+
+/// An element of a [`Document`].
+#[derive(Clone, Copy)]
+pub struct Element<'d> {
+    doc: &'d Document<'d>,
+    index: u32,
+    data: &'d ElementData<'d>,
+}
+
+impl fmt::Debug for Element<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Element")
+            .field("namespace", &self.namespace())
+            .field("local_name", &self.local_name())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'d> Element<'d> {
+    /// The namespace name, after the prefix or the default namespace is resolved. `None`
+    /// when the element is in no namespace.
+    #[must_use]
+    pub fn namespace(&self) -> Option<&'d str> {
+        self.doc.namespace(self.data.namespace)
+    }
+
+    /// The local part of the name, without its prefix.
+    #[must_use]
+    pub const fn local_name(&self) -> &'d str {
+        self.data.local
+    }
+
+    /// Whether the element has the namespace `namespace` and the local name `local`.
+    #[must_use]
+    pub fn has_name(&self, namespace: Option<&str>, local: &str) -> bool {
+        self.local_name() == local && self.namespace() == namespace
+    }
+
+    /// The bytes of the start tag in the part, as offsets into the bytes that
+    /// [`parse_xml`] read.
+    #[must_use]
+    pub fn span(&self) -> Range<usize> {
+        self.data.span.clone()
+    }
+
+    /// The attributes, in the order of the start tag. Namespace declarations are not
+    /// attributes.
+    pub fn attributes(&self) -> impl Iterator<Item = Attribute<'d>> + 'd {
+        let doc = self.doc;
+        let range = self.data.attributes.clone();
+        range.filter_map(move |index| {
+            let data = doc.attributes.get(usize::try_from(index).ok()?)?;
+            Some(Attribute { doc, data })
+        })
+    }
+
+    /// The value of the attribute with the namespace `namespace` and the local name
+    /// `local`. An attribute without a prefix is in no namespace.
+    #[must_use]
+    pub fn attribute(&self, namespace: Option<&str>, local: &str) -> Option<&'d str> {
+        self.attributes()
+            .find(|attribute| attribute.has_name(namespace, local))
+            .map(|attribute| attribute.value())
+    }
+
+    /// The child elements and text runs, in document order.
+    #[must_use]
+    pub const fn children(&self) -> Children<'d> {
+        Children {
+            doc: self.doc,
+            next: self.index.saturating_add(1),
+            end: self.data.end,
+        }
+    }
+
+    /// Every element and text run inside the element, in document order.
+    pub fn descendants(&self) -> impl Iterator<Item = Node<'d>> + 'd {
+        let doc = self.doc;
+        let first = usize::try_from(self.index.saturating_add(1)).unwrap_or(usize::MAX);
+        let end = usize::try_from(self.data.end).unwrap_or(0);
+        (first..end).filter_map(move |index| doc.node_at(index))
+    }
+}
+
+/// The children of an element, from [`Element::children`].
+#[derive(Debug, Clone)]
+pub struct Children<'d> {
+    doc: &'d Document<'d>,
+    next: u32,
+    end: u32,
+}
+
+impl<'d> Iterator for Children<'d> {
+    type Item = Node<'d>;
+
+    fn next(&mut self) -> Option<Node<'d>> {
+        if self.next >= self.end {
+            return None;
+        }
+        let node = self.doc.node_at(usize::try_from(self.next).ok()?)?;
+        self.next = match node {
+            Node::Element(element) => element.data.end,
+            Node::Text(_) => self.next.saturating_add(1),
+        };
+        Some(node)
+    }
+}
+
+/// A text run of a [`Document`]: one stretch of character data, one character or entity
+/// reference, or the content of one CDATA section. Adjacent runs are not joined, so each
+/// keeps the exact bytes it came from.
+#[derive(Clone, Copy)]
+pub struct Text<'d> {
+    data: &'d TextData<'d>,
+}
+
+impl fmt::Debug for Text<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Text")
+            .field("span", &self.data.span)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'d> Text<'d> {
+    /// The text, with references replaced and line ends normalized to `\n`.
+    #[must_use]
+    pub fn text(&self) -> &'d str {
+        &self.data.text
+    }
+
+    /// The bytes the run came from, as offsets into the bytes that [`parse_xml`] read. For
+    /// a CDATA section the span covers its content, without the markup around it.
+    #[must_use]
+    pub fn span(&self) -> Range<usize> {
+        self.data.span.clone()
+    }
+}
+
+/// An attribute of an [`Element`].
+#[derive(Clone, Copy)]
+pub struct Attribute<'d> {
+    doc: &'d Document<'d>,
+    data: &'d AttributeData<'d>,
+}
+
+impl fmt::Debug for Attribute<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Attribute")
+            .field("namespace", &self.namespace())
+            .field("local_name", &self.local_name())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'d> Attribute<'d> {
+    /// The namespace name of the prefix. `None` for an attribute without a prefix.
+    #[must_use]
+    pub fn namespace(&self) -> Option<&'d str> {
+        self.doc.namespace(self.data.namespace)
+    }
+
+    /// The local part of the name, without its prefix.
+    #[must_use]
+    pub const fn local_name(&self) -> &'d str {
+        self.data.local
+    }
+
+    /// Whether the attribute has the namespace `namespace` and the local name `local`.
+    #[must_use]
+    pub fn has_name(&self, namespace: Option<&str>, local: &str) -> bool {
+        self.local_name() == local && self.namespace() == namespace
+    }
+
+    /// The value, with references replaced and whitespace normalized as XML 1.0 requires.
+    #[must_use]
+    pub fn value(&self) -> &'d str {
+        &self.data.value
+    }
+}
+
 /// Parse one XML part under `limits`.
 ///
 /// The part must be UTF-8, at most [`Limits::xml_bytes`] long, nest at most
 /// [`Limits::xml_depth`] levels, carry at most [`Limits::xml_attributes`] attributes on any
-/// element, declare at most [`Limits::xml_namespaces`] namespaces, have no document type
-/// declaration, and hold at most [`Limits::xml_nodes`] nodes.
+/// element, declare at most [`Limits::xml_namespaces`] namespaces, and hold at most
+/// [`Limits::xml_nodes`] elements, text runs and attributes together. It must have exactly
+/// one root element, close every element, declare every prefix it uses, give no attribute
+/// twice, and have no document type declaration.
 pub fn parse_xml<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Document<'a>> {
-    prescan(bytes, limits)?;
-    let text = std::str::from_utf8(bytes).map_err(|_| syntax())?;
-    let options = ParsingOptions {
-        allow_dtd: false,
-        nodes_limit: limits.xml_nodes,
-        ..ParsingOptions::default()
-    };
-    Document::parse_with_options(text, options).map_err(|e| match e {
-        roxmltree::Error::NodesLimitReached => {
-            ReadError::budget(Budget::XmlNodes, u64::from(limits.xml_nodes))
-        }
-        roxmltree::Error::DtdDetected => ReadError::malformed(Check::XmlDtd),
-        _ => syntax(),
-    })
-}
-
-/// Check the size, depth, attribute and namespace limits of one XML part, and refuse a
-/// document type declaration, without building a tree.
-pub fn prescan(bytes: &[u8], limits: &Limits) -> Result<()> {
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if len > limits.xml_bytes {
         return Err(ReadError::budget(Budget::XmlBytes, limits.xml_bytes));
     }
-    let mut reader = Reader::from_reader(bytes);
-    let mut depth: u32 = 0;
-    let mut namespaces: u32 = 0;
-    loop {
-        match reader.read_event().map_err(|_| syntax())? {
-            Event::Start(element) => {
-                depth = deeper(depth, limits)?;
-                namespaces = attributes(&element, namespaces, limits)?;
-            }
-            Event::Empty(element) => {
-                deeper(depth, limits)?;
-                namespaces = attributes(&element, namespaces, limits)?;
-            }
-            Event::End(_) => depth = depth.saturating_sub(1),
-            Event::DocType(_) => return Err(ReadError::malformed(Check::XmlDtd)),
-            Event::Eof => return Ok(()),
-            _ => {}
+    let text = std::str::from_utf8(bytes).map_err(|_| syntax())?;
+    let (base, text) = match text.strip_prefix(BOM) {
+        Some(rest) => (BOM.len(), rest),
+        None => (0, text),
+    };
+    Builder::new(text, base, limits).run()
+}
+
+/// The previous binding of a prefix, restored when the element that declared it closes.
+struct Undo<'a> {
+    /// The depth of the declaring element, 0 for the root.
+    depth: usize,
+    /// The prefix, or `""` for the default namespace.
+    prefix: &'a str,
+    /// The namespace the prefix was bound to before the declaration, `None` when it was
+    /// unbound.
+    previous: Option<u32>,
+}
+
+/// The state of one parse.
+struct Builder<'a, 'l> {
+    text: &'a str,
+    /// The bytes before `text` in the part: the byte order mark, if any.
+    base: usize,
+    limits: &'l Limits,
+    doc: Document<'a>,
+    /// The node indices of the open elements, outermost first.
+    open: Vec<u32>,
+    /// The namespace each bound prefix names now; `""` is the default namespace.
+    scope: HashMap<&'a str, u32>,
+    /// One entry per declaration in scope, innermost last.
+    undo: Vec<Undo<'a>>,
+    /// The namespace declarations seen so far.
+    declared: u32,
+    /// The elements, text runs and attributes stored so far.
+    used: u32,
+    /// Whether the root element has been seen.
+    rooted: bool,
+    /// Scratch space for the duplicate attribute check, reused across elements.
+    keys: Vec<usize>,
+}
+
+impl<'a, 'l> Builder<'a, 'l> {
+    fn new(text: &'a str, base: usize, limits: &'l Limits) -> Self {
+        Self {
+            text,
+            base,
+            limits,
+            doc: Document {
+                nodes: Vec::new(),
+                attributes: Vec::new(),
+                namespaces: vec![Cow::Borrowed(XML_NAMESPACE)],
+            },
+            open: Vec::new(),
+            scope: HashMap::new(),
+            undo: Vec::new(),
+            declared: 0,
+            used: 0,
+            rooted: false,
+            keys: Vec::new(),
         }
     }
-}
 
-/// The depth inside a new element, or a refusal past the depth limit.
-const fn deeper(depth: u32, limits: &Limits) -> Result<u32> {
-    let inner = depth.saturating_add(1);
-    if inner > limits.xml_depth {
-        return Err(ReadError::budget(Budget::XmlDepth, limits.xml_depth as u64));
+    fn run(mut self) -> Result<Document<'a>> {
+        let mut reader = Reader::from_str(self.text);
+        let config = reader.config_mut();
+        config.check_end_names = true;
+        config.allow_unmatched_ends = false;
+        config.allow_dangling_amp = false;
+        config.expand_empty_elements = false;
+        config.trim_text(false);
+        let mut at = 0;
+        loop {
+            let event = reader.read_event().map_err(|_| syntax())?;
+            let end = usize::try_from(reader.buffer_position()).map_err(|_| syntax())?;
+            let span = at..end;
+            at = end;
+            match event {
+                Event::Start(element) => self.start(&element, span, false)?,
+                Event::Empty(element) => self.start(&element, span, true)?,
+                Event::End(_) => self.end()?,
+                Event::Text(text) => self.text(text.xml10_content(), span, true)?,
+                Event::CData(cdata) => self.cdata(cdata.xml10_content(), span)?,
+                Event::GeneralRef(reference) => self.text(resolve(&reference)?, span, false)?,
+                Event::DocType(_) => return Err(ReadError::malformed(Check::XmlDtd)),
+                Event::Decl(_) if span.start != 0 => return Err(syntax()),
+                Event::Decl(_) | Event::Comment(_) | Event::PI(_) => {}
+                Event::Eof => break,
+            }
+        }
+        if !self.rooted || !self.open.is_empty() {
+            return Err(syntax());
+        }
+        Ok(self.doc)
     }
-    Ok(inner)
-}
 
-/// Count the attributes of `element` and the namespaces it declares. Returns the part's
-/// namespace count so far. The iterator runs without its duplicate check, which keeps a
-/// list of every name; `roxmltree` still refuses a duplicate.
-fn attributes(element: &BytesStart<'_>, namespaces: u32, limits: &Limits) -> Result<u32> {
-    let mut count: u32 = 0;
-    let mut namespaces = namespaces;
-    for attribute in element.attributes().with_checks(false) {
-        let attribute = attribute.map_err(|_| syntax())?;
-        count = count.saturating_add(1);
-        if count > limits.xml_attributes {
+    /// Charge one element, text run or attribute against the node limit.
+    fn charge(&mut self) -> Result<()> {
+        if self.used >= self.limits.xml_nodes {
             return Err(ReadError::budget(
-                Budget::XmlAttributes,
-                u64::from(limits.xml_attributes),
+                Budget::XmlNodes,
+                u64::from(self.limits.xml_nodes),
             ));
         }
-        let key = attribute.key.as_ref();
-        if key == "xmlns" || key.starts_with("xmlns:") {
-            namespaces = namespaces.saturating_add(1);
-            if namespaces > limits.xml_namespaces {
+        self.used += 1;
+        Ok(())
+    }
+
+    /// A span of `text` as offsets into the part.
+    const fn shift(&self, span: Range<usize>) -> Range<usize> {
+        span.start + self.base..span.end + self.base
+    }
+
+    /// The index the next node takes.
+    fn next_index(&self) -> Result<u32> {
+        u32::try_from(self.doc.nodes.len()).map_err(|_| syntax())
+    }
+
+    /// Store a text run. Outside the root element only whitespace character data may
+    /// appear, and it is dropped.
+    fn text(&mut self, text: Cow<'a, str>, span: Range<usize>, plain: bool) -> Result<()> {
+        if self.open.is_empty() {
+            let blank = text
+                .bytes()
+                .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
+            return if plain && blank {
+                Ok(())
+            } else {
+                Err(syntax())
+            };
+        }
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.charge()?;
+        let span = self.shift(span);
+        self.doc.nodes.push(NodeData::Text(TextData { text, span }));
+        Ok(())
+    }
+
+    /// Store the content of a CDATA section, whose markup spans `span`.
+    fn cdata(&mut self, content: Cow<'a, str>, span: Range<usize>) -> Result<()> {
+        let raw = self.text.get(span.clone()).ok_or_else(syntax)?;
+        if raw.len() < CDATA_OPEN.len() + CDATA_CLOSE.len()
+            || !raw.starts_with(CDATA_OPEN)
+            || !raw.ends_with(CDATA_CLOSE)
+        {
+            return Err(syntax());
+        }
+        let inner = span.start + CDATA_OPEN.len()..span.end - CDATA_CLOSE.len();
+        self.text(content, inner, false)
+    }
+
+    /// Store an element, its namespace declarations and its attributes.
+    fn start(&mut self, element: &BytesStart<'_>, span: Range<usize>, empty: bool) -> Result<()> {
+        if self.open.is_empty() && self.rooted {
+            return Err(syntax());
+        }
+        let depth = self.open.len();
+        if depth >= usize::try_from(self.limits.xml_depth).unwrap_or(usize::MAX) {
+            return Err(ReadError::budget(
+                Budget::XmlDepth,
+                u64::from(self.limits.xml_depth),
+            ));
+        }
+        let text = self.text;
+        let inner = text
+            .get(span.clone())
+            .and_then(|raw| raw.strip_prefix('<'))
+            .and_then(|raw| raw.strip_suffix('>'))
+            .and_then(|raw| {
+                if empty {
+                    raw.strip_suffix('/')
+                } else {
+                    Some(raw)
+                }
+            })
+            .ok_or_else(syntax)?;
+        let name_len = element.name().as_ref().len();
+        let qname = inner.get(..name_len).ok_or_else(syntax)?;
+        if qname != element.name().as_ref() {
+            return Err(syntax());
+        }
+        // First pass: count the attributes, storing none, and bind the declarations.
+        let mut count: u32 = 0;
+        for attribute in Attributes::new(inner, name_len).with_checks(false) {
+            let attribute = attribute.map_err(|_| syntax())?;
+            count += 1;
+            if count > self.limits.xml_attributes {
                 return Err(ReadError::budget(
-                    Budget::XmlNamespaces,
-                    u64::from(limits.xml_namespaces),
+                    Budget::XmlAttributes,
+                    u64::from(self.limits.xml_attributes),
                 ));
             }
+            if let Some(declaration) = attribute.key.as_namespace_binding() {
+                self.declare(declaration, &attribute, depth)?;
+            }
+        }
+        let (local, prefix) = split(qname)?;
+        let namespace = self.resolve(prefix, true)?;
+        self.charge()?;
+        let index = self.next_index()?;
+        let first = u32::try_from(self.doc.attributes.len()).map_err(|_| syntax())?;
+        // Second pass: store the attributes that are not declarations.
+        for attribute in Attributes::new(inner, name_len).with_checks(false) {
+            let attribute = attribute.map_err(|_| syntax())?;
+            if attribute.key.as_namespace_binding().is_some() {
+                continue;
+            }
+            let (local, prefix) = split(attribute.key.into_inner())?;
+            let namespace = self.resolve(prefix, false)?;
+            let value = value(&attribute)?;
+            self.charge()?;
+            self.doc.attributes.push(AttributeData {
+                local,
+                namespace,
+                value,
+            });
+        }
+        let last = u32::try_from(self.doc.attributes.len()).map_err(|_| syntax())?;
+        self.refuse_duplicates(first, last)?;
+        self.rooted = true;
+        let span = self.shift(span);
+        self.doc.nodes.push(NodeData::Element(ElementData {
+            local,
+            namespace,
+            attributes: first..last,
+            end: index + 1,
+            span,
+        }));
+        if empty {
+            self.close(depth);
+        } else {
+            self.open.push(index);
+        }
+        Ok(())
+    }
+
+    /// Close the innermost open element.
+    fn end(&mut self) -> Result<()> {
+        let index = self.open.pop().ok_or_else(syntax)?;
+        let end = self.next_index()?;
+        let slot = usize::try_from(index).map_err(|_| syntax())?;
+        if let Some(NodeData::Element(data)) = self.doc.nodes.get_mut(slot) {
+            data.end = end;
+        }
+        self.close(self.open.len());
+        Ok(())
+    }
+
+    /// Drop the namespace declarations of the element at `depth`, which closes.
+    fn close(&mut self, depth: usize) {
+        while let Some(undo) = self.undo.pop_if(|undo| undo.depth == depth) {
+            match undo.previous {
+                Some(previous) => self.scope.insert(undo.prefix, previous),
+                None => self.scope.remove(undo.prefix),
+            };
         }
     }
-    Ok(namespaces)
+
+    /// Bind the namespace that `attribute` declares on the element at `depth`.
+    fn declare(
+        &mut self,
+        declaration: PrefixDeclaration<'a>,
+        attribute: &RawAttribute<'a>,
+        depth: usize,
+    ) -> Result<()> {
+        self.declared += 1;
+        if self.declared > self.limits.xml_namespaces {
+            return Err(ReadError::budget(
+                Budget::XmlNamespaces,
+                u64::from(self.limits.xml_namespaces),
+            ));
+        }
+        let uri = value(attribute)?;
+        let prefix = match declaration {
+            PrefixDeclaration::Default => "",
+            PrefixDeclaration::Named("xml") if uri == XML_NAMESPACE => return Ok(()),
+            PrefixDeclaration::Named("" | "xml" | "xmlns") => return Err(syntax()),
+            PrefixDeclaration::Named(_) if uri.is_empty() => return Err(syntax()),
+            PrefixDeclaration::Named(prefix) => prefix,
+        };
+        let twice = self
+            .undo
+            .iter()
+            .rev()
+            .take_while(|undo| undo.depth == depth)
+            .any(|undo| undo.prefix == prefix);
+        if twice {
+            return Err(syntax());
+        }
+        let binding = if uri.is_empty() {
+            None
+        } else {
+            let index = u32::try_from(self.doc.namespaces.len()).map_err(|_| syntax())?;
+            self.doc.namespaces.push(uri);
+            Some(index)
+        };
+        let previous = match binding {
+            Some(index) => self.scope.insert(prefix, index),
+            None => self.scope.remove(prefix),
+        };
+        self.undo.push(Undo {
+            depth,
+            prefix,
+            previous,
+        });
+        Ok(())
+    }
+
+    /// The namespace of a name with `prefix`. An element without a prefix takes the
+    /// default namespace; an attribute without one has none.
+    fn resolve(&self, prefix: Option<&str>, element: bool) -> Result<Option<u32>> {
+        match prefix {
+            None if element => Ok(self.scope.get("").copied()),
+            None => Ok(None),
+            Some("xml") => Ok(Some(XML_INDEX)),
+            Some("" | "xmlns") => Err(syntax()),
+            Some(prefix) => match self.scope.get(prefix) {
+                Some(index) => Ok(Some(*index)),
+                None => Err(syntax()),
+            },
+        }
+    }
+
+    /// Refuse two attributes in `first..last` with the same namespace and local name.
+    fn refuse_duplicates(&mut self, first: u32, last: u32) -> Result<()> {
+        let first = usize::try_from(first).map_err(|_| syntax())?;
+        let last = usize::try_from(last).map_err(|_| syntax())?;
+        let doc = &self.doc;
+        let key = |index: &usize| {
+            doc.attributes
+                .get(*index)
+                .map(|data| (doc.namespace(data.namespace), data.local))
+        };
+        self.keys.clear();
+        self.keys.extend(first..last);
+        self.keys.sort_unstable_by_key(key);
+        let twice = self
+            .keys
+            .windows(2)
+            .any(|pair| matches!(pair, [a, b] if key(a) == key(b)));
+        if twice {
+            return Err(syntax());
+        }
+        Ok(())
+    }
+}
+
+/// The local name and the prefix of a qualified name.
+fn split(qname: &str) -> Result<(&str, Option<&str>)> {
+    let (local, prefix) = QName(qname).decompose();
+    let local = local.into_inner();
+    if local.is_empty() || local.contains(':') {
+        return Err(syntax());
+    }
+    Ok((local, prefix.map(quick_xml::name::Prefix::into_inner)))
+}
+
+/// The normalized value of an attribute.
+fn value<'a>(attribute: &RawAttribute<'a>) -> Result<Cow<'a, str>> {
+    attribute
+        .normalized_value(XmlVersion::Implicit1_0)
+        .map_err(|_| syntax())
+}
+
+/// The text a character or predefined entity reference stands for. With no document
+/// type declaration, no other entity exists.
+fn resolve<'a>(reference: &BytesRef<'a>) -> Result<Cow<'a, str>> {
+    if let Some(ch) = reference.resolve_char_ref().map_err(|_| syntax())? {
+        return Ok(Cow::Owned(ch.to_string()));
+    }
+    resolve_predefined_entity(reference)
+        .map(Cow::Borrowed)
+        .ok_or_else(syntax)
 }

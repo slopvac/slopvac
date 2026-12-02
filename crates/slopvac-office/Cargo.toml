@@ -16,7 +16,6 @@ ignored = ["flate2"]
 [dependencies]
 flate2.workspace = true
 quick-xml.workspace = true
-roxmltree.workspace = true
 thiserror.workspace = true
 zip.workspace = true
 

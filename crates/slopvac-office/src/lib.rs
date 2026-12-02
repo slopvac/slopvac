@@ -8,9 +8,10 @@
 //!   and bounds the entry count and the central directory size before the `zip` crate
 //!   allocates, rejects ambiguous or unsafe structure, and bounds every entry read by size,
 //!   container total and compression ratio. It never opens an archive nested in an entry.
-//! - [`parse_xml`] parses one XML part. A counting pre-scan ([`prescan`]) bounds the part
-//!   size, depth, attributes per element and namespace declarations and refuses a DTD
-//!   before `roxmltree` builds the tree under a node limit.
+//! - [`parse_xml`] parses one XML part into a [`Document`] in a single pass over a
+//!   `quick-xml` event stream. It bounds the part size, depth, attributes per element,
+//!   namespace declarations and stored nodes as it goes, reserves nothing from raw byte
+//!   counts, and refuses a DTD.
 //! - [`probe_markers`] opens a package like [`Package::open`] and reads only the two
 //!   entries that detection needs: `mimetype` and `[Content_Types].xml`.
 //!
@@ -34,4 +35,4 @@ pub use limits::{
 };
 pub use package::Package;
 pub use probe::{ZipMarkers, probe_markers};
-pub use xml::{parse_xml, prescan};
+pub use xml::{Attribute, Children, Document, Element, Node, Text, XML_NAMESPACE, parse_xml};

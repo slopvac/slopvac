@@ -1,20 +1,30 @@
 //! Bounded memory: a hostile input is refused before the allocation its header claims.
 //!
 //! A counting global allocator measures the bytes allocated while each refusal runs. The
-//! total allocated bounds the peak from above, so each assertion bounds the peak. The cases
-//! run one after another in a single test, because the allocator counts every thread.
+//! total allocated bounds the peak from above, so each assertion bounds the peak. The tests
+//! run one at a time behind a lock, because the allocator counts every thread.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
 mod fixture;
 
 use std::alloc::System;
 use std::fmt::Write as _;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use cap::Cap;
-use slopvac_office::{Budget, Limits, Package, ReadError, prescan};
+use slopvac_office::{Budget, Limits, Package, ReadError, parse_xml};
 
 #[global_allocator]
 static ALLOCATOR: Cap<System> = Cap::new(System, usize::MAX);
+
+/// Holds the tests of this binary to one at a time, because the allocator counts every
+/// thread.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+/// Wait for the other tests of this binary to finish.
+fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The bytes allocated while `run` runs, and its result.
 fn allocated_by<T>(run: impl FnOnce() -> T) -> (usize, T) {
@@ -23,8 +33,47 @@ fn allocated_by<T>(run: impl FnOnce() -> T) -> (usize, T) {
     (ALLOCATOR.total_allocated() - before, out)
 }
 
+/// One element whose content is a CDATA section of `len` `<` characters.
+fn angle_bracket_cdata(len: usize) -> String {
+    format!("<a><![CDATA[{}]]></a>", "<".repeat(len))
+}
+
+/// A part just under a small byte cap, all CDATA full of `<`, parses through the public
+/// path without a reservation sized by its `<` count. A tree builder that reserves one node
+/// per `<` would reserve tens of MiB here.
 #[test]
-fn hostile_inputs_are_refused_within_a_small_allocation() {
+fn cdata_full_of_angle_brackets_under_the_byte_cap_reserves_nothing_for_it() {
+    let _serial = serial();
+    let limits = Limits {
+        xml_bytes: 1 << 20,
+        ..Limits::default()
+    };
+    let part = angle_bracket_cdata((1 << 20) - 32);
+    assert!(part.len() as u64 <= limits.xml_bytes);
+    let (bytes, result) = allocated_by(|| parse_xml(part.as_bytes(), &limits).map(|_| ()));
+    assert_eq!(result, Ok(()));
+    assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
+}
+
+/// The same at a realistic size under the default limits: 8 MiB of `<` in CDATA. The
+/// allocation stays below the size of the input, not the `<` count times a node size.
+#[test]
+fn eight_mib_of_angle_brackets_in_cdata_allocate_less_than_the_input() {
+    let _serial = serial();
+    let part = angle_bracket_cdata(8 << 20);
+    let (bytes, result) =
+        allocated_by(|| parse_xml(part.as_bytes(), &Limits::default()).map(|_| ()));
+    assert_eq!(result, Ok(()));
+    assert!(
+        bytes < part.len() / 8,
+        "the parse allocated {bytes} bytes for a part of {} bytes",
+        part.len()
+    );
+}
+
+#[test]
+fn a_forged_end_record_is_refused_within_a_small_allocation() {
+    let _serial = serial();
     let limits = Limits::default();
 
     // TM-71: an end record that claims 1,000,000 entries. Opening it with the `zip` crate
@@ -39,16 +88,20 @@ fn hostile_inputs_are_refused_within_a_small_allocation() {
         })
     );
     assert!(bytes < 4 * 1024, "open allocated {bytes} bytes");
+}
 
-    // TM-71: one element with 1,000,000 attributes, about 8 MiB of markup. Refused at the
-    // cap, and also scanned to its end with no cap: the pre-scan counts and never collects,
-    // so its allocation does not grow with the number of attributes.
+/// TM-71: one element with 1,000,000 attributes, about 8 MiB of markup. The first pass
+/// counts the attributes and stores none, so the refusal at the cap allocates little.
+#[test]
+fn an_attribute_flood_is_refused_within_a_small_allocation() {
+    let _serial = serial();
     let mut wide = String::from("<a");
     for i in 0..1_000_000 {
         write!(wide, " a{i}=\"\"").expect("write to a String");
     }
     wide.push_str("/>");
-    let (bytes, result) = allocated_by(|| prescan(wide.as_bytes(), &limits));
+    let (bytes, result) =
+        allocated_by(|| parse_xml(wide.as_bytes(), &Limits::default()).map(|_| ()));
     assert_eq!(
         result,
         Err(ReadError::Budget {
@@ -56,22 +109,17 @@ fn hostile_inputs_are_refused_within_a_small_allocation() {
             limit: 1024
         })
     );
-    assert!(bytes < 64 * 1024, "the pre-scan allocated {bytes} bytes");
-    let uncapped = Limits {
-        xml_attributes: u32::MAX,
-        ..limits
-    };
-    let (bytes, result) = allocated_by(|| prescan(wide.as_bytes(), &uncapped));
-    assert_eq!(result, Ok(()));
-    assert!(
-        bytes < 64 * 1024,
-        "the full pre-scan allocated {bytes} bytes"
-    );
+    assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
+}
 
-    // TM-71: 10,000 nested elements. The reader keeps the names of the open elements, so
-    // the allocation grows with depth only up to the depth cap of 256.
+/// TM-71: 10,000 nested elements. The open elements are kept, so the allocation grows with
+/// depth only up to the depth cap of 256.
+#[test]
+fn deep_nesting_is_refused_within_a_small_allocation() {
+    let _serial = serial();
     let deep = format!("{}{}", "<a>".repeat(10_000), "</a>".repeat(10_000));
-    let (bytes, result) = allocated_by(|| prescan(deep.as_bytes(), &limits));
+    let (bytes, result) =
+        allocated_by(|| parse_xml(deep.as_bytes(), &Limits::default()).map(|_| ()));
     assert_eq!(
         result,
         Err(ReadError::Budget {
@@ -79,10 +127,15 @@ fn hostile_inputs_are_refused_within_a_small_allocation() {
             limit: 256
         })
     );
-    assert!(bytes < 64 * 1024, "the pre-scan allocated {bytes} bytes");
+    assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
+}
 
-    // A deflate bomb of 48 MiB of zeros, under the entry cap. The read stops at 100 times
-    // the compressed size, far below what the entry declares.
+/// A deflate bomb of 48 MiB of zeros, under the entry cap. The read stops at 100 times the
+/// compressed size, far below what the entry declares.
+#[test]
+fn a_deflate_bomb_is_refused_within_a_small_allocation() {
+    let _serial = serial();
+    let limits = Limits::default();
     let bomb = fixture::zero_bomb("bomb.bin", 48 << 20);
     let mut package = Package::open(&bomb, &limits).expect("open");
     let (bytes, result) = allocated_by(|| package.read(b"bomb.bin").map(|_| ()));
