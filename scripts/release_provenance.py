@@ -68,6 +68,8 @@ _NUM = r"(?:0|[1-9][0-9]*)"
 _BASE = rf"{_NUM}\.{_NUM}\.{_NUM}"
 _RC_TAG = re.compile(rf"rc/v(?P<base>{_BASE})-rc\.(?P<n>[1-9][0-9]*)")
 _STABLE_TAG = re.compile(rf"v(?P<base>{_BASE})")
+# Tags of the slopvac-plugin SDK, published by publish-plugin-sdk.yml.
+_SDK_TAG = re.compile(rf"slopvac-plugin-v{_BASE}")
 _STABLE_VERSION = re.compile(rf"(?P<major>{_NUM})\.{_NUM}\.{_NUM}")
 _PRE_VERSION = re.compile(rf"(?P<major>{_NUM})\.{_NUM}\.{_NUM}(?:a|b|rc)[0-9]+")
 CANDIDATE_WORKFLOW = "publish-pypi.yml"
@@ -477,8 +479,10 @@ def remote_tag_commit(tag: str, runner: Runner = run_command) -> str:
 
 def verify_tag(tag: str, sha: str, runner: Runner = run_command) -> None:
     """Fail unless the remote tag still points at ``sha``."""
-    if _STABLE_TAG.fullmatch(tag) is None:
-        raise ValueError(f"not a stable tag (expected vX.Y.Z): {tag}")
+    if _STABLE_TAG.fullmatch(tag) is None and _SDK_TAG.fullmatch(tag) is None:
+        raise ValueError(
+            f"not a stable tag (expected vX.Y.Z or slopvac-plugin-vX.Y.Z): {tag}"
+        )
     current = remote_tag_commit(tag, runner)
     if current != sha:
         raise ValueError(f"{tag} moved to {current}; the release was built from {sha}")
