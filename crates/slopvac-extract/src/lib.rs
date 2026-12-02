@@ -7,6 +7,12 @@
 //! - [`resolve`] decides a file's [`Detection`] from its name and its [`Evidence`]: the
 //!   [`Signature`] of its first bytes and, for a ZIP or PNG file, the markers that the
 //!   caller read. It parses no container.
+//! - A [`ZipProbe`] records whether the caller read the main part content type of
+//!   `[Content_Types].xml` ([`MainContentType`]). Only a read type that matches the name's
+//!   variant selects an Office Open XML format. An unfinished probe
+//!   ([`MainContentType::Unread`]) does not claim the format: [`resolve`] treats it like a
+//!   finished probe with no main type and gives [`Detection::Mismatch`]
+//!   (`binary-format-mismatch`, exit 2).
 //! - An extractor answers with a [`Reply`]. [`validate()`] checks it and returns an
 //!   [`Outcome`], or a [`ValidationError`] whose code depends on the [`Extractor`]:
 //!   `extract-output-invalid` for a built-in extractor, `plugin-output-invalid` for a plugin,
@@ -39,8 +45,8 @@ pub use budget::{
     MAX_SEGMENTS, MAX_TEXT_BYTES, OtherBudget,
 };
 pub use detect::{
-    Detection, Evidence, NameClass, PngProbe, Signature, ZipProbe, classify_name, is_binary_name,
-    name_promises_source, resolve,
+    Detection, Evidence, MainContentType, NameClass, PngProbe, Signature, ZipProbe, classify_name,
+    is_binary_name, name_promises_source, resolve,
 };
 pub use format::{BinaryFormat, Family, UnsupportedFormat};
 pub use locator::{escape_locator, escaped_len};

@@ -9,9 +9,13 @@
 
 use rstest::rstest;
 use slopvac_extract::{
-    BinaryFormat, Detection, Disposition, Evidence, NameClass, PngProbe, Signature,
-    UnsupportedFormat, ZipProbe, classify_name, is_binary_name, name_promises_source, resolve,
+    BinaryFormat, Detection, Disposition, Evidence, MainContentType, NameClass, PngProbe,
+    Signature, UnsupportedFormat, ZipProbe, classify_name, is_binary_name, name_promises_source,
+    resolve,
 };
+
+const DOCX_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
 
 #[rstest]
 #[case::docx(".docx", BinaryFormat::Docx)]
@@ -87,8 +91,12 @@ fn sniff_reads_the_signature(#[case] head: &[u8], #[case] expected: Signature) {
     assert_eq!(Signature::sniff(head), expected);
 }
 
+/// A ZIP package with `[Content_Types].xml`, read to the end: `Some` main type, or none.
 fn ooxml(main: Option<&str>) -> Evidence {
-    Evidence::Zip(ZipProbe::new().with_content_types(main.map(str::to_owned)))
+    let main = main.map_or(MainContentType::NotFound, |m| {
+        MainContentType::Found(m.to_owned())
+    });
+    Evidence::Zip(ZipProbe::new().with_content_types(main))
 }
 
 fn odf(mimetype: &str) -> Evidence {
@@ -229,10 +237,19 @@ fn a_png_name_resolves_by_suffix_then_keyword(
 )]
 #[case::ooxml_both_markers(
     "a.docx",
-    Evidence::Zip(ZipProbe::new().with_mimetype("x").with_content_types(None)),
+    Evidence::Zip(
+        ZipProbe::new()
+            .with_mimetype("x")
+            .with_content_types(MainContentType::Found(DOCX_MAIN.to_owned()))
+    ),
     Detection::Mismatch
 )]
 #[case::ooxml_no_main_type("a.docx", ooxml(None), Detection::Mismatch)]
+#[case::ooxml_main_type_unread(
+    "a.docx",
+    Evidence::Zip(ZipProbe::new().with_content_types(MainContentType::Unread)),
+    Detection::Mismatch
+)]
 #[case::ooxml_other_variant(
     "a.dotx",
     ooxml(Some(
@@ -308,7 +325,11 @@ fn a_signature_or_marker_that_disagrees_with_the_name_is_refused(
 )]
 #[case::epub_mimetype_with_content_types(
     "a.docx",
-    Evidence::Zip(ZipProbe::new().with_mimetype("application/epub+zip").with_content_types(None)),
+    Evidence::Zip(
+        ZipProbe::new()
+            .with_mimetype("application/epub+zip")
+            .with_content_types(MainContentType::Found(DOCX_MAIN.to_owned()))
+    ),
     Detection::Mismatch
 )]
 #[case::epub_content_types("book.epub", ooxml(None), Detection::Mismatch)]

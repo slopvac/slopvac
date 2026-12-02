@@ -156,8 +156,24 @@ pub fn name_promises_source(name: &str) -> bool {
 #[non_exhaustive]
 pub struct ZipProbe {
     mimetype: Option<String>,
-    content_types: bool,
-    main_content_type: Option<String>,
+    /// `None` when the package holds no `[Content_Types].xml`.
+    content_types: Option<MainContentType>,
+}
+
+/// How far the caller got with the main part content type of `[Content_Types].xml`.
+///
+/// Only [`MainContentType::Found`] with the type of the name's variant selects an Office
+/// Open XML format. The other states never claim the format, and [`resolve`] gives
+/// [`Detection::Mismatch`] for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MainContentType {
+    /// The probe is unfinished: the caller did not read the entry, or could not.
+    Unread,
+    /// The caller read the entry to the end and found no main part content type.
+    NotFound,
+    /// The caller read this main part content type.
+    Found(String),
 }
 
 impl ZipProbe {
@@ -174,13 +190,17 @@ impl ZipProbe {
         self
     }
 
-    /// The package holds `[Content_Types].xml`, with the main part content type when the
-    /// caller read it.
+    /// The package holds `[Content_Types].xml`, and `main` says what the caller read of it.
     #[must_use]
-    pub fn with_content_types(mut self, main_content_type: Option<String>) -> Self {
-        self.content_types = true;
-        self.main_content_type = main_content_type;
+    pub fn with_content_types(mut self, main: MainContentType) -> Self {
+        self.content_types = Some(main);
         self
+    }
+
+    /// Whether the package holds a stored `mimetype` of `application/epub+zip` and no
+    /// `[Content_Types].xml`.
+    fn is_epub(&self) -> bool {
+        self.content_types.is_none() && self.mimetype.as_deref() == Some(EPUB_MIMETYPE)
     }
 }
 
@@ -282,14 +302,21 @@ const EPUB_MIMETYPE: &str = "application/epub+zip";
 
 /// Decide a file's format from its name and its evidence.
 ///
-/// The name picks the candidate (suffix first), and the bytes must agree with it. See the
-/// Format ids subsection of plugin-protocol.md section 5.5.1 for every rule.
+/// The name picks the candidate (suffix first), and the bytes must agree with it. The bytes
+/// decide first in one case: a ZIP package whose stored `mimetype` is `application/epub+zip`
+/// is [`Detection::Unsupported`] EPUB under any name in the table. See the Format ids
+/// subsection of plugin-protocol.md section 5.5.1 for every rule.
 ///
 /// ```
-/// use slopvac_extract::{BinaryFormat, Detection, Evidence, PngProbe, ZipProbe, resolve};
+/// use slopvac_extract::{
+///     BinaryFormat, Detection, Evidence, MainContentType, PngProbe, ZipProbe, resolve,
+/// };
 ///
-/// let docx = Evidence::Zip(ZipProbe::new().with_content_types(None));
-/// assert_eq!(resolve("a.docx", &docx), Detection::Format(BinaryFormat::Docx));
+/// let main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+/// let docx = ZipProbe::new().with_content_types(MainContentType::Found(main.to_owned()));
+/// assert_eq!(resolve("a.docx", &Evidence::Zip(docx)), Detection::Format(BinaryFormat::Docx));
+/// let unread = ZipProbe::new().with_content_types(MainContentType::Unread);
+/// assert_eq!(resolve("a.docx", &Evidence::Zip(unread)), Detection::Mismatch);
 /// assert_eq!(resolve("a.docx", &Evidence::CompoundFile), Detection::Encrypted);
 ///
 /// let plain = Evidence::Png(PngProbe::from_keywords(["Software"]));
@@ -297,7 +324,11 @@ const EPUB_MIMETYPE: &str = "application/epub+zip";
 /// ```
 #[must_use]
 pub fn resolve(name: &str, evidence: &Evidence) -> Detection {
-    match classify_name(name) {
+    let class = classify_name(name);
+    if class != NameClass::Other && matches!(evidence, Evidence::Zip(zip) if zip.is_epub()) {
+        return Detection::Unsupported(UnsupportedFormat::Epub);
+    }
+    match class {
         NameClass::Other => Detection::NotBinary,
         NameClass::Format(format) => match format.family() {
             Family::OfficeOpenXml => resolve_ooxml(format, evidence),
@@ -314,10 +345,7 @@ pub fn resolve(name: &str, evidence: &Evidence) -> Detection {
             _ => Detection::Mismatch,
         },
         NameClass::Unsupported(UnsupportedFormat::Epub) => match evidence {
-            Evidence::Zip(zip)
-                if !zip.content_types
-                    && zip.mimetype.as_deref().is_none_or(|m| m == EPUB_MIMETYPE) =>
-            {
+            Evidence::Zip(zip) if zip.content_types.is_none() && zip.mimetype.is_none() => {
                 Detection::Unsupported(UnsupportedFormat::Epub)
             }
             _ => Detection::Mismatch,
@@ -332,14 +360,14 @@ pub fn resolve(name: &str, evidence: &Evidence) -> Detection {
 fn resolve_ooxml(format: BinaryFormat, evidence: &Evidence) -> Detection {
     match evidence {
         Evidence::CompoundFile => Detection::Encrypted,
-        Evidence::Zip(zip) if zip.content_types && zip.mimetype.is_none() => {
-            match (&zip.main_content_type, format.main_content_type()) {
-                (None, _) => Detection::Format(format),
-                (Some(found), Some(expected)) if found.eq_ignore_ascii_case(expected) => {
-                    Detection::Format(format)
-                }
-                (Some(_), _) => Detection::Mismatch,
-            }
+        Evidence::Zip(ZipProbe {
+            mimetype: None,
+            content_types: Some(MainContentType::Found(found)),
+        }) if format
+            .main_content_type()
+            .is_some_and(|expected| found.eq_ignore_ascii_case(expected)) =>
+        {
+            Detection::Format(format)
         }
         _ => Detection::Mismatch,
     }
@@ -347,7 +375,7 @@ fn resolve_ooxml(format: BinaryFormat, evidence: &Evidence) -> Detection {
 
 fn resolve_odf(format: BinaryFormat, evidence: &Evidence) -> Detection {
     match evidence {
-        Evidence::Zip(zip) if !zip.content_types => {
+        Evidence::Zip(zip) if zip.content_types.is_none() => {
             match zip
                 .mimetype
                 .as_deref()
