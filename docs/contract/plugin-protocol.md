@@ -176,7 +176,7 @@ Plugin-defined formats are not part of 3.0. A hook may declare only ids from thi
 The host sends a file to a binary extractor only under these rules:
 
 - A `binary-extractor` hook lists the formats it reads in `HookDecl.formats`, both in the manifest and in the `initialize` reply. The list is required for this kind. A reply that lists a format the manifest does not list for the same hook is `plugin-declaration-mismatch` (section 4.3).
-- The host decides the format from the bytes first. A PNG signature means a PNG format. A ZIP local file header with a `[Content_Types].xml` entry means Office Open XML, and a stored `mimetype` entry means OpenDocument. The file name then picks the variant. Discovery and the mapping from names to ids belong to the discovery contract.
+- The host decides the format from the bytes first. A PNG signature means a PNG format. A ZIP local file header with a `[Content_Types].xml` entry means Office Open XML, and a stored `mimetype` entry means OpenDocument. The file name then picks the variant. The [Format ids](#format-ids) subsection below maps names to ids and holds the detection rules. Discovery itself belongs to the discovery contract.
 - An encrypted Office Open XML package is an OLE compound file, not a ZIP. When a file with an Office Open XML name starts with the compound file signature `D0 CF 11 E0 A1 B1 1A E1`, the host sends it to no extractor and reports `binary-encrypted` (section 5.5.4).
 - When the signature and the name disagree in any other way, the host sends the file to no extractor. It reports `binary-format-mismatch`, and the run exits 2.
 - Discovery selects only files of the listed formats, so it skips EPUB, PDF and every other format slopvac does not read. When the user names such a file explicitly, or names a file of a listed format that no enabled extractor reads, the host sends it to no extractor. It reports `input-unsupported`, `data.format` names the detected format, such as `epub`, `pdf` or a listed id, and the run exits 2. Routing and discovery stay with the CLI.
@@ -184,6 +184,52 @@ The host sends a file to a binary extractor only under these rules:
 - A plugin or other reader that receives a format id it does not know treats the document as unsupported. It declines that document with the per-document error -32008 `binary-input-declined` and `data.reason` `unknown-format`, answers the other documents, and does not fail the request. The host adds `binary-input-declined` to that document's `unchecked`, and the run exits 2. The vectors in [`binary-unknown-format.json`](../../schemas/v3/conformance/plugin-protocol/binary-unknown-format.json) show the rule.
 - No hook wins a format by default, because load order and plugin order carry no intent. When two or more enabled hooks list a format, built-in extractors included, a mapping in the user's config picks one, such as `[formats] pptx = "<plugin>:<hook>"`. The config contract fixes the key name. Without a mapping, the host sends files of that format to no extractor. It reports `binary-format-ambiguous`, names every hook that claims the format and the config key that resolves it, and the run exits 2.
 - Standard input is never a binary document in 3.0.
+
+##### Format ids
+
+The host maps a file name to a candidate format by its suffix. A suffix matches ASCII case-insensitively at the end of the name, and the longest suffix wins, so `.drawio.png` wins over `.png`. The bytes must then agree with the candidate.
+
+| Suffix | Format id | The bytes must hold |
+|---|---|---|
+| `.docx`, `.docm`, `.dotx`, `.dotm`, `.pptx`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm`, `.xlsx`, `.xlsm`, `.xltx`, `.xltm` | The suffix without its dot. | A ZIP package with `[Content_Types].xml` and no stored `mimetype`. |
+| `.odt`, `.ott` | `odt` | A ZIP package with a stored `mimetype` of `application/vnd.oasis.opendocument.text` or `application/vnd.oasis.opendocument.text-template`. |
+| `.odp`, `.otp` | `odp` | A ZIP package with a stored `mimetype` of `application/vnd.oasis.opendocument.presentation` or `application/vnd.oasis.opendocument.presentation-template`. |
+| `.ods`, `.ots` | `ods` | A ZIP package with a stored `mimetype` of `application/vnd.oasis.opendocument.spreadsheet` or `application/vnd.oasis.opendocument.spreadsheet-template`. |
+| `.drawio.png` | `drawio-png` | A PNG signature. |
+| `.excalidraw.png` | `excalidraw-png` | A PNG signature. |
+| `.png` | Decided by a text-chunk keyword. | A PNG signature. |
+| `.epub` | None. `data.format` is `epub`. | A ZIP package with a stored `mimetype` of `application/epub+zip`, or with neither marker. |
+| `.pdf` | None. `data.format` is `pdf`. | The header `%PDF-`. |
+
+A name with no suffix in the table is not a binary input, and the text pipeline decides what to do with it. The OpenDocument template suffixes and `-template` mimetypes map to the id of the document form, because the extractor reads both the same way.
+
+Detection follows these rules:
+
+- Office Open XML: the main content type in `[Content_Types].xml` must be the one for the variant that the name gives, compared ASCII case-insensitively. These are the strings of ECMA-376 Part 1 and, for the macro-enabled variants, of the Office macro-enabled file format (MS-OFFMACRO). Any other main content type is `binary-format-mismatch`.
+
+  | Id | Main content type |
+  |---|---|
+  | `docx` | `application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml` |
+  | `docm` | `application/vnd.ms-word.document.macroEnabled.main+xml` |
+  | `dotx` | `application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml` |
+  | `dotm` | `application/vnd.ms-word.template.macroEnabledTemplate.main+xml` |
+  | `pptx` | `application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml` |
+  | `pptm` | `application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml` |
+  | `ppsx` | `application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml` |
+  | `ppsm` | `application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml` |
+  | `potx` | `application/vnd.openxmlformats-officedocument.presentationml.template.main+xml` |
+  | `potm` | `application/vnd.ms-powerpoint.template.macroEnabled.main+xml` |
+  | `xlsx` | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml` |
+  | `xlsm` | `application/vnd.ms-excel.sheet.macroEnabled.main+xml` |
+  | `xltx` | `application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml` |
+  | `xltm` | `application/vnd.ms-excel.template.macroEnabled.main+xml` |
+
+- OpenDocument: the stored `mimetype` decides. It must name the format that the name gives, compared exactly. Any other value is `binary-format-mismatch`.
+- An Office Open XML or OpenDocument name on a ZIP package with neither marker, or with the marker of the other family, is `binary-format-mismatch`.
+- An `.epub` or `.pdf` name whose bytes match the table is `input-unsupported` with the `data.format` shown, and the run exits 2. Any other bytes under these names are `binary-format-mismatch`.
+- A `.drawio.png` or `.excalidraw.png` name needs only the PNG signature. The name promises a source, so when the extractor finds none, the `no-source` outcome leaves the document unchecked (section 5.5.4).
+- A plain `.png` is a binary input only when the user names it, because only its bytes say whether it holds a source. The suffix decides first, so this rule applies only when no longer suffix matched. The host then reads the PNG text chunks in order, and the first known keyword selects the format: `mxfile` gives `drawio-png`, `application/vnd.excalidraw+json` gives `excalidraw-png` and `plantuml` gives `plantuml-png`. A PNG with no known keyword gets the `info` notice `binary-no-source`, and the run exits 0. A malformed PNG, or a budget that runs out while the host reads the chunks, leaves the document incomplete with the `malformed` or `budget` outcome of section 5.5.4, and the run exits 2.
+- Detection reads only the stored `mimetype` entry and `[Content_Types].xml` of a ZIP package, and only the text-chunk keywords of a PNG. It reads no other entry or chunk.
 
 #### 5.5.2 Request
 
@@ -213,7 +259,8 @@ The span is a [`BinarySpan`](../../schemas/v3/plugin-protocol.schema.json#/$defs
 
 Identity and order follow these rules:
 
-- The pair of `part` and `locator` identifies a segment. It is unique within one document result, and a duplicate is `plugin-output-invalid`.
+- The locator alone identifies a segment. It is unique within one document result, across all parts, because the report's `origin.locator` carries the locator without the part. A duplicate is `plugin-output-invalid`. When a format's ids repeat across parts, the extractor folds the part into the locator, such as `word/document.xml#w:p[@w14:paraId=3F2A0B1C]`.
+- The host gives the segments of a document the ids `s1` to `sN` in reading order, where N is the number of segments. The report's `origin.segment` carries the id. The same bytes give the same ids.
 - `part` and `locator` each hold 1 to 1024 characters (section 5.5.5). Neither may hold a control character (U+0000 to U+001F, U+007F to U+009F) or a bidirectional control (U+202A to U+202E, U+2066 to U+2069). The host still escapes both before it shows them.
 - A locator comes only from the structure of the file: ids stored in it, cell references and ordinal positions. A counter across documents, a clock or a random value is not an input, so the same bytes give the same locators.
 - Segments arrive in the reading order of the format, which the format's extractor defines. The host keeps that order. The same bytes give the same order.
