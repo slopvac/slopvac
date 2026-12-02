@@ -2464,6 +2464,7 @@ dependencies = [
  "slopvac-context",
  "slopvac-diagrams",
  "slopvac-engine",
+ "slopvac-extract",
  "slopvac-fs",
  "slopvac-lsp",
  "slopvac-messages",
@@ -2641,6 +2642,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "slopvac-extract"
+version = "0.0.0"
+dependencies = [
+ "proptest",
+ "rstest",
+ "serde_json",
+ "slopvac-messages",
+ "slopvac-model",
+ "thiserror",
+]
+
+[[package]]
 name = "slopvac-fs"
 version = "0.0.0"
 dependencies = [
@@ -2670,6 +2683,7 @@ dependencies = [
  "serde_json",
  "slopvac-config",
  "slopvac-engine",
+ "slopvac-extract",
  "slopvac-messages",
  "slopvac-model",
  "slopvac-parse",

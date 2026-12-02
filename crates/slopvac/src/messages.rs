@@ -27,6 +27,8 @@ pub static ALL: &[Registered] = &[
     ("slopvac-engine-phrases", slopvac_engine::phrase_entries),
     ("slopvac-engine-notices", slopvac_engine::notice_entries),
     ("slopvac-engine-refusals", slopvac_engine::refusal_entries),
+    ("slopvac-extract", slopvac_extract::message_entries),
+    ("slopvac-extract-phrases", slopvac_extract::phrase_entries),
     ("slopvac-model", slopvac_model::message_entries),
     ("slopvac-model-errors", slopvac_model::error_entries),
     ("slopvac-model-phrases", slopvac_model::phrase_entries),
