@@ -2244,30 +2244,42 @@ fn report_genre(report: &Value) -> &Value {
     &report["documents"][0]["genre"]["id"]
 }
 
-/// Assert that the run refused nothing: its only notice, and its only `error` line, is the
-/// genre content that the run does not apply yet, which makes the run exit 2.
-fn assert_only_genre_not_applied(code: Option<i32>, report: Option<&Value>, stderr: &str) {
-    assert!(matches!(code, Some(0 | 2)), "{code:?}: {stderr}");
-    for line in stderr.lines().filter(|l| l.starts_with("error[")) {
-        assert!(
-            line.starts_with("error[plugin-content-not-applied]: "),
-            "{stderr}"
-        );
-    }
-    if let Some(report) = report {
-        for notice in report["notices"].as_array().into_iter().flatten() {
-            assert_eq!(notice["code"], NOT_APPLIED, "{report}");
-            assert_eq!(notice["data"]["kinds"], json!(["genre"]), "{report}");
-        }
-    }
+/// Assert that the lint run refused nothing and stopped only on the genre content that it does
+/// not apply yet: it exits 2, its one `error` line is `plugin-content-not-applied`, and its one
+/// notice names plugin `acme` with the kind `genre` alone.
+fn assert_only_genre_not_applied(code: Option<i32>, report: &Value, stderr: &str) {
+    assert_eq!(code, Some(2), "{stderr}\n{report}");
+    let errors: Vec<&str> = stderr.lines().filter(|l| l.starts_with("error[")).collect();
+    assert_eq!(errors.len(), 1, "{stderr}");
+    assert!(
+        errors[0].starts_with("error[plugin-content-not-applied]: "),
+        "{stderr}"
+    );
+    assert_eq!(
+        not_applied_data(report),
+        [json!({"plugin": "acme", "kinds": ["genre"]})],
+        "{report}"
+    );
+    assert_eq!(
+        report["notices"].as_array().map(Vec::len),
+        Some(1),
+        "{report}"
+    );
 }
 
-/// The genre id of the one input of `--explain-config --format json doc.md`.
+/// The genre id of the one input of `--explain-config --format json doc.md`, which lists the
+/// genre content that the run does not apply and exits 0.
 fn explained_genre(sandbox: &Sandbox) -> Value {
     let (code, out, stderr) =
         sandbox.run(&["lint", "--explain-config", "--format", "json", "doc.md"]);
-    assert_only_genre_not_applied(code, None, &stderr);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!stderr.contains("error["), "{stderr}");
     let doc: Value = serde_json::from_str(&out).expect("one JSON document");
+    assert_eq!(
+        doc["content_not_applied"],
+        json!([{"plugin": "acme", "kinds": ["genre"]}]),
+        "{doc}"
+    );
     doc["inputs"][0]["genre"]["id"].clone()
 }
 
@@ -2282,7 +2294,7 @@ fn a_plugin_genre_that_a_document_names_is_reported_qualified(#[case] named: &st
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_only_genre_not_applied(code, Some(&report), &stderr);
+    assert_only_genre_not_applied(code, &report, &stderr);
     assert_eq!(report_genre(&report), "acme:g", "{report}");
     assert_eq!(explained_genre(&sandbox), "acme:g");
 }
@@ -2317,7 +2329,72 @@ fn a_core_genre_stays_bare_in_a_run_with_plugin_genres(
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_only_genre_not_applied(code, Some(&report), &stderr);
+    assert_only_genre_not_applied(code, &report, &stderr);
     assert_eq!(report_genre(&report), expected, "{report}");
     assert_eq!(explained_genre(&sandbox), expected);
+}
+
+/// A genre `id` whose one text signal matches [`WORD`], with the same score as any other genre
+/// that this function writes.
+fn word_genre(id: &str) -> String {
+    format!(
+        "schema_version: 3\nid: {id}\ndetect:\n  min_score: 1\n  signals:\n    - {{kind: text, pattern: '{WORD}', weight: 5}}\n"
+    )
+}
+
+/// A detection tie goes to the genre of the plugin listed last in the config (plugins.md,
+/// section 4), whatever order the dependencies load in. The config lists `alpha` before
+/// `beta`, and `alpha` requires `beta`, so `beta` loads first. Both genres score the same on
+/// `doc.md`, and `beta:gb` wins.
+#[test]
+fn a_detection_tie_goes_to_the_plugin_listed_last_and_not_the_one_loaded_last() {
+    let sandbox = Sandbox::new();
+    let alpha = sandbox.archive(
+        "alpha",
+        "data",
+        "1.0.0",
+        "genres = [\"genres/g.yaml\"]\n\n[[requires]]\nid = \"beta\"\nversion = \">=1\"",
+        "[]",
+        &[("genres/g.yaml", word_genre("ga"))],
+    );
+    let beta = sandbox.archive(
+        "beta",
+        "data",
+        "1.0.0",
+        "genres = [\"genres/g.yaml\"]",
+        "[]",
+        &[("genres/g.yaml", word_genre("gb"))],
+    );
+    let mut config = String::from("schema_version = 3\n");
+    let mut lock = String::from("schema_version = 3\n");
+    for (id, digest, requires) in [("alpha", alpha, "\"beta\""), ("beta", beta, "")] {
+        push_fmt(
+            &mut config,
+            format_args!("\n[[plugins]]\nid = \"{id}\"\nsource = \"dist/{id}.tar.gz\"\n"),
+        );
+        push_fmt(
+            &mut lock,
+            format_args!(
+                "\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+                 slopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\ndigest = \"{digest}\"\n\
+                 requires = [{requires}]\n"
+            ),
+        );
+    }
+    fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+    fs::write(sandbox.project().join(".slopvac/plugins.lock"), lock).unwrap();
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "sync"])
+        .assert()
+        .success();
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(report_genre(&report), "beta:gb", "{report}\n{stderr}");
 }
