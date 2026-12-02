@@ -11,8 +11,8 @@ use crate::canonical::to_canonical_json;
 use crate::error::{Error, Result};
 use crate::link::{inline_defs, link_shared_defs_keeping, resolve_refs};
 
-/// Where the generated files live, relative to the repository root.
-const SCHEMA_DIR: &str = "schemas/v3";
+/// Where the generated schemas live, relative to the repository root.
+pub const SCHEMA_DIR: &str = "schemas/v3";
 /// Where the generated data files live, relative to the repository root.
 const REFERENCE_DIR: &str = "docs/reference";
 /// The section 10 code tables of the plugin protocol, generated from the host's code table.
@@ -226,7 +226,7 @@ fn write_after<S>(
 ) -> Result<Vec<Generated>> {
     let generated = generate_after(genre)?;
     for file in &generated {
-        let path = generated_path(root, file);
+        let path = file.path(root);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|source| Error::Io {
                 path: parent.to_path_buf(),
@@ -244,7 +244,7 @@ fn write_after<S>(
 pub fn check(root: &Path) -> Result<Vec<Drift>> {
     let mut drift = Vec::new();
     for file in generate()? {
-        let path = generated_path(root, &file);
+        let path = file.path(root);
         let committed = fs::read_to_string(&path).map_err(|source| Error::Io {
             path: path.clone(),
             source,
@@ -265,8 +265,25 @@ pub fn check(root: &Path) -> Result<Vec<Drift>> {
     Ok(drift)
 }
 
-fn generated_path(root: &Path, file: &Generated) -> PathBuf {
-    root.join(file.dir).join(file.file)
+/// The one place that joins a repository root, a directory and a file name.
+fn resolve(root: &Path, dir: &str, file: &str) -> PathBuf {
+    root.join(dir).join(file)
+}
+
+impl Generated {
+    /// Where this file lives under the repository `root`.
+    #[must_use]
+    pub fn path(&self, root: &Path) -> PathBuf {
+        resolve(root, self.dir, self.file)
+    }
+}
+
+impl Artifact {
+    /// Where the generator writes this artifact under the repository `root`.
+    #[must_use]
+    pub fn path(&self, root: &Path) -> PathBuf {
+        resolve(root, SCHEMA_DIR, self.file)
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +292,21 @@ mod tests {
     use std::error::Error as _;
 
     use super::*;
+
+    #[test]
+    fn artifact_path_matches_the_generated_path()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        let root = Path::new("/repo");
+        let generated = generate_from(ARTIFACTS)?;
+        assert_eq!(generated.len(), ARTIFACTS.len());
+        for artifact in ARTIFACTS {
+            let Some(file) = generated.iter().find(|g| g.file == artifact.file) else {
+                panic!("{} was not generated", artifact.file);
+            };
+            assert_eq!(artifact.path(root), file.path(root), "{}", artifact.file);
+        }
+        Ok(())
+    }
 
     /// The cause that the builder's error must carry: a JSON error with a known message.
     fn cause() -> serde_json::Error {
