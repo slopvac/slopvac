@@ -273,7 +273,9 @@ impl RuleSet {
     ) -> Result<Self, LoadErrors> {
         Self::build(
             pack,
-            sources.into_iter().map(|(file, text)| Ok(Source::Text(file, text))),
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
             options,
             None,
         )
@@ -316,7 +318,9 @@ impl RuleSet {
     ) -> Result<Self, LoadErrors> {
         Self::build(
             pack,
-            sources.into_iter().map(|(file, text)| Ok(Source::Text(file, text))),
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
             options,
             Some(budget),
         )
