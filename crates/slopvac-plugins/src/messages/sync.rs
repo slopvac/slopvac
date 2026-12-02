@@ -140,6 +140,17 @@ pub(crate) enum SyncText {
         #[count]
         locked: u64,
     },
+    /// As [`Self::ApiUnsupported`], for `plugins add`, which has no entry to keep.
+    #[code("plugins-sync-api-unsupported-new")]
+    #[text(
+        "plugin `{id}`: version {version} targets extension API {api}, which this slopvac does not implement; nothing was added"
+    )]
+    ApiUnsupportedNew {
+        id: String,
+        version: String,
+        #[count]
+        api: u64,
+    },
     /// The extracted manifest gives no kind. The failure carries the code
     /// `plugin-manifest-mismatch`.
     #[code("plugins-sync-manifest-no-kind")]
@@ -1022,13 +1033,20 @@ pub(crate) fn api_unsupported(
     id: &PackId,
     version: &impl Display,
     api: u64,
-    locked: u64,
+    locked: Option<u64>,
 ) -> String {
-    SyncText::ApiUnsupported {
-        id: esc(id.as_str()),
-        version: s(version),
-        api,
-        locked,
+    match locked {
+        Some(locked) => SyncText::ApiUnsupported {
+            id: esc(id.as_str()),
+            version: s(version),
+            api,
+            locked,
+        },
+        None => SyncText::ApiUnsupportedNew {
+            id: esc(id.as_str()),
+            version: s(version),
+            api,
+        },
     }
     .to_string()
 }
@@ -1870,6 +1888,14 @@ mod tests {
                     locked: 1,
                 },
                 "plugin `a`: version 2.0.0 targets extension API 2, which this slopvac does not implement; the lock keeps 1",
+            ),
+            (
+                SyncText::ApiUnsupportedNew {
+                    id: s("a"),
+                    version: s("2.0.0"),
+                    api: 2,
+                },
+                "plugin `a`: version 2.0.0 targets extension API 2, which this slopvac does not implement; nothing was added",
             ),
             (
                 SyncText::ManifestNoKind { id: s("a") },

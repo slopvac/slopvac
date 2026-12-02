@@ -393,3 +393,24 @@ def test_a_missing_release_fails_closed():
 
     with pytest.raises(RuntimeError, match="not found"):
         prov.check_draft("v2.19.0", "o/r", "", runner)
+
+
+# The plugin SDK publisher (publish-plugin-sdk.yml) checks its tag right before upload.
+def test_verify_tag_accepts_an_unmoved_sdk_tag():
+    tag = "slopvac-plugin-v0.2.0"
+    prov.verify_tag(tag, "aaa", remote(f"aaa\trefs/tags/{tag}\n"))
+
+
+def test_verify_tag_rejects_a_moved_sdk_tag():
+    tag = "slopvac-plugin-v0.2.0"
+    with pytest.raises(ValueError, match="moved to bbb"):
+        prov.verify_tag(tag, "aaa", remote(f"bbb\trefs/tags/{tag}\n"))
+
+
+@pytest.mark.parametrize(
+    "tag",
+    ["slopvac-plugin-v02.0.0", "slopvac-plugin-v0.2", "plugin-terms-v0.2.0", "slopvac-plugin-0.2.0"],
+)
+def test_verify_tag_rejects_other_sdk_like_tags(tag):
+    with pytest.raises(ValueError, match="not a stable tag"):
+        prov.verify_tag(tag, "aaa", remote(""))

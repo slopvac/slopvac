@@ -46,9 +46,17 @@ pub(crate) fn valid_registry(s: &str) -> bool {
         && host
             .split('.')
             .all(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
-    let port_ok =
-        port.is_none_or(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()));
+    let port_ok = port.is_none_or(valid_port);
     host_ok && port_ok
+}
+
+/// Whether `p` is an explicit port: 1 to 5 ASCII digits naming 1 to 65535. A
+/// larger number would be dropped by the HTTP client, which then connects to the
+/// default port.
+pub(crate) fn valid_port(p: &str) -> bool {
+    (1..=5).contains(&p.len())
+        && p.bytes().all(|b| b.is_ascii_digit())
+        && p.parse::<u16>().is_ok_and(|n| n != 0)
 }
 
 fn valid_repository(s: &str) -> bool {
@@ -251,9 +259,19 @@ mod tests {
             "user@ghcr.io/a/b:1",
             "ghcr.io/a/b@sha256:xyz",
             "ghcr.io:port/a/b:1",
+            "ghcr.io:0/a/b:1",
+            "ghcr.io:65536/a/b:1",
+            "ghcr.io:99999/a/b:1",
             "/a/b:1",
         ] {
             assert!(Reference::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ports_up_to_65535_are_accepted() {
+        for good in ["ghcr.io:1/a/b:1", "ghcr.io:65535/a/b:1"] {
+            assert!(Reference::parse(good).is_ok(), "{good}");
         }
     }
 }
