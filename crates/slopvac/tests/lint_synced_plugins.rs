@@ -1033,7 +1033,7 @@ fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
 }
 
 /// The notice text for plugin `acme` with a file of every kind.
-const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, genre, terms, blocklist \
+const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, terms, blocklist \
                                that this run does not apply, so their checks did not run";
 
 /// The notices of `report` with the code [`NOT_APPLIED`].
@@ -1064,9 +1064,9 @@ fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<Str
 }
 
 /// A synced data plugin that provides a style, a genre, a terms file, a tagger and a blocklist
-/// gets one warning notice that lists the kinds in the fixed order, without the tagger, which the
-/// run applies. Its rule still reports, the report fits the published schema, stderr carries the
-/// notice's text, and the run exits 2.
+/// gets one warning notice that lists the kinds in the fixed order, without the genre and the
+/// tagger, which the run applies. Its rule still reports, the report fits the published schema,
+/// stderr carries the notice's text, and the run exits 2.
 #[test]
 fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
     let sandbox = Sandbox::new();
@@ -1081,7 +1081,7 @@ fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_
             "code": NOT_APPLIED,
             "level": "warning",
             "message": EVERY_KIND_TEXT,
-            "data": {"plugin": "acme", "kinds": ["style", "genre", "terms", "blocklist"]},
+            "data": {"plugin": "acme", "kinds": ["style", "terms", "blocklist"]},
         })],
         "{report}"
     );
@@ -1194,8 +1194,8 @@ fn the_notices_of_two_plugins_follow_the_config_order() {
         ),
         (
             "alpha",
-            "genres = [\"genres/g.yaml\"]",
-            &[("genres/g.yaml", GENRE.to_owned())],
+            "terms = [\"terms/t.toml\"]",
+            &[("terms/t.toml", TERMS.to_owned())],
         ),
     ]);
 
@@ -1205,7 +1205,7 @@ fn the_notices_of_two_plugins_follow_the_config_order() {
         not_applied_data(&report),
         [
             json!({"plugin": "zeta", "kinds": ["style"]}),
-            json!({"plugin": "alpha", "kinds": ["genre"]}),
+            json!({"plugin": "alpha", "kinds": ["terms"]}),
         ],
         "{report}"
     );
@@ -1225,7 +1225,7 @@ fn explain_config_json_lists_the_content_not_applied_and_exits_0() {
     let document: Value = serde_json::from_str(&stdout).expect("a JSON document");
     assert_eq!(
         document["content_not_applied"],
-        json!([{"plugin": "acme", "kinds": ["style", "genre", "terms", "blocklist"]}]),
+        json!([{"plugin": "acme", "kinds": ["style", "terms", "blocklist"]}]),
         "{document}"
     );
     let errors = schema_errors(&support::explain_config_validator(), &document);
@@ -2244,21 +2244,13 @@ fn report_genre(report: &Value) -> &Value {
     &report["documents"][0]["genre"]["id"]
 }
 
-/// Assert that the run refused nothing: its only notice, and its only `error` line, is the
-/// genre content that the run does not apply yet, which makes the run exit 2.
-fn assert_only_genre_not_applied(code: Option<i32>, report: Option<&Value>, stderr: &str) {
-    assert!(matches!(code, Some(0 | 2)), "{code:?}: {stderr}");
-    for line in stderr.lines().filter(|l| l.starts_with("error[")) {
-        assert!(
-            line.starts_with("error[plugin-content-not-applied]: "),
-            "{stderr}"
-        );
-    }
+/// Assert that the run refused nothing and reported no plugin content as not applied: it
+/// exits 0 with no notice and no `error` line.
+fn assert_complete(code: Option<i32>, report: Option<&Value>, stderr: &str) {
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!stderr.contains("error["), "{stderr}");
     if let Some(report) = report {
-        for notice in report["notices"].as_array().into_iter().flatten() {
-            assert_eq!(notice["code"], NOT_APPLIED, "{report}");
-            assert_eq!(notice["data"]["kinds"], json!(["genre"]), "{report}");
-        }
+        assert_eq!(report["notices"], json!([]), "{report}");
     }
 }
 
@@ -2266,7 +2258,7 @@ fn assert_only_genre_not_applied(code: Option<i32>, report: Option<&Value>, stde
 fn explained_genre(sandbox: &Sandbox) -> Value {
     let (code, out, stderr) =
         sandbox.run(&["lint", "--explain-config", "--format", "json", "doc.md"]);
-    assert_only_genre_not_applied(code, None, &stderr);
+    assert_complete(code, None, &stderr);
     let doc: Value = serde_json::from_str(&out).expect("one JSON document");
     doc["inputs"][0]["genre"]["id"].clone()
 }
@@ -2282,7 +2274,7 @@ fn a_plugin_genre_that_a_document_names_is_reported_qualified(#[case] named: &st
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_only_genre_not_applied(code, Some(&report), &stderr);
+    assert_complete(code, Some(&report), &stderr);
     assert_eq!(report_genre(&report), "acme:g", "{report}");
     assert_eq!(explained_genre(&sandbox), "acme:g");
 }
@@ -2317,7 +2309,156 @@ fn a_core_genre_stays_bare_in_a_run_with_plugin_genres(
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_only_genre_not_applied(code, Some(&report), &stderr);
+    assert_complete(code, Some(&report), &stderr);
     assert_eq!(report_genre(&report), expected, "{report}");
     assert_eq!(explained_genre(&sandbox), expected);
+}
+
+/// A style of plugin `acme` that sets the bare rule key `c.hit`, which names `acme:c.hit`.
+const QUIET: &str =
+    "schema_version = 3\ndescription = \"Quiet.\"\n\n[rules]\n\"c.hit\" = \"off\"\n";
+
+/// A genre `g` of plugin `acme` with the strict profile that sets the bare category key
+/// `category` to `off`.
+fn strict_genre(category: &str) -> String {
+    format!("schema_version: 3\nid: g\nprofile: strict\ncategories:\n  {category}: \"off\"\n")
+}
+
+/// Install data plugin `acme` with `files`, each listed in `provides` by its directory, and
+/// add `config` to the root config before its `[[plugins]]` table.
+fn acme_with(config: &str, files: &[(&str, String)]) -> Sandbox {
+    let mut provides = String::new();
+    for table in ["categories", "styles", "genres"] {
+        let listed: Vec<String> = files
+            .iter()
+            .filter(|(path, _)| path.starts_with(&format!("{table}/")))
+            .map(|(path, _)| format!("{path:?}"))
+            .collect();
+        if !listed.is_empty() {
+            push_fmt(
+                &mut provides,
+                format_args!("{table} = [{}]\n", listed.join(", ")),
+            );
+        }
+    }
+    let sandbox = Sandbox::new();
+    sandbox.install("data", &provides, files);
+    let path = sandbox.project().join("slopvac.toml");
+    let listed = fs::read_to_string(&path).unwrap();
+    let head = "schema_version = 3\n";
+    fs::write(
+        &path,
+        listed.replacen(head, &format!("{head}{config}\n"), 1),
+    )
+    .unwrap();
+    sandbox
+}
+
+/// How many findings of `acme:c.hit` a lint report holds.
+fn hits(report: &Value) -> usize {
+    rule_ids(report)
+        .iter()
+        .filter(|id| *id == "acme:c.hit")
+        .count()
+}
+
+/// A style of a synced plugin that the config lists under `styles`, qualified or bare, applies:
+/// its bare rule key names the plugin's own rule, which it turns off (config.md, section 1.3.1).
+#[rstest]
+#[case::qualified("acme:quiet")]
+#[case::bare("quiet")]
+fn a_plugin_style_that_the_config_lists_applies(#[case] listed: &str) {
+    let sandbox = acme_with(
+        &format!("styles = [{listed:?}]"),
+        &[
+            ("categories/c.json", category()),
+            ("styles/quiet.toml", QUIET.to_owned()),
+        ],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(!stderr.contains("error[unknown-style]"), "{stderr}");
+    assert_eq!(hits(&report), 0, "{report}");
+}
+
+/// A plugin genre that the config assigns in `[[genres]]`, or that the document names, applies
+/// its `profile` and `categories` through the genre chain: the document takes the strict
+/// profile, the bare category key `c` turns the plugin's own category off, and the run is
+/// complete.
+#[rstest]
+#[case::config("[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"acme:g\"\n", None)]
+#[case::front_matter("", Some("acme:g"))]
+fn a_plugin_genre_applies_its_profile_and_categories(
+    #[case] config: &str,
+    #[case] named: Option<&str>,
+) {
+    let sandbox = acme_with(
+        config,
+        &[
+            ("categories/c.json", category()),
+            ("genres/g.yaml", strict_genre("c")),
+        ],
+    );
+    if let Some(name) = named {
+        let doc = sandbox.project().join("doc.md");
+        let text = fs::read_to_string(&doc).unwrap();
+        let block = format!("---\nslopvac:\n  v: 3\n  genre: {name}\n---\n");
+        fs::write(&doc, format!("{block}{text}")).unwrap();
+    }
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_complete(code, Some(&report), &stderr);
+    assert_eq!(report_genre(&report), "acme:g", "{report}");
+    assert_eq!(report["documents"][0]["profile"], "strict", "{report}");
+    assert_eq!(hits(&report), 0, "{report}");
+}
+
+/// A bare category key in a plugin's genre or style names the plugin's own category. When the
+/// plugin has none of that name, the run refuses the key with `config-unknown-category`, as it
+/// refuses the key in a config file.
+#[rstest]
+#[case::genre("genres/g.yaml", strict_genre("hedging"), "")]
+#[case::style(
+    "styles/quiet.toml",
+    "schema_version = 3\ndescription = \"Q.\"\n\n[categories]\nhedging = \"off\"\n".to_owned(),
+    "styles = [\"acme:quiet\"]"
+)]
+fn a_plugin_layer_key_that_names_no_category_of_its_plugin_is_refused(
+    #[case] path: &str,
+    #[case] text: String,
+    #[case] config: &str,
+) {
+    let sandbox = acme_with(config, &[("categories/c.json", category()), (path, text)]);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}\n{report}");
+    assert!(
+        stderr.contains("error[config-unknown-category]"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("acme:hedging"), "{stderr}");
+}
+
+/// A style, genre or config that the config names under a plugin the run does not list is
+/// refused with the code that names the kind of reference, and the run exits 2.
+#[rstest]
+#[case::style("styles = [\"zeta:quiet\"]", "unknown-style")]
+#[case::genre(
+    "[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"zeta:g\"\n",
+    "config-invalid-value"
+)]
+#[case::extends("extends = [\"zeta:base\"]", "config-extends-missing")]
+fn a_reference_to_a_plugin_the_run_does_not_list_is_refused(
+    #[case] config: &str,
+    #[case] code: &str,
+) {
+    let sandbox = acme_with(config, &[("genres/g.yaml", strict_genre("c"))]);
+
+    let (exit, report, stderr) = sandbox.lint();
+
+    assert_eq!(exit, Some(2), "{stderr}\n{report}");
+    assert!(stderr.contains(&format!("error[{code}]")), "{stderr}");
 }
