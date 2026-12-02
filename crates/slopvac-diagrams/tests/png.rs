@@ -20,12 +20,12 @@ const MIB: usize = 1024 * 1024;
 const MXFILE: &[u8] = b"%3Cmxfile%3E%3Cdiagram%20name%3D%22P%22%3E%3CmxGraphModel%3E%3Croot%3E%3CmxCell%20id%3D%222%22%20value%3D%22In%20a%20PNG%22%20vertex%3D%221%22%20parent%3D%221%22%2F%3E%3C%2Froot%3E%3C%2FmxGraphModel%3E%3C%2Fdiagram%3E%3C%2Fmxfile%3E";
 
 /// One chunk with its length and a CRC computed from its type and data.
-fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
     let mut crc = Crc::new();
-    crc.update(kind);
+    crc.update(&kind);
     crc.update(data);
     let mut out = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
-    out.extend_from_slice(kind);
+    out.extend_from_slice(&kind);
     out.extend_from_slice(data);
     out.extend_from_slice(&crc.sum().to_be_bytes());
     out
@@ -33,11 +33,11 @@ fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
 
 /// A 2x2 RGB header chunk.
 fn ihdr() -> Vec<u8> {
-    chunk(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0])
+    chunk(*b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0])
 }
 
 fn iend() -> Vec<u8> {
-    chunk(b"IEND", &[])
+    chunk(*b"IEND", &[])
 }
 
 /// The signature, then the chunks as given.
@@ -67,14 +67,14 @@ fn text(keyword: &str, value: &[u8]) -> Vec<u8> {
     let mut data = keyword.as_bytes().to_vec();
     data.push(0);
     data.extend_from_slice(value);
-    chunk(b"tEXt", &data)
+    chunk(*b"tEXt", &data)
 }
 
 fn ztxt(keyword: &str, method: u8, stream: &[u8]) -> Vec<u8> {
     let mut data = keyword.as_bytes().to_vec();
     data.extend_from_slice(&[0, method]);
     data.extend_from_slice(stream);
-    chunk(b"zTXt", &data)
+    chunk(*b"zTXt", &data)
 }
 
 fn itxt(keyword: &str, flag: u8, method: u8, value: &[u8]) -> Vec<u8> {
@@ -82,7 +82,7 @@ fn itxt(keyword: &str, flag: u8, method: u8, value: &[u8]) -> Vec<u8> {
     data.extend_from_slice(&[0, flag, method]);
     data.extend_from_slice(b"en\0\0");
     data.extend_from_slice(value);
-    chunk(b"iTXt", &data)
+    chunk(*b"iTXt", &data)
 }
 
 fn malformed(reason: &'static str) -> Result<Option<Format>, ExtractionStatus> {
@@ -109,12 +109,16 @@ fn budget_of(result: Result<Option<Format>, ExtractionStatus>) -> (&'static str,
 #[case::ztxt_plantuml(ztxt("plantuml", 0, &zlib(b"@startuml\n@enduml")), Format::PlantUmlPng)]
 #[case::itxt_plantuml(itxt("plantuml", 1, 0, &zlib(b"@startuml\n@enduml")), Format::PlantUmlPng)]
 fn a_source_keyword_names_its_format(#[case] source: Vec<u8>, #[case] want: Format) {
-    let bytes = png(&[text("copyleft", b"Generated"), source, chunk(b"IDAT", b"x")]);
+    let bytes = png(&[
+        text("copyleft", b"Generated"),
+        source,
+        chunk(*b"IDAT", b"x"),
+    ]);
     assert_eq!(sniff_png(&bytes), Ok(Some(want)));
 }
 
 #[rstest]
-#[case::no_text(png(&[chunk(b"IDAT", b"pixels")]))]
+#[case::no_text(png(&[chunk(*b"IDAT", b"pixels")]))]
 #[case::other_keywords(png(&[text("Software", b"an editor"), text("copyleft", b"Generated")]))]
 #[case::other_compressed_keyword(png(&[ztxt("Comment", 0, &zlib(b"hello"))]))]
 #[case::excalidraw_keyword_in_itxt(png(&[itxt("application/vnd.excalidraw+json", 0, 0, b"{}")]))]
@@ -154,7 +158,7 @@ fn a_bad_crc_anywhere_is_malformed(#[case] index: usize) {
         ihdr(),
         text("Software", b"editor"),
         text("mxfile", b"%3Cmxfile%2F%3E"),
-        chunk(b"IDAT", b"pixels"),
+        chunk(*b"IDAT", b"pixels"),
         iend(),
     ];
     break_crc(&mut chunks, index);
@@ -226,16 +230,16 @@ fn bytes_after_the_end_chunk_are_ignored() {
     text("plantuml", b"@startuml")
 )]
 fn two_source_chunks_are_malformed(#[case] first: Vec<u8>, #[case] second: Vec<u8>) {
-    let bytes = png(&[first, chunk(b"IDAT", b"pixels"), second]);
+    let bytes = png(&[first, chunk(*b"IDAT", b"pixels"), second]);
     assert_eq!(sniff_png(&bytes), malformed("more than one diagram source"));
 }
 
 #[rstest]
-#[case::empty(chunk(b"tEXt", b"\0value"))]
+#[case::empty(chunk(*b"tEXt", b"\0value"))]
 #[case::eighty_bytes(text(&"k".repeat(80), b"value"))]
-#[case::no_terminator(chunk(b"tEXt", b"mxfile"))]
-#[case::empty_in_ztxt(chunk(b"zTXt", b"\0\0x"))]
-#[case::empty_in_itxt(chunk(b"iTXt", b"\0\0\0\0\0x"))]
+#[case::no_terminator(chunk(*b"tEXt", b"mxfile"))]
+#[case::empty_in_ztxt(chunk(*b"zTXt", b"\0\0x"))]
+#[case::empty_in_itxt(chunk(*b"iTXt", b"\0\0\0\0\0x"))]
 fn a_bad_keyword_is_malformed(#[case] bad: Vec<u8>) {
     assert_eq!(
         sniff_png(&png(&[bad])),
@@ -251,7 +255,7 @@ fn a_keyword_of_79_bytes_is_valid() {
 
 #[rstest]
 #[case::ztxt_method(ztxt("mxfile", 1, &zlib(b"x")))]
-#[case::ztxt_no_method(chunk(b"zTXt", b"mxfile\0"))]
+#[case::ztxt_no_method(chunk(*b"zTXt", b"mxfile\0"))]
 #[case::itxt_method(itxt("mxfile", 1, 8, &zlib(b"x")))]
 #[case::itxt_flag(itxt("mxfile", 2, 0, b"x"))]
 #[case::other_keyword(ztxt("Comment", 3, b"x"))]
@@ -263,16 +267,16 @@ fn an_unknown_compression_is_malformed(#[case] bad: Vec<u8>) {
 }
 
 #[rstest]
-#[case::no_flags(chunk(b"iTXt", b"mxfile\0"))]
-#[case::no_language_end(chunk(b"iTXt", b"mxfile\0\x00\x00en"))]
-#[case::no_translated_end(chunk(b"iTXt", b"mxfile\0\x00\x00en\0keyword"))]
+#[case::no_flags(chunk(*b"iTXt", b"mxfile\0"))]
+#[case::no_language_end(chunk(*b"iTXt", b"mxfile\0\x00\x00en"))]
+#[case::no_translated_end(chunk(*b"iTXt", b"mxfile\0\x00\x00en\0keyword"))]
 fn an_itxt_without_its_fields_is_malformed(#[case] bad: Vec<u8>) {
     assert_eq!(sniff_png(&png(&[bad])), malformed("invalid PNG text chunk"));
 }
 
 /// A PNG of exactly `total` chunks, header and end included.
 fn with_chunks(total: usize) -> Vec<u8> {
-    let filler = chunk(b"teST", &[]);
+    let filler = chunk(*b"teST", &[]);
     png(&vec![filler; total - 2])
 }
 
@@ -299,7 +303,7 @@ fn a_text_chunk_of_16_mib_passes_and_one_byte_more_is_a_budget_hit() {
     let fill = |len: usize| {
         let mut data = b"Comment\0".to_vec();
         data.resize(len, b'a');
-        png(&[chunk(b"tEXt", &data)])
+        png(&[chunk(*b"tEXt", &data)])
     };
     assert_eq!(sniff_png(&fill(16 * MIB)), Ok(None));
     assert_eq!(
@@ -310,7 +314,7 @@ fn a_text_chunk_of_16_mib_passes_and_one_byte_more_is_a_budget_hit() {
 
 #[test]
 fn a_large_image_chunk_is_not_a_text_chunk() {
-    let bytes = png(&[chunk(b"IDAT", &vec![0; 16 * MIB + 1])]);
+    let bytes = png(&[chunk(*b"IDAT", &vec![0; 16 * MIB + 1])]);
     assert_eq!(sniff_png(&bytes), Ok(None));
 }
 
@@ -329,7 +333,7 @@ const FIRST_DATA: usize = 41;
 #[case::itxt_compressed(itxt("mxfile", 1, 0, &zlib(MXFILE)))]
 fn each_text_chunk_type_carries_a_drawio_file(#[case] source: Vec<u8>) {
     let data_len = source.len() - 12;
-    let ex = drawio(&png(&[source, chunk(b"IDAT", b"pixels")]), 100);
+    let ex = drawio(&png(&[source, chunk(*b"IDAT", b"pixels")]), 100);
     assert_eq!(ex.status, ExtractionStatus::Ok);
     assert_eq!(ex.fragments.len(), 1);
     let f = &ex.fragments[0];
@@ -356,7 +360,7 @@ fn a_drawio_file_without_labels_is_ok_and_empty() {
 }
 
 #[rstest]
-#[case::no_text(png(&[chunk(b"IDAT", b"pixels")]))]
+#[case::no_text(png(&[chunk(*b"IDAT", b"pixels")]))]
 #[case::other_keywords(png(&[text("Software", b"an editor")]))]
 #[case::another_format(png(&[text("plantuml", b"@startuml\n@enduml")]))]
 fn a_valid_png_without_an_mxfile_has_no_source(#[case] bytes: Vec<u8>) {
@@ -387,7 +391,7 @@ fn a_corrupt_payload_is_malformed(#[case] source: Vec<u8>, #[case] reason: &'sta
 }
 
 fn idat_with_bad_crc() -> Vec<u8> {
-    let mut idat = chunk(b"IDAT", b"pixels");
+    let mut idat = chunk(*b"IDAT", b"pixels");
     *idat.last_mut().unwrap() ^= 1;
     idat
 }
@@ -397,7 +401,7 @@ fn idat_with_bad_crc() -> Vec<u8> {
 #[case::crc_after_the_source(png(&[text("mxfile", MXFILE), idat_with_bad_crc()]))]
 #[case::no_end(raw(&[ihdr(), text("mxfile", MXFILE)]))]
 #[case::two_sources(png(&[text("mxfile", MXFILE), text("mxfile", MXFILE)]))]
-#[case::keyword(png(&[text("mxfile", MXFILE), chunk(b"tEXt", b"\0x")]))]
+#[case::keyword(png(&[text("mxfile", MXFILE), chunk(*b"tEXt", b"\0x")]))]
 fn extraction_reports_what_the_sniff_reports(#[case] bytes: Vec<u8>) {
     let sniffed = sniff_png(&bytes).unwrap_err();
     let ex = drawio(&bytes, 0);

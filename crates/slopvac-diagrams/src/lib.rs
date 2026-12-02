@@ -338,9 +338,8 @@ pub fn extract_bytes(format: Format, bytes: &[u8], base: usize) -> Extraction {
     match format {
         Format::DrawioPng => return drawio::extract_png(bytes, base),
         // STUB(slopvac-8l4.20.5): the Excalidraw PNG decoder is not written yet.
-        Format::ExcalidrawPng => return png_not_read(),
         // STUB(slopvac-8l4.20.6): the PlantUML PNG decoder is not written yet.
-        Format::PlantUmlPng => return png_not_read(),
+        Format::ExcalidrawPng | Format::PlantUmlPng => return png_not_read(),
         Format::Mermaid
         | Format::PlantUml
         | Format::Excalidraw
