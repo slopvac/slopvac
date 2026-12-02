@@ -702,10 +702,12 @@ fn validate_configs(
                 Selection::Prose
             }),
         ) {
-            dirs.extend(found.files.iter().filter_map(|f| {
-                let parent = f.path.parent()?;
-                Some(request.root.join(parent))
-            }));
+            dirs.extend(
+                found
+                    .files
+                    .iter()
+                    .map(|f| config_dir(&request.root, &resolved_path(&f.path))),
+            );
         }
         if path.is_dir() {
             dirs.push(path);
@@ -951,7 +953,7 @@ fn collect_targets(
         }
         for file in found.files {
             let resolved = std::fs::canonicalize(&file.path).ok();
-            let canonical = resolved.clone().unwrap_or_else(|| file.path.clone());
+            let canonical = resolved_path(&file.path);
             if !seen.insert(canonical.clone()) {
                 continue;
             }
@@ -991,6 +993,21 @@ fn collect_targets(
     Ok(())
 }
 
+/// The file a document resolves to: its canonical path, or the path as found when it cannot
+/// be canonicalized. The lint loop and the config validation both resolve through this.
+fn resolved_path(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The directory whose nearest config governs `file`.
+fn config_dir(root: &Path, file: &Path) -> PathBuf {
+    let absolute = root.join(file);
+    match absolute.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => root.to_path_buf(),
+    }
+}
+
 /// The config that applies to `file` and its path relative to the config root. A file outside
 /// that root comes back absolute, so the config's root-relative matching rejects it. The path
 /// is for matching only; reports show the separate `shown` path.
@@ -1004,13 +1021,8 @@ fn config_for(
     } else {
         root.join(file)
     };
-    let dir = absolute.parent().unwrap_or(root);
-    let dir = if dir.as_os_str().is_empty() {
-        root
-    } else {
-        dir
-    };
-    let found = configs.of(dir).map_err(|e| config_error(&e, root))?;
+    let dir = config_dir(root, file);
+    let found = configs.of(&dir).map_err(|e| config_error(&e, root))?;
     Ok(found.map(|config| {
         let rel = absolute
             .strip_prefix(&config.root)
