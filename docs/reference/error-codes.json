@@ -1024,6 +1024,14 @@
       "summary": "A plugin supplies a rule with the id of one that an earlier plugin supplies."
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "plugin-setting-ignored",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "A synced plugin's genre or style sets a key of another plugin, which the run drops."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "plugin-spawn-failed",
       "kind": "error",

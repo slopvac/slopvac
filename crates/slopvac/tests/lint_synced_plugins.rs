@@ -1300,7 +1300,7 @@ fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_
     let with_style = format!("{head}styles = [\"beta:quiet\"]\n");
     fs::write(&path, listed.replacen(head, &with_style, 1)).unwrap();
 
-    let (_, report, stderr) = sandbox.lint();
+    let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(
         ignored_settings(&report),
@@ -1309,6 +1309,8 @@ fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_
     );
     assert_eq!(hits(&report), 1, "{report}");
     assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    // The notice leaves the run complete: the exit follows the gate.
+    assert_ne!(code, Some(2), "{stderr}");
 }
 
 /// The `data` of each `plugin-setting-ignored` notice of `report`, in report order.
@@ -1342,9 +1344,10 @@ fn tm59_a_plugin_genre_that_turns_off_a_core_category_gives_the_notice_and_the_r
     )
     .unwrap();
 
-    let (_, report, stderr) = sandbox.lint();
+    let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(report_genre(&report), "acme:g", "{report}\n{stderr}");
+    assert_ne!(code, Some(2), "{stderr}");
     assert_eq!(
         ignored_settings(&report),
         [json!({"plugin": "acme", "key": "core:prose-craft"})],

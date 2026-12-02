@@ -222,7 +222,7 @@ impl std::fmt::Debug for RunContext {
             .field("genres", &self.genres.ids())
             .field("taggers", &self.tagger.ids())
             .field("names", &self.names.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

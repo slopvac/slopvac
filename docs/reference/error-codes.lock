@@ -1000,6 +1000,7 @@ plugin-requirement-unmet error
 plugin-requires-cycle error
 plugin-revoked error
 plugin-rule-id-collision error
+plugin-setting-ignored notice
 plugin-spawn-failed error
 plugin-store-unreadable error
 plugin-tampered error
