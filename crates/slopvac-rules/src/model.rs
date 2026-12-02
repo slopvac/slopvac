@@ -393,6 +393,22 @@ fn non_empty_placeholders<'de, D: Deserializer<'de>>(
 pub struct Substitutions(Vec<(Pcre2Pattern, String)>);
 
 impl Substitutions {
+    /// Wrap entries built in code, under the rules a file's map obeys: at least one entry and
+    /// no key twice. The order is kept.
+    ///
+    /// # Errors
+    /// The list is empty, or a key appears twice.
+    pub fn new(entries: Vec<(Pcre2Pattern, String)>) -> Result<Self, ValueError> {
+        if entries.is_empty() {
+            return Err(ValueError::new("substitutions", "no entry"));
+        }
+        let mut seen: HashSet<&Pcre2Pattern> = HashSet::with_capacity(entries.len());
+        if let Some((key, _)) = entries.iter().find(|(k, _)| !seen.insert(k)) {
+            return Err(ValueError::new("substitution key", key.as_str()));
+        }
+        Ok(Self(entries))
+    }
+
     /// The entries in file order.
     #[must_use]
     pub fn entries(&self) -> &[(Pcre2Pattern, String)] {
@@ -475,6 +491,20 @@ pub struct SubstitutionMatch {
     #[serde(flatten)]
     #[schemars(skip)]
     ext: Extensions,
+}
+
+impl SubstitutionMatch {
+    /// A substitution match built in code. It does not report a match written entirely in
+    /// capitals, the file default.
+    #[must_use]
+    pub const fn new(substitutions: Substitutions, ignore_case: bool) -> Self {
+        Self {
+            substitutions,
+            ignore_case,
+            match_all_caps: false,
+            ext: Extensions,
+        }
+    }
 }
 
 /// A counted measurement compared with a threshold. The finding fires when `measured
@@ -748,6 +778,19 @@ pub struct Exception {
     ext: Extensions,
 }
 
+impl Exception {
+    /// An exception built in code: a name, and the detector that drops the finding itself.
+    #[must_use]
+    pub const fn new(name: Slug, detector: Option<Slug>) -> Self {
+        Self {
+            name,
+            detector,
+            description: None,
+            ext: Extensions,
+        }
+    }
+}
+
 /// Expected finding count, or an inclusive range.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -900,6 +943,19 @@ pub struct Example {
     ext: Extensions,
 }
 
+impl Example {
+    /// An example built in code: the text the rule flags and the fixed text.
+    #[must_use]
+    pub const fn new(bad: String, good: Option<String>) -> Self {
+        Self {
+            bad,
+            good,
+            note: None,
+            ext: Extensions,
+        }
+    }
+}
+
 /// Where the rule's idea comes from, so a reader can argue with it. Not the runtime
 /// `RuleProvenance`, which names the pack that supplied a rule.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -939,6 +995,25 @@ pub struct Citation {
     #[serde(flatten)]
     #[schemars(skip)]
     ext: Extensions,
+}
+
+impl Citation {
+    /// A citation built in code, with no Orwell reference and no link.
+    #[must_use]
+    pub const fn new(
+        source: NonEmptyString,
+        ste_ref: Option<SteRef>,
+        note: Option<String>,
+    ) -> Self {
+        Self {
+            source,
+            ste_ref,
+            orwell_ref: None,
+            url: None,
+            note,
+            ext: Extensions,
+        }
+    }
 }
 
 fn default_text_type() -> slopvac_text::TextType {
@@ -1266,4 +1341,28 @@ pub struct Category {
     #[serde(flatten)]
     #[schemars(skip)]
     ext: Extensions,
+}
+
+impl Category {
+    /// A category built in code, at weight 1 with no budget and no genres. Set the public
+    /// `weight`, `max_per_100_words` and `recommended_for` fields to change those.
+    #[must_use]
+    pub const fn new(
+        id: CategoryId,
+        title: NonEmptyString,
+        description: NonEmptyString,
+        rules: Vec<Rule>,
+    ) -> Self {
+        Self {
+            schema_version: SchemaVersion,
+            id,
+            title,
+            description,
+            weight: Weight::ONE,
+            max_per_100_words: None,
+            recommended_for: None,
+            rules,
+            ext: Extensions,
+        }
+    }
 }
