@@ -543,7 +543,7 @@ impl<'a, 'l> Builder<'a, 'l> {
         let mut count: u32 = 0;
         for attribute in Attributes::new(inner, name_len).with_checks(false) {
             let attribute = attribute.map_err(|_| syntax())?;
-            count += 1;
+            count = count.saturating_add(1);
             if count > self.limits.xml_attributes {
                 return Err(ReadError::budget(
                     Budget::XmlAttributes,
@@ -623,7 +623,7 @@ impl<'a, 'l> Builder<'a, 'l> {
         attribute: &RawAttribute<'a>,
         depth: usize,
     ) -> Result<()> {
-        self.declared += 1;
+        self.declared = self.declared.saturating_add(1);
         if self.declared > self.limits.xml_namespaces {
             return Err(ReadError::budget(
                 Budget::XmlNamespaces,
