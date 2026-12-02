@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use semver::Version;
-use slopvac_config::{PackFile, PresetFailure, Presets, Setting};
+use slopvac_config::{Code as ConfigCode, PackFile, PresetFailure, Presets, Setting};
 use slopvac_context::{
     BudgetStop, DeclarativeTagger, DocumentView, GenreSpec, PatternBudget, Tag, TagRegistry,
     TagSink, Tagger, TaggerSpec,
@@ -622,7 +622,8 @@ impl Packs {
     /// [`PackError::Budget`] when the packs together pass a cap (X3),
     /// [`PackError::Registry`] when two packs supply the same qualified name,
     /// [`PackError::MissingParent`] for a genre that extends one no pack supplies,
-    /// [`PackError::GenreCycle`] for a genre that extends itself through its parents, and
+    /// [`PackError::GenreCycle`] for a genre that extends itself through its parents,
+    /// [`PackError::Style`] for a plugin style that does not load as a plugin style, and
     /// [`PackError::Artifact`] with [`ArtifactFault::Invalid`] for a plugin tagger that takes
     /// the id of another tagger or emits a tag that a built-in tagger, a built-in genre or
     /// `reserved` supplies. That refusal has no stable code: [`PackError::code`] returns `None`.
@@ -670,6 +671,9 @@ impl Packs {
             }
             for (path, text) in &pack.styles {
                 let name = QualifiedName::new(pack.manifest.id.clone(), stem(path))?;
+                if pack.origin != Source::Core {
+                    check_plugin_style(pack, path, text)?;
+                }
                 styles.insert(name, text.clone(), pack.provenance(path))?;
             }
         }
@@ -841,6 +845,43 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
     }
     Ok(())
 }
+
+/// Refuse a plugin style that [`Style::parse_plugin`] does not load: bad TOML, a file that breaks
+/// the style schema, or a core-only key such as `genre_settings`. A style is read only when a
+/// config names it, so without this check the refusal would vanish and the style would add
+/// nothing. The error keeps the code of the first problem, such as `config-unknown-key`, and
+/// names the plugin and the file, never file text.
+fn check_plugin_style(pack: &LoadedPack, path: &PackPath, text: &str) -> Result<(), PackError> {
+    let Err(error) = Style::parse_plugin(stem(path), text) else {
+        return Ok(());
+    };
+    let code = match &error {
+        StyleError::Invalid { problems, .. } => problems
+            .first()
+            .and_then(|(code, _)| STYLE_CODES.iter().find(|c| c.as_str() == code))
+            .copied()
+            .unwrap_or(ConfigCode::InvalidValue),
+        StyleError::TooLarge { .. } => ConfigCode::StyleTooLarge,
+        StyleError::Io { .. } => ConfigCode::Io,
+        _ => ConfigCode::Parse,
+    };
+    Err(PackError::Style {
+        plugin: pack.manifest.id.to_string(),
+        path: path.as_str().to_owned(),
+        code: code.as_str(),
+    })
+}
+
+/// The config codes that a style problem can carry.
+const STYLE_CODES: &[ConfigCode] = &[
+    ConfigCode::Parse,
+    ConfigCode::UnknownKey,
+    ConfigCode::InvalidType,
+    ConfigCode::InvalidValue,
+    ConfigCode::MissingKey,
+    ConfigCode::LegacyVersion,
+    ConfigCode::UnsupportedVersion,
+];
 
 /// The styles of loaded packs, as a [`StyleSource`].
 struct PackStyles<'a>(&'a Registry<String>);
