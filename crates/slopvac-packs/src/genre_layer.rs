@@ -111,16 +111,15 @@ pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Sett
         }
     }
     for (rule, l) in &spec.rules {
-        let name = if rule.contains(':') {
-            rule.clone()
-        } else {
-            format!("{pack}:{rule}")
-        };
         push(
-            key(&["rules", &name]),
+            key(&["rules", rule]),
             json!(l.as_str()),
             &["rules", rule.as_str()],
         );
+    }
+    // A bare category or rule key names the one of the pack that supplies the genre.
+    for setting in &mut out {
+        setting.qualify_to(pack.as_str());
     }
     out
 }

@@ -133,6 +133,10 @@ fn a_genre_setting_keeps_the_line_and_column_of_its_key() {
         )
     };
     assert_eq!(at(&["profile", "name"]), (Some(3), Some(1)));
-    assert_eq!(at(&["categories", "prose", "weight"]), (Some(6), Some(5)));
+    // A bare category key names the category of the pack that supplies the genre.
+    assert_eq!(
+        at(&["categories", "acme:prose", "weight"]),
+        (Some(6), Some(5))
+    );
     assert_eq!(at(&["rules", "acme:r"]), (Some(8), Some(3)));
 }

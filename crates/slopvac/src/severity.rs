@@ -165,7 +165,7 @@ impl Severities {
             return Ok(Self::unconfigured());
         };
         // Lint's own check, so the three commands accept and refuse the same names.
-        if let Some(name) = lint_settings::unknown_style(&config) {
+        if let Some(name) = lint_settings::unknown_style(&config, presets) {
             // The code is the one `lint_messages` registers. The text has no file prefix, so
             // it is its own entry. The name is debug-quoted and not escaped, as before:
             // slopvac-8l4.21.26 tracks the fix.

@@ -142,4 +142,23 @@ impl Style {
     pub fn layer(&self) -> &[Setting] {
         &self.settings
     }
+
+    /// This style with each bare `categories` and `rules` key of its layer qualified to
+    /// `plugin`, the plugin that supplies it (see [`Setting::qualify_to`]).
+    #[must_use]
+    pub fn qualified_to(mut self, plugin: &str) -> Self {
+        for setting in &mut self.settings {
+            setting.qualify_to(plugin);
+        }
+        self
+    }
+
+    /// [`Style::qualified_to`] `plugin`, without the settings whose key names another plugin,
+    /// which a plugin's style may not set (see [`Setting::foreign_key`]).
+    #[must_use]
+    pub fn scoped_to(self, plugin: &str) -> Self {
+        let mut style = self.qualified_to(plugin);
+        style.settings.retain(|s| s.foreign_key(plugin).is_none());
+        style
+    }
 }

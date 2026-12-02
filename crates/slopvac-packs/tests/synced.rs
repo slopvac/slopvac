@@ -1010,7 +1010,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
         &[],
     )
     .unwrap()
-    .into_rule_sets();
+    .shared_rule_sets();
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
@@ -1222,7 +1222,7 @@ fn a_data_plugin_loads_with_no_trust_recorded() {
         &[],
     )
     .unwrap()
-    .into_rule_sets();
+    .shared_rule_sets();
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
@@ -1858,7 +1858,7 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
         &[],
     )
     .unwrap()
-    .into_rule_sets();
+    .shared_rule_sets();
 
     let got: Vec<(String, usize)> = sets
         .iter()

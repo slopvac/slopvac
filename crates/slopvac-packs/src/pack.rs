@@ -30,7 +30,7 @@ use crate::{
 pub struct LoadedPack {
     manifest: Manifest,
     origin: Source,
-    rules: RuleSet,
+    rules: Arc<RuleSet>,
     genres: Vec<(PackPath, GenreFile)>,
     taggers: Vec<TaggerSpec>,
     /// Each tagger of [`Self::taggers`] as the load compiled it under the run budget, so the
@@ -408,7 +408,7 @@ impl LoadedPack {
         Ok(Self {
             manifest,
             origin,
-            rules,
+            rules: Arc::new(rules),
             genres,
             taggers,
             compiled,
@@ -708,11 +708,12 @@ impl Packs {
         self.loaded.iter().map(LoadedPack::rules)
     }
 
-    /// Every plugin's rule set, in load order, handed over. A rule set does not clone, so a caller
-    /// that builds several engines wraps each set in an `Arc` and shares it.
+    /// Every plugin's rule set, in load order, shared. A rule set does not clone, so a caller
+    /// that builds several engines shares each one, and the packs keep their genres, styles and
+    /// configs for the run's presets.
     #[must_use]
-    pub fn into_rule_sets(self) -> Vec<RuleSet> {
-        self.loaded.into_iter().map(|p| p.rules).collect()
+    pub fn shared_rule_sets(&self) -> Vec<Arc<RuleSet>> {
+        self.loaded.iter().map(|p| Arc::clone(&p.rules)).collect()
     }
 
     /// Every genre in load order, then file order. Order breaks detection ties.
@@ -920,11 +921,13 @@ impl StyleSource for PackStyles<'_> {
             .resolve(name)
             .map_err(|_| StyleError::NotFound(name.to_owned()))?;
         let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
-        // Only a core style may set a core-only key such as `genre_settings`.
-        match entry.provenance.source {
+        // Only a core style may set a core-only key such as `genre_settings`. A bare category or
+        // rule key names the one of the pack that supplies the style.
+        let style = match entry.provenance.source {
             Source::Core => Style::parse(bare, &entry.value),
             Source::Pack | Source::Plugin => Style::parse_plugin(bare, &entry.value),
-        }
+        }?;
+        Ok(style.qualified_to(entry.provenance.pack.as_str()))
     }
 }
 

@@ -1002,6 +1002,10 @@ const STYLE: &str = "schema_version = 3\ndescription = \"S.\"\n";
 /// A genre file with the id `g`.
 const GENRE: &str = "schema_version: 3\nid: g\n";
 
+/// A blocklist file with one entry.
+const BLOCKLIST: &str =
+    "schema_version: 3\nentries:\n  - word: qqq\n    pos: noun\n    reason: R.\n";
+
 /// The `provides` table and the files of a data plugin with a rule, one file of every kind that
 /// lint does not apply, and a tagger, which lint applies. The table lists the kinds in another
 /// order than the notice does.
@@ -1023,17 +1027,13 @@ fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
                 "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: 'qqq'\n"
                     .to_owned(),
             ),
-            (
-                "blocklists/b.yml",
-                "schema_version: 3\nentries:\n  - word: qqq\n    pos: noun\n    reason: R.\n"
-                    .to_owned(),
-            ),
+            ("blocklists/b.yml", BLOCKLIST.to_owned()),
         ],
     )
 }
 
 /// The notice text for plugin `acme` with a file of every kind.
-const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, terms, blocklist \
+const EVERY_KIND_TEXT: &str = "plugin `acme` provides terms, blocklist \
                                that this run does not apply, so their checks did not run";
 
 /// The notices of `report` with the code [`NOT_APPLIED`].
@@ -1064,9 +1064,10 @@ fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<Str
 }
 
 /// A synced data plugin that provides a style, a genre, a terms file, a tagger and a blocklist
-/// gets one warning notice that lists the kinds in the fixed order, without the genre and the
-/// tagger, which the run applies. Its rule still reports, the report fits the published schema,
-/// stderr carries the notice's text, and the run exits 2.
+/// gets one warning notice that lists the kinds in the fixed order, without the style, the genre
+/// and the tagger: the run applies the genre and the tagger, and a style only when `styles`
+/// lists it. Its rule still reports, the report fits the published schema, stderr carries the
+/// notice's text, and the run exits 2.
 #[test]
 fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
     let sandbox = Sandbox::new();
@@ -1081,7 +1082,7 @@ fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_
             "code": NOT_APPLIED,
             "level": "warning",
             "message": EVERY_KIND_TEXT,
-            "data": {"plugin": "acme", "kinds": ["style", "terms", "blocklist"]},
+            "data": {"plugin": "acme", "kinds": ["terms", "blocklist"]},
         })],
         "{report}"
     );
@@ -1189,8 +1190,8 @@ fn the_notices_of_two_plugins_follow_the_config_order() {
     sandbox.install_data(&[
         (
             "zeta",
-            "styles = [\"styles/s.toml\"]",
-            &[("styles/s.toml", STYLE.to_owned())],
+            "blocklists = [\"blocklists/b.yml\"]",
+            &[("blocklists/b.yml", BLOCKLIST.to_owned())],
         ),
         (
             "alpha",
@@ -1204,7 +1205,7 @@ fn the_notices_of_two_plugins_follow_the_config_order() {
     assert_eq!(
         not_applied_data(&report),
         [
-            json!({"plugin": "zeta", "kinds": ["style"]}),
+            json!({"plugin": "zeta", "kinds": ["blocklist"]}),
             json!({"plugin": "alpha", "kinds": ["terms"]}),
         ],
         "{report}"
@@ -1225,7 +1226,7 @@ fn explain_config_json_lists_the_content_not_applied_and_exits_0() {
     let document: Value = serde_json::from_str(&stdout).expect("a JSON document");
     assert_eq!(
         document["content_not_applied"],
-        json!([{"plugin": "acme", "kinds": ["style", "terms", "blocklist"]}]),
+        json!([{"plugin": "acme", "kinds": ["terms", "blocklist"]}]),
         "{document}"
     );
     let errors = schema_errors(&support::explain_config_validator(), &document);
@@ -1269,11 +1270,10 @@ fn explain_config_json_leaves_the_key_out_when_nothing_is_dropped() {
 }
 
 /// TM-59 (threat model X6): a plugin cannot turn off another plugin's rule. Plugin `beta`
-/// provides a style that sets `acme:c.hit` to `off`. The run does not apply a synced plugin's
-/// style, so `acme:c.hit` still reports its one finding on `doc.md`, `beta` gets the one
-/// `plugin-content-not-applied` notice, naming `style`, and the run exits 2. The root config
-/// lists both plugins. It does not name `beta:quiet` under `styles`, because a lint run refuses
-/// a style that slopvac does not ship (`unknown-style`).
+/// provides a style that sets `acme:c.hit` to `off`, and the root config lists it under
+/// `styles`. A plugin's style may set only its own plugin's keys, so the run drops that one and
+/// gives a `plugin-setting-ignored` warning naming it, and `acme:c.hit` still reports its one
+/// finding on `doc.md`.
 #[test]
 fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_the_rule_still_runs()
  {
@@ -1294,23 +1294,79 @@ fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_
             )],
         ),
     ]);
+    let path = sandbox.project().join("slopvac.toml");
+    let listed = fs::read_to_string(&path).unwrap();
+    let head = "schema_version = 3\n";
+    let with_style = format!("{head}styles = [\"beta:quiet\"]\n");
+    fs::write(&path, listed.replacen(head, &with_style, 1)).unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        ignored_settings(&report),
+        [json!({"plugin": "beta", "key": "acme:c.hit"})],
+        "{report}\n{stderr}"
+    );
+    assert_eq!(hits(&report), 1, "{report}");
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+}
+
+/// The `data` of each `plugin-setting-ignored` notice of `report`, in report order.
+fn ignored_settings(report: &Value) -> Vec<Value> {
+    report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == "plugin-setting-ignored")
+        .inspect(|n| assert_eq!(n["level"], "warning", "{n}"))
+        .map(|n| n["data"].clone())
+        .collect()
+}
+
+/// TM-59 (threat model X6) for a genre: a plugin genre that turns off a core category through
+/// the key `core:prose-craft` loses that setting. The run gives a `plugin-setting-ignored`
+/// warning, and the core rule still reports on a document of the genre.
+#[test]
+fn tm59_a_plugin_genre_that_turns_off_a_core_category_gives_the_notice_and_the_rule_still_runs() {
+    let sandbox = acme_with(
+        "",
+        &[(
+            "genres/g.yaml",
+            "schema_version: 3\nid: g\ncategories:\n  \"core:prose-craft\": \"off\"\n".to_owned(),
+        )],
+    );
+    fs::write(
+        sandbox.project().join("doc.md"),
+        "---\nslopvac:\n  v: 3\n  genre: acme:g\n---\n# Title\n\nWe utilize this to leverage \
+         synergy. It is worth noting that this is a game-changer.\n",
+    )
+    .unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(report_genre(&report), "acme:g", "{report}\n{stderr}");
+    assert_eq!(
+        ignored_settings(&report),
+        [json!({"plugin": "acme", "key": "core:prose-craft"})],
+        "{report}"
+    );
+    assert!(
+        rule_ids(&report)
+            .iter()
+            .any(|id| id.starts_with("core:prose-craft.")),
+        "{report}"
+    );
+}
+
+/// A plugin style applies only when `styles` lists it, as a core style does, so a plugin that
+/// provides a style the config does not list gets no notice, and the run is complete.
+#[test]
+fn a_plugin_style_that_the_config_does_not_list_gives_no_notice() {
+    let sandbox = acme_with("", &[("styles/s.toml", STYLE.to_owned())]);
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_eq!(
-        not_applied_data(&report),
-        [json!({"plugin": "beta", "kinds": ["style"]})],
-        "{report}"
-    );
-    assert_eq!(
-        rule_ids(&report)
-            .iter()
-            .filter(|id| *id == "acme:c.hit")
-            .count(),
-        1,
-        "{report}"
-    );
-    assert_eq!(code, Some(2), "{stderr}");
+    assert_complete(code, Some(&report), &stderr);
 }
 
 /// How a test damages the cached revocation list.
@@ -2455,7 +2511,13 @@ fn a_reference_to_a_plugin_the_run_does_not_list_is_refused(
     #[case] config: &str,
     #[case] code: &str,
 ) {
-    let sandbox = acme_with(config, &[("genres/g.yaml", strict_genre("c"))]);
+    let sandbox = acme_with(
+        config,
+        &[
+            ("categories/c.json", category()),
+            ("genres/g.yaml", strict_genre("c")),
+        ],
+    );
 
     let (exit, report, stderr) = sandbox.lint();
 

@@ -3,6 +3,7 @@
 //! set, once, and every settings group shares its rule sets.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use slopvac_config::LoadedConfig;
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
@@ -110,10 +111,11 @@ impl RunPlugins {
         )
         .map_err(|error| refusal(error, &trusted_env, &self.root))?;
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
-        let context = RunContext::of(&packs)?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
+        let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
+        let context = RunContext::of(Arc::new(packs))?;
         Ok(Synced {
-            sets: packs.into_rule_sets().into_iter().skip(1).collect(),
+            sets,
             not_applied,
             context: Some(context),
         })
@@ -124,7 +126,7 @@ impl RunPlugins {
 #[derive(Debug, Default)]
 pub(crate) struct Synced {
     /// The rule set of each plugin, in dependency order.
-    pub(crate) sets: Vec<RuleSet>,
+    pub(crate) sets: Vec<Arc<RuleSet>>,
     /// Each listed plugin that provides files the run does not apply.
     pub(crate) not_applied: Vec<PluginContentNotAppliedNoticeData>,
     /// The genres and taggers of the run, or `None` when no plugin loaded and the engine's

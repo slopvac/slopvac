@@ -70,6 +70,34 @@ impl Setting {
             source: bare_source(layer),
         }
     }
+
+    /// Qualify a bare `categories` or `rules` key of this setting to `plugin`, the plugin that
+    /// supplies the preset layer it belongs to. A key written `<plugin>:<key>` keeps its plugin,
+    /// and a setting under any other table is unchanged.
+    pub fn qualify_to(&mut self, plugin: &str) {
+        if let [head, key, ..] = self.path.as_mut_slice()
+            && (head == "categories" || head == "rules")
+            && !key.contains(':')
+        {
+            *key = format!("{plugin}:{key}");
+        }
+    }
+
+    /// The `categories` or `rules` key of this setting when it is qualified to a plugin other
+    /// than `plugin`, core included. A plugin's preset layer may set only its own plugin's keys
+    /// (threat-model.md, X6).
+    #[must_use]
+    pub fn foreign_key(&self, plugin: &str) -> Option<&str> {
+        match self.path.as_slice() {
+            [head, key, ..]
+                if (head == "categories" || head == "rules")
+                    && key.split_once(':').is_some_and(|(owner, _)| owner != plugin) =>
+            {
+                Some(key)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The path as dotted text, quoting segments that hold a dot or colon.

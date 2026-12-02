@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use slopvac_config::Presets;
 use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::locale::spelling_rules;
 use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings};
@@ -18,6 +19,7 @@ use slopvac_packs::{Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
+use crate::lint_settings::ShippedPresets;
 use crate::spelling::Spelling;
 
 mod messages;
@@ -207,6 +209,8 @@ pub(crate) struct RunContext {
     tagger: Arc<TagRegistry>,
     /// The genre names of the run's packs, the core's included, with who supplies each.
     names: Arc<Registry<()>>,
+    /// The styles, genre chains and configs of the run's packs, the core's included.
+    presets: Arc<ShippedPresets>,
 }
 
 impl std::fmt::Debug for RunContext {
@@ -222,10 +226,11 @@ impl std::fmt::Debug for RunContext {
 impl RunContext {
     /// The genres and taggers of a run over `packs`: the built-in genres under their bare ids
     /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
+    /// The run's presets keep `packs`.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted.
-    pub(crate) fn of(packs: &Packs) -> Result<Self, CliError> {
+    pub(crate) fn of(packs: Arc<Packs>) -> Result<Self, CliError> {
         let unavailable = |e: slopvac_context::Error| {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
@@ -233,7 +238,13 @@ impl RunContext {
             genres: Arc::new(packs.genre_registry().map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
             names: Arc::new(packs.genre_names()),
+            presets: Arc::new(ShippedPresets::new(packs)),
         })
+    }
+
+    /// The styles, genre chains and configs of the run's packs.
+    pub(crate) fn presets(&self) -> &(dyn Presets + Send + Sync) {
+        self.presets.as_ref()
     }
 
     /// The genres of the run.
@@ -309,7 +320,7 @@ impl Catalog {
         let mut catalog = Self::load()?;
         let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
         let synced = plugins.load(reserved, &built_in)?;
-        catalog.sets.extend(synced.sets.into_iter().map(Arc::new));
+        catalog.sets.extend(synced.sets);
         catalog.content_not_applied = synced.not_applied;
         catalog.context = synced.context;
         Ok(catalog)
@@ -382,6 +393,15 @@ impl Catalog {
     /// their built-in ones.
     pub(crate) const fn context(&self) -> Option<&RunContext> {
         self.context.as_ref()
+    }
+
+    /// The styles, genre chains and configs that the run's settings resolve with: its packs',
+    /// or the core pack's when no plugin loaded.
+    pub(crate) fn presets(&self) -> &(dyn Presets + Send + Sync) {
+        match &self.context {
+            Some(context) => context.presets(),
+            None => crate::lint_settings::presets(),
+        }
     }
 
     /// The engine for a group of documents: the sets for `spelling`, `settings`, the terms
