@@ -253,6 +253,9 @@ fn a_core_genre_keeps_its_core_parent_chain_in_a_run_with_a_plugin() {
         .find(|s| s.path == ["rules", FUTURE_TENSE])
         .unwrap();
     assert_eq!(future_tense.value, json!("off"));
+    // A core genre keeps its profile: only a plugin genre's profile is dropped.
+    let profile = chain[0].iter().find(|s| s.path == ["profile", "name"]);
+    assert_eq!(profile.map(|s| &s.value), Some(&json!("normal")));
     assert_eq!(
         future_tense.source,
         at(

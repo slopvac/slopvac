@@ -2515,13 +2515,14 @@ fn a_plugin_style_that_the_config_lists_applies(#[case] listed: &str) {
 }
 
 /// A plugin genre that the config assigns in `[[genres]]`, or that the document names, applies
-/// its `profile` and `categories` through the genre chain: the document takes the strict
-/// profile, the bare category key `c` turns the plugin's own category off, and the run is
-/// complete.
+/// its `categories` through the genre chain: the bare category key `c` turns the plugin's own
+/// category off. Its `profile` is a global setting that sets the core gates and budgets, so the
+/// run drops it with a `plugin-setting-ignored` warning that names the key `profile`, the
+/// document keeps its default profile, and the run exits 0.
 #[rstest]
 #[case::config("[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"acme:g\"\n", None)]
 #[case::front_matter("", Some("acme:g"))]
-fn a_plugin_genre_applies_its_profile_and_categories(
+fn a_plugin_genre_applies_its_categories_and_its_profile_is_ignored(
     #[case] config: &str,
     #[case] named: Option<&str>,
 ) {
@@ -2541,9 +2542,15 @@ fn a_plugin_genre_applies_its_profile_and_categories(
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_complete(code, Some(&report), &stderr);
+    assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(report_genre(&report), "acme:g", "{report}");
-    assert_eq!(report["documents"][0]["profile"], "strict", "{report}");
+    assert_eq!(
+        ignored_settings(&report),
+        [json!({"plugin": "acme", "key": "profile"})],
+        "{report}"
+    );
+    assert_ne!(report["documents"][0]["profile"], "strict", "{report}");
+    assert!(report["documents"][0]["profile"].is_string(), "{report}");
     assert_eq!(hits(&report), 0, "{report}");
 }
 
