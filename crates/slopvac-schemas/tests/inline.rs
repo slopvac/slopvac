@@ -117,9 +117,56 @@ fn an_unused_recursive_def_on_the_inline_list_is_dropped_without_expanding_it() 
     assert_eq!(schema["properties"]["a"], json!({"type": "string"}));
 }
 
+/// A shape that refers to `A`, with the given inlined definitions.
+fn refers_to_a(defs: Value) -> Value {
+    let mut schema = json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/A"}}});
+    schema["$defs"] = defs;
+    schema
+}
+
+fn a_self_alias() -> Value {
+    refers_to_a(json!({"A": {"$ref": "#/$defs/A"}}))
+}
+
+fn an_alias_pair() -> Value {
+    refers_to_a(json!({"A": {"$ref": "#/$defs/B"}, "B": {"$ref": "#/$defs/A"}}))
+}
+
+fn an_alias_chain_of_three() -> Value {
+    refers_to_a(json!({
+        "A": {"$ref": "#/$defs/B"},
+        "B": {"$ref": "#/$defs/C"},
+        "C": {"$ref": "#/$defs/A"},
+    }))
+}
+
+/// A reference to `Id` with a sibling that refers to `Id` again: two finite expansions.
+fn a_reference_with_a_sibling_to_the_same_def() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"a": {"$ref": "#/$defs/Id", "allOf": [{"$ref": "#/$defs/Id"}]}},
+        "$defs": {"Id": {"type": "string"}},
+    })
+}
+
+#[test]
+fn a_sibling_that_refers_to_the_same_def_is_not_recursion() {
+    let schema = generated(artifact(
+        &["Id"],
+        a_reference_with_a_sibling_to_the_same_def,
+    ));
+    assert_eq!(
+        schema["properties"]["a"],
+        json!({"type": "string", "allOf": [{"type": "string"}]})
+    );
+}
+
 #[rstest]
 #[case::itself(&["Tree"], a_used_recursive_def, "Tree")]
 #[case::a_pair(&["A", "B"], a_mutually_recursive_pair, "A")]
+#[case::a_self_alias(&["A"], a_self_alias, "A")]
+#[case::an_alias_pair(&["A", "B"], an_alias_pair, "A")]
+#[case::an_alias_chain_of_three(&["A", "B", "C"], an_alias_chain_of_three, "A")]
 fn inlining_a_recursive_def_that_is_used_fails_with_a_typed_error(
     #[case] inline: &'static [&'static str],
     #[case] build: fn() -> Value,

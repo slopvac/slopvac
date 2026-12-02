@@ -254,18 +254,25 @@ impl Inliner<'_> {
             return;
         }
         map.remove("$ref");
-        let siblings = std::mem::take(map);
+        // The siblings come from the caller, so they are walked with the caller's stack.
+        let mut siblings = std::mem::take(map);
+        self.members(&mut siblings);
         // The definition's own value of each annotation that a sibling replaces.
         let own: Vec<(String, Option<Value>)> = siblings
             .keys()
             .filter(|key| ANNOTATIONS.contains(&key.as_str()))
             .map(|key| (key.clone(), body.get(key).cloned()))
             .collect();
-        *map = body;
-        map.extend(siblings);
+        // The body is walked whole with `def` on the stack, so a body that is itself a
+        // reference (an alias) is replaced too, and an alias cycle back to `def` is refused.
         self.expanding.push(def);
-        self.members(map);
+        let mut body = Value::Object(body);
+        self.expand(&mut body);
         let def = self.expanding.pop().unwrap_or_default();
+        if let Value::Object(body) = body {
+            *map = body;
+        }
+        map.extend(siblings);
         let mut copy = map.clone();
         for (key, value) in own {
             match value {

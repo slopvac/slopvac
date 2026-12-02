@@ -187,26 +187,28 @@ fn drifted_rules_output() -> Value {
     drift_category_id((real("rules-output.schema.json").build)())
 }
 
-/// Give every reference to `CategoryId` a `pattern` of its own beside it.
-fn add_sibling_pattern(schema: &mut Value) {
+/// Give the first reference to `CategoryId` found a `pattern` of its own beside it, and leave
+/// every other reference as it is. Returns whether it found one.
+fn add_sibling_pattern(schema: &mut Value) -> bool {
     match schema {
         Value::Object(map) => {
             if map.get("$ref").and_then(Value::as_str) == Some("#/$defs/CategoryId") {
                 map.insert("pattern".into(), "^drifted$".into());
+                return true;
             }
-            map.values_mut().for_each(add_sibling_pattern);
+            map.values_mut().any(add_sibling_pattern)
         }
-        Value::Array(items) => items.iter_mut().for_each(add_sibling_pattern),
-        _ => {}
+        Value::Array(items) => items.iter_mut().any(add_sibling_pattern),
+        _ => false,
     }
 }
 
+/// rules-output with one `CategoryId` site changed, so a check that compares only one copy
+/// per definition can miss it.
 fn rules_output_with_a_sibling_pattern() -> Value {
     let mut schema = (real("rules-output.schema.json").build)();
-    let before = schema.clone();
-    add_sibling_pattern(&mut schema);
-    assert_ne!(
-        schema, before,
+    assert!(
+        add_sibling_pattern(&mut schema),
         "rules-output has no reference to CategoryId"
     );
     schema
