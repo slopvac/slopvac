@@ -928,6 +928,7 @@ fn lint_with(
                 output::deliver(m, refusal, out, err_out)?;
             } else {
                 let document = crate::explain_config::Document::new(explained.inputs)
+                    .with_content_not_applied(explained.content_not_applied)
                     .render()
                     .map_err(|err| IoMessage::render_failed(err.to_string()))?;
                 write_stdout(out, document.as_bytes())?;

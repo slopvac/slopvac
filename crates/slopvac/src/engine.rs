@@ -120,6 +120,9 @@ pub struct ExplainOutcome {
     pub inputs: Vec<crate::explain_config::ExplainInput>,
     /// Inputs that could not be read, or a failure that stopped the run.
     pub incomplete: Vec<CliError>,
+    /// The listed synced plugins whose files of some kinds the run does not apply, in the
+    /// order the root config lists them. They leave the explanation complete.
+    pub content_not_applied: Vec<slopvac_model::PluginContentNotAppliedNoticeData>,
     /// What `lint` would report when the run could not start, as when a config cannot be
     /// read. `--format json` prints it as `lint --format json` does.
     pub refusal: Option<RunOutcome>,
@@ -214,6 +217,19 @@ impl Run {
                 data: serde_json::Map::new(),
             });
             self.incomplete.push(CliError::new(e.code, e.escaped));
+        }
+    }
+
+    /// Report each listed synced plugin whose files of some kinds the run does not apply: a
+    /// warning notice at the root of the report, and an exit-2 error while such content makes
+    /// the run incomplete.
+    fn content_not_applied(&mut self, rules: &Catalog) {
+        for data in rules.content_not_applied() {
+            if crate::rule_catalog::MAKES_RUN_INCOMPLETE {
+                self.incomplete
+                    .push(crate::rule_catalog::content_error(data));
+            }
+            self.notices.push(crate::rule_catalog::content_notice(data));
         }
     }
 
@@ -510,7 +526,10 @@ impl Linter for EngineLinter {
         // a link cannot move a fix elsewhere.
         let root = request.fix.then(|| Root::open(&request.root));
         match prepare(request, &mut run, Purpose::Match) {
-            Ok((rules, items)) => lint_items(request, root.as_ref(), items, &rules, run),
+            Ok((rules, items)) => {
+                run.content_not_applied(&rules);
+                lint_items(request, root.as_ref(), items, &rules, run)
+            }
             Err(err) => failed(request, run, &err),
         }
     }
@@ -592,10 +611,19 @@ impl Linter for EngineLinter {
                 Err(err) => run.incomplete.push(err),
             }
         }
+        // One line per plugin, after the inputs, with the text of the lint notice.
+        for data in catalog.content_not_applied() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&crate::rule_catalog::content_message(data));
+            text.push('\n');
+        }
         ExplainOutcome {
             text,
             inputs,
             incomplete: run.incomplete,
+            content_not_applied: catalog.content_not_applied().to_vec(),
             refusal: None,
         }
     }
