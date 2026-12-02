@@ -3,6 +3,8 @@
 
 mod fixture;
 
+use std::fmt::Write as _;
+
 use fixture::{written, zero_bomb_beside};
 use rstest::rstest;
 use slopvac_office::{Check, Limits, ReadError, probe_markers};
@@ -19,9 +21,11 @@ fn content_types(overrides: &[&str]) -> Vec<u8> {
         r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>"#,
     );
     for (i, content_type) in overrides.iter().enumerate() {
-        part.push_str(&format!(
+        write!(
+            part,
             r#"<Override PartName="/part{i}.xml" ContentType="{content_type}"/>"#
-        ));
+        )
+        .expect("write to a String");
     }
     part.push_str("</Types>");
     part.into_bytes()
