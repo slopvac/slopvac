@@ -1,7 +1,7 @@
 //! The `slopvac plugins` command group: its clap tree, the context the binary builds and the
 //! subcommands that run on the library.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -30,8 +30,8 @@ use crate::pyenv::{EnvStore, PythonRuntime};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
-    Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, Syncer,
-    status, status_with_python, update_notices,
+    Change, Network, PackState, PackStatus, PythonBuild, PythonState, Store, SyncError, SyncReport,
+    Syncer, status, status_with_python, update_notices,
 };
 use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
@@ -217,7 +217,6 @@ pub struct Runner<'a> {
     loader: Option<&'a dyn PluginLoader>,
     python: Option<PythonBuild<'a>>,
     envs: Option<&'a EnvStore>,
-    executables: BTreeMap<PackId, HashSet<String>>,
     locked: bool,
     indexes: Vec<IndexSpec>,
     index_cache: Option<IndexCache>,
@@ -249,7 +248,6 @@ impl<'a> Runner<'a> {
             loader: None,
             python: None,
             envs: None,
-            executables: BTreeMap::new(),
             locked: false,
             indexes: vec![IndexSpec::default_index()],
             index_cache: None,
@@ -342,14 +340,6 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_envs(mut self, envs: &'a EnvStore) -> Self {
         self.envs = Some(envs);
-        self
-    }
-
-    /// The files that become executable in each plugin's tree, by plugin id, as the plugin
-    /// manifests declare them. `sync` extracts a native archive plugin with exactly these.
-    #[must_use]
-    pub fn with_executables(mut self, executables: BTreeMap<PackId, HashSet<String>>) -> Self {
-        self.executables = executables;
         self
     }
 
@@ -1112,20 +1102,43 @@ fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
         }
     }
     let store = Store::new(&runner.dirs.cache_dir);
-    let mut syncer = Syncer::new(
-        &store,
+    let report = syncer(runner, &store)
+        .sync(&lock)
+        .map_err(|e| RunError::Failed {
+            source: cause::sync(&runner.dirs.project_root, &e),
+        })?;
+    say_sync(out, &report)?;
+    Ok(0)
+}
+
+/// The updater that `update` resolves with.
+fn updater<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Updater<'r> {
+    let updater = Updater::new(store, runner.network, runner.policy, runner.revocations);
+    #[cfg(feature = "test-support")]
+    let updater = match runner.host_api {
+        Some(api) => updater.with_host_api(api),
+        None => updater,
+    };
+    updater
+}
+
+/// The syncer that `sync` installs with.
+fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
+    let syncer = Syncer::new(
+        store,
         runner.network,
         runner.policy,
         &runner.dirs.project_root,
         runner.revocations,
     );
-    if let Some(python) = runner.python {
-        syncer = syncer.with_python(python);
+    match runner.python {
+        Some(python) => syncer.with_python(python),
+        None => syncer,
     }
-    syncer = syncer.with_executables(runner.executables.clone());
-    let report = syncer.sync(&lock).map_err(|e| RunError::Failed {
-        source: cause::sync(&runner.dirs.project_root, &e),
-    })?;
+}
+
+/// One line per installed plugin, then the revocation notices.
+fn say_sync(out: &mut dyn Write, report: &SyncReport) -> Result<(), RunError> {
     for p in &report.packs {
         let change = match p.change {
             Change::Installed => CliText::ChangeInstalled,
@@ -1150,8 +1163,7 @@ fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
             )?;
         }
     }
-    notices(out, &report.notices)?;
-    Ok(0)
+    notices(out, &report.notices)
 }
 
 fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
@@ -1192,13 +1204,7 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
     }
     let ranges = runner.ranges();
     let store = Store::new(&runner.dirs.cache_dir);
-    let updater = Updater::new(&store, runner.network, runner.policy, runner.revocations);
-    #[cfg(feature = "test-support")]
-    let updater = match runner.host_api {
-        Some(api) => updater.with_host_api(api),
-        None => updater,
-    };
-    let report = updater
+    let report = updater(runner, &store)
         .update(&runner.dirs.project_root, &ranges, &ids)
         .map_err(|e| RunError::Failed {
             source: cause::update(&runner.dirs.project_root, &e),

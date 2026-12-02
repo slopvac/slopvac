@@ -14,7 +14,6 @@ mod oci_server;
 mod revocations;
 mod support;
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::Write as _;
 use std::path::Path;
@@ -679,7 +678,6 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
     let out = extract_targz(
         targz(&[("plugin.py", b"print('hi')\n")]).as_slice(),
         dir,
-        &HashSet::new(),
         Limits::default(),
     )
     .unwrap();

@@ -34,6 +34,7 @@ const RUN_ERROR: Source = ("slopvac-plugins", "RunError");
 const HOST_MESSAGE: Source = ("slopvac-plugins", "HostMessage");
 const SEARCH_NOTICE: Source = ("slopvac-plugins", "SearchNotice");
 const PACK_MESSAGE: Source = ("slopvac-packs", "PackMessage");
+const RULE_CATALOG_NOTICE: Source = ("rule catalog notices", "RuleCatalogNotice");
 
 /// Engine notices that the lint-notice table leaves out, with the reason.
 const LINT_NOTICE_EXCLUDED: &[(&str, &str)] = &[
@@ -167,7 +168,8 @@ fn the_section_has_no_table_row_outside_the_blocks() {
 
 #[test]
 fn the_lint_notice_table_lists_every_engine_notice() {
-    let expected = whole(ENGINE_NOTICE, LINT_NOTICE_EXCLUDED);
+    let mut expected = whole(ENGINE_NOTICE, LINT_NOTICE_EXCLUDED);
+    expected.extend(whole(RULE_CATALOG_NOTICE, LINT_NOTICE_EXCLUDED));
     assert_eq!(differences("lint-notices", &expected), Vec::<String>::new());
 }
 
@@ -210,7 +212,7 @@ fn no_host_message_code_has_a_row_in_section_3_5() {
 }
 
 #[rstest]
-#[case::lint_notices("lint-notices", &[ENGINE_NOTICE], LINT_NOTICE_EXCLUDED)]
+#[case::lint_notices("lint-notices", &[ENGINE_NOTICE, RULE_CATALOG_NOTICE], LINT_NOTICE_EXCLUDED)]
 #[case::sync_trust("sync-trust", &[SYNC_MESSAGE, TRUST_MESSAGE], SYNC_TRUST_EXCLUDED)]
 fn an_excluded_code_is_defined_by_its_enums_and_has_no_row(
     #[case] block: &str,

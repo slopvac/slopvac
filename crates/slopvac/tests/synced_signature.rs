@@ -1,5 +1,6 @@
 //! A synced data plugin in a namespace with a pinned key loads only when its cached signature
-//! verifies against that key. The loader reads the signer from the verified bytes.
+//! verifies against that key. The loader reads the signer from the verified bytes. A signed
+//! plugin, data or code, that the cached revocation list names does not load.
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -9,7 +10,7 @@
 #[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
 mod signed_fixture;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -18,6 +19,7 @@ use slopvac_model::PackId;
 use slopvac_packs::{SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, load_synced};
 use slopvac_plugins::extract::{Limits, extract_targz};
 use slopvac_plugins::lock::Lockfile;
+use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, PublicKey};
 use slopvac_plugins::sync::Store;
 
@@ -31,12 +33,24 @@ const FILES: [(&str, &[u8]); 2] = [
     ("slopvac-plugin.toml", MANIFEST.as_bytes()),
     ("categories/c.json", CATEGORY.as_bytes()),
 ];
+const CODE_MANIFEST: &str = "schema_version = 3\nid = \"rulepack\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+    kind = \"code\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n\n[plugin]\n\
+    command = \"bin/rulepack\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
+/// The files of `rulepack` as a code plugin.
+const CODE_FILES: [(&str, &[u8]); 3] = [
+    ("slopvac-plugin.toml", CODE_MANIFEST.as_bytes()),
+    ("categories/c.json", CATEGORY.as_bytes()),
+    ("bin/rulepack", b""),
+];
+/// The clock of a load, after the cached list was issued and before it expires.
+const NOW: &str = "2026-11-29T00:00:00Z";
 
 /// A store that holds `rulepack` the way a sync of the artifact `key` signed leaves it: the
 /// manifest, the layer, the statement and the signature in the blobs, and the tree.
 struct World {
     dir: tempfile::TempDir,
     published: signed_fixture::Published,
+    kind: &'static str,
 }
 
 impl World {
@@ -46,15 +60,40 @@ impl World {
         ))
     }
 
+    /// As [`Self::signed_by`], for `rulepack` of `kind`, `data` or `code`.
+    fn signed_as_kind(key: &signed_fixture::Key, kind: &'static str) -> Self {
+        if kind == "data" {
+            return Self::signed_by(key);
+        }
+        let published = signed_fixture::publish_as(
+            signed_fixture::CODE_TYPE,
+            key,
+            "acme",
+            "rulepack",
+            "1.0.0",
+            NOT_BEFORE,
+            &CODE_FILES,
+        );
+        Self::holding_files(published, "code", &CODE_FILES)
+    }
+
     /// A store that holds `published` the way a sync leaves it, with the tree of [`FILES`].
     fn holding(published: signed_fixture::Published) -> Self {
+        Self::holding_files(published, "data", &FILES)
+    }
+
+    /// A store that holds `published`, a plugin of `kind`, with the tree of `files`.
+    fn holding_files(
+        published: signed_fixture::Published,
+        kind: &'static str,
+        files: &[(&str, &[u8])],
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = dir.path().join("store");
         published.cache_into(&store);
         let done = extract_targz(
-            &signed_fixture::targz(&FILES)[..],
+            &signed_fixture::targz(files)[..],
             &dir.path().join("scratch"),
-            &HashSet::<String>::new(),
             Limits::default(),
         )
         .unwrap();
@@ -67,7 +106,26 @@ impl World {
                 .join(format!("tree-{}", done.hash.hex())),
         )
         .unwrap();
-        Self { dir, published }
+        Self {
+            dir,
+            published,
+            kind,
+        }
+    }
+
+    /// The revocation cache of the load, verified by `root`. Nothing is cached until a test
+    /// writes [`Revocations::cache_file`].
+    fn revocations(&self, root: &signed_fixture::Key) -> Revocations {
+        let source =
+            slopvac_plugins::oci::Reference::parse(slopvac_plugins::revoke::DEFAULT_SOURCE)
+                .unwrap();
+        Revocations::new(
+            self.dir.path().join("state"),
+            vec![root.public()],
+            source,
+            NOW,
+        )
+        .unwrap()
     }
 
     fn store(&self) -> Store {
@@ -81,13 +139,17 @@ impl World {
 
     /// As [`Self::lock`], with a source in `namespace`.
     fn lock_in(&self, namespace: &str, signature: &str) -> Lockfile {
-        Lockfile::parse(&format!(
-            "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+        Lockfile::parse(&self.lock_text(namespace, signature)).unwrap()
+    }
+
+    /// The text of the lock that [`Self::lock_in`] parses.
+    fn lock_text(&self, namespace: &str, signature: &str) -> String {
+        format!(
+            "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"{}\"\nversion = \"1.0.0\"\n\
              slopvac_api = 1\nsource = \"oci://{REGISTRY}/{namespace}/rulepack:1.0.0\"\n\
              digest = \"{}\"\n{signature}",
-            self.published.digest
-        ))
-        .unwrap()
+            self.kind, self.published.digest
+        )
     }
 
     /// Every file of the store, by path, with its bytes.
@@ -133,13 +195,26 @@ fn pinned(keys: &[PublicKey]) -> KeyPolicy {
 }
 
 fn load(w: &World, lock: &Lockfile, policy: &KeyPolicy) -> Result<Vec<String>, SyncedError> {
+    let no_list = w.revocations(&signed_fixture::Key::secondary());
+    load_with(w, lock, policy, &NoTrust, &no_list)
+}
+
+/// As [`load`], with the answers of `trust` and the revocation cache `revocations`.
+fn load_with(
+    w: &World,
+    lock: &Lockfile,
+    policy: &KeyPolicy,
+    trust: &dyn TrustQuery,
+    revocations: &Revocations,
+) -> Result<Vec<String>, SyncedError> {
     load_synced(
         &[PackId::new("rulepack").unwrap()],
         lock,
         w.dir.path(),
         &w.store(),
-        &NoTrust,
+        trust,
         policy,
+        revocations,
     )
     .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
 }
@@ -367,4 +442,325 @@ fn a_first_party_lock_entry_that_names_another_key_is_refused_by_key_selection()
         &[&compiled.public().key_id(), &other.public().key_id()],
     );
     assert_eq!(w.store_bytes(), before, "the load changed the store");
+}
+
+/// A trust store that trusts every code plugin the load asks about.
+struct TrustAll;
+
+impl TrustQuery for TrustAll {
+    fn trust(&self, _subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        Ok(Trust::Trusted)
+    }
+}
+
+/// What the revocation cache holds when the load runs.
+#[derive(Clone, Copy, Debug)]
+enum Cached {
+    /// A list that names the locked manifest digest.
+    Digest,
+    /// A list that names the key id the lock entry records for its signature.
+    Key,
+    /// A list that no root key signed, so it does not verify.
+    Unverified,
+    /// A list in a file that cannot be read.
+    Unreadable,
+}
+
+/// The list root of these tests. The publisher key is [`signed_fixture::Key::primary`].
+fn list_root() -> signed_fixture::Key {
+    signed_fixture::Key::secondary()
+}
+
+/// Fill the revocation cache of `revocations` as `cached` says, for the plugin `w` holds.
+/// An unreadable cache is a directory at the cache path, which fails to read for every user,
+/// root included.
+fn cache(w: &World, revocations: &Revocations, cached: Cached) {
+    let file = revocations.cache_file();
+    let key_id = w.published.key_id.as_str();
+    let digest = w.published.digest.as_str();
+    match cached {
+        Cached::Digest => signed_fixture::cache_revocations(&file, &list_root(), &[], &[digest]),
+        Cached::Key => signed_fixture::cache_revocations(&file, &list_root(), &[key_id], &[]),
+        // The publisher key is no root of the list.
+        Cached::Unverified => signed_fixture::cache_revocations(
+            &file,
+            &signed_fixture::Key::primary(),
+            &[key_id],
+            &[digest],
+        ),
+        Cached::Unreadable => {
+            fs::create_dir_all(&file).unwrap();
+        }
+    }
+}
+
+/// A load refuses a plugin whose locked artifact or signing key the cached revocation list
+/// names, data and trusted code alike, with `plugin-revoked`. A cached list that does not
+/// verify or cannot be read stops the load with `revocation-cache-invalid`, as its code alone,
+/// because the cache's own detail names the state directory (policies section 1.7). Nothing
+/// of the plugin loads, and the trust store is not what refuses it.
+#[rstest::rstest]
+#[case::data_named_by_digest("data", Cached::Digest)]
+#[case::data_named_by_key("data", Cached::Key)]
+#[case::data_with_an_unverified_list("data", Cached::Unverified)]
+#[case::data_with_an_unreadable_list("data", Cached::Unreadable)]
+#[case::trusted_code_named_by_digest("code", Cached::Digest)]
+#[case::trusted_code_named_by_key("code", Cached::Key)]
+#[case::trusted_code_with_an_unverified_list("code", Cached::Unverified)]
+#[case::trusted_code_with_an_unreadable_list("code", Cached::Unreadable)]
+fn a_load_refuses_a_plugin_the_cached_revocation_list_names_or_a_damaged_list(
+    #[case] kind: &'static str,
+    #[case] cached: Cached,
+) {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, kind);
+    let lock = w.lock(&signature_table(&publisher.public().key_id()));
+    let revocations = w.revocations(&list_root());
+    cache(&w, &revocations, cached);
+
+    let result = load_with(
+        &w,
+        &lock,
+        &pinned(&[publisher.public()]),
+        &TrustAll,
+        &revocations,
+    );
+
+    let revoked = |what: String| format!("plugin `rulepack`: {what} is on the revocation list");
+    let (code, text) = match cached {
+        Cached::Digest => (
+            "plugin-revoked",
+            revoked(format!("artifact {}", w.published.digest)),
+        ),
+        Cached::Key => (
+            "plugin-revoked",
+            revoked(format!("publisher key {}", w.published.key_id)),
+        ),
+        Cached::Unverified | Cached::Unreadable => (
+            "revocation-cache-invalid",
+            "revocation-cache-invalid".to_owned(),
+        ),
+    };
+    assert_eq!(result.as_ref().ok(), None, "nothing from the plugin loads");
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some(code), "{err}");
+    assert_eq!(err.to_string(), text);
+    let state = w.dir.path().to_string_lossy().into_owned();
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        let shown = e.to_string();
+        assert!(
+            !shown.contains(&state),
+            "names the state directory: {shown}"
+        );
+        assert!(!shown.contains(" /") && !shown.starts_with('/'), "{shown}");
+        next = e.source();
+    }
+}
+
+/// With no revocation list cached, as on a machine that never fetched one, a signed data
+/// plugin and a trusted code plugin load (threat model R3).
+#[rstest::rstest]
+#[case::data("data")]
+#[case::trusted_code("code")]
+fn a_plugin_loads_when_no_revocation_list_is_cached(#[case] kind: &'static str) {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, kind);
+    let lock = w.lock(&signature_table(&publisher.public().key_id()));
+    let revocations = w.revocations(&list_root());
+
+    let loaded = load_with(
+        &w,
+        &lock,
+        &pinned(&[publisher.public()]),
+        &TrustAll,
+        &revocations,
+    )
+    .unwrap();
+
+    assert_eq!(loaded, ["rulepack"]);
+}
+
+/// A trust store that sees a list that a refresh cached after the load's own check: it writes
+/// a list that names the artifact into the cache, as the refresh would, and answers that the
+/// plugin is revoked.
+struct RevokedWhileAsked<'a> {
+    revocations: &'a Revocations,
+    digest: &'a str,
+}
+
+impl TrustQuery for RevokedWhileAsked<'_> {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        signed_fixture::cache_revocations(
+            &self.revocations.cache_file(),
+            &list_root(),
+            &[],
+            &[self.digest],
+        );
+        Ok(Trust::Revoked(slopvac_plugins::sync::revoked_refusal(
+            subject.locked,
+        )))
+    }
+}
+
+/// A trust store that answers revoked makes the load refuse the code plugin as revoked, under
+/// the text of the list, and not as untrusted, which `plugins trust` cannot mend.
+#[test]
+fn a_code_plugin_the_trust_store_finds_revoked_is_refused_as_revoked() {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, "code");
+    let lock = w.lock(&signature_table(&publisher.public().key_id()));
+    let revocations = w.revocations(&list_root());
+    let trust = RevokedWhileAsked {
+        revocations: &revocations,
+        digest: &w.published.digest,
+    };
+
+    let result = load_with(
+        &w,
+        &lock,
+        &pinned(&[publisher.public()]),
+        &trust,
+        &revocations,
+    );
+
+    let err = result.unwrap_err();
+    assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "plugin `rulepack`: artifact {} is on the revocation list",
+            w.published.digest
+        )
+    );
+}
+
+/// The other check that a revoked entry also fails in the refusal-order table below.
+#[derive(Clone, Copy, Debug)]
+enum AlsoFails {
+    /// The lock entry targets an extension API this build does not implement.
+    Api,
+    /// The policy pins no key for the entry's registry host and namespace.
+    Pin,
+    /// The store holds no installed tree for the entry.
+    Tree,
+}
+
+/// The revocation check runs before every other check of a locked plugin: an entry that the
+/// cached list names is refused with `plugin-revoked` even when it would also fail the API
+/// check, the pin check or the tree lookup.
+#[rstest::rstest]
+#[case::data_with_an_unsupported_api("data", AlsoFails::Api)]
+#[case::data_with_no_pin_for_its_key("data", AlsoFails::Pin)]
+#[case::data_with_no_installed_tree("data", AlsoFails::Tree)]
+#[case::trusted_code_with_an_unsupported_api("code", AlsoFails::Api)]
+#[case::trusted_code_with_no_pin_for_its_key("code", AlsoFails::Pin)]
+#[case::trusted_code_with_no_installed_tree("code", AlsoFails::Tree)]
+fn a_revoked_entry_that_also_fails_another_check_is_refused_as_revoked(
+    #[case] kind: &'static str,
+    #[case] also: AlsoFails,
+) {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, kind);
+    let mut text = w.lock_text("acme", &signature_table(&publisher.public().key_id()));
+    let mut policy = pinned(&[publisher.public()]);
+    match also {
+        AlsoFails::Api => text = text.replace("slopvac_api = 1", "slopvac_api = 2"),
+        AlsoFails::Pin => policy = KeyPolicy::default(),
+        // The store's trees are read-only, so they are moved aside rather than removed.
+        AlsoFails::Tree => {
+            let store = w.dir.path().join("store");
+            fs::rename(store.join("trees"), store.join("trees-aside")).unwrap();
+        }
+    }
+    let lock = Lockfile::parse(&text).unwrap();
+    let revocations = w.revocations(&list_root());
+    cache(&w, &revocations, Cached::Digest);
+
+    let err = load_with(&w, &lock, &policy, &TrustAll, &revocations).unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
+}
+
+/// A trust store that answers that the plugin is revoked, whatever the cache holds.
+struct AnswersRevoked;
+
+impl TrustQuery for AnswersRevoked {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        Ok(Trust::Revoked(slopvac_plugins::sync::revoked_refusal(
+            subject.locked,
+        )))
+    }
+}
+
+/// When the trust store answers revoked but the cached list, read again, names neither the
+/// artifact nor the key, the load still refuses the code plugin as revoked: the answer that
+/// made the decision stands, and the refusal never downgrades to `plugin-untrusted`
+/// (threat model TM-26, section 7.4).
+#[test]
+fn a_code_plugin_the_trust_store_finds_revoked_but_the_list_does_not_name_is_refused_as_revoked() {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, "code");
+    let lock = w.lock(&signature_table(&publisher.public().key_id()));
+    let revocations = w.revocations(&list_root());
+    let other = format!("sha256:{}", "f".repeat(64));
+    signed_fixture::cache_revocations(
+        &revocations.cache_file(),
+        &list_root(),
+        &["FFFFFFFFFFFFFFFF"],
+        &[&other],
+    );
+
+    let err = load_with(
+        &w,
+        &lock,
+        &pinned(&[publisher.public()]),
+        &AnswersRevoked,
+        &revocations,
+    )
+    .unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
+}
+
+/// A trust store that confirms the match and then lets the cache become unreadable: it answers
+/// revoked, and a directory takes the place of the cache file.
+struct RevokedThenDamaged<'a> {
+    revocations: &'a Revocations,
+}
+
+impl TrustQuery for RevokedThenDamaged<'_> {
+    fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
+        let file = self.revocations.cache_file();
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        Ok(Trust::Revoked(slopvac_plugins::sync::revoked_refusal(
+            subject.locked,
+        )))
+    }
+}
+
+/// Once a match is confirmed, the load does not read the cache again: a cache that becomes
+/// unreadable afterwards leaves the refusal as `plugin-revoked`, with the matched entry.
+#[test]
+fn a_cache_damaged_after_a_confirmed_match_still_refuses_as_revoked() {
+    let publisher = signed_fixture::Key::primary();
+    let w = World::signed_as_kind(&publisher, "code");
+    let lock = w.lock(&signature_table(&publisher.public().key_id()));
+    let revocations = w.revocations(&list_root());
+    signed_fixture::cache_revocations(&revocations.cache_file(), &list_root(), &[], &[]);
+    let trust = RevokedThenDamaged {
+        revocations: &revocations,
+    };
+
+    let err = load_with(
+        &w,
+        &lock,
+        &pinned(&[publisher.public()]),
+        &trust,
+        &revocations,
+    )
+    .unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-revoked"), "{err}");
 }

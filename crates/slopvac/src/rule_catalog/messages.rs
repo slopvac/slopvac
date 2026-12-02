@@ -28,3 +28,25 @@ impl From<RuleCatalogError> for CliError {
 pub fn message_entries() -> &'static [Entry] {
     <RuleCatalogError as Catalog>::entries()
 }
+
+/// What the rule catalogue reports about the synced plugins of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum RuleCatalogNotice {
+    /// A synced plugin provides files that the run does not apply.
+    #[code("plugin-content-not-applied")]
+    #[notice(
+        "plugin `{plugin}` provides {kinds} that this run does not apply, so their checks did not run"
+    )]
+    PluginContentNotApplied {
+        /// The plugin id, escaped for one line.
+        plugin: String,
+        /// The kinds, as the fixed kind names joined by `, `.
+        kinds: String,
+    },
+}
+
+/// The entries of `RuleCatalogNotice`, for the registry.
+#[must_use]
+pub fn notice_entries() -> &'static [Entry] {
+    <RuleCatalogNotice as Catalog>::entries()
+}
