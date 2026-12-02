@@ -40,6 +40,10 @@ fn iend() -> Vec<u8> {
     chunk(*b"IEND", &[])
 }
 
+fn idat() -> Vec<u8> {
+    chunk(*b"IDAT", b"pixels")
+}
+
 /// The signature, then the chunks as given.
 fn raw(chunks: &[Vec<u8>]) -> Vec<u8> {
     let mut out = SIGNATURE.to_vec();
@@ -49,10 +53,11 @@ fn raw(chunks: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// A PNG of a header, the given chunks and an end chunk.
+/// A PNG of a header, the given chunks, an image chunk and an end chunk.
 fn png(chunks: &[Vec<u8>]) -> Vec<u8> {
     let mut all = vec![ihdr()];
     all.extend_from_slice(chunks);
+    all.push(idat());
     all.push(iend());
     raw(&all)
 }
@@ -108,6 +113,10 @@ fn budget_of(result: Result<Option<Format>, ExtractionStatus>) -> (&'static str,
 #[case::text_plantuml(text("plantuml", b"@startuml\n@enduml"), Format::PlantUmlPng)]
 #[case::ztxt_plantuml(ztxt("plantuml", 0, &zlib(b"@startuml\n@enduml")), Format::PlantUmlPng)]
 #[case::itxt_plantuml(itxt("plantuml", 1, 0, &zlib(b"@startuml\n@enduml")), Format::PlantUmlPng)]
+#[case::itxt_uncompressed_unused_method(
+    itxt("mxfile", 0, 8, b"%3Cmxfile%2F%3E"),
+    Format::DrawioPng
+)]
 fn a_source_keyword_names_its_format(#[case] source: Vec<u8>, #[case] want: Format) {
     let bytes = png(&[
         text("copyleft", b"Generated"),
@@ -222,6 +231,36 @@ fn bytes_after_the_end_chunk_are_ignored() {
 }
 
 #[rstest]
+#[case::no_header(raw(&[idat(), iend()]), "invalid PNG header chunk")]
+#[case::header_after_another_chunk(
+    raw(&[text("Software", b"editor"), ihdr(), idat(), iend()]),
+    "invalid PNG header chunk"
+)]
+#[case::short_header(
+    raw(&[chunk(*b"IHDR", &[0; 12]), idat(), iend()]),
+    "invalid PNG header chunk"
+)]
+#[case::long_header(
+    raw(&[chunk(*b"IHDR", &[0; 14]), idat(), iend()]),
+    "invalid PNG header chunk"
+)]
+#[case::header_then_end(raw(&[ihdr(), iend()]), "PNG has no image data")]
+#[case::no_image(
+    raw(&[ihdr(), text("mxfile", b"%3Cmxfile%2F%3E"), iend()]),
+    "PNG has no image data"
+)]
+#[case::end_with_data(
+    raw(&[ihdr(), idat(), chunk(*b"IEND", b"x")]),
+    "PNG end chunk has data"
+)]
+fn a_png_without_its_header_image_or_empty_end_is_malformed(
+    #[case] bytes: Vec<u8>,
+    #[case] reason: &'static str,
+) {
+    assert_eq!(sniff_png(&bytes), malformed(reason));
+}
+
+#[rstest]
 #[case::same_keyword(text("mxfile", b"a"), text("mxfile", b"b"))]
 #[case::same_keyword_other_type(text("mxfile", b"a"), ztxt("mxfile", 0, &zlib(b"b")))]
 #[case::different_keywords(text("mxfile", b"a"), itxt("plantuml", 0, 0, b"@startuml"))]
@@ -274,10 +313,10 @@ fn an_itxt_without_its_fields_is_malformed(#[case] bad: Vec<u8>) {
     assert_eq!(sniff_png(&png(&[bad])), malformed("invalid PNG text chunk"));
 }
 
-/// A PNG of exactly `total` chunks, header and end included.
+/// A PNG of exactly `total` chunks, header, image and end included.
 fn with_chunks(total: usize) -> Vec<u8> {
     let filler = chunk(*b"teST", &[]);
-    png(&vec![filler; total - 2])
+    png(&vec![filler; total - 3])
 }
 
 #[test]
@@ -293,8 +332,8 @@ fn ten_thousand_chunks_pass_and_one_more_is_a_budget_hit() {
 fn a_flood_of_chunks_stops_at_the_cap() {
     let mut bytes = with_chunks(100_000);
     // A chunk past the cap is never read: a bad CRC there does not change the result.
-    let last_filler = bytes.len() - 12 - 4;
-    bytes[last_filler] ^= 1;
+    let last_before_the_end = bytes.len() - 12 - 4;
+    bytes[last_before_the_end] ^= 1;
     assert_eq!(budget_of(sniff_png(&bytes)), ("png-chunks", 10_000));
 }
 
@@ -331,6 +370,7 @@ const FIRST_DATA: usize = 41;
 #[case::ztxt(ztxt("mxfile", 0, &zlib(MXFILE)))]
 #[case::itxt(itxt("mxfile", 0, 0, MXFILE))]
 #[case::itxt_compressed(itxt("mxfile", 1, 0, &zlib(MXFILE)))]
+#[case::itxt_uncompressed_unused_method(itxt("mxfile", 0, 8, MXFILE))]
 fn each_text_chunk_type_carries_a_drawio_file(#[case] source: Vec<u8>) {
     let data_len = source.len() - 12;
     let ex = drawio(&png(&[source, chunk(*b"IDAT", b"pixels")]), 100);
@@ -384,6 +424,18 @@ fn a_valid_png_without_an_mxfile_has_no_source(#[case] bytes: Vec<u8>) {
     itxt("mxfile", 0, 0, b"%3Cmxfile%2F%3E\xff"),
     "input is not valid UTF-8"
 )]
+#[case::ztxt_trailing_bytes(
+    ztxt("mxfile", 0, &[zlib(MXFILE), b"trailing".to_vec()].concat()),
+    "invalid compressed PNG text"
+)]
+#[case::ztxt_second_stream(
+    ztxt("mxfile", 0, &[zlib(MXFILE), zlib(MXFILE)].concat()),
+    "invalid compressed PNG text"
+)]
+#[case::itxt_trailing_bytes(
+    itxt("mxfile", 1, 0, &[zlib(MXFILE), b"trailing".to_vec()].concat()),
+    "invalid compressed PNG text"
+)]
 fn a_corrupt_payload_is_malformed(#[case] source: Vec<u8>, #[case] reason: &'static str) {
     let ex = drawio(&png(&[source]), 0);
     assert_eq!(ex.status, ExtractionStatus::Malformed(reason));
@@ -436,7 +488,7 @@ fn truncated_after_the_source() -> Vec<u8> {
 /// A PNG of exactly `total` chunks whose second chunk is the `mxfile` source.
 fn with_chunks_and_source(total: usize) -> Vec<u8> {
     let mut chunks = vec![text("mxfile", MXFILE)];
-    chunks.extend(std::iter::repeat_n(chunk(*b"teST", &[]), total - 3));
+    chunks.extend(std::iter::repeat_n(chunk(*b"teST", &[]), total - 4));
     png(&chunks)
 }
 
@@ -458,6 +510,9 @@ fn oversized_source() -> Vec<u8> {
 #[case::keyword(png(&[text("mxfile", MXFILE), chunk(*b"tEXt", b"\0x")]))]
 #[case::chunk_count(with_chunks_and_source(10_001))]
 #[case::oversized_source(oversized_source())]
+#[case::no_header(raw(&[text("mxfile", MXFILE), idat(), iend()]))]
+#[case::no_image(raw(&[ihdr(), text("mxfile", MXFILE), iend()]))]
+#[case::end_with_data(raw(&[ihdr(), text("mxfile", MXFILE), idat(), chunk(*b"IEND", b"x")]))]
 fn extraction_reports_what_the_sniff_reports(#[case] bytes: Vec<u8>) {
     let sniffed = sniff_png(&bytes).unwrap_err();
     let ex = drawio(&bytes, 0);
