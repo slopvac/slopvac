@@ -333,11 +333,12 @@ impl TagOpeners {
     }
 
     /// Whether a tag opener lies wholly inside `end..start`, with `start` no later than
-    /// the end of the source. A descending or empty gap holds none.
+    /// the end of the source. A descending, empty or one-byte gap holds none, and costs no probe.
     ///
     /// `on_probe` runs once per step of the binary search, so a test can count the work.
     fn within(&self, end: usize, start: usize, mut on_probe: impl FnMut()) -> bool {
-        if start > self.len {
+        // An opener is two bytes: `<` and the byte after it.
+        if start > self.len || start.saturating_sub(end) < 2 {
             return false;
         }
         let first = self.at.partition_point(|&at| {
@@ -975,6 +976,32 @@ mod tests {
         ) {
             proptest::prop_assert_eq!(indexed(&source, end, start), scanned(&source, end, start));
         }
+
+        /// Multibyte text before and around openers: the gap endpoints are byte offsets and
+        /// often fall inside a code point.
+        #[test]
+        fn the_opener_index_answers_as_the_scan_did_on_multibyte_text(
+            source in "(<|</|<!|a|é|日|😀| |<日|<é){0,16}",
+            end in 0usize..70,
+            start in 0usize..70,
+        ) {
+            proptest::prop_assert_eq!(indexed(&source, end, start), scanned(&source, end, start));
+        }
+    }
+
+    #[test]
+    fn a_gap_too_small_to_hold_an_opener_costs_no_probe() {
+        let index = TagOpeners::new("a<b<b<b<b");
+        let mut probes = 0_usize;
+        // Empty, one-byte and descending gaps, touching and apart.
+        for (end, start) in [(2, 2), (2, 3), (3, 2), (6, 1), (0, 0), (0, 1), (4, 3)] {
+            let found =
+                tag_between_probing(&index, &word((0, end)), &word((start, start + 1)), || {
+                    probes += 1
+                });
+            assert!(!found, "gap {end}..{start}");
+        }
+        assert_eq!(probes, 0);
     }
 
     fn word(src: (usize, usize)) -> Token {
