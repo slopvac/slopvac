@@ -26,6 +26,35 @@
 //!
 //! The retained bytes of one extraction therefore grow linearly with its input. draw.io
 //! has its own limits on inflated bytes (32 MiB) and XML nodes (1,000,000) per file.
+//!
+//! # PNG input
+//!
+//! A PNG can embed a diagram source in a text chunk. A chunk walker reads it for
+//! [`sniff_png`] and for [`extract_bytes`] with [`Format::DrawioPng`]. It checks the PNG
+//! signature and the CRC of every chunk, and it reads the chunk stream up to `IEND` before
+//! it uses the source, so a bad chunk after the source still fails the file. Bytes after
+//! `IEND` are ignored. It reads `tEXt`, `zTXt` and `iTXt` chunks. The keyword `mxfile`
+//! marks draw.io, `application/vnd.excalidraw+json` in `tEXt` marks Excalidraw, and
+//! `plantuml` marks `PlantUML`. Other text chunks, such as `Software`, are ignored.
+//!
+//! The walker caps each PNG, and a breach is [`ExtractionStatus::BudgetExhausted`] with
+//! the cap named in the [`BudgetHit`]:
+//!
+//! - `png-chunks`: at most 10,000 chunks, `IEND` included.
+//! - `png-chunk`: at most 16 MiB of data in one text chunk, before inflation.
+//! - `png-inflated`: at most 32 MiB inflated from the source chunk. The draw.io pages
+//!   inside it inflate against the same 32 MiB.
+//!
+//! The outcomes of a PNG extraction:
+//!
+//! - [`ExtractionStatus::Ok`]: the source was read. It may hold no labels.
+//! - [`ExtractionStatus::NoSource`]: a valid PNG with no source chunk for the format.
+//! - [`ExtractionStatus::Malformed`]: the PNG breaks its format, as [`sniff_png`] lists, or
+//!   the source does not decode: a corrupt zlib stream, invalid UTF-8 in `iTXt`, invalid
+//!   percent encoding, or XML that does not parse or holds a DOCTYPE.
+//! - [`ExtractionStatus::BudgetExhausted`]: a cap above, or a draw.io cap.
+//! - [`ExtractionStatus::Unsupported`]: an Excalidraw or `PlantUML` PNG. Their decoders are
+//!   not written yet.
 #![warn(clippy::indexing_slicing, clippy::string_slice)]
 #![allow(
     clippy::indexing_slicing,
@@ -75,7 +104,7 @@ pub enum Role {
     Message,
     /// A note or annotation attached to a component.
     Note,
-    /// A subgraph, swimlane, package or other container title.
+    /// A subgraph, lane, package or other container title.
     Group,
     /// The title or description of the whole diagram.
     Title,
@@ -132,9 +161,11 @@ impl Fragment {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BudgetHit {
-    /// The cap name: `fragments`, `retained-bytes`, `inflated-bytes` or `xml-nodes`.
+    /// The cap name: `fragments`, `retained-bytes`, `inflated-bytes`, `xml-nodes`,
+    /// `png-chunks`, `png-chunk` or `png-inflated`.
     pub cap: &'static str,
-    /// The cap value: a count for `fragments` and `xml-nodes`, bytes for the others.
+    /// The cap value: a count for `fragments`, `xml-nodes` and `png-chunks`, bytes for the
+    /// others.
     pub limit: u64,
 }
 
@@ -372,15 +403,20 @@ fn png_not_read() -> Extraction {
 /// - `Ok(Some(format))`: the PNG holds exactly one source chunk. Pass `format` to
 ///   [`extract_bytes`]. The keywords are `mxfile` ([`Format::DrawioPng`]),
 ///   `application/vnd.excalidraw+json` in `tEXt` ([`Format::ExcalidrawPng`]) and `plantuml`
-///   ([`Format::PlantUmlPng`]).
+///   ([`Format::PlantUmlPng`]). [`extract_bytes`] with [`Format::DrawioPng`] on a PNG whose
+///   source is another format reports [`ExtractionStatus::NoSource`].
 /// - `Ok(None)`: a valid PNG with no source chunk. Other text chunks, such as `Software`,
-///   do not count.
+///   do not count. `Ok(None)` is the `no-source` outcome of
+///   `docs/contract/plugin-protocol.md`, section 5.5: the host decides from the file name
+///   whether the run is incomplete. A `.drawio.png` or `.excalidraw.png` promises a source,
+///   and a plain `.png` does not.
 /// - `Err(ExtractionStatus::Malformed(_))`: no PNG signature, a bad CRC, a truncated chunk,
 ///   a chunk length over 2^31 - 1, no `IEND`, a keyword that is empty or over 79 bytes, an
-///   unknown compression method or flag, or two source chunks, with the same keyword or
-///   with different ones.
+///   unknown compression method or flag, an `iTXt` chunk cut inside its fields, or two
+///   source chunks, with the same keyword or with different ones. The file is not checked,
+///   whatever its name.
 /// - `Err(ExtractionStatus::BudgetExhausted(_))`: more than 10,000 chunks (`png-chunks`) or a
-///   text chunk over 16 MiB (`png-chunk`).
+///   text chunk over 16 MiB (`png-chunk`). The file is not checked, whatever its name.
 ///
 /// # Errors
 ///

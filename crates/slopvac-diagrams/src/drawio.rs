@@ -4,6 +4,19 @@
 //! fixable. A compressed page, an SVG `content` attribute and a PNG chunk hold
 //! the XML in another encoding. A fragment from them reports the span of the
 //! whole container and carries the converted text, so it is not fixable.
+//!
+//! Every XML parse refuses a DOCTYPE, so no entity is declared or expanded and no
+//! external DTD is read. A file, page or `content` attribute with a DOCTYPE is
+//! [`ExtractionStatus::Malformed`] (`invalid XML`). That includes the SVG 1.1 DOCTYPE
+//! that draw.io writes at the top of an SVG export.
+//!
+//! A `.drawio.png` goes through the PNG chunk walker first (`png.rs`). The walker checks
+//! the whole chunk stream, then the `mxfile` chunk is inflated when it is compressed and
+//! percent-decoded. A valid PNG with no `mxfile` chunk, or with the source of another
+//! format, is [`ExtractionStatus::NoSource`]. A PNG that breaks its format, or a chunk that
+//! does not decode, is [`ExtractionStatus::Malformed`]. A PNG cap or the inflation cap is
+//! [`ExtractionStatus::BudgetExhausted`]. The PNG text chunk and the compressed pages
+//! inside it share one 32 MiB inflation budget.
 
 use std::io::Read;
 use std::ops::Range;
@@ -581,6 +594,24 @@ mod tests {
             let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{escaped}\"/>");
             refused(&extract(Format::DrawioSvg, &svg, 0), name);
         }
+    }
+
+    /// draw.io writes this DOCTYPE at the top of every SVG export. It declares no entity,
+    /// but the reader refuses every DOCTYPE, so such a file is not read.
+    #[test]
+    fn an_svg_export_with_the_svg_doctype_is_refused() {
+        let inner = "&lt;mxfile&gt;&lt;diagram name=&quot;P&quot;&gt;&lt;mxGraphModel&gt;&lt;root&gt;&lt;mxCell id=&quot;2&quot; value=&quot;Kept&quot; vertex=&quot;1&quot;/&gt;&lt;/root&gt;&lt;/mxGraphModel&gt;&lt;/diagram&gt;&lt;/mxfile&gt;";
+        let svg = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{inner}\"/>"
+        );
+        refused(&extract(Format::DrawioSvg, &svg, 0), "export");
+        let without = svg.replace(
+            "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">",
+            "",
+        );
+        let ex = extract(Format::DrawioSvg, &without, 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        assert_eq!(ex.fragments.len(), 1);
     }
 }
 
