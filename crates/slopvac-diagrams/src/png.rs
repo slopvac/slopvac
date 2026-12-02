@@ -1,0 +1,293 @@
+//! PNG chunk walker: finds the one text chunk that holds a diagram source.
+//!
+//! [`walk`] checks the PNG signature and the CRC of every chunk, and reads the chunk stream
+//! up to `IEND` before it returns anything, so a bad chunk after the source is still seen.
+//! Bytes after `IEND` are ignored. It reads three text chunk types:
+//!
+//! - `tEXt`: a keyword, a NUL byte, then Latin-1 text.
+//! - `zTXt`: a keyword, a NUL byte, compression method 0, then a zlib stream of Latin-1 text.
+//! - `iTXt`: a keyword, a NUL byte, a compression flag, compression method 0, a language tag
+//!   and a translated keyword, each ended by a NUL byte, then UTF-8 text. Flag 1 means the
+//!   text is a zlib stream.
+//!
+//! A keyword has 1 to 79 bytes. [`SOURCES`] maps each source keyword to a [`Format`] and
+//! the chunk types that may carry it. Other text chunks, such as `Software`, are ignored.
+//! Two chunks that both match a source keyword make the PNG ambiguous, so it is malformed.
+//!
+//! The walk inflates nothing. [`Source::text`] inflates the source chunk on demand, under
+//! an inflation budget that the caller shares with the rest of the file.
+//!
+//! Limits, each reported as [`ExtractionStatus::BudgetExhausted`]:
+//!
+//! - at most [`MAX_CHUNKS`] chunks (`png-chunks`);
+//! - at most [`MAX_TEXT_CHUNK`] bytes in one text chunk (`png-chunk`);
+//! - at most [`MAX_INFLATED`] inflated bytes per file (`png-inflated`).
+#![warn(clippy::indexing_slicing, clippy::string_slice)]
+
+use std::io::Read as _;
+use std::ops::Range;
+
+use flate2::Crc;
+use flate2::read::ZlibDecoder;
+
+use crate::messages::DiagramPhrase;
+use crate::sink::{CAP_PNG_CHUNK, CAP_PNG_CHUNKS, CAP_PNG_INFLATED, MAX_INFLATED};
+use crate::{BudgetHit, ExtractionStatus, Format};
+
+/// The eight bytes every PNG starts with.
+const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+/// Most chunks one PNG may hold, `IEND` included.
+pub(crate) const MAX_CHUNKS: usize = 10_000;
+/// Most data bytes of one text chunk, before any inflation.
+pub(crate) const MAX_TEXT_CHUNK: usize = 16 * 1024 * 1024;
+/// Largest chunk length the PNG specification allows.
+const MAX_CHUNK_LENGTH: u32 = 0x7FFF_FFFF;
+/// Most bytes of a keyword.
+const MAX_KEYWORD: usize = 79;
+
+/// A text chunk type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TextKind {
+    /// `tEXt`.
+    Text,
+    /// `zTXt`.
+    Ztxt,
+    /// `iTXt`.
+    Itxt,
+}
+
+impl TextKind {
+    const fn of(chunk_type: [u8; 4]) -> Option<TextKind> {
+        match &chunk_type {
+            b"tEXt" => Some(TextKind::Text),
+            b"zTXt" => Some(TextKind::Ztxt),
+            b"iTXt" => Some(TextKind::Itxt),
+            _ => None,
+        }
+    }
+}
+
+/// A keyword that marks a diagram source, the format it holds and the chunk types that
+/// may carry it.
+pub(crate) struct SourceKeyword {
+    /// The chunk keyword.
+    pub(crate) keyword: &'static [u8],
+    /// The format of the source.
+    pub(crate) format: Format,
+    /// The chunk types the writer of the format uses.
+    pub(crate) kinds: &'static [TextKind],
+}
+
+/// The source keywords. A chunk that matches a keyword but not one of its types is ignored.
+pub(crate) const SOURCES: &[SourceKeyword] = &[
+    SourceKeyword {
+        keyword: b"mxfile",
+        format: Format::DrawioPng,
+        kinds: &[TextKind::Text, TextKind::Ztxt, TextKind::Itxt],
+    },
+    SourceKeyword {
+        keyword: b"application/vnd.excalidraw+json",
+        format: Format::ExcalidrawPng,
+        kinds: &[TextKind::Text],
+    },
+    SourceKeyword {
+        keyword: b"plantuml",
+        format: Format::PlantUmlPng,
+        kinds: &[TextKind::Text, TextKind::Ztxt, TextKind::Itxt],
+    },
+];
+
+/// How the text of a chunk is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Body<'a> {
+    /// Latin-1 bytes.
+    Latin1(&'a [u8]),
+    /// A zlib stream of Latin-1 bytes.
+    ZlibLatin1(&'a [u8]),
+    /// UTF-8 bytes.
+    Utf8(&'a [u8]),
+    /// A zlib stream of UTF-8 bytes.
+    ZlibUtf8(&'a [u8]),
+}
+
+/// The text chunk that holds the diagram source of a checked PNG.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Source<'a> {
+    /// The format the keyword names.
+    pub(crate) format: Format,
+    /// The byte range of the chunk data in the file, keyword included.
+    pub(crate) span: Range<usize>,
+    body: Body<'a>,
+}
+
+impl Source<'_> {
+    /// The text of the chunk. A compressed chunk is inflated against `inflated_left`, the
+    /// bytes the file may still inflate, which this lowers by the inflated size.
+    pub(crate) fn text(&self, inflated_left: &mut u64) -> Result<String, ExtractionStatus> {
+        match self.body {
+            Body::Latin1(bytes) => Ok(latin1(bytes)),
+            Body::ZlibLatin1(bytes) => inflate(bytes, inflated_left).map(|b| latin1(&b)),
+            Body::Utf8(bytes) => utf8(bytes.to_vec()),
+            Body::ZlibUtf8(bytes) => inflate(bytes, inflated_left).and_then(utf8),
+        }
+    }
+}
+
+/// Check a PNG and find its diagram source.
+///
+/// Return `Ok(None)` for a valid PNG with no source chunk. Every other failure is
+/// [`ExtractionStatus::Malformed`] or [`ExtractionStatus::BudgetExhausted`].
+pub(crate) fn walk(bytes: &[u8]) -> Result<Option<Source<'_>>, ExtractionStatus> {
+    if !bytes.starts_with(SIGNATURE) {
+        return Err(malformed(DiagramPhrase::PngSignature));
+    }
+    let mut at = SIGNATURE.len();
+    let mut source: Option<Source<'_>> = None;
+    for _ in 0..MAX_CHUNKS {
+        let chunk = chunk(bytes, at)?;
+        if &chunk.kind == b"IEND" {
+            return Ok(source);
+        }
+        if let Some(found) = text_chunk(&chunk)? {
+            if source.is_some() {
+                return Err(malformed(DiagramPhrase::PngAmbiguousSource));
+            }
+            source = Some(found);
+        }
+        at = chunk.end;
+    }
+    Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+        CAP_PNG_CHUNKS,
+        MAX_CHUNKS as u64,
+    )))
+}
+
+/// One chunk whose length and CRC were checked.
+struct Chunk<'a> {
+    kind: [u8; 4],
+    /// The data range in the file.
+    span: Range<usize>,
+    data: &'a [u8],
+    /// The offset just past the CRC.
+    end: usize,
+}
+
+/// Read the chunk that starts at `at` and check its CRC.
+fn chunk(bytes: &[u8], at: usize) -> Result<Chunk<'_>, ExtractionStatus> {
+    let rest = bytes.get(at..).unwrap_or_default();
+    if rest.is_empty() {
+        return Err(malformed(DiagramPhrase::PngNoEnd));
+    }
+    let truncated = || malformed(DiagramPhrase::PngTruncated);
+    let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(truncated)?;
+    let (kind, rest) = rest.split_first_chunk::<4>().ok_or_else(truncated)?;
+    let length = u32::from_be_bytes(*length);
+    if length > MAX_CHUNK_LENGTH {
+        return Err(malformed(DiagramPhrase::PngLength));
+    }
+    let length = usize::try_from(length).map_err(|_| malformed(DiagramPhrase::PngLength))?;
+    let (data, rest) = rest.split_at_checked(length).ok_or_else(truncated)?;
+    let (crc, _) = rest.split_first_chunk::<4>().ok_or_else(truncated)?;
+    let mut sum = Crc::new();
+    sum.update(kind);
+    sum.update(data);
+    if sum.sum() != u32::from_be_bytes(*crc) {
+        return Err(malformed(DiagramPhrase::PngCrc));
+    }
+    let start = at + 8;
+    Ok(Chunk {
+        kind: *kind,
+        span: start..start + length,
+        data,
+        end: start + length + 4,
+    })
+}
+
+/// Parse a text chunk. Return the source it holds, or `None` for any other chunk.
+fn text_chunk<'a>(chunk: &Chunk<'a>) -> Result<Option<Source<'a>>, ExtractionStatus> {
+    let Some(kind) = TextKind::of(chunk.kind) else {
+        return Ok(None);
+    };
+    if chunk.data.len() > MAX_TEXT_CHUNK {
+        return Err(ExtractionStatus::BudgetExhausted(BudgetHit::new(
+            CAP_PNG_CHUNK,
+            MAX_TEXT_CHUNK as u64,
+        )));
+    }
+    let (keyword, rest) = split_nul(chunk.data, MAX_KEYWORD)
+        .filter(|(keyword, _)| !keyword.is_empty())
+        .ok_or_else(|| malformed(DiagramPhrase::PngKeyword))?;
+    let body = match kind {
+        TextKind::Text => Body::Latin1(rest),
+        TextKind::Ztxt => match rest.split_first() {
+            Some((0, stream)) => Body::ZlibLatin1(stream),
+            _ => return Err(malformed(DiagramPhrase::PngCompression)),
+        },
+        TextKind::Itxt => itxt_body(rest)?,
+    };
+    let source = SOURCES
+        .iter()
+        .find(|s| s.keyword == keyword && s.kinds.contains(&kind))
+        .map(|s| Source {
+            format: s.format,
+            span: chunk.span.clone(),
+            body,
+        });
+    Ok(source)
+}
+
+/// Parse what follows the keyword of an `iTXt` chunk.
+fn itxt_body(rest: &[u8]) -> Result<Body<'_>, ExtractionStatus> {
+    let Some((&[flag, method], rest)) = rest.split_first_chunk::<2>() else {
+        return Err(malformed(DiagramPhrase::PngTextLayout));
+    };
+    if flag > 1 || method != 0 {
+        return Err(malformed(DiagramPhrase::PngCompression));
+    }
+    let (_language, rest) =
+        split_nul(rest, rest.len()).ok_or_else(|| malformed(DiagramPhrase::PngTextLayout))?;
+    let (_translated, text) =
+        split_nul(rest, rest.len()).ok_or_else(|| malformed(DiagramPhrase::PngTextLayout))?;
+    Ok(if flag == 1 {
+        Body::ZlibUtf8(text)
+    } else {
+        Body::Utf8(text)
+    })
+}
+
+/// Split `bytes` at the first NUL byte within its first `max + 1` bytes, dropping the NUL.
+fn split_nul(bytes: &[u8], max: usize) -> Option<(&[u8], &[u8])> {
+    let nul = bytes.iter().take(max + 1).position(|&b| b == 0)?;
+    let (head, tail) = bytes.split_at_checked(nul)?;
+    Some((head, tail.get(1..)?))
+}
+
+/// Inflate a zlib stream, reading at most one byte past the budget.
+fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, ExtractionStatus> {
+    let mut out = Vec::new();
+    ZlibDecoder::new(stream)
+        .take(*inflated_left + 1)
+        .read_to_end(&mut out)
+        .map_err(|_| malformed(DiagramPhrase::PngInvalidCompressed))?;
+    let size = u64::try_from(out.len()).map_err(|_| budget_inflated())?;
+    *inflated_left = inflated_left
+        .checked_sub(size)
+        .ok_or_else(budget_inflated)?;
+    Ok(out)
+}
+
+fn budget_inflated() -> ExtractionStatus {
+    ExtractionStatus::BudgetExhausted(BudgetHit::new(CAP_PNG_INFLATED, MAX_INFLATED))
+}
+
+fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().copied().map(char::from).collect()
+}
+
+fn utf8(bytes: Vec<u8>) -> Result<String, ExtractionStatus> {
+    String::from_utf8(bytes).map_err(|_| malformed(DiagramPhrase::NotUtf8))
+}
+
+const fn malformed(phrase: DiagramPhrase) -> ExtractionStatus {
+    ExtractionStatus::Malformed(phrase.as_static())
+}

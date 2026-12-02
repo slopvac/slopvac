@@ -140,6 +140,50 @@ pub(crate) enum DiagramPhrase {
     #[code("diagram-reason-text-element-empty")]
     #[text("text element has no text")]
     TextElementEmpty,
+    /// The input does not start with the PNG signature.
+    #[code("diagram-reason-png-signature")]
+    #[text("not a PNG file")]
+    PngSignature,
+    /// A PNG chunk ends before its length, type, data or checksum.
+    #[code("diagram-reason-png-truncated")]
+    #[text("truncated PNG chunk")]
+    PngTruncated,
+    /// A PNG chunk declares a length over 2^31 - 1.
+    #[code("diagram-reason-png-length")]
+    #[text("PNG chunk length out of range")]
+    PngLength,
+    /// A PNG chunk checksum does not match its type and data.
+    #[code("diagram-reason-png-crc")]
+    #[text("PNG chunk checksum mismatch")]
+    PngCrc,
+    /// A PNG ends without an `IEND` chunk.
+    #[code("diagram-reason-png-no-end")]
+    #[text("PNG has no end chunk")]
+    PngNoEnd,
+    /// A PNG text keyword is empty, longer than 79 bytes or not ended.
+    #[code("diagram-reason-png-keyword")]
+    #[text("invalid PNG text keyword")]
+    PngKeyword,
+    /// A PNG text chunk names an unknown compression method or flag.
+    #[code("diagram-reason-png-compression")]
+    #[text("unknown PNG text compression")]
+    PngCompression,
+    /// An `iTXt` chunk lacks its compression fields or a field terminator.
+    #[code("diagram-reason-png-text-layout")]
+    #[text("invalid PNG text chunk")]
+    PngTextLayout,
+    /// A compressed PNG text chunk does not inflate.
+    #[code("diagram-reason-png-invalid-compressed")]
+    #[text("invalid compressed PNG text")]
+    PngInvalidCompressed,
+    /// A PNG holds more than one diagram source chunk.
+    #[code("diagram-reason-png-ambiguous-source")]
+    #[text("more than one diagram source")]
+    PngAmbiguousSource,
+    /// The PNG holds a source format the crate does not read yet.
+    #[code("diagram-reason-png-format-not-read")]
+    #[text("this PNG source format is not read yet")]
+    PngFormatNotRead,
 }
 
 /// The entries of the sentences with parameters.
@@ -214,6 +258,20 @@ mod tests {
     #[case::elements(DiagramPhrase::NoElements, "no elements array")]
     #[case::element(DiagramPhrase::ElementNotObject, "element is not an object")]
     #[case::text(DiagramPhrase::TextElementEmpty, "text element has no text")]
+    #[case::png_signature(DiagramPhrase::PngSignature, "not a PNG file")]
+    #[case::png_truncated(DiagramPhrase::PngTruncated, "truncated PNG chunk")]
+    #[case::png_length(DiagramPhrase::PngLength, "PNG chunk length out of range")]
+    #[case::png_crc(DiagramPhrase::PngCrc, "PNG chunk checksum mismatch")]
+    #[case::png_no_end(DiagramPhrase::PngNoEnd, "PNG has no end chunk")]
+    #[case::png_keyword(DiagramPhrase::PngKeyword, "invalid PNG text keyword")]
+    #[case::png_compression(DiagramPhrase::PngCompression, "unknown PNG text compression")]
+    #[case::png_layout(DiagramPhrase::PngTextLayout, "invalid PNG text chunk")]
+    #[case::png_inflate(DiagramPhrase::PngInvalidCompressed, "invalid compressed PNG text")]
+    #[case::png_ambiguous(DiagramPhrase::PngAmbiguousSource, "more than one diagram source")]
+    #[case::png_not_read(
+        DiagramPhrase::PngFormatNotRead,
+        "this PNG source format is not read yet"
+    )]
     fn each_reason_reads_as_its_published_text(
         #[case] phrase: DiagramPhrase,
         #[case] expected: &str,
@@ -235,7 +293,7 @@ mod tests {
             ]
         );
         let phrases = phrase_entries();
-        assert_eq!(phrases.len(), 21);
+        assert_eq!(phrases.len(), 32);
         assert!(phrases.iter().all(|e| e.kind == Kind::Text));
         assert!(
             phrases
