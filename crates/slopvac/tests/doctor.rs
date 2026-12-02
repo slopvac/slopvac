@@ -904,9 +904,20 @@ fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
             .to_owned()
     };
 
+    // The tree is intact, so it is recorded. It is no loadable plugin: it holds no plugin
+    // manifest, and no key is pinned for its signed lock entry. Doctor's load refuses it, and a
+    // refusal fails the check (doctor.md, section 2.4).
     let (code, doc) = w.json(&[], with_data);
-    assert_eq!(code, 0);
     assert_eq!(state_of(&doc, "acme-docs"), "recorded");
+    let acme = doc["plugins"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "acme-docs")
+        .unwrap();
+    assert_eq!(acme["load"]["status"], "refused", "{acme}");
+    assert_eq!(code, 2);
+    assert_eq!(doc["ok"], false);
 
     fs::write(tree.join("pack.toml"), "id = \"evil\"\n").unwrap();
     let (code, doc) = w.json(&[], with_data);
