@@ -1284,44 +1284,15 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
     assert!(registry.emitted_tags().contains(&"acme-tag"));
 }
 
-/// A run over the core alone gets the engine's built-in taggers and genres.
+/// A run over the core alone gets the engine's built-in taggers.
 #[test]
-fn the_core_alone_gives_the_built_in_taggers_and_genres() {
+fn the_core_alone_gives_the_built_in_taggers() {
     let packs = Packs::core().unwrap();
 
     assert_eq!(
         packs.tag_registry().unwrap().ids(),
         slopvac_context::builtin_registry().unwrap().ids()
     );
-    assert_eq!(
-        packs.genre_registry("consumer").unwrap().ids(),
-        slopvac_context::builtin_genres().unwrap().ids()
-    );
-}
-
-/// The run's genres are the core's, then each plugin's under `<plugin>:<genre>`, so a plugin
-/// genre that shares a core genre's name stands next to it.
-#[test]
-fn a_synced_plugin_adds_its_genres_after_the_core_ones_under_its_id() {
-    let mut w = World::new();
-    w.install(&Spec::new("acme").genre("consumer", "profile: strict\n"));
-    let packs = Packs::with_synced(
-        &ids(&["acme"]),
-        &w.lock(),
-        w.tmp.path(),
-        &w.store(),
-        NO_TRUST,
-        &KeyPolicy::default(),
-        &no_list(),
-        &[],
-    )
-    .unwrap();
-
-    let registry = packs.genre_registry("core:consumer").unwrap();
-    let built_in = slopvac_context::builtin_genres().unwrap();
-    let mut expected = built_in.ids();
-    expected.push("acme:consumer");
-    assert_eq!(registry.ids(), expected);
 }
 
 // Policies section 1.9: an authored tagger pattern over 8,192 bytes is refused with the code

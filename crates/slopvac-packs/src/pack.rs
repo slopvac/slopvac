@@ -8,8 +8,8 @@ use std::sync::Arc;
 use semver::Version;
 use slopvac_config::{PackFile, PresetFailure, Presets, Setting};
 use slopvac_context::{
-    BudgetStop, DeclarativeTagger, DocumentView, GenreRegistry, GenreSpec, PatternBudget, Tag,
-    TagRegistry, TagSink, Tagger, TaggerSpec,
+    BudgetStop, DeclarativeTagger, DocumentView, GenreSpec, PatternBudget, Tag, TagRegistry,
+    TagSink, Tagger, TaggerSpec,
 };
 use slopvac_model::PackId;
 use slopvac_plugins::sign::RESERVED_ID;
@@ -721,22 +721,6 @@ impl Packs {
     /// Every declarative tagger, in load order.
     pub fn taggers(&self) -> impl Iterator<Item = &TaggerSpec> {
         self.loaded.iter().flat_map(|p| p.taggers.iter())
-    }
-
-    /// The genres of a run over these packs: those of the core first, then each plugin's in
-    /// load order, each keyed `<pack>:<genre>`. `default` is the genre a document gets when
-    /// nothing else decides, a qualified or bare key.
-    ///
-    /// # Errors
-    /// The registry's refusal, such as a `default` that no pack defines. The load has already
-    /// checked the genres, their parents and their cycles.
-    pub fn genre_registry(&self, default: &str) -> Result<GenreRegistry, slopvac_context::Error> {
-        let specs = self.loaded.iter().flat_map(|p| {
-            p.genres
-                .iter()
-                .map(|(_, g)| (p.manifest.id.as_str().to_owned(), g.spec.clone()))
-        });
-        GenreRegistry::from_packs(specs.collect(), default)
     }
 
     /// The taggers of a run over these packs: the engine's built-in taggers, then each

@@ -43,15 +43,7 @@ fn run_genre(genre: &str) -> Settings {
 
 /// A registry that holds the plugin's genre.
 fn with_plugin_genre() -> GenreRegistry {
-    GenreRegistry::from_packs(
-        parse_genres(PLUGIN_GENRE)
-            .unwrap()
-            .into_iter()
-            .map(|spec| ("acme".to_owned(), spec))
-            .collect(),
-        "plugin-notes",
-    )
-    .unwrap()
+    GenreRegistry::new(parse_genres(PLUGIN_GENRE).unwrap(), "plugin-notes").unwrap()
 }
 
 /// A tagger that refuses every document, so a run that uses it fails.

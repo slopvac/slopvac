@@ -200,8 +200,7 @@ pub struct Catalog {
     spelling: Option<Box<SpellingSlot>>,
 }
 
-/// The genres and taggers of a run with synced plugins: the core's first, then each plugin's
-/// in load order. Every engine of the run shares them.
+/// The genres and taggers of a run with synced plugins. Every engine of the run shares them.
 #[derive(Clone)]
 pub(crate) struct RunContext {
     genres: Arc<GenreRegistry>,
@@ -218,8 +217,10 @@ impl std::fmt::Debug for RunContext {
 }
 
 impl RunContext {
-    /// The genres and taggers of `packs`. The default genre is the core's `consumer`, as the
-    /// engine's built-in genres have it.
+    /// The genres and taggers of a run over `packs`: the built-in taggers, then the plugins'.
+    /// STUB(slopvac-8l4.9.97): the genres stay the built-in ones until the config resolves
+    /// plugin genre names, because a plugin genre's id is qualified (`<plugin>:<genre>`) and a
+    /// document's genre id cannot hold the `:` yet.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted.
@@ -228,7 +229,7 @@ impl RunContext {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
         Ok(Self {
-            genres: Arc::new(packs.genre_registry("core:consumer").map_err(unavailable)?),
+            genres: Arc::new(slopvac_context::builtin_genres().map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
         })
     }
