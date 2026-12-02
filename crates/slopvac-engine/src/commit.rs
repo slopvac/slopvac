@@ -435,8 +435,10 @@ mod unix {
     pub(super) enum Acl {
         /// An ACL on the file itself, which a replacement file would lose.
         Access,
-        /// An ACL on a directory that new files in it would inherit.
-        Inherited,
+        /// An ACL on the directory a replacement is written to: one that new files in it
+        /// would inherit and, on macOS, any entry that allows access, which could let
+        /// another user change the directory while its mode bits look safe.
+        Directory,
     }
 
     /// Whether `fd` carries the ACL. Linux keeps ACLs in extended attributes.
@@ -444,7 +446,7 @@ mod unix {
     fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
         let name = match which {
             Acl::Access => "system.posix_acl_access",
-            Acl::Inherited => "system.posix_acl_default",
+            Acl::Directory => "system.posix_acl_default",
         };
         let mut buffer = [0u8; 4096];
         acl_decision(rustix::fs::fgetxattr(fd, name, &mut buffer[..]))
@@ -487,21 +489,33 @@ mod unix {
     }
 
     /// Whether `ls -lde` output lists an ACL entry (a line like `" 0: group:everyone allow
-    /// read"` under the file line), and for [`Acl::Inherited`] one that new files inherit.
+    /// read"` under the file line). For [`Acl::Directory`] only a `deny` entry that new files
+    /// do not inherit passes.
     #[cfg_attr(
         all(not(target_os = "macos"), not(test)),
         expect(dead_code, reason = "only the macOS ACL check parses `ls` output")
     )]
     pub(super) fn lists_acl(output: &str, which: Acl) -> bool {
+        /// Whether an entry, the text after `N: `, denies without being inherited by new
+        /// files. The permissions are the last field, a comma-separated list, and the kind
+        /// is the field before them. A principal name can hold spaces or the word `allow`,
+        /// so the fields are read from the end. An entry of any other shape fails.
+        fn denies_without_file_inherit(entry: &str) -> bool {
+            let mut fields = entry.split_whitespace().rev();
+            let (Some(permissions), Some(kind)) = (fields.next(), fields.next()) else {
+                return false;
+            };
+            kind == "deny" && !permissions.split(',').any(|p| p == "file_inherit")
+        }
         output.lines().skip(1).any(|line| {
-            let Some((index, _)) = line.trim_start().split_once(": ") else {
+            let Some((index, entry)) = line.trim_start().split_once(": ") else {
                 return false;
             };
             !index.is_empty()
                 && index.chars().all(|c| c.is_ascii_digit())
                 && match which {
                     Acl::Access => true,
-                    Acl::Inherited => line.contains("file_inherit"),
+                    Acl::Directory => !denies_without_file_inherit(entry),
                 }
         })
     }
@@ -601,12 +615,13 @@ mod unix {
                 return Ok(Some(Refusal::UnsafeDirectory));
             }
             // A replacement is a new file: it gets none of the original's ACL, and the
-            // directory's default ACL could add readers once the mode is applied.
+            // directory's default ACL could add readers once the mode is applied. On macOS
+            // an allow entry on the directory can also let another user change it.
             // The directory handle may be a path-only descriptor on Linux, which the
             // attribute calls reject with EBADF. A readable handle to the same directory,
             // opened relative to it, does not have that limit.
             let readable_parent = self.parent.open(".")?;
-            if has_acl(&self.file, Acl::Access)? || has_acl(&readable_parent, Acl::Inherited)? {
+            if has_acl(&self.file, Acl::Access)? || has_acl(&readable_parent, Acl::Directory)? {
                 return Ok(Some(Refusal::AclPresent));
             }
             hook(Step::Create)?;
@@ -839,8 +854,8 @@ mod unix {
             let inheriting = "drwxr-xr-x+ 2 u  staff 64 Nov 21 14:33 d\n 0: group:everyone allow add_file,file_inherit\n";
             assert!(!lists_acl(plain, Acl::Access));
             assert!(lists_acl(with_acl, Acl::Access));
-            assert!(lists_acl(with_acl, Acl::Inherited), "an allow entry");
-            assert!(lists_acl(inheriting, Acl::Inherited));
+            assert!(lists_acl(with_acl, Acl::Directory), "an allow entry");
+            assert!(lists_acl(inheriting, Acl::Directory));
             // A name that looks like an entry is on the first line, which is skipped.
             assert!(!lists_acl(" 0: x\n", Acl::Access));
         }
@@ -853,14 +868,20 @@ mod unix {
         #[test]
         fn a_directory_passes_only_with_no_entries_or_deny_entries_new_files_do_not_inherit() {
             let refused = [
-                ("group:everyone allow add_file,delete_child", "an allow entry"),
+                (
+                    "group:everyone allow add_file,delete_child",
+                    "an allow entry",
+                ),
                 ("user:u inherited allow list", "an inherited allow entry"),
-                ("group:everyone deny chown,file_inherit", "a deny entry new files inherit"),
+                (
+                    "group:everyone deny chown,file_inherit",
+                    "a deny entry new files inherit",
+                ),
                 ("group:everyone allow", "an entry without permissions"),
                 ("group:everyone", "an entry without a kind"),
             ];
             for (entry, why) in refused {
-                assert!(lists_acl(&directory_with(entry), Acl::Inherited), "{why}");
+                assert!(lists_acl(&directory_with(entry), Acl::Directory), "{why}");
             }
             let passed = [
                 ("group:everyone deny chown", "a deny entry"),
@@ -872,10 +893,10 @@ mod unix {
                 ),
             ];
             for (entry, why) in passed {
-                assert!(!lists_acl(&directory_with(entry), Acl::Inherited), "{why}");
+                assert!(!lists_acl(&directory_with(entry), Acl::Directory), "{why}");
             }
             let plain = "drwx------  2 u  staff 64 Nov 21 14:33 d\n";
-            assert!(!lists_acl(plain, Acl::Inherited), "no entries");
+            assert!(!lists_acl(plain, Acl::Directory), "no entries");
         }
     }
 }
