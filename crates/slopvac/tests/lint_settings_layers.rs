@@ -301,3 +301,18 @@ fn an_off_category_scores_as_a_category_of_weight_zero() {
         "off scores {off}, weight 0 scores {zero}, on scores {on}"
     );
 }
+
+/// 2.x had no terms category, so a legacy style sets `terms` off: a run that lists only
+/// `core:legacy-normal` reports no `terms.casing` finding, though the terms file names a term
+/// that the document misspells.
+#[test]
+fn a_legacy_style_reports_no_term_casing_finding() {
+    let legacy = CONFIG.replace(
+        "schema_version = 3\n",
+        "schema_version = 3\nstyles = [\"core:legacy-normal\"]\n",
+    );
+    let (_dir, path) = project(CONFIG, BODY);
+    assert_eq!(rule_ids(&path), ["core:terms.casing"]);
+    let (_dir, path) = project(&legacy, BODY);
+    assert_eq!(rule_ids(&path), Vec::<String>::new());
+}

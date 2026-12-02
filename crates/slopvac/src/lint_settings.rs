@@ -1854,6 +1854,19 @@ pub(crate) mod tests {
         assert_eq!(dials_of(&shifted, "ai-tells-agentic"), (Some(0.0), None));
     }
 
+    // 2.x had no terms category, so each `core:legacy-*` style sets `terms` off. A run under a
+    // legacy style reports no `terms.casing` finding, and the category counts for nothing.
+    #[rstest]
+    #[case::strict("core:legacy-strict")]
+    #[case::normal("core:legacy-normal")]
+    #[case::relaxed("core:legacy-relaxed")]
+    fn a_legacy_style_turns_the_terms_category_off(#[case] style: &str) {
+        let config = format!("{HEAD}styles = [\"{style}\"]\n");
+        assert_eq!(dials_of(&config, "terms"), (Some(0.0), None));
+        let s = settings(&config).unwrap();
+        assert_eq!(level(&s, "core:terms.casing"), Some(Level::Off));
+    }
+
     #[test]
     fn the_category_floor_holds_after_the_severity_shift() {
         // `ste-punctuation` is a suggestion category. A shift of -1 cannot go lower, and the
