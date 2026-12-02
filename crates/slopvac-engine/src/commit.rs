@@ -898,5 +898,21 @@ mod unix {
             let plain = "drwx------  2 u  staff 64 Nov 21 14:33 d\n";
             assert!(!lists_acl(plain, Acl::Directory), "no entries");
         }
+
+        // `ls` prints an entry as ` N: <principal>[ inherited] <kind> <rights>`, with a
+        // space after the kind even when no rights follow (`printacl` in Apple's file_cmds
+        // `ls/print.c`).
+
+        #[test]
+        fn an_allow_entry_without_rights_for_a_principal_ending_in_deny_is_refused() {
+            let entry = "group:may deny allow ";
+            assert!(lists_acl(&directory_with(entry), Acl::Directory));
+        }
+
+        #[test]
+        fn an_entry_without_a_principal_is_refused() {
+            let entry = " deny chown";
+            assert!(lists_acl(&directory_with(entry), Acl::Directory));
+        }
     }
 }
