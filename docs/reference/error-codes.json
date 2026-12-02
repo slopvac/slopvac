@@ -888,6 +888,14 @@
       "retired": true
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "plugin-content-not-applied",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "A synced plugin provides files that the run does not apply."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "plugin-declaration-mismatch",
       "kind": "error",
