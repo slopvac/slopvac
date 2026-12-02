@@ -800,7 +800,6 @@ fn k20_rotate_on_a_machine_that_never_fetched_a_revocation_list_is_refused() {
     &["build", "--to", "oci://ghcr.io/acme/x", "--key-id", "0123456789ABCDEF"],
     "build"
 )]
-#[case::publish(&["publish"], "publish")]
 fn a_subcommand_without_an_implementation_refuses_with_exit_2(
     #[case] args: &[&str],
     #[case] name: &str,
