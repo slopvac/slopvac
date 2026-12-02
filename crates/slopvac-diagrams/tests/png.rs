@@ -262,6 +262,44 @@ fn a_png_without_its_header_image_or_empty_end_is_malformed(
 }
 
 #[rstest]
+#[case::text_between(raw(&[ihdr(), idat(), text("Software", b"editor"), idat(), iend()]))]
+#[case::source_between(raw(&[ihdr(), idat(), text("mxfile", MXFILE), idat(), iend()]))]
+#[case::after_ancillary_chunks(raw(&[
+    ihdr(),
+    text("mxfile", MXFILE),
+    idat(),
+    idat(),
+    chunk(*b"teST", &[]),
+    text("Software", b"editor"),
+    idat(),
+    iend(),
+]))]
+fn an_image_chunk_after_the_image_data_ended_is_malformed(#[case] bytes: Vec<u8>) {
+    let want = "PNG image data is not consecutive";
+    assert_eq!(sniff_png(&bytes), malformed(want));
+    let ex = drawio(&bytes, 0);
+    assert_eq!(ex.status, ExtractionStatus::Malformed(want));
+    assert_eq!(ex.fragments, []);
+}
+
+#[test]
+fn consecutive_image_chunks_are_one_image() {
+    let bytes = raw(&[
+        ihdr(),
+        text("mxfile", MXFILE),
+        idat(),
+        idat(),
+        idat(),
+        text("Software", b"editor"),
+        iend(),
+    ]);
+    assert_eq!(sniff_png(&bytes), Ok(Some(Format::DrawioPng)));
+    let ex = drawio(&bytes, 0);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    assert_eq!(ex.fragments.len(), 1);
+}
+
+#[rstest]
 #[case::same_keyword(text("mxfile", b"a"), text("mxfile", b"b"))]
 #[case::same_keyword_other_type(text("mxfile", b"a"), ztxt("mxfile", 0, &zlib(b"b")))]
 #[case::different_keywords(text("mxfile", b"a"), itxt("plantuml", 0, 0, b"@startuml"))]
