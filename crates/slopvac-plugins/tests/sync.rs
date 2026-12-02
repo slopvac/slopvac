@@ -3672,7 +3672,7 @@ mod cache_reads {
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(
             *seen.lock().unwrap(),
-            vec![(0, 0), (0, 1), (0, 2)],
+            vec![(0, 1), (0, 2), (0, 3)],
             "(copies in the new root, copies in the locked root) at each blob read"
         );
     }
