@@ -62,6 +62,11 @@ fn not_installed(id: &str) -> SyncedError {
     SyncedError::NotInstalled { id: id.to_owned() }
 }
 
+/// The code of a plugin refusal that has no code of its own, `plugin-not-loaded`.
+pub(crate) fn not_loaded_code() -> &'static str {
+    PluginLoadMessage::NotLoaded.code()
+}
+
 impl LoadRefusal {
     /// The stable code of the text of this refusal.
     pub(crate) fn code(&self) -> &'static str {
@@ -232,14 +237,14 @@ impl TrustQuery for RecordedTrust {
             context = context.with_key_fingerprint(key.fingerprint());
         }
         // A plugin whose files break the code plugin contract has no launch to hash, so
-        // `plugins trust` cannot have recorded it.
+        // `plugins trust` cannot record it and no approval clears it.
         let Ok((plugin, spec)) = load_code_plugin(
             subject.locked,
             subject.root,
             Some(subject.manifest_bytes),
             &context,
         ) else {
-            return Ok(Trust::Untrusted);
+            return Ok(Trust::NoTrustableLaunch);
         };
         // The read that finds a match gives the refusal, with the matched entry, and nothing
         // reads the cache again after it. A cache that does not verify gives its own code.
@@ -269,9 +274,13 @@ impl TrustQuery for RecordedTrust {
             )),
             // A record holds no path, so a record of this plugin's name does not tell a moved
             // tree from a changed one: a hash with no record is untrusted (threat model,
-            // section 5.4, TM-82). A launch that can never be trusted is not trusted either.
-            Ok((_, TrustState::Untrusted { .. }))
-            | Err(TrustError::Program(_) | TrustError::Environment(_)) => Ok(Trust::Untrusted),
+            // section 5.4, TM-82), and `plugins trust` clears it.
+            Ok((_, TrustState::Untrusted { .. })) => Ok(Trust::Untrusted),
+            // A launch that can never be trusted, such as a missing or linked program, is not
+            // trusted either, and no approval clears it.
+            Err(TrustError::Program(_) | TrustError::Environment(_)) => {
+                Ok(Trust::NoTrustableLaunch)
+            }
             // The cache that the load checked stopped verifying since, so the run reports
             // `revocation-cache-invalid`, as the load's own check does.
             Err(TrustError::Revocation(error)) => Err(TrustQueryError::RevocationInvalid(

@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod dirs;
+pub mod load;
 mod messages;
 pub mod read;
 mod schema;
@@ -168,6 +169,8 @@ pub struct Inputs<'a> {
     pub dirs: &'a dyn Dirs,
     /// Most entries the size walk of a directory visits. Use [`WALK_LIMIT`].
     pub walk_limit: usize,
+    /// Loads each locked plugin that is installed and intact. Use [`load::RunLoad`].
+    pub plugin_load: &'a dyn load::PluginLoad,
 }
 
 /// The only `schema_version` of the doctor report.
@@ -181,9 +184,9 @@ pub struct Report {
     #[schemars(schema_with = "schema::schema_version")]
     schema_version: u8,
     /// True when nothing needs attention: configuration is valid, the lockfile parses, no plugin
-    /// is tampered and the trust store is readable. The exit code is 0 when true and 2 when
-    /// false. An available update, a missing lockfile or an empty trust store do not make it
-    /// false.
+    /// is tampered, every installed plugin loads or only awaits `plugins trust`, and the trust
+    /// store is readable. The exit code is 0 when true and 2 when false. An available update, a
+    /// missing lockfile, an empty trust store or a plugin that awaits trust do not make it false.
     pub ok: bool,
     slopvac: Binary,
     platform: Platform,
@@ -291,6 +294,58 @@ struct PackEntry {
     /// differs from its record. `not-installed`: absent from the store.
     #[schemars(schema_with = "schema::plugin_state")]
     state: &'static str,
+    /// Whether the plugin loads as a lint run whose config lists it would load it. Present when
+    /// the state is `recorded` or `in-place`, and absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Load")]
+    load: Option<Load>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "PluginLoad", transform = x_extensions)]
+struct Load {
+    /// `loaded`: the plugin and the plugins it requires load. `refused`: the load refuses it,
+    /// and `code` says why.
+    #[schemars(schema_with = "schema::plugin_load_status")]
+    status: &'static str,
+    /// The code a lint run reports for the refusal, such as `plugin-untrusted`. Null when the
+    /// plugin loads.
+    #[schemars(schema_with = "schema::nullable_code")]
+    code: Option<&'static str>,
+    /// The code plugin that `plugins trust` clears, when a missing approval is the cause. It
+    /// is the plugin itself or one it requires. Only the text report shows it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    awaiting_trust: Option<String>,
+}
+
+impl Load {
+    fn of(result: Result<(), load::Refusal>) -> Self {
+        match result {
+            Ok(()) => Self {
+                status: "loaded",
+                code: None,
+                awaiting_trust: None,
+            },
+            Err(refusal) => Self {
+                status: "refused",
+                code: Some(refusal.code),
+                awaiting_trust: refusal.awaiting_trust,
+            },
+        }
+    }
+
+    /// A refusal that the loader says only an approval is missing for: a normal state of an
+    /// install, which `plugins trust` ends.
+    const fn awaits_trust(&self) -> bool {
+        self.awaiting_trust.is_some()
+    }
+
+    /// A refusal other than [`Load::awaits_trust`]: the plugin is broken, revoked or refused,
+    /// or its launch cannot be trusted.
+    const fn fails_the_check(&self) -> bool {
+        self.code.is_some() && !self.awaits_trust()
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -437,7 +492,12 @@ fn lock_diagnostic(e: &LockError) -> String {
     e.diagnostic()
 }
 
-fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> Packs {
+fn packs_report(
+    project_root: &Path,
+    cwd: &Path,
+    store_root: Option<&Path>,
+    plugin_load: &dyn load::PluginLoad,
+) -> Packs {
     let lock_path = project_root.join(".slopvac").join("plugins.lock");
     let file = path_for_log(&lock_path, cwd);
     let lock = |status, error: Option<String>| Lock {
@@ -483,6 +543,8 @@ fn packs_report(project_root: &Path, cwd: &Path, store_root: Option<&Path>) -> P
                         PackKind::Code => "code",
                     },
                     state: pack_state(&s.state),
+                    load: matches!(s.state, PackState::Recorded(_) | PackState::InPlace(_))
+                        .then(|| Load::of(plugin_load.load(project_root, &pack.id))),
                 })
                 .collect(),
         },
@@ -558,6 +620,19 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
     }
 }
 
+/// Whether nothing needs attention (doctor.md, section 2.4): a plugin that only awaits
+/// `plugins trust` does not count, and any other refused load does.
+fn report_ok(config: &Config, plugins: &Packs, trust: &Trust) -> bool {
+    config.ok
+        && !matches!(plugins.lockfile.status, "invalid" | "unreadable")
+        && plugins.items.iter().all(|p| p.state != "tampered")
+        && !plugins
+            .items
+            .iter()
+            .any(|p| p.load.as_ref().is_some_and(Load::fails_the_check))
+        && trust.status != "unreadable"
+}
+
 /// Build the report.
 #[must_use]
 pub fn build(i: &Inputs<'_>) -> Report {
@@ -614,7 +689,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
         .and_then(|s| s.path.parent())
         .map_or_else(|| i.cwd.to_owned(), Path::to_owned);
 
-    let plugins = packs_report(&project_root, i.cwd, data.path.as_deref());
+    let plugins = packs_report(&project_root, i.cwd, data.path.as_deref(), i.plugin_load);
     let trust = trust_report(state.path.as_deref());
 
     let config = Config {
@@ -631,10 +706,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
             .collect(),
     };
 
-    let ok = config.ok
-        && !matches!(plugins.lockfile.status, "invalid" | "unreadable")
-        && plugins.items.iter().all(|p| p.state != "tampered")
-        && trust.status != "unreadable";
+    let ok = report_ok(&config, &plugins, &trust);
 
     Report {
         schema_version: SCHEMA_VERSION,
@@ -801,11 +873,46 @@ impl Report {
         };
         push_line(out, &line);
         for p in &self.plugins.items {
-            let item = Doctor::LinePluginItem {
-                id: p.id.clone(),
-                version: p.version.clone(),
-                kind: p.kind.to_owned(),
-                state: p.state.to_owned(),
+            let (id, version, kind, state) = (
+                p.id.clone(),
+                p.version.clone(),
+                p.kind.to_owned(),
+                p.state.to_owned(),
+            );
+            let item = match &p.load {
+                None => Doctor::LinePluginItem {
+                    id,
+                    version,
+                    kind,
+                    state,
+                },
+                Some(Load { code: None, .. }) => Doctor::LinePluginItemLoaded {
+                    id,
+                    version,
+                    kind,
+                    state,
+                },
+                // The advice names the code plugin that `plugins trust` takes, which is a
+                // dependency when the entry is a data plugin that requires it.
+                Some(Load {
+                    awaiting_trust: Some(trust),
+                    ..
+                }) => Doctor::LinePluginItemAwaitingTrust {
+                    id,
+                    version,
+                    kind,
+                    state,
+                    trust: trust.clone(),
+                },
+                Some(Load {
+                    code: Some(code), ..
+                }) => Doctor::LinePluginItemRefused {
+                    id,
+                    version,
+                    kind,
+                    state,
+                    code: (*code).to_owned(),
+                },
             };
             out.push_str(PLUGIN_ITEM_INDENT);
             push_line(out, &item);
@@ -862,7 +969,85 @@ mod tests {
             config: &ConfigScan::default(),
             dirs: &dirs::SharedDirs,
             walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
         })
+    }
+
+    /// A load that every plugin passes. The unit reports here reach no lockfile.
+    struct Loads;
+
+    impl load::PluginLoad for Loads {
+        fn load(&self, _: &Path, _: &slopvac_plugins::lock::PackId) -> Result<(), load::Refusal> {
+            Ok(())
+        }
+    }
+
+    fn entry(state: &'static str, load: Option<Result<(), load::Refusal>>) -> PackEntry {
+        PackEntry {
+            id: "acme".into(),
+            version: "1.0.0".into(),
+            kind: "code",
+            state,
+            load: load.map(Load::of),
+        }
+    }
+
+    /// A refusal that only an approval of the code plugin `trust` is missing for.
+    fn awaiting(trust: &str) -> load::Refusal {
+        load::Refusal {
+            code: "plugin-untrusted",
+            awaiting_trust: Some(trust.to_owned()),
+        }
+    }
+
+    #[test]
+    fn the_load_of_a_plugin_is_in_its_entry_and_its_line_and_absent_without_a_load() {
+        let mut r = report("3.0.0", None);
+        r.plugins.items = vec![
+            entry("recorded", Some(Ok(()))),
+            entry("in-place", Some(Err(awaiting("base")))),
+            entry(
+                "recorded",
+                Some(Err(load::Refusal::other("plugin-revoked"))),
+            ),
+            entry("tampered", None),
+        ];
+        let json: serde_json::Value = serde_json::from_str(&r.to_json()).unwrap();
+        let items = &json["plugins"]["items"];
+        assert_eq!(
+            items[0]["load"],
+            serde_json::json!({"status": "loaded", "code": null})
+        );
+        assert_eq!(
+            items[1]["load"],
+            serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
+        );
+        assert!(items[3].get("load").is_none(), "{}", items[3]);
+        let text = r.to_text();
+        assert!(
+            text.contains("  acme 1.0.0 (code) recorded, loads\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "  acme 1.0.0 (code) in-place, awaiting trust: run `slopvac plugins trust base`\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("  acme 1.0.0 (code) recorded, refused: plugin-revoked\n"),
+            "{text}"
+        );
+        assert!(text.contains("  acme 1.0.0 (code) tampered\n"), "{text}");
+    }
+
+    #[test]
+    fn only_a_refusal_other_than_awaiting_trust_fails_the_check() {
+        assert!(!Load::of(Ok(())).fails_the_check());
+        assert!(!Load::of(Err(awaiting("acme"))).fails_the_check());
+        // The code alone does not decide: a launch that no trust covers has the same code.
+        assert!(Load::of(Err(load::Refusal::other("plugin-untrusted"))).fails_the_check());
+        assert!(Load::of(Err(load::Refusal::other("plugin-revoked"))).fails_the_check());
     }
 
     #[test]
@@ -905,6 +1090,7 @@ mod tests {
             config: &ConfigScan::default(),
             dirs: &Dirs(dir.to_owned()),
             walk_limit,
+            plugin_load: &Loads,
         })
     }
 
