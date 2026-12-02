@@ -2514,6 +2514,29 @@ fn a_plugin_style_that_the_config_lists_applies(#[case] listed: &str) {
     assert_eq!(hits(&unlisted_report), 1, "{unlisted_report}");
 }
 
+/// `rules` and `explain` read the same synced plugins and presets as `lint`: a config that names
+/// a synced plugin's style is accepted by all three, and `rules` and `explain` know the plugin's
+/// rule.
+#[test]
+fn lint_rules_and_explain_accept_a_config_that_names_a_synced_style() {
+    let sandbox = acme_with(
+        "styles = [\"acme:quiet\"]",
+        &[
+            ("categories/c.json", category()),
+            ("styles/quiet.toml", QUIET.to_owned()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+    assert_complete(code, Some(&report), &stderr);
+    for args in [&["rules"][..], &["explain", "acme:c.hit"]] {
+        let (code, out, stderr) = sandbox.run(args);
+        assert_eq!(code, Some(0), "{args:?}: {stderr}");
+        assert!(!stderr.contains("error["), "{args:?}: {stderr}");
+        assert!(out.contains("acme:c.hit"), "{args:?}: {out}");
+    }
+}
+
 /// A plugin genre that the config assigns in `[[genres]]`, or that the document names, applies
 /// its `categories` through the genre chain: the bare category key `c` turns the plugin's own
 /// category off. Its `profile` is a global setting that sets the core gates and budgets, so the
