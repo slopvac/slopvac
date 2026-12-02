@@ -1779,10 +1779,12 @@ mod jit_parity_tests {
     fn a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome() {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().canonicalize().expect("canonical root");
-        let readme = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"),
-        )
-        .expect("the README");
+        // Prose that trips several rules, repeated so the document is long enough to
+        // exercise many patterns.
+        const SECTION: &str = "## Section\n\nIn order to utilize the tool, we leverage Github. It is very easy and \
+simply works. The flag was added by the team \u{2014} it is newly-added.\n\n- First item\n- Second item\n\n\
+```sh\n$ npm install\n```\n\nSee [here](https://example.com) for more.\n\n";
+        let readme = format!("# Guide\n\n{}", SECTION.repeat(20));
         std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
         std::fs::write(root.join("readme.md"), readme).expect("readme");
         std::fs::write(
