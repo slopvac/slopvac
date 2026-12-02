@@ -197,13 +197,15 @@ fn a_file_name_that_is_not_utf8_is_refused_by_the_listing() {
     use std::os::unix::ffi::OsStrExt;
 
     let dir = pack(r#"["genres/*.yaml"]"#, &["genres/a\u{fffd}.yaml"]);
-    fs::write(
-        dir.path()
-            .join("genres")
-            .join(OsStr::from_bytes(b"a\xff.yaml")),
-        "schema_version: 3\nid: b\n",
-    )
-    .unwrap();
+    let raw = dir
+        .path()
+        .join("genres")
+        .join(OsStr::from_bytes(b"a\xff.yaml"));
+    if fs::write(raw, "schema_version: 3\nid: b\n").is_err() {
+        // macOS refuses a name that is not UTF-8, so only a file system that takes one can
+        // run this test.
+        return;
+    }
 
     let err = DirSource::new(dir.path()).files().unwrap_err();
 
