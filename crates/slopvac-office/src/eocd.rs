@@ -217,8 +217,12 @@ fn zip64(bytes: &[u8], at: usize) -> Result<Option<(Directory, usize)>> {
         return Err(broken());
     }
     let field = |offset: usize| u64_at(bytes, record + offset).ok_or_else(broken);
+    // The record must end at the locator and hold no extensible data sector. The `zip`
+    // crate copies a sector when it opens the archive, and Office packages never use one,
+    // so a non-empty sector is refused rather than charged to a budget.
     if u32_at(bytes, record) != Some(EOCD64_SIGNATURE)
-        || field(4)?.checked_add(EOCD64_OVERHEAD) != Some(wide(locator - record))
+        || locator - record != EOCD64_LEN
+        || field(4)?.checked_add(EOCD64_OVERHEAD) != Some(wide(EOCD64_LEN))
     {
         return Err(broken());
     }

@@ -104,6 +104,24 @@ fn a_real_directory_over_its_cap_is_refused_before_its_headers_are_read(
     );
 }
 
+/// C6: a ZIP64 end record over an empty directory, with an 8 MiB extensible data sector.
+/// The `zip` crate copies the sector when it opens the archive, so the preflight refuses
+/// any non-empty sector first. Office packages never use one.
+#[test]
+fn a_zip64_extensible_data_sector_is_refused_before_it_is_copied() {
+    let _serial = serial();
+    let bytes = fixture::zip64_claim_with_sector(0, 0, 8 << 20);
+    let (allocated, result) =
+        allocated_by(|| Package::open(&bytes, &Limits::default()).map(|_| ()));
+    assert!(allocated < 64 * 1024, "open allocated {allocated} bytes");
+    assert_eq!(
+        result,
+        Err(ReadError::Malformed {
+            check: Check::ZipStructure
+        })
+    );
+}
+
 /// TM-71 and C6: the preflighted ZIP64 record is within budget, but its locator names
 /// another disk. The `zip` crate rejects that record and falls back to an earlier end
 /// record over a forged directory of 65,534 entries, reserving storage for all of them.

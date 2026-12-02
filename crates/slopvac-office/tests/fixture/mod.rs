@@ -275,9 +275,16 @@ pub fn zip64_locator_fallback() -> Vec<u8> {
 /// fields all point at the ZIP64 one. The ZIP64 record declares `entries` entries and a
 /// central directory of `size` bytes that ends where the record starts.
 pub fn zip64_claim(entries: u64, size: u64) -> Vec<u8> {
+    zip64_claim_with_sector(entries, size, 0)
+}
+
+/// [`zip64_claim`] with an extensible data sector of `sector` zero bytes in the ZIP64 end
+/// record, between its fixed fields and the locator.
+pub fn zip64_claim_with_sector(entries: u64, size: u64, sector: usize) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&0x0606_4b50u32.to_le_bytes());
-    out.extend_from_slice(&44u64.to_le_bytes());
+    let record_size = 44 + u64::try_from(sector).expect("small sector");
+    out.extend_from_slice(&record_size.to_le_bytes());
     out.extend_from_slice(&45u16.to_le_bytes());
     out.extend_from_slice(&45u16.to_le_bytes());
     out.extend_from_slice(&[0; 8]);
@@ -285,6 +292,7 @@ pub fn zip64_claim(entries: u64, size: u64) -> Vec<u8> {
     out.extend_from_slice(&entries.to_le_bytes());
     out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(&0u64.to_le_bytes());
+    out.resize(out.len() + sector, 0);
     out.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&0u64.to_le_bytes());
