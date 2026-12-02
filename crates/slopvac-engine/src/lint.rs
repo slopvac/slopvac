@@ -530,8 +530,13 @@ fn level_of(settings: &Settings, id: &RuleId, category: &CategoryName, shipped: 
         .get(id)
         .copied()
         .or_else(|| settings.categories.get(category).and_then(|d| d.level))
-        // The genre chain and the rule definition are the levels the profile shifts.
+        // The genre chain and the rule definition are the levels the profile shifts. A rule of
+        // a category that ships off stays off: only a rule or category level turns it on, and a
+        // genre level does not (slopvac-8l4.12.121 tracks genre opt-in).
         .unwrap_or_else(|| {
+            if settings.off_by_default.contains(category) {
+                return Level::Off;
+            }
             settings
                 .genre_levels
                 .get(id)
