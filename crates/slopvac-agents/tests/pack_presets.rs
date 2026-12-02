@@ -84,7 +84,7 @@ fn a_project_rule_beats_the_core_genre_which_beats_the_core_style() {
         Some(&json!("warning"))
     );
 
-    let style_rule = resolved.source(&["rules", "ste-nouns.multiword-noun-too-long"]);
+    let style_rule = resolved.source(&["rules", "core:ste-nouns.multiword-noun-too-long"]);
     assert_eq!(style_rule.map(|s| s.layer), Some(ConfigLayer::Style));
 }
 
@@ -106,7 +106,7 @@ fn pack_supplied_values_keep_their_file_line_and_column() {
         ))
     );
     assert_eq!(
-        resolved.source(&["rules", "ste-nouns.multiword-noun-too-long"]),
+        resolved.source(&["rules", "core:ste-nouns.multiword-noun-too-long"]),
         Some(&at(ConfigLayer::Style, "preset:ste", 20, 1))
     );
 }
