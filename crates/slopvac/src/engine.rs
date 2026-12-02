@@ -997,9 +997,9 @@ fn collect_targets(
 /// from one canonicalization, so a link that changes during the run cannot make them name
 /// different files.
 struct Resolved {
-    /// The canonical path, when the path can be canonicalized.
+    /// The canonical path, when canonicalization succeeds.
     canonical: Option<PathBuf>,
-    /// The canonical path, or the path as found when it cannot be canonicalized.
+    /// The canonical path, or else the path as found.
     path: PathBuf,
 }
 
@@ -1751,7 +1751,7 @@ mod resolve_tests {
         assert_eq!(resolved.path, Path::new("/r/a.md"));
     }
 
-    /// A path that cannot be canonicalized is shown and read as found.
+    /// A path without a canonical form keeps the form that discovery found.
     #[test]
     fn a_path_that_does_not_resolve_is_kept_as_found() {
         let resolved = resolve_with(Path::new("gone.md"), |_| {

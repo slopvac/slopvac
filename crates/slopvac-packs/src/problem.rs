@@ -95,7 +95,7 @@ pub struct RuleProblem {
     pub file: String,
     /// The one-based line, when known.
     pub line: Option<u32>,
-    /// The one-based column in code points, when known. It is set only together with `line`.
+    /// The one-based column in code points, when known, and only together with `line`.
     pub column: Option<u32>,
     /// What is wrong.
     pub fault: RuleFault,
@@ -113,7 +113,7 @@ impl RuleProblem {
         }
     }
 
-    /// The same problem at `column` of its line. A column without a line is dropped.
+    /// The same problem at `column` of its line. A problem without a line keeps no column.
     #[must_use]
     pub fn with_column(mut self, column: Option<u32>) -> Self {
         self.column = column.filter(|_| self.line.is_some());

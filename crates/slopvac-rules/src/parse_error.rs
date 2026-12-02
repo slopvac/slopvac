@@ -87,7 +87,7 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
     locate(text, anchor, fallback, find_key, unknown, bare.to_string())
 }
 
-/// Finds where an unknown key is written, from the parser's position.
+/// Finds where the file writes an unknown key, from the parser's position.
 type FindKey = fn(&str, &str, usize) -> Option<usize>;
 
 fn locate(
@@ -154,7 +154,7 @@ fn unknown(message: &str) -> Option<Unknown> {
     })
 }
 
-/// The byte offset of the first place at or after `anchor` where `key` is written as a key.
+/// The byte offset of the first place at or after `anchor` where the text writes `key` as a key.
 ///
 /// One pass reads the text from `anchor` as key tokens. A key token starts a line or follows
 /// `{`, `,` or a YAML sequence dash, after any spaces or tabs. It is a double-quoted or
