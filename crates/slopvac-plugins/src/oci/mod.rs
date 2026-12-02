@@ -23,6 +23,7 @@ mod types;
 
 pub use auth::{
     Anonymous, Challenge, Credential, CredentialSource, DefaultCredentials, EnvCredentials,
+    RegistryEnv, registry_env_key,
 };
 pub use client::{Client, Fetched};
 pub(crate) use process::Contained;

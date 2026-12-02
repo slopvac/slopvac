@@ -974,6 +974,7 @@ parse-mdx-syntax text
 parse-segments-disordered text
 plugin-api-unsupported error
 plugin-category-id-collision error
+plugin-content-not-applied notice
 plugin-declaration-mismatch error
 plugin-exited error
 plugin-file-link error
@@ -1008,6 +1009,18 @@ plugin-trust-store-unreadable text
 plugin-trust-unchecked text
 plugin-untrusted error
 plugin-usage error
+plugins-add-added text
+plugins-add-id-invalid text
+plugins-add-id-repeated text
+plugins-add-id-reserved text
+plugins-add-inherited error
+plugins-add-no-config error
+plugins-add-no-version error
+plugins-add-not-a-list text
+plugins-add-range-invalid text
+plugins-add-source-invalid text
+plugins-add-source-unsupported error
+plugins-add-trust-needed text
 plugins-api-document-too-large text
 plugins-api-encode-document text
 plugins-apply-case-collision text
@@ -1068,6 +1081,7 @@ plugins-command-path text
 plugins-config-id-invalid text
 plugins-config-range-invalid text
 plugins-config-source-invalid text
+plugins-config-write-failed error
 plugins-detail-withheld text
 plugins-extract-capture-alloc text
 plugins-extract-capture-limit text
@@ -1153,6 +1167,7 @@ plugins-frame-read-failed text
 plugins-frame-stray-cr-lf text
 plugins-frame-too-many-headers text
 plugins-help-about text
+plugins-help-add text
 plugins-help-arg-fingerprint text
 plugins-help-arg-id text
 plugins-help-arg-ids text
@@ -1166,7 +1181,9 @@ plugins-help-arg-old-signature text
 plugins-help-arg-path text
 plugins-help-arg-query text
 plugins-help-arg-registry text
+plugins-help-arg-source text
 plugins-help-arg-statement text
+plugins-help-arg-version text
 plugins-help-build text
 plugins-help-list text
 plugins-help-new text
@@ -1299,6 +1316,18 @@ plugins-index-search-key text
 plugins-index-search-reserved text
 plugins-index-search-source text
 plugins-index-search-unverified text
+plugins-index-signed-artifact-type text
+plugins-index-signed-content text
+plugins-index-signed-key-revoked text
+plugins-index-signed-layers text
+plugins-index-signed-layout text
+plugins-index-signed-no-key text
+plugins-index-signed-not-plugins-key text
+plugins-index-signed-refused text
+plugins-index-signed-revocations-unavailable text
+plugins-index-signed-rollback text
+plugins-index-signed-signature-too-large text
+plugins-index-signed-version-form text
 plugins-index-source-invalid text
 plugins-index-too-big text
 plugins-index-too-big-to-build text
@@ -1592,6 +1621,7 @@ plugins-pyenv-wheel-holds text
 plugins-pyenv-wheel-no-path text
 plugins-pyenv-wheel-not-regular text
 plugins-pyenv-wheel-not-table text
+plugins-pyenv-wheel-pin-conflict text
 plugins-pyenv-wheel-refused text
 plugins-pyenv-wheels-too-big text
 plugins-pyenv-writing-record text
@@ -1680,6 +1710,7 @@ plugins-strict-nesting text
 plugins-strict-phrase-expecting text
 plugins-strict-phrase-non-finite text
 plugins-sync-api-unsupported text
+plugins-sync-api-unsupported-new text
 plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text

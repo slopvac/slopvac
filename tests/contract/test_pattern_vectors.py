@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
-from referencing import Registry, Resource
+from schema_registry import registry
 
 VECTORS = (
     Path(__file__).resolve().parents[2] / "schemas/v3/conformance/patterns/vectors.json"
@@ -76,9 +76,9 @@ def _documents() -> dict[str, tuple[dict, object]]:
             "plugin-index.schema.json",
             index,
         ),
-        _published("plugins-lock.schema.json", "$defs", "Locked", "properties", "source")[
-            "pattern"
-        ]: ("plugins-lock.schema.json", lock),
+        _published(
+            "plugins-lock.schema.json", "$defs", "Locked", "properties", "source"
+        )["pattern"]: ("plugins-lock.schema.json", lock),
     }
 
 
@@ -101,12 +101,5 @@ def test_published_schema_gives_the_recorded_verdict_for_a_whole_document(
 ) -> None:
     file, build = _DOCS[vector["pattern"]]
     schema = json.loads((_SCHEMAS / file).read_text(encoding="utf-8"))
-    resources = [
-        (s["$id"], Resource.from_contents(s))
-        for s in (
-            json.loads(p.read_text(encoding="utf-8"))
-            for p in _SCHEMAS.glob("*.schema.json")
-        )
-    ]
-    validator = Draft202012Validator(schema, registry=Registry().with_resources(resources))
+    validator = Draft202012Validator(schema, registry=registry())
     assert validator.is_valid(build(vector["input"])) is vector["python"]

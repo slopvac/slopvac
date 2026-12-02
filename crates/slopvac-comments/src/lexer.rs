@@ -21,13 +21,13 @@
 
 use std::ops::Range;
 
-use crate::language::{Block, Quote, Syntax};
+use crate::language::{Block, Docstrings, Quote, Syntax};
 
 /// The comments in `source` and the number of steps the scan took.
 pub(crate) struct Scan {
     pub(crate) comments: Vec<Range<usize>>,
     /// The terminated `"` and `'` strings, from opening to closing delimiter, when the
-    /// syntax asks for them (`Syntax::docstrings`). Empty otherwise.
+    /// syntax reads some strings as documentation (`Syntax::docstrings`). Empty otherwise.
     pub(crate) strings: Vec<Range<usize>>,
     pub(crate) steps: usize,
 }
@@ -66,6 +66,7 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
     let bom = if source.starts_with('\u{feff}') { 3 } else { 0 };
     let mut comments = Vec::new();
     let mut strings = Vec::new();
+    let collect = syntax.docstrings != Docstrings::None;
     let mut state = State::Code;
     let mut at = 0;
     let mut steps = 0;
@@ -77,13 +78,12 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
         let at_line_start = at == bom || at == 0 || matches!(bytes[at - 1], b'\n' | b'\r');
         state = match state {
             State::Code => {
-                if let Some(next) = code(source, syntax, at, bom, at_line_start, &mut comments) {
-                    at = next.0;
-                    next.1
-                } else {
-                    at += 1;
-                    State::Code
-                }
+                let place = (at, bom, at_line_start);
+                let strings = collect.then_some(&mut strings);
+                let (next, state) = code(source, syntax, place, &mut comments, strings)
+                    .unwrap_or((at + 1, State::Code));
+                at = next;
+                state
             }
             State::Block {
                 start,
@@ -134,10 +134,12 @@ pub(crate) fn scan(source: &str, syntax: &Syntax, max_steps: usize) -> Result<Sc
                     }
                 }
             }
-            State::Quote { quote, start } => {
-                let collect = syntax.docstrings.then_some(&mut strings);
-                in_quote(bytes, &mut at, (quote, start), collect)
-            }
+            State::Quote { quote, start } => in_quote(
+                bytes,
+                &mut at,
+                (quote, start),
+                collect.then_some(&mut strings),
+            ),
             State::Long { close } => {
                 if bytes[at..].starts_with(close.as_bytes()) {
                     at += close.len();
@@ -190,14 +192,14 @@ fn in_quote(
     }
 }
 
-/// Look for something that starts at `at` in code. Returns the next offset and state.
+/// Look for something that starts at `at` in code. Returns the next offset and state. A
+/// char literal is recorded in `strings`, when given, so a docstring pass can skip it.
 fn code(
     source: &str,
     syntax: &Syntax,
-    at: usize,
-    bom: usize,
-    at_line_start: bool,
+    (at, bom, at_line_start): (usize, usize, bool),
     comments: &mut Vec<Range<usize>>,
+    strings: Option<&mut Vec<Range<usize>>>,
 ) -> Option<(usize, State)> {
     let bytes = source.as_bytes();
     let here = &bytes[at..];
@@ -260,13 +262,36 @@ fn code(
     {
         return Some((at + len, State::Long { close }));
     }
+    if syntax.sigils
+        && let Some((len, delim)) = sigil(here)
+    {
+        // A sigil runs to its closer whatever it holds, so nothing inside it is a comment.
+        return Some((
+            at + len,
+            State::Quote {
+                quote: Quote {
+                    delim,
+                    multiline: true,
+                    char_literal: false,
+                },
+                start: at,
+            },
+        ));
+    }
     for quote in syntax.strings {
         if !here.starts_with(quote.delim.as_bytes()) {
             continue;
         }
         if quote.char_literal {
+            // `x'` and `(x)'` are adjoints, not the start of a char literal.
+            if syntax.adjoint && at > bom && is_adjoint_base(bytes[at - 1]) {
+                continue;
+            }
             // The delimiter is ASCII, so `at` is a code point boundary.
             if let Some(len) = source.get(at..).and_then(char_literal) {
+                if let Some(strings) = strings {
+                    strings.push(at..at + len);
+                }
                 return Some((at + len, State::Code));
             }
             continue;
@@ -280,6 +305,47 @@ fn code(
         ));
     }
     None
+}
+
+/// Whether a `'` after `byte` is Julia's adjoint operator: it follows a name, a number, a
+/// closing bracket or another `'`.
+const fn is_adjoint_base(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || byte >= 0x80
+        || matches!(byte, b'_' | b')' | b']' | b'}' | b'\'')
+}
+
+/// An Elixir sigil opener at the start of `text` and its closer: `~` and a lower-case
+/// letter or an upper-case name, then a delimiter. A heredoc delimiter comes first.
+fn sigil(text: &[u8]) -> Option<(usize, &'static str)> {
+    let rest = text.strip_prefix(b"~")?;
+    let name = match rest.first()? {
+        b'a'..=b'z' => 1,
+        b'A'..=b'Z' => rest
+            .iter()
+            .take_while(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+            .count(),
+        _ => return None,
+    };
+    let open = rest.get(name..)?;
+    let close = if open.starts_with(b"\"\"\"") {
+        "\"\"\""
+    } else if open.starts_with(b"'''") {
+        "'''"
+    } else {
+        match open.first()? {
+            b'"' => "\"",
+            b'\'' => "'",
+            b'(' => ")",
+            b'[' => "]",
+            b'{' => "}",
+            b'<' => ">",
+            b'|' => "|",
+            b'/' => "/",
+            _ => return None,
+        }
+    };
+    Some((1 + name + close.len(), close))
 }
 
 /// The end of a line comment that starts at `from`. With `continuation`, a backslash
