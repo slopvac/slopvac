@@ -12,7 +12,7 @@ use crate::origin::Origin;
 use crate::schema::{absent_not_null, dependent_required, if_then, x_extensions};
 use crate::span::{LineCol, LineColError, Span};
 use crate::values::{
-    Density, GenreId, KebabName, NonEmptyString, Score, present, required_nullable,
+    Density, GenreRef, KebabName, NonEmptyString, Score, present, required_nullable,
 };
 
 /// `budget` is always written, as a non-negative number or `null`.
@@ -687,7 +687,7 @@ pub struct GenreReason {
 #[schemars(transform = x_extensions)]
 pub struct GenreResult {
     /// Genre id.
-    pub id: GenreId,
+    pub id: GenreRef,
     /// `explicit` came from config, the command line or front matter; `detected` from genre
     /// signals; `default` from the fallback.
     pub source: GenreSource,

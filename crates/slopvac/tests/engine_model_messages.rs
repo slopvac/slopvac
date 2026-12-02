@@ -629,6 +629,7 @@ use slopvac_messages::Kind;
 #[case::model_api_kind("model-kind-api-version", Kind::Text, "api version")]
 #[case::model_category_kind("model-kind-category", Kind::Text, "category id")]
 #[case::model_genre_kind("model-kind-genre", Kind::Text, "genre id")]
+#[case::model_genre_ref_kind("model-kind-genre-ref", Kind::Text, "genre reference")]
 #[case::model_kebab_kind("model-kind-kebab", Kind::Text, "kebab-case name")]
 #[case::model_density_kind("model-kind-density", Kind::Text, "density")]
 #[case::model_score_kind("model-kind-score", Kind::Text, "score")]

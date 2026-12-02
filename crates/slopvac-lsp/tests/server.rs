@@ -22,7 +22,7 @@ use slopvac_lsp::{
     Reloaded, Server, ServerError,
 };
 use slopvac_model::{
-    GenreId, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel, PackId,
+    GenreRef, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel, PackId,
     RuleId, Severity, Span,
 };
 use slopvac_rules::{CompileOptions, RuleSet};
@@ -44,7 +44,7 @@ fn engine_settings() -> Settings {
     Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("reference").unwrap(),
+            id: GenreRef::new("reference").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

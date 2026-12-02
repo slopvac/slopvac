@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use slopvac_model::{
     AiRegister, AiRegisterSummary, AiSignal, ApiVersion, CategoryId, CategoryName, CategoryScore,
     CategorySummary, ConfigLayer, ConfigSource, ContextTag, Contexts, Density, Document, Edit,
-    Extent, Finding, Fix, Gate, GenreId, GenreResult, GenreSource, KebabName, LineCol,
+    Extent, Finding, Fix, Gate, GenreId, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
     NonEmptyString, Notice, NoticeLevel, PackId, Report, RuleId, RuleProvenance, RunSummary,
     SchemaVersion, Score, Severity, Span,
 };
@@ -427,7 +427,7 @@ fn built_report(p: &Params) -> Report {
             path: NonEmptyString::new("a.md").unwrap(),
             profile: NonEmptyString::new("strict").unwrap(),
             genre: GenreResult {
-                id: GenreId::new("internal").unwrap(),
+                id: GenreRef::new("internal").unwrap(),
                 source: GenreSource::Detected,
                 reasons: vec![slopvac_model::GenreReason {
                     signal: KebabName::new("path-glob").unwrap(),

@@ -235,6 +235,10 @@ pub(crate) enum ModelPhrase {
     #[code("model-kind-genre")]
     #[text("genre id")]
     GenreId,
+    /// The genre reference label.
+    #[code("model-kind-genre-ref")]
+    #[text("genre reference")]
+    GenreRef,
     /// The kebab-case name label.
     #[code("model-kind-kebab")]
     #[text("kebab-case name")]

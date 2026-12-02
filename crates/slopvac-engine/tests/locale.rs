@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use slopvac_engine::locale::{self, Locale, LocaleError};
 use slopvac_engine::{Engine, Input, Level, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 use slopvac_terms::{TermEntry, TermSet};
 
@@ -115,7 +115,7 @@ fn engine_over(base: RuleSet, tag: &str, allow: &[String], base_off: bool) -> En
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("reference").unwrap(),
+            id: GenreRef::new("reference").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

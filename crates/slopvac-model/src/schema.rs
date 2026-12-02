@@ -21,6 +21,10 @@ pub const SLUG: &str = r"^[a-z][a-z0-9-]*(?![\s\S])";
 /// `<plugin>:<category>` for another plugin. A `core:` prefix is not allowed.
 pub(crate) const CATEGORY_NAME: &str = r"^(?!core:)([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\s\S])";
 
+/// A genre as a report names it: `<genre>` for a core genre and `<plugin>:<genre>` for a
+/// plugin's. It is the `Ref` form of `config.schema.json`.
+pub(crate) const GENRE_REF: &str = r"^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\s\S])";
+
 /// Stable kebab-case: lower-case words of letters and digits joined by single hyphens.
 pub const KEBAB: &str = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\s\S])";
 

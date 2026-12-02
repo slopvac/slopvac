@@ -2559,3 +2559,24 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "if-changed"
 reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
 approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/genre/$ref(lint-report.schema.json#/$defs/GenreResult)/properties/id/pattern"
+kind = "pattern-changed"
+reason = "A genre that a plugin supplies is reported as <plugin>:<genre>, so two plugins that ship the same bare genre id stay apart in the report. The pattern of this output field now also accepts the qualified form. Every value the old pattern accepted is still accepted and unchanged, because a core genre keeps its bare id, so a consumer that reads a report of a run without plugin genres sees no difference."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/genre/$ref(lint-report.schema.json#/$defs/GenreResult)/properties/id/pattern"
+kind = "pattern-changed"
+reason = "A genre that a plugin supplies is reported as <plugin>:<genre>, so two plugins that ship the same bare genre id stay apart in the report. The pattern of this output field now also accepts the qualified form. Every value the old pattern accepted is still accepted and unchanged, because a core genre keeps its bare id, so a consumer that reads a report of a run without plugin genres sees no difference."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/GenreResult/properties/id/pattern"
+kind = "pattern-changed"
+reason = "A genre that a plugin supplies is reported as <plugin>:<genre>, so two plugins that ship the same bare genre id stay apart in the report. The pattern of this output field now also accepts the qualified form. Every value the old pattern accepted is still accepted and unchanged, because a core genre keeps its bare id, so a consumer that reads a report of a run without plugin genres sees no difference."
+approved_by = "lead ruling (slopvac-8l4.9)"

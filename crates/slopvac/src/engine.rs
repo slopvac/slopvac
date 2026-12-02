@@ -2124,7 +2124,7 @@ mod skip_tests {
 mod fix_tests {
     use super::*;
     use slopvac_engine::Settings;
-    use slopvac_model::{GenreId, GenreResult, GenreSource};
+    use slopvac_model::{GenreRef, GenreResult, GenreSource};
 
     #[test]
     fn the_report_uses_the_text_the_fix_read_even_when_it_wrote_nothing() {
@@ -2157,7 +2157,7 @@ mod fix_tests {
             Settings::new(
                 NonEmptyString::new("normal").expect("profile"),
                 GenreResult {
-                    id: GenreId::new("reference").expect("genre"),
+                    id: GenreRef::new("reference").expect("genre"),
                     source: GenreSource::Default,
                     reasons: Vec::new(),
                 },
@@ -2207,7 +2207,7 @@ mod fix_tests {
             Settings::new(
                 NonEmptyString::new("normal").expect("profile"),
                 GenreResult {
-                    id: GenreId::new("reference").expect("genre"),
+                    id: GenreRef::new("reference").expect("genre"),
                     source: GenreSource::Default,
                     reasons: Vec::new(),
                 },

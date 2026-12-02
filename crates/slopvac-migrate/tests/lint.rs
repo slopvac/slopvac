@@ -276,7 +276,7 @@ impl slopvac_migrate::Configure for Declaring {
             let mut settings = slopvac_engine::Settings::new(
                 slopvac_model::NonEmptyString::new("normal").unwrap(),
                 slopvac_model::GenreResult {
-                    id: slopvac_model::GenreId::new("consumer").unwrap(),
+                    id: slopvac_model::GenreRef::new("consumer").unwrap(),
                     source: slopvac_model::GenreSource::Default,
                     reasons: Vec::new(),
                 },

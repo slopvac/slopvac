@@ -917,6 +917,7 @@ model-kind-category text
 model-kind-context text
 model-kind-density text
 model-kind-genre text
+model-kind-genre-ref text
 model-kind-kebab text
 model-kind-plugin text
 model-kind-rule text
