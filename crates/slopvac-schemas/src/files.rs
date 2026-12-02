@@ -11,8 +11,8 @@ use crate::canonical::to_canonical_json;
 use crate::error::{Error, Result};
 use crate::link::{inline_defs, link_shared_defs_keeping};
 
-/// Where the generated files live, relative to the repository root.
-const SCHEMA_DIR: &str = "schemas/v3";
+/// Where the generated schemas live, relative to the repository root.
+pub const SCHEMA_DIR: &str = "schemas/v3";
 /// Where the generated data files live, relative to the repository root.
 const REFERENCE_DIR: &str = "docs/reference";
 /// The section 10 code tables of the plugin protocol, generated from the host's code table.
@@ -179,7 +179,7 @@ fn write_after<S>(
 ) -> Result<Vec<Generated>> {
     let generated = generate_after(genre)?;
     for file in &generated {
-        let path = generated_path(root, file);
+        let path = file.path(root);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|source| Error::Io {
                 path: parent.to_path_buf(),
@@ -197,7 +197,7 @@ fn write_after<S>(
 pub fn check(root: &Path) -> Result<Vec<Drift>> {
     let mut drift = Vec::new();
     for file in generate()? {
-        let path = generated_path(root, &file);
+        let path = file.path(root);
         let committed = fs::read_to_string(&path).map_err(|source| Error::Io {
             path: path.clone(),
             source,
@@ -218,8 +218,20 @@ pub fn check(root: &Path) -> Result<Vec<Drift>> {
     Ok(drift)
 }
 
-fn generated_path(root: &Path, file: &Generated) -> PathBuf {
-    root.join(file.dir).join(file.file)
+impl Generated {
+    /// Where this file lives under the repository `root`.
+    #[must_use]
+    pub fn path(&self, root: &Path) -> PathBuf {
+        root.join(self.dir).join(self.file)
+    }
+}
+
+impl Artifact {
+    /// Where the generator writes this artifact under the repository `root`.
+    #[must_use]
+    pub fn path(&self, root: &Path) -> PathBuf {
+        root.join(SCHEMA_DIR).join(self.file)
+    }
 }
 
 #[cfg(test)]
