@@ -111,6 +111,15 @@ pub enum Error {
         /// The definition name.
         def: String,
     },
+    /// An artifact inlines a definition that reaches itself through the references it writes
+    /// in place, so writing it in place would never end.
+    #[error("{file} inlines `$defs/{def}`, which refers to itself through inlined definitions")]
+    InlineRecursive {
+        /// The artifact being generated.
+        file: &'static str,
+        /// The definition name.
+        def: String,
+    },
     /// A definition an artifact writes in place differs from the one another artifact
     /// publishes under the same name, so the two copies have drifted.
     #[error("{file} inlines `$defs/{def}`, which differs from the definition {owner} publishes")]

@@ -92,13 +92,20 @@ pub fn link_shared_defs_keeping(
 
 /// Write each named local definition in place of every reference to it, and drop it from
 /// `$defs`, so it is published only where its owner publishes it. Keywords beside a `$ref`
-/// (a description, say) are kept and win over the definition's own. Returns each inlined
-/// definition as it is written in place, without the keywords of any one reference.
+/// (a description, say) are kept and win over the definition's own. Returns every copy as it
+/// is written at each reference, with one exception: an [`ANNOTATIONS`] keyword beside the
+/// reference is set back to the definition's own value, so only annotations may differ
+/// between copies. A definition on the list that nothing references is dropped and returns no
+/// copy.
+///
+/// # Errors
+/// [`Error::InlineRecursive`] when a written copy would reach its own definition again,
+/// since writing it in place would never end.
 pub(crate) fn inline_defs(
     file: &'static str,
     root: &mut Value,
     names: &[&str],
-) -> Result<Map<String, Value>> {
+) -> Result<Vec<(String, Value)>> {
     let Some(object) = root.as_object_mut() else {
         return Err(Error::NotAnObject { file });
     };
@@ -122,23 +129,22 @@ pub(crate) fn inline_defs(
         }
         bodies.insert((*name).to_owned(), body);
     }
-    let mut failure = None;
-    let mut replace = |schema: &mut Value| {
-        replace_refs(schema, &bodies, &mut |def| {
-            failure.get_or_insert(Error::InlinePointer {
-                file,
-                def: def.to_owned(),
-            });
-        });
+    let mut inliner = Inliner {
+        file,
+        bodies: &bodies,
+        expanding: Vec::new(),
+        copies: Vec::new(),
+        failure: None,
     };
     for def in defs.values_mut() {
-        replace(def);
+        inliner.expand(def);
     }
     let mut shape = Value::Object(std::mem::take(object));
-    replace(&mut shape);
-    if let Some(err) = failure {
+    inliner.expand(&mut shape);
+    if let Some(err) = inliner.failure {
         return Err(err);
     }
+    let copies = inliner.copies;
     let Value::Object(shape) = shape else {
         return Err(Error::NotAnObject { file });
     };
@@ -146,11 +152,7 @@ pub(crate) fn inline_defs(
     if !defs.is_empty() {
         object.insert("$defs".into(), Value::Object(defs));
     }
-    let mut written = bodies.clone();
-    for body in written.values_mut() {
-        replace_refs(body, &bodies, &mut |_| {});
-    }
-    Ok(written)
+    Ok(copies)
 }
 
 /// Rewrite every reference in `schema` to name the file it resolves in: a local reference to
@@ -169,46 +171,123 @@ pub(crate) fn resolve_refs(
     Ok(())
 }
 
-/// Replace each object whose `$ref` names a definition in `bodies` with that definition plus
-/// the object's other keywords. A reference into such a definition calls `into_def`.
-fn replace_refs(schema: &mut Value, bodies: &Map<String, Value>, into_def: &mut dyn FnMut(&str)) {
-    match schema {
-        Value::Object(map) => {
-            let target = map
-                .get("$ref")
-                .and_then(Value::as_str)
-                .and_then(|r| r.strip_prefix(LOCAL))
-                .map(str::to_owned);
-            if let Some(rest) = target {
-                if let Some(body) = bodies.get(rest.as_str()) {
-                    map.remove("$ref");
-                    let siblings = std::mem::take(map);
-                    if let Value::Object(body) = body.clone() {
-                        *map = body;
+/// Keywords beside an inlined `$ref` that a copy may carry without counting as drift. Each is
+/// an annotation or a comment: it never changes which instances a schema accepts, so a copy
+/// that differs from the published definition only here still validates the same data.
+///
+/// - `description`, `title`: human text about the value at this place.
+/// - `default`, `examples`: sample values; a validator does not apply them.
+/// - `deprecated`, `readOnly`, `writeOnly`: usage hints that a validator reports, not checks.
+/// - `$comment`: a note for schema maintainers.
+///
+/// Any other keyword beside the reference, such as `pattern`, `type` or `enum`, changes the
+/// constraint written in place, so it is compared.
+const ANNOTATIONS: [&str; 8] = [
+    "description",
+    "title",
+    "default",
+    "examples",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+    "$comment",
+];
+
+/// Writes inlined definitions in place of their references, and records each copy it writes.
+struct Inliner<'a> {
+    file: &'static str,
+    bodies: &'a Map<String, Value>,
+    /// The definitions whose copies are being written, outermost first.
+    expanding: Vec<String>,
+    copies: Vec<(String, Value)>,
+    failure: Option<Error>,
+}
+
+impl Inliner<'_> {
+    fn fail(&mut self, err: Error) {
+        self.failure.get_or_insert(err);
+    }
+
+    /// Replace each object whose `$ref` names a definition in `bodies` with that definition
+    /// plus the object's other keywords. A reference into such a definition fails with
+    /// [`Error::InlinePointer`], and a reference to a definition already being written fails
+    /// with [`Error::InlineRecursive`].
+    fn expand(&mut self, schema: &mut Value) {
+        match schema {
+            Value::Object(map) => {
+                let target = map
+                    .get("$ref")
+                    .and_then(Value::as_str)
+                    .and_then(|r| r.strip_prefix(LOCAL))
+                    .map(str::to_owned);
+                if let Some(rest) = target {
+                    if let Some(Value::Object(body)) = self.bodies.get(rest.as_str()) {
+                        self.write_in_place(map, rest, body.clone());
+                        return;
                     }
-                    map.extend(siblings);
-                } else if bodies.contains_key(def_name(&rest)) {
-                    into_def(def_name(&rest));
+                    if self.bodies.contains_key(def_name(&rest)) {
+                        let def = def_name(&rest).to_owned();
+                        self.fail(Error::InlinePointer {
+                            file: self.file,
+                            def,
+                        });
+                    }
                 }
+                self.members(map);
             }
-            for (key, member) in map.iter_mut() {
-                match key.as_str() {
-                    keyword if DATA.contains(&keyword) => {}
-                    keyword if NAMED.contains(&keyword) => {
-                        if let Value::Object(named) = member {
-                            named
-                                .values_mut()
-                                .for_each(|sub| replace_refs(sub, bodies, into_def));
-                        }
+            Value::Array(items) => items.iter_mut().for_each(|item| self.expand(item)),
+            _ => {}
+        }
+    }
+
+    fn write_in_place(
+        &mut self,
+        map: &mut Map<String, Value>,
+        def: String,
+        body: Map<String, Value>,
+    ) {
+        if self.expanding.contains(&def) {
+            self.fail(Error::InlineRecursive {
+                file: self.file,
+                def,
+            });
+            return;
+        }
+        map.remove("$ref");
+        let siblings = std::mem::take(map);
+        // The definition's own value of each annotation that a sibling replaces.
+        let own: Vec<(String, Option<Value>)> = siblings
+            .keys()
+            .filter(|key| ANNOTATIONS.contains(&key.as_str()))
+            .map(|key| (key.clone(), body.get(key).cloned()))
+            .collect();
+        *map = body;
+        map.extend(siblings);
+        self.expanding.push(def);
+        self.members(map);
+        let def = self.expanding.pop().unwrap_or_default();
+        let mut copy = map.clone();
+        for (key, value) in own {
+            match value {
+                Some(value) => copy.insert(key, value),
+                None => copy.remove(&key),
+            };
+        }
+        self.copies.push((def, Value::Object(copy)));
+    }
+
+    fn members(&mut self, map: &mut Map<String, Value>) {
+        for (key, member) in map.iter_mut() {
+            match key.as_str() {
+                keyword if DATA.contains(&keyword) => {}
+                keyword if NAMED.contains(&keyword) => {
+                    if let Value::Object(named) = member {
+                        named.values_mut().for_each(|sub| self.expand(sub));
                     }
-                    _ => replace_refs(member, bodies, into_def),
                 }
+                _ => self.expand(member),
             }
         }
-        Value::Array(items) => items
-            .iter_mut()
-            .for_each(|item| replace_refs(item, bodies, into_def)),
-        _ => {}
     }
 }
 

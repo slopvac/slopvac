@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use similar::TextDiff;
 use slopvac_model::schema_id;
 
@@ -135,9 +135,11 @@ pub fn generate_from(artifacts: &[Artifact]) -> Result<Vec<Generated>> {
         .collect())
 }
 
-/// Fail when the definition `file` writes in place as `def` differs from the one another
-/// artifact publishes under that name. `copy` has its references resolved
-/// ([`resolve_refs`]); the published one is resolved the same way before they are compared.
+/// Fail when a copy that `file` writes in place for `def` differs from the definition another
+/// artifact publishes under that name. `copy` is one copy as written at one reference, with a
+/// `description` beside the reference set back to the definition's own, and its references
+/// resolved ([`resolve_refs`]); the published one is resolved the same way before they are
+/// compared.
 fn check_copy(
     file: &'static str,
     def: &str,
@@ -172,7 +174,7 @@ fn build(
     artifact: &Artifact,
     artifacts: &[Artifact],
     done: &[(&'static str, Value)],
-) -> Result<(Value, Map<String, Value>)> {
+) -> Result<(Value, Vec<(String, Value)>)> {
     let mut schema = (artifact.build)();
     let Some(object) = schema.as_object_mut() else {
         return Err(Error::NotAnObject {
@@ -205,7 +207,7 @@ fn build(
         }
     }
     let mut written = inline_defs(artifact.file, &mut schema, &inline)?;
-    for body in written.values_mut() {
+    for (_, body) in &mut written {
         resolve_refs(artifact.file, body, &imports)?;
     }
     link_shared_defs_keeping(artifact.file, &mut schema, &imports, artifact.keep)?;

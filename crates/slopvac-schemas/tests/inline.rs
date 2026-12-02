@@ -80,6 +80,58 @@ fn never() -> Value {
     json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": false}})
 }
 
+/// `Tree` refers to itself; nothing refers to it.
+fn an_unused_recursive_def() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"a": {"type": "string"}},
+        "$defs": {"Tree": {"type": "object", "properties": {"child": {"$ref": "#/$defs/Tree"}}}},
+    })
+}
+
+/// `Tree` refers to itself, and the shape refers to it.
+fn a_used_recursive_def() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"a": {"$ref": "#/$defs/Tree"}},
+        "$defs": {"Tree": {"type": "object", "properties": {"child": {"$ref": "#/$defs/Tree"}}}},
+    })
+}
+
+/// `A` and `B` refer to each other.
+fn a_mutually_recursive_pair() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"a": {"$ref": "#/$defs/A"}},
+        "$defs": {
+            "A": {"properties": {"b": {"$ref": "#/$defs/B"}}},
+            "B": {"properties": {"a": {"$ref": "#/$defs/A"}}},
+        },
+    })
+}
+
+#[test]
+fn an_unused_recursive_def_on_the_inline_list_is_dropped_without_expanding_it() {
+    let schema = generated(artifact(&["Tree"], an_unused_recursive_def));
+    assert_eq!(schema.get("$defs"), None, "{schema}");
+    assert_eq!(schema["properties"]["a"], json!({"type": "string"}));
+}
+
+#[rstest]
+#[case::itself(&["Tree"], a_used_recursive_def, "Tree")]
+#[case::a_pair(&["A", "B"], a_mutually_recursive_pair, "A")]
+fn inlining_a_recursive_def_that_is_used_fails_with_a_typed_error(
+    #[case] inline: &'static [&'static str],
+    #[case] build: fn() -> Value,
+    #[case] expected: &str,
+) {
+    let err = generate_from(&[artifact(inline, build)]).unwrap_err();
+    assert!(
+        matches!(&err, Error::InlineRecursive { def, .. } if def == expected),
+        "{err:?}"
+    );
+}
+
 fn always() -> Value {
     json!({"properties": {"a": {"$ref": "#/$defs/Id"}}, "$defs": {"Id": true}})
 }

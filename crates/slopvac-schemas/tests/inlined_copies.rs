@@ -82,6 +82,50 @@ fn a_def_that_no_other_artifact_publishes_may_be_written_in_place() {
     generate_from(&[artifact(COPY, &["Id"], drifted_copy)]).unwrap();
 }
 
+fn copy_with_a_sibling_constraint() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"id": {"$ref": "#/$defs/Id", "pattern": "^b", "description": "Here."}},
+        "$defs": {"Id": {"type": "string", "pattern": "^a"}},
+    })
+}
+
+/// The body equals the published one, but a keyword beside the reference replaces its
+/// pattern where it is written, so the emitted copy differs.
+#[test]
+fn a_constraint_beside_the_reference_that_changes_the_copy_is_an_error() {
+    let err = generate_from(&[
+        artifact(OWNER, &[], published),
+        artifact(COPY, &["Id"], copy_with_a_sibling_constraint),
+    ])
+    .unwrap_err();
+    assert!(is_drift(&err, COPY, OWNER), "{err:?}");
+}
+
+fn copy_with_a_sibling_default() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"id": {"$ref": "#/$defs/Id", "default": "abc", "title": "Id"}},
+        "$defs": {"Id": {"type": "string", "pattern": "^a"}},
+    })
+}
+
+/// A `default` or `title` beside the reference annotates the copy and accepts the same
+/// values, so it is not drift.
+#[test]
+fn an_annotation_beside_the_reference_passes_and_stays_where_it_is_written() {
+    let files = generate_from(&[
+        artifact(OWNER, &[], published),
+        artifact(COPY, &["Id"], copy_with_a_sibling_default),
+    ])
+    .unwrap();
+    let schema: Value = serde_json::from_str(&files[1].text).unwrap();
+    assert_eq!(
+        schema["properties"]["id"],
+        json!({"type": "string", "pattern": "^a", "default": "abc", "title": "Id"})
+    );
+}
+
 fn published_with_a_shared_leaf() -> Value {
     json!({"$defs": {
         "Id": {"items": {"$ref": "#/$defs/Leaf"}},
@@ -143,9 +187,35 @@ fn drifted_rules_output() -> Value {
     drift_category_id((real("rules-output.schema.json").build)())
 }
 
+/// Give every reference to `CategoryId` a `pattern` of its own beside it.
+fn add_sibling_pattern(schema: &mut Value) {
+    match schema {
+        Value::Object(map) => {
+            if map.get("$ref").and_then(Value::as_str) == Some("#/$defs/CategoryId") {
+                map.insert("pattern".into(), "^drifted$".into());
+            }
+            map.values_mut().for_each(add_sibling_pattern);
+        }
+        Value::Array(items) => items.iter_mut().for_each(add_sibling_pattern),
+        _ => {}
+    }
+}
+
+fn rules_output_with_a_sibling_pattern() -> Value {
+    let mut schema = (real("rules-output.schema.json").build)();
+    let before = schema.clone();
+    add_sibling_pattern(&mut schema);
+    assert_ne!(
+        schema, before,
+        "rules-output has no reference to CategoryId"
+    );
+    schema
+}
+
 #[rstest]
 #[case::category("category.schema.json", drifted_category)]
 #[case::rules_output("rules-output.schema.json", drifted_rules_output)]
+#[case::rules_output_sibling("rules-output.schema.json", rules_output_with_a_sibling_pattern)]
 fn the_published_artifacts_compare_their_category_id_copy(
     #[case] file: &'static str,
     #[case] build: fn() -> Value,
