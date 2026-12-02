@@ -80,6 +80,7 @@ class Problems:
     rows_without_a_test: list[str] = field(default_factory=list)
     markers_naming_an_unknown_row: list[str] = field(default_factory=list)
     tests_outside_the_module: list[str] = field(default_factory=list)
+    markers_that_do_not_count: list[str] = field(default_factory=list)
     table_without_gated_rows: bool = False
 
     def any(self) -> bool:
@@ -87,6 +88,7 @@ class Problems:
             self.rows_without_a_test
             or self.markers_naming_an_unknown_row
             or self.tests_outside_the_module
+            or self.markers_that_do_not_count
             or self.table_without_gated_rows
         )
 
@@ -106,8 +108,10 @@ def check(root: Path, families: frozenset[str] = GATED_FAMILIES) -> Problems:
         unknown = [i for i in m.ids if i not in rows] or ([] if m.ids else ["(no ID)"])
         if unknown:
             problems.markers_naming_an_unknown_row.append(f"{where}: {', '.join(unknown)}")
-        if not m.inside:
+        if not m.inside and not m.problem:
             problems.tests_outside_the_module.append(where)
+        elif not m.counts:
+            problems.markers_that_do_not_count.append(f"{where}: {m.why}")
     return problems
 
 
@@ -141,8 +145,8 @@ def test_every_marked_test_sits_in_the_conformance_module() -> None:
 def _binary(path: Path, root: Path) -> str:
     """The nextest binary id of the test target that holds `path`: `<package>::<target>`.
 
-    The package is the directory under `crates/`. The target is the file stem under `tests/`, or
-    the directory name when the file sits in a subdirectory.
+    The package is the directory under `crates/`. The target is the file stem under `tests/`. A
+    counted tag sits only in a top-level file there.
     """
     parts = path.relative_to(root).parts
     return f"{parts[1]}::{Path(parts[3]).stem}"
@@ -389,6 +393,185 @@ def test_a_module_that_is_not_linux_does_not_count(tmp_path: Path) -> None:
         "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"
     )
     assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+# --- the item a tag documents -----------------------------------------------------------------
+
+
+_NOT_RUNNABLE = "the item is not a runnable test (it needs #[test] or #[rstest] and no #[ignore])"
+
+
+@pytest.mark.parametrize(
+    ("between", "why"),
+    [
+        ("    const LIMIT: u32 = 1;\n", f"2 <not a test function>: {rust_markers.NOT_A_TEST}"),
+        ("\n", f"2 <not a test function>: {rust_markers.NOT_A_TEST}"),
+        ("    fn helper() {}\n", f"3 helper: {_NOT_RUNNABLE}"),
+    ],
+    ids=["a-const", "a-blank-line", "a-helper"],
+)
+def test_a_tag_does_not_skip_to_a_later_test(tmp_path: Path, between: str, why: str) -> None:
+    source = (
+        "mod conformance {\n    /// Conformance: N1\n"
+        f"{between}    #[test]\n    fn later() {{}}\n}}\n"
+    )
+    problems = _tree_with(tmp_path, source)
+    assert problems.rows_without_a_test == ["N1"]
+    assert problems.markers_that_do_not_count == [f"crates/demo/tests/demo.rs:{why}"]
+
+
+@pytest.mark.parametrize(
+    "above",
+    ["    #[ignore]\n", '    #[cfg(target_os = "macos")]\n'],
+    ids=["ignore", "another-os"],
+)
+def test_an_attribute_above_the_tag_counts(tmp_path: Path, above: str) -> None:
+    source = f"mod conformance {{\n{above}    /// Conformance: N1\n    #[test]\n    fn t() {{}}\n}}\n"
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "trivia",
+    [
+        "\n",
+        "    // a comment\n",
+        "\n    /// more docs\n\n",
+        "    /* a block\n       comment */\n",
+    ],
+    ids=["a-blank-line", "a-comment", "doc-lines-and-blank-lines", "a-block-comment"],
+)
+def test_an_attribute_across_trivia_above_the_tag_counts(tmp_path: Path, trivia: str) -> None:
+    # Rust attaches an outer attribute to the next item across blank lines and comments.
+    source = (
+        "mod conformance {\n    fn helper() {}\n    #[ignore]\n"
+        f"{trivia}    #[test]\n    /// Conformance: N1\n    fn t() {{}}\n}}\n"
+    )
+    assert _tree_with(tmp_path, source).rows_without_a_test == ["N1"]
+
+
+def test_an_attribute_of_an_earlier_item_does_not_count(tmp_path: Path) -> None:
+    source = (
+        "mod conformance {\n    #[ignore]\n    fn helper() {}\n\n"
+        "    #[test]\n    /// Conformance: N1\n    fn t() {}\n}\n"
+    )
+    assert not _tree_with(tmp_path, source).any()
+
+
+@pytest.mark.parametrize(
+    "attr",
+    [
+        '    #[doc = "Unlike #[ignore], this test runs"]\n',
+        '    #[allow(clippy::ignored_unit_patterns, reason = "see #[ignore]")]\n',
+    ],
+    ids=["doc-value", "reason-value"],
+)
+def test_an_attribute_name_inside_a_value_is_not_that_attribute(
+    tmp_path: Path, attr: str
+) -> None:
+    assert not _one_test(f"{attr}    #[test]\n", tmp=tmp_path).any()
+
+
+def test_a_test_name_inside_a_value_does_not_make_a_test(tmp_path: Path) -> None:
+    attrs = '    #[doc = "run it like a #[test]"]\n'
+    assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
+
+
+def _above_the_tag(tmp: Path, above: str) -> Problems:
+    source = f"mod conformance {{\n{above}    /// Conformance: N1\n    fn t() {{}}\n}}\n"
+    return _tree_with(tmp, source)
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        "    #[allow(dead_code)]\n    /* #[test] */\n",
+        "    #[allow(dead_code)]\n    /* outer /* #[test] */ still a comment */\n",
+        "    #[allow(dead_code)]\n    /*\n     #[test]\n    */\n",
+        "    #[allow(dead_code)] // #[test]\n",
+    ],
+    ids=["block-comment", "nested-block-comment", "multi-line-block-comment", "line-comment"],
+)
+def test_a_test_attribute_inside_a_comment_does_not_make_a_test(
+    tmp_path: Path, above: str
+) -> None:
+    assert _above_the_tag(tmp_path, above).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        "    #[test]\n    /* #[ignore] */\n",
+        "    #[test]\n    /* outer /* inner */ #[ignore] */\n",
+        "    #[test] /* #[ignore] */\n",
+        "    #[test] // #[ignore]\n",
+        '    #[test]\n    #[doc = r#"an "open quote #[ignore]"#]\n',
+    ],
+    ids=[
+        "block-comment",
+        "nested-block-comment",
+        "same-line-block-comment",
+        "line-comment",
+        "raw-string-with-a-quote",
+    ],
+)
+def test_an_ignore_inside_a_comment_or_raw_string_does_not_ignore_the_test(
+    tmp_path: Path, above: str
+) -> None:
+    assert not _above_the_tag(tmp_path, above).any()
+
+
+@pytest.mark.parametrize("rest", ["N1, n2", "N1, N2x", "N1 N2", "N1,"])
+def test_a_tag_with_an_id_that_is_not_a_row_id_does_not_count(
+    tmp_path: Path, rest: str
+) -> None:
+    source = f"mod conformance {{\n    /// Conformance: {rest}\n    #[test]\n    fn t() {{}}\n}}\n"
+    problems = check(_tree(tmp_path, ["N1", "N2"], source))
+    assert problems.rows_without_a_test == ["N1", "N2"]
+    assert problems.markers_that_do_not_count == [
+        f"crates/demo/tests/demo.rs:4 t: {rust_markers.BAD_ID}"
+    ]
+
+
+# --- which files are test targets -------------------------------------------------------------
+
+_ONE = "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"
+
+
+def _target_tree(tmp: Path, files: dict[str, str]) -> Problems:
+    root = _tree(tmp, ["N1"], "")
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return check(root)
+
+
+def test_a_tag_in_a_subdirectory_of_tests_does_not_count(tmp_path: Path) -> None:
+    problems = _target_tree(tmp_path, {"crates/demo/tests/sub/a.rs": _ONE})
+    assert problems.rows_without_a_test == ["N1"]
+    assert problems.markers_that_do_not_count == [
+        f"crates/demo/tests/sub/a.rs:4 t: {rust_markers.NOT_A_TARGET}"
+    ]
+
+
+def test_a_tag_in_a_target_without_a_harness_does_not_count(tmp_path: Path) -> None:
+    manifest = '[package]\nname = "demo"\n\n[[test]]\nname = "demo"\nharness = false\n'
+    files = {"crates/demo/Cargo.toml": manifest, "crates/demo/tests/demo.rs": _ONE}
+    problems = _target_tree(tmp_path, files)
+    assert problems.rows_without_a_test == ["N1"]
+    assert problems.markers_that_do_not_count == [
+        f"crates/demo/tests/demo.rs:4 t: {rust_markers.NO_HARNESS}"
+    ]
+
+
+def test_a_tag_in_a_crate_without_test_discovery_does_not_count(tmp_path: Path) -> None:
+    manifest = '[package]\nname = "demo"\nautotests = false\n'
+    files = {"crates/demo/Cargo.toml": manifest, "crates/demo/tests/demo.rs": _ONE}
+    assert _target_tree(tmp_path, files).rows_without_a_test == ["N1"]
+
+
+def test_every_marker_in_the_repository_counts() -> None:
+    assert check(REPO).markers_that_do_not_count == []
 
 
 # --- the nextest inventory --------------------------------------------------------------------
