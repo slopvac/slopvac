@@ -60,6 +60,7 @@ pub enum NoticeLevel {
 /// `message`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions, extend("allOf" = data_conditions()))]
+#[non_exhaustive]
 pub struct Notice {
     /// Stable kebab-case identifier. A code is never reused for a different meaning.
     pub code: KebabName,
@@ -158,6 +159,13 @@ impl Notice {
     #[must_use]
     pub fn with_data(mut self, data: serde_json::Map<String, Value>) -> Self {
         self.data = data;
+        self
+    }
+
+    /// Returns the notice with `path` set to the file it concerns.
+    #[must_use]
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
         self
     }
 }

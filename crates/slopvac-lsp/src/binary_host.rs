@@ -1,7 +1,7 @@
 //! Binary container documents, which the editor does not lint.
 
 use slopvac_messages::{Catalog, render};
-use slopvac_model::{KebabName, NonEmptyString, Notice, NoticeLevel};
+use slopvac_model::{KebabName, NonEmptyString, Notice, NoticeLevel, NoticeMessage};
 
 use crate::messages::LspMessage;
 
@@ -42,11 +42,10 @@ pub(crate) fn is_binary_host(path: &str) -> bool {
 /// The one notice for a binary container. The `-unchecked` suffix follows the other
 /// notices that mark a document as not fully checked.
 pub(crate) fn unchecked_notice() -> Option<Notice> {
-    Some(Notice {
-        code: KebabName::new(LspMessage::BinaryHostUnchecked.code()).ok()?,
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new(render(&LspMessage::BinaryHostUnchecked)).ok()?,
-        path: None,
-        data: serde_json::Map::new(),
-    })
+    let code = KebabName::new(LspMessage::BinaryHostUnchecked.code()).ok()?;
+    let message = NonEmptyString::new(render(&LspMessage::BinaryHostUnchecked)).ok()?;
+    Some(Notice::from_catalog(
+        NoticeLevel::Warning,
+        NoticeMessage::new(code, message),
+    ))
 }
