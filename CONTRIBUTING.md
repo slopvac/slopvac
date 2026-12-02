@@ -33,6 +33,8 @@ cargo nextest run --workspace --no-tests=pass
 
 A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `just sync-release-please` (or `python3 scripts/sync_release_please_crates.py`) to rewrite those entries. The quick-lint CI job runs the same script with `--check` and fails on drift.
 
+A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run the same command. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
+
 ## Prose checks
 
 Run Slopvac's repository prose gate on the files you changed:

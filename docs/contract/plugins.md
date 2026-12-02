@@ -22,7 +22,7 @@ Each file type has a schema in `schemas/v3/`, and the schema holds the field des
 | tagger files | [`tagger`](../../schemas/v3/tagger.schema.json) | Declarative context taggers. |
 | terms files | [`terms`](../../schemas/v3/terms.schema.json) | Also the format of `.slopvac/terms.toml`. |
 | blocklist files | [`blocklist`](../../schemas/v3/blocklist.schema.json) | YAML, TOML or JSON (`.yml`, `.yaml`, `.toml` or `.json`; the suffix picks the format). The opt-in vocabulary check reads them. |
-| `.slopvac/plugins.lock` | [`plugins-lock`](../../schemas/v3/plugins-lock.schema.json) | Written by `slopvac plugins sync`. |
+| `.slopvac/plugins.lock` | [`plugins-lock`](../../schemas/v3/plugins-lock.schema.json) | Written by `slopvac plugins add` and `slopvac plugins update`. `plugins sync` reads it. |
 
 Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. `slopvac lint` applies the rule categories of a synced plugin and no other file that it provides. A plugin that the root config lists may provide a style, genre, terms, tagger or blocklist file. Then `lint` reports the warning notice `plugin-content-not-applied` for that plugin, and the run exits 2. `slopvac lint --explain-config` lists the same plugins and kinds, and exits 0. The `prime` snippets are not lint content, and `slopvac prime` reads them. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
 
@@ -35,6 +35,7 @@ Every file carries `schema_version = 3`. Unknown keys are errors, and keys with 
 - The `[plugin]` table embeds the [`PluginDeclaration`](../../schemas/v3/plugin-protocol.schema.json#/$defs/PluginDeclaration) fields `network`, `hooks` and `features` flat, next to `command`, `args` and `env`. The host reads the declaration from the same bytes that `slopvac plugins trust` hashes (plugin-protocol.md section 4.3). A change to any field in the table changes the hash. The manifest closes the hook entries and the `features` table, so they take only the declared keys and `x-` keys.
 - `runtime` in the `[plugin]` table says how to run `command`. `native`, the default, runs it as a program. For `native`, `command` names a file of the plugin. A plugin from an archive or OCI source gets the execute bit on that file only, and the manifest in the same archive names it. A git or directory plugin keeps the modes of its source, which its digest covers. A `command` with a `.` or an empty segment makes the manifest invalid. `python` runs it as a script of the plugin in a managed Python environment, and the table then needs `python`, the interpreter version request such as `3.12`. The script path is relative with no `..` segment, backslash or leading dash, and `args` follow it. `slopvac plugins sync` builds the environment from the plugin's `pylock.toml` and its wheels, offline when the sync is offline. The host then runs the plugin as `<env>/bin/python -I -B <command> <args>` (threat-model.md section 6.6). `python` is invalid without `runtime = "python"`. Both fields sit in the table, so they are part of the trust hash.
 - Rule ids take the plugin id as their prefix: `<plugin>:<category>.<rule>`. The id `core` belongs to the built-in plugin, and a manifest with the id `core` is invalid (section 9). A style or genre name qualifies the same way, as `<plugin>:<name>`. Config accepts the bare name too when no other active plugin claims it, as the `Ref` definition in [`config.schema.json`](../../schemas/v3/config.schema.json) states.
+- A built-in rule keeps its local id reserved when it ships off, as the experimental `diagram.*` rules do. A config can turn it on at any time. The host refuses a synced plugin that defines a rule with the local id of a built-in rule, with `plugin-rule-id-collision`.
 - A plugin and a category id together identify a category, so two plugins may ship the same bare category id. The lint report names a category of the `core` plugin by its bare id and a category of any other plugin as `<plugin>:<category>`. The `rules` and `explain` output name every category by its bare id, `core` included. A rule carries it in `category` and a category entry in `id`, and a separate `plugin` field names the plugin. Each keeps its own weight and budget in the score.
 
 ## 3. Styles
@@ -42,6 +43,8 @@ Every file carries `schema_version = 3`. Unknown keys are errors, and keys with 
 A style sets levels for categories and rules, and may bring terms. A style has no id: its name is the file name without the extension, qualified by the plugin id. A category entry is a bare level or a table with `severity`, `minimum_severity`, `max_per_100_words` and `weight`. `max_per_100_words = "none"` clears a budget that a lower layer set. 2.x had no way to unset a field, and 3.0 adds this one because a profile override must be able to drop a budget. The host applies `extends` in the order listed. Then it applies the style. When a config lists two or more styles, the last one wins. A rule entry beats a category entry in the same style.
 
 `conflicts` names styles that must not be active with this one. When both are active, the run reports `style-conflict` as a notice with both names and uses the order rule above. Both styles stay active, and the notice is the only effect.
+
+A load checks every style file that a plugin lists, before any config resolves a style. The check refuses a file that is not valid TOML or breaks the style schema. It also refuses a file that sets a key that only a core style may set, such as `genre_settings` (config.md, section 1.1). The run then exits 2 with the config code of the first problem, such as `config-unknown-key`, and nothing from the plugin loads. The message names the plugin and the file, and quotes nothing from the file.
 
 ## 4. Genres
 
@@ -96,7 +99,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 
 ## 7. Lockfile
 
-`slopvac plugins sync` writes `.slopvac/plugins.lock` sorted by plugin id. An entry pins `version`, `source` and `digest`, and records `kind` as `data` or `code`.
+`slopvac plugins add` and `slopvac plugins update` write `.slopvac/plugins.lock` sorted by plugin id. An entry pins `version`, `source` and `digest`, and records `kind` as `data` or `code`.
 
 - The built-in core is never locked. A lock entry with the id `core` makes the lockfile invalid.
 
@@ -115,6 +118,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 | Command | Purpose |
 | --- | --- |
 | `plugins list` | Lists the built-in core and each plugin that the config names, with its kind, version and lock state. Reads local files only. |
+| `plugins add <id> --source <source> [--version <requirement>]` | Adds a plugin in one step. It appends one `[[plugins]]` entry to the project's `slopvac.toml`, locks the newest version that the entry allows and installs it. It keeps the other bytes of the file, comments and order included. The source is an `oci://` reference. With no `--version`, it takes the newest stable version and writes `version = "^X.Y.Z"` for it. It resolves and verifies that version as `plugins update` does, writes its lock entry in place of any entry with the same id, then installs it as `plugins sync` does. Only `plugins trust` records trust. |
 | `plugins search <query> [--index <name>]` | Searches the plugin indexes that the config names: the signed first-party index and each `[[index.extra]]` (plugin-index.md, sections 5 to 9). `--index` limits the search to one configured index. |
 | `plugins sync` | Installs what the lockfile pins and verifies each digest (section 7). |
 | `plugins status` | Reports each locked plugin with its kind, install state and revocation state, and the trust state of each code plugin. |
@@ -125,6 +129,16 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 | `plugins rotate <namespace> <fingerprint> --statement <file> --old-signature <file> --new-signature <file> [--registry <host>]` | Accepts a key rotation for a pinned key and replaces the pin (threat-model.md, section 5.3). The fingerprint is that of the new key. |
 | `plugins new`, `validate`, `test`, `build`, `publish` | Author a plugin: create its files, check them against their schemas, run its tests, build the artifact and push it. |
 
+- `plugins add` checks its values as the config does (config.md, section 1.3.1). Each of these refusals exits 2 and leaves the config and the lock as they were:
+  - `config-invalid-value`: the id is not a valid plugin id, is `core` or is already in the config, the source has a form that the config refuses, or the version requirement does not parse. The message names the plugin and leaves the source out.
+  - `plugins-add-source-unsupported`: the source is a path, an `https://` archive or a `git+https://` URL. Such an entry is added by hand, in `slopvac.toml` and in the lockfile, and `plugins sync` installs it.
+  - `plugins-add-no-config`: the project has no `slopvac.toml`.
+  - `plugins-add-inherited`: the `plugins` list comes from a file that the project config extends. An entry in the project config would replace that whole list.
+  - `plugins-add-no-version`: no tag of the repository is a version that the requirement allows.
+  - `plugins-config-write-failed`: slopvac cannot read or write the config, or the file changed while the command ran.
+  - The codes of `plugins update`, such as `offline-network-needed`, `signature-invalid`, `plugin-revoked` and `plugin-api-unsupported`, when the version cannot be resolved or fails a check.
+- When the install fails, `plugins add` exits 2 with the code of `plugins sync` and keeps the config and lock entries that it wrote. A later `plugins sync` installs them.
+- `plugins add` records no trust. For a code plugin it ends with a notice to run `plugins trust`.
 - `plugins trust` and `plugins untrust` apply to code plugins only. A data plugin has no executable content and needs no trust, so either command on a data plugin exits 2 with the code `plugin-not-code` (policies.md, section 3.5).
 - A code plugin that the config lists loads only after its content hash is trusted: `plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Until then nothing from it loads, neither its process nor any file that its manifest lists under `provides`. Those files are its category, style, genre, tagger, terms and blocklist files (section 1), its config files and its `prime` snippets. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust (plugin-protocol.md, section 10). A command that uses neither leaves its exit code unchanged. Reading and hashing a plugin's files to check them against the lock and the trust hash is not loading. Of an untrusted code plugin, only the manifest is parsed, to check it against the lock entry and to compute the trust hash. Nothing else from it is parsed, compiled, registered or charged to a budget.
 - `--registry` names the registry host, such as `ghcr.io`, and defaults to `ghcr.io`. A pin binds a key to the pair of registry host and namespace, and only to that pair.
@@ -145,7 +159,7 @@ The group replaces the names that earlier drafts of this contract used. No old n
 | `slopvac pack new`, `pack validate`, `pack test`, `pack publish` | `slopvac plugins new`, `plugins validate`, `plugins test`, `plugins publish` |
 | `slopvac plugins trust --key <fingerprint>`, and the data-pack pinning command | `slopvac plugins pin <namespace> <fingerprint> --key <file>` |
 | The pinning command that confirms a rotation | `slopvac plugins rotate <namespace> <fingerprint> --statement <file> --old-signature <file> --new-signature <file>` |
-| (none) | `slopvac plugins list`, `plugins untrust`, `plugins build` |
+| (none) | `slopvac plugins list`, `plugins add`, `plugins untrust`, `plugins build` |
 | `plugins sync`, `status`, `outdated`, `update`, `trust` | Unchanged |
 | The `slopvac packs` placeholder command | Removed. `slopvac plugins` covers it. |
 | `kind = "plugin"` in the manifest, the lockfile, the index and the doctor report | `kind = "code"` |

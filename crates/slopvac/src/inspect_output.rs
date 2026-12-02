@@ -138,8 +138,8 @@ impl From<MatchKind> for RuleKind {
 }
 
 /// The level a rule runs at after the configuration layers. The set is closed, because gate
-/// and score logic depend on these values. `off` means the configuration disables the rule,
-/// which a shipped rule never does.
+/// and score logic depend on these values. `off` means the rule does not run: the
+/// configuration disables it, or it ships off, as the experimental diagram rules do.
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(rename = "EffectiveSeverity")]

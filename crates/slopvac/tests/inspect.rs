@@ -49,11 +49,15 @@ fn json(args: &[&str]) -> Value {
     serde_json::from_str(&stdout(args)).expect("json output")
 }
 
-/// The category files `slopvac rules` lists: the converted core files and the term-casing
-/// pack, which the binary loads from the engine crate's data file.
+/// The category files `slopvac rules` lists: the converted core files, the term-casing pack,
+/// which the binary loads from the engine crate's data file, and the experimental diagram
+/// pack, which ships off.
 fn category_files() -> Vec<std::path::PathBuf> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = vec![manifest.join("../slopvac-engine/data/terms-pack.json")];
+    let mut files = vec![
+        manifest.join("../slopvac-engine/data/terms-pack.json"),
+        manifest.join("../slopvac-diagrams/pack/diagram.json"),
+    ];
     for entry in std::fs::read_dir(manifest.join("../slopvac-rules/tests/fixtures/core-v3"))
         .expect("fixture dir")
     {
@@ -82,6 +86,13 @@ fn fixture_rules() -> Vec<(Vec<String>, String)> {
             .iter()
             .map(|g| g.as_str().expect("genre").to_owned())
             .collect();
+        // The diagram rules ship off, and `--genre` leaves out a category that ships off
+        // unless the genre names it. No built-in genre names `diagram`.
+        let genres = if v["id"] == "diagram" {
+            Vec::new()
+        } else {
+            genres
+        };
         for rule in v["rules"].as_array().expect("rules") {
             let kind = rule["match"]["kind"].as_str().expect("kind").to_owned();
             out.push((genres.clone(), kind));
