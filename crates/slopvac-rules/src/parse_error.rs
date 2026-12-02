@@ -293,12 +293,13 @@ struct Frame {
 
 /// The byte offset of `key` as a member name of the object that `serde_json` rejected.
 ///
-/// `serde_json` stops just after the closing brace of the object that holds the unknown key,
-/// or on that brace when it is the last byte of the text. So the object is the one whose brace
-/// is at `anchor - 1`, or else the one whose brace is at `anchor`. One forward pass reads the
-/// text as JSON up to the anchor and notes the first member of each object that has the name.
-/// A member of a nested object, such as an `x-` extension, belongs to that object only, so it
-/// never stands for a member of the object that holds it.
+/// `serde_json` stops on the closing brace of the object that holds the unknown key. So the
+/// object is the one whose brace is at `anchor`, or else, when no brace is there, the one whose
+/// brace is at `anchor - 1`. The brace at `anchor` wins even when another object closes right
+/// before it, so a nested `x-` object that ends beside its holder never stands for it. One
+/// forward pass reads the text as JSON up to the anchor and notes the first member of each
+/// object that has the name. A member of a nested object, such as an `x-` extension, belongs to
+/// that object only, so it never stands for a member of the object that holds it.
 fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut stack: Vec<Frame> = Vec::new();
@@ -318,7 +319,7 @@ fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
                     if i + 1 == anchor {
                         just_before = frame.found;
                     } else if i == anchor {
-                        return just_before.or(frame.found);
+                        return frame.found;
                     }
                 }
             }
@@ -438,6 +439,7 @@ mod tests {
     #[case::inner_object("{\"sev\": {\"sev\": 1}, \"b\": 2}", 18, Some(9))]
     #[case::later_extension("{\"a\": 1, \"x-n\": {\"sev\": 1}, \"sev\": 2}", 37, Some(28))]
     #[case::on_the_last_brace("{\"sev\": 1, \"x\": {\"a\": 1}}", 24, Some(1))]
+    #[case::beside_an_extension("{\"sev\": 1, \"x-n\": {\"sev\": 2}}", 28, Some(1))]
     #[case::in_a_value("{\"a\": \"\\\"sev\\\": 1\", \"b\": 2}", 27, None)]
     fn a_json_key_is_a_member_of_the_object_the_parser_rejected(
         #[case] text: &str,

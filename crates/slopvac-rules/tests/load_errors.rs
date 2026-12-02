@@ -263,6 +263,27 @@ fn a_json_unknown_key_is_located_in_its_own_object_not_in_a_later_extension() {
     assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
 }
 
+/// As [`JSON_MISSPELLED_WITH_EXTENSION`], with the `x-notes` object closed right before the
+/// rule's own brace, so the two closing braces are adjacent.
+const JSON_MISSPELLED_WITH_ADJACENT_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\"severty\": \"kept\"}}\n  ]\n}\n";
+
+/// The rejected key is still the rule's own `severty` on line 11, column 7, when the `x-notes`
+/// object that holds the same name closes right before the rule does.
+#[test]
+fn a_json_unknown_key_is_located_in_its_own_object_when_an_extension_closes_beside_it() {
+    let e = errors(&[(
+        "cat.json",
+        JSON_MISSPELLED_WITH_ADJACENT_EXTENSION.to_owned(),
+    )]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, .. } if key == "severty"),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
+}
+
 #[rstest::rstest]
 #[case::toml(
     "cat.toml",
