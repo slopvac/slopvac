@@ -1,7 +1,7 @@
 //! The files of the synced plugins that a lint run does not apply. A run applies the rule
-//! categories of a synced plugin and no other file that it provides, so it reports each listed
-//! plugin that provides a style, genre, terms, tagger or blocklist file. The `prime` snippets
-//! are not lint content, so they count for nothing here.
+//! categories and the taggers of a synced plugin and no other file that it provides, so it
+//! reports each listed plugin that provides a style, genre, terms or blocklist file. The `prime`
+//! snippets are not lint content, so they count for nothing here.
 
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
@@ -32,7 +32,6 @@ pub(crate) fn of(
                 (PluginContentKind::Style, &provides.styles),
                 (PluginContentKind::Genre, &provides.genres),
                 (PluginContentKind::Terms, &provides.terms),
-                (PluginContentKind::Tagger, &provides.taggers),
                 (PluginContentKind::Blocklist, &provides.blocklists),
             ]
             .into_iter()
