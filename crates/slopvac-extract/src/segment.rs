@@ -8,6 +8,7 @@ use crate::outcome::Disposition;
 /// A byte range `[start, end)` into the decoded file: provenance only. The validator checks
 /// that `start <= end <= byte_length`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct ByteSpan {
     start: u64,
     end: u64,
