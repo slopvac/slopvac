@@ -38,6 +38,28 @@ The release-please token matters. A tag that the default `GITHUB_TOKEN` creates 
 
 A tag with major version below 3 does not go through dist. The `publish-legacy-release` job publishes the release that release-please made, so a 2.x release ends as it did when release-please published it directly. Right before it publishes, the job runs the same tag protection as the dist path: the ruleset check, then `verify-tag` (the remote tag must still equal the workflow commit). It also runs `release_provenance.py check-draft`, which reads the release read-only and fails unless it is unpublished and its author is `github-actions[bot]` or `<slug>[bot]`, where the repository variable `RELEASE_APP_SLUG` holds the release-please App's slug. When release-please runs with the App token, its releases are authored by `<slug>[bot]`, so `RELEASE_APP_SLUG` is required: without it the legacy publish job stops at `check-draft` and the 2.x release stays unpublished. The candidate gate does not apply to 2.x. The 2.x PyPI flow (`just release X.Y.Z`, then `publish-lint.yml`) is unchanged. The `route` job fails on a tag it cannot parse instead of skipping the checks.
 
+### Plugin versions
+
+Each first-party plugin in `plugins/<name>/` has its own version and its own release PR. `scripts/sync_release_please_crates.py` generates one release-please package per directory that holds a `slopvac-plugin.toml`. Name the directory after the manifest `id`, using a name that fits the plugin tag name rule. Each package has:
+
+- Component `plugin-<name>`, tagged `plugin-<name>-vX.Y.Z`.
+- Its own `CHANGELOG.md` in the plugin directory.
+- A version bump in the manifest `version` key.
+- The same `draft` and `force-tag-creation` settings as the root package.
+
+The root package lists every plugin directory under `exclude-paths`. Release-please skips a commit for the root package only when every file the commit changes sits under one of those directories. Release-please 17.6.0 (`src/util/commit-exclude.ts`) matches an `exclude-paths` entry only as a directory prefix. It cannot exclude a top-level file such as `release-please-config.json` or `.release-please-manifest.json`. A releasable commit that adds a plugin also changes both of those files, so it counts for the root package and bumps the binary. A releasable commit has a `feat`, `fix` or `perf` type, or a breaking change.
+
+Once a plugin exists, the config sets `separate-pull-requests`, so a plugin release never shares a PR with a binary release. A new plugin gets a `.release-please-manifest.json` entry at its manifest version. After that, release-please owns the entry. The quick-lint CI job runs the script with `--check`. It fails when a plugin has no package, and when a plugin manifest `version` is not a SemVer version. Release-please parses every manifest version at startup, and one version it cannot parse stops every package, the root included.
+
+#### Add a plugin without a binary release
+
+1. In one PR, add `plugins/<name>/`, run `just sync-release-please`, and commit the plugin with the generated config and manifest. Give the PR a `chore:` title, because the squash commit takes the title. Before you merge, read the final squash message, both title and body. GitHub copies the branch commit messages into the squash body. Remove every `BREAKING CHANGE:` marker and every `Release-As:` footer from it. With either marker, the changelog writer keeps a `chore` commit and release-please releases it. Without them, a `chore` commit releases nothing, so neither the root package nor the plugin gets a release PR from it.
+2. In a second PR, cut the first plugin release with a commit that changes only files in `plugins/<name>/`, for example its `CHANGELOG.md`. Give it a `feat(<name>):` title and a `Release-As: X.Y.Z` footer, where `X.Y.Z` is the manifest version. Before you merge, make sure that the final squash message still carries the `Release-As:` footer. Also make sure that the commit changes no file outside `plugins/<name>/`. Release-please applies the footer to every package whose files the commit changes. The `feat(<name>)` scope does not limit it. When the commit changes only plugin files, release-please skips it for the root package and opens a release PR for `plugin-<name>` only.
+
+A later plugin change stays out of the root package when its commit changes only files in `plugins/<name>/`. Removing a plugin changes the config and the manifest too, so give that PR a `chore:` title as well.
+
+A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*`. The plugin release workflow that signs and pushes plugins is not on main yet. Until it lands, a merged plugin release PR leaves an unpublished GitHub release and its tag.
+
 ## Signatures
 
 Releases carry minisign signatures next to the GitHub build attestations. The release key has the id `D9914BDB4570AC6D` and no password. Its public half is `keys/slopvac-release.pub` in this repository. The plugins key has the id `089DF22CF142CD2B`. Its public half is `keys/slopvac-plugins.pub`, compiled into the binary, and it signs first-party plugins and the first-party plugin index.

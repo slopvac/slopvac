@@ -27,7 +27,8 @@ release VERSION:
     fi
     printf '%s\n%s\n' "$run_url" "$note"
 
-# Rewrite the Cargo.lock extra-files in release-please-config.json for every workspace crate.
+# Rewrite the generated parts of release-please-config.json: Cargo.lock extra-files for every
+# workspace crate and one package per first-party plugin under plugins/.
 sync-release-please:
     python3 scripts/sync_release_please_crates.py
 

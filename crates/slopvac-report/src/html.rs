@@ -8,7 +8,7 @@ use slopvac_model::{Document, Report};
 
 use crate::escape::xml as e;
 use crate::messages::{Label, Line};
-use crate::text::{score_text, severity_word, verdict_word};
+use crate::text::{notice_level_name, score_text, severity_word, verdict_word};
 
 const STYLE: &str = "\
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--panel:#f3f3f3;--muted:#4d4d4d;--pass:#0b5d1e;--fail:#a40000;--focus:#0050c8}\
@@ -60,7 +60,8 @@ pub(crate) fn render(report: &Report) -> String {
         for n in &report.notices {
             let _ = writeln!(
                 out,
-                "<li><code>{}</code>: {}</li>",
+                "<li>{} <code>{}</code>: {}</li>",
+                notice_level_name(n.level),
                 e(n.code.as_str()),
                 e(n.message.as_str())
             );

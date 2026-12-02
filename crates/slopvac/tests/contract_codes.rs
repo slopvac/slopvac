@@ -86,7 +86,15 @@ const PACK_MESSAGE_SUBSET: &[&str] = &[
 ];
 
 /// The `RunError` codes that the sync-trust table lists.
-const RUN_ERROR_SUBSET: &[&str] = &["plugins-trust-inputs-failed", "plugins-store-failed"];
+const RUN_ERROR_SUBSET: &[&str] = &[
+    "plugins-trust-inputs-failed",
+    "plugins-store-failed",
+    "plugins-add-no-config",
+    "plugins-add-inherited",
+    "plugins-config-write-failed",
+    "plugins-add-source-unsupported",
+    "plugins-add-no-version",
+];
 
 /// The `HostMessage` codes that section 3.5 lists. Their rows are in plugin-protocol.md
 /// section 10.

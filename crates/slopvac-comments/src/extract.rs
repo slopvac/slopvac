@@ -154,11 +154,9 @@ pub fn extract_lexical(
     let scan =
         lexer::scan(source, syntax, budget).map_err(|_| ExtractError::WalkBudget { budget })?;
     let mut pieces = Vec::new();
-    if syntax.docstrings {
-        for range in docstring::find(source, &scan.comments, &scan.strings) {
-            if let Some(decorated) = strip::docstring(source, range.start, range.end) {
-                pieces.push(Piece::new(source, &range, decorated));
-            }
+    for range in docstring::find(syntax.docstrings, source, &scan.comments, &scan.strings) {
+        if let Some(decorated) = strip::docstring(source, range.start, range.end) {
+            pieces.push(Piece::new(source, &range, decorated));
         }
     }
     for range in scan.comments {

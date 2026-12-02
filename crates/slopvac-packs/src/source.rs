@@ -116,6 +116,14 @@ pub trait PackSource {
     /// # Errors
     /// [`SourceError`] when the pack cannot be listed, holds a link or holds too many entries.
     fn files(&self) -> Result<Vec<String>, SourceError>;
+
+    /// The length in bytes of the file at `path`, when the source holds its bytes already, so
+    /// the loader can charge the byte budgets before the file is decoded. `None` by default: the
+    /// loader then charges the decoded text.
+    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+        let _ = path;
+        None
+    }
 }
 
 /// One embedded table of `(path, text)` files.
@@ -251,6 +259,10 @@ impl PackSource for MemorySource {
 
     fn read_capped(&self, path: &PackPath, cap: u64) -> Result<String, SourceError> {
         self.text(path.as_str(), cap.min(MAX_FILE_BYTES))
+    }
+
+    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+        self.bytes(path.as_str()).map(|b| b.len() as u64)
     }
 
     fn files(&self) -> Result<Vec<String>, SourceError> {

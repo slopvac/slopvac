@@ -353,8 +353,8 @@ impl Drop for OwnedChild {
 
 /// Split a fixture's pids, where `pids[0]` is in the plugin's process group and
 /// the rest left it, into those the host kills and those it only reports.
-/// Only Linux binds a process outside the group to its id (a pidfd); without
-/// one the host never signals it (residual risk R2), so the test ends it.
+/// Only Linux binds a process outside the group to its id (a pidfd). Without a
+/// pidfd, on Linux too, the host leaves it to the test to end (residual risk R2).
 pub fn reach(pids: &[i32]) -> (&[i32], &[i32]) {
     pids.split_at(if cfg!(target_os = "linux") {
         pids.len()
@@ -423,6 +423,21 @@ pub fn scratch(name: &str) -> PathBuf {
 
 #[cfg(unix)]
 pub mod fake_uv;
+
+#[cfg(unix)]
+mod owner;
+#[cfg(target_os = "linux")]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
+pub use owner::Held;
+#[cfg(unix)]
+#[allow(
+    unused_imports,
+    reason = "test support: each test binary uses a subset of the helpers"
+)]
+pub use owner::{Marker, NO_PIDFD_OPT_OUT, OWNER_VAR, Owner, no_pidfd_verdict, skip_without_pidfd};
 
 #[cfg(target_os = "linux")]
 mod bound;

@@ -33,7 +33,7 @@ use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
     VerifiedPlugin,
 };
-use crate::update::{LISTING_BUDGET_BYTES, Outcome, Updater, list_candidates};
+use crate::update::{AddError, LISTING_BUDGET_BYTES, Outcome, Updater, list_candidates};
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
 ///
@@ -93,6 +93,36 @@ impl Dirs {
             project_root: project_root.into(),
             cache_dir: cache_dir.into(),
             state_dir: state_dir.into(),
+        }
+    }
+}
+
+/// The project config file that `plugins add` edits, as the binary resolved it.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct ProjectConfig {
+    /// The nearest `slopvac.toml`, as an absolute path.
+    pub path: PathBuf,
+    /// The same file as provenance names it, relative to the project root.
+    pub display: String,
+    /// The extended file that declares the `plugins` list, as provenance names it, when the
+    /// project config does not declare the list itself.
+    pub plugins_from: Option<String>,
+}
+
+impl ProjectConfig {
+    /// The config at `path`, shown as `display`. `plugins_from` names the extended file that
+    /// declares the `plugins` list, when it is not this file.
+    #[must_use]
+    pub fn new(
+        path: impl Into<PathBuf>,
+        display: impl Into<String>,
+        plugins_from: Option<String>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            display: display.into(),
+            plugins_from,
         }
     }
 }
@@ -214,6 +244,7 @@ pub struct Runner<'a> {
     python: Option<PythonBuild<'a>>,
     envs: Option<&'a EnvStore>,
     locked: bool,
+    project_config: Option<ProjectConfig>,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
     host_api: Option<u64>,
@@ -243,6 +274,7 @@ impl<'a> Runner<'a> {
             python: None,
             envs: None,
             locked: false,
+            project_config: None,
             #[cfg(feature = "test-support")]
             host_api: None,
         }
@@ -324,6 +356,13 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_locked(mut self, locked: bool) -> Self {
         self.locked = locked;
+        self
+    }
+
+    /// The project config that `add` edits: the nearest `slopvac.toml`.
+    #[must_use]
+    pub fn with_project_config(mut self, config: ProjectConfig) -> Self {
+        self.project_config = Some(config);
         self
     }
 
@@ -495,6 +534,23 @@ pub fn command() -> Command {
         .about(render(&CliText::HelpAbout))
         .subcommand(sub("list", &CliText::HelpList))
         .subcommand(
+            sub("add", &CliText::HelpAdd)
+                .arg(arg("id", &CliText::ArgId))
+                .arg(
+                    Arg::new("source")
+                        .long("source")
+                        .value_name("SOURCE")
+                        .required(true)
+                        .help(render(&CliText::ArgSource)),
+                )
+                .arg(
+                    Arg::new("version")
+                        .long("version")
+                        .value_name("REQ")
+                        .help(render(&CliText::ArgVersion)),
+                ),
+        )
+        .subcommand(
             sub("search", &CliText::HelpSearch)
                 .arg(arg("query", &CliText::ArgQuery))
                 .arg(
@@ -620,6 +676,7 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
     let id_of = |m: &ArgMatches| m.get_one::<String>("id").cloned().unwrap_or_default();
     match matches.subcommand() {
         Some(("list", _)) => run_list(runner, out),
+        Some(("add", m)) => run_add(runner, m, out),
         Some(("status", _)) => run_status(runner, out),
         Some(("sync", _)) => run_sync(runner, out),
         Some(("outdated", _)) => run_outdated(runner, out),
@@ -866,36 +923,227 @@ fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     Ok(0)
 }
 
-fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
-    let lock = read_lock(runner, runner.locked)?;
-    if runner.locked {
-        // CI runs from the lock, so a lock that the config has outgrown is a failure
-        // (policies.md, 1.4): a configured id with no lock entry, a lock entry that nothing
-        // configured needs, a configured source that names another source, or a locked
-        // version outside the configured requirement. It reads the config and the lock only,
-        // before any fetch; the digests are checked by the sync that follows.
-        let configured: Vec<PackId> = runner.configured.iter().map(|p| p.id.clone()).collect();
-        let mut drift = config_drift(&lock, &configured);
-        let entries = entry_drift(&lock, &runner.configured);
-        drift.source_differs = entries.source_differs;
-        drift.out_of_range = entries.out_of_range;
-        if !drift.is_empty() {
-            return Err(RunError::Failed {
-                source: cause::config_lock_drift(drift),
+/// The code that the config reports for a value it refuses (config.md, section 1.3.1). `add`
+/// refuses the same values with the same code.
+const CONFIG_INVALID_VALUE: &str = "config-invalid-value";
+
+/// The checked arguments of `plugins add` and the project config it edits.
+struct AddRequest<'r> {
+    id: PackId,
+    /// The id as output shows it.
+    shown: String,
+    source: String,
+    version: Option<String>,
+    range: Option<VersionReq>,
+    config: &'r ProjectConfig,
+}
+
+/// The arguments of `plugins add`, checked as the config checks them (config.md, section 1.3.1),
+/// against the project config that the entry goes in.
+fn add_request<'r>(runner: &'r Runner<'_>, m: &ArgMatches) -> Result<AddRequest<'r>, RunError> {
+    let arg = |name: &str| m.get_one::<String>(name).cloned();
+    let invalid = |text: &CliText| RunError::Failed {
+        source: Reported::new(CONFIG_INVALID_VALUE, render(text)),
+    };
+    let source = arg("source").unwrap_or_default();
+    let version = arg("version");
+    let id: PackId = arg("id")
+        .unwrap_or_default()
+        .parse()
+        .map_err(|_| invalid(&CliText::AddIdInvalid))?;
+    if id.as_str() == crate::sign::RESERVED_ID {
+        return Err(invalid(&CliText::AddIdReserved));
+    }
+    let shown = line(id.as_str());
+    let config = runner
+        .project_config
+        .as_ref()
+        .ok_or(RunError::AddNoConfig)?;
+    if let Some(from) = &config.plugins_from {
+        return Err(RunError::AddInherited {
+            file: line(from),
+            project: line(&config.display),
+        });
+    }
+    if runner.configured.iter().any(|p| p.id == id) {
+        return Err(invalid(&CliText::AddIdRepeated { id: shown }));
+    }
+    let root = &runner.dirs.project_root;
+    let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
+        .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
+    let range = match &version {
+        Some(text) => Some(
+            crate::lock::parse_version_req(text)
+                .map_err(|_| invalid(&CliText::AddRangeInvalid { id: shown.clone() }))?,
+        ),
+        None => None,
+    };
+    if !matches!(&parsed, ConfiguredSource::Named(s) if matches!(s.kind(), SourceKind::Oci(_))) {
+        return Err(RunError::AddSourceUnsupported { id: shown });
+    }
+    Ok(AddRequest {
+        id,
+        shown,
+        source,
+        version,
+        range,
+        config,
+    })
+}
+
+/// `plugins add`: append one `[[plugins]]` entry to the project config, lock the newest version
+/// that it allows, and install it. The rest of the config file stays as it was. The version is
+/// resolved and verified as `update` does it, and installed as `sync` installs it. It records
+/// no trust.
+fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    let AddRequest {
+        id,
+        shown,
+        source,
+        version,
+        range,
+        config,
+    } = add_request(runner, m)?;
+    let root = &runner.dirs.project_root;
+    let file = line(&config.display);
+    let failed = |kind: std::io::ErrorKind| RunError::ConfigWrite {
+        file: file.clone(),
+        detail: kind.to_string(),
+    };
+    let name = config
+        .path
+        .file_name()
+        .map(Path::new)
+        .ok_or_else(|| failed(std::io::ErrorKind::InvalidInput))?;
+    let dir = config.path.parent().unwrap_or(root);
+    let handle = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
+        .map_err(|e| failed(e.kind()))?;
+    // A link or other non-regular config is refused before anything goes over the network. The
+    // write refuses it too.
+    match handle.symlink_metadata(name) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err(failed(std::io::ErrorKind::InvalidInput)),
+        Err(e) => return Err(failed(e.kind())),
+    }
+    let before = handle.read_to_string(name).map_err(|e| failed(e.kind()))?;
+    let append = |req: Option<&str>| {
+        let entry = crate::add::NewEntry {
+            id: id.as_str(),
+            source: &source,
+            version: req,
+        };
+        crate::add::append_entry(&before, entry).map_err(|e| match e {
+            crate::add::AppendError::NotAList => RunError::Failed {
+                source: Reported::new(
+                    CONFIG_INVALID_VALUE,
+                    render(&CliText::AddNotAList { file: file.clone() }),
+                ),
+            },
+            crate::add::AppendError::NotToml => failed(std::io::ErrorKind::InvalidData),
+        })
+    };
+    // Refuse a file that cannot take the entry before anything goes over the network.
+    append(version.as_deref())?;
+
+    let store = Store::new(&runner.dirs.cache_dir);
+    let mut written: Option<(String, String)> = None;
+    let added = updater(runner, &store).add(root, &id, &source, range.as_ref(), |entry| {
+        let req = version
+            .clone()
+            .unwrap_or_else(|| format!("^{}", entry.version));
+        let after = append(Some(&req))?;
+        replace_config(&handle, name, &before, &after).map_err(failed)?;
+        written = Some((after, req));
+        Ok(())
+    });
+    let added = match added {
+        Ok(added) => added,
+        Err(e) => {
+            // The lock write failed after the config was written: put the config back, so the
+            // project is as it was. A file changed since then is left alone.
+            if let Some((after, _)) = &written {
+                let _ = replace_config(&handle, name, after, &before);
+            }
+            return Err(match e {
+                AddError::Commit(e) => e,
+                AddError::Run(e) => RunError::Failed {
+                    source: cause::update(root, &e),
+                },
+                AddError::Refused(e) => RunError::Failed {
+                    source: cause::sync(root, &e),
+                },
+                AddError::NoVersion => RunError::AddNoVersion { id: shown },
             });
         }
-    }
-    let store = Store::new(&runner.dirs.cache_dir);
-    let report = syncer(runner, &store)
+    };
+    let req = written.map(|(_, req)| req).unwrap_or_default();
+    say(
+        out,
+        &CliText::AddAdded {
+            id: shown.clone(),
+            file,
+            req: line(&req),
+            version: added.entry.version.to_string(),
+        },
+    )?;
+    notices(out, &added.notices)?;
+    add_install(runner, &store, &added.entry, &shown, out)
+}
+
+/// Installs the entry that `add` locked, alone, as `sync` installs a lock. A failure leaves the
+/// config and the lock written, and `plugins sync` finishes the install.
+fn add_install(
+    runner: &Runner<'_>,
+    store: &Store,
+    entry: &LockedPack,
+    shown: &str,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let lock = Lockfile::new(vec![entry.clone()]).map_err(|e| RunError::Failed {
+        source: Reported::new("sync-failed", e.to_string()),
+    })?;
+    let report = syncer(runner, store)
         .sync(&lock)
         .map_err(|e| RunError::Failed {
             source: cause::sync(&runner.dirs.project_root, &e),
         })?;
     say_sync(out, &report)?;
+    if entry.kind == PackKind::Code {
+        say(
+            out,
+            &CliText::AddTrustNeeded {
+                id: shown.to_owned(),
+            },
+        )?;
+    }
     Ok(0)
 }
 
-/// The updater that `update` resolves with.
+/// Replaces the config `name` in `dir` with `after`, only while it still holds `before`, so an
+/// edit made in between is never lost.
+fn replace_config(
+    dir: &cap_std::fs::Dir,
+    name: &Path,
+    before: &str,
+    after: &str,
+) -> Result<(), std::io::ErrorKind> {
+    let unchanged =
+        |d: &cap_std::fs::Dir, n: &std::ffi::OsStr| d.read_to_string(n).map(|now| now == before);
+    slopvac_fs::write_atomic_if(
+        dir,
+        name,
+        after.as_bytes(),
+        slopvac_fs::WriteOptions::new(),
+        unchanged,
+    )
+    .map_err(|e| {
+        std::error::Error::source(&e)
+            .and_then(|s| s.downcast_ref::<std::io::Error>())
+            .map_or(std::io::ErrorKind::Other, std::io::Error::kind)
+    })
+}
+
+/// The updater that `update` and `add` resolve with.
 fn updater<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Updater<'r> {
     let updater = Updater::new(store, runner.network, runner.policy, runner.revocations);
     #[cfg(feature = "test-support")]
@@ -906,7 +1154,7 @@ fn updater<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Updater<'r> {
     updater
 }
 
-/// The syncer that `sync` installs with.
+/// The syncer that `sync` and `add` install with.
 fn syncer<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Syncer<'r> {
     let syncer = Syncer::new(
         store,
@@ -948,6 +1196,35 @@ fn say_sync(out: &mut dyn Write, report: &SyncReport) -> Result<(), RunError> {
         }
     }
     notices(out, &report.notices)
+}
+
+fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
+    let lock = read_lock(runner, runner.locked)?;
+    if runner.locked {
+        // CI runs from the lock, so a lock that the config has outgrown is a failure
+        // (policies.md, 1.4): a configured id with no lock entry, a lock entry that nothing
+        // configured needs, a configured source that names another source, or a locked
+        // version outside the configured requirement. It reads the config and the lock only,
+        // before any fetch; the digests are checked by the sync that follows.
+        let configured: Vec<PackId> = runner.configured.iter().map(|p| p.id.clone()).collect();
+        let mut drift = config_drift(&lock, &configured);
+        let entries = entry_drift(&lock, &runner.configured);
+        drift.source_differs = entries.source_differs;
+        drift.out_of_range = entries.out_of_range;
+        if !drift.is_empty() {
+            return Err(RunError::Failed {
+                source: cause::config_lock_drift(drift),
+            });
+        }
+    }
+    let store = Store::new(&runner.dirs.cache_dir);
+    let report = syncer(runner, &store)
+        .sync(&lock)
+        .map_err(|e| RunError::Failed {
+            source: cause::sync(&runner.dirs.project_root, &e),
+        })?;
+    say_sync(out, &report)?;
+    Ok(0)
 }
 
 fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {

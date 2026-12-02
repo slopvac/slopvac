@@ -1145,6 +1145,46 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "plugins-add-inherited",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The `plugins` list of the project comes from a file that the project config extends, so an entry in the project config would replace the whole list."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-no-config",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` found no `slopvac.toml` for the project."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-no-version",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "No tag of the repository is a version that the requirement allows."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-source-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got a valid source that is not an `oci://` reference."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-config-write-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The project config could not be read or written."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "plugins-fetch-failed",
       "kind": "error",
       "retired": false,
