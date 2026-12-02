@@ -253,10 +253,9 @@ mod tests {
         let generated = generate_from(ARTIFACTS)?;
         assert_eq!(generated.len(), ARTIFACTS.len());
         for artifact in ARTIFACTS {
-            let file = generated
-                .iter()
-                .find(|g| g.file == artifact.file)
-                .ok_or_else(|| format!("{} was not generated", artifact.file))?;
+            let Some(file) = generated.iter().find(|g| g.file == artifact.file) else {
+                panic!("{} was not generated", artifact.file);
+            };
             assert_eq!(artifact.path(root), file.path(root), "{}", artifact.file);
         }
         Ok(())
