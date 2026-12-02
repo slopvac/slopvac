@@ -13,7 +13,7 @@
 //! defined or expanded.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
 
@@ -43,6 +43,33 @@ const CDATA_CLOSE: &str = "]]>";
 /// A refusal for a part that does not parse.
 const fn syntax() -> ReadError {
     ReadError::malformed(Check::XmlSyntax)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The bytes of names and namespace names that the duplicate checks have read, for
+    /// the tests that bound their work.
+    static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `bytes` read by a duplicate check. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn work(bytes: usize) {
+    #[cfg(test)]
+    WORK.with(|w| {
+        w.set(
+            w.get()
+                .saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX)),
+        );
+    });
+    #[cfg(not(test))]
+    let _ = bytes;
 }
 
 /// A parsed XML part.
@@ -394,8 +421,14 @@ struct Builder<'a, 'l> {
     used: u32,
     /// Whether the root element has been seen.
     rooted: bool,
-    /// Scratch space for the duplicate attribute check, reused across elements.
-    keys: Vec<usize>,
+    /// Each distinct namespace name declared so far, with its index in the namespace
+    /// table. Equal names share an index, so the checks compare indices, not names.
+    interned: HashMap<Cow<'a, str>, u32>,
+    /// The prefixes the current element declares, for the duplicate declaration check.
+    prefixes: HashSet<&'a str>,
+    /// The namespace and local name of each attribute of the current element, for the
+    /// duplicate attribute check.
+    seen: HashSet<(Option<u32>, &'a str)>,
 }
 
 impl<'a, 'l> Builder<'a, 'l> {
@@ -407,7 +440,7 @@ impl<'a, 'l> Builder<'a, 'l> {
             doc: Document {
                 nodes: Vec::new(),
                 attributes: Vec::new(),
-                namespaces: vec![Cow::Borrowed(XML_NAMESPACE)],
+                namespaces: Vec::new(),
             },
             open: Vec::new(),
             scope: HashMap::new(),
@@ -415,7 +448,9 @@ impl<'a, 'l> Builder<'a, 'l> {
             declared: 0,
             used: 0,
             rooted: false,
-            keys: Vec::new(),
+            interned: HashMap::from([(Cow::Borrowed(XML_NAMESPACE), XML_INDEX)]),
+            prefixes: HashSet::new(),
+            seen: HashSet::new(),
         }
     }
 
@@ -449,6 +484,17 @@ impl<'a, 'l> Builder<'a, 'l> {
         if !self.rooted || !self.open.is_empty() {
             return Err(syntax());
         }
+        self.finish()
+    }
+
+    /// The document, with each namespace name moved into the table slot its index names.
+    fn finish(mut self) -> Result<Document<'a>> {
+        let mut table = vec![Cow::Borrowed(""); self.interned.len()];
+        for (uri, index) in self.interned.drain() {
+            let slot = usize::try_from(index).map_err(|_| syntax())?;
+            *table.get_mut(slot).ok_or_else(syntax)? = uri;
+        }
+        self.doc.namespaces = table;
         Ok(self.doc)
     }
 
@@ -540,6 +586,7 @@ impl<'a, 'l> Builder<'a, 'l> {
             return Err(syntax());
         }
         // First pass: count the attributes, storing none, and bind the declarations.
+        self.prefixes.clear();
         let mut count: u32 = 0;
         for attribute in Attributes::new(inner, name_len).with_checks(false) {
             let attribute = attribute.map_err(|_| syntax())?;
@@ -638,21 +685,14 @@ impl<'a, 'l> Builder<'a, 'l> {
             PrefixDeclaration::Named(_) if uri.is_empty() => return Err(syntax()),
             PrefixDeclaration::Named(prefix) => prefix,
         };
-        let twice = self
-            .undo
-            .iter()
-            .rev()
-            .take_while(|undo| undo.depth == depth)
-            .any(|undo| undo.prefix == prefix);
-        if twice {
+        work(prefix.len());
+        if !self.prefixes.insert(prefix) {
             return Err(syntax());
         }
         let binding = if uri.is_empty() {
             None
         } else {
-            let index = u32::try_from(self.doc.namespaces.len()).map_err(|_| syntax())?;
-            self.doc.namespaces.push(uri);
-            Some(index)
+            Some(self.intern(uri)?)
         };
         let previous = match binding {
             Some(index) => self.scope.insert(prefix, index),
@@ -681,25 +721,27 @@ impl<'a, 'l> Builder<'a, 'l> {
         }
     }
 
+    /// The index of the namespace name `uri`, which a name with the same text shares.
+    fn intern(&mut self, uri: Cow<'a, str>) -> Result<u32> {
+        work(uri.len());
+        if let Some(index) = self.interned.get(uri.as_ref()) {
+            return Ok(*index);
+        }
+        let index = u32::try_from(self.interned.len()).map_err(|_| syntax())?;
+        self.interned.insert(uri, index);
+        Ok(index)
+    }
+
     /// Refuse two attributes in `first..last` with the same namespace and local name.
     fn refuse_duplicates(&mut self, first: u32, last: u32) -> Result<()> {
         let first = usize::try_from(first).map_err(|_| syntax())?;
         let last = usize::try_from(last).map_err(|_| syntax())?;
-        let doc = &self.doc;
-        let key = |index: &usize| {
-            doc.attributes
-                .get(*index)
-                .map(|data| (doc.namespace(data.namespace), data.local))
-        };
-        self.keys.clear();
-        self.keys.extend(first..last);
-        self.keys.sort_unstable_by_key(key);
-        let twice = self
-            .keys
-            .windows(2)
-            .any(|pair| matches!(pair, [a, b] if key(a) == key(b)));
-        if twice {
-            return Err(syntax());
+        self.seen.clear();
+        for data in self.doc.attributes.get(first..last).unwrap_or_default() {
+            work(data.local.len());
+            if !self.seen.insert((data.namespace, data.local)) {
+                return Err(syntax());
+            }
         }
         Ok(())
     }
@@ -731,4 +773,56 @@ fn resolve<'a>(reference: &BytesRef<'a>) -> Result<Cow<'a, str>> {
     resolve_predefined_entity(reference)
         .map(Cow::Borrowed)
         .ok_or_else(syntax)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Parse `text` and return the work its duplicate checks did.
+    fn work_of(text: &str) -> u64 {
+        WORK.with(|w| w.set(0));
+        let parsed = parse_xml(text.as_bytes(), &Limits::default());
+        assert!(parsed.is_ok(), "the part parses: {:?}", parsed.err());
+        WORK.with(std::cell::Cell::get)
+    }
+
+    /// Two namespace names of 32 KiB that differ only in their last byte, each bound once,
+    /// and 2,000 elements that use both. Comparing the names, not their ids, reads them
+    /// again for every element.
+    #[test]
+    fn attribute_checks_do_not_reread_long_namespace_names() {
+        let base = "u".repeat(32 * 1024);
+        let mut text = format!(r#"<r xmlns:p="{base}1" xmlns:q="{base}2">"#);
+        for _ in 0..2_000 {
+            text.push_str(r#"<e p:a="" q:a="" p:b="" q:b=""/>"#);
+        }
+        text.push_str("</r>");
+        let work = work_of(&text);
+        let bound = 2 * text.len() as u64;
+        assert!(
+            work <= bound,
+            "work {work} for a part of {} bytes",
+            text.len()
+        );
+    }
+
+    /// One element with 1,000 namespace declarations whose prefixes are 64 bytes long.
+    /// A scan of the earlier declarations for each one is quadratic.
+    #[test]
+    fn declaration_checks_are_linear() {
+        let mut text = String::from("<r");
+        for i in 0..1_000 {
+            let prefix = "p".repeat(60);
+            text.push_str(&[" xmlns:", &prefix, &format!("{i:04}=\"u:{i}\"")].concat());
+        }
+        text.push_str("/>");
+        let work = work_of(&text);
+        let bound = 2 * text.len() as u64;
+        assert!(
+            work <= bound,
+            "work {work} for a part of {} bytes",
+            text.len()
+        );
+    }
 }
