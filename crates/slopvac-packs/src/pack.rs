@@ -857,7 +857,8 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
 /// nothing. The error keeps the code of the first problem, such as `config-unknown-key`, and
 /// names the plugin and the file, never file text.
 fn check_plugin_style(pack: &LoadedPack, path: &PackPath, text: &str) -> Result<(), PackError> {
-    let Err(error) = Style::parse_plugin(stem(path), text) else {
+    let file = StyleFile::new(pack.manifest.id.as_str(), path.as_str());
+    let Err(error) = Style::parse_plugin(stem(path), file, text) else {
         return Ok(());
     };
     let code = match &error {
