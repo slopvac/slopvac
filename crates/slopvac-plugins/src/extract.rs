@@ -2261,9 +2261,10 @@ pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
 }
 
 /// [`evict`] for one directory under `.staging`. An install that was interrupted can leave both
-/// its staged tree and its snapshot there, each a tree within the node bound, so each of those
-/// two children is charged to a node budget of its own. Everything else in the directory shares
-/// the budget of the directory, and the depth bound counts from the directory, as in [`evict`].
+/// its staged tree and its snapshot there, each a tree within the node and depth bounds, so each
+/// of those two children is charged to a node budget of its own and its depth counts from its
+/// own root. Everything else in the directory shares the budget of the directory, and its depth
+/// counts from the directory, as in [`evict`].
 fn evict_staging_run(dir: &Path) -> Result<Evicted, ExtractError> {
     evict_bounded(dir, &[STAGED_TREE_DIR, SNAPSHOT_DIR])
 }
@@ -2305,7 +2306,10 @@ fn evict_bounded(dir: &Path, own_budget: &[&str]) -> Result<Evicted, ExtractErro
                 } else {
                     budget
                 };
-                stack.push((e.path(), depth + 1, next));
+                // A tree with a budget of its own is also a root for the depth bound, as it was
+                // when it was verified on its own.
+                let next_depth = if own { 0 } else { depth + 1 };
+                stack.push((e.path(), next_depth, next));
             } else if cfg!(windows) && ty.is_file() {
                 // Windows refuses to delete read-only files.
                 let _ = set_mode(&e.path(), 0o600);
