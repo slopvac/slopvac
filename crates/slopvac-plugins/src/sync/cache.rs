@@ -370,10 +370,9 @@ impl Store {
         ensure_private_child(&self.blobs().join(STAGING)).map_err(store)
     }
 
-    /// Open `blobs/.tmp` from the store root without following a link at `blobs` or `.tmp`, and
-    /// check that the directory it opened is private to the user.
-    fn open_staging(&self) -> io::Result<Dir> {
-        let root = Dir::open_ambient_dir(&self.root, ambient_authority())?;
+    /// Open `blobs/.tmp` from the store root handle `root` without following a link at `blobs` or
+    /// `.tmp`, and check that the directory it opened is private to the user.
+    fn open_staging(root: &Dir) -> io::Result<Dir> {
         let staging = root
             .open_dir_nofollow("blobs")?
             .open_dir_nofollow(STAGING)?;
@@ -439,12 +438,30 @@ impl Store {
         if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
             return Err(SyncError::Store(messages::not_plain_file(&path)));
         }
-        let file = fs::OpenOptions::new()
-            .create(true)
+        // The root is resolved once. The lock file and, under the lock, the staging area are
+        // opened from this handle, so a root replaced while the call waits cannot split the
+        // lock from the staging area.
+        let root = Dir::open_ambient_dir(&self.root, ambient_authority())
+            .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?;
+        let mut opts = DirOptions::new();
+        // Non-blocking, so a FIFO put in place of the lock file cannot hang the open.
+        opts.create(true)
             .truncate(false)
             .write(true)
-            .open(&path)
-            .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?;
+            .mode(0o600)
+            .follow(FollowSymlinks::No)
+            .custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+        let file = root
+            .open_with(".lock", &opts)
+            .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?
+            .into_std();
+        if !file
+            .metadata()
+            .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?
+            .is_file()
+        {
+            return Err(SyncError::Store(messages::not_plain_file(&path)));
+        }
         #[cfg(feature = "test-support")]
         if let Some(hook) = &self.lock_hook {
             (hook.0)();
@@ -452,9 +469,8 @@ impl Store {
         file.lock()
             .map_err(|e| SyncError::Store(messages::store_lock_take(&e)))?;
         // Opened only once the lock is held, and kept with it.
-        let staging = self
-            .open_staging()
-            .map_err(|e| SyncError::Store(messages::download_file(&e)))?;
+        let staging =
+            Self::open_staging(&root).map_err(|e| SyncError::Store(messages::download_file(&e)))?;
         Ok(StoreLock {
             _file: file,
             staging: Arc::new(staging),
