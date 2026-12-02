@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use cap::Cap;
-use slopvac_office::{Budget, Limits, Package, ReadError, parse_xml};
+use slopvac_office::{Budget, Check, Limits, Package, ReadError, parse_xml};
 
 #[global_allocator]
 static ALLOCATOR: Cap<System> = Cap::new(System, usize::MAX);
@@ -88,6 +88,25 @@ fn a_forged_end_record_is_refused_within_a_small_allocation() {
         })
     );
     assert!(bytes < 4 * 1024, "open allocated {bytes} bytes");
+}
+
+/// TM-71 and C6: the preflighted ZIP64 record is within budget, but its locator names
+/// another disk. The `zip` crate rejects that record and falls back to an earlier end
+/// record over a forged directory of 65,534 entries, reserving storage for all of them.
+/// The preflight refuses the disagreement before the crate runs.
+#[test]
+fn a_locator_disk_mismatch_is_refused_before_a_fallback_directory_is_reserved() {
+    let _serial = serial();
+    let bytes = fixture::zip64_locator_fallback();
+    let (allocated, result) =
+        allocated_by(|| Package::open(&bytes, &Limits::default()).map(|_| ()));
+    assert_eq!(
+        result,
+        Err(ReadError::Malformed {
+            check: Check::ZipStructure
+        })
+    );
+    assert!(allocated < 64 * 1024, "open allocated {allocated} bytes");
 }
 
 /// TM-71: one element with 1,000,000 attributes, about 8 MiB of markup. The first pass

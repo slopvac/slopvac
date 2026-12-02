@@ -169,6 +169,41 @@ fn a_forged_end_record_is_refused_from_its_claim(
     );
 }
 
+/// The `zip` crate rejects a ZIP64 record whose disk differs from the one its locator
+/// names, and then looks for an earlier end record, so the preflight refuses it first.
+#[test]
+fn a_zip64_locator_that_names_another_disk_is_malformed() {
+    let empty = zip64_claim(0, 0);
+    assert!(Package::open(&empty, &Limits::default()).is_ok());
+    let mut other_disk = empty;
+    // The locator sits before the 22-byte classic record; its disk field follows its
+    // signature.
+    let disk = other_disk.len() - 22 - 20 + 4;
+    other_disk[disk] = 1;
+    assert_eq!(
+        open_err(&other_disk, &Limits::default()),
+        malformed(Check::ZipStructure)
+    );
+}
+
+/// An earlier end-record signature where the `zip` crate searches for one is a record it
+/// could fall back to, so the container is refused.
+#[test]
+fn a_second_end_record_signature_near_the_end_is_malformed() {
+    let stray = [&0x0605_4b50u32.to_le_bytes()[..], &[0u8; 18]].concat();
+    let bytes = build(&[Item::stored(b"a.bin", &stray)]);
+    assert_eq!(
+        open_err(&bytes, &Limits::default()),
+        malformed(Check::ZipStructure)
+    );
+    let far = [stray, vec![0u8; 70 * 1024]].concat();
+    let bytes = build(&[Item::stored(b"a.bin", &far)]);
+    assert!(
+        Package::open(&bytes, &Limits::default()).is_ok(),
+        "a signature outside the search window is data"
+    );
+}
+
 #[test]
 fn the_entry_cap_applies_to_a_real_directory() {
     let items: Vec<Item> = (0..5)

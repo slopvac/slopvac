@@ -5,8 +5,15 @@
 //! archive opens (threat model C6). The search follows the `zip` crate's own: the record
 //! nearest the end of the input wins. This module then asks more of that record than the
 //! crate does: the archive starts at offset 0, the comment ends at the end of the input and
-//! the central directory ends where the record (or its ZIP64 form) starts. Under those
-//! conditions the crate uses the same record and reads no other.
+//! the central directory ends where the record (or its ZIP64 form) starts.
+//!
+//! When the crate rejects the record it finds first, it falls back to an earlier one and
+//! reserves memory for the directory that one declares, which this module never checked.
+//! Two rules close that path. Every check the crate makes of a record is made here as
+//! well, including the agreement of the ZIP64 locator's disk field with the ZIP64 record,
+//! so the crate accepts the record this module accepted. And the bytes the crate searches
+//! for a record may hold no other end-record signature, so no earlier record exists for it
+//! to fall back to.
 
 use crate::error::{Budget, Check, ReadError, Result};
 use crate::le::{u16_at, u32_at, u64_at};
@@ -18,6 +25,10 @@ const EOCD_SIGNATURE: u32 = 0x0605_4b50;
 const EOCD_LEN: usize = 22;
 /// The longest archive comment.
 const MAX_COMMENT: usize = u16::MAX as usize;
+/// The bytes at the end of the input that the `zip` crate searches for an end record. The
+/// crate (9.9, `ZipArchive::get_metadata`) searches the last 65,572 bytes; this window adds
+/// a margin so a small change in the crate stays covered.
+const ZIP_SEARCH_WINDOW: usize = 66 * 1024;
 /// The signature of the ZIP64 end-of-central-directory locator.
 const LOCATOR_SIGNATURE: u32 = 0x0706_4b50;
 /// The size of that locator.
@@ -101,6 +112,10 @@ fn classic(bytes: &[u8], at: usize) -> Option<Classic> {
 /// directory that ends where the record starts.
 pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
     let at = find_signature(bytes).ok_or_else(broken)?;
+    let window = bytes.len().saturating_sub(ZIP_SEARCH_WINDOW);
+    if (window..at).any(|other| u32_at(bytes, other) == Some(EOCD_SIGNATURE)) {
+        return Err(broken());
+    }
     let comment = usize::from(u16_at(bytes, at + 20).ok_or_else(broken)?);
     let record = classic(bytes, at).ok_or_else(broken)?;
     // The declared values are bounded first, so a forged record is a budget refusal
@@ -174,10 +189,14 @@ fn zip64(bytes: &[u8], at: usize) -> Result<Option<(Directory, usize)>> {
     if u32_at(bytes, locator) != Some(LOCATOR_SIGNATURE) {
         return Ok(None);
     }
+    let record_disk = u32_at(bytes, locator + 4).ok_or_else(broken)?;
     let disks = u32_at(bytes, locator + 16).ok_or_else(broken)?;
     let record = u64_at(bytes, locator + 8).ok_or_else(broken)?;
     let record = usize::try_from(record).map_err(|_| broken())?;
-    if disks > 1
+    // The `zip` crate rejects a record whose disk differs from the locator's, and then
+    // falls back to an earlier end record, so the disk must be 0 in both.
+    if record_disk != 0
+        || disks > 1
         || record
             .checked_add(EOCD64_LEN)
             .is_none_or(|end| end > locator)

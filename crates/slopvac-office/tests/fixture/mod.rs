@@ -184,6 +184,40 @@ pub fn eocd(entries: u16, size: u32, offset: u32) -> Vec<u8> {
     out
 }
 
+/// A ZIP64 end record with an empty central directory, whose locator names disk 1 as the
+/// disk of the record. Before it sits a classic end record over a forged directory of
+/// 65,534 entries, with one central header signature where that directory starts, at an
+/// offset no smaller than its entry count. A reader that rejects the ZIP64 record for the
+/// disk mismatch and falls back to the earlier record reserves storage for every entry the
+/// forged directory declares.
+pub fn zip64_locator_fallback() -> Vec<u8> {
+    const FORGED: u16 = u16::MAX - 1;
+    let mut out = vec![0u8; usize::from(FORGED)];
+    // A central header signature with an all-zero header behind it.
+    out.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0; 42]);
+    // The forged classic end record: 65,534 entries of 46 bytes each, from offset 65,534.
+    out.extend_from_slice(&eocd(FORGED, u32::from(FORGED) * 46, u32::from(FORGED)));
+    let record = u64::try_from(out.len()).expect("small file");
+    // The ZIP64 end record: no entries, and a directory of 0 bytes that ends at the record.
+    out.extend_from_slice(&0x0606_4b50u32.to_le_bytes());
+    out.extend_from_slice(&44u64.to_le_bytes());
+    out.extend_from_slice(&45u16.to_le_bytes());
+    out.extend_from_slice(&45u16.to_le_bytes());
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(&0u64.to_le_bytes());
+    out.extend_from_slice(&0u64.to_le_bytes());
+    out.extend_from_slice(&0u64.to_le_bytes());
+    out.extend_from_slice(&record.to_le_bytes());
+    // The locator: the record is on disk 1, of 1 disk.
+    out.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&record.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&eocd(u16::MAX, u32::MAX, u32::MAX));
+    out
+}
+
 /// A tiny file that is only a ZIP64 end record, its locator and a classic end record whose
 /// fields all point at the ZIP64 one. The ZIP64 record declares `entries` entries and a
 /// central directory of `size` bytes that ends where the record starts.
