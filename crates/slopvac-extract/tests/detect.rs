@@ -103,6 +103,16 @@ fn odf(mimetype: &str) -> Evidence {
     Evidence::Zip(ZipProbe::new().with_mimetype(mimetype))
 }
 
+/// A package with both markers: a stored EPUB mimetype and a `[Content_Types].xml` whose
+/// main part content type is the `.docx` one.
+fn epub_with_content_types() -> Evidence {
+    Evidence::Zip(
+        ZipProbe::new()
+            .with_mimetype("application/epub+zip")
+            .with_content_types(MainContentType::Found(DOCX_MAIN.to_owned())),
+    )
+}
+
 fn png(keywords: &[&str]) -> Evidence {
     Evidence::Png(PngProbe::from_keywords(keywords))
 }
@@ -325,12 +335,18 @@ fn a_signature_or_marker_that_disagrees_with_the_name_is_refused(
 )]
 #[case::epub_mimetype_with_content_types(
     "a.docx",
-    Evidence::Zip(
-        ZipProbe::new()
-            .with_mimetype("application/epub+zip")
-            .with_content_types(MainContentType::Found(DOCX_MAIN.to_owned()))
-    ),
-    Detection::Mismatch
+    epub_with_content_types(),
+    Detection::Unsupported(UnsupportedFormat::Epub)
+)]
+#[case::epub_mimetype_with_content_types_opendocument_name(
+    "a.odt",
+    epub_with_content_types(),
+    Detection::Unsupported(UnsupportedFormat::Epub)
+)]
+#[case::epub_mimetype_with_content_types_epub_name(
+    "book.epub",
+    epub_with_content_types(),
+    Detection::Unsupported(UnsupportedFormat::Epub)
 )]
 #[case::epub_content_types("book.epub", ooxml(None), Detection::Mismatch)]
 #[case::epub_not_zip("book.epub", Evidence::Other, Detection::Mismatch)]
@@ -351,6 +367,7 @@ fn epub_and_pdf_names_are_unsupported_formats(
 #[rstest]
 #[case::markdown("notes.md", Evidence::Other)]
 #[case::zip_without_listed_name("archive.zip", ooxml(None))]
+#[case::epub_bytes_under_another_name("book.zip", odf("application/epub+zip"))]
 #[case::pdf_bytes_under_another_name("spec.txt", Evidence::Pdf)]
 #[case::png_bytes_under_another_name("image.bin", png(&["mxfile"]))]
 fn a_name_outside_the_table_is_not_a_binary_input(#[case] name: &str, #[case] evidence: Evidence) {
