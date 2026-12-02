@@ -476,6 +476,50 @@ def test_a_test_name_inside_a_value_does_not_make_a_test(tmp_path: Path) -> None
     assert _one_test(attrs, tmp=tmp_path).rows_without_a_test == ["N1"]
 
 
+def _above_the_tag(tmp: Path, above: str) -> Problems:
+    source = f"mod conformance {{\n{above}    /// Conformance: N1\n    fn t() {{}}\n}}\n"
+    return _tree_with(tmp, source)
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        "    #[allow(dead_code)]\n    /* #[test] */\n",
+        "    #[allow(dead_code)]\n    /* outer /* #[test] */ still a comment */\n",
+        "    #[allow(dead_code)]\n    /*\n     #[test]\n    */\n",
+        "    #[allow(dead_code)] // #[test]\n",
+    ],
+    ids=["block-comment", "nested-block-comment", "multi-line-block-comment", "line-comment"],
+)
+def test_a_test_attribute_inside_a_comment_does_not_make_a_test(
+    tmp_path: Path, above: str
+) -> None:
+    assert _above_the_tag(tmp_path, above).rows_without_a_test == ["N1"]
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        "    #[test]\n    /* #[ignore] */\n",
+        "    #[test]\n    /* outer /* inner */ #[ignore] */\n",
+        "    #[test] /* #[ignore] */\n",
+        "    #[test] // #[ignore]\n",
+        '    #[test]\n    #[doc = r#"an "open quote #[ignore]"#]\n',
+    ],
+    ids=[
+        "block-comment",
+        "nested-block-comment",
+        "same-line-block-comment",
+        "line-comment",
+        "raw-string-with-a-quote",
+    ],
+)
+def test_an_ignore_inside_a_comment_or_raw_string_does_not_ignore_the_test(
+    tmp_path: Path, above: str
+) -> None:
+    assert not _above_the_tag(tmp_path, above).any()
+
+
 @pytest.mark.parametrize("rest", ["N1, n2", "N1, N2x", "N1 N2", "N1,"])
 def test_a_tag_with_an_id_that_is_not_a_row_id_does_not_count(
     tmp_path: Path, rest: str

@@ -46,6 +46,8 @@ _CFG_START = re.compile(r"#!?\[cfg\(")
 _CFG_LINUX = re.compile(r'#!?\[cfg\(\s*(?:unix|test|target_os\s*=\s*"linux")\s*\)\]')
 _INDENT = "    "
 _LITERAL = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])'")
+# The opening of a raw string or raw byte string: `r`, any number of `#`, then a quote.
+_RAW_START = re.compile(r'b?r(?P<hashes>#*)"')
 _MODULE = re.compile(r"^(?P<indent>\s*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\w+)\s*[{;]")
 
 NOT_A_TEST = "the tag is not on a test function"
@@ -199,8 +201,67 @@ def _block_end(lines: list[str], i: int) -> int:
 
 
 def _attrs(block: list[str]) -> str:
-    """The attribute text of a block, without its comments."""
-    return "\n".join(line for line in block if not line.strip().startswith("//"))
+    """The attribute text of a block, with every Rust comment removed.
+
+    Line comments (doc comments included) and block comments, nested or across lines, become
+    white space, so an attribute written inside a comment is not read. String and char
+    literals stay: a `cfg` compares its values.
+    """
+    return _strip("\n".join(block), literals=False)
+
+
+def _block_comment_end(text: str, i: int, out: list[str]) -> int:
+    """The index after the block comment that opens at `i`, nested comments included.
+
+    It writes a space for the comment to `out`, and keeps its newlines so lines still count.
+    """
+    depth, i, n = 1, i + 2, len(text)
+    while i < n and depth:
+        if text.startswith("/*", i):
+            depth, i = depth + 1, i + 2
+        elif text.startswith("*/", i):
+            depth, i = depth - 1, i + 2
+        else:
+            if text[i] == "\n":
+                out.append("\n")
+            i += 1
+    out.append(" ")
+    return i
+
+
+def _strip(text: str, *, literals: bool) -> str:
+    """`text` with Rust comments removed, and with each literal as `""` when `literals` is set.
+
+    It reads Rust tokens far enough to tell code from comments and literals: line comments,
+    nested block comments, string and byte string literals with escapes, raw strings of any
+    number of `#`, and char literals. A quote inside a raw string does not end it.
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if text.startswith("/*", i):
+            i = _block_comment_end(text, i, out)
+            continue
+        raw = _RAW_START.match(text, i)
+        if raw and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            close = '"' + raw["hashes"]
+            end = text.find(close, raw.end())
+            end = n if end < 0 else end + len(close)
+            out.append('""' if literals else text[i:end])
+            i = end
+            continue
+        literal = _LITERAL.match(text, i)
+        if literal:
+            out.append('""' if literals else literal[0])
+            i = literal.end()
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
 
 
 def _attr_start(lines: list[str], i: int) -> int:
@@ -234,7 +295,7 @@ def _attr_start(lines: list[str], i: int) -> int:
 
 def _names(attrs: str) -> str:
     """The attribute text with every string and char literal removed, so only names remain."""
-    return _LITERAL.sub('""', attrs)
+    return _strip(attrs, literals=True)
 
 
 def _runnable(attrs: str) -> bool:
