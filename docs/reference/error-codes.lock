@@ -503,11 +503,14 @@ diagram-reason-plantuml-unsupported text
 diagram-reason-png-ambiguous-source text
 diagram-reason-png-compression text
 diagram-reason-png-crc text
+diagram-reason-png-end-data text
 diagram-reason-png-format-not-read text
+diagram-reason-png-header text
 diagram-reason-png-invalid-compressed text
 diagram-reason-png-keyword text
 diagram-reason-png-length text
 diagram-reason-png-no-end text
+diagram-reason-png-no-image text
 diagram-reason-png-signature text
 diagram-reason-png-text-layout text
 diagram-reason-png-truncated text

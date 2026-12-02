@@ -2,7 +2,9 @@
 //!
 //! [`walk`] checks the PNG signature and the CRC of every chunk, and reads the chunk stream
 //! up to `IEND` before it returns anything, so a bad chunk after the source is still seen.
-//! Bytes after `IEND` are ignored. It reads three text chunk types:
+//! The first chunk must be the one `IHDR`, of 13 data bytes. At least one `IDAT` must
+//! come before an `IEND` with no data. The walk inflates no pixel data. Bytes after
+//! `IEND` are ignored. It reads three text chunk types:
 //!
 //! - `tEXt`: a keyword, a NUL byte, then Latin-1 text.
 //! - `zTXt`: a keyword, a NUL byte, compression method 0, then a zlib stream of Latin-1 text.
@@ -42,6 +44,8 @@ pub(crate) const MAX_CHUNKS: usize = 10_000;
 pub(crate) const MAX_TEXT_CHUNK: usize = 16 * 1024 * 1024;
 /// Largest chunk length the PNG specification allows.
 const MAX_CHUNK_LENGTH: u32 = 0x7FFF_FFFF;
+/// Data bytes of an `IHDR` chunk.
+const HEADER_LENGTH: usize = 13;
 /// Most bytes of a keyword.
 const MAX_KEYWORD: usize = 79;
 
@@ -143,10 +147,21 @@ pub(crate) fn walk(bytes: &[u8]) -> Result<Option<Source<'_>>, ExtractionStatus>
     }
     let mut at = SIGNATURE.len();
     let mut source: Option<Source<'_>> = None;
-    for _ in 0..MAX_CHUNKS {
+    let mut image = false;
+    for index in 0..MAX_CHUNKS {
         let chunk = chunk(bytes, at)?;
-        if &chunk.kind == b"IEND" {
-            return Ok(source);
+        let header = &chunk.kind == b"IHDR";
+        if (index == 0) != header || (header && chunk.data.len() != HEADER_LENGTH) {
+            return Err(malformed(DiagramPhrase::PngHeader));
+        }
+        match &chunk.kind {
+            b"IEND" if !chunk.data.is_empty() => {
+                return Err(malformed(DiagramPhrase::PngEndData));
+            }
+            b"IEND" if !image => return Err(malformed(DiagramPhrase::PngNoImage)),
+            b"IEND" => return Ok(source),
+            b"IDAT" => image = true,
+            _ => {}
         }
         if let Some(found) = text_chunk(&chunk)? {
             if source.is_some() {
@@ -241,7 +256,8 @@ fn itxt_body(rest: &[u8]) -> Result<Body<'_>, ExtractionStatus> {
     let Some((&[flag, method], rest)) = rest.split_first_chunk::<2>() else {
         return Err(malformed(DiagramPhrase::PngTextLayout));
     };
-    if flag > 1 || method != 0 {
+    // The method byte means something only when the flag marks the text as compressed.
+    if flag > 1 || (flag == 1 && method != 0) {
         return Err(malformed(DiagramPhrase::PngCompression));
     }
     let (_language, rest) =
@@ -263,9 +279,13 @@ fn split_nul(bytes: &[u8], max: usize) -> Option<(&[u8], &[u8])> {
 }
 
 /// Inflate a zlib stream, reading at most one byte past the budget.
+///
+/// The stream must fill the whole compressed field: bytes after its end, such as a second
+/// stream, make it malformed.
 fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, ExtractionStatus> {
     let mut out = Vec::new();
-    ZlibDecoder::new(stream)
+    let mut decoder = ZlibDecoder::new(stream);
+    (&mut decoder)
         .take(*inflated_left + 1)
         .read_to_end(&mut out)
         .map_err(|_| malformed(DiagramPhrase::PngInvalidCompressed))?;
@@ -273,6 +293,9 @@ fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, Extraction
     *inflated_left = inflated_left
         .checked_sub(size)
         .ok_or_else(budget_inflated)?;
+    if usize::try_from(decoder.total_in()).ok() != Some(stream.len()) {
+        return Err(malformed(DiagramPhrase::PngInvalidCompressed));
+    }
     Ok(out)
 }
 

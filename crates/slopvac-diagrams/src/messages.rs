@@ -160,6 +160,18 @@ pub(crate) enum DiagramPhrase {
     #[code("diagram-reason-png-no-end")]
     #[text("PNG has no end chunk")]
     PngNoEnd,
+    /// A PNG does not start with one `IHDR` chunk of 13 data bytes, or holds a second one.
+    #[code("diagram-reason-png-header")]
+    #[text("invalid PNG header chunk")]
+    PngHeader,
+    /// A PNG reaches `IEND` without an `IDAT` chunk.
+    #[code("diagram-reason-png-no-image")]
+    #[text("PNG has no image data")]
+    PngNoImage,
+    /// The `IEND` chunk of a PNG carries data.
+    #[code("diagram-reason-png-end-data")]
+    #[text("PNG end chunk has data")]
+    PngEndData,
     /// A PNG text keyword is empty, longer than 79 bytes or not ended.
     #[code("diagram-reason-png-keyword")]
     #[text("invalid PNG text keyword")]
@@ -263,6 +275,9 @@ mod tests {
     #[case::png_length(DiagramPhrase::PngLength, "PNG chunk length out of range")]
     #[case::png_crc(DiagramPhrase::PngCrc, "PNG chunk checksum mismatch")]
     #[case::png_no_end(DiagramPhrase::PngNoEnd, "PNG has no end chunk")]
+    #[case::png_header(DiagramPhrase::PngHeader, "invalid PNG header chunk")]
+    #[case::png_no_image(DiagramPhrase::PngNoImage, "PNG has no image data")]
+    #[case::png_end_data(DiagramPhrase::PngEndData, "PNG end chunk has data")]
     #[case::png_keyword(DiagramPhrase::PngKeyword, "invalid PNG text keyword")]
     #[case::png_compression(DiagramPhrase::PngCompression, "unknown PNG text compression")]
     #[case::png_layout(DiagramPhrase::PngTextLayout, "invalid PNG text chunk")]
