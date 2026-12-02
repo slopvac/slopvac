@@ -839,10 +839,43 @@ mod unix {
             let inheriting = "drwxr-xr-x+ 2 u  staff 64 Nov 21 14:33 d\n 0: group:everyone allow add_file,file_inherit\n";
             assert!(!lists_acl(plain, Acl::Access));
             assert!(lists_acl(with_acl, Acl::Access));
-            assert!(!lists_acl(with_acl, Acl::Inherited), "not inherited");
+            assert!(lists_acl(with_acl, Acl::Inherited), "an allow entry");
             assert!(lists_acl(inheriting, Acl::Inherited));
             // A name that looks like an entry is on the first line, which is skipped.
             assert!(!lists_acl(" 0: x\n", Acl::Access));
+        }
+
+        /// `ls -lde` output for a directory with one entry.
+        fn directory_with(entry: &str) -> String {
+            format!("drwx------+ 2 u  staff 64 Nov 21 14:33 d\n 0: {entry}\n")
+        }
+
+        #[test]
+        fn a_directory_passes_only_with_no_entries_or_deny_entries_new_files_do_not_inherit() {
+            let refused = [
+                ("group:everyone allow add_file,delete_child", "an allow entry"),
+                ("user:u inherited allow list", "an inherited allow entry"),
+                ("group:everyone deny chown,file_inherit", "a deny entry new files inherit"),
+                ("group:everyone allow", "an entry without permissions"),
+                ("group:everyone", "an entry without a kind"),
+            ];
+            for (entry, why) in refused {
+                assert!(lists_acl(&directory_with(entry), Acl::Inherited), "{why}");
+            }
+            let passed = [
+                ("group:everyone deny chown", "a deny entry"),
+                ("user:u inherited deny delete", "an inherited deny entry"),
+                ("group:allowed deny chown", "a principal named like a kind"),
+                (
+                    "group:everyone deny add_subdirectory,directory_inherit",
+                    "a deny entry only new directories inherit",
+                ),
+            ];
+            for (entry, why) in passed {
+                assert!(!lists_acl(&directory_with(entry), Acl::Inherited), "{why}");
+            }
+            let plain = "drwx------  2 u  staff 64 Nov 21 14:33 d\n";
+            assert!(!lists_acl(plain, Acl::Inherited), "no entries");
         }
     }
 }
