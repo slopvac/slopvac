@@ -1009,6 +1009,18 @@ plugin-trust-store-unreadable text
 plugin-trust-unchecked text
 plugin-untrusted error
 plugin-usage error
+plugins-add-added text
+plugins-add-id-invalid text
+plugins-add-id-repeated text
+plugins-add-id-reserved text
+plugins-add-inherited error
+plugins-add-no-config error
+plugins-add-no-version error
+plugins-add-not-a-list text
+plugins-add-range-invalid text
+plugins-add-source-invalid text
+plugins-add-source-unsupported error
+plugins-add-trust-needed text
 plugins-api-document-too-large text
 plugins-api-encode-document text
 plugins-apply-case-collision text
@@ -1069,6 +1081,7 @@ plugins-command-path text
 plugins-config-id-invalid text
 plugins-config-range-invalid text
 plugins-config-source-invalid text
+plugins-config-write-failed error
 plugins-detail-withheld text
 plugins-extract-capture-alloc text
 plugins-extract-capture-limit text
@@ -1154,6 +1167,7 @@ plugins-frame-read-failed text
 plugins-frame-stray-cr-lf text
 plugins-frame-too-many-headers text
 plugins-help-about text
+plugins-help-add text
 plugins-help-arg-fingerprint text
 plugins-help-arg-id text
 plugins-help-arg-ids text
@@ -1167,7 +1181,9 @@ plugins-help-arg-old-signature text
 plugins-help-arg-path text
 plugins-help-arg-query text
 plugins-help-arg-registry text
+plugins-help-arg-source text
 plugins-help-arg-statement text
+plugins-help-arg-version text
 plugins-help-build text
 plugins-help-list text
 plugins-help-new text
