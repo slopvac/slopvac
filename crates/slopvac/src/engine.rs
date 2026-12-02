@@ -706,7 +706,7 @@ fn validate_configs(
                 found
                     .files
                     .iter()
-                    .map(|f| config_dir(&request.root, &resolved_path(&f.path))),
+                    .map(|f| config_dir(&request.root, &resolve(&f.path).path)),
             );
         }
         if path.is_dir() {
@@ -952,12 +952,12 @@ fn collect_targets(
             run.skip_unsupported(&shown, &skipped.reason);
         }
         for file in found.files {
-            let resolved = std::fs::canonicalize(&file.path).ok();
-            let canonical = resolved_path(&file.path);
+            let resolved = resolve(&file.path);
+            let canonical = resolved.path;
             if !seen.insert(canonical.clone()) {
                 continue;
             }
-            let shown = shower.shown(&file.path, resolved.as_deref());
+            let shown = shower.shown(&file.path, resolved.canonical.as_deref());
             let config = config_for(configs, &request.root, &canonical)?;
             // Exclusions apply first, whether the config was found or named with `--config`,
             // so an excluded file is never read, parsed or reported.
@@ -993,10 +993,29 @@ fn collect_targets(
     Ok(())
 }
 
-/// The file a document resolves to: its canonical path, or the path as found when it cannot
-/// be canonicalized. The lint loop and the config validation both resolve through this.
-fn resolved_path(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+/// The file a document resolves to. The shown path, the config and the read all take it
+/// from one canonicalization, so a link that changes during the run cannot make them name
+/// different files.
+struct Resolved {
+    /// The canonical path, when the path can be canonicalized.
+    canonical: Option<PathBuf>,
+    /// The canonical path, or the path as found when it cannot be canonicalized.
+    path: PathBuf,
+}
+
+/// Resolve `path`. The lint loop and the config validation both resolve through this.
+fn resolve(path: &Path) -> Resolved {
+    resolve_with(path, |p| std::fs::canonicalize(p))
+}
+
+/// Resolve `path` with `canonicalize`, which a test can replace.
+fn resolve_with(
+    path: &Path,
+    mut canonicalize: impl FnMut(&Path) -> std::io::Result<PathBuf>,
+) -> Resolved {
+    let canonical = canonicalize(path).ok();
+    let path = canonical.clone().unwrap_or_else(|| path.to_path_buf());
+    Resolved { canonical, path }
 }
 
 /// The directory whose nearest config governs `file`.
@@ -1709,6 +1728,37 @@ mod after_discovery {
         if let Some(hook) = HOOK.with(|h| h.borrow_mut().take()) {
             hook();
         }
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+
+    /// A link that changes between two canonicalizations would make the shown path name one
+    /// file while the config and the read use another. The stand-in canonicalizer names a
+    /// different file on each call, as such a link would, so the two paths agree only when
+    /// they come from one call.
+    #[test]
+    fn the_shown_and_the_linted_path_come_from_one_canonicalization() {
+        let mut answers = ["/r/a.md", "/r/b.md"].into_iter().map(PathBuf::from);
+        let resolved = resolve_with(Path::new("link.md"), |_| {
+            answers
+                .next()
+                .ok_or_else(|| std::io::Error::other("no more answers"))
+        });
+        assert_eq!(resolved.canonical.as_deref(), Some(Path::new("/r/a.md")));
+        assert_eq!(resolved.path, Path::new("/r/a.md"));
+    }
+
+    /// A path that cannot be canonicalized is shown and read as found.
+    #[test]
+    fn a_path_that_does_not_resolve_is_kept_as_found() {
+        let resolved = resolve_with(Path::new("gone.md"), |_| {
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        });
+        assert_eq!(resolved.canonical, None);
+        assert_eq!(resolved.path, Path::new("gone.md"));
     }
 }
 
