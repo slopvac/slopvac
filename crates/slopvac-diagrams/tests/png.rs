@@ -244,6 +244,7 @@ fn bytes_after_the_end_chunk_are_ignored() {
     raw(&[chunk(*b"IHDR", &[0; 14]), idat(), iend()]),
     "invalid PNG header chunk"
 )]
+#[case::second_header(raw(&[ihdr(), idat(), ihdr(), iend()]), "invalid PNG header chunk")]
 #[case::header_then_end(raw(&[ihdr(), iend()]), "PNG has no image data")]
 #[case::no_image(
     raw(&[ihdr(), text("mxfile", b"%3Cmxfile%2F%3E"), iend()]),
