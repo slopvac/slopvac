@@ -1248,6 +1248,22 @@ mod conformance {
             .stderr(predicate::str::contains("offline-network-needed").not());
     }
 
+    /// With `[index] default = false` and no extra index, no index is selected: the search reads
+    /// every selected index, finds nothing and exits 0, offline as online.
+    #[test]
+    fn with_no_index_configured_a_search_has_no_results_and_exits_0() {
+        let sandbox = Sandbox::new();
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        search_offline(&sandbox, &["acme"])
+            .code(0)
+            .stdout("")
+            .stderr("");
+    }
+
     #[test]
     fn i21_offline_with_no_cache_at_all_is_offline_network_needed() {
         let sandbox = Sandbox::new();
