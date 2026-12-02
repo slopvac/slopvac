@@ -112,10 +112,7 @@ fn classic(bytes: &[u8], at: usize) -> Option<Classic> {
 /// directory that ends where the record starts.
 pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
     let at = find_signature(bytes).ok_or_else(broken)?;
-    let window = bytes.len().saturating_sub(ZIP_SEARCH_WINDOW);
-    if (window..at).any(|other| u32_at(bytes, other) == Some(EOCD_SIGNATURE)) {
-        return Err(broken());
-    }
+    refuse_earlier_records(bytes, at)?;
     let comment = usize::from(u16_at(bytes, at + 20).ok_or_else(broken)?);
     let record = classic(bytes, at).ok_or_else(broken)?;
     // The declared values are bounded first, so a forged record is a budget refusal
@@ -126,29 +123,7 @@ pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
         None
     };
     let (dir, end) = if let Some((dir64, at64)) = zip64 {
-        // Bound the classic fields as well, unless they hold the sentinel.
-        if record.entries != u16::MAX {
-            bound(
-                u64::from(record.entries),
-                limits.zip_entries,
-                Budget::ZipEntries,
-            )?;
-        }
-        if record.size != u32::MAX {
-            bound(
-                u64::from(record.size),
-                limits.zip_directory_bytes,
-                Budget::ZipDirectory,
-            )?;
-        }
-        bound(dir64.entries, limits.zip_entries, Budget::ZipEntries)?;
-        bound(dir64.size, limits.zip_directory_bytes, Budget::ZipDirectory)?;
-        let agrees = (record.entries == u16::MAX || u64::from(record.entries) == dir64.entries)
-            && (record.size == u32::MAX || u64::from(record.size) == dir64.size)
-            && (record.offset == u32::MAX || u64::from(record.offset) == dir64.offset);
-        if !agrees {
-            return Err(broken());
-        }
+        bound_zip64(&record, dir64, limits)?;
         (dir64, at64)
     } else {
         bound(
@@ -178,6 +153,44 @@ pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
         return Err(broken());
     }
     Ok(dir)
+}
+
+/// Refuse another end-record signature before the one at `at`, in the bytes the `zip`
+/// crate searches. The crate falls back to such a record when it rejects the last one.
+fn refuse_earlier_records(bytes: &[u8], at: usize) -> Result<()> {
+    let window = bytes.len().saturating_sub(ZIP_SEARCH_WINDOW);
+    if (window..at).any(|other| u32_at(bytes, other) == Some(EOCD_SIGNATURE)) {
+        return Err(broken());
+    }
+    Ok(())
+}
+
+/// Bound what the ZIP64 record `dir64` declares, and the classic `record` fields that do
+/// not hold the sentinel, and check that the two agree.
+fn bound_zip64(record: &Classic, dir64: Directory, limits: &Limits) -> Result<()> {
+    if record.entries != u16::MAX {
+        bound(
+            u64::from(record.entries),
+            limits.zip_entries,
+            Budget::ZipEntries,
+        )?;
+    }
+    if record.size != u32::MAX {
+        bound(
+            u64::from(record.size),
+            limits.zip_directory_bytes,
+            Budget::ZipDirectory,
+        )?;
+    }
+    bound(dir64.entries, limits.zip_entries, Budget::ZipEntries)?;
+    bound(dir64.size, limits.zip_directory_bytes, Budget::ZipDirectory)?;
+    let agrees = (record.entries == u16::MAX || u64::from(record.entries) == dir64.entries)
+        && (record.size == u32::MAX || u64::from(record.size) == dir64.size)
+        && (record.offset == u32::MAX || u64::from(record.offset) == dir64.offset);
+    if !agrees {
+        return Err(broken());
+    }
+    Ok(())
 }
 
 /// Read the ZIP64 locator before `at` and the ZIP64 record it names. `None` when no locator
