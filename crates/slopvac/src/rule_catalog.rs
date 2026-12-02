@@ -8,11 +8,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use slopvac_engine::CORE_PACK;
+use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::locale::spelling_rules;
+use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings};
 use slopvac_model::PackId;
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
+use slopvac_packs::Packs;
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
@@ -192,7 +194,62 @@ pub struct Catalog {
     /// The listed synced plugins whose files of some kinds the run does not apply, in the
     /// order the root config lists them.
     content_not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// The genres and taggers of the synced plugins, after the core's. `None` when no plugin
+    /// loaded, so the engines use their built-in ones.
+    context: Option<RunContext>,
     spelling: Option<Box<SpellingSlot>>,
+}
+
+/// The genres and taggers of a run with synced plugins: the core's first, then each plugin's
+/// in load order. Every engine of the run shares them.
+#[derive(Clone)]
+pub(crate) struct RunContext {
+    genres: Arc<GenreRegistry>,
+    tagger: Arc<TagRegistry>,
+}
+
+impl std::fmt::Debug for RunContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunContext")
+            .field("genres", &self.genres.ids())
+            .field("taggers", &self.tagger.ids())
+            .finish()
+    }
+}
+
+impl RunContext {
+    /// The genres and taggers of `packs`. The default genre is the core's `consumer`, as the
+    /// engine's built-in genres have it.
+    ///
+    /// # Errors
+    /// `engine-unavailable` when a registry refuses what the load accepted.
+    pub(crate) fn of(packs: &Packs) -> Result<Self, CliError> {
+        let unavailable = |e: slopvac_context::Error| {
+            crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
+        };
+        Ok(Self {
+            genres: Arc::new(packs.genre_registry("core:consumer").map_err(unavailable)?),
+            tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
+        })
+    }
+}
+
+/// An engine over `sets` and `settings` with the genres and taggers of `context`, or with the
+/// engine's built-in ones when no plugin loaded.
+///
+/// # Errors
+/// As [`Engine::new_shared`] and [`Engine::with_context`].
+pub(crate) fn engine(
+    context: Option<&RunContext>,
+    sets: Vec<Arc<RuleSet>>,
+    settings: Settings,
+) -> Result<Engine, EngineError> {
+    match context {
+        Some(c) => {
+            Engine::with_context(sets, settings, Arc::clone(&c.genres), Arc::clone(&c.tagger))
+        }
+        None => Engine::new_shared(sets, settings),
+    }
 }
 
 impl Catalog {
@@ -223,6 +280,7 @@ impl Catalog {
             sets,
             spelling,
             content_not_applied: Vec::new(),
+            context: None,
         })
     }
 
@@ -237,9 +295,10 @@ impl Catalog {
     pub(crate) fn load_with(plugins: &RunPlugins, reserved: &[String]) -> Result<Self, CliError> {
         let mut catalog = Self::load()?;
         let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
-        let (synced, not_applied) = plugins.load(reserved, &built_in)?;
-        catalog.sets.extend(synced.into_iter().map(Arc::new));
-        catalog.content_not_applied = not_applied;
+        let synced = plugins.load(reserved, &built_in)?;
+        catalog.sets.extend(synced.sets.into_iter().map(Arc::new));
+        catalog.content_not_applied = synced.not_applied;
+        catalog.context = synced.context;
         Ok(catalog)
     }
 
@@ -250,6 +309,7 @@ impl Catalog {
             sets: sets.into_iter().map(Into::into).collect(),
             spelling: None,
             content_not_applied: Vec::new(),
+            context: None,
         }
     }
 
@@ -303,6 +363,28 @@ impl Catalog {
     #[must_use]
     pub(crate) fn content_not_applied(&self) -> &[PluginContentNotAppliedNoticeData] {
         &self.content_not_applied
+    }
+
+    /// The genres and taggers of the run's synced plugins, or `None` when the engines use
+    /// their built-in ones.
+    pub(crate) const fn context(&self) -> Option<&RunContext> {
+        self.context.as_ref()
+    }
+
+    /// The engine for a group of documents: the sets for `spelling`, `settings`, the terms
+    /// and blocklists of `terms`, and this catalogue's genres and taggers.
+    ///
+    /// # Errors
+    /// As [`Catalog::sets_for`] and [`crate::lint_terms::build_engine`].
+    pub(crate) fn engine_for(
+        &self,
+        spelling: &Spelling,
+        settings: Settings,
+        terms: &crate::lint_terms::TermInputs,
+        cwd: &std::path::Path,
+    ) -> Result<Engine, CliError> {
+        let sets = self.sets_for(spelling)?;
+        crate::lint_terms::build_engine(self.context(), sets, settings, terms, cwd)
     }
 
     /// The rule sets, core first.

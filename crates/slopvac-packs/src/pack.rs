@@ -1,11 +1,16 @@
 //! A loaded pack, and the packs a run knows.
 
 use std::collections::HashSet;
+use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use semver::Version;
 use slopvac_config::{PackFile, PresetFailure, Presets, Setting};
-use slopvac_context::{BudgetStop, GenreSpec, PatternBudget, TaggerSpec};
+use slopvac_context::{
+    BudgetStop, DeclarativeTagger, DocumentView, GenreRegistry, GenreSpec, PatternBudget, Tag,
+    TagRegistry, TagSink, Tagger, TaggerSpec,
+};
 use slopvac_model::PackId;
 use slopvac_plugins::sign::RESERVED_ID;
 use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, PackBudget, RuleSet};
@@ -28,11 +33,46 @@ pub struct LoadedPack {
     rules: RuleSet,
     genres: Vec<(PackPath, GenreFile)>,
     taggers: Vec<TaggerSpec>,
+    /// Each tagger of [`Self::taggers`] as the load compiled it under the run budget, so the
+    /// run's tag registry compiles nothing again.
+    compiled: Vec<Compiled>,
     tagger_paths: Vec<PackPath>,
     styles: Vec<(PackPath, String)>,
     configs: Vec<(PackPath, String)>,
     pub(crate) bytes: u64,
     pub(crate) pattern_bytes: u64,
+}
+
+/// A tagger that a pack load compiled, shared between the pack and the run's tag registry.
+#[derive(Clone)]
+struct Compiled(Arc<DeclarativeTagger>);
+
+impl fmt::Debug for Compiled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Compiled").field(&self.0.id()).finish()
+    }
+}
+
+impl Tagger for Compiled {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn emitted_tags(&self) -> Vec<&str> {
+        self.0.emitted_tags()
+    }
+
+    fn tag(&self, doc: &dyn DocumentView) -> Result<Vec<Tag>, slopvac_context::Error> {
+        self.0.tag(doc)
+    }
+
+    fn tag_into(
+        &self,
+        doc: &dyn DocumentView,
+        sink: &mut TagSink,
+    ) -> Result<(), slopvac_context::Error> {
+        self.0.tag_into(doc, sink)
+    }
 }
 
 /// Charges the patterns of a tagger to the run budget as they compile, and keeps the budget that
@@ -339,6 +379,7 @@ impl LoadedPack {
             genres.push((path, GenreFile::new(spec, text, root)));
         }
         let mut taggers = Vec::new();
+        let mut compiled = Vec::new();
         let mut tagger_paths = Vec::new();
         for (path, text) in reader.read_all(&provides.taggers)? {
             // Each pattern reserves its source bytes before it compiles and settles its compiled
@@ -348,13 +389,16 @@ impl LoadedPack {
                 budget: &mut *reader.budget,
                 hit: None,
             };
-            let compiled = TaggerSpec::from_yaml(&text)
-                .and_then(|spec| spec.clone().compile_within(&mut charging).map(|_| spec));
+            let built = TaggerSpec::from_yaml(&text).and_then(|spec| {
+                let tagger = spec.clone().compile_within(&mut charging)?;
+                Ok((spec, tagger))
+            });
             if let Some(hit) = charging.hit {
                 return Err(hit.into());
             }
-            let spec = compiled.map_err(|e| artifact(&path, &text, &e))?;
+            let (spec, tagger) = built.map_err(|e| artifact(&path, &text, &e))?;
             taggers.push(spec);
+            compiled.push(Compiled(Arc::new(tagger)));
             tagger_paths.push(path);
         }
         let pattern_bytes = reader.budget.pattern_used().saturating_sub(patterns_before);
@@ -367,6 +411,7 @@ impl LoadedPack {
             rules,
             genres,
             taggers,
+            compiled,
             tagger_paths,
             styles,
             configs,
@@ -676,6 +721,41 @@ impl Packs {
     /// Every declarative tagger, in load order.
     pub fn taggers(&self) -> impl Iterator<Item = &TaggerSpec> {
         self.loaded.iter().flat_map(|p| p.taggers.iter())
+    }
+
+    /// The genres of a run over these packs: those of the core first, then each plugin's in
+    /// load order, each keyed `<pack>:<genre>`. `default` is the genre a document gets when
+    /// nothing else decides, a qualified or bare key.
+    ///
+    /// # Errors
+    /// The registry's refusal, such as a `default` that no pack defines. The load has already
+    /// checked the genres, their parents and their cycles.
+    pub fn genre_registry(&self, default: &str) -> Result<GenreRegistry, slopvac_context::Error> {
+        let specs = self.loaded.iter().flat_map(|p| {
+            p.genres
+                .iter()
+                .map(|(_, g)| (p.manifest.id.as_str().to_owned(), g.spec.clone()))
+        });
+        GenreRegistry::from_packs(specs.collect(), default)
+    }
+
+    /// The taggers of a run over these packs: the engine's built-in taggers, then each
+    /// synced plugin's declarative taggers in load order, under their bare ids. The load has
+    /// already refused a plugin tagger id that another tagger has, so no id is qualified.
+    /// The core's declarative taggers are among the built-in ones, and the plugins' are those
+    /// that the load compiled.
+    ///
+    /// # Errors
+    /// The registry's refusal of a built-in tagger, or of an id it holds twice, which the
+    /// load rules out.
+    pub fn tag_registry(&self) -> Result<TagRegistry, slopvac_context::Error> {
+        let mut registry = slopvac_context::builtin_registry()?;
+        for pack in self.loaded.iter().filter(|p| p.origin != Source::Core) {
+            for tagger in &pack.compiled {
+                registry.register(Box::new(tagger.clone()))?;
+            }
+        }
+        Ok(registry)
     }
 
     /// Resolve a genre name written at `at`: `<pack>:<genre>` names one genre, and a bare name
