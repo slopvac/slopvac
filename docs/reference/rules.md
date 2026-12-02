@@ -47,7 +47,7 @@ Rules derived from ASD-STE100 cite a rule number only. This page copies no rule 
 
 <!-- slopvac-enable -->
 
-Weight is how much the findings of a category count in the score, before a config changes it.
+Weight is how much the findings of a category count in the score, before a config changes it. A category that a config or style sets to off has weight 0.
 
 ## Checked rules
 

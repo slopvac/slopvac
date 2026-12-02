@@ -1005,45 +1005,27 @@ pub(crate) fn layered_level(
     })
 }
 
-/// The level that the layers give a category's own `severity` entry, or `None` when no layer
-/// sets one. It resolves as [`layered_level`] resolves a category entry: the profile's
-/// `severity_shift` moves a level from a style or the genre chain, and the category's
-/// `minimum_severity` raises the result. Neither one moves `off`.
-fn category_level(
-    resolved: &Resolved,
-    category: &CategoryKey<'_>,
-    shift: i64,
-    floor: Option<&str>,
-) -> Option<Level> {
+/// Whether the layers set the category's own `severity` entry to off. It reads the category
+/// keys as [`layered_level`] reads them. The profile's `severity_shift` and the category's
+/// `minimum_severity` never move `off`, so neither one enters here.
+fn category_is_off(resolved: &Resolved, category: &CategoryKey<'_>) -> bool {
     let mut keys = vec![(category.qualified, category.qualified)];
     if let Some(bare) = category.bare {
         keys.push((bare, bare));
     }
-    let named = resolved.level_by_any_unfloored(&[], &by_rank(keys))?;
-    let base = engine_level(named.level)?;
-    let moved = if is_inherited(named.source.layer) {
-        shifted(base, shift)
-    } else {
-        base
-    };
-    Some(floored(moved, floor))
+    resolved
+        .level_by_any_unfloored(&[], &by_rank(keys))
+        .is_some_and(|named| engine_level(named.level) == Some(Level::Off))
 }
 
-/// The score weight of a category: zero when the layers set the category to off, otherwise
-/// the weight at `paths`, or `None` to keep the weight of the rule data.
-///
-/// An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
-/// M7). The dials carry the zero weight and no level: the engine reads a category level as
-/// the level of each rule that has none, and that would turn off the category's judgement
-/// rules, which a category entry never sets.
+/// The score weight of a category: 0 when the layers set the category to off, otherwise the
+/// weight at `paths`, or `None` to keep the weight of the rule data.
 fn category_weight<'a>(
     resolved: &'a Resolved,
     category: &CategoryKey<'_>,
-    shift: i64,
-    floor: Option<&str>,
     paths: &[Vec<&'a str>],
 ) -> Option<f64> {
-    if category_level(resolved, category, shift, floor) == Some(Level::Off) {
+    if category_is_off(resolved, category) {
         return Some(0.0);
     }
     resolved.get_by_any(paths).and_then(Json::as_f64)
@@ -1198,7 +1180,13 @@ fn build_keyed(
             bare: bare_category.then_some(name),
         };
         let floor = category_floor(resolved, &key);
-        let weight = category_weight(resolved, &key, shift, floor, &field("weight"));
+        // An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
+        // M7), so it weighs 0 whatever weight a layer gives it. Its dials get the weight and
+        // no level: the engine takes a category level as the level of each rule without one,
+        // so `off` there would also turn off the category's judgement rules, and a category
+        // entry never sets a judgement rule's level (see `layered_level`). The other rules of
+        // the category are off through `rule_levels` below.
+        let weight = category_weight(resolved, &key, &field("weight"));
         settings.categories.insert(
             reported.clone(),
             CategoryDials::default()
@@ -1815,30 +1803,39 @@ pub(crate) mod tests {
     // An off category counts for nothing in the score, as in 2.x (profiles.md, M7). It gets
     // weight 0 and no level, so its judgement rules keep the level of their definition.
     #[test]
-    fn an_off_category_has_weight_zero_and_leaves_its_judgement_rules_alone() {
+    fn an_off_category_has_weight_zero() {
         let config = format!("{HEAD}\n[categories]\norwell = \"off\"\n");
         assert_eq!(dials_of(&config, "orwell"), (Some(0.0), None));
-        let catalog = Catalog::load().expect("the rules load");
-        let judgement: Vec<String> = catalog
-            .sets()
-            .iter()
-            .flat_map(|set| set.categories())
-            .filter(|c| c.id().as_str() == "orwell")
-            .flat_map(|c| c.rules())
-            .filter(|r| r.kind() == MatchKind::Judgement)
-            .map(|r| r.id().as_str().to_owned())
-            .collect();
-        assert!(!judgement.is_empty(), "orwell ships judgement rules");
-        let s = settings(&config).unwrap();
-        for id in &judgement {
-            assert_eq!(level(&s, id), None, "{id}");
-        }
         // An authored weight does not outlast the off level.
         let weighted = format!("{HEAD}\n[categories.orwell]\nseverity = \"off\"\nweight = 2.0\n");
         assert_eq!(dials_of(&weighted, "orwell"), (Some(0.0), None));
         // A category that is on keeps the weight that a layer gives it.
         let on = format!("{HEAD}\n[categories.orwell]\nseverity = \"warning\"\nweight = 2.0\n");
         assert_eq!(dials_of(&on, "orwell"), (Some(2.0), None));
+    }
+
+    // This test pins the choice of a zero weight over `CategoryDials::with_level(Level::Off)`.
+    // The engine takes a category level as the level of each rule without one, so an off
+    // category level would turn off `core:orwell.concrete-floor`, a judgement rule that a
+    // category entry never sets (docs/contract/profiles.md). The rule keeps the level of its
+    // definition, or the level of its own `rules` entry.
+    #[test]
+    fn an_off_category_leaves_its_judgement_rules_at_their_own_level() {
+        const JUDGEMENT: &str = "core:orwell.concrete-floor";
+        let config = format!("{HEAD}\n[categories]\norwell = \"off\"\n");
+        let rules = Catalog::load().expect("the rules load");
+        let rule = rules
+            .rules_named(JUDGEMENT)
+            .into_iter()
+            .next()
+            .expect("orwell ships the judgement rule");
+        assert_eq!(rule.kind(), MatchKind::Judgement);
+        let s = settings(&config).unwrap();
+        let dials = &s.categories[&CategoryName::new("orwell").unwrap()];
+        assert_eq!(dials.level, None, "the off category sets no category level");
+        assert_eq!(level(&s, JUDGEMENT), None, "the definition level stands");
+        let named = format!("{config}\n[rules]\n\"{JUDGEMENT}\" = \"error\"\n");
+        assert_eq!(level(&settings(&named).unwrap(), JUDGEMENT), Some(ERROR));
     }
 
     // `core:legacy-relaxed` sets `ai-tells-agentic` to off. A config entry above the style
