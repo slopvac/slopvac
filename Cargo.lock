@@ -2554,6 +2554,7 @@ version = "0.0.0"
 dependencies = [
  "base64",
  "flate2",
+ "proptest",
  "roxmltree",
  "rstest",
  "slopvac-messages",
