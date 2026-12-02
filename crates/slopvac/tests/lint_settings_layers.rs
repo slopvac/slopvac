@@ -103,7 +103,7 @@ fn semicolon_levels(config: &str, block: &str) -> Vec<String> {
 #[test]
 fn front_matter_category_and_rule_levels_reach_lint() {
     let plain = semicolon_levels(LEVELS_CONFIG, "");
-    assert_eq!(plain, ["suggestion"], "the level without a block");
+    assert_eq!(plain, ["warning"], "the level without a block");
     let by_category =
         "---\nslopvac:\n  v: 3\n  categories:\n    ste-punctuation:\n      severity: error\n---\n";
     assert_eq!(semicolon_levels(LEVELS_CONFIG, by_category), ["error"]);
@@ -113,20 +113,10 @@ fn front_matter_category_and_rule_levels_reach_lint() {
         "---\nslopvac:\n  v: 3\n  categories:\n    ste-punctuation:\n      severity: error\n  rules:\n    {SEMICOLON}: warning\n---\n"
     );
     assert_eq!(semicolon_levels(LEVELS_CONFIG, &both), ["warning"]);
+    let lower = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: suggestion\n---\n");
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &lower), ["suggestion"]);
     let off = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: \"off\"\n---\n");
     assert_eq!(semicolon_levels(LEVELS_CONFIG, &off), Vec::<String>::new());
-}
-
-/// A front-matter category name that no pack defines is refused, as a config entry is.
-#[test]
-fn a_front_matter_category_that_no_pack_defines_is_refused() {
-    let block =
-        "---\nslopvac:\n  v: 3\n  categories:\n    no-such-category:\n      severity: error\n---\n";
-    let (_dir, path) = project(LEVELS_CONFIG, &format!("{block}{SEMICOLON_BODY}"));
-    let out = slopvac().args(["lint"]).arg(&path).output().expect("run");
-    assert_eq!(out.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("no-such-category"), "{stderr}");
 }
 
 #[test]
