@@ -63,6 +63,7 @@ pub mod discover;
 mod exceptions;
 mod file;
 mod fix;
+mod html_fix;
 mod lint;
 pub mod locale;
 mod matcher_work;

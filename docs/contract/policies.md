@@ -198,7 +198,7 @@ Owners: `slopvac-8l4.12.1` for the logging setup, `slopvac-8l4.12.9` for stdin.
 - Code that needs to serialize writers takes an exclusive lock through standard-library file locking, on a separate guard file next to the data. It does not lock the data file. A lock is separate from the write.
 - An atomic write replaces a file through a new temporary file in the same directory. Slopvac syncs that file to disk, checks that it is still the file it created, renames it over the target, and then syncs the directory. The write itself takes no lock.
 - Slopvac writes only to the per-user cache, data and state directories, the project's `.slopvac/` directory, and paths the user names. The data directory holds the plugin store. The state directory holds the trust store and the reporting record. For example, `slopvac migrate` keeps its backup of the files it changes in `.slopvac/migrate-backup/<UTC timestamp>/` inside the project. Its record of that backup stays in the per-user cache.
-- In a standalone HTML file, findings carry no fix. `--fix` leaves the file unchanged, and no report format or language server code action has an edit for it. When a finding in the file would otherwise carry a fix, `--fix` reports one `fix-html-unavailable` notice at level `info` for the file. JSON carries the notice with its code, level and path. SARIF carries its code and level, with the path in the message text. The Markdown and HTML reports carry its code and message. The notice does not change the exit code.
+- In a standalone HTML file, a fix edits only the text of a text node, outside addresses and outside table context. A table cell is not table context. Its replacement writes `&`, `<` and `>` as character references. The engine parses the text that the fix makes, and drops the fix when anything but text changed. A fix run checks all its fixes together the same way. A fix that fails there stays for the next run. The fix run, the language server and every report offer the same edits.
 - The engine drops the fix of a finding when a replacement holds a character that `slopvac-sanitize` treats as unsafe, other than a newline or a tab. The finding still reports, without its fix. So `--fix`, the code actions of the language server and the fix fields of the JSON, SARIF and rdjsonl reports do not offer that text.
 
 Owners: `slopvac-8l4.9.3`, `slopvac-8l4.9.4`.
@@ -520,7 +520,6 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
   | `rst-prose-unplaced` | warning | Some reStructuredText nodes have no usable source lines, so their prose was not checked. |
   | `rst-line-precise` | info | Some reStructuredText blocks could not be matched word by word, so findings in them point at the whole block. |
   | `cases-rule-unchecked` | warning | The case runner could not check active rules of a kind that it checks by machine. `data.rules` lists them. The `cases` run exits 2, unless a case failed. |
-  | `fix-html-unavailable` | info | `--fix` read a standalone HTML file whose findings would carry a fix. Findings in such a file carry no fix, so nothing was applied. |
   <!-- codes:lint-notices end -->
 
 - Message text can change in any release. Codes, rule IDs, and exit codes form the interface.

@@ -113,6 +113,11 @@ pub struct Retired {
 /// Codes removed from the catalogs. Never reuse one.
 pub static RETIRED: &[Retired] = &[
     Retired {
+        code: "fix-html-unavailable",
+        kind: Kind::Notice,
+        note: "--fix applies fixes in standalone HTML files, so no notice says it does not.",
+    },
+    Retired {
         code: "config-invalid-toml",
         kind: Kind::Error,
         note: "Merged into config-parse.",

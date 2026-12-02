@@ -196,6 +196,28 @@ pub fn markdown(text: &str) -> String {
     })
 }
 
+/// Writes text into a text node of an HTML document: `&`, `<` and `>` become character
+/// references, and every other character stays as it is. Use it for text the document keeps,
+/// such as the replacement of a fix, where [`html`] would also rewrite quotes and unsafe
+/// characters that the author chose.
+///
+/// The result is right only where HTML decodes character references. In `<xmp>`,
+/// `<iframe>`, `<noembed>`, `<noframes>`, `<plaintext>` and CDATA a reference shows as
+/// written, so the caller must not write the result there.
+///
+/// ```
+/// assert_eq!(slopvac_sanitize::html_text("a<b>&\"c\""), "a&lt;b&gt;&amp;\"c\"");
+/// ```
+#[must_use]
+pub fn html_text(text: &str) -> String {
+    map(text, |c, out| match c {
+        '&' => out.push_str("&amp;"),
+        '<' => out.push_str("&lt;"),
+        '>' => out.push_str("&gt;"),
+        c => out.push(c),
+    })
+}
+
 /// Makes text safe for HTML element content and quoted attribute values.
 /// Unsafe characters are escaped, then `&`, `<`, `>`, `"` and `'` become
 /// character references. Newline and tab stay.
@@ -549,6 +571,20 @@ mod tests {
         for (input, want) in cases {
             assert_eq!(html(input), want, "{input:?}");
         }
+    }
+
+    #[rstest::rstest]
+    #[case::ampersand("a&b", "a&amp;b")]
+    #[case::less_than("a<b", "a&lt;b")]
+    #[case::greater_than("a>b", "a&gt;b")]
+    #[case::quotes_stay(r#"say "hi" and 'bye'"#, r#"say "hi" and 'bye'"#)]
+    #[case::non_ascii_stays("caf\u{e9} \u{2014} \u{65e5}", "caf\u{e9} \u{2014} \u{65e5}")]
+    #[case::a_reference_is_escaped_again("&amp;", "&amp;amp;")]
+    fn html_text_writes_only_markup_characters_as_references(
+        #[case] input: &str,
+        #[case] want: &str,
+    ) {
+        assert_eq!(html_text(input), want);
     }
 
     #[test]
