@@ -237,9 +237,9 @@ The refusals are those of `plugins sync`. A signature that does not verify, or a
 
 Then the command prints the destination, and pushes the blobs and the manifest by digest. It then sets one tag, the version. It sets no other tag, such as `latest`. A tag that already names this artifact leaves the registry as it is, and the command exits 0. A tag that names another artifact stops the command before any upload.
 
-After it sets the tag, the command reads the tag back. When the tag names another artifact, another publish set it at the same time, and the command exits 2 with `plugin-version-exists`. The message says that another publish set the tag while this one ran.
+After it sets the tag, the command reads the tag back. When the tag names another artifact at that moment, another publish set it after this one wrote it, and the command exits 2 with `plugin-version-exists`. The message says that another publish set the tag while this one ran. The read sees only a difference that exists when it runs.
 
-A published version stays as published only as far as the registry allows. OCI has no create-only tag, so slopvac cannot stop two publishes of one version that run at the same time, or a later write to the tag with the same credentials. The read of the tag finds the first case. A consumer can still rely on what `plugins sync` checks: the lockfile pins the digest, the signature must come from the pinned key, and the statement must meet the `notBefore` floor of the lock (threat-model.md, TM-42a).
+A published version stays as published only as far as the registry allows. OCI has no create-only tag, so slopvac cannot stop two publishes of one version that run at the same time, or a later write to the tag with the same credentials. Two publishes that both find the tag absent can both write, and each can read back its own artifact and report success. The read of the tag reports only a tag that names another artifact when it reads. A consumer can still rely on what `plugins sync` checks: the lockfile pins the digest, the signature must come from the pinned key, and the statement must meet the `notBefore` floor of the lock (threat-model.md, TM-42a).
 
 `plugins publish` exits 2 in these cases:
 
