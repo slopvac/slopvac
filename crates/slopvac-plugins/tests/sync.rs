@@ -3538,14 +3538,16 @@ mod cache_reads {
     }
 
     /// Sync A has made its first copy when `blobs/.tmp` is moved aside and made again, and
-    /// sync B, on a clone of the same store, then asks for the store lock. A's later copies still
-    /// go into the staging directory that A opened under its lock, never into the one B opened,
-    /// and A removes every copy from where it made it (#924 review).
+    /// sync B, on a clone of the same store, then prepares the store and is about to block on the
+    /// store lock. A's later copies still go into the staging directory that A opened under its
+    /// lock, never into the one B would open, and A removes every copy from where it made it. B
+    /// finishes once A releases the lock (#924 review).
     #[test]
     fn each_sync_stages_only_through_the_staging_handle_of_its_own_lock() {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::mpsc::channel;
         use std::sync::{Arc, Mutex};
+        type Joined = std::thread::JoinHandle<Result<(), String>>;
         let env = Env::new();
         let lock = cached_but_not_installed(&env, 3);
         let blobs = env.data.path().join("slopvac/blobs");
@@ -3555,6 +3557,8 @@ mod cache_reads {
         let asked_tx = Arc::new(Mutex::new(asked_tx));
         let moved = Arc::new(AtomicBool::new(false));
         let in_fresh: Arc<Mutex<Vec<usize>>> = Arc::default();
+        let b_thread: Arc<Mutex<Option<Joined>>> = Arc::default();
+        // Called after the store is prepared, right before the call that blocks on the lock.
         let base = env.store().with_lock_hook({
             let asked_tx = Arc::clone(&asked_tx);
             Arc::new(move || {
@@ -3568,6 +3572,7 @@ mod cache_reads {
         let store = base.with_read_observer({
             let (blobs, aside, fresh) = (blobs.clone(), aside.clone(), fresh.clone());
             let (moved, in_fresh) = (Arc::clone(&moved), Arc::clone(&in_fresh));
+            let b_thread = Arc::clone(&b_thread);
             let project = env.project.path().to_owned();
             let revs = env.revocations(NOW);
             let lock = lock.clone();
@@ -3588,14 +3593,16 @@ mod cache_reads {
                 }
                 let b = b_slot.lock().unwrap().take().expect("sync B's store");
                 let (project, revs, lock) = (project.clone(), revs.clone(), lock.clone());
-                std::thread::spawn(move || {
+                *b_thread.lock().unwrap() = Some(std::thread::spawn(move || {
                     let pol = KeyPolicy::default();
-                    let _ = Syncer::new(&b, Network::Offline, &pol, &project, &revs).sync(&lock);
-                });
+                    Syncer::new(&b, Network::Offline, &pol, &project, &revs)
+                        .sync(&lock)
+                        .map(drop)
+                        .map_err(|e| format!("{e:?}"))
+                }));
+                // B has prepared the store and is about to block on the lock A holds.
                 let rx = asked_rx.lock().unwrap().take().unwrap();
                 rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
-                // B has asked for the lock and now prepares the store and waits for the lock.
-                std::thread::sleep(std::time::Duration::from_millis(500));
             })
         });
         let revs = env.revocations(NOW);
@@ -3604,6 +3611,8 @@ mod cache_reads {
         Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
             .sync(&lock)
             .unwrap();
+        let b = b_thread.lock().unwrap().take().expect("sync B was started");
+        let b = b.join().unwrap();
 
         assert_eq!(
             *in_fresh.lock().unwrap(),
@@ -3614,6 +3623,57 @@ mod cache_reads {
             copies_in(&aside),
             Vec::<PathBuf>::new(),
             "A left copies behind"
+        );
+        assert_eq!(b, Ok(()), "sync B failed after A released the lock");
+    }
+
+    /// The store root is replaced by a copy of itself while the sync waits for the store lock.
+    /// The sync stages through the root it locked, never through the new one (#924 review).
+    #[test]
+    fn a_store_root_replaced_while_waiting_for_the_lock_takes_no_copy_into_the_new_root() {
+        use std::sync::{Arc, Mutex};
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, 3);
+        let root = env.data.path().join("slopvac");
+        let old = env.data.path().join("slopvac-old");
+        let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
+        let store = env
+            .store()
+            .with_lock_hook({
+                let (root, old) = (root.clone(), old.clone());
+                Arc::new(move || {
+                    fs::rename(&root, &old).unwrap();
+                    let copied = std::process::Command::new("cp")
+                        .arg("-Rp")
+                        .arg(&old)
+                        .arg(&root)
+                        .status()
+                        .unwrap();
+                    assert!(copied.success());
+                })
+            })
+            .with_read_observer({
+                let (root, old, seen) = (root.clone(), old.clone(), Arc::clone(&seen));
+                Arc::new(move |path: &Path| {
+                    if path.starts_with(root.join("blobs")) {
+                        seen.lock().unwrap().push((
+                            copies_in(&root.join("blobs/.tmp")).len(),
+                            copies_in(&old.join("blobs/.tmp")).len(),
+                        ));
+                    }
+                })
+            });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+
+        let result =
+            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![(0, 0), (0, 1), (0, 2)],
+            "(copies in the new root, copies in the locked root) at each blob read"
         );
     }
 }

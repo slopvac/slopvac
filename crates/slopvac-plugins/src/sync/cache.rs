@@ -191,7 +191,8 @@ pub struct Store {
     observer: Option<ReadObserver>,
     #[cfg(feature = "test-support")]
     archive_bytes: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
-    /// Called each time the store lock is asked for, before it can block.
+    /// Called each time the store lock is asked for, once the store is prepared and the lock
+    /// file is open, right before the call that can block.
     #[cfg(feature = "test-support")]
     lock_hook: Option<LockHook>,
     /// An OS error code that every write to a staged copy fails with.
@@ -274,7 +275,8 @@ impl Store {
         self
     }
 
-    /// Call `hook` each time the store lock is asked for, before the call can block.
+    /// Call `hook` each time the store lock is asked for, once the store is prepared and the lock
+    /// file is open, right before the call that can block.
     #[doc(hidden)]
     #[must_use]
     #[cfg(feature = "test-support")]
@@ -432,10 +434,6 @@ impl Store {
     /// # Errors
     /// [`SyncError::Store`] when the data directory or lock file cannot be used.
     pub fn lock(&self) -> Result<StoreLock, SyncError> {
-        #[cfg(feature = "test-support")]
-        if let Some(hook) = &self.lock_hook {
-            (hook.0)();
-        }
         self.prepare()?;
         let path = self.root.join(".lock");
         if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
@@ -447,6 +445,10 @@ impl Store {
             .write(true)
             .open(&path)
             .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?;
+        #[cfg(feature = "test-support")]
+        if let Some(hook) = &self.lock_hook {
+            (hook.0)();
+        }
         file.lock()
             .map_err(|e| SyncError::Store(messages::store_lock_take(&e)))?;
         // Opened only once the lock is held, and kept with it.
