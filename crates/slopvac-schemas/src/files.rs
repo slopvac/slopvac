@@ -247,17 +247,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn artifact_path_matches_the_generated_path() {
+    fn artifact_path_matches_the_generated_path()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
         let root = Path::new("/repo");
-        let generated = generate_from(ARTIFACTS).unwrap();
+        let generated = generate_from(ARTIFACTS)?;
         assert_eq!(generated.len(), ARTIFACTS.len());
         for artifact in ARTIFACTS {
             let file = generated
                 .iter()
                 .find(|g| g.file == artifact.file)
-                .unwrap_or_else(|| panic!("{} was not generated", artifact.file));
+                .ok_or_else(|| format!("{} was not generated", artifact.file))?;
             assert_eq!(artifact.path(root), file.path(root), "{}", artifact.file);
         }
+        Ok(())
     }
 
     /// The cause that the builder's error must carry: a JSON error with a known message.

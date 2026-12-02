@@ -179,6 +179,78 @@ fn an_unlisted_file_with_a_non_utf8_name_is_reported() -> Result<(), Box<dyn Err
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_non_utf8_name_does_not_match_a_listed_replacement_character() -> Result<(), Box<dyn Error>> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let listed = "\u{fffd}.schema.json";
+    let root = tree(&[listed])?;
+    let unlisted = OsStr::from_bytes(b"\xff.schema.json");
+    fs::write(root.path().join(SCHEMA_DIR).join(unlisted), "{}")?;
+    let found = problems(root.path(), &[], &[(listed, "slopvac-1")])?;
+    assert_eq!(found, [UNLISTED_A.replace("a.schema.json", listed)]);
+    Ok(())
+}
+
+/// Gives a locked directory its owner's permissions back when dropped, so the tempdir can be
+/// removed even after a failed assertion.
+#[cfg(unix)]
+struct Unlock<'a>(&'a Path);
+
+#[cfg(unix)]
+impl Drop for Unlock<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+
+        // A failure here only leaves the tempdir behind, and a panic in drop would hide the
+        // test's own result.
+        let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(0o700));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_schema_symlink_that_cannot_be_followed_is_an_error_naming_the_entry()
+-> Result<(), Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tree(&[])?;
+    let locked = root.path().join("locked");
+    fs::create_dir(&locked)?;
+    let target = locked.join("target.json");
+    fs::write(&target, "{}")?;
+    let link = root.path().join(SCHEMA_DIR).join("a.schema.json");
+    std::os::unix::fs::symlink(&target, &link)?;
+    let _unlock = Unlock(&locked);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+    if fs::metadata(&target).is_ok() {
+        eprintln!("skipped: this process reads through a mode 0o000 directory (running as root?)");
+        return Ok(());
+    }
+    let Err(err) = problems(root.path(), &[], &[]) else {
+        return Err("a schema symlink that cannot be followed passed the scan".into());
+    };
+    assert_eq!(err.to_string(), format!("cannot read {}", link.display()));
+    let kind = err
+        .source()
+        .and_then(|source| source.downcast_ref::<io::Error>())
+        .map(io::Error::kind);
+    assert_eq!(kind, Some(io::ErrorKind::PermissionDenied));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_schema_symlink_is_not_a_schema_file() -> Result<(), Box<dyn Error>> {
+    let root = tree(&[])?;
+    let link = root.path().join(SCHEMA_DIR).join("a.schema.json");
+    std::os::unix::fs::symlink(root.path().join("missing.json"), link)?;
+    assert_eq!(problems(root.path(), &[], &[])?, Vec::<String>::new());
+    Ok(())
+}
+
 #[test]
 fn a_generated_file_still_on_not_generated_is_reported() -> Result<(), Box<dyn Error>> {
     let root = tree(&["a.schema.json"])?;
