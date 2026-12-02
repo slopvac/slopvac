@@ -1365,7 +1365,7 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
 #[test]
 fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
     let mut w = World::new();
-    w.install(&Spec::new("acme").genre("consumer", "profile: strict\n"));
+    w.install(&Spec::new("acme").genre("consumer", "rules:\n  r: \"off\"\n"));
     let packs = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
@@ -1387,7 +1387,7 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
         chain
             .iter()
             .flatten()
-            .any(|s| s.path == ["profile", "name"] && s.value == "strict"),
+            .any(|s| s.path == ["rules", "acme:r"] && s.value == "off"),
         "{chain:?}"
     );
 }

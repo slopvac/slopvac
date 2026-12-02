@@ -932,14 +932,14 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
         walking.push(name.to_owned());
         for parent in &entry.value.spec.extends {
             let qualified = parent_name(&entry.provenance.pack, parent);
-            let Ok(found) = genres.resolve(&qualified) else {
+            check_parent_owner(&entry.provenance, namespace(&qualified))?;
+            if genres.resolve(&qualified).is_err() {
                 return Err(PackError::MissingParent {
                     path: entry.provenance.file.clone(),
                     line,
                     column,
                 });
-            };
-            check_parent_owner(&entry.provenance, &found.provenance)?;
+            }
             visit(genres, &qualified, walking, done)?;
         }
         walking.pop();
@@ -953,9 +953,10 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
     Ok(())
 }
 
-/// Refuse a plugin style whose `extends` names a style that another pack supplies, the core
-/// included. A parent that no pack supplies, or a bare name that two packs supply, is left to
-/// the style resolution, which skips it as before.
+/// Refuse a plugin style whose `extends` names a style of another pack, the core included. A
+/// qualified parent is judged by its namespace, whether or not a loaded pack registers it, and a
+/// bare one by the pack it resolves to. A bare parent that no pack supplies, or that two packs
+/// supply, is left to the style resolution, which skips it as before.
 fn check_style_parents(styles: &Registry<String>) -> Result<(), PackError> {
     for (name, entry) in styles.iter() {
         if entry.provenance.source == Source::Core {
@@ -966,20 +967,28 @@ fn check_style_parents(styles: &Registry<String>) -> Result<(), PackError> {
             continue;
         };
         for parent in &style.extends {
-            if let Ok(found) = styles.resolve(parent) {
-                check_parent_owner(&entry.provenance, &found.provenance)?;
+            if parent.contains(':') {
+                check_parent_owner(&entry.provenance, namespace(parent))?;
+            } else if let Ok(found) = styles.resolve(parent) {
+                check_parent_owner(&entry.provenance, found.provenance.pack.as_str())?;
             }
         }
     }
     Ok(())
 }
 
-/// Refuse a plugin genre or style, supplied as `child`, whose parent `parent` another pack
-/// supplies, the core included. A plugin's preset may extend only its own plugin's presets,
-/// since a parent's settings would otherwise apply past the rule that a plugin's preset sets
-/// only its own plugin's keys (threat-model.md, X6). A core preset may extend any core preset.
-fn check_parent_owner(child: &Provenance, parent: &Provenance) -> Result<(), PackError> {
-    if child.source == Source::Core || child.pack == parent.pack {
+/// The namespace of a qualified name `<namespace>:<name>`.
+fn namespace(qualified: &str) -> &str {
+    qualified.split_once(':').map_or(qualified, |(ns, _)| ns)
+}
+
+/// Refuse a plugin genre or style, supplied as `child`, whose parent is in the namespace
+/// `parent` of another pack, the core included. A plugin's preset may extend only its own
+/// plugin's presets, since a parent's settings would otherwise apply past the rule that a
+/// plugin's preset sets only its own plugin's keys (threat-model.md, X6). A core preset may
+/// extend any core preset.
+fn check_parent_owner(child: &Provenance, parent: &str) -> Result<(), PackError> {
+    if child.source == Source::Core || child.pack.as_str() == parent {
         return Ok(());
     }
     Err(PackError::PresetParentForeign {
