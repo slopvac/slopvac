@@ -9,7 +9,8 @@ use std::os::unix::fs::symlink;
 use proptest::prelude::*;
 use rstest::rstest;
 use slopvac_packs::{
-    DirSource, LoadedPack, MANIFEST_FILE, MAX_PACK_FILES, PackError, Packs, Source, SourceError,
+    DirSource, LoadedPack, MANIFEST_FILE, MAX_PACK_FILES, PackError, PackSource, Packs, Source,
+    SourceError,
 };
 
 fn pack(genres: &str, files: &[&str]) -> tempfile::TempDir {
@@ -185,4 +186,26 @@ proptest! {
         let expected: Vec<String> = stems.iter().cloned().collect::<BTreeSet<_>>().into_iter().collect();
         prop_assert_eq!(ids, expected);
     }
+}
+
+/// `to_string_lossy` would spell the name below as `genres/a\u{fffd}.yaml`, the same as a
+/// file that exists next to it, and the listing would hold one path twice.
+#[cfg(unix)]
+#[test]
+fn a_file_name_that_is_not_utf8_is_refused_by_the_listing() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = pack(r#"["genres/*.yaml"]"#, &["genres/a\u{fffd}.yaml"]);
+    fs::write(
+        dir.path()
+            .join("genres")
+            .join(OsStr::from_bytes(b"a\xff.yaml")),
+        "schema_version: 3\nid: b\n",
+    )
+    .unwrap();
+
+    let err = DirSource::new(dir.path()).files().unwrap_err();
+
+    assert_eq!(err.code(), Some("plugin-file-not-text"), "{err}");
 }
