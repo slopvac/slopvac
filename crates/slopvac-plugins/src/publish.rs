@@ -21,8 +21,8 @@ use crate::oci::{
 };
 use crate::revoke::Revocations;
 use crate::sign::{
-    self, ANNOTATION_ID, Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG,
-    MEDIA_STATEMENT,
+    self, ANNOTATION_ID, Expectation, KeyPolicy, MAX_MINISIG_BYTES, MAX_STATEMENT_BYTES,
+    MEDIA_MINISIG, MEDIA_STATEMENT,
 };
 use crate::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, SyncError};
 
@@ -120,8 +120,9 @@ pub enum PushError {
         /// The digest that the tag names.
         existing: Digest,
     },
-    /// The tag names another artifact after the push: another publish set it at the same
-    /// time. OCI has no create-only tag, so the push reads the tag back to find this.
+    /// The tag names another artifact when the push reads it back: another publish set it after
+    /// this one wrote it. OCI has no create-only tag. The read finds only a difference that it
+    /// sees. Two publishes that both find the tag absent and write in turn can both succeed.
     #[error("{}", SyncText::PublishTagChanged { digest: existing.to_string() })]
     TagChanged {
         /// The digest that the tag names.
@@ -297,15 +298,23 @@ impl Layout {
     /// # Errors
     /// The refusal that sync gives: [`SyncError::Sign`] for a signature that does not verify
     /// or a key that is not pinned, [`SyncError::Revoked`] for a revoked key or artifact, and
-    /// [`SyncError::Revocation`] for a cached list that cannot be used.
+    /// [`SyncError::Revocation`] for a cached list that cannot be used. A signature over
+    /// [`MAX_MINISIG_BYTES`] gives [`SyncError::Sign`] before anything is copied, because sync
+    /// refuses to read it.
     pub fn verify(
         &self,
         minisig: &str,
         policy: &KeyPolicy,
         revocations: &Revocations,
     ) -> Result<Verified, SyncError> {
-        let signed = self.sign(minisig);
         let id = self.id.clone();
+        if minisig.len() > MAX_MINISIG_BYTES {
+            return Err(SyncError::Sign {
+                id,
+                source: sign::SignError::BadSignature,
+            });
+        }
+        let signed = self.sign(minisig);
         let namespace = self
             .repository
             .repository
@@ -350,9 +359,10 @@ impl Layout {
 /// its digest, then the tag, and then a read of the tag.
 ///
 /// A tag that names this artifact already sends nothing more. A tag that names another
-/// artifact stops the push before any upload. OCI has no create-only tag, so a publish that
-/// sets the same tag at the same time can still win between that check and the tag write. The
-/// read of the tag at the end finds that case.
+/// artifact stops the push before any upload. OCI has no create-only tag, so this is best
+/// effort. The read of the tag at the end reports a tag that names another artifact at that
+/// moment. It does not stop two publishes that both found the tag absent: each can write and
+/// read its own artifact back, and both report success. The registry keeps the later write.
 ///
 /// Only [`Layout::verify`] makes a [`Verified`], so an unchecked artifact does not compile:
 ///

@@ -92,8 +92,8 @@ use crate::oci::{
 use crate::pyenv::{EnvStore, InstallNetwork, Installer, MANIFEST_FILE, PythonRuntime};
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
-    Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT, SignError,
-    signature_layers, verify,
+    Expectation, KeyPolicy, MAX_MINISIG_BYTES, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT,
+    SignError, signature_layers, verify,
 };
 
 /// `artifactType` of a data plugin artifact (threat model, section 5.1).
@@ -121,7 +121,6 @@ pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
 }
 /// Media type of the layer that holds the pack as a `.tar.gz`.
 pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
-const MAX_MINISIG_BYTES: u64 = 4 * 1024;
 /// Longest the git commands of one pack may take together.
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -527,7 +526,7 @@ impl<'a> Gate<'a> {
             pack,
             reference,
             minisig,
-            MAX_MINISIG_BYTES,
+            MAX_MINISIG_BYTES as u64,
             SyncPhrase::WhatSignature.as_static(),
             fetch,
         )?;
