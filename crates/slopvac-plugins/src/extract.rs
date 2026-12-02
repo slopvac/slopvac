@@ -3092,4 +3092,33 @@ mod publish_tests {
         assert_eq!(report.quarantined, Vec::<PathBuf>::new());
         assert!(!run.exists(), "the interrupted install is left in staging");
     }
+
+    /// A staged tree and a snapshot each nested exactly to the depth bound pass verification, so
+    /// the sweep must count their depth from their own roots and remove them, not quarantine the
+    /// staging directory that holds them (#940 review, round 2).
+    #[test]
+    fn the_sweep_measures_the_depth_of_the_tree_and_snapshot_from_their_own_roots() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let store = scratch.path().join("trees");
+        let parent = store.join(".staging");
+        fs::create_dir_all(&parent).unwrap();
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let run = parent.join("x-deep");
+        for child in ["tree", SNAPSHOT_DIR] {
+            let mut p = run.join(child);
+            for _ in 0..MAX_TREE_DEPTH {
+                p.push("d");
+            }
+            fs::create_dir_all(&p).unwrap();
+            // A directory path of exactly the bound, which a tree on its own may hold.
+            tree_hash(&run.join(child)).unwrap();
+        }
+
+        let report = clean_staging(&store, Duration::ZERO).unwrap();
+
+        assert_eq!(report.quarantined, Vec::<PathBuf>::new());
+        assert!(!run.exists(), "the interrupted install is left in staging");
+    }
 }
