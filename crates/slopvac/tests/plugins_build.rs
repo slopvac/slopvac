@@ -459,11 +459,22 @@ fn build_refuses_a_layer_over_the_extraction_limits_of_sync() {
 fn build_refuses_more_entries_than_the_load_lists() {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
+    let manifest = plugin.join("slopvac-plugin.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    assert!(text.contains("categories/*.json"), "{text}");
+    fs::write(
+        &manifest,
+        text.replace("categories/*.json", "categories/words.json"),
+    )
+    .unwrap();
     let many = plugin.join("many");
     fs::create_dir_all(&many).unwrap();
     for n in 0..1025 {
         fs::write(many.join(format!("{n}.txt")), "x").unwrap();
     }
+    // A literal path lists no files, so validate accepts the plugin and only the build reads
+    // the whole tree.
+    sandbox.plugins(None, &["validate", "acme"]).code(0);
     sandbox
         .build("acme")
         .code(2)
