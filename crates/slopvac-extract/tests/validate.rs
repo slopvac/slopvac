@@ -275,12 +275,26 @@ fn a_budget_breach_wins_over_a_bad_character_in_the_same_part() {
     Unsupported::new("a").with_locator(chars('a', 1025)),
     ("locator", 1024)
 )]
+#[case::skipped_locator_escaped_one_over_cap(
+    Unsupported::new("a").with_locator(format!("{}\u{2028}a", chars('%', 1021))),
+    ("locator", 3072)
+)]
+#[case::skipped_locator_of_line_separators(
+    Unsupported::new("a").with_locator(chars('\u{2028}', 342)),
+    ("locator", 3072)
+)]
 fn skipped_content_follows_the_name_budgets(
     #[case] entry: Unsupported,
     #[case] expected: (&str, u64),
 ) {
     let breach = budget(read(ReadOutcome::Empty, vec![], vec![entry]));
     assert_eq!(breach, (expected.0.to_owned(), expected.1));
+}
+
+#[test]
+fn a_skipped_locator_that_escapes_to_the_cap_is_valid() {
+    let entry = Unsupported::new("a").with_locator(chars('%', 1024));
+    assert!(run(read(ReadOutcome::Empty, vec![], vec![entry])).is_ok());
 }
 
 #[test]
@@ -351,9 +365,33 @@ fn a_budget_breach_is_extract_budget_for_either_extractor(#[case] extractor: Ext
 #[case::budget_listed(Failure::Budget { budget: BudgetName::Segments, limit: 1_000_000 })]
 #[case::budget_escaped_locator(Failure::Budget { budget: BudgetName::Locator, limit: 3072 })]
 #[case::budget_unlisted(Failure::Budget { budget: BudgetName::parse("zip-entries"), limit: 7 })]
+#[case::budget_unlisted_at_the_protocol_bound(Failure::Budget {
+    budget: BudgetName::parse("zip-entries"),
+    limit: 9_007_199_254_740_991,
+})]
+#[case::budget_unlisted_zero(Failure::Budget { budget: BudgetName::parse("zip-entries"), limit: 0 })]
 fn a_failure_passes_through_unchanged(#[case] failure: Failure) {
     let outcome = validate(FILE, Reply::Failed(failure.clone()), Extractor::Plugin);
     assert_eq!(outcome, Ok(Outcome::Failed(failure)));
+}
+
+#[rstest]
+#[case::one_over_the_bound(9_007_199_254_740_992)]
+#[case::u64_max(u64::MAX)]
+fn an_unlisted_budget_over_the_protocol_bound_is_invalid(#[case] limit: u64) {
+    let budget = BudgetName::parse("zip-entries");
+    let failure = Failure::Budget {
+        budget: budget.clone(),
+        limit,
+    };
+    let error = validate(FILE, Reply::Failed(failure), Extractor::Plugin).expect_err("bad limit");
+    assert_eq!(
+        error,
+        ValidationError::Invalid {
+            extractor: Extractor::Plugin,
+            reason: InvalidReason::BudgetLimit { budget, limit }
+        }
+    );
 }
 
 #[test]

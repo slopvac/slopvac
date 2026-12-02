@@ -15,6 +15,8 @@ pub const MAX_ESCAPED_LOCATOR_CHARS: u64 = 3072;
 pub const MAX_TEXT_BYTES: u64 = 33_554_432;
 /// Bytes of binary request buffers in flight across all plugins: 64 MiB.
 pub const MAX_IN_FLIGHT_BYTES: u64 = 67_108_864;
+/// The largest `data.limit` the protocol allows for any budget name, 2^53 - 1.
+pub const MAX_BUDGET_LIMIT: u64 = 9_007_199_254_740_991;
 
 /// The name of a budget in `data.budget`.
 ///
@@ -101,6 +103,23 @@ impl BudgetName {
             Self::InFlight => &[MAX_IN_FLIGHT_BYTES],
             Self::Other(_) => &[],
         }
+    }
+
+    /// Whether `limit` is a valid `data.limit` for this name. Every name needs a value in the
+    /// protocol's range, 0 to [`MAX_BUDGET_LIMIT`]. A listed name also needs one of its
+    /// [`BudgetName::limits`].
+    ///
+    /// ```
+    /// use slopvac_extract::{BudgetName, MAX_BUDGET_LIMIT};
+    /// assert!(BudgetName::Text.accepts(33_554_432));
+    /// assert!(!BudgetName::Text.accepts(5));
+    /// assert!(BudgetName::parse("zip-entries").accepts(MAX_BUDGET_LIMIT));
+    /// assert!(!BudgetName::parse("zip-entries").accepts(MAX_BUDGET_LIMIT + 1));
+    /// ```
+    #[must_use]
+    pub fn accepts(&self, limit: u64) -> bool {
+        limit <= MAX_BUDGET_LIMIT
+            && (matches!(self, Self::Other(_)) || self.limits().contains(&limit))
     }
 }
 

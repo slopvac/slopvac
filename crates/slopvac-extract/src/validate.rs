@@ -424,9 +424,7 @@ pub fn validate(byte_length: u64, reply: Reply, extractor: Extractor) -> Result<
 
 fn check_failure(failure: &Failure, extractor: Extractor) -> Result<()> {
     match failure {
-        Failure::Budget { budget, limit }
-            if !matches!(budget, BudgetName::Other(_)) && !budget.limits().contains(limit) =>
-        {
+        Failure::Budget { budget, limit } if !budget.accepts(*limit) => {
             Err(ValidationError::invalid(
                 extractor,
                 InvalidReason::BudgetLimit {
@@ -459,10 +457,6 @@ fn check_budgets(extraction: &Extraction) -> Result<()> {
     let mut text: u64 = 0;
     for segment in &extraction.segments {
         check_names(&segment.part, Some(&segment.locator))?;
-        let escaped = u64::try_from(escaped_len(&segment.locator));
-        if escaped.map_or(true, |n| n > MAX_ESCAPED_LOCATOR_CHARS) {
-            return Err(breach(BudgetName::Locator, MAX_ESCAPED_LOCATOR_CHARS));
-        }
         text = u64::try_from(segment.text.len())
             .ok()
             .and_then(|n| text.checked_add(n))
@@ -475,12 +469,22 @@ fn check_budgets(extraction: &Extraction) -> Result<()> {
     Ok(())
 }
 
+/// The part and locator budgets that segments and unsupported entries share.
 fn check_names(part: &str, locator: Option<&str>) -> Result<()> {
     if over(part, MAX_PART_CHARS) {
         return Err(breach(BudgetName::Part, MAX_PART_CHARS));
     }
-    if locator.is_some_and(|l| over(l, MAX_LOCATOR_CHARS)) {
+    locator.map_or(Ok(()), check_locator)
+}
+
+/// The two locator limits of section 5.5.5, in order: as sent, then escaped.
+fn check_locator(locator: &str) -> Result<()> {
+    if over(locator, MAX_LOCATOR_CHARS) {
         return Err(breach(BudgetName::Locator, MAX_LOCATOR_CHARS));
+    }
+    let escaped = u64::try_from(escaped_len(locator));
+    if escaped.map_or(true, |n| n > MAX_ESCAPED_LOCATOR_CHARS) {
+        return Err(breach(BudgetName::Locator, MAX_ESCAPED_LOCATOR_CHARS));
     }
     Ok(())
 }
