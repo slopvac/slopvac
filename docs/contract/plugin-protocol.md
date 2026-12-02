@@ -586,7 +586,7 @@ A host passes when it satisfies every H test against a scripted fake plugin. A p
 | P17 | A recipe plan. | Relative paths only. No write by the plugin. |
 | P18 | A fixer request with selected findings. | Every edit names a finding index and lies inside that finding's span. |
 | P19 | An initialize reply compared with the manifest. | Hooks, network and features are a subset of the manifest declaration. |
-| P20 | A `binary-extractor/extract` request for each declared format, sent twice. | Each entry has one outcome. Spans lie inside `byte_length`, `part` and `locator` pairs are unique, and both results are equal. |
+| P20 | A `binary-extractor/extract` request for each declared format, sent twice. | Each entry has one outcome. Spans lie inside `byte_length`, locators are unique within each result, and both results are equal. |
 | P21 | A corrupt file in a declared format, an encrypted container, a declared format in a variant the plugin does not handle, and a valid container with no embedded source. | `extract-malformed`, `binary-encrypted`, `binary-input-declined` with `data.reason` `variant-unsupported`, and `no-source`. None is `empty`, and none is `extract-unsupported`. |
 | P22 | A document whose segments do not fit `maxMessageBytes`. | That document gets `message-too-large`. The reply fits, and no segment is truncated. |
 | P23 | The request in `binary-unknown-format.json`: one known format and one id the plugin does not know. | The plugin declines the unknown document with -32008 `binary-input-declined` and `data.reason` `unknown-format`, and answers the other. It does not answer `invalid-params`. |
