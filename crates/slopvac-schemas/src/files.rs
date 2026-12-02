@@ -218,11 +218,16 @@ pub fn check(root: &Path) -> Result<Vec<Drift>> {
     Ok(drift)
 }
 
+/// The one place that joins a repository root, a directory and a file name.
+fn resolve(root: &Path, dir: &str, file: &str) -> PathBuf {
+    root.join(dir).join(file)
+}
+
 impl Generated {
     /// Where this file lives under the repository `root`.
     #[must_use]
     pub fn path(&self, root: &Path) -> PathBuf {
-        root.join(self.dir).join(self.file)
+        resolve(root, self.dir, self.file)
     }
 }
 
@@ -230,7 +235,7 @@ impl Artifact {
     /// Where the generator writes this artifact under the repository `root`.
     #[must_use]
     pub fn path(&self, root: &Path) -> PathBuf {
-        root.join(SCHEMA_DIR).join(self.file)
+        resolve(root, SCHEMA_DIR, self.file)
     }
 }
 
@@ -240,6 +245,20 @@ mod tests {
     use std::error::Error as _;
 
     use super::*;
+
+    #[test]
+    fn artifact_path_matches_the_generated_path() {
+        let root = Path::new("/repo");
+        let generated = generate_from(ARTIFACTS).unwrap();
+        assert_eq!(generated.len(), ARTIFACTS.len());
+        for artifact in ARTIFACTS {
+            let file = generated
+                .iter()
+                .find(|g| g.file == artifact.file)
+                .unwrap_or_else(|| panic!("{} was not generated", artifact.file));
+            assert_eq!(artifact.path(root), file.path(root), "{}", artifact.file);
+        }
+    }
 
     /// The cause that the builder's error must carry: a JSON error with a known message.
     fn cause() -> serde_json::Error {

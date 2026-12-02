@@ -5,8 +5,10 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs;
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 
+use rstest::rstest;
 use serde_json::Value;
 use slopvac_schemas::{ARTIFACTS, Artifact, SCHEMA_DIR};
 
@@ -14,26 +16,33 @@ use slopvac_schemas::{ARTIFACTS, Artifact, SCHEMA_DIR};
 /// A file that is generated now must leave this list, so the list only shrinks.
 const NOT_GENERATED: &[(&str, &str)] = &[];
 
-/// The regular `*.schema.json` files directly under `root/schemas/v3`. A directory with such a
-/// name is not a schema file.
-fn schema_files(root: &Path) -> Result<BTreeSet<String>, String> {
+/// The schema directory could not be read.
+#[derive(Debug, thiserror::Error)]
+#[error("cannot read {}", dir.display())]
+struct ScanError {
+    dir: PathBuf,
+    #[source]
+    source: io::Error,
+}
+
+/// The `*.schema.json` names directly under `root/schemas/v3` that are files. A symlink counts
+/// as what it points to, the same rule `Path::is_file` applies to an artifact, and a directory
+/// with such a name is not a schema file. A name that is not UTF-8 is kept in lossy form, so
+/// the file is still reported.
+///
+/// An error while listing one entry reports the directory: `read_dir` cannot be made to fail
+/// per entry without a fault layer, so that branch has no test of its own.
+fn schema_files(root: &Path) -> Result<BTreeSet<String>, ScanError> {
     let dir = root.join(SCHEMA_DIR);
-    let entries = fs::read_dir(&dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    let scan = |source| ScanError {
+        dir: dir.clone(),
+        source,
+    };
     let mut names = BTreeSet::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
-        let path = entry.path();
-        let kind = entry
-            .file_type()
-            .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
-        let name = entry.file_name().into_string().map_err(|name| {
-            format!(
-                "{} has a non-UTF-8 name {name}",
-                dir.display(),
-                name = name.display()
-            )
-        })?;
-        if kind.is_file() && name.ends_with(".schema.json") {
+    for entry in fs::read_dir(&dir).map_err(scan)? {
+        let entry = entry.map_err(scan)?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".schema.json") && entry.path().is_file() {
             names.insert(name);
         }
     }
@@ -45,7 +54,7 @@ fn problems(
     root: &Path,
     artifacts: &[Artifact],
     not_generated: &[(&str, &str)],
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, ScanError> {
     let disk = schema_files(root)?;
     let generated: BTreeSet<&str> = artifacts.iter().map(|a| a.file).collect();
     let mut problems = Vec::new();
@@ -135,11 +144,37 @@ fn a_consistent_tree_has_no_problems() -> Result<(), Box<dyn Error>> {
 #[test]
 fn an_unlisted_schema_file_is_reported() -> Result<(), Box<dyn Error>> {
     let root = tree(&["a.schema.json"])?;
+    assert_eq!(problems(root.path(), &[], &[])?, [UNLISTED_A]);
+    Ok(())
+}
+
+const UNLISTED_A: &str = "a.schema.json is neither in ARTIFACTS nor in NOT_GENERATED: generate it, \
+                          or list it in NOT_GENERATED with the bead that will";
+
+#[cfg(unix)]
+#[test]
+fn an_unlisted_symlink_to_a_file_is_reported() -> Result<(), Box<dyn Error>> {
+    let root = tree(&[])?;
+    let target = root.path().join("target.txt");
+    fs::write(&target, "{}")?;
+    std::os::unix::fs::symlink(&target, root.path().join(SCHEMA_DIR).join("a.schema.json"))?;
+    assert_eq!(problems(root.path(), &[], &[])?, [UNLISTED_A]);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unlisted_file_with_a_non_utf8_name_is_reported() -> Result<(), Box<dyn Error>> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let root = tree(&[])?;
+    let name = OsStr::from_bytes(b"\xff.schema.json");
+    fs::write(root.path().join(SCHEMA_DIR).join(name), "{}")?;
     let found = problems(root.path(), &[], &[])?;
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].starts_with("a.schema.json is neither in ARTIFACTS nor in NOT_GENERATED"),
-        "{found:?}"
+    assert_eq!(
+        found,
+        [UNLISTED_A.replace("a.schema.json", "\u{fffd}.schema.json")]
     );
     Ok(())
 }
@@ -170,15 +205,19 @@ fn a_not_generated_file_missing_from_disk_is_reported() -> Result<(), Box<dyn Er
     Ok(())
 }
 
+/// The diagnostic for an `ARTIFACTS` entry that is not a file at `root/schemas/v3/a.schema.json`.
+fn missing_artifact(root: &Path) -> String {
+    format!(
+        "a.schema.json is in ARTIFACTS but {} is not a file: write the schemas again",
+        root.join(SCHEMA_DIR).join("a.schema.json").display()
+    )
+}
+
 #[test]
 fn an_artifact_missing_from_disk_is_reported() -> Result<(), Box<dyn Error>> {
     let root = tree(&[])?;
     let found = problems(root.path(), &[artifact("a.schema.json")], &[])?;
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].starts_with("a.schema.json is in ARTIFACTS but "),
-        "{found:?}"
-    );
+    assert_eq!(found, [missing_artifact(root.path())]);
     Ok(())
 }
 
@@ -187,11 +226,7 @@ fn a_directory_named_like_an_artifact_is_not_the_artifact() -> Result<(), Box<dy
     let root = tree(&[])?;
     fs::create_dir(root.path().join(SCHEMA_DIR).join("a.schema.json"))?;
     let found = problems(root.path(), &[artifact("a.schema.json")], &[])?;
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].starts_with("a.schema.json is in ARTIFACTS but "),
-        "{found:?}"
-    );
+    assert_eq!(found, [missing_artifact(root.path())]);
     Ok(())
 }
 
@@ -203,33 +238,32 @@ fn an_artifact_with_another_suffix_is_found_at_its_path() -> Result<(), Box<dyn 
     Ok(())
 }
 
-#[test]
-fn a_blank_bead_is_reported() -> Result<(), Box<dyn Error>> {
-    let root = tree(&["a.schema.json", "b.schema.json"])?;
-    let found = problems(
-        root.path(),
-        &[],
-        &[("a.schema.json", ""), ("b.schema.json", "  \t")],
-    )?;
-    assert_eq!(found.len(), 2, "{found:?}");
-    assert!(
-        found
-            .iter()
-            .all(|p| p.contains("is in NOT_GENERATED without a bead")),
-        "{found:?}"
-    );
+const BLANK_A: &str =
+    "a.schema.json is in NOT_GENERATED without a bead: name the bead that will generate it";
+
+#[rstest]
+#[case::empty("", &[BLANK_A])]
+#[case::spaces("   ", &[BLANK_A])]
+#[case::tab_and_newline("\t\n", &[BLANK_A])]
+#[case::named("slopvac-1", &[])]
+fn a_blank_bead_is_reported_once(
+    #[case] bead: &str,
+    #[case] expected: &[&str],
+) -> Result<(), Box<dyn Error>> {
+    let root = tree(&["a.schema.json"])?;
+    let found = problems(root.path(), &[], &[("a.schema.json", bead)])?;
+    assert_eq!(found, expected);
     Ok(())
 }
 
 #[test]
-fn a_missing_schema_directory_is_an_error_with_its_path() -> Result<(), Box<dyn Error>> {
+fn a_missing_schema_directory_is_an_error_naming_the_path() -> Result<(), Box<dyn Error>> {
     let root = tempfile::tempdir()?;
     let Err(err) = problems(root.path(), &[], &[]) else {
         return Err("a tree without schemas/v3 passed".into());
     };
-    assert!(
-        err.contains("cannot read ") && err.contains(SCHEMA_DIR),
-        "{err}"
-    );
+    let dir = root.path().join(SCHEMA_DIR);
+    assert_eq!(err.to_string(), format!("cannot read {}", dir.display()));
+    assert!(err.source().is_some(), "the io error is kept as the source");
     Ok(())
 }
