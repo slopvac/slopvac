@@ -1325,6 +1325,68 @@ fn ignored_settings(report: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The core spelling rule.
+const SPELLING: &str = "core:ste-words.spelling";
+
+/// TM-59 (threat model X6) for terms: a plugin's style may not set the global `terms.allow`,
+/// which would exempt words from the core spelling rule. The run drops the setting and gives a
+/// `plugin-setting-ignored` warning with the key `terms.allow`, and the core rule still reports
+/// the word, as it does when the style is not listed.
+#[test]
+fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it() {
+    let files = [(
+        "styles/loose.toml",
+        "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"colour\"]\n"
+            .to_owned(),
+    )];
+    let listed = acme_with("styles = [\"acme:loose\"]", &files);
+    let unlisted = acme_with("", &files);
+    for sandbox in [&listed, &unlisted] {
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Notes\n\nThe colour of the logo is blue.\n",
+        )
+        .unwrap();
+    }
+
+    let (code, report, stderr) = listed.lint();
+    let (_, unlisted_report, _) = unlisted.lint();
+
+    assert_ne!(code, Some(2), "{stderr}");
+    assert_eq!(
+        ignored_settings(&report),
+        [json!({"plugin": "acme", "key": "terms.allow"})],
+        "{report}\n{stderr}"
+    );
+    let spelling = |report: &Value| rule_ids(report).iter().filter(|id| *id == SPELLING).count();
+    assert_eq!(spelling(&unlisted_report), 1, "{unlisted_report}");
+    assert_eq!(spelling(&report), 1, "{report}");
+}
+
+/// A plugin genre or style may extend only a preset of its own plugin (threat-model.md, X6). A
+/// plugin genre that extends the core tutorial genre is refused at load: the run exits 2 with
+/// `config-preset-parent-foreign` and lints nothing, so the core genre's
+/// `prose-craft.future-tense = off` never reaches a document.
+#[test]
+fn a_plugin_genre_that_extends_a_core_genre_is_refused() {
+    let sandbox = acme_with(
+        "",
+        &[(
+            "genres/g.yaml",
+            "schema_version: 3\nid: g\nextends: [\"core:tutorial\"]\n".to_owned(),
+        )],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}\n{report}");
+    assert!(
+        stderr.contains("error[config-preset-parent-foreign]: "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("`acme`"), "{stderr}");
+}
+
 /// TM-59 (threat model X6) for a genre: a plugin genre that turns off a core category through
 /// the key `core:prose-craft` loses that setting. The run gives a `plugin-setting-ignored`
 /// warning, and the core rule still reports on a document of the genre.
@@ -2425,22 +2487,31 @@ fn hits(report: &Value) -> usize {
 
 /// A style of a synced plugin that the config lists under `styles`, qualified or bare, applies:
 /// its bare rule key names the plugin's own rule, which it turns off (config.md, section 1.3.1).
+/// The same plugin without the style listed reports the rule's one finding, so the run that
+/// lists it linted the document and the style is what turned the rule off.
 #[rstest]
 #[case::qualified("acme:quiet")]
 #[case::bare("quiet")]
 fn a_plugin_style_that_the_config_lists_applies(#[case] listed: &str) {
-    let sandbox = acme_with(
-        &format!("styles = [{listed:?}]"),
-        &[
-            ("categories/c.json", category()),
-            ("styles/quiet.toml", QUIET.to_owned()),
-        ],
+    let files = [
+        ("categories/c.json", category()),
+        ("styles/quiet.toml", QUIET.to_owned()),
+    ];
+    let sandbox = acme_with(&format!("styles = [{listed:?}]"), &files);
+    let unlisted = acme_with("", &files);
+
+    let (code, report, stderr) = sandbox.lint();
+    let (unlisted_code, unlisted_report, unlisted_stderr) = unlisted.lint();
+
+    assert_complete(code, Some(&report), &stderr);
+    assert_eq!(
+        report["documents"].as_array().map(Vec::len),
+        Some(1),
+        "{report}"
     );
-
-    let (_, report, stderr) = sandbox.lint();
-
-    assert!(!stderr.contains("error[unknown-style]"), "{stderr}");
     assert_eq!(hits(&report), 0, "{report}");
+    assert_eq!(unlisted_code, Some(0), "{unlisted_stderr}");
+    assert_eq!(hits(&unlisted_report), 1, "{unlisted_report}");
 }
 
 /// A plugin genre that the config assigns in `[[genres]]`, or that the document names, applies

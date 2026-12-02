@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use slopvac_config::{ConfigLayer, ConfigSource, Inputs, LoadedConfig, Resolved, load};
+use slopvac_config::{ConfigLayer, ConfigSource, Inputs, LoadedConfig, Presets, Resolved, load};
 use slopvac_packs::{DirSource, LoadedPack, MANIFEST_FILE, Packs, Source, core_source};
 use tempfile::TempDir;
 
@@ -141,5 +141,125 @@ fn a_pack_config_resolves_as_an_extends_target() {
             3,
             1
         ))
+    );
+}
+
+/// Load plugin `acme` from a directory that holds `files`, each listed in `provides` under the
+/// table named by its directory. The directory lives as long as the returned guard.
+fn acme(files: &[(&str, &str)]) -> (TempDir, LoadedPack) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut provides = String::new();
+    for table in ["genres", "styles"] {
+        let listed: Vec<String> = files
+            .iter()
+            .filter(|(path, _)| path.starts_with(&format!("{table}/")))
+            .map(|(path, _)| format!("{path:?}"))
+            .collect();
+        if !listed.is_empty() {
+            provides.push_str(&format!("{table} = [{}]\n", listed.join(", ")));
+        }
+    }
+    fs::write(
+        dir.path().join(MANIFEST_FILE),
+        format!(
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n[provides]\n{provides}"
+        ),
+    )
+    .unwrap();
+    for (path, text) in files {
+        let at = dir.path().join(path);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, text).unwrap();
+    }
+    let pack = LoadedPack::load(&DirSource::new(dir.path()), Source::Pack).unwrap();
+    (dir, pack)
+}
+
+/// The core pack and plugin `acme` with `files`, as the packs of one run.
+fn with_acme(files: &[(&str, &str)]) -> Result<Packs, slopvac_packs::PackError> {
+    let (_dir, acme) = acme(files);
+    let core = LoadedPack::load(&core_source(), Source::Core).unwrap();
+    Packs::new(vec![core, acme], &[])
+}
+
+/// A plugin genre or style may extend only a preset of its own plugin (threat-model.md, X6).
+/// One whose parent is a preset of `core`, which would bring the parent's core settings such as
+/// the tutorial genre's `prose-craft.future-tense = off`, is refused at load with
+/// `config-preset-parent-foreign`, and nothing from the plugin loads.
+#[rstest::rstest]
+#[case::genre_qualified(
+    "genres/g.yaml",
+    "schema_version: 3\nid: g\nextends: [\"core:tutorial\"]\n"
+)]
+#[case::style_qualified(
+    "styles/s.toml",
+    "schema_version = 3\ndescription = \"S.\"\nextends = [\"core:ste\"]\n"
+)]
+#[case::style_bare(
+    "styles/s.toml",
+    "schema_version = 3\ndescription = \"S.\"\nextends = [\"ste\"]\n"
+)]
+fn a_plugin_preset_that_extends_a_core_preset_is_refused(#[case] path: &str, #[case] text: &str) {
+    let error = with_acme(&[(path, text)]).unwrap_err();
+
+    assert_eq!(
+        error.code(),
+        Some("config-preset-parent-foreign"),
+        "{error}"
+    );
+    assert!(error.to_string().contains("`acme`"), "{error}");
+}
+
+/// A plugin genre or style that extends a preset of its own plugin loads, and the genre
+/// resolves through its parent.
+#[test]
+fn a_plugin_preset_that_extends_its_own_plugins_preset_loads() {
+    let packs = with_acme(&[
+        (
+            "genres/base.yaml",
+            "schema_version: 3\nid: base\nprofile: strict\n",
+        ),
+        (
+            "genres/g.yaml",
+            "schema_version: 3\nid: g\nextends: [base]\n",
+        ),
+        (
+            "styles/base.toml",
+            "schema_version = 3\ndescription = \"B.\"\n",
+        ),
+        (
+            "styles/s.toml",
+            "schema_version = 3\ndescription = \"S.\"\nextends = [\"acme:base\"]\n",
+        ),
+    ])
+    .unwrap();
+
+    assert_eq!(packs.genre_chain("acme:g").len(), 2);
+}
+
+/// Core-to-core inheritance is unchanged by the refusal of a foreign parent: with a plugin in
+/// the run, the tutorial genre still resolves through its core parent `consumer`, with the
+/// same layers, values and sources as in a run of the core pack alone.
+#[test]
+fn a_core_genre_keeps_its_core_parent_chain_in_a_run_with_a_plugin() {
+    let packs = with_acme(&[("genres/g.yaml", "schema_version: 3\nid: g\n")]).unwrap();
+
+    let chain = packs.genre_chain("tutorial");
+
+    assert_eq!(chain, core().genre_chain("tutorial"));
+    assert_eq!(chain.len(), 2, "consumer, then tutorial");
+    let future_tense = chain[1]
+        .iter()
+        .find(|s| s.path == ["rules", FUTURE_TENSE])
+        .unwrap();
+    assert_eq!(future_tense.value, json!("off"));
+    assert_eq!(
+        future_tense.source,
+        at(
+            ConfigLayer::Genre,
+            "plugin:core/genres/tutorial.yaml",
+            15,
+            3
+        )
     );
 }
