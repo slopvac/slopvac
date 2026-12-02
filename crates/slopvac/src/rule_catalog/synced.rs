@@ -114,7 +114,7 @@ impl RunPlugins {
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(Arc::new(packs))?;
+        let context = RunContext::of(Arc::new(packs), &self.ids)?;
         Ok(Synced {
             sets,
             not_applied,
