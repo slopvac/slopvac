@@ -105,10 +105,11 @@ pub(crate) fn comment<'a>(
     line(source, start, end, syntax)
 }
 
-/// Strip the prefix and quotes from a terminated Python string literal at `start..end`.
+/// Strip the prefix and quotes from a terminated docstring literal at `start..end`. The
+/// prefix is letters (Python's `r`, Julia's `raw`) or an Elixir sigil such as `~S`.
 pub(crate) fn docstring(source: &str, start: usize, end: usize) -> Option<Decorated<'_>> {
     let text = source.get(start..end)?;
-    let quotes = text.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let quotes = text.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '~');
     let open = start + (text.len() - quotes.len());
     let delim = if quotes.starts_with("\"\"\"") || quotes.starts_with("'''") {
         3

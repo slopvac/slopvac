@@ -360,6 +360,8 @@ Only recipes return paths. Each is relative to the project root with the same re
 - A required field that is missing or has the wrong type makes the message invalid, however lenient the rest of the rules are.
 - Additive changes within version 1 are: a new optional field, a new hook kind, a new feature, a new optional notification. Everything else needs version 2.
 
+The Python SDK ships Pydantic models of these messages in `slopvac_plugin.models`, behind the `models` extra (`pip install "slopvac-plugin[models]"`). The models need Pydantic 2.5 or later in the 2.x line, and the import fails with that message on an older or newer release. The core SDK uses only the standard library and does not need them. A pinned datamodel-code-generator writes the models from this schema, and CI fails when the committed models differ from a fresh run. Each `$defs` entry has a model with the same name. The models check shapes and field constraints, but not the conditional rules (`if`/`then`), so a full check of a message still validates it against the JSON Schema. Integer, string and boolean fields are strict, as JSON types are: `RequestId.model_validate("1")` fails instead of giving 1. A number field still takes an integer.
+
 ## 10. Error codes
 
 Errors use the JSON-RPC error object. `code` is numeric. `data.slopvac_code` is the stable kebab-case string that policies.md section 3.5 requires, and the schema requires it on every error a plugin sends. A numeric code never changes meaning. Messages are not an interface. Both tables below are generated from the host's code table in `crates/slopvac-plugins/src/error_codes.rs`. A test fails when this text differs from it, so change the table in that file and paste the text the test prints.
