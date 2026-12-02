@@ -10,6 +10,7 @@ use rstest::rstest;
 use slopvac_fs::{
     InputKind, MAX_DOCUMENT_BYTES, ReadOptions, read_capped_regular, read_capped_regular_in,
     read_capped_regular_in_with, read_capped_regular_to_string, read_capped_regular_to_string_in,
+    read_regular_prefix,
 };
 
 fn root(dir: &tempfile::TempDir) -> Dir {
@@ -218,6 +219,36 @@ fn plain_reader_follows_symlinked_directories_above_the_file() {
         read_capped_regular(&path, 100, ReadOptions::new()).unwrap(),
         b"nested"
     );
+}
+
+#[test]
+fn prefix_reader_stops_at_the_limit_instead_of_refusing() {
+    let t = tree();
+    let big = t.path().join("big");
+    assert_eq!(
+        read_regular_prefix(&big, 4, ReadOptions::new()).unwrap(),
+        b"xxxx"
+    );
+    assert_eq!(
+        read_regular_prefix(&big, 100, ReadOptions::new()).unwrap(),
+        [b'x'; 11]
+    );
+    let over = sparse_file(&t, MAX_DOCUMENT_BYTES + 1);
+    assert_eq!(
+        read_regular_prefix(&over, 3, ReadOptions::new()).unwrap(),
+        [0; 3]
+    );
+}
+
+#[rstest]
+#[case::missing("missing", InputKind::NotFound)]
+#[case::final_symlink("link", InputKind::Symlink)]
+#[case::directory("d", InputKind::NotRegular)]
+#[case::fifo("fifo", InputKind::NotRegular)]
+fn prefix_reader_refuses_what_the_plain_reader_refuses(#[case] rel: &str, #[case] kind: InputKind) {
+    let t = tree();
+    let err = read_regular_prefix(&t.path().join(rel), 10, ReadOptions::new()).unwrap_err();
+    assert_eq!(err.input_kind(), Some(kind), "{err:?}");
 }
 
 #[test]

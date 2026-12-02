@@ -2,17 +2,19 @@
 //!
 //! Precedence, first match wins:
 //!
-//! 1. `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`;
-//! 2. `GITHUB_TOKEN`, for `ghcr.io` only;
-//! 3. static `auths` in the Docker config (`$DOCKER_CONFIG/config.json` or
+//! 1. `SLOPVAC_OCI_TOKEN_<key>`, with `SLOPVAC_OCI_USER_<key>` or the username
+//!    `slopvac`, for the one registry that `<key>` names (see [`registry_env_key`]);
+//! 2. `SLOPVAC_OCI_USER` plus `SLOPVAC_OCI_TOKEN`;
+//! 3. `GITHUB_TOKEN`, for `ghcr.io` only;
+//! 4. static `auths` in the Docker config (`$DOCKER_CONFIG/config.json` or
 //!    `~/.docker/config.json`);
-//! 4. static `auths` in the first registry auth file that exists, in the order
+//! 5. static `auths` in the first registry auth file that exists, in the order
 //!    go-containerregistry's default keychain uses: `$REGISTRY_AUTH_FILE`,
 //!    `$XDG_RUNTIME_DIR/containers/auth.json`, then
 //!    `$XDG_CONFIG_HOME/containers/auth.json` (`~/.config` when unset);
-//! 5. the credential helper the Docker config names (`credHelpers` for the
+//! 6. the credential helper the Docker config names (`credHelpers` for the
 //!    registry, else `credsStore`), found only in trusted `PATH` directories;
-//! 6. anonymous.
+//! 7. anonymous.
 //!
 //! Credentials live in memory and in request headers only.
 //!
@@ -20,6 +22,8 @@
 //! timeout, no output cap and no name check, which the threat model (N6)
 //! requires, so this module reads the config and runs the helper itself.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -28,10 +32,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde::Deserialize;
+use slopvac_fs::find_trusted;
 
 use super::OciError;
 use super::process::Contained;
-use crate::trusted_path::find_trusted;
 
 /// Longest a credential helper may run.
 pub(crate) const HELPER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -120,23 +124,131 @@ pub struct EnvCredentials {
     pub token: Option<String>,
     /// `GITHUB_TOKEN`.
     pub github_token: Option<String>,
+    /// `SLOPVAC_OCI_TOKEN_<key>` and `SLOPVAC_OCI_USER_<key>`, keyed by `<key>`
+    /// as written in the variable name. Fill it with
+    /// [`EnvCredentials::collect_registry_vars`].
+    pub registries: BTreeMap<String, RegistryEnv>,
+}
+
+/// The per-registry variables for one `<key>`. `Debug` never prints the token.
+#[derive(Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RegistryEnv {
+    /// `SLOPVAC_OCI_USER_<key>`.
+    pub user: Option<String>,
+    /// `SLOPVAC_OCI_TOKEN_<key>`.
+    pub token: Option<String>,
+}
+
+impl fmt::Debug for RegistryEnv {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegistryEnv")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Prefix of the per-registry token variable.
+const REGISTRY_TOKEN_PREFIX: &str = "SLOPVAC_OCI_TOKEN_";
+/// Prefix of the per-registry username variable.
+const REGISTRY_USER_PREFIX: &str = "SLOPVAC_OCI_USER_";
+/// Username sent with a per-registry token when no username variable is set.
+const REGISTRY_DEFAULT_USER: &str = "slopvac";
+
+/// The `<key>` of the per-registry variables for `registry` (host with optional
+/// port): the host lowercased, with `.` written as `_`, `-` as `__` and the
+/// port's `:` as `___`. `registry.example.com` gives `registry_example_com`,
+/// `localhost:5000` gives `localhost___5000`.
+///
+/// `None` for a name outside RFC 1123 host syntax: an empty label, a label that
+/// starts or ends with `-`, or a port outside 1 to 65535. Within that
+/// syntax the key decodes one way (a lone `_` is a dot, an even run is hyphens,
+/// a run of three is the port), so two registries never share a key.
+#[must_use]
+pub fn registry_env_key(registry: &str) -> Option<String> {
+    if !safe_registry_name(registry) {
+        return None;
+    }
+    let (host, port) = match registry.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (registry, None),
+    };
+    let label_ok = |l: &str| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-');
+    if !host.split('.').all(label_ok) || !port.is_none_or(super::reference::valid_port) {
+        return None;
+    }
+    let mut key = String::with_capacity(registry.len() * 2);
+    for c in host.chars() {
+        match c {
+            '.' => key.push('_'),
+            '-' => key.push_str("__"),
+            c => key.push(c.to_ascii_lowercase()),
+        }
+    }
+    if let Some(p) = port {
+        key.push_str("___");
+        key.push_str(p);
+    }
+    Some(key)
+}
+
+impl EnvCredentials {
+    /// Take the per-registry variables (`SLOPVAC_OCI_TOKEN_<key>`,
+    /// `SLOPVAC_OCI_USER_<key>`) from `vars` into [`Self::registries`]. Other
+    /// names, empty values and values that are not UTF-8 are skipped.
+    pub fn collect_registry_vars(&mut self, vars: impl IntoIterator<Item = (OsString, OsString)>) {
+        for (name, value) in vars {
+            let (Some(name), Ok(value)) = (name.to_str(), value.into_string()) else {
+                continue;
+            };
+            if value.is_empty() {
+                continue;
+            }
+            if let Some(key) = name
+                .strip_prefix(REGISTRY_TOKEN_PREFIX)
+                .filter(|k| !k.is_empty())
+            {
+                self.registries.entry(key.to_owned()).or_default().token = Some(value);
+            } else if let Some(key) = name
+                .strip_prefix(REGISTRY_USER_PREFIX)
+                .filter(|k| !k.is_empty())
+            {
+                self.registries.entry(key.to_owned()).or_default().user = Some(value);
+            }
+        }
+    }
+
+    /// The per-registry login for `registry`. A username variable with no token
+    /// is ignored, as a lone `SLOPVAC_OCI_USER` is.
+    fn registry_login(&self, registry: &str) -> Option<Credential> {
+        let entry = self.registries.get(&registry_env_key(registry)?)?;
+        let secret = entry.token.clone()?;
+        let username = entry
+            .user
+            .clone()
+            .unwrap_or_else(|| REGISTRY_DEFAULT_USER.to_owned());
+        Some(Credential { username, secret })
+    }
 }
 
 impl fmt::Debug for EnvCredentials {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EnvCredentials")
             .field("user", &self.user)
+            .field("registries", &self.registries)
             .finish_non_exhaustive()
     }
 }
 
 impl DefaultCredentials {
-    /// Read the process environment: `SLOPVAC_OCI_*`, `GITHUB_TOKEN`, `DOCKER_CONFIG`
-    /// and the home directory's `.docker`. The project directory is never read for
-    /// settings; `project_root` only keeps helpers out of it.
+    /// Read the process environment: `SLOPVAC_OCI_*` (the per-registry
+    /// `SLOPVAC_OCI_TOKEN_<key>` and `SLOPVAC_OCI_USER_<key>` too), `GITHUB_TOKEN`,
+    /// `DOCKER_CONFIG` and the home directory's `.docker`. The project directory
+    /// is never read for settings; `project_root` only keeps helpers out of it.
     #[must_use]
     pub fn from_env(project_root: impl Into<PathBuf>) -> Self {
         let mut creds = Self::from_lookup(|k| std::env::var(k).ok(), cfg!(windows));
+        creds.env.collect_registry_vars(std::env::vars_os());
         creds.project_root = Some(project_root.into());
         creds
     }
@@ -168,6 +280,7 @@ impl DefaultCredentials {
                 user: get("SLOPVAC_OCI_USER"),
                 token: get("SLOPVAC_OCI_TOKEN"),
                 github_token: get("GITHUB_TOKEN"),
+                registries: BTreeMap::new(),
             },
             docker_config_dir: docker,
             auth_files: auth_file_candidates(&get, home_dir.as_deref()),
@@ -291,12 +404,6 @@ pub(crate) fn find_in_path(program: &str, search: Option<&std::ffi::OsStr>) -> O
     std::env::split_paths(&path).find_map(|dir| find_with_suffixes(program, &dir, &suffixes))
 }
 
-/// `program` in the single directory `dir`, which is not parsed as a `PATH`
-/// list, so a `:` in its name stays part of the name.
-pub(crate) fn find_in_dir(program: &str, dir: &Path) -> Option<PathBuf> {
-    find_with_suffixes(program, dir, &executable_suffixes())
-}
-
 fn find_with_suffixes(program: &str, dir: &Path, suffixes: &[String]) -> Option<PathBuf> {
     // A name that already ends in a runnable suffix (`desktop.exe`) is tried as
     // written before any suffix is appended.
@@ -315,7 +422,7 @@ fn find_with_suffixes(program: &str, dir: &Path, suffixes: &[String]) -> Option<
         .find(|p| p.is_file())
 }
 
-/// `program` from a trusted directory only (see [`crate::trusted_path`]). The
+/// `program` from a trusted directory only (see [`slopvac_fs::find_trusted`]). The
 /// resolved path is what runs, so a link cannot be repointed after the check.
 fn resolve_helper(
     program: &str,
@@ -654,6 +761,9 @@ impl DefaultCredentials {
 impl CredentialSource for DefaultCredentials {
     fn credential(&self, registry: &str) -> Result<Option<Credential>, OciError> {
         let e = &self.env;
+        if let Some(c) = e.registry_login(registry) {
+            return Ok(Some(c));
+        }
         if let (Some(u), Some(t)) = (&e.user, &e.token) {
             return Ok(Some(Credential {
                 username: u.clone(),
@@ -855,9 +965,98 @@ mod tests {
                 user: Some("me".into()),
                 token: Some("s".into()),
                 github_token: Some("t".into()),
+                ..EnvCredentials::default()
             },
             ..DefaultCredentials::default()
         };
         assert_eq!(both.credential("ghcr.io").unwrap().unwrap().username, "me");
+    }
+
+    fn env_with(vars: &[(&str, &str)]) -> EnvCredentials {
+        let mut env = EnvCredentials::default();
+        env.collect_registry_vars(vars.iter().map(|(k, v)| ((*k).into(), (*v).into())));
+        env
+    }
+
+    #[test]
+    fn registry_env_keys_follow_the_documented_mapping() {
+        for (registry, key) in [
+            ("registry.example.com", Some("registry_example_com")),
+            ("localhost:5000", Some("localhost___5000")),
+            ("GHCR.io", Some("ghcr_io")),
+            ("my-reg.io", Some("my__reg_io")),
+            ("my.reg.io", Some("my_reg_io")),
+            ("xn--bcher-kva.example", Some("xn____bcher__kva_example")),
+            ("", None),
+            ("a..b", None),
+            ("-a.b", None),
+            ("a-.b", None),
+            ("a.b:", None),
+            ("a.b:123456", None),
+            ("a.b:0", None),
+            ("a.b:65536", None),
+            ("a.b:99999", None),
+            ("a.b:65535", Some("a_b___65535")),
+            ("a.b:1:2", None),
+            ("a/b", None),
+            ("a_b", None),
+        ] {
+            assert_eq!(registry_env_key(registry).as_deref(), key, "{registry:?}");
+        }
+    }
+
+    #[test]
+    fn per_registry_token_beats_the_global_pair_and_stays_on_its_registry() {
+        let mut env = env_with(&[("SLOPVAC_OCI_TOKEN_registry_a_example", "fake-token-a")]);
+        env.user = Some("global-user".into());
+        env.token = Some("fake-global-token".into());
+        let creds = DefaultCredentials {
+            env,
+            ..DefaultCredentials::default()
+        };
+        let a = creds.credential("registry.a.example").unwrap().unwrap();
+        assert_eq!(
+            (a.username.as_str(), a.secret.as_str()),
+            ("slopvac", "fake-token-a")
+        );
+        let b = creds.credential("registry-a.example").unwrap().unwrap();
+        assert_eq!(
+            b.secret, "fake-global-token",
+            "the token for one registry went to another"
+        );
+    }
+
+    #[test]
+    fn per_registry_user_overrides_the_default_and_alone_is_ignored() {
+        let creds = DefaultCredentials {
+            env: env_with(&[
+                ("SLOPVAC_OCI_TOKEN_r_example", "fake-token"),
+                ("SLOPVAC_OCI_USER_r_example", "robot"),
+                ("SLOPVAC_OCI_USER_other_example", "lonely"),
+                ("SLOPVAC_OCI_TOKEN_empty_example", ""),
+            ]),
+            ..DefaultCredentials::default()
+        };
+        assert_eq!(
+            creds.credential("r.example").unwrap().unwrap().username,
+            "robot"
+        );
+        assert!(creds.credential("other.example").unwrap().is_none());
+        assert!(creds.credential("empty.example").unwrap().is_none());
+    }
+
+    #[test]
+    fn per_registry_names_match_exactly() {
+        let creds = DefaultCredentials {
+            env: env_with(&[("SLOPVAC_OCI_TOKEN_R_EXAMPLE", "fake-token")]),
+            ..DefaultCredentials::default()
+        };
+        assert!(creds.credential("r.example").unwrap().is_none());
+    }
+
+    #[test]
+    fn debug_never_prints_a_per_registry_token() {
+        let env = env_with(&[("SLOPVAC_OCI_TOKEN_r_example", "fake-secret-value")]);
+        assert!(!format!("{env:?}").contains("fake-secret-value"));
     }
 }
