@@ -110,7 +110,6 @@ fn every_office_open_xml_name_with_its_own_content_type_resolves_to_it() {
             resolve(&name, &ooxml(Some(main))),
             Detection::Format(*format)
         );
-        assert_eq!(resolve(&name, &ooxml(None)), Detection::Format(*format));
     }
 }
 
@@ -233,6 +232,7 @@ fn a_png_name_resolves_by_suffix_then_keyword(
     Evidence::Zip(ZipProbe::new().with_mimetype("x").with_content_types(None)),
     Detection::Mismatch
 )]
+#[case::ooxml_no_main_type("a.docx", ooxml(None), Detection::Mismatch)]
 #[case::ooxml_other_variant(
     "a.dotx",
     ooxml(Some(
@@ -258,7 +258,6 @@ fn a_png_name_resolves_by_suffix_then_keyword(
     odf("application/vnd.oasis.opendocument.graphics"),
     Detection::Mismatch
 )]
-#[case::odf_epub("a.odt", odf("application/epub+zip"), Detection::Mismatch)]
 #[case::odf_mimetype_case(
     "a.odt",
     odf("APPLICATION/VND.OASIS.OPENDOCUMENT.TEXT"),
@@ -290,6 +289,26 @@ fn a_signature_or_marker_that_disagrees_with_the_name_is_refused(
 #[case::epub_odf_mimetype(
     "book.epub",
     odf("application/vnd.oasis.opendocument.text"),
+    Detection::Mismatch
+)]
+#[case::opendocument_name_epub_mimetype(
+    "a.odt",
+    odf("application/epub+zip"),
+    Detection::Unsupported(UnsupportedFormat::Epub)
+)]
+#[case::office_open_xml_name_epub_mimetype(
+    "a.docx",
+    odf("application/epub+zip"),
+    Detection::Unsupported(UnsupportedFormat::Epub)
+)]
+#[case::png_name_epub_mimetype(
+    "a.drawio.png",
+    odf("application/epub+zip"),
+    Detection::Unsupported(UnsupportedFormat::Epub)
+)]
+#[case::epub_mimetype_with_content_types(
+    "a.docx",
+    Evidence::Zip(ZipProbe::new().with_mimetype("application/epub+zip").with_content_types(None)),
     Detection::Mismatch
 )]
 #[case::epub_content_types("book.epub", ooxml(None), Detection::Mismatch)]
