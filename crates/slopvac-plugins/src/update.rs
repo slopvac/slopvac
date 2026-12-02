@@ -243,6 +243,44 @@ impl UpdateReport {
 
 type GuardWaitHook = Arc<dyn Fn() + Send + Sync>;
 
+/// Replace the lock in `dir`, shown as `shown`, with `canonical`, only while it still holds
+/// `text`, the bytes that update read.
+fn write_lock(dir: &Dir, shown: &str, text: &str, canonical: &str) -> Result<(), UpdateError> {
+    fs::replace_bounded(
+        dir,
+        OsStr::new(LOCK_NAME),
+        shown,
+        &Expect::Bytes(text.as_bytes()),
+        canonical.as_bytes(),
+        &mut |_| {},
+    )
+    .map_err(|e| UpdateError::Write {
+        path: shown.to_owned(),
+        source: std::io::Error::other(e.to_string()),
+    })
+    .map(|_| ())
+}
+
+/// The provenance record that update holds from its check to its lock write.
+struct HeldFloor {
+    held: HeldRecord,
+    /// `--allow-provenance-downgrade`: the floor comparison is waived.
+    allow: bool,
+    /// Each entry below a floor that marks a pending successor, and that successor's digest.
+    deferred: Vec<(LockedPack, String)>,
+}
+
+impl HeldFloor {
+    /// Refuse each deferred entry that `moved` does not move to exactly its pending successor.
+    fn confirm(&self, project_root: &Path, moved: &[LockedPack]) -> Result<(), ProvenanceError> {
+        for (locked, digest) in &self.deferred {
+            let to = moved.iter().find(|m| m.id == locked.id);
+            self.held.confirm(project_root, locked, to, digest)?;
+        }
+        Ok(())
+    }
+}
+
 /// Resolves newer pack versions and rewrites the lock.
 pub struct Updater<'a> {
     store: &'a Store,
@@ -461,15 +499,23 @@ impl<'a> Updater<'a> {
         }
 
         let updated = Lockfile::new(next).map_err(|e| lock_error(e.to_string()))?;
+        // An entry below a floor that marks a pending successor passes only when this run
+        // moved it to exactly that successor.
+        if let Some(floor) = &held {
+            floor.confirm(project_root, &report.moved)?;
+        }
         let canonical = updated.to_toml();
         if canonical != text {
             if windows {
                 return Err(UpdateError::UnsupportedOnWindows(shown));
             }
-            // The floors go first: a lock write that fails after it leaves a floor that the
-            // next update writes again, never a moved lock with no floor.
-            if let Some((held, allow)) = held.as_mut() {
-                held.record(project_root, &report.moved, *allow)?;
+            // The floors go first, each marking its entry as the pending successor: a lock
+            // write that fails after it leaves a floor that a retry landing on that entry
+            // completes, never a moved lock with no floor.
+            if let Some(floor) = held.as_mut() {
+                floor
+                    .held
+                    .record(project_root, &report.moved, floor.allow, true)?;
             }
             if self.lock_write_fault {
                 return Err(UpdateError::Write {
@@ -477,36 +523,36 @@ impl<'a> Updater<'a> {
                     source: std::io::Error::other("injected lock write fault"),
                 });
             }
-            fs::replace_bounded(
-                &dir,
-                OsStr::new(LOCK_NAME),
-                &shown,
-                &Expect::Bytes(text.as_bytes()),
-                canonical.as_bytes(),
-                &mut |_| {},
-            )
-            .map_err(|e| UpdateError::Write {
-                path: shown.clone(),
-                source: std::io::Error::other(e.to_string()),
-            })?;
+            write_lock(&dir, &shown, &text, &canonical)?;
             report.wrote_lock = true;
+            if let Some(floor) = held.as_mut() {
+                floor.held.clear_pending(project_root, &report.moved)?;
+            }
         }
         Ok(report)
     }
 
-    /// The provenance record under its write guard, checked against `packs`, and whether the
-    /// floor is waived; `None` when this updater keeps no floors.
+    /// The provenance record under its write guard, checked against `packs`; `None` when this
+    /// updater keeps no floors.
     fn hold_floor<'p>(
         &self,
         project_root: &Path,
         packs: impl IntoIterator<Item = &'p LockedPack>,
-    ) -> Result<Option<(HeldRecord<'a>, bool)>, UpdateError> {
+    ) -> Result<Option<HeldFloor>, UpdateError> {
         let Some((store, allow)) = self.provenance else {
             return Ok(None);
         };
         let held = store.hold()?;
-        held.check(project_root, packs, allow)?;
-        Ok(Some((held, allow)))
+        let deferred = held
+            .check_update(project_root, packs, allow)?
+            .into_iter()
+            .map(|(pack, digest)| (pack.clone(), digest))
+            .collect();
+        Ok(Some(HeldFloor {
+            held,
+            allow,
+            deferred,
+        }))
     }
 
     /// Takes the guard lock in `dir`, the `.slopvac` directory under `project_root`, and reads

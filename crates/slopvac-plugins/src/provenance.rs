@@ -19,6 +19,7 @@ use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,11 @@ pub struct Floor {
     pub namespace: String,
     /// The key id of the signature that verified.
     pub key_id: String,
+    /// The digest of the successor that `plugins update` verified and recorded this floor for
+    /// before it wrote the lock. A later update whose resolution lands on exactly that entry
+    /// completes and clears it; every other entry is checked against the floor as usual.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<String>,
 }
 
 impl Floor {
@@ -163,6 +169,7 @@ fn floor_of(project: &str, pack: &LockedPack) -> Option<Floor> {
         registry,
         namespace,
         key_id: signature.key_id.as_str().to_owned(),
+        pending: None,
     })
 }
 
@@ -180,17 +187,45 @@ fn project_key(project_root: &Path) -> Result<String, ProvenanceError> {
         .map_err(|_| io(io::Error::from(io::ErrorKind::InvalidData)))
 }
 
+/// Test seams at the record's write guard. Not part of the supported API.
+#[doc(hidden)]
+#[derive(Clone, Default)]
+pub struct ProvenanceHooks {
+    /// Runs after a check under the guard passes, while the guard is held.
+    pub checked: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Runs when another command holds the guard, before this one waits for it.
+    pub waiting: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for ProvenanceHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProvenanceHooks").finish_non_exhaustive()
+    }
+}
+
 /// The per-user provenance record.
 #[derive(Debug, Clone)]
 pub struct ProvenanceStore {
     dir: PathBuf,
+    hooks: ProvenanceHooks,
 }
 
 impl ProvenanceStore {
     /// The record in `dir`, the user's state directory. Nothing is created until a write.
     #[must_use]
     pub fn open(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            hooks: ProvenanceHooks::default(),
+        }
+    }
+
+    /// Test seam: run `hooks` at the write guard. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_hooks(mut self, hooks: ProvenanceHooks) -> Self {
+        self.hooks = hooks;
+        self
     }
 
     fn path(&self) -> PathBuf {
@@ -279,7 +314,7 @@ impl ProvenanceStore {
     /// # Errors
     /// [`ProvenanceError::Damaged`] for a damaged record, and [`ProvenanceError::Io`] when the
     /// record cannot be locked or read.
-    pub fn hold(&self) -> Result<HeldRecord<'_>, ProvenanceError> {
+    pub fn hold(&self) -> Result<HeldRecord, ProvenanceError> {
         let (dir, guard) = self.lock()?;
         let seen = self.classify(slopvac_fs::read_capped_regular_in(
             &dir,
@@ -291,7 +326,7 @@ impl ProvenanceStore {
             None => RecordFile::default(),
         };
         Ok(HeldRecord {
-            store: self,
+            store: self.clone(),
             dir,
             _guard: guard,
             exists: seen.is_some(),
@@ -310,7 +345,8 @@ impl ProvenanceStore {
         packs: impl IntoIterator<Item = &'p LockedPack>,
         accept_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
-        self.hold()?.record(project_root, packs, accept_downgrade)
+        self.hold()?
+            .record(project_root, packs, accept_downgrade, false)
     }
 
     /// Create the state directory, open it and take the exclusive guard lock, which is released
@@ -335,7 +371,16 @@ impl ProvenanceStore {
             .mode(0o600)
             .open(self.dir.join(LOCK_NAME))
             .map_err(lock_failed)?;
-        guard.lock().map_err(lock_failed)?;
+        match guard.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if let Some(hook) = &self.hooks.waiting {
+                    hook();
+                }
+                guard.lock().map_err(lock_failed)?;
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(lock_failed(e)),
+        }
         let dir =
             Dir::open_ambient_dir(&self.dir, cap_std::ambient_authority()).map_err(|source| {
                 ProvenanceError::Io {
@@ -345,6 +390,22 @@ impl ProvenanceStore {
             })?;
         Ok((dir, guard))
     }
+}
+
+/// The floor of `pack`'s id in `project`, when the record holds one.
+fn floor_for<'f>(file: &'f RecordFile, project: &str, pack: &LockedPack) -> Option<&'f Floor> {
+    file.floors
+        .iter()
+        .find(|f| f.project == project && f.id == pack.id.as_str())
+}
+
+/// The refusal of `pack` for breaking `floor`, or `None` when the entry meets it.
+fn downgrade(floor: &Floor, pack: &LockedPack) -> Option<ProvenanceError> {
+    change(floor, pack).map(|change| ProvenanceError::Downgrade {
+        id: pack.id.clone(),
+        origin: floor.origin(),
+        change,
+    })
 }
 
 /// The comparison of [`ProvenanceStore::check`] against a record already read.
@@ -359,34 +420,31 @@ fn compare<'p>(
     }
     let project = project_key(project_root)?;
     for pack in packs {
-        let floor = file
-            .floors
-            .iter()
-            .find(|f| f.project == project && f.id == pack.id.as_str());
-        if let Some(floor) = floor
-            && let Some(change) = change(floor, pack)
-        {
-            return Err(ProvenanceError::Downgrade {
-                id: pack.id.clone(),
-                origin: floor.origin(),
-                change,
-            });
+        if let Some(e) = floor_for(file, &project, pack).and_then(|floor| downgrade(floor, pack)) {
+            return Err(e);
         }
     }
     Ok(())
 }
 
-/// The record read under the exclusive write guard of [`ProvenanceStore::hold`].
+/// The record read under the exclusive write guard of [`ProvenanceStore::hold`]. The guard is
+/// released when this value drops.
 #[derive(Debug)]
-pub struct HeldRecord<'s> {
-    store: &'s ProvenanceStore,
+pub struct HeldRecord {
+    store: ProvenanceStore,
     dir: Dir,
     _guard: File,
     exists: bool,
     file: RecordFile,
 }
 
-impl HeldRecord<'_> {
+impl HeldRecord {
+    fn checked(&self) {
+        if let Some(hook) = &self.store.hooks.checked {
+            hook();
+        }
+    }
+
     /// [`ProvenanceStore::check`] against the record that the guard read.
     ///
     /// # Errors
@@ -398,14 +456,70 @@ impl HeldRecord<'_> {
         packs: impl IntoIterator<Item = &'p LockedPack>,
         allow_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
-        compare(&self.file, project_root, packs, allow_downgrade)
+        compare(&self.file, project_root, packs, allow_downgrade)?;
+        self.checked();
+        Ok(())
+    }
+
+    /// The check of `plugins update`: as [`Self::check`], except that an entry below a floor
+    /// that marks a pending successor is not refused yet. Each such entry is returned with that
+    /// successor's digest, for [`Self::confirm`] once update has resolved it.
+    ///
+    /// # Errors
+    /// As for [`Self::check`].
+    pub fn check_update<'p>(
+        &self,
+        project_root: &Path,
+        packs: impl IntoIterator<Item = &'p LockedPack>,
+        allow_downgrade: bool,
+    ) -> Result<Vec<(&'p LockedPack, String)>, ProvenanceError> {
+        let mut deferred = Vec::new();
+        if !allow_downgrade && !self.file.floors.is_empty() {
+            let project = project_key(project_root)?;
+            for pack in packs {
+                let Some(floor) = floor_for(&self.file, &project, pack) else {
+                    continue;
+                };
+                match (downgrade(floor, pack), &floor.pending) {
+                    (None, _) => {}
+                    (Some(_), Some(digest)) => deferred.push((pack, digest.clone())),
+                    (Some(e), None) => return Err(e),
+                }
+            }
+        }
+        self.checked();
+        Ok(deferred)
+    }
+
+    /// Accept `locked`, an entry that [`Self::check_update`] deferred, only when update moved it
+    /// to `moved` and `moved` is exactly the pending successor `digest` and meets the floor.
+    ///
+    /// # Errors
+    /// [`ProvenanceError::Downgrade`] for `locked` otherwise, and [`ProvenanceError::Io`] when
+    /// the project root does not resolve.
+    pub fn confirm(
+        &self,
+        project_root: &Path,
+        locked: &LockedPack,
+        moved: Option<&LockedPack>,
+        digest: &str,
+    ) -> Result<(), ProvenanceError> {
+        let project = project_key(project_root)?;
+        let Some(floor) = floor_for(&self.file, &project, locked) else {
+            return Ok(());
+        };
+        match moved {
+            Some(m) if m.digest.to_string() == digest && downgrade(floor, m).is_none() => Ok(()),
+            _ => downgrade(floor, locked).map_or(Ok(()), Err),
+        }
     }
 
     /// Record the floor that each signed OCI entry of `packs` sets in the project at
     /// `project_root`, replacing the id's earlier floor, and write the record. A caller passes
     /// only entries whose signature it verified. With `accept_downgrade`, the floor of an id
-    /// whose entry is not a signed OCI entry is removed. Nothing is written when nothing
-    /// changes.
+    /// whose entry is not a signed OCI entry is removed. With `pending`, each new floor marks
+    /// its entry as the pending successor, which update does before it writes the lock. Nothing
+    /// is written when nothing changes.
     ///
     /// # Errors
     /// [`ProvenanceError::Io`] when the project root does not resolve or the record cannot be
@@ -415,13 +529,17 @@ impl HeldRecord<'_> {
         project_root: &Path,
         packs: impl IntoIterator<Item = &'p LockedPack>,
         accept_downgrade: bool,
+        pending: bool,
     ) -> Result<(), ProvenanceError> {
         let project = project_key(project_root)?;
         let mut set = Vec::new();
         let mut cleared = Vec::new();
         for pack in packs {
             match floor_of(&project, pack) {
-                Some(floor) => set.push(floor),
+                Some(mut floor) => {
+                    floor.pending = pending.then(|| pack.digest.to_string());
+                    set.push(floor);
+                }
                 None if accept_downgrade => cleared.push(pack.id.as_str().to_owned()),
                 None => {}
             }
@@ -441,6 +559,36 @@ impl HeldRecord<'_> {
         if self.file.floors == before && (self.exists || before.is_empty()) {
             return Ok(());
         }
+        self.write()
+    }
+
+    /// Clear the pending successor of each floor of `packs` in the project at `project_root`,
+    /// once the lock holds those entries.
+    ///
+    /// # Errors
+    /// As for [`Self::record`].
+    pub fn clear_pending<'p>(
+        &mut self,
+        project_root: &Path,
+        packs: impl IntoIterator<Item = &'p LockedPack>,
+    ) -> Result<(), ProvenanceError> {
+        let project = project_key(project_root)?;
+        let mut changed = false;
+        for pack in packs {
+            if let Some(floor) = self
+                .file
+                .floors
+                .iter_mut()
+                .find(|f| f.project == project && f.id == pack.id.as_str())
+                && floor.pending.take().is_some()
+            {
+                changed = true;
+            }
+        }
+        if changed { self.write() } else { Ok(()) }
+    }
+
+    fn write(&mut self) -> Result<(), ProvenanceError> {
         let write = |source| ProvenanceError::Io {
             what: ProvenancePhrase::Write.as_static(),
             source,

@@ -22,7 +22,7 @@ use crate::lock::{
 use crate::messages::cli::{CliText, Redacted, Reported, RunError};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
-use crate::provenance::{ProvenanceError, ProvenanceStore};
+use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::pyenv::{EnvStore, PythonRuntime};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
@@ -221,6 +221,9 @@ pub struct Runner<'a> {
     /// `update` fails to write the lock, when a test sets it.
     #[cfg(feature = "test-support")]
     lock_write_fault: bool,
+    /// The hooks at the provenance record's guard, when a test sets them.
+    #[cfg(feature = "test-support")]
+    provenance_hooks: crate::provenance::ProvenanceHooks,
 }
 
 impl<'a> Runner<'a> {
@@ -251,6 +254,8 @@ impl<'a> Runner<'a> {
             host_api: None,
             #[cfg(feature = "test-support")]
             lock_write_fault: false,
+            #[cfg(feature = "test-support")]
+            provenance_hooks: crate::provenance::ProvenanceHooks::default(),
         }
     }
 
@@ -353,27 +358,45 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: run `hooks` at the provenance record's guard
+    /// ([`ProvenanceStore::with_hooks`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_provenance_hooks(mut self, hooks: crate::provenance::ProvenanceHooks) -> Self {
+        self.provenance_hooks = hooks;
+        self
+    }
+
     fn trust_store(&self) -> TrustStore {
         TrustStore::open(&self.dirs.state_dir)
     }
 
     fn provenance_store(&self) -> ProvenanceStore {
-        ProvenanceStore::open(&self.dirs.state_dir)
+        let store = ProvenanceStore::open(&self.dirs.state_dir);
+        #[cfg(feature = "test-support")]
+        let store = store.with_hooks(self.provenance_hooks.clone());
+        store
     }
 
     /// [`Self::locked_code`], refused with `lock-provenance-downgrade` when the entry is below
     /// the provenance floor of its id, unless `allow_downgrade` (plugins.md, section 7). The
-    /// record is read and must be valid even with `allow_downgrade`.
+    /// record is read under its write guard and must be valid even with `allow_downgrade`. The
+    /// caller keeps the returned guard until it has recorded trust, so no other command moves
+    /// the floor in between.
     fn locked_code_above_floor(
         &self,
         id: &str,
         allow_downgrade: bool,
-    ) -> Result<LockedPack, RunError> {
+    ) -> Result<(LockedPack, HeldRecord), RunError> {
         let pack = self.locked_code(id)?;
-        self.provenance_store()
-            .check(&self.dirs.project_root, [&pack], allow_downgrade)
+        let held = self
+            .provenance_store()
+            .hold()
             .map_err(|e| provenance_failed(&e))?;
-        Ok(pack)
+        held.check(&self.dirs.project_root, [&pack], allow_downgrade)
+            .map_err(|e| provenance_failed(&e))?;
+        Ok((pack, held))
     }
 
     /// The gate that the host spawns through, built over `vp`, and the spec to hash. A managed
@@ -936,11 +959,15 @@ fn run_sync(
         }
     }
     let root = &runner.dirs.project_root;
-    let provenance = runner.provenance_store();
-    // Before any fetch: an entry below its floor installs nothing, and a record that cannot be
-    // used stops the sync even when the flag waives the floor.
-    provenance
-        .check(root, lock.packs(), allow_downgrade)
+    // The guard is held from the check through the install to the record, so a concurrent
+    // sync, trust or update cannot move the floor in between. Before any fetch: an entry below
+    // its floor installs nothing, and a record that cannot be used stops the sync even when the
+    // flag waives the floor.
+    let mut held = runner
+        .provenance_store()
+        .hold()
+        .map_err(|e| provenance_failed(&e))?;
+    held.check(root, lock.packs(), allow_downgrade)
         .map_err(|e| provenance_failed(&e))?;
     let store = Store::new(&runner.dirs.cache_dir);
     let report = syncer(runner, &store)
@@ -949,9 +976,9 @@ fn run_sync(
             source: cause::sync(&runner.dirs.project_root, &e),
         })?;
     // Sync verified the signature of every OCI entry, so each one sets its floor.
-    provenance
-        .record(root, lock.packs(), allow_downgrade)
+    held.record(root, lock.packs(), allow_downgrade, false)
         .map_err(|e| provenance_failed(&e))?;
+    drop(held);
     say_sync(out, &report)?;
     Ok(0)
 }
@@ -1159,7 +1186,10 @@ fn run_trust(
 ) -> Result<u8, RunError> {
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
-    let pack = &runner.locked_code_above_floor(id, allow_downgrade)?;
+    // The guard is held until trust is recorded, so no other command moves the floor of this
+    // entry in between.
+    let (pack, _floor) = runner.locked_code_above_floor(id, allow_downgrade)?;
+    let pack = &pack;
     let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
