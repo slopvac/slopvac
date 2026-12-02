@@ -489,8 +489,8 @@ mod unix {
     }
 
     /// Whether `ls -lde` output lists an ACL entry (a line like `" 0: group:everyone allow
-    /// read"` under the file line). For [`Acl::Directory`] only a `deny` entry that new files
-    /// do not inherit passes.
+    /// read"` under the file line). For [`Acl::Directory`] the whole listing must parse, and
+    /// only `deny` entries that new files do not inherit pass.
     #[cfg_attr(
         all(not(target_os = "macos"), not(test)),
         expect(dead_code, reason = "only the macOS ACL check parses `ls` output")
@@ -538,16 +538,36 @@ mod unix {
                 && rights_known
                 && !rights.split(',').any(|r| r == "file_inherit")
         }
-        output.lines().skip(1).any(|line| {
-            let Some((index, entry)) = line.trim_start().split_once(": ") else {
+        /// Whether a directory listing passes: entry lines alone follow the header, numbered
+        /// from 0 without a gap, and each denies without new files inheriting it. `ls`
+        /// counts an entry it cannot read without printing it, so a gap hides an entry. A
+        /// header marked `+` (an ACL and no extended attributes) needs at least one entry.
+        fn directory_passes(output: &str) -> bool {
+            let mut lines = output.lines();
+            let Some(header) = lines.next() else {
                 return false;
             };
-            !index.is_empty()
-                && index.chars().all(|c| c.is_ascii_digit())
-                && match which {
-                    Acl::Access => true,
-                    Acl::Directory => !denies_without_file_inherit(entry),
+            let mut count = 0usize;
+            for line in lines {
+                let Some((index, entry)) = line.strip_prefix(' ').and_then(|l| l.split_once(": "))
+                else {
+                    return false;
+                };
+                if index != count.to_string() || !denies_without_file_inherit(entry) {
+                    return false;
                 }
+                count += 1;
+            }
+            count > 0 || header.as_bytes().get(10) != Some(&b'+')
+        }
+        if let Acl::Directory = which {
+            return !directory_passes(output);
+        }
+        output.lines().skip(1).any(|line| {
+            let Some((index, _)) = line.trim_start().split_once(": ") else {
+                return false;
+            };
+            !index.is_empty() && index.chars().all(|c| c.is_ascii_digit())
         })
     }
 
