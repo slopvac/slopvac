@@ -535,3 +535,22 @@ def test_every_config_reading_scenario_uses_the_fixture_config_and_inputs():
         if args[0] == "lint":
             target = Path(args[-1])
             assert target.is_relative_to(FIXTURES), scenario["name"]
+
+
+HUGE = 10**309
+
+
+def test_a_huge_negative_integer_limit_is_a_budget_error_not_a_traceback():
+    budgets = {
+        "binary_size_bytes": 1,
+        "scenario": {"s": {**FULL_LIMITS, "p95_ms": -HUGE}},
+    }
+    assert bb.budget_errors(budgets) == [f"s: p95_ms {-HUGE!r} is not a positive finite number"]
+
+
+def test_a_huge_positive_integer_limit_is_a_valid_limit_not_a_traceback():
+    budgets = {
+        "binary_size_bytes": HUGE,
+        "scenario": {"s": {**FULL_LIMITS, "p95_ms": HUGE}},
+    }
+    assert bb.budget_errors(budgets) == []

@@ -183,7 +183,10 @@ def _limit_error(label: str, value: Any) -> str | None:
     """An error when `value` is not a finite number above zero; a bool is not a number."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return f"{label} {value!r} is not a positive finite number"
-    if not math.isfinite(value) or value <= 0:
+    # An int is finite however large; math.isfinite would overflow converting it to a float.
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"{label} {value!r} is not a positive finite number"
+    if value <= 0:
         return f"{label} {value!r} is not a positive finite number"
     return None
 
