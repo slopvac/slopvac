@@ -497,4 +497,128 @@ fn update_records_the_floor_before_it_writes_the_lock() {
     let ran = acme.run_update(&f, &["update"], false);
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
     assert_eq!(origins(&f), [("style".to_owned(), reg, "acme".to_owned())]);
+    assert_eq!(pending(&f), [false]);
+}
+
+/// Whether each floor still marks a successor that update recorded before its lock write.
+fn pending(f: &Fixture) -> Vec<bool> {
+    floors(f).iter().map(|fl| fl.pending.is_some()).collect()
+}
+
+impl AcmeStyle {
+    /// The lock entry of 1.2.0 with no signature, as a lock that predates signing holds it.
+    fn unsigned_entry(&self) -> String {
+        let (unsigned, _) = self.entry.split_once("\n[plugins.signature]").unwrap();
+        format!("{unsigned}\n")
+    }
+}
+
+#[test]
+fn an_update_from_an_unsigned_entry_whose_lock_write_failed_completes_on_a_plain_retry() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    let reg = acme.registry();
+    f.write_lock(&[acme.unsigned_entry()]);
+    let lock = lock_bytes(&f);
+
+    let err = acme.run_update(&f, &["update"], true).result.unwrap_err();
+
+    assert_eq!(err.code(), "update-failed");
+    assert_eq!(lock_bytes(&f), lock);
+    assert_eq!(
+        origins(&f),
+        [("style".to_owned(), reg.clone(), "acme".to_owned())]
+    );
+    assert_eq!(pending(&f), [true]);
+
+    // The retry resolves to the successor that the floor marks, so it completes.
+    let ran = acme.run_update(&f, &["update"], false);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let lock = slopvac_plugins::lock::read_project_lock(&f.project(), false).unwrap();
+    let style = lock.get(&"style".parse().unwrap()).unwrap();
+    assert_eq!(style.version.to_string(), "1.3.0");
+    assert!(style.signature.is_some());
+    assert_eq!(origins(&f), [("style".to_owned(), reg, "acme".to_owned())]);
+    assert_eq!(pending(&f), [false]);
+}
+
+#[test]
+fn a_retry_that_resolves_to_another_entry_than_the_pending_successor_is_refused() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(&[acme.unsigned_entry()]);
+    let err = acme.run_update(&f, &["update"], true).result.unwrap_err();
+    assert_eq!(err.code(), "update-failed");
+
+    // The lock now names another namespace, so the retry cannot land on the marked successor.
+    let elsewhere = acme
+        .unsigned_entry()
+        .replace("/acme/style:", "/other/style:");
+    f.write_lock(std::slice::from_ref(&elsewhere));
+    let lock = lock_bytes(&f);
+    let err = acme.run_update(&f, &["update"], false).result.unwrap_err();
+
+    assert_eq!(err.code(), "lock-provenance-downgrade");
+    assert_eq!(lock_bytes(&f), lock);
+    assert_eq!(pending(&f), [true]);
+}
+
+#[test]
+fn a_sync_waits_for_another_sync_from_its_check_to_its_record_and_then_meets_its_floor() {
+    use slopvac_plugins::provenance::ProvenanceHooks;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    let f = Fixture::new();
+    let signed = cached_signed_style(&f);
+    f.write_lock(std::slice::from_ref(&signed));
+    let moved = signed.replace("/slopvac/style:", "/acme/style:");
+    let (checked_tx, checked_rx) = mpsc::channel::<()>();
+    let (waiting_tx, waiting_rx) = mpsc::channel::<()>();
+    let waiting_rx = Mutex::new(waiting_rx);
+    // The first sync stops after its check until the second sync finds the guard held. The
+    // timeout only ends the wait when no guard spans the check and the record.
+    let first = ProvenanceHooks {
+        checked: Some(Arc::new(move || {
+            checked_tx.send(()).unwrap();
+            let _ = waiting_rx
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
+        })),
+        waiting: None,
+    };
+    let second = ProvenanceHooks {
+        checked: None,
+        waiting: Some(Arc::new(move || {
+            let _ = waiting_tx.send(());
+        })),
+    };
+
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(|| {
+            f.run(&["sync"], false, |st| {
+                st.policy(first_party()).provenance_hooks(first)
+            })
+        });
+        checked_rx.recv_timeout(Duration::from_secs(60)).unwrap();
+        f.write_lock(std::slice::from_ref(&moved));
+        let b = s.spawn(|| {
+            f.run(&["sync"], false, |st| {
+                st.policy(first_party()).provenance_hooks(second)
+            })
+        });
+        (a.join().unwrap(), b.join().unwrap())
+    });
+
+    assert_eq!(a.result.unwrap(), 0, "{}", a.out);
+    assert_eq!(b.result.unwrap_err().code(), "lock-provenance-downgrade");
+    assert_eq!(
+        origins(&f),
+        [(
+            "style".to_owned(),
+            "r.example".to_owned(),
+            "slopvac".to_owned()
+        )]
+    );
 }

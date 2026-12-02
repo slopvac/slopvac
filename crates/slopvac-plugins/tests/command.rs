@@ -168,6 +168,9 @@ impl Fixture {
         if setup.lock_write_fault {
             runner = runner.with_update_lock_write_fault();
         }
+        if let Some(hooks) = setup.provenance_hooks {
+            runner = runner.with_provenance_hooks(hooks);
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         run(&matches, &runner, out)
@@ -184,6 +187,7 @@ struct Setup<'a> {
     locked: bool,
     host_api: Option<u64>,
     lock_write_fault: bool,
+    provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
 }
 
 impl<'a> Setup<'a> {
@@ -243,6 +247,13 @@ impl<'a> Setup<'a> {
     /// `update` fails to write the lock, as a full disk would make it.
     fn lock_write_fault(mut self) -> Self {
         self.lock_write_fault = true;
+        self
+    }
+
+    /// Run `hooks` at the provenance record's guard: after a check under it, and when another
+    /// command holds it.
+    fn provenance_hooks(mut self, hooks: slopvac_plugins::provenance::ProvenanceHooks) -> Self {
+        self.provenance_hooks = Some(hooks);
         self
     }
 }
