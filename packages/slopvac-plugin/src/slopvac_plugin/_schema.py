@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import json
 import re
-from functools import cache
 from importlib import resources
+from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Any
 
@@ -42,9 +42,13 @@ def _source_tree_schemas() -> Path | None:
     return candidate if (candidate / PROTOCOL).is_file() else None
 
 
-def schema_dir() -> Path:
-    """The wheel's copy of the schemas, else the repository's, in a source tree."""
-    vendored = Path(str(resources.files(__package__) / "schemas"))
+def schema_dir() -> Traversable:
+    """The wheel's copy of the schemas, else the repository's, in a source tree.
+
+    The vendored copy stays a ``Traversable``, so a package imported from a zip
+    archive reads its schemas from inside the archive.
+    """
+    vendored = resources.files(__package__) / "schemas"
     if (vendored / PROTOCOL).is_file():
         return vendored
     source = _source_tree_schemas()
@@ -56,16 +60,23 @@ def schema_dir() -> Path:
     )
 
 
-@cache
-def _document(directory: Path, name: str) -> Any:
+# Parsed documents by the text of their location. A zip archive's Traversable is not
+# hashable on every supported Python, so the key is its string form.
+_DOCUMENTS: dict[str, Any] = {}
+
+
+def _document(directory: Traversable, name: str) -> Any:
     path = directory / name
-    try:
-        return json.loads(path.read_text("utf-8"))
-    except (OSError, ValueError) as exc:
-        raise SchemaError(f"cannot read schema {name} at {path}: {exc}") from exc
+    key = str(path)
+    if key not in _DOCUMENTS:
+        try:
+            _DOCUMENTS[key] = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SchemaError(f"cannot read schema {name} at {path}: {exc}") from exc
+    return _DOCUMENTS[key]
 
 
-def _pattern(directory: Path, document: str, pointer: str) -> str:
+def _pattern(directory: Traversable, document: str, pointer: str) -> str:
     node = _document(directory, document)
     try:
         for part in pointer.removeprefix("/").split("/"):
@@ -78,7 +89,7 @@ def _pattern(directory: Path, document: str, pointer: str) -> str:
 
 
 def load_pattern(
-    document: str, pointer: str, *, directory: Path | None = None
+    document: str, pointer: str, *, directory: Traversable | None = None
 ) -> re.Pattern[str]:
     """Compile the schema pattern at a JSON pointer for use with ``re.match``.
 

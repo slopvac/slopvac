@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -91,6 +92,31 @@ def test_an_installed_package_in_a_checkout_loads_its_vendored_patterns(site):
     assert result.returncode == 0, result.stderr
     where, pattern = result.stdout.splitlines()
     assert Path(where).resolve().is_relative_to(site.resolve())
+    assert pattern == CONTEXT_TAG.replace("(?![\\s\\S])", r"\Z")
+
+
+ZIP_PROBE = PROBE + """
+from slopvac_plugin.conformance.schemas import Schemas
+
+assert Schemas().errors("HookId", "hk1") == []
+assert Schemas().errors("HookId", "ab1") != []
+"""
+
+
+def test_a_package_imported_from_a_zip_archive_reads_its_vendored_schemas(
+    site, tmp_path
+):
+    """A zipapp or zipimport install keeps the schemas inside the archive."""
+    archive = tmp_path / "sdk.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        for path in sorted(site.rglob("*")):
+            if path.is_file():
+                out.write(path, path.relative_to(site).as_posix())
+    shutil.rmtree(site / "slopvac_plugin")
+    result = run(ZIP_PROBE, archive)
+    assert result.returncode == 0, result.stderr
+    where, pattern = result.stdout.splitlines()
+    assert where.startswith(str(archive) + "/"), where
     assert pattern == CONTEXT_TAG.replace("(?![\\s\\S])", r"\Z")
 
 
