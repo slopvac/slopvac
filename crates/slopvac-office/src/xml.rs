@@ -31,6 +31,9 @@ use crate::limits::Limits;
 /// `xml:space`.
 pub const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 
+/// The namespace that the `xmlns` prefix stands for. No declaration may name it.
+const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+
 /// The index of [`XML_NAMESPACE`] in the namespace table of every document.
 const XML_INDEX: u32 = 0;
 /// The UTF-8 byte order mark, which may open a part.
@@ -678,16 +681,14 @@ impl<'a, 'l> Builder<'a, 'l> {
             ));
         }
         let uri = value(attribute)?;
-        let prefix = match declaration {
-            PrefixDeclaration::Default => "",
-            PrefixDeclaration::Named("xml") if uri == XML_NAMESPACE => return Ok(()),
-            PrefixDeclaration::Named("" | "xml" | "xmlns") => return Err(syntax()),
-            PrefixDeclaration::Named(_) if uri.is_empty() => return Err(syntax()),
-            PrefixDeclaration::Named(prefix) => prefix,
-        };
+        let prefix = declared_prefix(declaration, &uri)?;
         work(prefix.len());
         if !self.prefixes.insert(prefix) {
             return Err(syntax());
+        }
+        if prefix == "xml" {
+            // The binding is fixed, so the declaration changes nothing.
+            return Ok(());
         }
         let binding = if uri.is_empty() {
             None
@@ -757,17 +758,49 @@ fn split(qname: &str) -> Result<(&str, Option<&str>)> {
     Ok((local, prefix.map(quick_xml::name::Prefix::into_inner)))
 }
 
-/// The normalized value of an attribute.
+/// The prefix that `declaration` binds to `uri`, `""` for the default namespace, after the
+/// rules of XML namespaces 1.0: `xml` names only the XML namespace and no other prefix
+/// names it, nothing names the xmlns namespace or declares `xmlns`, and only the default
+/// namespace may be undeclared.
+fn declared_prefix<'a>(declaration: PrefixDeclaration<'a>, uri: &str) -> Result<&'a str> {
+    let prefix = match declaration {
+        PrefixDeclaration::Default => "",
+        PrefixDeclaration::Named("xml") if uri == XML_NAMESPACE => "xml",
+        PrefixDeclaration::Named("" | "xml" | "xmlns") => return Err(syntax()),
+        PrefixDeclaration::Named(_) if uri.is_empty() => return Err(syntax()),
+        PrefixDeclaration::Named(prefix) => prefix,
+    };
+    if (prefix != "xml" && uri == XML_NAMESPACE) || uri == XMLNS_NAMESPACE {
+        return Err(syntax());
+    }
+    Ok(prefix)
+}
+
+/// The normalized value of an attribute, which must hold only XML characters.
 fn value<'a>(attribute: &RawAttribute<'a>) -> Result<Cow<'a, str>> {
-    attribute
+    let value = attribute
         .normalized_value(XmlVersion::Implicit1_0)
-        .map_err(|_| syntax())
+        .map_err(|_| syntax())?;
+    if !value.chars().all(is_xml_char) {
+        return Err(syntax());
+    }
+    Ok(value)
+}
+
+/// Whether `ch` is an XML 1.0 `Char`: tab, line feed, carriage return, and U+0020 on,
+/// without the surrogates, U+FFFE and U+FFFF.
+const fn is_xml_char(ch: char) -> bool {
+    matches!(ch, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
 }
 
 /// The text a character or predefined entity reference stands for. With no document
-/// type declaration, no other entity exists.
+/// type declaration, no other entity exists. A character reference must name an XML
+/// character.
 fn resolve<'a>(reference: &BytesRef<'a>) -> Result<Cow<'a, str>> {
     if let Some(ch) = reference.resolve_char_ref().map_err(|_| syntax())? {
+        if !is_xml_char(ch) {
+            return Err(syntax());
+        }
         return Ok(Cow::Owned(ch.to_string()));
     }
     resolve_predefined_entity(reference)

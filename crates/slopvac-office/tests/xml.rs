@@ -347,6 +347,68 @@ fn a_part_that_does_not_parse_is_malformed(#[case] bytes: &[u8]) {
     assert_eq!(err.check(), Some("xml-syntax"));
 }
 
+/// XML 1.0 `Char` excludes most C0 controls, the surrogates, and U+FFFE and U+FFFF, so a
+/// character reference to one of them is not well formed, in text or in a value.
+#[rstest::rstest]
+#[case::nul("&#0;")]
+#[case::control("&#1;")]
+#[case::control_hex("&#x1F;")]
+#[case::surrogate("&#xD800;")]
+#[case::fffe("&#xFFFE;")]
+#[case::ffff("&#65535;")]
+fn a_reference_to_a_character_outside_xml_is_malformed(#[case] reference: &str) {
+    for text in [
+        format!("<a>{reference}</a>"),
+        format!("<a x=\"{reference}\"/>"),
+    ] {
+        let err = parse_xml(text.as_bytes(), &Limits::default()).expect_err(&text);
+        assert_eq!(err, syntax(), "{text}");
+    }
+}
+
+#[rstest::rstest]
+#[case::tab("&#9;", "\t")]
+#[case::line_feed("&#xA;", "\n")]
+#[case::carriage_return("&#13;", "\r")]
+#[case::last_before_surrogates("&#xD7FF;", "\u{D7FF}")]
+#[case::first_after_surrogates("&#xE000;", "\u{E000}")]
+#[case::fffd("&#xFFFD;", "\u{FFFD}")]
+#[case::astral("&#x10000;", "\u{10000}")]
+#[case::last("&#x10FFFF;", "\u{10FFFF}")]
+fn a_reference_to_an_xml_character_resolves(#[case] reference: &str, #[case] expected: &str) {
+    let text = format!("<a>{reference}</a>");
+    let doc = parse(&text);
+    assert_eq!(text_of(&doc.root()), expected);
+}
+
+/// The namespace rules of XML namespaces 1.0: `xml` names only its own namespace, no other
+/// prefix and not the default namespace may name it, `xmlns` and its namespace are never
+/// declared, and one element declares a prefix once.
+#[rstest::rstest]
+#[case::xml_to_another_namespace(r#"<a xmlns:xml="urn:a"/>"#)]
+#[case::another_prefix_to_xml(r#"<a xmlns:p="http://www.w3.org/XML/1998/namespace"/>"#)]
+#[case::default_to_xml(r#"<a xmlns="http://www.w3.org/XML/1998/namespace"/>"#)]
+#[case::xmlns_declared(r#"<a xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>"#)]
+#[case::prefix_to_xmlns(r#"<a xmlns:p="http://www.w3.org/2000/xmlns/"/>"#)]
+#[case::default_to_xmlns(r#"<a xmlns="http://www.w3.org/2000/xmlns/"/>"#)]
+#[case::xml_declared_twice(
+    r#"<a xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns:xml="http://www.w3.org/XML/1998/namespace"/>"#
+)]
+#[case::default_declared_twice(r#"<a xmlns="urn:a" xmlns="urn:a"/>"#)]
+fn a_declaration_that_breaks_the_namespace_rules_is_malformed(#[case] text: &str) {
+    let err = parse_xml(text.as_bytes(), &Limits::default()).expect_err(text);
+    assert_eq!(err, syntax());
+}
+
+#[test]
+fn the_xml_prefix_may_be_declared_once_per_element() {
+    let doc = parse(
+        r#"<a xmlns:xml="http://www.w3.org/XML/1998/namespace"><b xmlns:xml="http://www.w3.org/XML/1998/namespace" xml:lang="en"/></a>"#,
+    );
+    let b = child_elements(&doc.root()).pop().expect("b");
+    assert_eq!(b.attribute(Some(XML_NAMESPACE), "lang"), Some("en"));
+}
+
 #[test]
 fn whitespace_comments_and_instructions_around_the_root_are_dropped() {
     let doc = parse("<?xml version=\"1.0\"?>\n<!-- c -->\n<a><?pi x?>b<!-- d --></a>\n");
