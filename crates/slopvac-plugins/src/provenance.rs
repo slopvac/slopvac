@@ -105,7 +105,7 @@ impl Floor {
 #[serde(deny_unknown_fields)]
 struct RecordFile {
     schema_version: u32,
-    #[serde(default)]
+    /// Required: a record without it is incomplete, not empty. Only an absent file is empty.
     floors: Vec<Floor>,
 }
 
@@ -255,107 +255,62 @@ impl ProvenanceStore {
     }
 
     /// Check each of `packs`, the entries of the lock of the project at `project_root`, against
-    /// the floors of that project. Reads the record only: it creates and writes nothing.
+    /// the floors of that project. Reads the record only: it creates and writes nothing. The
+    /// record is read and checked even with `allow_downgrade`, which waives only the comparison.
     ///
     /// # Errors
     /// [`ProvenanceError::Downgrade`] for the first entry, in the order of `packs`, that records
     /// no signature, has a source other than OCI, or names another registry host or namespace
-    /// than its floor. [`ProvenanceError::Damaged`] or [`ProvenanceError::Io`] when the record
-    /// cannot be used.
+    /// than its floor, unless `allow_downgrade`. [`ProvenanceError::Damaged`] or
+    /// [`ProvenanceError::Io`] when the record cannot be used.
     pub fn check<'p>(
         &self,
         project_root: &Path,
         packs: impl IntoIterator<Item = &'p LockedPack>,
+        allow_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
-        let file = self.read()?;
-        if file.floors.is_empty() {
-            return Ok(());
-        }
-        let project = project_key(project_root)?;
-        for pack in packs {
-            let floor = file
-                .floors
-                .iter()
-                .find(|f| f.project == project && f.id == pack.id.as_str());
-            if let Some(floor) = floor
-                && let Some(change) = change(floor, pack)
-            {
-                return Err(ProvenanceError::Downgrade {
-                    id: pack.id.clone(),
-                    origin: floor.origin(),
-                    change,
-                });
-            }
-        }
-        Ok(())
+        compare(&self.read()?, project_root, packs, allow_downgrade)
+    }
+
+    /// Take the exclusive write guard and read the record under it, so a caller can check the
+    /// lock against the floors and record new ones with no other writer in between. The guard
+    /// is released when the returned value drops. Creates the state directory.
+    ///
+    /// # Errors
+    /// [`ProvenanceError::Damaged`] for a damaged record, and [`ProvenanceError::Io`] when the
+    /// record cannot be locked or read.
+    pub fn hold(&self) -> Result<HeldRecord<'_>, ProvenanceError> {
+        let (dir, guard) = self.lock()?;
+        let seen = self.classify(slopvac_fs::read_capped_regular_in(
+            &dir,
+            Path::new(FILE_NAME),
+            MAX_BYTES,
+        ))?;
+        let file = match &seen {
+            Some(bytes) => self.parse(bytes)?,
+            None => RecordFile::default(),
+        };
+        Ok(HeldRecord {
+            store: self,
+            dir,
+            _guard: guard,
+            exists: seen.is_some(),
+            file,
+        })
     }
 
     /// Record the floor that each signed OCI entry of `packs` sets in the project at
-    /// `project_root`, replacing the id's earlier floor. A caller passes only entries whose
-    /// signature it verified. With `accept_downgrade`, the floor of an id whose entry is not a
-    /// signed OCI entry is removed. Nothing is written when nothing changes.
+    /// `project_root`, under the write guard: [`HeldRecord::record`].
     ///
     /// # Errors
-    /// [`ProvenanceError::Damaged`] for a damaged record, which is left as it is, and
-    /// [`ProvenanceError::Io`] when the record cannot be locked, read or written.
+    /// Those of [`Self::hold`] and [`HeldRecord::record`].
     pub fn record<'p>(
         &self,
         project_root: &Path,
         packs: impl IntoIterator<Item = &'p LockedPack>,
         accept_downgrade: bool,
     ) -> Result<(), ProvenanceError> {
-        let project = project_key(project_root)?;
-        let mut set = Vec::new();
-        let mut cleared = Vec::new();
-        for pack in packs {
-            match floor_of(&project, pack) {
-                Some(floor) => set.push(floor),
-                None if accept_downgrade => cleared.push(pack.id.as_str().to_owned()),
-                None => {}
-            }
-        }
-        if set.is_empty() && cleared.is_empty() {
-            return Ok(());
-        }
-        let (dir, _guard) = self.lock()?;
-        let seen = self.classify(slopvac_fs::read_capped_regular_in(
-            &dir,
-            Path::new(FILE_NAME),
-            MAX_BYTES,
-        ))?;
-        let mut file = match &seen {
-            Some(bytes) => self.parse(bytes)?,
-            None => RecordFile::default(),
-        };
-        let before = file.floors.clone();
-        file.floors.retain(|f| {
-            f.project != project || !(cleared.contains(&f.id) || set.iter().any(|s| s.id == f.id))
-        });
-        file.floors.extend(set);
-        file.floors
-            .sort_by(|a, b| (&a.project, &a.id).cmp(&(&b.project, &b.id)));
-        if seen.is_some() && file.floors == before {
-            return Ok(());
-        }
-        if seen.is_none() && file.floors.is_empty() {
-            return Ok(());
-        }
-        let write = |source| ProvenanceError::Io {
-            what: ProvenancePhrase::Write.as_static(),
-            source,
-        };
-        let mut bytes = serde_json::to_vec_pretty(&file).map_err(|e| write(io::Error::other(e)))?;
-        bytes.push(b'\n');
-        if bytes.len() as u64 > MAX_BYTES {
-            return Err(self.damaged(ProvenancePhrase::OverCap));
-        }
-        slopvac_fs::write_atomic(
-            &dir,
-            Path::new(FILE_NAME),
-            &bytes,
-            WriteOptions::new().forced_mode(0o600),
-        )
-        .map_err(|e| write(io::Error::other(e.to_string())))
+        self.hold()?.record(project_root, packs, accept_downgrade)
     }
 
     /// Create the state directory, open it and take the exclusive guard lock, which is released
@@ -389,5 +344,121 @@ impl ProvenanceStore {
                 }
             })?;
         Ok((dir, guard))
+    }
+}
+
+/// The comparison of [`ProvenanceStore::check`] against a record already read.
+fn compare<'p>(
+    file: &RecordFile,
+    project_root: &Path,
+    packs: impl IntoIterator<Item = &'p LockedPack>,
+    allow_downgrade: bool,
+) -> Result<(), ProvenanceError> {
+    if allow_downgrade || file.floors.is_empty() {
+        return Ok(());
+    }
+    let project = project_key(project_root)?;
+    for pack in packs {
+        let floor = file
+            .floors
+            .iter()
+            .find(|f| f.project == project && f.id == pack.id.as_str());
+        if let Some(floor) = floor
+            && let Some(change) = change(floor, pack)
+        {
+            return Err(ProvenanceError::Downgrade {
+                id: pack.id.clone(),
+                origin: floor.origin(),
+                change,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The record read under the exclusive write guard of [`ProvenanceStore::hold`].
+#[derive(Debug)]
+pub struct HeldRecord<'s> {
+    store: &'s ProvenanceStore,
+    dir: Dir,
+    _guard: File,
+    exists: bool,
+    file: RecordFile,
+}
+
+impl HeldRecord<'_> {
+    /// [`ProvenanceStore::check`] against the record that the guard read.
+    ///
+    /// # Errors
+    /// [`ProvenanceError::Downgrade`] as for [`ProvenanceStore::check`], and
+    /// [`ProvenanceError::Io`] when the project root does not resolve.
+    pub fn check<'p>(
+        &self,
+        project_root: &Path,
+        packs: impl IntoIterator<Item = &'p LockedPack>,
+        allow_downgrade: bool,
+    ) -> Result<(), ProvenanceError> {
+        compare(&self.file, project_root, packs, allow_downgrade)
+    }
+
+    /// Record the floor that each signed OCI entry of `packs` sets in the project at
+    /// `project_root`, replacing the id's earlier floor, and write the record. A caller passes
+    /// only entries whose signature it verified. With `accept_downgrade`, the floor of an id
+    /// whose entry is not a signed OCI entry is removed. Nothing is written when nothing
+    /// changes.
+    ///
+    /// # Errors
+    /// [`ProvenanceError::Io`] when the project root does not resolve or the record cannot be
+    /// written, and [`ProvenanceError::Damaged`] when the new record would pass the size cap.
+    pub fn record<'p>(
+        &mut self,
+        project_root: &Path,
+        packs: impl IntoIterator<Item = &'p LockedPack>,
+        accept_downgrade: bool,
+    ) -> Result<(), ProvenanceError> {
+        let project = project_key(project_root)?;
+        let mut set = Vec::new();
+        let mut cleared = Vec::new();
+        for pack in packs {
+            match floor_of(&project, pack) {
+                Some(floor) => set.push(floor),
+                None if accept_downgrade => cleared.push(pack.id.as_str().to_owned()),
+                None => {}
+            }
+        }
+        if set.is_empty() && cleared.is_empty() {
+            return Ok(());
+        }
+        let before = self.file.floors.clone();
+        self.file.floors.retain(|f| {
+            f.project != project || !(cleared.contains(&f.id) || set.iter().any(|s| s.id == f.id))
+        });
+        self.file.floors.extend(set);
+        self.file
+            .floors
+            .sort_by(|a, b| (&a.project, &a.id).cmp(&(&b.project, &b.id)));
+        // An unchanged record is not rewritten, and an absent one is not created empty.
+        if self.file.floors == before && (self.exists || before.is_empty()) {
+            return Ok(());
+        }
+        let write = |source| ProvenanceError::Io {
+            what: ProvenancePhrase::Write.as_static(),
+            source,
+        };
+        let mut bytes =
+            serde_json::to_vec_pretty(&self.file).map_err(|e| write(io::Error::other(e)))?;
+        bytes.push(b'\n');
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(self.store.damaged(ProvenancePhrase::OverCap));
+        }
+        slopvac_fs::write_atomic(
+            &self.dir,
+            Path::new(FILE_NAME),
+            &bytes,
+            WriteOptions::new().forced_mode(0o600),
+        )
+        .map_err(|e| write(io::Error::other(e.to_string())))?;
+        self.exists = true;
+        Ok(())
     }
 }

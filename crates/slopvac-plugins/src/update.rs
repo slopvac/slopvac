@@ -67,6 +67,7 @@ use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
 use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_tag};
+use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
 use crate::sync::{
@@ -127,6 +128,10 @@ pub enum UpdateError {
         #[source]
         source: std::io::Error,
     },
+    /// A lock entry is below the provenance floor of its id, or the provenance record cannot be
+    /// used (plugins.md, section 7).
+    #[error(transparent)]
+    Provenance(#[from] ProvenanceError),
 }
 
 impl UpdateError {
@@ -146,6 +151,8 @@ impl UpdateError {
             Self::Busy { .. } => "update-lock-busy",
             Self::UnsupportedOnWindows(_) => "unsupported-on-windows",
             Self::Revocation(e) => e.code(),
+            Self::Provenance(ProvenanceError::Downgrade { .. }) => "lock-provenance-downgrade",
+            Self::Provenance(_) => "plugins-store-failed",
             _ => "update-failed",
         }
     }
@@ -246,6 +253,8 @@ pub struct Updater<'a> {
     listing_budget: u64,
     guard_wait_hook: Option<GuardWaitHook>,
     host_api: u64,
+    provenance: Option<(&'a ProvenanceStore, bool)>,
+    lock_write_fault: bool,
 }
 
 impl<'a> Updater<'a> {
@@ -268,7 +277,33 @@ impl<'a> Updater<'a> {
             listing_budget: LISTING_BUDGET_BYTES,
             guard_wait_hook: None,
             host_api: u64::from(ApiVersion::highest_supported().get()),
+            provenance: None,
+            lock_write_fault: false,
         }
+    }
+
+    /// Check the lock against the provenance floors in `store` before anything is fetched, and
+    /// record the floor of each entry that update moves before the lock is written, all under
+    /// the record's write guard (plugins.md, section 7). `allow_downgrade` waives the check only;
+    /// the record is still read and must be valid.
+    #[must_use]
+    pub fn with_provenance_floor(
+        mut self,
+        store: &'a ProvenanceStore,
+        allow_downgrade: bool,
+    ) -> Self {
+        self.provenance = Some((store, allow_downgrade));
+        self
+    }
+
+    /// Test seam: the lock write fails, as a full disk would make it, after everything before it
+    /// has run. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_lock_write_fault(mut self) -> Self {
+        self.lock_write_fault = true;
+        self
     }
 
     /// Test seam: take `api` as the highest extension API this build implements, so a test can
@@ -367,9 +402,13 @@ impl<'a> Updater<'a> {
         if let Some(missing) = only.iter().find(|id| lock.get(id).is_none()) {
             return Err(UpdateError::UnknownPlugin(missing.clone()));
         }
+        let in_scope = |pack: &&LockedPack| only.is_empty() || only.contains(&pack.id);
+        // The repository of each entry comes from the lock, so an entry that a lock edit moved
+        // to another origin is refused before anything is fetched, under the write guard that
+        // stays held until the new floors are recorded.
+        let mut held = self.hold_floor(project_root, lock.packs().iter().filter(in_scope))?;
         let current = self.revocations.refresh(client)?;
 
-        let in_scope = |pack: &&LockedPack| only.is_empty() || only.contains(&pack.id);
         let Listed {
             mut results,
             repos,
@@ -427,6 +466,17 @@ impl<'a> Updater<'a> {
             if windows {
                 return Err(UpdateError::UnsupportedOnWindows(shown));
             }
+            // The floors go first: a lock write that fails after it leaves a floor that the
+            // next update writes again, never a moved lock with no floor.
+            if let Some((held, allow)) = held.as_mut() {
+                held.record(project_root, &report.moved, *allow)?;
+            }
+            if self.lock_write_fault {
+                return Err(UpdateError::Write {
+                    path: shown,
+                    source: std::io::Error::other("injected lock write fault"),
+                });
+            }
             fs::replace_bounded(
                 &dir,
                 OsStr::new(LOCK_NAME),
@@ -442,6 +492,21 @@ impl<'a> Updater<'a> {
             report.wrote_lock = true;
         }
         Ok(report)
+    }
+
+    /// The provenance record under its write guard, checked against `packs`, and whether the
+    /// floor is waived; `None` when this updater keeps no floors.
+    fn hold_floor<'p>(
+        &self,
+        project_root: &Path,
+        packs: impl IntoIterator<Item = &'p LockedPack>,
+    ) -> Result<Option<(HeldRecord<'a>, bool)>, UpdateError> {
+        let Some((store, allow)) = self.provenance else {
+            return Ok(None);
+        };
+        let held = store.hold()?;
+        held.check(project_root, packs, allow)?;
+        Ok(Some((held, allow)))
     }
 
     /// Takes the guard lock in `dir`, the `.slopvac` directory under `project_root`, and reads

@@ -95,7 +95,7 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-ids")]
     #[text("Update only these plugins. Default: every locked plugin.")]
     ArgIds,
-    /// Help for the `--allow-provenance-downgrade` flag of `sync` and `trust`.
+    /// Help for the `--allow-provenance-downgrade` flag of `sync`, `trust` and `update`.
     #[code("plugins-help-arg-allow-provenance-downgrade")]
     #[text(
         "Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature."

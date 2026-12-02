@@ -463,6 +463,7 @@ Move the lock to the newest versions that the config allows.
 | Argument | Description |
 | --- | --- |
 | `<ID>` | Update only these plugins. Default: every locked plugin. |
+| `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

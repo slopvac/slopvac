@@ -34,7 +34,7 @@ use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
     VerifiedPlugin,
 };
-use crate::update::{LISTING_BUDGET_BYTES, Outcome, UpdateReport, Updater, list_candidates};
+use crate::update::{LISTING_BUDGET_BYTES, Outcome, UpdateError, Updater, list_candidates};
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
 ///
@@ -218,6 +218,9 @@ pub struct Runner<'a> {
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
     host_api: Option<u64>,
+    /// `update` fails to write the lock, when a test sets it.
+    #[cfg(feature = "test-support")]
+    lock_write_fault: bool,
 }
 
 impl<'a> Runner<'a> {
@@ -246,6 +249,8 @@ impl<'a> Runner<'a> {
             locked: false,
             #[cfg(feature = "test-support")]
             host_api: None,
+            #[cfg(feature = "test-support")]
+            lock_write_fault: false,
         }
     }
 
@@ -338,6 +343,16 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: `update` fails to write the lock ([`Updater::with_lock_write_fault`]). Not
+    /// part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_update_lock_write_fault(mut self) -> Self {
+        self.lock_write_fault = true;
+        self
+    }
+
     fn trust_store(&self) -> TrustStore {
         TrustStore::open(&self.dirs.state_dir)
     }
@@ -347,18 +362,17 @@ impl<'a> Runner<'a> {
     }
 
     /// [`Self::locked_code`], refused with `lock-provenance-downgrade` when the entry is below
-    /// the provenance floor of its id, unless `allow_downgrade` (plugins.md, section 7).
+    /// the provenance floor of its id, unless `allow_downgrade` (plugins.md, section 7). The
+    /// record is read and must be valid even with `allow_downgrade`.
     fn locked_code_above_floor(
         &self,
         id: &str,
         allow_downgrade: bool,
     ) -> Result<LockedPack, RunError> {
         let pack = self.locked_code(id)?;
-        if !allow_downgrade {
-            self.provenance_store()
-                .check(&self.dirs.project_root, [&pack])
-                .map_err(|e| provenance_failed(&e))?;
-        }
+        self.provenance_store()
+            .check(&self.dirs.project_root, [&pack], allow_downgrade)
+            .map_err(|e| provenance_failed(&e))?;
         Ok(pack)
     }
 
@@ -511,7 +525,7 @@ fn path_arg() -> Arg {
 /// The flag that accepts a lock entry below its provenance floor.
 const ALLOW_PROVENANCE_DOWNGRADE: &str = "allow-provenance-downgrade";
 
-/// `--allow-provenance-downgrade`, of `sync` and `trust` (plugins.md, section 7).
+/// `--allow-provenance-downgrade`, of `sync`, `trust` and `update` (plugins.md, section 7).
 fn allow_provenance_downgrade() -> Arg {
     Arg::new(ALLOW_PROVENANCE_DOWNGRADE)
         .long(ALLOW_PROVENANCE_DOWNGRADE)
@@ -540,12 +554,14 @@ pub fn command() -> Command {
         .subcommand(sub("status", &CliText::HelpStatus))
         .subcommand(sub("outdated", &CliText::HelpOutdated))
         .subcommand(
-            sub("update", &CliText::HelpUpdate).arg(
-                Arg::new("id")
-                    .num_args(0..)
-                    .action(ArgAction::Append)
-                    .help(render(&CliText::ArgIds)),
-            ),
+            sub("update", &CliText::HelpUpdate)
+                .arg(
+                    Arg::new("id")
+                        .num_args(0..)
+                        .action(ArgAction::Append)
+                        .help(render(&CliText::ArgIds)),
+                )
+                .arg(allow_provenance_downgrade()),
         )
         .subcommand(
             sub("trust", &CliText::HelpTrust)
@@ -649,7 +665,7 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
                 .flatten()
                 .cloned()
                 .collect();
-            run_update(runner, &only, out)
+            run_update(runner, &only, allow(m), out)
         }
         Some(("trust", m)) => run_trust(runner, &id_of(m), allow(m), out),
         Some(("untrust", m)) => run_untrust(runner, &id_of(m), out),
@@ -710,16 +726,6 @@ fn provenance_failed(e: &ProvenanceError) -> RunError {
             detail,
         },
     }
-}
-
-/// Record the provenance floor of each entry that `report` moved: update verified its
-/// signature before it wrote the entry.
-fn record_updated(runner: &Runner<'_>, report: &UpdateReport) -> Result<(), RunError> {
-    let root = &runner.dirs.project_root;
-    runner
-        .provenance_store()
-        .record(root, &report.moved, false)
-        .map_err(|e| provenance_failed(&e))
 }
 
 /// A trust store failure, with every path shown under `root`, the project root. A failure with
@@ -931,12 +937,11 @@ fn run_sync(
     }
     let root = &runner.dirs.project_root;
     let provenance = runner.provenance_store();
-    // Before any fetch: an entry below its floor installs nothing.
-    if !allow_downgrade {
-        provenance
-            .check(root, lock.packs())
-            .map_err(|e| provenance_failed(&e))?;
-    }
+    // Before any fetch: an entry below its floor installs nothing, and a record that cannot be
+    // used stops the sync even when the flag waives the floor.
+    provenance
+        .check(root, lock.packs(), allow_downgrade)
+        .map_err(|e| provenance_failed(&e))?;
     let store = Store::new(&runner.dirs.cache_dir);
     let report = syncer(runner, &store)
         .sync(&lock)
@@ -951,13 +956,26 @@ fn run_sync(
     Ok(0)
 }
 
-/// The updater that `update` resolves with.
-fn updater<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Updater<'r> {
-    let updater = Updater::new(store, runner.network, runner.policy, runner.revocations);
+/// The updater that `update` resolves with, checking and recording the provenance floors in
+/// `provenance` (plugins.md, section 7).
+fn updater<'r>(
+    runner: &'r Runner<'_>,
+    store: &'r Store,
+    provenance: &'r ProvenanceStore,
+    allow_downgrade: bool,
+) -> Updater<'r> {
+    let updater = Updater::new(store, runner.network, runner.policy, runner.revocations)
+        .with_provenance_floor(provenance, allow_downgrade);
     #[cfg(feature = "test-support")]
     let updater = match runner.host_api {
         Some(api) => updater.with_host_api(api),
         None => updater,
+    };
+    #[cfg(feature = "test-support")]
+    let updater = if runner.lock_write_fault {
+        updater.with_lock_write_fault()
+    } else {
+        updater
     };
     updater
 }
@@ -1034,7 +1052,12 @@ fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError
     Ok(if listed.results.is_empty() { 0 } else { 2 })
 }
 
-fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_update(
+    runner: &Runner<'_>,
+    only: &[String],
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     let mut ids = Vec::with_capacity(only.len());
     for text in only {
         ids.push(
@@ -1044,12 +1067,15 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
     }
     let ranges = runner.ranges();
     let store = Store::new(&runner.dirs.cache_dir);
-    let report = updater(runner, &store)
+    let provenance = runner.provenance_store();
+    let report = updater(runner, &store, &provenance, allow_downgrade)
         .update(&runner.dirs.project_root, &ranges, &ids)
-        .map_err(|e| RunError::Failed {
-            source: cause::update(&runner.dirs.project_root, &e),
+        .map_err(|e| match e {
+            UpdateError::Provenance(p) => provenance_failed(&p),
+            e => RunError::Failed {
+                source: cause::update(&runner.dirs.project_root, &e),
+            },
         })?;
-    record_updated(runner, &report)?;
     for p in &report.packs {
         let id = line(p.id.as_str());
         let text = match &p.outcome {

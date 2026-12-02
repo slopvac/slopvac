@@ -189,7 +189,7 @@ fn a_floor_binds_only_the_project_that_set_it() {
     );
     let lock = slopvac_plugins::lock::Lockfile::parse(&text).unwrap();
     ProvenanceStore::open(f.state())
-        .check(&other, lock.packs())
+        .check(&other, lock.packs(), false)
         .unwrap();
 }
 
