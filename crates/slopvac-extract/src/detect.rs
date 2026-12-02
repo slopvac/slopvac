@@ -197,10 +197,10 @@ impl ZipProbe {
         self
     }
 
-    /// Whether the package holds a stored `mimetype` of `application/epub+zip` and no
-    /// `[Content_Types].xml`.
+    /// Whether the package holds a stored `mimetype` of `application/epub+zip`. That marker
+    /// wins over `[Content_Types].xml`: it is the ZIP's first entry, stored uncompressed.
     fn is_epub(&self) -> bool {
-        self.content_types.is_none() && self.mimetype.as_deref() == Some(EPUB_MIMETYPE)
+        self.mimetype.as_deref() == Some(EPUB_MIMETYPE)
     }
 }
 
@@ -304,8 +304,9 @@ const EPUB_MIMETYPE: &str = "application/epub+zip";
 ///
 /// The name picks the candidate (suffix first), and the bytes must agree with it. The bytes
 /// decide first in one case: a ZIP package whose stored `mimetype` is `application/epub+zip`
-/// is [`Detection::Unsupported`] EPUB under any name in the table. See the Format ids
-/// subsection of plugin-protocol.md section 5.5.1 for every rule.
+/// is [`Detection::Unsupported`] EPUB under any name in the table, even when it also holds
+/// `[Content_Types].xml`. A name outside the table is [`Detection::NotBinary`] whatever its
+/// bytes. See the Format ids subsection of plugin-protocol.md section 5.5.1 for every rule.
 ///
 /// ```
 /// use slopvac_extract::{
