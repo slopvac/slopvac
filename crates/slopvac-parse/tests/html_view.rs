@@ -267,8 +267,11 @@ const REPLACEMENTS: &[&str] = &[
     "&gt;", "\n",
 ];
 
+/// Generated markup after a paragraph of prose. The paragraph comes first, so it sits in the
+/// body outside any table, raw text or comment, and every document has text a fix may edit.
 fn document() -> impl Strategy<Value = String> {
-    prop::collection::vec(prop::sample::select(FRAGMENTS), 1..24).prop_map(|parts| parts.concat())
+    prop::collection::vec(prop::sample::select(FRAGMENTS), 1..24)
+        .prop_map(|parts| format!("<p>prose</p>{}", parts.concat()))
 }
 
 proptest! {
