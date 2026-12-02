@@ -4,7 +4,7 @@
 //! `terms.allow` already reaches the engine as `Settings::allowed_words`. `terms.files` and
 //! `terms.blocklists` are paths relative to the file that holds the value
 //! (docs/contract/config.md), so each is resolved against that file's directory. Every engine
-//! the CLI builds, for `lint` and for the language server, goes through [`build_engine`].
+//! the CLI builds, for `lint` and for the language server, goes through `build_engine`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
