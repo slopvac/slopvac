@@ -199,6 +199,18 @@ fn with_acme(files: &[(&str, &str)]) -> Result<Packs, slopvac_packs::PackError> 
     "styles/s.toml",
     "schema_version = 3\ndescription = \"S.\"\nextends = [\"ste\"]\n"
 )]
+#[case::style_core_unregistered(
+    "styles/s.toml",
+    "schema_version = 3\ndescription = \"S.\"\nextends = [\"core:legacy-normal\"]\n"
+)]
+#[case::style_other_plugin_unregistered(
+    "styles/s.toml",
+    "schema_version = 3\ndescription = \"S.\"\nextends = [\"beta:base\"]\n"
+)]
+#[case::genre_core_unregistered(
+    "genres/g.yaml",
+    "schema_version: 3\nid: g\nextends: [\"core:nowhere\"]\n"
+)]
 fn a_plugin_preset_that_extends_a_core_preset_is_refused(#[case] path: &str, #[case] text: &str) {
     let error = with_acme(&[(path, text)]).unwrap_err();
 
