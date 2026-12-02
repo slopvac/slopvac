@@ -165,6 +165,9 @@ impl Fixture {
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
         }
+        if setup.lock_write_fault {
+            runner = runner.with_update_lock_write_fault();
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         run(&matches, &runner, out)
@@ -180,6 +183,7 @@ struct Setup<'a> {
     python: Option<PythonBuild<'a>>,
     locked: bool,
     host_api: Option<u64>,
+    lock_write_fault: bool,
 }
 
 impl<'a> Setup<'a> {
@@ -233,6 +237,12 @@ impl<'a> Setup<'a> {
 
     fn host_api(mut self, api: u64) -> Self {
         self.host_api = Some(api);
+        self
+    }
+
+    /// `update` fails to write the lock, as a full disk would make it.
+    fn lock_write_fault(mut self) -> Self {
+        self.lock_write_fault = true;
         self
     }
 }
