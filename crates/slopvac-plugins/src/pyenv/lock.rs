@@ -15,7 +15,7 @@ use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 
 /// Largest lock file read.
-const MAX_LOCK_BYTES: u64 = 4 << 20;
+pub(crate) const MAX_LOCK_BYTES: u64 = 4 << 20;
 /// Most packages in one lock.
 const MAX_PACKAGES: usize = 2_000;
 /// Package keys that name something other than a vendored wheel. Each needs a
@@ -64,6 +64,15 @@ impl PyLock {
         File::open(path)
             .and_then(|f| f.take(MAX_LOCK_BYTES + 1).read_to_end(&mut raw))
             .map_err(PyEnvError::io(messages::reading(path, root)))?;
+        Self::from_bytes(raw)
+    }
+
+    /// Check and parse lock bytes that a verifying pass read, at most [`MAX_LOCK_BYTES`].
+    ///
+    /// # Errors
+    /// [`PyEnvError::Lock`] when the bytes are over the cap or not UTF-8, otherwise as
+    /// [`Self::parse`].
+    pub(crate) fn from_bytes(raw: Vec<u8>) -> Result<Self, PyEnvError> {
         if raw.len() as u64 > MAX_LOCK_BYTES {
             return Err(PyEnvError::Lock(
                 PyenvPhrase::LockTooLarge.as_static().into(),
@@ -114,6 +123,7 @@ impl PyLock {
             .iter()
             .map(package)
             .collect::<Result<Vec<_>, _>>()?;
+        check_pins_agree(&packages)?;
         Ok(Self {
             packages,
             digest: Digest::of(text.as_bytes()),
@@ -250,6 +260,119 @@ fn path_problem(path: &str, reason: &dyn std::fmt::Display) -> String {
         reason: reason.to_string(),
     }
     .to_string()
+}
+
+impl PyLock {
+    /// Copy every locked wheel from the plugin tree at `root` into the private directory `to`,
+    /// under the same relative path, hashing each as it is copied. Each distinct path is copied
+    /// once. A wheel is opened without following a link at any component. Its pin must be the
+    /// digest `tree` recorded for that path when the tree hash was checked, and the copy must
+    /// hash to it, so a wheel that was missing or other bytes when the tree was hashed cannot be
+    /// installed even if the pinned bytes appear later. The installer then reads only these
+    /// copies (slopvac-8l4.9.111).
+    ///
+    /// # Errors
+    /// [`PyEnvError::Wheel`] naming the package and the problem.
+    pub(crate) fn stage_wheels(
+        &self,
+        root: &Path,
+        to: &Path,
+        tree: &crate::extract::FileDigests,
+    ) -> Result<(), PyEnvError> {
+        let mut staged = std::collections::HashSet::new();
+        for p in &self.packages {
+            for w in &p.wheels {
+                if !staged.insert(w.path.as_str()) {
+                    // Parsing refused a path pinned to two hashes, so a repeat is the same wheel.
+                    continue;
+                }
+                let wrong = |why: String| PyEnvError::Wheel {
+                    package: p.name.clone(),
+                    why,
+                };
+                let problem = |e: &std::io::Error| wrong(path_problem(&w.path, e));
+                let hashed = tree
+                    .get(&w.path)
+                    .ok_or_else(|| problem(&std::io::Error::from(std::io::ErrorKind::NotFound)))?;
+                if hex(hashed) != w.sha256 {
+                    return Err(wrong(
+                        PyenvText::WheelHashMismatch {
+                            path: w.path.clone(),
+                            actual: hex(hashed),
+                            pinned: w.sha256.clone(),
+                        }
+                        .to_string(),
+                    ));
+                }
+                let mut from = crate::extract::open_regular_under(root, Path::new(&w.path))
+                    .map_err(|e| problem(&e))?;
+                let target = to.join(&w.path);
+                if let Some(dir) = target.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| problem(&e))?;
+                }
+                let mut out = create_copy(&target).map_err(|e| problem(&e))?;
+                let mut h = Sha256::new();
+                let mut buf = vec![0u8; 64 * 1024];
+                loop {
+                    let n = from.read(&mut buf).map_err(|e| problem(&e))?;
+                    if n == 0 {
+                        break;
+                    }
+                    h.update(&buf[..n]);
+                    std::io::Write::write_all(&mut out, &buf[..n]).map_err(|e| problem(&e))?;
+                }
+                let actual = hex(&h.finalize());
+                if actual != w.sha256 {
+                    return Err(wrong(
+                        PyenvText::WheelHashMismatch {
+                            path: w.path.clone(),
+                            actual,
+                            pinned: w.sha256.clone(),
+                        }
+                        .to_string(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A new file at `path` that must not exist yet, readable by the user only.
+fn create_copy(path: &Path) -> std::io::Result<File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    opts.open(path)
+}
+
+/// Refuse a lock that pins one wheel path to two hashes. A path listed again with the same hash
+/// is the same wheel, and the build stages it once.
+fn check_pins_agree(packages: &[LockedPackage]) -> Result<(), PyEnvError> {
+    let mut pins: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for p in packages {
+        for w in &p.wheels {
+            match pins.insert(w.path.as_str(), w.sha256.as_str()) {
+                Some(first) if first != w.sha256 => {
+                    return Err(PyEnvError::Wheel {
+                        package: p.name.clone(),
+                        why: PyenvText::WheelPinConflict {
+                            path: w.path.clone(),
+                            first: first.to_owned(),
+                            second: w.sha256.clone(),
+                        }
+                        .to_string(),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 fn package(v: &toml::Value) -> Result<LockedPackage, PyEnvError> {

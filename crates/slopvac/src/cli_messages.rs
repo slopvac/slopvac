@@ -67,6 +67,33 @@ pub(crate) enum IoMessage {
         rule: String,
     },
 
+    /// The first line of a panic report whose location is known, as the default panic hook
+    /// of Rust writes it. The message of the panic follows on its own line.
+    #[code("cli-panic-at")]
+    #[text("thread '{thread}' panicked at {location}:")]
+    PanicAt {
+        /// The name of the thread, or `<unnamed>`.
+        thread: String,
+        /// The file, line and column of the panic.
+        location: String,
+    },
+    /// The first line of a panic report with no location, as the default panic hook writes it.
+    #[code("cli-panic")]
+    #[text("thread '{thread}' panicked:")]
+    Panic {
+        /// The name of the thread, or `<unnamed>`.
+        thread: String,
+    },
+    /// The line before the backtrace of a panic report.
+    #[code("cli-panic-backtrace")]
+    #[text("stack backtrace:")]
+    PanicBacktrace,
+    /// The last line of a panic report when `RUST_BACKTRACE` turns capture off, as the default
+    /// panic hook writes it.
+    #[code("cli-panic-backtrace-note")]
+    #[text("note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace")]
+    PanicBacktraceNote,
+
     /// `--stdin` was given with paths.
     #[code("cli-stdin-path-given")]
     #[text("PATH must be empty when --stdin is set.")]
@@ -454,6 +481,14 @@ pub(crate) enum CliPhrase {
     #[code("cli-help-reference-about")]
     #[text("Generate or check the rules reference.")]
     HelpReferenceAbout,
+    /// Help for `reference --check`.
+    #[code("cli-help-reference-check")]
+    #[text("Compare the --write file with the reference; exit 1 when it is missing or differs.")]
+    HelpReferenceCheck,
+    /// Help for `reference --write`.
+    #[code("cli-help-reference-write")]
+    #[text("Write the reference to this file instead of standard output.")]
+    HelpReferenceWrite,
     /// Command help for the root command.
     #[code("cli-help-root-about")]
     #[text("Lint prose for AI-generated text patterns.")]

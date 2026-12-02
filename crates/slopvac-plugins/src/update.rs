@@ -40,6 +40,10 @@
 //! Update does not extract anything; `plugins sync` installs the new lock. It caches the
 //! verified pack layer, as sync does, and reads its manifest from that copy.
 //!
+//! `plugins add` locks one new OCI entry through the same listing, checks, guard and lock
+//! write. With no lock entry to replace, it has no rollback floor, and it creates a missing
+//! `.slopvac` directory and lock file.
+//!
 //! The kind is the one that the verified artifact type names, so a new version may change it.
 //! `slopvac_api` and the `requires` ids come from the manifest of the new version, after its id,
 //! version and kind are checked against what was verified ([`SyncError::ManifestMismatch`]).
@@ -363,17 +367,10 @@ impl<'a> Updater<'a> {
             message,
         };
         let dir = open_lock_dir(project_root).map_err(|e| lock_error(e.to_string()))?;
-        let _guard = match take_guard(&dir, self.guard_timeout, self.guard_wait_hook.as_deref()) {
-            Ok(guard) => guard,
-            Err(GuardError::Busy) => {
-                return Err(UpdateError::Busy {
-                    path: project_root.join(GUARD_PATH).display().to_string(),
-                    timeout: self.guard_timeout,
-                });
-            }
-            Err(GuardError::Refused(e)) => return Err(lock_error(e.to_string())),
-        };
-        let text = read_lock(&dir, &shown).map_err(|e| lock_error(e.to_string()))?;
+        let (_guard, text) = self.guard_and_read(project_root, &dir, &shown)?;
+        let text = text.ok_or_else(|| {
+            lock_error(ApplyError::Io(messages::update_lock_missing(LOCK_PATH)).to_string())
+        })?;
         let lock = Lockfile::parse(&text).map_err(|e: LockError| lock_error(e.to_string()))?;
         if let Some(missing) = only.iter().find(|id| lock.get(id).is_none()) {
             return Err(UpdateError::UnknownPlugin(missing.clone()));
@@ -406,7 +403,7 @@ impl<'a> Updater<'a> {
             let outcome = if let Some(e) = results.remove(&pack.id) {
                 Outcome::Refused(e)
             } else if let (Some(version), Some(repo)) = (target, repos.get(&pack.id)) {
-                match self.resolve(client, &current.list, pack, repo, &version) {
+                match self.resolve(client, &current.list, &pack.id, Some(pack), repo, &version) {
                     Ok(entry) => {
                         api_change = (entry.slopvac_api != pack.slopvac_api)
                             .then_some((pack.slopvac_api, entry.slopvac_api));
@@ -452,6 +449,175 @@ impl<'a> Updater<'a> {
             report.wrote_lock = true;
         }
         Ok(report)
+    }
+
+    /// `plugins add`: locks the highest version of the OCI repository `source` that `range`
+    /// allows, or the highest stable version when there is no range. The version is resolved and
+    /// verified as [`Updater::update`] does it, its layer is cached, and its entry joins the
+    /// lock, in place of an entry with the same id. That entry's signature is the rollback floor.
+    /// A missing `.slopvac` directory or lock file is created.
+    ///
+    /// `commit` runs once the entry is verified, under the guard and before the lock is written.
+    /// When it fails, the lock stays as it was.
+    pub(crate) fn add<E>(
+        &self,
+        project_root: &Path,
+        id: &PackId,
+        source: &str,
+        range: Option<&VersionReq>,
+        commit: impl FnOnce(&LockedPack) -> Result<(), E>,
+    ) -> Result<Added, AddError<E>> {
+        let Network::Online(client) = self.network else {
+            return Err(UpdateError::Offline.into());
+        };
+        let shown = project_root.join(LOCK_PATH).display().to_string();
+        let lock_error = |message: String| UpdateError::Lock {
+            path: shown.clone(),
+            message,
+        };
+        let dir = open_lock_dir_creating(project_root).map_err(|e| lock_error(e.to_string()))?;
+        let (_guard, text) = self.guard_and_read(project_root, &dir, &shown)?;
+        let lock = match &text {
+            Some(text) => Lockfile::parse(text),
+            None => Lockfile::new(Vec::new()),
+        }
+        .map_err(|e: LockError| lock_error(e.to_string()))?;
+        let current = self
+            .revocations
+            .refresh(client)
+            .map_err(UpdateError::from)?;
+        let (reference, version) = self
+            .newest(client, id, source, range)?
+            .ok_or(AddError::NoVersion)?;
+        let prior = lock.get(id);
+        let entry = self.resolve(client, &current.list, id, prior, &reference, &version)?;
+        let mut next: Vec<LockedPack> = lock
+            .packs()
+            .iter()
+            .filter(|p| p.id != *id)
+            .cloned()
+            .collect();
+        next.push(entry.clone());
+        let canonical = Lockfile::new(next)
+            .map_err(|e| lock_error(e.to_string()))?
+            .to_toml();
+        if cfg!(windows) {
+            return Err(UpdateError::UnsupportedOnWindows(shown).into());
+        }
+        commit(&entry).map_err(AddError::Commit)?;
+        let expect = match &text {
+            Some(text) => Expect::Bytes(text.as_bytes()),
+            None => Expect::Absent,
+        };
+        fs::replace_bounded(
+            &dir,
+            OsStr::new(LOCK_NAME),
+            &shown,
+            &expect,
+            canonical.as_bytes(),
+            &mut |_| {},
+        )
+        .map_err(|e| UpdateError::Write {
+            path: shown.clone(),
+            source: std::io::Error::other(e.to_string()),
+        })?;
+        Ok(Added {
+            entry,
+            notices: current.notices,
+        })
+    }
+
+    /// Takes the guard lock in `dir`, the `.slopvac` directory under `project_root`, and reads
+    /// the lock text, which is `None` when there is no lock file.
+    fn guard_and_read(
+        &self,
+        project_root: &Path,
+        dir: &Dir,
+        shown: &str,
+    ) -> Result<(std::fs::File, Option<String>), UpdateError> {
+        let lock_error = |e: ApplyError| UpdateError::Lock {
+            path: shown.to_owned(),
+            message: e.to_string(),
+        };
+        let guard =
+            take_guard(dir, self.guard_timeout, self.guard_wait_hook.as_deref()).map_err(|e| {
+                match e {
+                    GuardError::Busy => UpdateError::Busy {
+                        path: project_root.join(GUARD_PATH).display().to_string(),
+                        timeout: self.guard_timeout,
+                    },
+                    GuardError::Refused(e) => lock_error(e),
+                }
+            })?;
+        let text = read_lock_if_any(dir, shown).map_err(lock_error)?;
+        Ok((guard, text))
+    }
+
+    /// The repository that the `oci://` `source` names, pointed at its highest version that
+    /// `range` allows, or at its highest stable version with no range. `None` when no tag is
+    /// such a version. The config names a repository and the lock pins the version resolved
+    /// here, so a tag or digest in `source` is not used: the drift check ignores it too.
+    fn newest(
+        &self,
+        client: &Client,
+        id: &PackId,
+        source: &str,
+        range: Option<&VersionReq>,
+    ) -> Result<Option<(Reference, Version)>, SyncError> {
+        let fetch = |source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        };
+        let (registry, repository, _) =
+            Reference::parse_parts(source.strip_prefix("oci://").unwrap_or(source))
+                .map_err(fetch)?;
+        let listing = Reference {
+            registry,
+            repository,
+            target: Target::Tag(String::new()),
+        };
+        let tags = client
+            .list_tags_within(&listing, &AtomicU64::new(self.listing_budget))
+            .map_err(fetch)?;
+        let version = versions_of(&tags)
+            .into_iter()
+            .filter(|v| range.map_or(v.pre.is_empty(), |r| r.matches(v)))
+            .max();
+        Ok(version.map(|v| (listing.with_target(Target::Tag(v.to_string())), v)))
+    }
+}
+
+/// What `plugins add` locked.
+#[derive(Debug)]
+pub(crate) struct Added {
+    /// The new lock entry.
+    pub(crate) entry: LockedPack,
+    /// Revocation-list notices. They do not fail the run.
+    pub(crate) notices: Vec<RevocationNotice>,
+}
+
+/// Why `plugins add` locked nothing.
+#[derive(Debug)]
+pub(crate) enum AddError<E> {
+    /// The run could not start or finish, as for `update`.
+    Run(UpdateError),
+    /// The version failed a check, as a refusal of `update` does.
+    Refused(SyncError),
+    /// No tag of the repository is a version that the range allows.
+    NoVersion,
+    /// The step that runs before the lock write failed.
+    Commit(E),
+}
+
+impl<E> From<UpdateError> for AddError<E> {
+    fn from(e: UpdateError) -> Self {
+        Self::Run(e)
+    }
+}
+
+impl<E> From<SyncError> for AddError<E> {
+    fn from(e: SyncError) -> Self {
+        Self::Refused(e)
     }
 }
 
@@ -536,12 +702,7 @@ pub(crate) fn list_candidates(
                 continue;
             }
         };
-        let versions: Vec<Version> = tags
-            .iter()
-            .filter(|t| valid_tag(t))
-            .filter_map(|t| Version::parse(t).ok())
-            .filter(|v| v.build.is_empty())
-            .collect();
+        let versions = versions_of(&tags);
         drop(tags);
         for (pack, reference) in packs {
             let Some(req) = ranges.get(&pack.id) else {
@@ -570,6 +731,19 @@ enum SyncErrorKind {
 fn open_lock_dir(project_root: &Path) -> Result<Dir, ApplyError> {
     let root = Dir::open_ambient_dir(project_root, ambient_authority())
         .map_err(|e| ApplyError::io(project_root.display(), &e))?;
+    root.open_dir_nofollow(LOCK_DIR)
+        .map_err(|e| ApplyError::PathRefused(messages::update_lock_dir(LOCK_DIR, &e)))
+}
+
+/// As [`open_lock_dir`], but creates `.slopvac` when it is missing.
+fn open_lock_dir_creating(project_root: &Path) -> Result<Dir, ApplyError> {
+    let root = Dir::open_ambient_dir(project_root, ambient_authority())
+        .map_err(|e| ApplyError::io(project_root.display(), &e))?;
+    match root.create_dir(LOCK_DIR) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(ApplyError::io(LOCK_DIR, &e)),
+    }
     root.open_dir_nofollow(LOCK_DIR)
         .map_err(|e| ApplyError::PathRefused(messages::update_lock_dir(LOCK_DIR, &e)))
 }
@@ -650,13 +824,16 @@ fn take_guard(
     }
 }
 
-fn read_lock(dir: &Dir, shown: &str) -> Result<String, ApplyError> {
+/// The lock text, or `None` when there is no lock file.
+fn read_lock_if_any(dir: &Dir, shown: &str) -> Result<Option<String>, ApplyError> {
     let max = MAX_LOCK_BYTES as u64;
     let bytes = match fs::read_current_limited(dir, OsStr::new(LOCK_NAME), shown, max)? {
         Current::File(bytes) => bytes,
-        Current::Absent => return Err(ApplyError::Io(messages::update_lock_missing(LOCK_PATH))),
+        Current::Absent => return Ok(None),
     };
-    String::from_utf8(bytes).map_err(|_| ApplyError::Io(messages::update_lock_not_utf8(LOCK_PATH)))
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| ApplyError::Io(messages::update_lock_not_utf8(LOCK_PATH)))
 }
 
 fn reference_of(pack: &LockedPack, text: &str) -> Result<Reference, SyncError> {
@@ -668,6 +845,16 @@ fn reference_of(pack: &LockedPack, text: &str) -> Result<Reference, SyncError> {
     })
 }
 
+/// The versions that a tag list names: tags that pass the OCI tag grammar and parse as semver
+/// with no build metadata.
+fn versions_of(tags: &[String]) -> Vec<Version> {
+    tags.iter()
+        .filter(|t| valid_tag(t))
+        .filter_map(|t| Version::parse(t).ok())
+        .filter(|v| v.build.is_empty())
+        .collect()
+}
+
 /// The plugin kind that the verified `artifact_type` names.
 fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError> {
     kind_of_artifact_type(artifact_type).ok_or_else(|| SyncError::Sign {
@@ -677,16 +864,17 @@ fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError
 }
 
 impl Updater<'_> {
-    /// Fetches, verifies and checks `version` of `pack`; returns the new entry.
+    /// Fetches, verifies and checks `version` of plugin `id`; returns the new entry. `prior` is
+    /// the lock entry that the new one replaces: its signature sets the rollback floor.
     fn resolve(
         &self,
         client: &Client,
         revoked: &RevocationList,
-        pack: &LockedPack,
+        id: &PackId,
+        prior: Option<&LockedPack>,
         repository: &Reference,
         version: &Version,
     ) -> Result<LockedPack, SyncError> {
-        let id = &pack.id;
         let layout = |why: &str| SyncError::Layout {
             id: id.clone(),
             why: why.to_owned(),
@@ -715,7 +903,7 @@ impl Updater<'_> {
 
         let namespace = repository.repository.split('/').next().unwrap_or_default();
         let by_digest = repository.with_target(Target::Digest(fetched.digest.clone()));
-        let locked_version = pack.version.to_string();
+        let locked_version = prior.map(|p| p.version.to_string());
         let expect = Expectation {
             id: id.as_str(),
             registry: &repository.registry,
@@ -723,10 +911,9 @@ impl Updater<'_> {
             version: &tag,
             // A new version may change kind: the lock records the kind that the signed type names.
             artifact_types: &[ARTIFACT_TYPE_DATA, ARTIFACT_TYPE_CODE],
-            floor: pack
-                .signature
-                .as_ref()
-                .map(|s| (locked_version.as_str(), s.not_before.as_str())),
+            floor: prior
+                .zip(locked_version.as_deref())
+                .and_then(|(p, v)| p.signature.as_ref().map(|s| (v, s.not_before.as_str()))),
             allow_downgrade: false,
         };
         let verified = fetch_and_verify(client, &by_digest, &manifest, self.policy, &expect)
@@ -743,8 +930,15 @@ impl Updater<'_> {
             });
         }
 
-        let (slopvac_api, requires) =
-            self.manifest_fields(client, &by_digest, layer, pack, version, kind)?;
+        let (slopvac_api, requires) = self.manifest_fields(
+            client,
+            &by_digest,
+            layer,
+            id,
+            prior.map(|p| p.slopvac_api),
+            version,
+            kind,
+        )?;
 
         let source_text = match &repository.target {
             Target::Digest(_) => format!(
@@ -785,22 +979,27 @@ impl Updater<'_> {
         })
     }
 
-    /// `slopvac_api` and the `requires` ids of `version` of `pack`, from the manifest in its pack
-    /// layer `layer`. The caller has verified the manifest that names `layer` and checked it
+    /// `slopvac_api` and the `requires` ids of `version` of plugin `id`, from the manifest in its
+    /// pack layer `layer`. `locked` is the `slopvac_api` of the entry that the new one replaces.
+    /// The caller has verified the manifest that names `layer` and checked it
     /// against the revocation list. The layer comes from [`update_layer`] under the store lock,
     /// which removes nothing from the store, and the manifest is read from the private copy,
     /// under every extraction rule and limit. Its id, version and kind must be those that update
     /// verified.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one argument per checked field of the verified manifest"
+    )]
     fn manifest_fields(
         &self,
         client: &Client,
         by_digest: &Reference,
         layer: &Descriptor,
-        pack: &LockedPack,
+        id: &PackId,
+        locked: Option<u64>,
         version: &Version,
         kind: PackKind,
     ) -> Result<(u64, Vec<PackId>), SyncError> {
-        let id = &pack.id;
         let staged = {
             let _lock = self.store.lock()?;
             update_layer(self.store, id, by_digest, layer, client)?
@@ -837,7 +1036,7 @@ impl Updater<'_> {
                 id: id.clone(),
                 version: version.clone(),
                 api: slopvac_api,
-                locked: pack.slopvac_api,
+                locked,
             });
         }
         Ok((slopvac_api, requires))

@@ -364,7 +364,7 @@ fn the_group_lists_the_contract_subcommands() {
         .map(|c| c.get_name().to_owned())
         .collect();
     let expected: std::collections::BTreeSet<String> = [
-        "list", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
+        "list", "add", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
         "rotate", "new", "validate", "test", "build", "publish",
     ]
     .map(String::from)

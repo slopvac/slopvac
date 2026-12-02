@@ -13,6 +13,8 @@
 )]
 #![cfg(unix)]
 
+mod gh_layout;
+
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -984,5 +986,80 @@ mod binary {
         ));
         assert_eq!(code, Some(2), "{stderr}");
         assert!(stderr.contains("error[usage]"), "{stderr}");
+    }
+}
+
+/// TM-94 for `--unattended`. A binary run is a stable build, which refuses `--unattended`
+/// before any `gh` starts, so these tests hand the library a `gh` looked up in a `PATH` that
+/// they build.
+mod trusted_gh {
+    use std::ffi::OsStr;
+
+    use super::gh_layout::{Layout, Untrusted, call_names, calls, names};
+    use super::*;
+
+    /// File the default title unattended with `path` as `PATH`, with the project of `layout`
+    /// as the root of the lookup.
+    fn file_with(w: &World, layout: &Layout, path: &OsStr) -> Result<u8, CliError> {
+        let gh = SystemGh::find(Some(path), &layout.work, Duration::from_secs(10));
+        let args = w.args("crash on empty input", &["--unattended"]);
+        w.run_on(&args, &gh).0
+    }
+
+    /// The directory that a relative `PATH` entry of a library run starts from.
+    fn here() -> PathBuf {
+        std::env::current_dir().unwrap()
+    }
+
+    /// TM-94: an untrusted `gh` comes before a trusted one on `PATH`. Only the trusted one
+    /// starts, for the login check, the search and the filing.
+    #[rstest]
+    #[case::relative(Untrusted::Relative)]
+    #[case::project(Untrusted::Project)]
+    #[case::others(Untrusted::Others)]
+    #[case::group(Untrusted::Group)]
+    fn an_unattended_filing_runs_only_the_trusted_gh_for_every_call(#[case] kind: Untrusted) {
+        let w = World::candidate();
+        let layout = Layout::new();
+        let (entry, untrusted_log) = layout.untrusted(kind, &here());
+        let (trusted, trusted_log) = layout.trusted("trusted");
+        let path = std::env::join_paths([entry, trusted.into_os_string()]).unwrap();
+        assert_eq!(file_with(&w, &layout, &path).unwrap(), 0);
+        assert_eq!(
+            call_names(&trusted_log),
+            ["auth status", "issue list", "issue create"]
+        );
+        assert!(calls(&untrusted_log).is_empty(), "the untrusted gh ran");
+    }
+
+    /// TM-94: every call of an unattended filing starts `gh` with `gh` as its program name,
+    /// also when the trusted `gh` is a link to a file of another name.
+    #[test]
+    fn an_unattended_filing_starts_a_linked_gh_under_the_name_gh() {
+        let w = World::candidate();
+        let layout = Layout::new();
+        let (dir, log) = layout.trusted_link("linked");
+        assert_eq!(file_with(&w, &layout, dir.as_os_str()).unwrap(), 0);
+        assert_eq!(names(&log), ["gh", "gh", "gh"]);
+    }
+
+    /// TM-94: with only an untrusted `gh` on `PATH`, nothing starts, the filing refuses with
+    /// `report-gh-missing` and the reporting record stays as it was.
+    #[rstest]
+    #[case::relative(Untrusted::Relative)]
+    #[case::project(Untrusted::Project)]
+    #[case::others(Untrusted::Others)]
+    #[case::group(Untrusted::Group)]
+    fn an_unattended_filing_with_only_an_untrusted_gh_refuses_with_report_gh_missing(
+        #[case] kind: Untrusted,
+    ) {
+        let w = World::candidate();
+        let layout = Layout::new();
+        let (entry, log) = layout.untrusted(kind, &here());
+        let before = w.record();
+        let err = refused(file_with(&w, &layout, &entry));
+        assert_eq!(err.code, "report-gh-missing", "{err}");
+        assert!(calls(&log).is_empty(), "the untrusted gh ran");
+        assert_eq!(w.record(), before);
     }
 }

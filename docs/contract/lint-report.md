@@ -54,6 +54,19 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
   incomplete run, which exits 2, reports `false`, also when it linted no document.
   With `--out`, the saved file records the verdict of the lint run. If slopvac then fails
   to print the line that names the file, the run exits 2, and the file keeps its verdict.
+- With `--fix`, slopvac writes the safe fixes to each file first and then lints the file
+  as it is after the write. The report describes the fixed file, and the findings that
+  remain decide exit 0 or 1. A file that the fix refuses to write, such as a file outside
+  the project root, stays unchanged and does not appear in `documents`. The report
+  carries a `warning` notice with the refusal code, such as `fix-outside-root`, and the
+  file's path, and the run exits 2.
+- `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
+  place.
+- `--out` must name a file apart from every lint input. Slopvac does not refuse a
+  collision yet: when `--out` names an input, the report overwrites that file once the
+  lint run ends, after the fix pass with `--fix`, so the input's text is lost.
+- `--fix` with `--stdin` is a usage error (`usage`). The run exits 2, writes nothing to
+  stdout, and changes no file.
 
 ## New in v3
 
@@ -158,6 +171,28 @@ The budget keys appear wherever the code appears: on a notice, on an `unchecked`
 | `data.column` | The one-based column of the key. Absent without a column. |
 
 A notice whose code this section does not list may still carry `data`. A consumer reads only the keys it knows and ignores the rest.
+
+## Root notices in other formats
+
+Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
+
+- The CLI exit code does not change.
+- The JUnit test case for a notice always passes, so a notice adds no failure.
+- In SARIF, a `warning` notice sets `invocations[0].executionSuccessful` to `false`. An `info` notice leaves it unchanged.
+
+A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in json, sarif, junit, markdown, html and text. Rdjsonl, codeclimate and checkstyle leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the rdjsonl report, so it carries findings and the notices that name a file.
+
+| Format | Where the notice goes | Level `info` / `warning` |
+| --- | --- | --- |
+| json | The root `notices` array. | `info` / `warning` |
+| sarif | A `toolExecutionNotifications` entry. `descriptor.id` is the code. The entry has no location, so the path shows only where the message text names it. | `note` / `warning` |
+| rdjsonl | One diagnostic after the findings, for a notice that names a file. `code.value` is the code, and `location` is line 1, column 1 of the path. | `INFO` / `WARNING` |
+| codeclimate | One issue after the findings, for a notice that names a file. `check_name` is the code, and the location is line 1 of the path. | `info` / `minor` |
+| junit | A test case in a `slopvac` suite after the documents. The class name is the path, or `.` when the notice names no file. The case name is the code and the ordinal of the notice among the notices with that code and class name, from 1, such as `extract-unsupported 2`. `system-out` holds the level, the code and the message. | in `system-out` |
+| checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
+| markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
+
+The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints findings only.
 
 ## Finding origin
 

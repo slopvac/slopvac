@@ -15,7 +15,7 @@ use crate::errors::CliError;
 use crate::preflight::{self, Preflight};
 use crate::{
     exit, generate, init, inspect, lint_settings, logging, offline, output, owners, report,
-    report_dispatch, stdin,
+    report_dispatch, stdin, workflow_stderr,
 };
 
 /// Settings every command shares, resolved once.
@@ -104,6 +104,26 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString>,
 {
+    // Under GitHub Actions each stderr line is escaped for the job log (TM-13). The escaper
+    // drops at the end of the run and writes a last line that has no newline.
+    if workflow_stderr::enabled(env) {
+        let mut escaped = workflow_stderr::LineEscaper::new(err_out);
+        run_io(args, env, out, &mut escaped)
+    } else {
+        run_io(args, env, out, err_out)
+    }
+}
+
+fn run_io<I, T>(
+    args: I,
+    env: &dyn Env,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString>,
+{
     let tree = cli::command();
     let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -180,7 +200,7 @@ where
         }
     };
     let globals = resolve_globals_with(&matches, env, config_offline);
-    logging::init(env, globals.color);
+    logging::init(env, globals.color, workflow_stderr::enabled(env));
     tracing::debug!(
         offline = globals.offline,
         color = globals.color,
@@ -334,7 +354,15 @@ fn dispatch(
                 report::consent::run(consent, env, &clock, out)
             } else {
                 let opener = report::github::SystemOpener;
-                let gh = report::gh::SystemGh::default();
+                let cwd = std::env::current_dir().unwrap_or_default();
+                // `gh` must lie outside the project: the root of the resolved config, or the
+                // working directory when none resolves.
+                let root = if let Some(Ok(Some(config))) = context.preflight.outcome() {
+                    config.root.clone()
+                } else {
+                    cwd.clone()
+                };
+                let gh = report::gh::SystemGh::find(None, &root, report::gh::GH_TIMEOUT);
                 let clock = || {
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -347,7 +375,7 @@ fn dispatch(
                     env,
                     report_dispatch::Parts {
                         offline_flag: globals.offline,
-                        cwd: std::env::current_dir().unwrap_or_default(),
+                        cwd,
                         opener: &opener,
                         gh: &gh,
                         channel: report::unattended::Channel::of(env!("CARGO_PKG_VERSION")),
@@ -387,6 +415,11 @@ fn dispatch(
             out,
             generate::markdown_reference(&cli::command()).as_bytes(),
         ),
+        Some(("onboard", _)) => write_stdout(out, crate::onboard::output().as_bytes()),
+        Some(("reference", m)) => {
+            reject_removed(m, &crate::reference::REMOVED_OPTIONS)?;
+            crate::reference::run(m, out, err_out)
+        }
         Some((name, _)) => Err(not_wired(name)),
         None => {
             let mut cmd = cli::command();
@@ -520,7 +553,30 @@ pub(crate) fn with_plugin_runner<T>(
         .with_loader(&loader)
         .with_trusted_env(trusted_env)
         .with_locked(ci);
+    let runner = match config.and_then(project_config) {
+        Some(project) => runner.with_project_config(project),
+        None => runner,
+    };
     f(&runner, &loader)
+}
+
+/// The nearest `slopvac.toml`, which `plugins add` edits, and the extended file that declares
+/// the `plugins` list when the project config does not.
+fn project_config(config: &slopvac_config::LoadedConfig) -> Option<slopvac_plugins::ProjectConfig> {
+    use slopvac_config::ConfigLayer;
+    let project = config
+        .files
+        .iter()
+        .rfind(|f| f.layer == ConfigLayer::Project)?;
+    let plugins_from = config
+        .project_setting(&["plugins"])
+        .filter(|s| s.source.layer != ConfigLayer::Project)
+        .map(|s| s.source.file.clone().unwrap_or_default());
+    Some(slopvac_plugins::ProjectConfig::new(
+        config.root.join("slopvac.toml"),
+        project.display.clone(),
+        plugins_from,
+    ))
 }
 
 /// The current time in the form the plugins library reads.
@@ -775,7 +831,8 @@ fn cache_dir_failed(reason: &str) -> CliError {
     CliError::new(code, text)
 }
 
-fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
+/// Write `bytes` to `out` and flush it. A failure is `output-failed` with the I/O error kind.
+pub(crate) fn write_stdout(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<u8, CliError> {
     out.write_all(bytes)
         .and_then(|()| out.flush())
         .map_err(|err| {
@@ -912,6 +969,7 @@ fn lint_with(
                 output::deliver(m, refusal, out, err_out)?;
             } else {
                 let document = crate::explain_config::Document::new(explained.inputs)
+                    .with_content_not_applied(explained.content_not_applied)
                     .render()
                     .map_err(|err| IoMessage::render_failed(err.to_string()))?;
                 write_stdout(out, document.as_bytes())?;

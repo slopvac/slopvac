@@ -413,6 +413,19 @@ List the built-in core and each plugin that the config names.
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
+#### `slopvac plugins add`
+
+Add a plugin to the project config, lock its newest allowed version and install it.
+
+| Argument | Description |
+| --- | --- |
+| `<ID>` | The plugin id. |
+| `--source` | The oci:// reference of the plugin's repository. |
+| `--version` | The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`. |
+| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--color` | Colour output. NO_COLOR is honoured. |
+| `--no-color` | Alias for --color never. |
+
 #### `slopvac plugins search`
 
 Search the plugin indexes that the config names.
@@ -611,6 +624,8 @@ Generate or check the rules reference.
 
 | Argument | Description |
 | --- | --- |
+| `--write` | Write the reference to this file instead of standard output. |
+| `--check` | Compare the --write file with the reference; exit 1 when it is missing or differs. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
