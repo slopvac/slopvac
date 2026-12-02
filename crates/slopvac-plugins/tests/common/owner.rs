@@ -198,12 +198,45 @@ impl Marker {
     }
 }
 
+/// The variable that lets a local run skip a pidfd test when `pidfd_open`
+/// is unsupported or blocked. CI ignores it.
+pub const NO_PIDFD_OPT_OUT: &str = "SLOPVAC_ALLOW_NO_PIDFD";
+
+/// What a pidfd test does when `pidfd_open` is unsupported or blocked, for
+/// `reason`: `Ok` with the skip line, or `Err` with the failure. In CI (`ci`)
+/// it always fails, so a skip can never pass as a pass in a CI log that
+/// hides the output of a passing test. Outside CI it fails unless the user
+/// opted out with [`NO_PIDFD_OPT_OUT`] (`allowed`).
+pub fn no_pidfd_verdict(
+    test: &str,
+    reason: &str,
+    ci: bool,
+    allowed: bool,
+) -> Result<String, String> {
+    if ci {
+        Err(format!(
+            "{test}: pidfd_open is unsupported or blocked here ({reason}), and CI is set, \
+             so a missing pidfd fails the test; {NO_PIDFD_OPT_OUT} has no effect in CI"
+        ))
+    } else if allowed {
+        Ok(format!(
+            "SKIPPED {test}: pidfd_open is unsupported or blocked here ({reason}); \
+             {NO_PIDFD_OPT_OUT}=1 is set, so the test did not run"
+        ))
+    } else {
+        Err(format!(
+            "{test}: pidfd_open is unsupported or blocked here ({reason}); set \
+             {NO_PIDFD_OPT_OUT}=1 to skip the test outside CI"
+        ))
+    }
+}
+
 /// Whether this test should not run because `pidfd_open` is unsupported or
 /// blocked here, as under a seccomp filter. It probes on this test's own
-/// process before the test starts a fixture, and prints a `SKIPPED` line
-/// that names the test. The Rust harness has no skip state and still lists
-/// the test as `ok`, so the line is what tells a skip from a pass. Any
-/// other error fails the test. Without Linux, no test needs a pidfd.
+/// process before the test starts a fixture. [`no_pidfd_verdict`] decides:
+/// in CI (`CI` or `GITHUB_ACTIONS` set and not empty) the test fails, and
+/// outside CI it skips only with `SLOPVAC_ALLOW_NO_PIDFD=1`, printing why.
+/// Any other error fails the test. Without Linux, no test needs a pidfd.
 #[cfg(target_os = "linux")]
 #[expect(
     clippy::print_stderr,
@@ -211,14 +244,20 @@ impl Marker {
 )]
 pub fn skip_without_pidfd(test: &str) -> bool {
     use rustix::io::Errno;
+    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     let me = rustix::process::getpid();
     match rustix::process::pidfd_open(me, rustix::process::PidfdFlags::empty()) {
         Ok(_) => false,
         Err(e) if e == Errno::NOSYS || e == Errno::PERM || e == Errno::ACCESS => {
-            eprintln!(
-                "SKIPPED {test}: pidfd_open is unsupported or blocked here ({e}); it did not run"
-            );
-            true
+            let ci = set("CI") || set("GITHUB_ACTIONS");
+            let allowed = std::env::var_os(NO_PIDFD_OPT_OUT).is_some_and(|v| v == "1");
+            match no_pidfd_verdict(test, &e.to_string(), ci, allowed) {
+                Ok(line) => {
+                    eprintln!("{line}");
+                    true
+                }
+                Err(failure) => panic!("{failure}"),
+            }
         }
         Err(e) => panic!("pidfd_open on this test process failed: {e}"),
     }

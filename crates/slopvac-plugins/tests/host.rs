@@ -444,6 +444,27 @@ fn the_owner_ends_its_marked_processes_on_unwind_and_no_other() {
     );
 }
 
+/// A missing pidfd fails a test in CI whatever the opt-out says. Outside CI
+/// it fails too, unless `SLOPVAC_ALLOW_NO_PIDFD=1` opts out, and then the
+/// skip line names the test, the reason and the variable.
+#[rstest]
+#[case::ci_without_opt_out(true, false, false)]
+#[case::ci_with_opt_out(true, true, false)]
+#[case::local_without_opt_out(false, false, false)]
+#[case::local_with_opt_out(false, true, true)]
+fn a_missing_pidfd_skips_only_outside_ci_with_the_opt_out(
+    #[case] ci: bool,
+    #[case] allowed: bool,
+    #[case] skips: bool,
+) {
+    let verdict = no_pidfd_verdict("probe_test", "Operation not permitted", ci, allowed);
+    assert_eq!(verdict.is_ok(), skips, "{verdict:?}");
+    let text = verdict.unwrap_or_else(|failure| failure);
+    assert!(text.contains("probe_test"), "{text}");
+    assert!(text.contains("Operation not permitted"), "{text}");
+    assert!(text.contains(NO_PIDFD_OPT_OUT), "{text}");
+}
+
 /// A killed child that nobody has reaped is a zombie: the id probe still
 /// finds it, and the pidfd shows that it exited.
 #[cfg(target_os = "linux")]
