@@ -188,6 +188,7 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors) -> PackError {
                     e.line,
                     RuleFault::from(&e.kind),
                 )
+                .with_column(e.column)
             })
             .collect(),
     }

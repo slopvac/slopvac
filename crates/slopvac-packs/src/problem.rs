@@ -3,7 +3,7 @@
 use std::fmt;
 
 /// What is wrong with one category file or rule, in words that hold no file text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum RuleFault {
     /// The file could not be read.
@@ -18,6 +18,14 @@ pub enum RuleFault {
     /// The file does not parse as a category file.
     #[error("the file does not parse")]
     Parse,
+    /// A table has a key that its schema does not define. The key as written is file text,
+    /// so the fault leaves it out.
+    #[error("{}", crate::messages::rule_key_unknown(.nearest.as_deref()))]
+    UnknownKey {
+        /// The valid key of that table nearest to the one written, when one is close. It is a
+        /// schema name, never file text.
+        nearest: Option<String>,
+    },
     /// The file type is not supported.
     #[error("unsupported file type")]
     UnsupportedFormat,
@@ -61,9 +69,22 @@ impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
             K::BadExampleDoesNotMatch { index, .. } => Self::BadExample { index: *index },
             K::GoodExampleMatches { index, .. } => Self::GoodExample { index: *index },
             K::Match(_) => Self::Match,
+            K::UnknownKey { nearest, .. } => Self::UnknownKey {
+                nearest: nearest.clone().filter(|n| is_schema_name(n)),
+            },
             _ => Self::Parse,
         }
     }
+}
+
+/// Whether `name` has the shape of a schema member name: lowercase ASCII letters, digits and
+/// underscores. The loader takes the nearest key from the parser's list of expected names, so
+/// this keeps any other text out of the fault.
+fn is_schema_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// One problem in a category file: where, and a fixed reason.
@@ -74,6 +95,8 @@ pub struct RuleProblem {
     pub file: String,
     /// The one-based line, when known.
     pub line: Option<u32>,
+    /// The one-based column in code points, when known. It is set only together with `line`.
+    pub column: Option<u32>,
     /// What is wrong.
     pub fault: RuleFault,
 }
@@ -85,8 +108,16 @@ impl RuleProblem {
         Self {
             file: file.into(),
             line,
+            column: None,
             fault,
         }
+    }
+
+    /// The same problem at `column` of its line. A column without a line is dropped.
+    #[must_use]
+    pub fn with_column(mut self, column: Option<u32>) -> Self {
+        self.column = column.filter(|_| self.line.is_some());
+        self
     }
 }
 
@@ -95,6 +126,9 @@ impl fmt::Display for RuleProblem {
         write!(f, "{}", self.file)?;
         if let Some(line) = self.line {
             write!(f, ":{line}")?;
+            if let Some(column) = self.column {
+                write!(f, ":{column}")?;
+            }
         }
         write!(f, ": {}", self.fault)
     }

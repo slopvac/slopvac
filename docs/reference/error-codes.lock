@@ -999,6 +999,8 @@ plugin-requirement-unmet error
 plugin-requires-cycle error
 plugin-revoked error
 plugin-rule-id-collision error
+plugin-rule-key-unknown text
+plugin-rule-key-unknown-nearest text
 plugin-spawn-failed error
 plugin-store-unreadable error
 plugin-tampered error

@@ -495,6 +495,33 @@ fn a_plugin_style_that_does_not_load_exits_2_with_its_code() {
     assert!(!stderr.contains("zqsecretkey"), "{stderr}");
 }
 
+/// A plugin rule file with a misspelled optional key refuses the plugin, and the message names
+/// the file, the line and column of the key, and the valid key nearest to it. The key as
+/// written is file text, so the message leaves it out.
+#[test]
+fn a_plugin_rule_file_with_a_misspelled_key_names_its_position_and_the_nearest_key() {
+    let sandbox = Sandbox::new();
+    let rules = format!(
+        "{{\n  \"schema_version\": 3,\n  \"id\": \"c\",\n  \"title\": \"T\",\n  \"description\": \"D\",\n  \"rules\": [\n    {{\n      \"id\": \"hit\",\n      \"name\": \"N\",\n      \"message\": \"Found {{match}}.\",\n      \"severty\": \"warning\",\n      \"match\": {{\"kind\": \"tokens\", \"tokens\": [\"{WORD}\"]}},\n      \"citation\": {{\"source\": \"s\"}}\n    }}\n  ]\n}}\n"
+    );
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", rules)],
+    );
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains(
+            "categories/c.json:11:7: a key is not one the schema defines; the nearest valid key is `severity`"
+        ),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("severty"), "{stderr}");
+}
+
 /// A directory plugin that `plugins sync` uses in place loads from that directory: its rule
 /// reports (plugins.md, section 3).
 #[test]
