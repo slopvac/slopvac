@@ -415,6 +415,7 @@ config-parse-frontmatter text
 config-parse-toml text
 config-pattern-bad text
 config-pattern-files-bad text
+config-preset-parent-foreign error
 config-reason-directory text
 config-reason-not-found text
 config-reason-not-utf8 text

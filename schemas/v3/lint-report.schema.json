@@ -1337,10 +1337,10 @@
       "type": "object"
     },
     "PluginSettingIgnoredNoticeData": {
-      "description": "A key that a synced plugin's genre or style sets for another plugin, which the run drops.",
+      "description": "A key that a synced plugin's genre or style sets but may not set, which the run drops.",
       "properties": {
         "key": {
-          "description": "The `categories` or `rules` key, qualified to the plugin that it names.",
+          "description": "The `categories` or `rules` key, qualified to the plugin that it names, or a `terms` key such as `terms.allow`.",
           "type": "string"
         },
         "plugin": {

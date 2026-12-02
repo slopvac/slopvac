@@ -100,6 +100,17 @@ impl Setting {
             _ => None,
         }
     }
+
+    /// The dotted key of this setting when it sits under `terms`, such as `terms.allow`. Terms
+    /// settings reach the whole run, core rules included, so a plugin's preset layer may not set
+    /// them (threat-model.md, X6).
+    #[must_use]
+    pub fn global_key(&self) -> Option<String> {
+        match self.path.as_slice() {
+            [head, ..] if head == "terms" => Some(display_path(&self.path)),
+            _ => None,
+        }
+    }
 }
 
 /// The path as dotted text, quoting segments that hold a dot or colon.

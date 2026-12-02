@@ -161,4 +161,39 @@ impl Style {
         style.settings.retain(|s| s.foreign_key(plugin).is_none());
         style
     }
+
+    /// [`Style::scoped_to`] `plugin`, for a style that plugin `plugin` supplies: it also drops
+    /// the `terms` settings, which reach the whole run (see [`Setting::global_key`]).
+    /// [`Style::ignored_keys`] lists every setting it drops.
+    #[must_use]
+    pub fn scoped_to_plugin(self, plugin: &str) -> Self {
+        let mut style = self.qualified_to(plugin);
+        style.settings.retain(|s| ignored_key(s, plugin).is_none());
+        style.terms = Terms::default();
+        style
+    }
+
+    /// The keys of this style, as plugin `plugin` supplies it, that a plugin's style may not set,
+    /// in file order: a `categories` or `rules` key of another plugin, `core` included, with a
+    /// bare key qualified to `plugin`, and a `terms` key such as `terms.allow`.
+    #[must_use]
+    pub fn ignored_keys(&self, plugin: &str) -> Vec<String> {
+        self.settings
+            .iter()
+            .filter_map(|s| {
+                let mut qualified = s.clone();
+                qualified.qualify_to(plugin);
+                ignored_key(&qualified, plugin)
+            })
+            .collect()
+    }
+}
+
+/// The key of `setting`, already qualified to `plugin`, when a style that `plugin` supplies may
+/// not set it (threat-model.md, X6).
+fn ignored_key(setting: &Setting, plugin: &str) -> Option<String> {
+    setting
+        .foreign_key(plugin)
+        .map(str::to_owned)
+        .or_else(|| setting.global_key())
 }

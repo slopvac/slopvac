@@ -115,6 +115,12 @@ pub(crate) enum PackMessage {
         "plugin `{plugin}` is refused: its rule `{rule}` has the id of a rule that another plugin supplies, and nothing from the plugin loads"
     )]
     RuleIdCollision { plugin: String, rule: String },
+    /// A plugin genre or style extends a genre or style that another plugin or the core supplies.
+    #[code("config-preset-parent-foreign")]
+    #[message(
+        "plugin `{plugin}` is refused: `{path}` extends a genre or style that another plugin or the core supplies, and nothing from the plugin loads"
+    )]
+    PresetParentForeign { plugin: String, path: String },
     /// A plugin file does not load. The reason is a fixed sentence, never file text.
     #[code("plugin-file-not-loaded")]
     #[text("`{path}` does not load: {reason}")]

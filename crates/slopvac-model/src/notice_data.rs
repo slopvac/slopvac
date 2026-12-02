@@ -68,13 +68,14 @@ const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
 /// Notice codes whose `data` is a [`PluginSettingIgnoredNoticeData`].
 const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
 
-/// A key that a synced plugin's genre or style sets for another plugin, which the run drops.
+/// A key that a synced plugin's genre or style sets but may not set, which the run drops.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[non_exhaustive]
 pub struct PluginSettingIgnoredNoticeData {
     /// The id of the plugin whose genre or style sets the key.
     pub plugin: String,
-    /// The `categories` or `rules` key, qualified to the plugin that it names.
+    /// The `categories` or `rules` key, qualified to the plugin that it names, or a `terms` key
+    /// such as `terms.allow`.
     pub key: String,
 }
 
@@ -921,8 +922,9 @@ impl NoticeData {
         }
     }
 
-    /// Data for `plugin-setting-ignored`: a `categories` or `rules` key that plugin `plugin`'s
-    /// genre or style sets for another plugin, core included, and that the run drops.
+    /// Data for `plugin-setting-ignored`: a key that plugin `plugin`'s genre or style sets but may
+    /// not set, and that the run drops. It is a `categories` or `rules` key of another plugin,
+    /// core included, or a style's `terms` key such as `terms.allow`.
     #[must_use]
     pub fn plugin_setting_ignored(plugin: impl Into<String>, key: impl Into<String>) -> Self {
         Self {

@@ -148,17 +148,17 @@ fn a_pack_config_resolves_as_an_extends_target() {
 /// table named by its directory. The directory lives as long as the returned guard.
 fn acme(files: &[(&str, &str)]) -> (TempDir, LoadedPack) {
     let dir = tempfile::tempdir().unwrap();
-    let mut provides = String::new();
-    for table in ["genres", "styles"] {
-        let listed: Vec<String> = files
-            .iter()
-            .filter(|(path, _)| path.starts_with(&format!("{table}/")))
-            .map(|(path, _)| format!("{path:?}"))
-            .collect();
-        if !listed.is_empty() {
-            provides.push_str(&format!("{table} = [{}]\n", listed.join(", ")));
-        }
-    }
+    let provides: String = ["genres", "styles"]
+        .iter()
+        .filter_map(|table| {
+            let listed: Vec<String> = files
+                .iter()
+                .filter(|(path, _)| path.starts_with(&format!("{table}/")))
+                .map(|(path, _)| format!("{path:?}"))
+                .collect();
+            (!listed.is_empty()).then(|| format!("{table} = [{}]\n", listed.join(", ")))
+        })
+        .collect();
     fs::write(
         dir.path().join(MANIFEST_FILE),
         format!(
