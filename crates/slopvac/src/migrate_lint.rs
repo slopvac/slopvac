@@ -24,7 +24,7 @@ pub struct MigrateConfigure {
 impl MigrateConfigure {
     /// A resolver over the shipped rules, built for describing. It resolves settings and
     /// detects genres and matches no text, so its patterns skip the JIT; the rule sets that
-    /// match are built by [`engine_linter`].
+    /// match are built by `engine_linter`.
     ///
     /// # Errors
     /// `rules-unavailable` when the shipped rules do not load.
