@@ -24,8 +24,8 @@ use serde::Deserialize;
 use slopvac_model::{AiSignal, NonEmptyString, PackId, Severity};
 use slopvac_rules::{
     AiSignalSource, Category, Citation, CompileOptions, Example as RuleExample, Exception,
-    LoadErrors, LoadedCategory, LocalRuleId, Match, Pcre2Pattern, Rule, RuleSet, Scope, Slug,
-    SteRef, SubstitutionMatch, Substitutions, UniqueVec,
+    LoadError, LoadErrorKind, LoadErrors, LoadedCategory, LocalRuleId, Match, Pcre2Pattern, Rule,
+    RuleSet, Scope, Slug, SteRef, SubstitutionMatch, Substitutions, UniqueVec,
 };
 use slopvac_terms::TermSet;
 use slopvac_text::TextType;
@@ -223,13 +223,20 @@ pub fn term_words(terms: &TermSet) -> Vec<String> {
 }
 
 /// Unwrap a value built from the bundled table, a constant or a checked message. Each call
-/// site passes input that is valid by construction, so a failure is a bug in this crate.
+/// site passes input that is valid by construction, so a failure is a bug in this crate. A
+/// part that the project's config shapes (`terms.allow`, the base category) uses [`built`].
 #[expect(
     clippy::expect_used,
     reason = "the input is a constant or bundled data that is valid by construction"
 )]
 fn bundled<T, E: std::fmt::Debug>(built: Result<T, E>) -> T {
     built.expect("the generated spelling rule is built from valid parts")
+}
+
+/// A part that config can make invalid, with the reason it is refused. An allow list that
+/// exempts every spelling leaves no substitution, for one.
+fn built<T, E: std::fmt::Display>(part: Result<T, E>) -> Result<T, String> {
+    part.map_err(|e| e.to_string())
 }
 
 fn slug(name: &str) -> Slug {
@@ -242,7 +249,9 @@ fn text(value: impl Into<String>) -> NonEmptyString {
 
 /// The generated rule as typed values. It equals what the rule file path produced: a
 /// `warning` over `prose`, any text type, and a match that skips words in capitals.
-fn rule(spelling: &Spelling) -> Rule {
+///
+/// Fails with the reason when the config leaves the rule invalid.
+fn rule(spelling: &Spelling) -> Result<Rule, String> {
     let tag = spelling.locale.tag();
     let examples: Vec<RuleExample> = TABLE
         .examples
@@ -255,12 +264,17 @@ fn rule(spelling: &Spelling) -> Rule {
     // rule keeps them sorted by key.
     let mut entries: Vec<&(String, String)> = spelling.substitutions.iter().collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    let substitutions = bundled(Substitutions::new(
+    let substitutions = built(Substitutions::new(
         entries
             .into_iter()
             .map(|(from, to)| (bundled(Pcre2Pattern::new(from.clone())), to.clone()))
             .collect(),
-    ));
+    ))?;
+    let allowlist = spelling
+        .allowlist
+        .iter()
+        .map(|word| built(NonEmptyString::new(word.clone())))
+        .collect::<Result<Vec<_>, _>>()?;
     let exceptions = [
         ("identifier-fidelity", None),
         ("quotation", Some("quotation")),
@@ -269,7 +283,7 @@ fn rule(spelling: &Spelling) -> Rule {
         ("api-name", None),
     ]
     .map(|(name, detector)| Exception::new(slug(name), detector.map(slug)));
-    Rule {
+    Ok(Rule {
         schema_version: None,
         id: bundled(LocalRuleId::new(RULE)),
         name: text(crate::messages::EngineDetails::LocaleRuleName { tag: tag.into() }.to_string()),
@@ -284,9 +298,7 @@ fn rule(spelling: &Spelling) -> Rule {
         contexts: None,
         applies_to: None,
         exceptions: Some(bundled(UniqueVec::new(exceptions.into()))),
-        allowlist: Some(bundled(UniqueVec::new(
-            spelling.allowlist.iter().cloned().map(text).collect(),
-        ))),
+        allowlist: Some(built(UniqueVec::new(allowlist))?),
         examples: Some(examples),
         cases: None,
         fix: Some(crate::messages::EngineDetails::LocaleRuleFix { tag: tag.into() }.to_string()),
@@ -301,23 +313,25 @@ fn rule(spelling: &Spelling) -> Rule {
                     .to_owned(),
             ),
         ),
-    }
+    })
 }
 
 /// The `ste-words` category of `base`, holding only the generated rule.
-fn category(base: &LoadedCategory, spelling: &Spelling) -> Category {
+///
+/// Fails with the reason when the config leaves the rule invalid.
+fn category(base: &LoadedCategory, spelling: &Spelling) -> Result<Category, String> {
     let mut category = Category::new(
         base.id().clone(),
         base.title().clone(),
         base.description().clone(),
-        vec![rule(spelling)],
+        vec![rule(spelling)?],
     );
     category.weight = base.weight();
     category.max_per_100_words = base.max_per_100_words().cloned();
     if !base.recommended_for().is_empty() {
-        category.recommended_for = Some(bundled(UniqueVec::new(base.recommended_for().to_vec())));
+        category.recommended_for = Some(built(UniqueVec::new(base.recommended_for().to_vec()))?);
     }
-    category
+    Ok(category)
 }
 
 /// The generated spelling rule for `locale`, as a rule set holding one `ste-words` category.
@@ -332,7 +346,8 @@ fn category(base: &LoadedCategory, spelling: &Spelling) -> Category {
 /// # Errors
 /// [`LocaleError::Unknown`] for a tag the table does not know, [`LocaleError::MissingCategory`]
 /// when `base` has no `ste-words` category, and [`LocaleError::Load`] when the generated rule
-/// does not load.
+/// does not load. A `terms.allow` that exempts every spelling is a load error under the
+/// generated rule's label, as it was when the rule loaded from a file.
 pub fn spelling_rules(
     pack: &PackId,
     base: &RuleSet,
@@ -352,13 +367,17 @@ pub fn spelling_rules(
     let file = PathBuf::from(
         crate::messages::EngineDetails::LocaleSourceLabel { tag: tag.into() }.to_string(),
     );
-    RuleSet::from_categories(
-        pack,
-        [(file, category(category_of_base, &spelling))],
-        options,
-    )
-    .map(Some)
-    .map_err(LocaleError::Load)
+    let category = category(category_of_base, &spelling).map_err(|reason| {
+        LocaleError::Load(LoadErrors::from(LoadError {
+            file: file.clone(),
+            line: None,
+            rule: None,
+            kind: LoadErrorKind::Parse(reason),
+        }))
+    })?;
+    RuleSet::from_categories(pack, [(file, category)], options)
+        .map(Some)
+        .map_err(LocaleError::Load)
 }
 
 #[cfg(test)]
