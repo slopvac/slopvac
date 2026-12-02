@@ -682,10 +682,6 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-oci-upload-location")]
     #[text("upload response without Location")]
     OciUploadLocation,
-    /// A write answer does not name the digest that the registry stored.
-    #[code("plugins-oci-digest-header")]
-    #[text("write response without Docker-Content-Digest")]
-    OciDigestHeader,
     /// An upload target is on another host.
     #[code("plugins-oci-upload-host")]
     #[text("upload target is on another host")]
@@ -1605,10 +1601,6 @@ mod tests {
             ),
             (P::OciTokenJson, "token response is not JSON"),
             (P::OciUploadLocation, "upload response without Location"),
-            (
-                P::OciDigestHeader,
-                "write response without Docker-Content-Digest",
-            ),
             (P::OciUploadHost, "upload target is on another host"),
             (
                 P::OciRegistryUnsafe,

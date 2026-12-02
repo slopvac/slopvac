@@ -1402,7 +1402,6 @@ plugins-oci-config-size text
 plugins-oci-credential text
 plugins-oci-denied text
 plugins-oci-digest-algorithm text
-plugins-oci-digest-header text
 plugins-oci-digest-hex text
 plugins-oci-digest-mismatch text
 plugins-oci-docker-config text

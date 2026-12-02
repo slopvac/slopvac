@@ -951,7 +951,15 @@ impl Client {
         if status != 201 {
             return Err(Self::deny_or_status(&put, status));
         }
-        stored_digest(&resp, &desc.digest)?;
+        if stored_digest(&resp, &desc.digest)? == Confirmed::Absent {
+            // The spec does not require the header. A content-addressed registry answers 200 for
+            // this digest only when it holds these bytes.
+            let seen = self.call(r, "pull,push", "HEAD", &head, &[], None)?;
+            let status = seen.status().as_u16();
+            if status != 200 {
+                return Err(Self::deny_or_status(&head, status));
+            }
+        }
         Ok(desc)
     }
 
@@ -992,33 +1000,69 @@ impl Client {
             return Err(Self::deny_or_status(&url, status));
         }
         let digest = Digest::of(body);
-        stored_digest(&resp, &digest)?;
+        if stored_digest(&resp, &digest)? == Confirmed::Absent {
+            // The spec does not require the header. Read the tag back: it must hold the bytes
+            // that were sent.
+            let mut seen = self.call(
+                r,
+                "pull",
+                "GET",
+                &url,
+                &[("Accept", MANIFEST_ACCEPT.into())],
+                None,
+            )?;
+            let status = seen.status().as_u16();
+            if status != 200 {
+                return Err(Self::deny_or_status(&url, status));
+            }
+            check_declared_length(
+                &seen,
+                MAX_MANIFEST_BYTES as u64,
+                crate::messages::transport::TransportPhrase::OciManifest.as_static(),
+            )?;
+            let stored = read_limited(
+                seen.body_mut(),
+                MAX_MANIFEST_BYTES,
+                crate::messages::transport::TransportPhrase::OciManifest.as_static(),
+            )?;
+            let actual = Digest::of(&stored);
+            if actual != digest {
+                return Err(OciError::DigestMismatch {
+                    expected: digest.to_string(),
+                    actual: actual.to_string(),
+                });
+            }
+        }
         Ok(digest)
     }
 }
 
-/// Check that a write stored the bytes that were sent: the `Docker-Content-Digest` header of
-/// the answer must name `sent`. A registry that omits the header, or names other bytes, did
-/// not confirm the write.
-fn stored_digest(resp: &Response<Body>, sent: &Digest) -> Result<(), OciError> {
-    let named = resp
+/// Whether a write answer confirmed the bytes that were sent.
+#[derive(Debug, PartialEq, Eq)]
+enum Confirmed {
+    /// The `Docker-Content-Digest` header names the bytes that were sent.
+    Header,
+    /// The answer has no header. The spec does not require one, so the caller reads the write back.
+    Absent,
+}
+
+/// Check the `Docker-Content-Digest` header of a write answer against `sent`. A header that
+/// names other bytes is an error. A missing header is [`Confirmed::Absent`].
+fn stored_digest(resp: &Response<Body>, sent: &Digest) -> Result<Confirmed, OciError> {
+    let Some(named) = resp
         .headers()
         .get("docker-content-digest")
         .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| {
-            OciError::Invalid(
-                crate::messages::transport::TransportPhrase::OciDigestHeader
-                    .as_static()
-                    .into(),
-            )
-        })?;
+    else {
+        return Ok(Confirmed::Absent);
+    };
     if named != sent.to_string() {
         return Err(OciError::DigestMismatch {
             expected: sent.to_string(),
             actual: named.to_owned(),
         });
     }
-    Ok(())
+    Ok(Confirmed::Header)
 }
 
 /// The `rel="next"` target of a paginated response, resolved against `url`.

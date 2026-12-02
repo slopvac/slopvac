@@ -1045,10 +1045,7 @@ fn a_blob_write_without_a_digest_header_is_read_back_by_digest(#[case] stores: b
         assert_eq!(result.unwrap().digest, Digest::of(b"data"));
     } else {
         let err = result.unwrap_err();
-        assert!(
-            matches!(err, OciError::Status { status: 404, .. }),
-            "{err:?}"
-        );
+        assert!(matches!(err, OciError::NotFound(_)), "{err:?}");
     }
     let heads: Vec<_> = server
         .requests()
