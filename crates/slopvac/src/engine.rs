@@ -1735,7 +1735,7 @@ mod after_discovery {
 mod resolve_tests {
     use super::*;
 
-    /// A link that changes between two canonicalizations would make the shown path name one
+    /// A link that changes between two canonicalization passes would make the shown path name one
     /// file while the config and the read use another. The stand-in canonicalizer names a
     /// different file on each call, as such a link would, so the two paths agree only when
     /// they come from one call.
