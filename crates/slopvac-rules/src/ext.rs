@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fmt;
 use std::hash::Hash;
+use std::marker::PhantomData;
 use std::ops::Deref;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -14,37 +15,90 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// The `x-` keys an object accepts and ignores. Any other unknown key is an error.
 ///
 /// Embed it as `#[serde(flatten)] #[schemars(skip)]` and add `additionalProperties: false`
-/// plus `patternProperties` to the struct's schema.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Extensions;
+/// plus `patternProperties` to the struct's schema. `T` is the struct that embeds it: an
+/// unknown key reports the members of `T`'s schema as the expected ones, in the words of
+/// [`de::Error::unknown_field`], so the loader can name the nearest valid key.
+pub(crate) struct Extensions<T>(PhantomData<fn() -> T>);
 
-impl<'de> Deserialize<'de> for Extensions {
+impl<T> fmt::Debug for Extensions<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Extensions")
+    }
+}
+
+impl<T> Clone for Extensions<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Extensions<T> {}
+
+impl<T> Default for Extensions<T> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<T> PartialEq for Extensions<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl<T> Eq for Extensions<T> {}
+
+impl<T> Hash for Extensions<T> {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+
+/// The member names of `T`'s schema, in schema order.
+fn members<T: JsonSchema>() -> Vec<String> {
+    let schema = T::json_schema(&mut SchemaGenerator::default());
+    schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+        .map(|p| p.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// The error [`de::Error::unknown_field`] would give for `key`, with owned names.
+fn unknown_field<E: de::Error>(key: &str, expected: &[String]) -> E {
+    if expected.is_empty() {
+        return E::custom(format_args!("unknown field `{key}`, there are no fields"));
+    }
+    let names: Vec<String> = expected.iter().map(|n| format!("`{n}`")).collect();
+    E::custom(format_args!(
+        "unknown field `{key}`, expected one of {}",
+        names.join(", ")
+    ))
+}
+
+impl<'de, T: JsonSchema> Deserialize<'de> for Extensions<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            type Value = Extensions;
+        struct V<T>(PhantomData<fn() -> T>);
+        impl<'de, T: JsonSchema> Visitor<'de> for V<T> {
+            type Value = Extensions<T>;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("only `x-` extension keys")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Extensions, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Extensions<T>, A::Error> {
                 while let Some(key) = map.next_key::<String>()? {
                     if !key.starts_with("x-") {
-                        return Err(de::Error::custom(format!(
-                            "unknown field `{key}` (extension keys start with `x-`)"
-                        )));
+                        return Err(unknown_field(&key, &members::<T>()));
                     }
                     map.next_value::<IgnoredAny>()?;
                 }
-                Ok(Extensions)
+                Ok(Extensions::default())
             }
         }
-        deserializer.deserialize_map(V)
+        deserializer.deserialize_map(V(PhantomData))
     }
 }
 
-impl Serialize for Extensions {
+impl<T> Serialize for Extensions<T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
         serializer.serialize_map(Some(0))?.end()

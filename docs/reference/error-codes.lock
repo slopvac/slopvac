@@ -2057,6 +2057,8 @@ rules-pattern-invalid text
 rules-pattern-too-long error
 rules-read-failed text
 rules-unavailable error
+rules-unknown-key text
+rules-unknown-key-nearest text
 rules-unsupported-format text
 self-about text
 self-unknown-subcommand text

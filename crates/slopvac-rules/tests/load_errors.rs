@@ -189,11 +189,11 @@ fn a_toml_error_names_its_line() {
 
 #[test]
 fn a_yaml_error_names_its_line() {
-    let text = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    colour: red\n";
+    let text = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    colour: red\n    name: n\n    message: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
     let e = errors(&[("cat.yaml", text.into())]);
     let e = &e.errors()[0];
-    assert!(e.to_string().contains("colour"), "{e}");
-    assert_eq!(e.line, Some(7));
+    assert!(e.to_string().contains("unknown field `colour`"), "{e}");
+    assert_eq!((e.line, e.column), (Some(7), Some(5)));
 }
 
 #[test]
@@ -202,6 +202,65 @@ fn an_unknown_key_is_a_parse_error_with_the_key_in_the_message() {
         .replace("\"rules\"", "\"colour\": 1, \"rules\"");
     let e = errors(&[("cat.json", text)]);
     assert!(e.errors()[0].to_string().contains("unknown field `colour`"));
+}
+
+/// The one-based line and column of the first line that starts with `key`, after its indent.
+fn key_position(text: &str, key: &str) -> (u32, u32) {
+    let (index, line) = text
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.trim_start().starts_with(key))
+        .unwrap();
+    let indent = line.len() - line.trim_start().len();
+    (
+        u32::try_from(index + 1).unwrap(),
+        u32::try_from(indent + 1).unwrap(),
+    )
+}
+
+const TOML_MISSPELLED: &str = "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = \"m\"\n  severty = \"warning\"\nmatch = { kind = \"tokens\", tokens = [\"x\"] }\ncitation = { source = \"s\" }\n";
+
+const JSON_MISSPELLED: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"}\n    }\n  ]\n}\n";
+
+const YAML_MISSPELLED: &str = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    message: m\n    severty: warning\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
+
+#[rstest::rstest]
+#[case::toml("rules/cat.toml", TOML_MISSPELLED, "severty")]
+#[case::json("rules/cat.json", JSON_MISSPELLED, "\"severty\"")]
+#[case::yaml("rules/cat.yaml", YAML_MISSPELLED, "severty")]
+fn a_misspelled_rule_key_names_its_file_line_column_and_the_nearest_valid_key(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] written: &str,
+) {
+    let (line, column) = key_position(text, written);
+    let e = errors(&[(file, text.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert_eq!(
+        e.to_string(),
+        format!(
+            "{file}:{line}:{column}: unknown field `severty`; the nearest valid key is `severity`"
+        )
+    );
+}
+
+#[rstest::rstest]
+#[case::toml(
+    "cat.toml",
+    "schema_version = 3\nid = \"cat\"\n  title = = 1\n",
+    "cat.toml:3:11: "
+)]
+#[case::json("cat.json", "{\n  \"id\": \"cat\",\n  oops\n}", "cat.json:3:3: ")]
+#[case::yaml("cat.yaml", "schema_version: 3\nid: [cat\n", "cat.yaml:2:5: ")]
+fn a_parse_error_names_its_line_and_column(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] prefix: &str,
+) {
+    let e = errors(&[(file, text.to_owned())]);
+    let shown = e.errors()[0].to_string();
+    assert!(shown.starts_with(prefix), "{shown}");
 }
 
 #[test]

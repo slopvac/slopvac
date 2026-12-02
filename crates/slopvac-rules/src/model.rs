@@ -338,7 +338,7 @@ pub struct TokensMatch {
     pub match_all_caps: bool,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<TokensMatch>,
 }
 
 /// A PCRE2 regular expression.
@@ -369,7 +369,7 @@ pub struct PatternMatch {
     pub match_all_caps: bool,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<PatternMatch>,
 }
 
 #[allow(
@@ -474,7 +474,7 @@ pub struct SubstitutionMatch {
     pub match_all_caps: bool,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<SubstitutionMatch>,
 }
 
 /// A counted measurement compared with a threshold. The finding fires when `measured
@@ -492,7 +492,7 @@ pub struct MetricMatch {
     pub comparison: Comparison,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<MetricMatch>,
 }
 
 /// A block-level shape check implemented by the engine and selected by name.
@@ -504,7 +504,7 @@ pub struct StructureMatch {
     pub check: Slug,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<StructureMatch>,
 }
 
 /// Report text that is not written in the named capitalization style. New in 3.0: 2.x
@@ -524,7 +524,7 @@ pub struct CapitalizationMatch {
     pub allowed_words: Option<UniqueVec<NonEmptyString>>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<CapitalizationMatch>,
 }
 
 /// A part-of-speech keyed controlled-vocabulary lookup selected by name (STE rule 1.2).
@@ -536,7 +536,7 @@ pub struct VocabularyMatch {
     pub check: Slug,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<VocabularyMatch>,
 }
 
 /// A check no linter can run. Carried so writing and review guidance read one source. Never
@@ -549,7 +549,7 @@ pub struct JudgementMatch {
     pub question: NonEmptyString,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<JudgementMatch>,
 }
 
 /// The kind of a [`Match`], for filtering rules.
@@ -663,7 +663,7 @@ struct ContextGateFields {
     skip: Option<UniqueVec<ContextTag>>,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<ContextGateFields>,
 }
 
 impl TryFrom<ContextGateFields> for ContextGate {
@@ -704,7 +704,7 @@ struct AppliesToFields {
     genres: Option<UniqueVec<GenreId, 1>>,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<AppliesToFields>,
 }
 
 impl TryFrom<AppliesToFields> for AppliesTo {
@@ -745,7 +745,7 @@ pub struct Exception {
     pub description: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Exception>,
 }
 
 /// Expected finding count, or an inclusive range.
@@ -850,7 +850,7 @@ struct CaseFields {
     note: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<CaseFields>,
 }
 
 impl TryFrom<CaseFields> for Case {
@@ -897,7 +897,7 @@ pub struct Example {
     pub note: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Example>,
 }
 
 /// Where the rule's idea comes from, so a reader can argue with it. Not the runtime
@@ -938,7 +938,7 @@ pub struct Citation {
     pub note: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Citation>,
 }
 
 fn default_text_type() -> slopvac_text::TextType {
@@ -1129,7 +1129,7 @@ struct RuleFields {
     citation: Citation,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<RuleFields>,
 }
 
 impl TryFrom<RuleFields> for Rule {
@@ -1265,5 +1265,5 @@ pub struct Category {
     pub rules: Vec<Rule>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Category>,
 }
