@@ -198,7 +198,7 @@ The host maps a file name to a candidate format by its suffix. A suffix matches 
 | `.drawio.png` | `drawio-png` | A PNG signature. |
 | `.excalidraw.png` | `excalidraw-png` | A PNG signature. |
 | `.png` | Decided by a text-chunk keyword. | A PNG signature. |
-| `.epub` | None. `data.format` is `epub`. | A ZIP package with a stored `mimetype` of `application/epub+zip`, or with neither marker. The EPUB `mimetype` gives `epub` under every suffix in this table. |
+| `.epub` | None. `data.format` is `epub`. | A ZIP package with a stored `mimetype` of `application/epub+zip`, or with neither marker. A stored EPUB `mimetype` gives `epub` under every suffix in this table, also when the package holds `[Content_Types].xml`. |
 | `.pdf` | None. `data.format` is `pdf`. | The header `%PDF-`. |
 
 A name with no suffix in the table is not a binary input, and the text pipeline decides what to do with it. The OpenDocument template suffixes and `-template` mimetypes map to the id of the document form, because the extractor reads both the same way.
@@ -225,9 +225,9 @@ Detection follows these rules:
   | `xltm` | `application/vnd.ms-excel.template.macroEnabled.main+xml` |
 
 - OpenDocument: the stored `mimetype` decides. It must name the format that the name gives, compared exactly. Any other value is `binary-format-mismatch`, except the EPUB `mimetype` of the next rule.
-- The bytes decide for EPUB. A ZIP package with a stored `mimetype` of `application/epub+zip` and no `[Content_Types].xml` is `input-unsupported` with `data.format` `epub` under every name in the table, Office Open XML and OpenDocument names included, and the run exits 2.
-- An Office Open XML or OpenDocument name on a ZIP package with neither marker, or with the marker of the other family, is `binary-format-mismatch`.
-- An `.epub` name on a ZIP package with neither marker, or a `.pdf` name on bytes with the header `%PDF-`, is `input-unsupported` with the `data.format` shown, and the run exits 2. Any other bytes under these names are `binary-format-mismatch`.
+- The bytes decide for EPUB. A ZIP package with a stored `mimetype` of `application/epub+zip` is `input-unsupported` with `data.format` `epub` under every name in the table, Office Open XML and OpenDocument names included, and the run exits 2. The stored EPUB `mimetype` wins over `[Content_Types].xml` and over the name, so a package that holds both markers is `input-unsupported`, not `binary-format-mismatch`. A name with no suffix in the table is not a binary input, even when its bytes are EPUB.
+- An Office Open XML or OpenDocument name on a ZIP package with neither marker, or with the marker of the other family, is `binary-format-mismatch`, except the stored EPUB `mimetype` of the rule above.
+- An `.epub` name on a ZIP package with neither marker, or a `.pdf` name on bytes with the header `%PDF-`, is `input-unsupported` with the `data.format` shown, and the run exits 2. Any other bytes under these names are `binary-format-mismatch`, except the stored EPUB `mimetype`, which gives `epub`.
 - A `.drawio.png` or `.excalidraw.png` name needs only the PNG signature. The name promises a source, so when the extractor finds none, the `no-source` outcome adds `binary-no-source` to the document's `unchecked`, and the run exits 2 (section 5.5.4).
 - A plain `.png` is a binary input only when the user names it, because only its bytes say whether it holds a source. The suffix decides first, so this rule applies only when no longer suffix matched. The host then reads the PNG text chunks in order, and the first known keyword selects the format: `mxfile` gives `drawio-png`, `application/vnd.excalidraw+json` gives `excalidraw-png` and `plantuml` gives `plantuml-png`. A PNG with no known keyword gets the `info` notice `binary-no-source`, and the run exits 0. A malformed PNG, or a budget that runs out while the host reads the chunks, leaves the document incomplete with the `malformed` or `budget` outcome of section 5.5.4, and the run exits 2.
 - Detection reads only the stored `mimetype` entry and `[Content_Types].xml` of a ZIP package, and only the text-chunk keywords of a PNG. It reads no other entry or chunk.
