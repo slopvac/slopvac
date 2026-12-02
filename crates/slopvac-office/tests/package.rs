@@ -124,6 +124,31 @@ fn padding_after_a_deflate_stream_is_malformed() {
     );
 }
 
+/// A deflate stream that never ends is refused. The decoder needs more input, whether the
+/// stream lacks its final block after a sync flush (so the size and checksum match) or is
+/// cut inside it.
+#[rstest]
+#[case::no_final_block(false)]
+#[case::cut_short(true)]
+fn a_deflate_stream_without_its_end_is_malformed(#[case] cut: bool) {
+    let raw = b"<a>text</a>".repeat(100);
+    let data = if cut {
+        let mut whole = fixture::deflate(&raw);
+        whole.pop();
+        whole
+    } else {
+        fixture::deflate_unterminated(&raw)
+    };
+    let item = Item {
+        data,
+        ..Item::deflated(b"a.xml", &raw)
+    };
+    assert_eq!(
+        read_err(&build(&[item]), &Limits::default(), b"a.xml"),
+        malformed(Check::ZipStructure)
+    );
+}
+
 #[rstest]
 #[case::stored(Item { crc: Some(0x1234_5678), ..Item::stored(b"a.xml", b"<a/>") })]
 #[case::deflated(Item { crc: Some(0x1234_5678), ..Item::deflated(b"a.xml", b"<a/>") })]

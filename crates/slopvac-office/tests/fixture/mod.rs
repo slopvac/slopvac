@@ -158,6 +158,18 @@ pub fn deflate(raw: &[u8]) -> Vec<u8> {
     encoder.finish().expect("deflate")
 }
 
+/// The raw deflate stream of `raw` without its final block: the data is all there, after a
+/// sync flush, but the stream never ends.
+pub fn deflate_unterminated(raw: &[u8]) -> Vec<u8> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+    encoder.write_all(raw).expect("deflate");
+    encoder.flush().expect("deflate");
+    let out = encoder.get_ref().clone();
+    // Dropping the encoder would write the final block into its own buffer, not `out`.
+    drop(encoder);
+    out
+}
+
 /// The local header and data of `item`.
 pub fn local_record(item: &Item) -> Vec<u8> {
     let name = item.local_name.as_ref().unwrap_or(&item.name);

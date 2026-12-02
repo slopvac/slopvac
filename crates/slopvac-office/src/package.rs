@@ -1,9 +1,6 @@
 //! The hardened ZIP container: open, list and read entries under the limits.
 
-use std::io::Read;
-
-use flate2::Crc;
-use flate2::bufread::DeflateDecoder;
+use flate2::{Crc, Decompress, FlushDecompress, Status};
 use zip::ZipArchive;
 
 use crate::central::{self, Entry, STORED};
@@ -167,9 +164,12 @@ impl<'a> Package<'a> {
     }
 
     /// Inflate the compressed `data` of `entry` under the read limits.
+    ///
+    /// The decoder runs directly, not through a `Read` adapter, so the end of the stream is
+    /// its own status: the stream must report its end, having consumed exactly `data`.
     fn inflate(&mut self, entry: &Entry, data: &[u8]) -> Result<Vec<u8>> {
         let limits = self.limits;
-        let mut decoder = DeflateDecoder::new(data);
+        let mut inflater = Decompress::new(false);
         let capacity = usize::try_from(entry.declared.min(RESERVE)).unwrap_or(0);
         let mut out = Vec::with_capacity(capacity);
         let mut buf = [0u8; CHUNK];
@@ -180,11 +180,14 @@ impl<'a> Package<'a> {
             let room = entry.declared.saturating_add(1).saturating_sub(got);
             let want = usize::try_from(room).map_or(CHUNK, |room| room.min(CHUNK));
             let window = buf.get_mut(..want).ok_or_else(broken)?;
-            let n = decoder.read(window).map_err(|_| broken())?;
-            if n == 0 {
-                break;
-            }
-            let step = wide(n);
+            let consumed = usize::try_from(inflater.total_in()).map_err(|_| broken())?;
+            let input = data.get(consumed..).ok_or_else(broken)?;
+            let before = inflater.total_out();
+            let status = inflater
+                .decompress(input, window, FlushDecompress::None)
+                .map_err(|_| broken())?;
+            let step = inflater.total_out() - before;
+            let n = usize::try_from(step).map_err(|_| broken())?;
             got = got.saturating_add(step);
             self.read = self.read.saturating_add(step);
             if got > limits.entry_bytes {
@@ -194,7 +197,7 @@ impl<'a> Package<'a> {
                 return Err(ReadError::budget(Budget::Container, limits.container_bytes));
             }
             if got > limits.zip_ratio_grace_bytes
-                && got > decoder.total_in().saturating_mul(limits.zip_ratio)
+                && got > inflater.total_in().saturating_mul(limits.zip_ratio)
             {
                 return Err(ReadError::budget(Budget::ZipRatio, limits.zip_ratio));
             }
@@ -202,8 +205,18 @@ impl<'a> Package<'a> {
                 return Err(broken());
             }
             out.extend_from_slice(window.get(..n).ok_or_else(broken)?);
+            match status {
+                Status::StreamEnd => break,
+                // No output and no input taken: the stream needs bytes that `data` lacks.
+                Status::Ok | Status::BufError
+                    if n == 0 && inflater.total_in() == wide(consumed) =>
+                {
+                    return Err(broken());
+                }
+                Status::Ok | Status::BufError => {}
+            }
         }
-        if decoder.total_in() != wide(data.len()) || got != entry.declared {
+        if inflater.total_in() != wide(data.len()) || got != entry.declared {
             return Err(broken());
         }
         Ok(out)
