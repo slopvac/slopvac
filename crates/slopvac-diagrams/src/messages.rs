@@ -308,7 +308,7 @@ mod tests {
             ]
         );
         let phrases = phrase_entries();
-        assert_eq!(phrases.len(), 32);
+        assert_eq!(phrases.len(), 35);
         assert!(phrases.iter().all(|e| e.kind == Kind::Text));
         assert!(
             phrases

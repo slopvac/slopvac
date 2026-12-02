@@ -32,8 +32,10 @@
 //! A PNG can embed a diagram source in a text chunk. A chunk walker reads it for
 //! [`sniff_png`] and for [`extract_bytes`] with [`Format::DrawioPng`]. It checks the PNG
 //! signature and the CRC of every chunk, and it reads the chunk stream up to `IEND` before
-//! it uses the source, so a bad chunk after the source still fails the file. Bytes after
-//! `IEND` are ignored. It reads `tEXt`, `zTXt` and `iTXt` chunks. The keyword `mxfile`
+//! it uses the source, so a bad chunk after the source still fails the file. The first
+//! chunk must be the one `IHDR`, of 13 bytes, and at least one `IDAT` must come before an
+//! empty `IEND`. Bytes after `IEND` are ignored. It reads `tEXt`, `zTXt` and `iTXt`
+//! chunks. The keyword `mxfile`
 //! marks draw.io, `application/vnd.excalidraw+json` in `tEXt` marks Excalidraw, and
 //! `plantuml` marks `PlantUML`. Other text chunks, such as `Software`, are ignored.
 //!
@@ -410,11 +412,16 @@ fn png_not_read() -> Extraction {
 ///   `docs/contract/plugin-protocol.md`, section 5.5: the host decides from the file name
 ///   whether the run is incomplete. A `.drawio.png` or `.excalidraw.png` promises a source,
 ///   and a plain `.png` does not.
-/// - `Err(ExtractionStatus::Malformed(_))`: no PNG signature, a bad CRC, a truncated chunk,
-///   a chunk length over 2^31 - 1, no `IEND`, a keyword that is empty or over 79 bytes, an
-///   unknown compression method or flag, an `iTXt` chunk cut inside its fields, or two
-///   source chunks, with the same keyword or with different ones. The file is not checked,
-///   whatever its name.
+/// - `Err(ExtractionStatus::Malformed(_))`: the PNG breaks its format:
+///   - no PNG signature, a bad CRC, a truncated chunk, or a chunk length over 2^31 - 1;
+///   - a first chunk that is not `IHDR`, an `IHDR` that is not 13 bytes, or a second
+///     `IHDR`;
+///   - no `IDAT` before `IEND`, an `IEND` with data, or no `IEND`;
+///   - a keyword that is empty or over 79 bytes, an unknown compression method or flag,
+///     or an `iTXt` chunk cut inside its fields;
+///   - two source chunks, with the same keyword or with different ones.
+///
+///   The file is not checked, whatever its name.
 /// - `Err(ExtractionStatus::BudgetExhausted(_))`: more than 10,000 chunks (`png-chunks`) or a
 ///   text chunk over 16 MiB (`png-chunk`). The file is not checked, whatever its name.
 ///
