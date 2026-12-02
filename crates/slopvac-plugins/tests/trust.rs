@@ -2015,6 +2015,11 @@ mod unix_only {
                 files.push((format!("slopvac_plugin/{name}"), data));
             }
         }
+        // A wheel vendors these, and an installed SDK without them refuses to import.
+        for name in ["plugin-protocol.schema.json", "common.schema.json"] {
+            let data = fs::read(pkg.join("../../schemas/v3").join(name)).unwrap();
+            files.push((format!("slopvac_plugin/schemas/{name}"), data));
+        }
         let refs: Vec<(&str, &[u8])> = files
             .iter()
             .map(|(n, d)| (n.as_str(), d.as_slice()))
