@@ -255,3 +255,35 @@ fn the_explanation_reports_a_bad_directive_and_is_incomplete() {
     assert!(stderr.contains("config-unknown-key"), "{stderr}");
     assert!(stderr.contains("doc.md:1:15:"), "{stderr}");
 }
+
+/// The score and the rule ids of `doc.md` under `config`, with the terms file.
+fn score_and_rules(config: &str) -> (f64, Vec<String>) {
+    let (dir, path) = project(config, BODY);
+    let doc = document_at(dir.path(), "doc.md");
+    let score = doc["score"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("no score: {doc}"));
+    (score, rule_ids(&path))
+}
+
+/// A category set to off counts for nothing in the document score, as a zero weight does
+/// (`docs/contract/profiles.md`, M7). The document has no `orwell` finding, so only the weight
+/// of `orwell` tells the runs apart. The high density budget keeps the whole-document score
+/// from masking the weighted category score.
+#[test]
+fn an_off_category_scores_as_a_category_of_weight_zero() {
+    let base = format!("{CONFIG}\n[thresholds]\nmax_total_per_100_words = 1000.0\n");
+    let (on, on_rules) = score_and_rules(&base);
+    let (off, off_rules) = score_and_rules(&format!("{base}\n[categories]\norwell = \"off\"\n"));
+    let (zero, _) = score_and_rules(&format!("{base}\n[categories.orwell]\nweight = 0.0\n"));
+    assert_eq!(on_rules, ["core:terms.casing"]);
+    assert_eq!(off_rules, on_rules);
+    assert!(
+        zero < on,
+        "a zero weight lowers the score: {zero} against {on}"
+    );
+    assert!(
+        (off - zero).abs() < 1e-9,
+        "off scores {off}, weight 0 scores {zero}, on scores {on}"
+    );
+}
