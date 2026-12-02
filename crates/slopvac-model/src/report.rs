@@ -14,6 +14,7 @@ use crate::span::{LineCol, LineColError, Span};
 use crate::values::{
     Density, GenreId, KebabName, NonEmptyString, Score, present, required_nullable,
 };
+use crate::whole::{present_whole, whole};
 
 /// `budget` is always written, as a non-negative number or `null`.
 fn nullable_budget(_: &mut schemars::SchemaGenerator) -> Schema {
@@ -279,7 +280,7 @@ pub struct ConfigSource {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub line: Option<NonZeroUsize>,
@@ -287,7 +288,7 @@ pub struct ConfigSource {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub column: Option<NonZeroUsize>,
@@ -464,16 +465,18 @@ struct FindingWire {
     #[schemars(transform = absent_not_null)]
     span: Option<Span>,
     /// Start line.
+    #[serde(deserialize_with = "whole")]
     #[schemars(range(min = 1))]
     line: usize,
     /// Start column.
+    #[serde(deserialize_with = "whole")]
     #[schemars(range(min = 1))]
     column: usize,
     /// End line; present with `span`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(range(min = 1), transform = absent_not_null)]
     end_line: Option<usize>,
@@ -481,7 +484,7 @@ struct FindingWire {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(range(min = 1), transform = absent_not_null)]
     end_column: Option<usize>,
@@ -576,12 +579,15 @@ impl From<Finding> for FindingWire {
 #[schemars(transform = x_extensions)]
 pub struct AiRegisterSummary {
     /// Findings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub findings: usize,
     /// Errors.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub errors: usize,
     /// Warnings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub warnings: usize,
     /// Findings per 100 words.
@@ -605,15 +611,19 @@ pub struct CategorySummary {
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
     pub category: CategoryName,
     /// Findings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub findings: usize,
     /// Errors.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub errors: usize,
     /// Warnings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub warnings: usize,
     /// Suggestions.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub suggestions: usize,
     /// Findings per 100 words.
@@ -628,21 +638,27 @@ pub struct CategorySummary {
 #[schemars(transform = x_extensions)]
 pub struct RunSummary {
     /// Documents linted.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub documents: usize,
     /// Total words.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub words: usize,
     /// Findings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub findings: usize,
     /// Errors.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub errors: usize,
     /// Warnings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub warnings: usize,
     /// Suggestions.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub suggestions: usize,
     /// Findings per 100 words.
@@ -702,15 +718,19 @@ pub struct CategoryScore {
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
     pub category: CategoryName,
     /// Findings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub findings: usize,
     /// Errors.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub errors: usize,
     /// Warnings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub warnings: usize,
     /// Suggestions.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub suggestions: usize,
     /// Findings per 100 words.
@@ -851,12 +871,15 @@ pub struct Document {
     /// Config layers that applied to this document, lowest priority first.
     pub config_sources: Vec<ConfigSource>,
     /// Words.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub words: usize,
     /// Sentences.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub sentences: usize,
     /// Paragraphs.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub paragraphs: usize,
     /// Findings.
@@ -864,15 +887,19 @@ pub struct Document {
     /// Per-category scores.
     pub categories: Vec<CategoryScore>,
     /// Total findings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub total_findings: usize,
     /// Errors.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub errors: usize,
     /// Warnings.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub warnings: usize,
     /// Suggestions.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub suggestions: usize,
     /// Findings per 100 words.

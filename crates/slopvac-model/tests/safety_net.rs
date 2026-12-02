@@ -17,7 +17,7 @@ mod common;
 
 use std::num::NonZeroUsize;
 
-use common::{corpus, instances, load, patch_layer, published_lint_report, schemas};
+use common::{corpus, instances, integers, load, patch_layer, published_lint_report, schemas};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use serde_json::{Value, json};
@@ -145,9 +145,10 @@ fn every_valid_report_fixture_decodes_and_reserializes_schema_valid() {
             "{} re-serialized invalid",
             path.display()
         );
-        // `origin` must survive the round trip exactly, not just stay schema-valid.
+        // `origin` must survive the round trip exactly, not just stay schema-valid. A whole
+        // number the fixture writes as `6.0` comes back as `6`, the same number.
         assert_eq!(
-            origins(&value),
+            origins(&integers(&value)),
             origins(&out),
             "{} lost or changed an origin",
             path.display()
