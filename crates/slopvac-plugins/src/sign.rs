@@ -41,7 +41,8 @@ pub const ANNOTATION_ID: &str = "dev.slopvac.id";
 pub const ANNOTATION_VERSION: &str = "dev.slopvac.version";
 /// Largest statement the verifier reads.
 pub const MAX_STATEMENT_BYTES: usize = 64 * 1024;
-const MAX_MINISIG_BYTES: usize = 4 * 1024;
+/// Largest signature that sync, the revocation list and publish accept.
+pub const MAX_MINISIG_BYTES: usize = 4 * 1024;
 
 /// Why an artifact failed verification. All of these make `sync` exit 2.
 #[derive(Debug, Error, PartialEq, Eq)]

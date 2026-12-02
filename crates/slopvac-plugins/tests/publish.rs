@@ -363,6 +363,27 @@ fn a_signature_by_a_key_the_trust_store_does_not_pin_is_refused_as_sync_refuses_
     assert_eq!(registry.server.requests().len(), 0);
 }
 
+/// Sync reads a signature of at most 4 KiB. The untrusted comment is not signed, so a valid
+/// signature can carry a long one. Publish must refuse it, or the tag would name an artifact
+/// that nobody can sync.
+#[test]
+fn a_valid_signature_over_the_sync_cap_is_refused_before_it_is_verified() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build(env.project.path(), &registry.destination(), &key, &[]);
+    let minisig = sign(&layout, &key);
+    let (_, rest) = minisig.split_once('\n').unwrap();
+    let long = format!("untrusted comment: {}\n{rest}", "x".repeat(5000));
+    let read = publish::read_layout(&layout).unwrap();
+    let policy = policy(&registry.server.registry(), &key);
+    read.verify(&minisig, &policy, &env.revocations()).unwrap();
+
+    let err = read.verify(&long, &policy, &env.revocations()).unwrap_err();
+
+    assert_eq!(err.code(), "signature-invalid", "{err:?}");
+}
+
 #[test]
 fn a_signature_that_does_not_cover_the_statement_is_refused() {
     let registry = Registry::start(None);
