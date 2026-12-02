@@ -10,8 +10,9 @@ use std::path::PathBuf;
 
 use slopvac_model::{AiSignal, CategoryId, NonEmptyString, PackId, Severity};
 use slopvac_rules::{
-    AiSignalSource, Category, Citation, CompileOptions, Example, LoadErrorKind, LocalRuleId, Match,
-    Pcre2Pattern, Rule, RuleSet, Scope, SubstitutionMatch, Substitutions, UniqueVec,
+    AiSignalSource, AppliesTo, Case, Category, Citation, CompileOptions, ContextGate, Example,
+    Exception, LoadErrorKind, LocalRuleId, Match, Pcre2Pattern, Rule, RuleSet, Scope, Slug,
+    SubstitutionMatch, Substitutions, UniqueVec, WantRange,
 };
 use slopvac_text::TextType;
 
@@ -122,4 +123,161 @@ fn a_unique_list_refuses_a_repeat_and_a_short_list() {
             .as_slice(),
         ["a", "b"]
     );
+}
+
+/// A rule as a file writes it, with `patch` merged over its top-level keys.
+fn rule_json(patch: &serde_json::Value) -> serde_json::Value {
+    let mut rule = serde_json::json!({
+        "id": "r",
+        "name": "n",
+        "message": "m",
+        "match": {"kind": "substitution", "substitutions": {"colour": "color"}},
+        "citation": {"source": "s"}
+    });
+    for (key, value) in patch.as_object().unwrap() {
+        rule[key] = value.clone();
+    }
+    rule
+}
+
+fn judgement() -> serde_json::Value {
+    serde_json::json!({"match": {"kind": "judgement", "question": "Is it clear?"}})
+}
+
+fn pattern() -> serde_json::Value {
+    serde_json::json!({"match": {"kind": "pattern", "pattern": "colour"}})
+}
+
+fn merged(a: &serde_json::Value, b: &serde_json::Value) -> serde_json::Value {
+    let mut out = a.clone();
+    for (key, value) in b.as_object().unwrap() {
+        out[key] = value.clone();
+    }
+    out
+}
+
+fn case(want: Option<slopvac_rules::Want>, contains: Option<Vec<NonEmptyString>>) -> Case {
+    Case {
+        input: "x".into(),
+        want,
+        contains,
+        absent: None,
+        note: None,
+    }
+}
+
+/// Each check a rule file passes as it is read refuses the same value built in code. `valid`
+/// loads through both entry points; `patch` breaks the file and `break_typed` the typed rule.
+#[rstest::rstest]
+#[case::applies_to_sets_nothing(
+    serde_json::json!({}),
+    serde_json::json!({"applies_to": {}}),
+    |r: &mut Rule| r.applies_to = Some(AppliesTo { modes: None, genres: None }),
+    "applies_to must set `modes` or `genres`",
+    true
+)]
+#[case::contexts_set_nothing(
+    serde_json::json!({}),
+    serde_json::json!({"contexts": {}}),
+    |r: &mut Rule| r.contexts = Some(ContextGate { only: None, skip: None }),
+    "contexts must set `only` or `skip`",
+    true
+)]
+#[case::empty_placeholders(
+    pattern(),
+    serde_json::json!({"match": {"kind": "pattern", "pattern": "colour", "placeholders": {}}}),
+    |r: &mut Rule| match &mut r.match_ {
+        // An empty map, read so the test names no map of a zero-sized value.
+        Match::Pattern(p) => p.placeholders = Some(serde_json::from_str("{}").unwrap()),
+        _ => unreachable!(),
+    },
+    "placeholders must name at least one",
+    true
+)]
+#[case::a_range_with_no_bound(
+    serde_json::json!({}),
+    serde_json::json!({"cases": [{"input": "x", "want": {}}]}),
+    |r: &mut Rule| r.cases = Some(vec![case(
+        Some(slopvac_rules::Want::Range(WantRange { min: None, max: None })),
+        None,
+    )]),
+    "a range needs `min` or `max`",
+    // The file reads `want` as an untagged enum, which reports its own message.
+    false
+)]
+#[case::an_empty_contains(
+    serde_json::json!({}),
+    serde_json::json!({"cases": [{"input": "x", "contains": []}]}),
+    |r: &mut Rule| r.cases = Some(vec![case(None, Some(vec![]))]),
+    "`contains` and `absent` need at least one string",
+    true
+)]
+#[case::a_case_that_expects_nothing(
+    serde_json::json!({}),
+    serde_json::json!({"cases": [{"input": "x"}]}),
+    |r: &mut Rule| r.cases = Some(vec![case(None, None)]),
+    "a case needs `want`, `contains` or `absent`",
+    true
+)]
+#[case::a_judgement_that_warns(
+    judgement(),
+    merged(&judgement(), &serde_json::json!({"severity": "warning"})),
+    |r: &mut Rule| r.severity = Severity::Warning,
+    "a judgement rule's severity must be `suggestion`",
+    true
+)]
+#[case::a_judgement_with_exceptions(
+    judgement(),
+    merged(&judgement(), &serde_json::json!({"exceptions": [{"name": "quote"}]})),
+    |r: &mut Rule| r.exceptions = Some(
+        UniqueVec::new(vec![Exception::new(Slug::new("quote").unwrap(), None)]).unwrap(),
+    ),
+    "a judgement rule declares no exceptions",
+    true
+)]
+#[case::a_judgement_with_cases(
+    judgement(),
+    merged(&judgement(), &serde_json::json!({"cases": [{"input": "x", "want": 0}]})),
+    |r: &mut Rule| r.cases = Some(vec![case(Some(slopvac_rules::Want::Count(0)), None)]),
+    "a judgement rule declares no cases",
+    true
+)]
+fn a_check_on_read_refuses_the_typed_value_too(
+    #[case] valid: serde_json::Value,
+    #[case] patch: serde_json::Value,
+    #[case] break_typed: fn(&mut Rule),
+    #[case] message: &str,
+    #[case] file_says_it: bool,
+) {
+    let doc = |rule: serde_json::Value| {
+        serde_json::json!({
+            "schema_version": 3, "id": "cat", "title": "t", "description": "d", "rules": [rule]
+        })
+        .to_string()
+    };
+    let from_file = |rule| {
+        RuleSet::from_sources(
+            &PackId::new("core").unwrap(),
+            [(PathBuf::from("cat.json"), doc(rule))],
+            &CompileOptions::default(),
+        )
+    };
+    from_file(rule_json(&valid)).unwrap();
+    let file_err = from_file(rule_json(&patch)).unwrap_err();
+    let LoadErrorKind::Parse(reason) = &file_err.errors()[0].kind else {
+        panic!("the file is not refused on read: {file_err:?}");
+    };
+    assert_eq!(reason.contains(message), file_says_it, "{reason}");
+
+    let mut typed: Rule = serde_json::from_value(rule_json(&valid)).unwrap();
+    load(vec![("generated", category("cat", vec![typed.clone()]))]).unwrap();
+    break_typed(&mut typed);
+    let err = load(vec![("generated", category("cat", vec![typed]))]).unwrap_err();
+    let [e] = err.errors() else {
+        panic!("expected one error, got {err:?}");
+    };
+    assert_eq!(e.file, PathBuf::from("generated"));
+    assert_eq!(e.rule.as_deref(), Some("cat.r"));
+    assert_eq!(e.line, None);
+    assert_eq!(e.kind, LoadErrorKind::Parse(message.to_owned()));
 }

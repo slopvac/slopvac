@@ -380,10 +380,28 @@ fn non_empty_placeholders<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<BTreeMap<PlaceholderName, PlaceholderSource>>, D::Error> {
     let map = BTreeMap::deserialize(deserializer)?;
+    check_placeholders(&map).map_err(de::Error::custom)?;
+    Ok(Some(map))
+}
+
+#[allow(
+    clippy::zero_sized_map_values,
+    reason = "`PlaceholderSource` gains variants when a second source appears"
+)]
+fn check_placeholders(map: &BTreeMap<PlaceholderName, PlaceholderSource>) -> Result<(), String> {
     if map.is_empty() {
-        Err(de::Error::custom("placeholders must name at least one"))
+        Err("placeholders must name at least one".into())
     } else {
-        Ok(Some(map))
+        Ok(())
+    }
+}
+
+impl PatternMatch {
+    /// The check a file's `placeholders` map passes on read: it names at least one.
+    fn check(&self) -> Result<(), String> {
+        self.placeholders
+            .as_ref()
+            .map_or(Ok(()), check_placeholders)
     }
 }
 
@@ -699,13 +717,22 @@ struct ContextGateFields {
 impl TryFrom<ContextGateFields> for ContextGate {
     type Error = String;
     fn try_from(f: ContextGateFields) -> Result<Self, String> {
-        if f.only.is_none() && f.skip.is_none() {
-            return Err("contexts must set `only` or `skip`".into());
-        }
-        Ok(Self {
+        let gate = Self {
             only: f.only,
             skip: f.skip,
-        })
+        };
+        gate.check()?;
+        Ok(gate)
+    }
+}
+
+impl ContextGate {
+    /// The check a file's `contexts` passes on read: it sets `only` or `skip`.
+    fn check(&self) -> Result<(), String> {
+        if self.only.is_none() && self.skip.is_none() {
+            return Err("contexts must set `only` or `skip`".into());
+        }
+        Ok(())
     }
 }
 
@@ -740,13 +767,22 @@ struct AppliesToFields {
 impl TryFrom<AppliesToFields> for AppliesTo {
     type Error = String;
     fn try_from(f: AppliesToFields) -> Result<Self, String> {
-        if f.modes.is_none() && f.genres.is_none() {
-            return Err("applies_to must set `modes` or `genres`".into());
-        }
-        Ok(Self {
+        let applies = Self {
             modes: f.modes,
             genres: f.genres,
-        })
+        };
+        applies.check()?;
+        Ok(applies)
+    }
+}
+
+impl AppliesTo {
+    /// The check a file's `applies_to` passes on read: it sets `modes` or `genres`.
+    fn check(&self) -> Result<(), String> {
+        if self.modes.is_none() && self.genres.is_none() {
+            return Err("applies_to must set `modes` or `genres`".into());
+        }
+        Ok(())
     }
 }
 
@@ -830,13 +866,22 @@ struct WantRangeFields {
 impl TryFrom<WantRangeFields> for WantRange {
     type Error = String;
     fn try_from(f: WantRangeFields) -> Result<Self, String> {
-        if f.min.is_none() && f.max.is_none() {
-            return Err("a range needs `min` or `max`".into());
-        }
-        Ok(Self {
+        let range = Self {
             min: f.min,
             max: f.max,
-        })
+        };
+        range.check()?;
+        Ok(range)
+    }
+}
+
+impl WantRange {
+    /// The check a file's range passes on read: it sets `min` or `max`.
+    fn check(&self) -> Result<(), String> {
+        if self.min.is_none() && self.max.is_none() {
+            return Err("a range needs `min` or `max`".into());
+        }
+        Ok(())
     }
 }
 
@@ -899,20 +944,38 @@ struct CaseFields {
 impl TryFrom<CaseFields> for Case {
     type Error = String;
     fn try_from(f: CaseFields) -> Result<Self, String> {
-        let empty = |l: &Option<Vec<NonEmptyString>>| l.as_ref().is_some_and(Vec::is_empty);
-        if empty(&f.contains) || empty(&f.absent) {
-            return Err("`contains` and `absent` need at least one string".into());
-        }
-        if f.want.is_none() && f.contains.is_none() && f.absent.is_none() {
-            return Err("a case needs `want`, `contains` or `absent`".into());
-        }
-        Ok(Self {
+        let case = Self {
             input: f.input,
             want: f.want,
             contains: f.contains,
             absent: f.absent,
             note: f.note,
-        })
+        };
+        case.check_lists()?;
+        Ok(case)
+    }
+}
+
+impl Case {
+    /// The checks a file's case passes on read: `contains` and `absent` are not empty, and
+    /// one of `want`, `contains` and `absent` is set.
+    fn check_lists(&self) -> Result<(), String> {
+        let empty = |l: &Option<Vec<NonEmptyString>>| l.as_ref().is_some_and(Vec::is_empty);
+        if empty(&self.contains) || empty(&self.absent) {
+            return Err("`contains` and `absent` need at least one string".into());
+        }
+        if self.want.is_none() && self.contains.is_none() && self.absent.is_none() {
+            return Err("a case needs `want`, `contains` or `absent`".into());
+        }
+        Ok(())
+    }
+
+    /// [`Case::check_lists`] and the range check of `want`.
+    fn check(&self) -> Result<(), String> {
+        if let Some(Want::Range(range)) = &self.want {
+            range.check()?;
+        }
+        self.check_lists()
     }
 }
 
@@ -1151,6 +1214,51 @@ impl Rule {
     pub fn exceptions(&self) -> &[Exception] {
         self.exceptions.as_ref().map_or(&[], UniqueVec::as_slice)
     }
+
+    /// The checks a rule file passes on read that the Rust types do not enforce, so a rule
+    /// built in code obeys them too. Reading a file runs each one where its value is read, with
+    /// the same message; this runs them all on a built rule.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        check_judgement(
+            &self.match_,
+            Some(self.severity),
+            self.exceptions.as_ref(),
+            self.cases.as_deref(),
+        )?;
+        if let Match::Pattern(pattern) = &self.match_ {
+            pattern.check()?;
+        }
+        if let Some(contexts) = &self.contexts {
+            contexts.check()?;
+        }
+        if let Some(applies_to) = &self.applies_to {
+            applies_to.check()?;
+        }
+        self.cases().iter().try_for_each(Case::check)
+    }
+}
+
+/// A judgement rule is a suggestion and declares no exceptions or cases. A file may leave the
+/// severity out.
+fn check_judgement(
+    match_: &Match,
+    severity: Option<Severity>,
+    exceptions: Option<&UniqueVec<Exception>>,
+    cases: Option<&[Case]>,
+) -> Result<(), String> {
+    if !matches!(match_, Match::Judgement(_)) {
+        return Ok(());
+    }
+    if severity.is_some_and(|s| s != Severity::Suggestion) {
+        return Err("a judgement rule's severity must be `suggestion`".into());
+    }
+    if exceptions.is_some_and(|e| !e.is_empty()) {
+        return Err("a judgement rule declares no exceptions".into());
+    }
+    if cases.is_some_and(|c| !c.is_empty()) {
+        return Err("a judgement rule declares no cases".into());
+    }
+    Ok(())
 }
 
 /// A [`Rule`] as read: `severity` may be absent, and a judgement rule then gets `suggestion`.
@@ -1210,20 +1318,18 @@ struct RuleFields {
 impl TryFrom<RuleFields> for Rule {
     type Error = String;
     fn try_from(f: RuleFields) -> Result<Self, String> {
+        check_judgement(
+            &f.match_,
+            f.severity,
+            f.exceptions.as_ref(),
+            f.cases.as_deref(),
+        )?;
         let judgement = matches!(f.match_, Match::Judgement(_));
-        let severity = match (judgement, f.severity) {
-            (true, None | Some(Severity::Suggestion)) => Severity::Suggestion,
-            (true, Some(_)) => {
-                return Err("a judgement rule's severity must be `suggestion`".into());
-            }
-            (false, s) => s.unwrap_or(Severity::Warning),
-        };
-        if judgement && f.exceptions.as_ref().is_some_and(|e| !e.is_empty()) {
-            return Err("a judgement rule declares no exceptions".into());
-        }
-        if judgement && f.cases.as_ref().is_some_and(|c| !c.is_empty()) {
-            return Err("a judgement rule declares no cases".into());
-        }
+        let severity = f.severity.unwrap_or(if judgement {
+            Severity::Suggestion
+        } else {
+            Severity::Warning
+        });
         Ok(Self {
             schema_version: f.schema_version,
             id: f.id,

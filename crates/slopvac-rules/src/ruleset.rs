@@ -285,7 +285,10 @@ impl RuleSet {
     /// `label` stands where a file path would: errors name it. The categories take the same
     /// path as loaded files: duplicate ids, entry and pattern limits, pattern compilation and
     /// rule examples are checked, and report the same errors. The values are already typed, so
-    /// nothing is serialized and parsed again.
+    /// nothing is serialized and parsed again, and the checks a file passes as it is read run
+    /// on each rule: a judgement rule's constraints, a `contexts` or `applies_to` that sets
+    /// neither key, an empty `placeholders` map, and a case or range that names nothing. Each
+    /// failure is a [`LoadErrorKind::Parse`] with the message the file loader gives.
     ///
     /// # Errors
     /// As [`RuleSet::load_dir`], except that no file can fail to read or parse.
@@ -537,6 +540,11 @@ fn load_rules(
         };
         if !seen.insert(local.clone()) {
             errors.push(error(LoadErrorKind::DuplicateRule(local.to_string())));
+            continue;
+        }
+        // A file's rule passed these checks as it was read; a typed rule has not.
+        if let Err(reason) = rule.check() {
+            errors.push(error(LoadErrorKind::Parse(reason)));
             continue;
         }
         if entry_count(&rule.match_) > MAX_RULE_ENTRIES {
