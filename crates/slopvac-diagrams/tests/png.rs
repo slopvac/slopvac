@@ -390,6 +390,36 @@ fn a_corrupt_payload_is_malformed(#[case] source: Vec<u8>, #[case] reason: &'sta
     assert_eq!(ex.fragments, []);
 }
 
+/// `encodeURIComponent` of `xml`, the way draw.io stores it in a text chunk.
+fn percent(xml: &str) -> Vec<u8> {
+    xml.bytes()
+        .flat_map(|b| {
+            if b.is_ascii_alphanumeric() {
+                vec![b]
+            } else {
+                format!("%{b:02X}").into_bytes()
+            }
+        })
+        .collect()
+}
+
+/// One page whose only label is the internal entity `&e;`, declared as `Expanded`.
+const ENTITY_FILE: &str = "<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+/// A DOCTYPE that declares nothing, before a page whose one label is `Kept`.
+const DOCTYPE_FILE: &str = "<!DOCTYPE mxfile><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+
+#[rstest]
+#[case::text_entity(text("mxfile", &percent(ENTITY_FILE)))]
+#[case::text_doctype(text("mxfile", &percent(DOCTYPE_FILE)))]
+#[case::ztxt_entity(ztxt("mxfile", 0, &zlib(&percent(ENTITY_FILE))))]
+#[case::itxt_entity(itxt("mxfile", 0, 0, &percent(ENTITY_FILE)))]
+#[case::itxt_compressed_entity(itxt("mxfile", 1, 0, &zlib(&percent(ENTITY_FILE))))]
+fn an_mxfile_with_a_doctype_or_an_internal_entity_is_refused(#[case] source: Vec<u8>) {
+    let ex = drawio(&png(&[source]), 0);
+    assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+    assert_eq!(ex.fragments, []);
+}
+
 fn idat_with_bad_crc() -> Vec<u8> {
     let mut idat = chunk(*b"IDAT", b"pixels");
     *idat.last_mut().unwrap() ^= 1;

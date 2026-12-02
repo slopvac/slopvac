@@ -548,6 +548,40 @@ mod tests {
             ExtractionStatus::Malformed("invalid XML")
         );
     }
+
+    /// One page whose only label is the internal entity `&e;`, declared as `Expanded`.
+    const ENTITY_FILE: &str = "<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// A DOCTYPE that declares nothing, before a page whose one label is `Kept`.
+    const DOCTYPE_FILE: &str = "<!DOCTYPE mxfile><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+
+    /// Assert that `ex` was refused as invalid XML and kept no fragment.
+    fn refused(ex: &crate::Extraction, name: &str) {
+        assert_eq!(
+            ex.status,
+            ExtractionStatus::Malformed("invalid XML"),
+            "{name}"
+        );
+        assert_eq!(ex.fragments, [], "{name}");
+    }
+
+    #[test]
+    fn a_plain_file_with_a_doctype_or_an_internal_entity_is_refused() {
+        refused(&extract(Format::Drawio, ENTITY_FILE, 0), "entity");
+        refused(&extract(Format::Drawio, DOCTYPE_FILE, 0), "doctype");
+    }
+
+    #[test]
+    fn an_svg_content_attribute_with_a_doctype_is_refused() {
+        for (name, inner) in [("entity", ENTITY_FILE), ("doctype", DOCTYPE_FILE)] {
+            let escaped = inner
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;");
+            let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{escaped}\"/>");
+            refused(&extract(Format::DrawioSvg, &svg, 0), name);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -592,6 +626,15 @@ mod limit_tests {
             write!(body, "<diagram name=\"P{i}\">{p}</diagram>").unwrap();
         }
         format!("<mxfile>{body}</mxfile>")
+    }
+
+    #[test]
+    fn a_compressed_page_with_a_doctype_is_refused() {
+        let page =
+            format!("<!DOCTYPE m [<!ENTITY e \"Expanded\">]>{}", model(1)).replace("L0", "&e;");
+        let ex = extract_xml(&file(&[compressed_page(&page)]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(ex.fragments, []);
     }
 
     #[test]
