@@ -880,6 +880,14 @@
       "retired": true
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "plugin-content-not-applied",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "A synced plugin provides files that the run does not apply."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "plugin-declaration-mismatch",
       "kind": "error",
@@ -1224,6 +1232,14 @@
       "summary": "No common protocol version."
     },
     {
+      "catalog": "reference",
+      "code": "reference-stale",
+      "kind": "error",
+      "retired": false,
+      "source": "ReferenceText",
+      "summary": "`--check` found the file missing or different from the generated reference."
+    },
+    {
       "catalog": "cli io",
       "code": "removed-option",
       "kind": "error",
@@ -1317,7 +1333,7 @@
       "kind": "error",
       "retired": false,
       "source": "ReportError",
-      "summary": "The GitHub CLI (`gh`) was not found."
+      "summary": "No trusted `PATH` directory holds the GitHub CLI (`gh`)."
     },
     {
       "catalog": "report issue",

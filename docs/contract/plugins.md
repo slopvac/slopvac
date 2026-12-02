@@ -24,7 +24,7 @@ Each file type has a schema in `schemas/v3/`, and the schema holds the field des
 | blocklist files | [`blocklist`](../../schemas/v3/blocklist.schema.json) | YAML, TOML or JSON (`.yml`, `.yaml`, `.toml` or `.json`; the suffix picks the format). The opt-in vocabulary check reads them. |
 | `.slopvac/plugins.lock` | [`plugins-lock`](../../schemas/v3/plugins-lock.schema.json) | Written by `slopvac plugins sync`. |
 
-Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
+Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. `slopvac lint` applies the rule categories of a synced plugin and no other file that it provides. A plugin that the root config lists may provide a style, genre, terms, tagger or blocklist file. Then `lint` reports the warning notice `plugin-content-not-applied` for that plugin, and the run exits 2. `slopvac lint --explain-config` lists the same plugins and kinds, and exits 0. The `prime` snippets are not lint content, and `slopvac prime` reads them. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
 
 ## 2. Manifest
 
@@ -42,6 +42,8 @@ Every file carries `schema_version = 3`. Unknown keys are errors, and keys with 
 A style sets levels for categories and rules, and may bring terms. A style has no id: its name is the file name without the extension, qualified by the plugin id. A category entry is a bare level or a table with `severity`, `minimum_severity`, `max_per_100_words` and `weight`. `max_per_100_words = "none"` clears a budget that a lower layer set. 2.x had no way to unset a field, and 3.0 adds this one because a profile override must be able to drop a budget. The host applies `extends` in the order listed. Then it applies the style. When a config lists two or more styles, the last one wins. A rule entry beats a category entry in the same style.
 
 `conflicts` names styles that must not be active with this one. When both are active, the run reports `style-conflict` as a notice with both names and uses the order rule above. Both styles stay active, and the notice is the only effect.
+
+A load checks every style file that a plugin lists, before any config resolves a style. The check refuses a file that is not valid TOML or breaks the style schema. It also refuses a file that sets a key that only a core style may set, such as `genre_settings` (config.md, section 1.1). The run then exits 2 with the config code of the first problem, such as `config-unknown-key`, and nothing from the plugin loads. The message names the plugin and the file, and quotes nothing from the file.
 
 ## 4. Genres
 

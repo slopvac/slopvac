@@ -319,7 +319,7 @@ pub const ARTIFACTS: &[Artifact] = &[
              text beyond the setting values that the front matter and inline directives set. \
              Semantics are specified in docs/contract/config.md, section 1.4.1.",
         ),
-        imports: &["common.schema.json"],
+        imports: &["common.schema.json", "lint-report.schema.json"],
         inline: &[],
         keep: &[],
         build: explain_config,

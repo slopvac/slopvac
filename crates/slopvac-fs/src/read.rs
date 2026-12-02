@@ -1,7 +1,7 @@
 //! Reads of regular files within a cap, confined and without following links.
 
 use std::ffi::OsStr;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read as _};
 use std::path::Path;
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
@@ -81,7 +81,7 @@ pub fn read_capped_regular_in_with(
         &ancestors,
         name,
         rel,
-        cap,
+        Limit::Refuse(cap),
         opts.reject_multiply_linked,
     )
 }
@@ -98,6 +98,20 @@ pub fn read_capped_regular_to_string_in(root: &Dir, rel: &Path, cap: u64) -> Res
 /// are those of [`read_capped_regular_in`], except that a hard-linked file is accepted unless
 /// [`ReadOptions::reject_multiply_linked`] is set.
 pub fn read_capped_regular(path: &Path, cap: u64, opts: ReadOptions) -> Result<Vec<u8>> {
+    read_in_parent(path, Limit::Refuse(cap), opts)
+}
+
+/// Read at most the first `limit` bytes of the regular file at `path`.
+///
+/// The file is opened and checked as by [`read_capped_regular`]. A larger file is not refused:
+/// the read stops after `limit` bytes, so memory stays bounded by `limit` bytes. A caller that
+/// compares a file with known bytes reads one byte more than it holds, to tell a longer file
+/// from an equal one.
+pub fn read_regular_prefix(path: &Path, limit: u64, opts: ReadOptions) -> Result<Vec<u8>> {
+    read_in_parent(path, Limit::Prefix(limit), opts)
+}
+
+fn read_in_parent(path: &Path, limit: Limit, opts: ReadOptions) -> Result<Vec<u8>> {
     let Some(name) = path.file_name() else {
         return Err(unsafe_path(path));
     };
@@ -107,7 +121,16 @@ pub fn read_capped_regular(path: &Path, cap: u64, opts: ReadOptions) -> Result<V
         .unwrap_or_else(|| Path::new("."));
     let dir =
         Dir::open_ambient_dir(dir, ambient_authority()).map_err(|e| classify_open(&e, path))?;
-    read_in(&dir, &[], name, path, cap, opts.reject_multiply_linked)
+    read_in(&dir, &[], name, path, limit, opts.reject_multiply_linked)
+}
+
+/// How [`read_in`] treats a file over its byte limit.
+#[derive(Clone, Copy)]
+enum Limit {
+    /// Refuse the file with [`InputKind::TooLarge`].
+    Refuse(u64),
+    /// Return the first bytes of the file, up to the limit.
+    Prefix(u64),
 }
 
 /// [`read_capped_regular`] returning the content as UTF-8, or [`InputKind::NotUtf8`].
@@ -128,7 +151,7 @@ fn read_in(
     ancestors: &[&OsStr],
     name: &OsStr,
     report: &Path,
-    cap: u64,
+    limit: Limit,
     reject_links: bool,
 ) -> Result<Vec<u8>> {
     let mut dir = root
@@ -153,11 +176,23 @@ fn read_in(
     if reject_links && meta.nlink() > 1 {
         return Err(Error::input(InputKind::MultiplyLinked, report, None));
     }
-    if meta.len() > cap {
+    if let Limit::Refuse(cap) = limit
+        && meta.len() > cap
+    {
         return Err(Error::input(InputKind::TooLarge, report, None));
     }
     clear_nonblocking(&file).map_err(|e| Error::input(InputKind::Io, report, Some(&e)))?;
-    read_capped(file, cap).map_err(|e| match e {
+    let read = match limit {
+        Limit::Refuse(cap) => read_capped(file, cap),
+        Limit::Prefix(limit) => {
+            let mut buf = Vec::new();
+            file.take(limit)
+                .read_to_end(&mut buf)
+                .map(|_| buf)
+                .map_err(|e| Error::read(&e))
+        }
+    };
+    read.map_err(|e| match e {
         Error::CapExceeded { .. } => Error::input(InputKind::TooLarge, report, None),
         Error::Read { source } => Error::input(InputKind::Io, report, Some(&source)),
         other => other,
