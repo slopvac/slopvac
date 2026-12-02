@@ -38,6 +38,28 @@ The release-please token matters. A tag that the default `GITHUB_TOKEN` creates 
 
 A tag with major version below 3 does not go through dist. The `publish-legacy-release` job publishes the release that release-please made, so a 2.x release ends as it did when release-please published it directly. Right before it publishes, the job runs the same tag protection as the dist path: the ruleset check, then `verify-tag` (the remote tag must still equal the workflow commit). It also runs `release_provenance.py check-draft`, which reads the release read-only and fails unless it is unpublished and its author is `github-actions[bot]` or `<slug>[bot]`, where the repository variable `RELEASE_APP_SLUG` holds the release-please App's slug. When release-please runs with the App token, its releases are authored by `<slug>[bot]`, so `RELEASE_APP_SLUG` is required: without it the legacy publish job stops at `check-draft` and the 2.x release stays unpublished. The candidate gate does not apply to 2.x. The 2.x PyPI flow (`just release X.Y.Z`, then `publish-lint.yml`) is unchanged. The `route` job fails on a tag it cannot parse instead of skipping the checks.
 
+### Plugin versions
+
+Each first-party plugin in `plugins/<name>/` has its own version and its own release PR. `scripts/sync_release_please_crates.py` generates one release-please package per directory that holds a `slopvac-plugin.toml`. Name the directory after the manifest `id`, using a name that fits the plugin tag name rule. Each package has:
+
+- Component `plugin-<name>`, tagged `plugin-<name>-vX.Y.Z`.
+- Its own `CHANGELOG.md` in the plugin directory.
+- A version bump in the manifest `version` key.
+- The same `draft` and `force-tag-creation` settings as the root package.
+
+The root package lists every plugin directory under `exclude-paths`. Release-please skips a commit for the root package only when every file the commit changes sits under one of those directories. Release-please 17.6.0 (`src/util/commit-exclude.ts`) matches an `exclude-paths` entry only as a directory prefix. It cannot exclude a top-level file such as `release-please-config.json` or `.release-please-manifest.json`. A releasable commit that adds a plugin also changes both of those files, so it counts for the root package and bumps the binary. A releasable commit has a `feat`, `fix` or `perf` type, or a breaking change.
+
+Once a plugin exists, the config sets `separate-pull-requests`, so a plugin release never shares a PR with a binary release. A new plugin gets a `.release-please-manifest.json` entry at its manifest version. After that, release-please owns the entry. The quick-lint CI job runs the script with `--check`. It fails when a plugin has no package, and when a plugin manifest `version` is not a SemVer version. Release-please parses every manifest version at startup, and one version it cannot parse stops every package, the root included.
+
+#### Add a plugin without a binary release
+
+1. In one PR, add `plugins/<name>/`, run `just sync-release-please`, and commit the plugin with the generated config and manifest. Give the PR a `chore:` title, because the squash commit takes the title. Before you merge, read the final squash message, both title and body. GitHub copies the branch commit messages into the squash body. Remove every `BREAKING CHANGE:` marker and every `Release-As:` footer from it. With either marker, the changelog writer keeps a `chore` commit and release-please releases it. Without them, a `chore` commit releases nothing, so neither the root package nor the plugin gets a release PR from it.
+2. In a second PR, cut the first plugin release with a commit that changes only files in `plugins/<name>/`, for example its `CHANGELOG.md`. Give it a `feat(<name>):` title and a `Release-As: X.Y.Z` footer, where `X.Y.Z` is the manifest version. Before you merge, make sure that the final squash message still carries the `Release-As:` footer. Also make sure that the commit changes no file outside `plugins/<name>/`. Release-please applies the footer to every package whose files the commit changes. The `feat(<name>)` scope does not limit it. When the commit changes only plugin files, release-please skips it for the root package and opens a release PR for `plugin-<name>` only.
+
+A later plugin change stays out of the root package when its commit changes only files in `plugins/<name>/`. Removing a plugin changes the config and the manifest too, so give that PR a `chore:` title as well.
+
+A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*`. The plugin release workflow that signs and pushes plugins is not on main yet. Until it lands, a merged plugin release PR leaves an unpublished GitHub release and its tag.
+
 ## Signatures
 
 Releases carry minisign signatures next to the GitHub build attestations. The release key has the id `D9914BDB4570AC6D` and no password. Its public half is `keys/slopvac-release.pub` in this repository. The plugins key has the id `089DF22CF142CD2B`. Its public half is `keys/slopvac-plugins.pub`, compiled into the binary, and it signs first-party plugins and the first-party plugin index.
@@ -127,7 +149,26 @@ Plugin releases use `plugin-<name>-vX.Y.Z` tags, and they need their own ruleset
 
 `scripts/release_ruleset.py` holds one spec for each tag family: the `v*` release tags and the `plugin-*` plugin tags. `check` picks the spec from the tag. A `vX.Y.Z` tag needs a trusted ruleset that covers `refs/tags/v<semver>`, and a `plugin-<name>-vX.Y.Z` tag needs one that covers its own ref. A ruleset on `refs/tags/v*` never counts for a plugin tag, and one on `refs/tags/plugin-*` never counts for a release tag. For a plugin tag the script counts an include only if it is `~ALL`, `refs/tags/*`, `refs/tags/**`, `refs/tags/**/*`, `refs/tags/plugin-*`, or the exact tag ref. No workflow calls the check for plugin tags yet; the plugin release workflow will.
 
-GitHub can restrict who creates a matching tag. The `creation` rule allows only the bypass actors to create it, and a bypass list can hold a GitHub App. This repository does not use it for `plugin-*` yet. The script cannot verify a bypass for a non-admin actor, because only an admin token sees `bypass_actors`, and it rejects such a bypass on a ruleset that protects tags. The limit would need a separate ruleset that the script does not read. Decide it together with the plugin release workflow, which sets who creates plugin tags.
+GitHub can restrict who creates a matching tag. The `creation` rule allows only the bypass actors to create it, and a bypass list can hold a GitHub App. Plugin tags use this: only the release App, the one that runs release-please, creates them. Put the limit on a separate ruleset. An App bypass on the immutability ruleset would also let the App move and delete plugin tags. Create a third repository ruleset:
+
+- Target: tags, with exactly one include, `refs/tags/plugin-*`, and no exclude. A wider target such as `~ALL` would also stop maintainers from pushing the `rc/v*` candidate tags.
+- Enforcement: active.
+- Rules: `creation` and no other rule.
+- Bypass list: the release App with the bypass mode "always". You may add the repository admin role. Add no other actor.
+
+Then pin the rulesets again with `--release-app` (see [pin the tag rulesets](maintainer-setup.md#pin-the-tag-rulesets)). `update-pins` reads the bypass lists with your admin token and refuses to pin when:
+
+- a creation ruleset aimed at plugin tags has a target other than exactly `refs/tags/plugin-*`;
+- the creation ruleset has any rule besides `creation`;
+- its bypass list lacks the release App, or lists an actor other than the App and admins;
+- an immutability ruleset lists the App.
+
+It writes the creation ruleset to the pin file under `plugin_tag_creator`, together with the App slug and ID, apart from the immutability pins. `check` on a plugin tag then requires:
+
+- the update, deletion and non-fast-forward rules from pinned immutability rulesets;
+- the `creation` rule from a ruleset pinned under `plugin_tag_creator`, unchanged since pinning, with only that rule and exactly the `refs/tags/plugin-*` target.
+
+A `creation` rule on any other ruleset does not count, even an admin-only one. Without a `plugin_tag_creator` pin, every plugin tag fails. When GitHub shows the bypass list of the creation ruleset, it must be the pinned App and, at most, admins. The release App token can bypass the creation ruleset, so `check` accepts a reading token that can bypass a pinned creation ruleset. It still refuses a reading token that can bypass any immutability rule.
 
 `release-provenance.yml` runs `scripts/release_ruleset.py check` on every `vX.Y.Z` tag of major 3 and later, and the 2.x publish job runs it too. The script is read-only. It lists the tag rulesets (`GET /repos/{owner}/{repo}/rulesets`) and reads each one (`GET /repos/{owner}/{repo}/rulesets/{id}`). It trusts a ruleset that covers the tag only when all of these hold: the ruleset is active, `current_user_can_bypass` is `never` for the reading token, and its ID and `updated_at` match an entry in `scripts/release_ruleset_pins.json`. The active, trusted rulesets that cover the tag must together enforce the update, deletion and non-fast-forward rules. If the ruleset was edited, the check fails until a maintainer reviews it and updates the pin. When GitHub shows `bypass_actors`, the script also requires them to be the repository admin role (role id 5) or organization admins. It fails the release when the ruleset is missing, inactive, too narrow, changed since it was pinned, bypassable, or unreadable.
 

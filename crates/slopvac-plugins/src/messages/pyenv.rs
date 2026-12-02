@@ -389,6 +389,18 @@ pub(crate) enum PyenvText {
     #[code("plugins-index-error-line")]
     #[text("{pointer}: {message}")]
     IndexErrorLine { pointer: String, message: String },
+    /// The default index artifact does not have the shape of an index artifact.
+    #[code("plugins-index-signed-layout")]
+    #[text("the default index artifact is malformed: {why}")]
+    SignedLayout { why: String },
+    /// The signature of the default index is refused.
+    #[code("plugins-index-signed-refused")]
+    #[text("the default index signature is refused: {why}")]
+    SignedRefused { why: String },
+    /// The default index is older than the floor that the cache holds.
+    #[code("plugins-index-signed-rollback")]
+    #[text("the default index is older than the one already accepted: {why}")]
+    SignedRollback { why: String },
     /// The first line of a search hit.
     #[code("plugins-index-search-head")]
     #[text("{namespace}/{id} {version} ({kind}, needs slopvac API {api})")]
@@ -823,6 +835,44 @@ pub(crate) enum PyenvPhrase {
         "unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
     )]
     SearchUnverified,
+    /// No usable plugins key is compiled in, so no default index verifies.
+    #[code("plugins-index-signed-no-key")]
+    #[text("this build has no usable plugins key, so it cannot verify the default index")]
+    SignedNoKey,
+    /// The default index is signed by a key other than the compiled plugins key.
+    #[code("plugins-index-signed-not-plugins-key")]
+    #[text("the index is not signed by the plugins key compiled into slopvac")]
+    SignedNotPluginsKey,
+    /// The default index artifact does not have the index artifact type.
+    #[code("plugins-index-signed-artifact-type")]
+    #[text("its artifact type is not the plugin index type")]
+    SignedArtifactType,
+    /// The default index artifact does not hold exactly one document layer.
+    #[code("plugins-index-signed-layers")]
+    #[text("it does not hold exactly one plugin index document layer")]
+    SignedLayers,
+    /// The document does not match the digest or size of its layer.
+    #[code("plugins-index-signed-content")]
+    #[text("the index document does not match its layer digest and size")]
+    SignedContent,
+    /// The signed version is not of the form `1.0.<number>`.
+    #[code("plugins-index-signed-version-form")]
+    #[text("its signed version is not of the form 1.0.<number>")]
+    SignedVersionForm,
+    /// The revocation list names the compiled plugins key.
+    #[code("plugins-index-signed-key-revoked")]
+    #[text("the revocation list names the plugins key compiled into slopvac")]
+    SignedKeyRevoked,
+    /// The `.minisig` layer is over 4 KiB.
+    #[code("plugins-index-signed-signature-too-large")]
+    #[text("its signature layer is over 4 KiB")]
+    SignedSignatureTooLarge,
+    /// No revocation list verified against the compiled release root is cached.
+    #[code("plugins-index-signed-revocations-unavailable")]
+    #[text(
+        "no revocation list signed by the slopvac release key is cached; run `slopvac plugins sync` online"
+    )]
+    SignedRevocationsUnavailable,
 }
 
 /// Names a path in the `what` of an I/O failure as policies section 1.7 shows it: relative to
@@ -893,6 +943,27 @@ pub(crate) fn index_error(pointer: &str, message: &str) -> String {
     PyenvText::IndexErrorLine {
         pointer: if pointer.is_empty() { "/" } else { pointer }.to_owned(),
         message: message.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_layout(why: &str) -> String {
+    PyenvText::SignedLayout {
+        why: why.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_refused(why: &str) -> String {
+    PyenvText::SignedRefused {
+        why: why.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_rollback(why: &str) -> String {
+    PyenvText::SignedRollback {
+        why: why.to_owned(),
     }
     .to_string()
 }
@@ -1278,6 +1349,18 @@ mod tests {
                 },
                 "warning: claims first-party namespace `namespace-67`; not verified",
             ),
+            (
+                PyenvText::SignedLayout { why: s("why-68") },
+                "the default index artifact is malformed: why-68",
+            ),
+            (
+                PyenvText::SignedRefused { why: s("why-69") },
+                "the default index signature is refused: why-69",
+            ),
+            (
+                PyenvText::SignedRollback { why: s("why-70") },
+                "the default index is older than the one already accepted: why-70",
+            ),
         ];
         let registered = PyenvText::entries();
         for (message, text) in &texts {
@@ -1293,7 +1376,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 99] = [
+        let phrases: [(PyenvPhrase, &str); 108] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1512,6 +1595,42 @@ mod tests {
             (
                 PyenvPhrase::SearchUnverified,
                 "unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`",
+            ),
+            (
+                PyenvPhrase::SignedNoKey,
+                "this build has no usable plugins key, so it cannot verify the default index",
+            ),
+            (
+                PyenvPhrase::SignedNotPluginsKey,
+                "the index is not signed by the plugins key compiled into slopvac",
+            ),
+            (
+                PyenvPhrase::SignedArtifactType,
+                "its artifact type is not the plugin index type",
+            ),
+            (
+                PyenvPhrase::SignedLayers,
+                "it does not hold exactly one plugin index document layer",
+            ),
+            (
+                PyenvPhrase::SignedContent,
+                "the index document does not match its layer digest and size",
+            ),
+            (
+                PyenvPhrase::SignedVersionForm,
+                "its signed version is not of the form 1.0.<number>",
+            ),
+            (
+                PyenvPhrase::SignedKeyRevoked,
+                "the revocation list names the plugins key compiled into slopvac",
+            ),
+            (
+                PyenvPhrase::SignedSignatureTooLarge,
+                "its signature layer is over 4 KiB",
+            ),
+            (
+                PyenvPhrase::SignedRevocationsUnavailable,
+                "no revocation list signed by the slopvac release key is cached; run `slopvac plugins sync` online",
             ),
         ];
         let registered = PyenvPhrase::entries();

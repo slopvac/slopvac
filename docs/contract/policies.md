@@ -198,6 +198,7 @@ Owners: `slopvac-8l4.12.1` for the logging setup, `slopvac-8l4.12.9` for stdin.
 - Code that needs to serialize writers takes an exclusive lock through standard-library file locking, on a separate guard file next to the data. It does not lock the data file. A lock is separate from the write.
 - An atomic write replaces a file through a new temporary file in the same directory. Slopvac syncs that file to disk, checks that it is still the file it created, renames it over the target, and then syncs the directory. The write itself takes no lock.
 - Slopvac writes only to the per-user cache, data and state directories, the project's `.slopvac/` directory, and paths the user names. The data directory holds the plugin store. The state directory holds the trust store and the reporting record. For example, `slopvac migrate` keeps its backup of the files it changes in `.slopvac/migrate-backup/<UTC timestamp>/` inside the project. Its record of that backup stays in the per-user cache.
+- `slopvac reference --write <path>` follows a symbolic link in the working directory and in the directories above it. Below the working directory, it refuses a link in any directory of the path and a link at the file itself. For a path outside the working directory, it follows links in the directories and refuses only a link at the file. The path resolves one component at a time, so `..` after a link leaves the link's target. A path through a directory that does not exist names no file for `--check`. When such a path resolves, `--check` reports it as stale at line 1 and reads no other file. When its resolution fails, for example on a symbolic link loop, `--check` exits 2 with `input-unreadable`. `--write` applies a `..` after such a directory to the names alone. Otherwise `--check` reads the file that `--write` writes. A refused write exits 2 with `output-failed` and leaves the target unchanged.
 - In a standalone HTML file, findings carry no fix. `--fix` leaves the file unchanged, and no report format or language server code action has an edit for it. When a finding in the file would otherwise carry a fix, `--fix` reports one `fix-html-unavailable` notice at level `info` for the file. JSON carries the notice with its code, level and path. SARIF carries its code and level, with the path in the message text. The Markdown and HTML reports carry its code and message. The notice does not change the exit code.
 - The engine drops the fix of a finding when a replacement holds a character that `slopvac-sanitize` treats as unsafe, other than a newline or a tab. The finding still reports, without its fix. So `--fix`, the code actions of the language server and the fix fields of the JSON, SARIF and rdjsonl reports do not offer that text.
 
@@ -291,21 +292,34 @@ Owner: `slopvac-8l4.21.8`.
 
 ### 1.10 Registry credentials
 
-**3.0 requirement.** Slopvac does not discover registry logins from the project's configuration. It reads them from the user's environment and home directory, and from the credential files that environment variables select, such as `REGISTRY_AUTH_FILE`. It does not exclude a project path from those files. A credential helper is the exception: slopvac starts one only from a trusted directory outside the project. Three environment variables supply a login:
+**3.0 requirement.** Slopvac does not discover registry logins from the project's configuration. It reads them from the user's environment and home directory, and from the credential files that environment variables select, such as `REGISTRY_AUTH_FILE`. It does not exclude a project path from those files. A credential helper is the exception: slopvac starts one only from a trusted directory outside the project. Three environment variables supply a login to any registry, and a pair of per-registry variables supplies one for a single registry:
 
 | Variable | Use | Sent to |
 |---|---|---|
+| `SLOPVAC_OCI_TOKEN_<key>`, with an optional `SLOPVAC_OCI_USER_<key>` | A token for one registry. Slopvac sends it with the username in `SLOPVAC_OCI_USER_<key>`, or with `slopvac` when that variable is unset. Slopvac ignores a `SLOPVAC_OCI_USER_<key>` that has no token, and shows no notice. | The registry that `<key>` names, and its token realm when the realm is on the registry's own origin or on the fixed list below. Slopvac uses the variables for no other registry. |
 | `SLOPVAC_OCI_USER` and `SLOPVAC_OCI_TOKEN` | A username and a token. Both must be set, and a lone one is ignored. | The registry that the request goes to, and the token endpoint that the client accepts for it: the registry's own origin, or Docker Hub's `auth.docker.io`. |
 | `GITHUB_TOKEN` | A token for `ghcr.io`, sent with the username `slopvac`. | `ghcr.io` only, including its token endpoint on `ghcr.io`. For every other registry the token is not used. |
 
+The `<key>` comes from the registry host, with its port if it has one. Lowercase the host. Write each `.` as `_`, each `-` as `__`, and the `:` before the port as `___`. The name matches exactly, so `SLOPVAC_OCI_TOKEN_REGISTRY_EXAMPLE_COM` does not apply to `registry.example.com`. For example:
+
+- `registry.example.com` gives `SLOPVAC_OCI_TOKEN_registry_example_com`.
+- `my-registry.example:5000` gives `SLOPVAC_OCI_TOKEN_my__registry_example___5000`.
+
+The mapping covers a host whose labels are not empty and do not start or end with `-`. A port must be a number from 1 to 65535. Slopvac refuses a reference with a port outside that range before it sends a request.
+
+Under those rules, two registries never share a key: a single `_` is a dot, an even run is hyphens, and a run of three is the port. For any other registry name, slopvac skips the per-registry step and goes on to step 2 of the order below. The registry name must first pass the check that guards credential helpers (letters, digits, `.`, `-` and `:`). `registry_env_key` in `crates/slopvac-plugins/src/oci/auth.rs` builds the key. An empty value counts as unset.
+
+A registry's token realm must be on the registry's own origin (scheme, host and port). One fixed list allows another origin: for `registry-1.docker.io` and `docker.io`, the realm may be on `https://auth.docker.io`, Docker Hub's token service. The list lives in `TOKEN_SERVICES` in `crates/slopvac-plugins/src/oci/client.rs`. Slopvac refuses any other realm with `RealmRejected`, before it looks up a login, so no login of any kind reaches it. A per-registry login for Docker Hub therefore goes to `auth.docker.io`. For any other registry, the unit tests in `client.rs` check that the per-registry login is refused at `auth.docker.io` and at a realm on another origin.
+
 The order, with the first match winning:
 
-1. `SLOPVAC_OCI_USER` with `SLOPVAC_OCI_TOKEN`.
-2. `GITHUB_TOKEN`, for `ghcr.io`.
-3. A static `auths` login in the Docker config (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`).
-4. A static `auths` login in the first of these container auth files that exists: `$REGISTRY_AUTH_FILE`, `$XDG_RUNTIME_DIR/containers/auth.json`, then `$XDG_CONFIG_HOME/containers/auth.json`, which is `~/.config/containers/auth.json` when `XDG_CONFIG_HOME` is unset. Slopvac reads only that one file.
-5. The credential helper that the Docker config names, found only in trusted directories (section 3.5, `credential-helper-untrusted`).
-6. No login.
+1. `SLOPVAC_OCI_TOKEN_<key>` for the registry, with `SLOPVAC_OCI_USER_<key>` or the username `slopvac`.
+2. `SLOPVAC_OCI_USER` with `SLOPVAC_OCI_TOKEN`.
+3. `GITHUB_TOKEN`, for `ghcr.io`.
+4. A static `auths` login in the Docker config (`$DOCKER_CONFIG/config.json`, else `~/.docker/config.json`).
+5. A static `auths` login in the first of these container auth files that exists: `$REGISTRY_AUTH_FILE`, `$XDG_RUNTIME_DIR/containers/auth.json`, then `$XDG_CONFIG_HOME/containers/auth.json`, which is `~/.config/containers/auth.json` when `XDG_CONFIG_HOME` is unset. Slopvac reads only that one file.
+6. The credential helper that the Docker config names, found only in trusted directories (section 3.5, `credential-helper-untrusted`).
+7. No login.
 
 Section 1.7 keeps the values out of logs and errors. The `Debug` form of a credential prints `<redacted>` for the secret. The order comes from `crates/slopvac-plugins/src/oci/auth.rs`.
 
@@ -469,10 +483,11 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
 **3.0 requirement.**
 
 - The exit codes keep their meaning. Slopvac uses no other exit code.
-- Exit 2 (incomplete) means slopvac did not read or did not check part of the input: a file refused over a cap or budget, a file that is malformed or unreadable, or content the engine could not extract. Those notices are warnings. A rule that does not apply is not a failed check. In code-comments mode, a rule that is on by default but cannot run on comments is listed in the info notice `comment-rules-not-run`, and the run stays complete. A rule that should have run and did not makes the run incomplete, and its notice is a warning that names the rules in `data.rules`: a rule of a kind or check the engine does not run (`rule-kind-not-implemented`), a capitalization rule in a style the engine does not run (`rule-style-not-implemented`), and in code-comments mode a rule the user enabled by name that cannot run on comments (`comment-rule-named-not-run`). A warning notice that is not about unread or unchecked input, such as `config-unknown-rule`, leaves the run complete.
+- Exit 2 (incomplete) means slopvac did not read or did not check part of the input: a file refused over a cap or budget, a file that is malformed or unreadable, or content the engine could not extract. Those notices are warnings. A rule that does not apply is not a failed check. In code-comments mode, a rule that is on by default but cannot run on comments is listed in the info notice `comment-rules-not-run`, and the run stays complete. A rule that should have run and did not makes the run incomplete, and its notice is a warning that names the rules in `data.rules`: a rule of a kind or check the engine does not run (`rule-kind-not-implemented`), a capitalization rule in a style the engine does not run (`rule-style-not-implemented`), and in code-comments mode a rule the user enabled by name that cannot run on comments (`comment-rule-named-not-run`). Content of a synced plugin that the run does not apply makes the run incomplete too, with the warning `plugin-content-not-applied`. A warning notice that is not about unread or unchecked input, such as `config-unknown-rule`, leaves the run complete.
 - Every error and notice has a stable `code`: a lowercase kebab-case string such as `config-unknown-key` or `plugin-api-unsupported`. The code appears in brackets in text output, in JSON `notices` and errors, and in the generated documentation. The file `docs/reference/error-codes.json` lists every code in the message registry, retired codes included. `slopvac-schemas` generates it, and CI fails when the file and the registry differ. The codes of the plugin protocol are in plugin-protocol.md, section 10, and in `docs/reference/plugin-protocol-codes.json`. That list includes the `binary-*` codes, which no build reports yet. The tables in this section give the meaning of the codes that the contract names.
 - The CLI uses these general codes, and each exits 2: `usage` (slopvac refuses an argument value or a combination of options after parsing), `removed-option` (a 2.x option that 3.0 removed, with a message that points to what replaces it), `render-failed` (slopvac cannot render the output in the requested format) and `output-failed` (slopvac cannot write the output). Each message holds the detail of its site, and never document text or an absolute path outside the project root (section 1.7).
-- A lint or gate run uses these codes, and each makes the run exit 2. The code `lint-failed` means the engine could not lint a file for a reason that has no code of its own, and the message names the file. When a rule's pattern fails while matching, for example at the match limit, the message also names the rule by its qualified id and gives the limit. Section 1.7 keeps the document text and the pattern out of it. The code `check-incomplete` means a warning notice says that part of a document's check did not run, and the message names the document and the notice's code. The code `settings-invalid` means slopvac could not build the run's settings from a config that passed its checks, which points to a defect in slopvac.
+- A lint or gate run uses these codes, and each makes the run exit 2. The code `lint-failed` means the engine could not lint a file for a reason that has no code of its own, and the message names the file. When a rule's pattern fails while matching, the message also names the rule by its qualified id. When the match stopped at a limit, such as the match limit, the message gives slopvac's configured value of that limit, even when a verb in the pattern set a lower one. Section 1.7 keeps the document text and the pattern out of it. The code `check-incomplete` means a warning notice says that part of a document's check did not run, and the message names the document and the notice's code. The code `settings-invalid` means slopvac could not build the run's settings from a config that passed its checks, which points to a defect in slopvac.
+- `slopvac reference --check` exits 1 with `reference-stale` when the file that `--write` names is missing or differs from the output, compared byte for byte. The message names the file and the first line that differs, and says to run `slopvac reference --write` on it. A file that slopvac cannot read makes the command exit 2.
 - The `terms` command uses these codes for a terms file, and each exits 2:
   - `terms-io`: the file cannot be read or written.
   - `terms-parse`: the file is not valid for its format.
@@ -511,6 +526,7 @@ Owners: `slopvac-8l4.2.6`, `slopvac-8l4.9.6`, `slopvac-8l4.9.1`.
   | `rule-kind-not-implemented` | warning | Active rules of a kind or check the engine does not run did not run. `data.rules` lists them. The run is incomplete. |
   | `comment-rule-named-not-run` | warning | In code-comments mode, rules that the user enabled by name cannot run on comments. `data.rules` lists them. The run is incomplete. |
   | `rule-style-not-implemented` | warning | Active capitalization rules did not run, because the engine runs only the sentence style. `data.rules` lists them. The run is incomplete. |
+  | `plugin-content-not-applied` | warning | A synced plugin that the root config lists provides files that the run does not apply. `data.plugin` names the plugin, and `data.kinds` lists the kinds, each once, in the order `style`, `genre`, `terms`, `tagger`, `blocklist`. The run is incomplete. |
   | `vocabulary-no-blocklist` | info | Active vocabulary rules did not run, because no word blocklist is set. |
   | `vocabulary-no-taggable-entries` | info | Active vocabulary rules did not run, because the blocklist holds no noun, verb, adjective or adverb entry of three or more letters. |
   | `vocabulary-sweep-shared` | info | Several vocabulary rules share one blocklist sweep, and it runs once under one of them. |
@@ -572,7 +588,14 @@ The binary runs the `plugins` group. The subcommands `search`, `new`, `validate`
 | `rotation-rollback` | The rotation's `notBefore` is not later than the `notBefore` of the rotation that set the pin. | `plugins rotate` |
 | `rotation-key-revoked` | The cached revocation list names the old key id or the new key id of the rotation. | `plugins rotate` |
 | `rotation-revocations-missing` | No revocation list was ever fetched on this machine, so slopvac cannot rule out a revoked key. An online `plugins sync` fetches it. | `plugins rotate` |
+| `plugins-add-no-config` | `plugins add` found no `slopvac.toml` for the project. The command writes nothing. | `plugins add` |
+| `plugins-add-inherited` | The `plugins` list of the project comes from a file that the project config extends, so an entry in the project config would replace that whole list. The message names both files. The command writes nothing. | `plugins add` |
+| `plugins-config-write-failed` | `plugins add` could not read or write the project config, or the file changed while the command ran. The message names the file relative to the project root and the kind of the failure. The file stays as it was. | `plugins add` |
+| `plugins-add-source-unsupported` | `plugins add` got a path, `https://` or `git+https://` source. It locks `oci://` sources only. The command writes nothing. | `plugins add` |
+| `plugins-add-no-version` | No tag of the plugin's repository is a version that the requirement allows. With no requirement, no tag is a stable version. The config and the lockfile stay as they were. | `plugins add` |
 <!-- codes:sync-trust end -->
+
+`plugins add` resolves and verifies a version as `plugins update` does, and writes the lockfile under the same guard lock. For those failures it reports the `plugins update` codes in the table above, and the config and the lockfile stay as they were. It then installs the new entry as `plugins sync` does, and an install failure reports the `plugins sync` code.
 
 Two notices come from the same revocation list. Neither blocks the run, so each leaves it complete. `revocation-list-missing` means that no list was ever fetched on this machine. `revocation-list-stale` means that the cached list is past its `expires`. Both appear in the report of an offline `plugins sync`. Threat-model.md, section 5.3, gives the freshness rules.
 
@@ -663,7 +686,7 @@ The 3.0 binary must pass these tests. Each runs the installed binary with an iso
 
 | ID | Test | Owner |
 |---|---|---|
-| N1 | With the update check disabled, `lint`, `validate`, `rules`, `explain`, `prime` and `claims` each finish under a network sandbox that fails any connection. `reference` joins this test once it is wired. Until then it exits 2 with `command-not-wired`. | `slopvac-8l4.12.1` |
+| N1 | With the update check disabled, `lint`, `validate`, `rules`, `explain`, `prime`, `claims` and `reference` each finish under a network sandbox that fails any connection. | `slopvac-8l4.12.1` |
 | N2 | `--offline`, `SLOPVAC_OFFLINE=1`, and `[network] offline = true` each make `plugins sync` exit 2 with the code `offline-plugin-missing` when the cache lacks a plugin. A command with no network path exits 2 with `offline-network-needed`. | `slopvac-8l4.9.3` |
 | N3 | `SLOPVAC_OFFLINE=1` with `[network] offline = false` in the config stays offline. The CLI help lists no flag that turns offline mode off. | `slopvac-8l4.12.1` |
 | N4 | With a populated cache and a lockfile, `plugins sync --offline` succeeds and verifies digests. | `slopvac-8l4.9.3` |

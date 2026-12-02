@@ -230,6 +230,15 @@ impl Env {
 }
 
 #[test]
+fn a_list_verified_against_caller_supplied_roots_gives_no_verified_revocations() {
+    let env = Env::new();
+    let _server = env.warm(env.list(ISSUED, EXPIRES, &[OLD_KEY_ID], &[]));
+    let source = env.offline("2026-11-02T00:00:00Z");
+    assert!(source.cached().unwrap().list.revokes_key(OLD_KEY_ID));
+    assert!(source.verified_cached().is_none());
+}
+
+#[test]
 fn refresh_verifies_and_caches_the_list_for_offline_use() {
     let env = Env::new();
     let digest = Digest::of(b"bad").to_string();
