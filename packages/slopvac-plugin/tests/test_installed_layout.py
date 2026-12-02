@@ -116,7 +116,9 @@ def test_a_package_imported_from_a_zip_archive_reads_its_vendored_schemas(
     result = run(ZIP_PROBE, archive)
     assert result.returncode == 0, result.stderr
     where, pattern = result.stdout.splitlines()
-    assert where.startswith(str(archive) + "/"), where
+    # Path-aware: the Windows zip importer joins the archive and the module with `\`.
+    assert Path(where).is_relative_to(archive), where
+    assert Path(where) != archive, where
     assert pattern == CONTEXT_TAG.replace("(?![\\s\\S])", r"\Z")
 
 
