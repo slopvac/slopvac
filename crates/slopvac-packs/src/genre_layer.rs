@@ -48,9 +48,25 @@ impl GenreFile {
 }
 
 /// The settings a genre sets itself: its profile, category dials and rule levels, each with the
-/// line and column of its key. Rule names in the pack's genre files are bare, so they take the
-/// pack id as a prefix.
+/// line and column of its key. A bare category or rule key takes the pack id as a prefix, and a
+/// key that names another pack is left out: a pack's genre sets only its own pack's keys
+/// (threat-model.md, X6). [`foreign_keys`] lists the ones left out.
 pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
+    let mut out = qualified_settings(pack, file, genre);
+    out.retain(|s| s.foreign_key(pack.as_str()).is_none());
+    out
+}
+
+/// The keys of the genre that name a pack other than `pack`, in file order.
+pub(crate) fn foreign_keys(pack: &PackId, genre: &GenreFile) -> Vec<String> {
+    qualified_settings(pack, "", genre)
+        .iter()
+        .filter_map(|s| s.foreign_key(pack.as_str()).map(str::to_owned))
+        .collect()
+}
+
+/// Every setting of the genre, its bare keys qualified to `pack`.
+fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
     let spec = &genre.spec;
     let mut out = Vec::new();
     let mut push = |path: Vec<String>, value: Value, written: &[&str]| {

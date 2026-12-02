@@ -774,6 +774,35 @@ impl Packs {
         self.genres.names()
     }
 
+    /// Each `(plugin, key)` that a synced plugin's genre or style file sets for another plugin,
+    /// core included, in load order and then file order. The genre chain and the style layers
+    /// leave those keys out (threat-model.md, X6). A style file that does not parse sets none.
+    #[must_use]
+    pub fn ignored_settings(&self) -> Vec<(PackId, String)> {
+        let mut out = Vec::new();
+        for pack in self.loaded.iter().filter(|p| p.origin != Source::Core) {
+            let id = &pack.manifest.id;
+            let genres = pack
+                .genres
+                .iter()
+                .flat_map(|(_, genre)| crate::genre_layer::foreign_keys(id, genre));
+            let styles = pack.styles.iter().flat_map(|(path, text)| {
+                Style::parse_plugin(stem(path), text)
+                    .map(|style| style.qualified_to(id.as_str()))
+                    .map(|style| {
+                        style
+                            .layer()
+                            .iter()
+                            .filter_map(|s| s.foreign_key(id.as_str()).map(str::to_owned))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            });
+            out.extend(genres.chain(styles).map(|key| (id.clone(), key)));
+        }
+        out
+    }
+
     /// Resolve a genre name written at `at`: `<pack>:<genre>` names one genre, and a bare name
     /// needs exactly one pack to define it.
     ///
@@ -927,7 +956,7 @@ impl StyleSource for PackStyles<'_> {
             Source::Core => Style::parse(bare, &entry.value),
             Source::Pack | Source::Plugin => Style::parse_plugin(bare, &entry.value),
         }?;
-        Ok(style.qualified_to(entry.provenance.pack.as_str()))
+        Ok(style.scoped_to(entry.provenance.pack.as_str()))
     }
 }
 

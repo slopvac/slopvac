@@ -1043,6 +1043,25 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "plugin-setting-ignored"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/PluginSettingIgnoredNoticeData"
+              }
+            }
+          }
         }
       ],
       "description": "A stable, machine-readable fact with a human message. Consumers branch on `code`, never on `message`.",
@@ -1314,6 +1333,24 @@
       "required": [
         "plugin",
         "kinds"
+      ],
+      "type": "object"
+    },
+    "PluginSettingIgnoredNoticeData": {
+      "description": "A key that a synced plugin's genre or style sets for another plugin, which the run drops.",
+      "properties": {
+        "key": {
+          "description": "The `categories` or `rules` key, qualified to the plugin that it names.",
+          "type": "string"
+        },
+        "plugin": {
+          "description": "The id of the plugin whose genre or style sets the key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin",
+        "key"
       ],
       "type": "object"
     },

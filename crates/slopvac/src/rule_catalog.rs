@@ -196,6 +196,9 @@ pub struct Catalog {
     /// The listed synced plugins whose files of some kinds the run does not apply, in the
     /// order the root config lists them.
     content_not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// Each `(plugin, key)` that a synced plugin's genre or style sets for another plugin, which
+    /// the run drops.
+    settings_ignored: Vec<(PackId, String)>,
     /// The genres and taggers of the synced plugins, after the core's. `None` when no plugin
     /// loaded, so the engines use their built-in ones.
     context: Option<RunContext>,
@@ -304,6 +307,7 @@ impl Catalog {
             sets,
             spelling,
             content_not_applied: Vec::new(),
+            settings_ignored: Vec::new(),
             context: None,
         })
     }
@@ -322,6 +326,7 @@ impl Catalog {
         let synced = plugins.load(reserved, &built_in)?;
         catalog.sets.extend(synced.sets);
         catalog.content_not_applied = synced.not_applied;
+        catalog.settings_ignored = synced.ignored;
         catalog.context = synced.context;
         Ok(catalog)
     }
@@ -333,6 +338,7 @@ impl Catalog {
             sets: sets.into_iter().map(Into::into).collect(),
             spelling: None,
             content_not_applied: Vec::new(),
+            settings_ignored: Vec::new(),
             context: None,
         }
     }
@@ -387,6 +393,15 @@ impl Catalog {
     #[must_use]
     pub(crate) fn content_not_applied(&self) -> &[PluginContentNotAppliedNoticeData] {
         &self.content_not_applied
+    }
+
+    /// The `plugin-setting-ignored` warning of each key that a synced plugin's genre or style
+    /// sets for another plugin, which the run drops.
+    pub(crate) fn settings_ignored(&self) -> Vec<slopvac_model::Notice> {
+        self.settings_ignored
+            .iter()
+            .map(|(plugin, key)| not_applied::ignored_notice(plugin, key))
+            .collect()
     }
 
     /// The genres and taggers of the run's synced plugins, or `None` when the engines use

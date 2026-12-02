@@ -43,6 +43,17 @@ pub(crate) enum RuleCatalogNotice {
         /// The kinds, as the fixed kind names joined by `, `.
         kinds: String,
     },
+    /// A synced plugin's genre or style sets a key of another plugin, which the run drops.
+    #[code("plugin-setting-ignored")]
+    #[notice(
+        "plugin `{plugin}` sets `{key}`, which belongs to another plugin, so the run ignored the setting"
+    )]
+    PluginSettingIgnored {
+        /// The plugin id, escaped for one line.
+        plugin: String,
+        /// The qualified key, escaped for one line.
+        key: String,
+    },
 }
 
 /// The entries of `RuleCatalogNotice`, for the registry.

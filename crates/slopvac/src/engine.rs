@@ -231,6 +231,7 @@ impl Run {
             }
             self.notices.push(crate::rule_catalog::content_notice(data));
         }
+        self.notices.extend(rules.settings_ignored());
     }
 
     /// Record an input that no reader handles.

@@ -91,7 +91,9 @@ impl Setting {
         match self.path.as_slice() {
             [head, key, ..]
                 if (head == "categories" || head == "rules")
-                    && key.split_once(':').is_some_and(|(owner, _)| owner != plugin) =>
+                    && key
+                        .split_once(':')
+                        .is_some_and(|(owner, _)| owner != plugin) =>
             {
                 Some(key)
             }

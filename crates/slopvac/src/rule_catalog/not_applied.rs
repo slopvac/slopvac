@@ -81,6 +81,26 @@ fn entry(data: &PluginContentNotAppliedNoticeData) -> RuleCatalogNotice {
     }
 }
 
+/// The warning notice for a key that plugin `plugin`'s genre or style sets for another plugin,
+/// which the run dropped (threat-model.md, X6).
+pub(crate) fn ignored_notice(plugin: &PackId, key: &str) -> Notice {
+    let entry = RuleCatalogNotice::PluginSettingIgnored {
+        plugin: slopvac_sanitize::line(plugin.as_str()),
+        key: slopvac_sanitize::line(key),
+    };
+    #[expect(
+        clippy::expect_used,
+        reason = "the code is a registered kebab-case literal and a rendered template is never empty"
+    )]
+    let message = NoticeMessage::try_from_catalog(&entry)
+        .expect("the registered notice is a valid notice message");
+    Notice::from_catalog_data(
+        NoticeLevel::Warning,
+        message,
+        NoticeData::plugin_setting_ignored(plugin.as_str(), key),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
