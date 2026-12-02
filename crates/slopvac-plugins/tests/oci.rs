@@ -999,37 +999,19 @@ fn stored(req: &Request) -> Response {
 }
 
 /// What a registry says it stored, in its `Docker-Content-Digest` header.
-#[derive(Clone, Copy)]
-enum Answer {
-    /// No header.
-    Missing,
-    /// The digest of other bytes.
-    Other,
+fn answer_other() -> Response {
+    Response::new(201).header("Docker-Content-Digest", &Digest::of(b"other").to_string())
 }
 
-fn answer(how: Answer) -> Response {
-    match how {
-        Answer::Missing => Response::new(201),
-        Answer::Other => {
-            Response::new(201).header("Docker-Content-Digest", &Digest::of(b"other").to_string())
-        }
-    }
-}
-
-/// A write is done only when the registry names the digest of the bytes that were sent.
+/// A header that names other bytes is an error, whatever else the registry holds.
 #[rstest::rstest]
-#[case::blob_missing(false, Answer::Missing)]
-#[case::blob_other(false, Answer::Other)]
-#[case::manifest_missing(true, Answer::Missing)]
-#[case::manifest_other(true, Answer::Other)]
-fn a_write_whose_digest_header_is_missing_or_names_other_bytes_fails(
-    #[case] manifest: bool,
-    #[case] how: Answer,
-) {
+#[case::blob(false)]
+#[case::manifest(true)]
+fn a_write_whose_digest_header_names_other_bytes_fails(#[case] manifest: bool) {
     let server = Server::start(move |req| match req.method.as_str() {
         "HEAD" => Response::new(404),
         "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
-        _ => answer(how),
+        _ => answer_other(),
     });
     let r = reference(&server, "a/b:1");
     let client = anonymous_client();
@@ -1038,10 +1020,85 @@ fn a_write_whose_digest_header_is_missing_or_names_other_bytes_fails(
     } else {
         client.push_blob(&r, "x", b"data").unwrap_err()
     };
-    match how {
-        Answer::Missing => assert!(matches!(err, OciError::Invalid(_)), "{err:?}"),
-        Answer::Other => assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}"),
+    assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}");
+}
+
+/// A registry that answers a blob write with 201 and no header: `HEAD` of the digest decides.
+/// The registry has the blob after the write, or it does not.
+#[rstest::rstest]
+#[case::stored(true)]
+#[case::not_stored(false)]
+fn a_blob_write_without_a_digest_header_is_read_back_by_digest(#[case] stores: bool) {
+    let put = Arc::new(Mutex::new(false));
+    let seen = Arc::clone(&put);
+    let server = Server::start(move |req| match req.method.as_str() {
+        "HEAD" if *seen.lock().unwrap() && stores => Response::new(200),
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", "/v2/a/b/blobs/uploads/u1"),
+        _ => {
+            *seen.lock().unwrap() = true;
+            Response::new(201)
+        }
+    });
+    let result = anonymous_client().push_blob(&reference(&server, "a/b:1"), "x", b"data");
+    if stores {
+        assert_eq!(result.unwrap().digest, Digest::of(b"data"));
+    } else {
+        let err = result.unwrap_err();
+        assert!(
+            matches!(err, OciError::Status { status: 404, .. }),
+            "{err:?}"
+        );
     }
+    let heads: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|q| q.method == "HEAD")
+        .collect();
+    assert_eq!(heads.len(), 2, "{heads:?}");
+    assert!(heads[1].path.ends_with(&Digest::of(b"data").to_string()));
+}
+
+/// A registry that answers a manifest write with 201 and no header: a `GET` of the tag must
+/// return the bytes that were sent.
+#[rstest::rstest]
+#[case::stored(true)]
+#[case::other_bytes(false)]
+fn a_manifest_write_without_a_digest_header_is_read_back_by_tag(#[case] stores: bool) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "GET" => Response::new(200)
+            .header("Content-Type", MEDIA_MANIFEST)
+            .body(if stores {
+                b"{\"schemaVersion\":2}".to_vec()
+            } else {
+                b"{\"schemaVersion\":2,\"x\":1}".to_vec()
+            }),
+        _ => Response::new(201),
+    });
+    let body = b"{\"schemaVersion\":2}";
+    let result =
+        anonymous_client().push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, body);
+    if stores {
+        assert_eq!(result.unwrap(), Digest::of(body));
+    } else {
+        let err = result.unwrap_err();
+        assert!(matches!(err, OciError::DigestMismatch { .. }), "{err:?}");
+    }
+}
+
+/// A read-back that the registry refuses gives the usual refusal.
+#[rstest::rstest]
+#[case::unauthorized(401)]
+#[case::forbidden(403)]
+fn a_read_back_that_is_refused_is_denied(#[case] status: u16) {
+    let server = Server::start(move |req| match req.method.as_str() {
+        "GET" => Response::new(status),
+        _ => Response::new(201),
+    });
+    let err = anonymous_client()
+        .push_manifest(&reference(&server, "a/b:1"), MEDIA_MANIFEST, b"{}")
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
 }
 
 /// A blob check that the registry refuses or fails stops the push before any upload starts.
