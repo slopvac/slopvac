@@ -74,8 +74,8 @@ const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
 pub struct PluginSettingIgnoredNoticeData {
     /// The id of the plugin whose genre or style sets the key.
     pub plugin: String,
-    /// The `categories` or `rules` key, qualified to the plugin that it names, or a `terms` key
-    /// such as `terms.allow`.
+    /// The `categories` or `rules` key, qualified to the plugin that it names, or a global key
+    /// such as `terms.allow` or `profile`.
     pub key: String,
 }
 

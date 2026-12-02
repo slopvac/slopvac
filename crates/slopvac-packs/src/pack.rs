@@ -829,7 +829,8 @@ impl Packs {
     }
 
     /// Each `(plugin, key)` that a synced plugin's genre or style file sets but may not: a key of
-    /// another plugin, core included, or a style's `terms` key such as `terms.allow`, in load
+    /// another plugin, core included, a style's `terms` key such as `terms.allow`, or a genre's
+    /// `profile`, in load
     /// order and then file order. The genre chain and the style layers leave those keys out
     /// (threat-model.md, X6). A style file that does not parse sets none.
     #[must_use]

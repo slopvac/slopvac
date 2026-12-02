@@ -48,21 +48,33 @@ impl GenreFile {
 }
 
 /// The settings a genre sets itself: its profile, category dials and rule levels, each with the
-/// line and column of its key. A bare category or rule key takes the pack id as a prefix, and a
-/// key that names another pack is left out: a pack's genre sets only its own pack's keys
+/// line and column of its key. A bare category or rule key takes the pack id as a prefix. A key
+/// that names another pack is left out, and so is the profile of a plugin's genre, a global
+/// setting that sets the core gates and budgets: a pack's genre sets only its own pack's keys
 /// (threat-model.md, X6). [`foreign_keys`] lists the ones left out.
 pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
     let mut out = qualified_settings(pack, file, genre);
-    out.retain(|s| s.foreign_key(pack.as_str()).is_none());
+    out.retain(|s| ignored_key(pack, s).is_none());
     out
 }
 
-/// The keys of the genre that name a pack other than `pack`, in file order.
+/// The keys of the genre that [`settings`] leaves out, in file order: a key that names a pack
+/// other than `pack`, and `profile` in a plugin's genre.
 pub(crate) fn foreign_keys(pack: &PackId, genre: &GenreFile) -> Vec<String> {
     qualified_settings(pack, "", genre)
         .iter()
-        .filter_map(|s| s.foreign_key(pack.as_str()).map(str::to_owned))
+        .filter_map(|s| ignored_key(pack, s))
         .collect()
+}
+
+/// The key of `setting`, of a genre that `pack` supplies, when the genre may not set it.
+fn ignored_key(pack: &PackId, setting: &Setting) -> Option<String> {
+    if let Some(key) = setting.foreign_key(pack.as_str()) {
+        return Some(key.to_owned());
+    }
+    (pack.as_str() != slopvac_model::RESERVED_ID
+        && setting.path.first().is_some_and(|h| h == "profile"))
+    .then(|| "profile".to_owned())
 }
 
 /// Every setting of the genre, its bare keys qualified to `pack`.

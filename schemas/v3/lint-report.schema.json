@@ -1340,7 +1340,7 @@
       "description": "A key that a synced plugin's genre or style sets but may not set, which the run drops.",
       "properties": {
         "key": {
-          "description": "The `categories` or `rules` key, qualified to the plugin that it names, or a `terms` key such as `terms.allow`.",
+          "description": "The `categories` or `rules` key, qualified to the plugin that it names, or a global key such as `terms.allow` or `profile`.",
           "type": "string"
         },
         "plugin": {
