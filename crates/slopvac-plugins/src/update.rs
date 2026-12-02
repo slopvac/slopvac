@@ -626,7 +626,7 @@ impl<'a> Updater<'a> {
         }
         // The entry is checked against its id's floor before the config or the lock changes, and
         // the record's guard stays held until the new floor is recorded.
-        let mut held = match self.provenance {
+        let held = match self.provenance {
             Some((store, allow)) => {
                 let held = store.hold().map_err(UpdateError::from)?;
                 held.check(project_root, [&entry], allow)
@@ -637,9 +637,12 @@ impl<'a> Updater<'a> {
         };
         commit(&entry).map_err(AddError::Commit)?;
         // The floor goes first, marking the entry as the pending successor, as update does: a
-        // lock write that fails after it never leaves a signed lock entry with no floor.
+        // lock write that fails after it never leaves a signed lock entry with no floor. A lock
+        // write that returns an error puts the record back, so no floor is left for a plugin
+        // that was never locked; only an interruption leaves the pending mark.
         let moved = std::slice::from_ref(&entry);
-        if let Some((held, allow)) = held.as_mut() {
+        let mut held = held.map(|(held, allow)| (held.snapshot(), held, allow));
+        if let Some((_, held, allow)) = held.as_mut() {
             held.record(project_root, moved, *allow, true)
                 .map_err(UpdateError::from)?;
         }
@@ -647,21 +650,30 @@ impl<'a> Updater<'a> {
             Some(text) => Expect::Bytes(text.as_bytes()),
             None => Expect::Absent,
         };
-        fs::replace_bounded(
+        let written = fs::replace_bounded(
             &dir,
             OsStr::new(LOCK_NAME),
             &shown,
             &expect,
             canonical.as_bytes(),
             &mut |_| {},
-        )
-        .map_err(|e| UpdateError::Write {
-            path: shown.clone(),
-            source: std::io::Error::other(e.to_string()),
-        })?;
-        if let Some((held, _)) = held.as_mut() {
+        );
+        if let Err(e) = written {
+            if let Some((before, held, _)) = held.as_mut() {
+                // A record that cannot be put back keeps the pending mark, as an interruption
+                // would; the lock write error is the one to report.
+                let _ = held.restore(std::mem::replace(before, held.snapshot()));
+            }
+            return Err(UpdateError::Write {
+                path: shown.clone(),
+                source: std::io::Error::other(e.to_string()),
+            }
+            .into());
+        }
+        // The config and the lock are written: a failure from here on undoes neither.
+        if let Some((_, held, _)) = held.as_mut() {
             held.clear_pending(project_root, moved)
-                .map_err(UpdateError::from)?;
+                .map_err(|e| AddError::Committed(UpdateError::from(e)))?;
         }
         Ok(Added {
             entry,
@@ -749,6 +761,9 @@ pub(crate) enum AddError<E> {
     NoVersion,
     /// The step that runs before the lock write failed.
     Commit(E),
+    /// The config and the lock are written, and a later step failed: the provenance record
+    /// still marks the new entry as the pending successor. Neither file is undone.
+    Committed(UpdateError),
 }
 
 impl<E> From<UpdateError> for AddError<E> {

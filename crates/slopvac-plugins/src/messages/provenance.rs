@@ -21,6 +21,13 @@ pub(crate) enum ProvenanceText {
         origin: String,
         change: String,
     },
+    /// `plugins add` resolved a version below the floor of its id. `add` takes no flag that
+    /// accepts it.
+    #[code("plugins-provenance-add-downgrade")]
+    #[text(
+        "`{id}` was locked from `{origin}` with a verified signature in this project, and the version that `plugins add` resolved comes from another registry host or namespace; the add is refused because of the recorded provenance floor"
+    )]
+    AddDowngrade { id: String, origin: String },
     /// The lock entry now has a source of another kind.
     #[code("plugins-provenance-kind-changed")]
     #[text("the lock entry now has a {kind} source")]
@@ -99,6 +106,15 @@ pub(crate) fn downgrade(id: &str, origin: &str, change: &str) -> String {
     .to_string()
 }
 
+/// The refusal sentence of `plugins add` for plugin `id`, whose floor names `origin`.
+pub(crate) fn add_downgrade(id: &str, origin: &str) -> String {
+    ProvenanceText::AddDowngrade {
+        id: line(id),
+        origin: line(origin),
+    }
+    .to_string()
+}
+
 /// The change of a lock entry that now has a source of `kind`.
 pub(crate) fn kind_changed(kind: &str) -> String {
     ProvenanceText::KindChanged { kind: line(kind) }.to_string()
@@ -150,6 +166,10 @@ mod tests {
                     "the lock entry now has a git source",
                 ),
                 "`fake` was locked from `ghcr.io/slopvac` with a verified signature, and the lock entry now has a git source; check who changed the lock, then pass `--allow-provenance-downgrade` to accept it",
+            ),
+            (
+                add_downgrade("fake", "ghcr.io/slopvac"),
+                "`fake` was locked from `ghcr.io/slopvac` with a verified signature in this project, and the version that `plugins add` resolved comes from another registry host or namespace; the add is refused because of the recorded provenance floor",
             ),
             (kind_changed("path"), "the lock entry now has a path source"),
             (

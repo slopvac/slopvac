@@ -429,6 +429,13 @@ fn compare<'p>(
     Ok(())
 }
 
+/// The record as a [`HeldRecord`] held it at one point, which [`HeldRecord::restore`] puts back.
+#[derive(Debug)]
+pub(crate) struct Snapshot {
+    floors: Vec<Floor>,
+    exists: bool,
+}
+
 /// The record read under the exclusive write guard of [`ProvenanceStore::hold`]. The guard is
 /// released when this value drops.
 #[derive(Debug)]
@@ -591,6 +598,42 @@ impl HeldRecord {
             }
         }
         if changed { self.write() } else { Ok(()) }
+    }
+
+    /// The record as this guard holds it now, for [`Self::restore`].
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            floors: self.file.floors.clone(),
+            exists: self.exists,
+        }
+    }
+
+    /// Put back the record that `snapshot` took under this same guard, after a write that the
+    /// caller must undo because the step it guarded failed. A record that did not exist is
+    /// removed again.
+    ///
+    /// # Errors
+    /// As for [`Self::record`].
+    pub(crate) fn restore(&mut self, snapshot: Snapshot) -> Result<(), ProvenanceError> {
+        if self.file.floors == snapshot.floors && self.exists == snapshot.exists {
+            return Ok(());
+        }
+        self.file.floors = snapshot.floors;
+        if snapshot.exists {
+            return self.write();
+        }
+        match self.dir.remove_file(FILE_NAME) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(ProvenanceError::Io {
+                    what: ProvenancePhrase::Write.as_static(),
+                    source,
+                });
+            }
+        }
+        self.exists = false;
+        Ok(())
     }
 
     fn write(&mut self) -> Result<(), ProvenanceError> {

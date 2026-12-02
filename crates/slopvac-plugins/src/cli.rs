@@ -1136,23 +1136,16 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
     );
     let added = match added {
         Ok(added) => added,
+        // The config and the lock are both written: keep them together and report the failure.
+        // A later `plugins sync` installs the entry and completes its floor.
+        Err(e @ AddError::Committed(_)) => return Err(add_failed(root, e, shown)),
         Err(e) => {
             // The lock write failed after the config was written: put the config back, so the
             // project is as it was. A file changed since then is left alone.
             if let Some((after, _)) = &written {
                 let _ = replace_config(&handle, name, after, &before);
             }
-            return Err(match e {
-                AddError::Commit(e) => e,
-                AddError::Run(UpdateError::Provenance(p)) => provenance_failed(&p),
-                AddError::Run(e) => RunError::Failed {
-                    source: cause::update(root, &e),
-                },
-                AddError::Refused(e) => RunError::Failed {
-                    source: cause::sync(root, &e),
-                },
-                AddError::NoVersion => RunError::AddNoVersion { id: shown },
-            });
+            return Err(add_failed(root, e, shown));
         }
     };
     let req = written.map(|(_, req)| req).unwrap_or_default();
@@ -1167,6 +1160,32 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
     )?;
     notices(out, &added.notices)?;
     add_install(runner, &store, &added.entry, &shown, out)
+}
+
+/// The error of a `plugins add` that locked nothing, or whose cleanup after the lock write
+/// failed, for plugin `shown`. `add` takes no flag that accepts a downgrade, so its floor
+/// refusal names none.
+fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
+    match e {
+        AddError::Commit(e) => e,
+        AddError::Run(UpdateError::Provenance(ProvenanceError::Downgrade {
+            id, origin, ..
+        })) => RunError::ProvenanceDowngrade {
+            detail: line(&crate::messages::provenance::add_downgrade(
+                id.as_str(),
+                &origin,
+            )),
+        },
+        AddError::Run(UpdateError::Provenance(p))
+        | AddError::Committed(UpdateError::Provenance(p)) => provenance_failed(&p),
+        AddError::Run(e) | AddError::Committed(e) => RunError::Failed {
+            source: cause::update(root, &e),
+        },
+        AddError::Refused(e) => RunError::Failed {
+            source: cause::sync(root, &e),
+        },
+        AddError::NoVersion => RunError::AddNoVersion { id: shown },
+    }
 }
 
 /// Installs the entry that `add` locked, alone, as `sync` installs a lock. A failure leaves the

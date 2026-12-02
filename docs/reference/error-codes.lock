@@ -1507,6 +1507,7 @@ plugins-part-untrusted text
 plugins-pinned text
 plugins-plugin-text-withheld text
 plugins-process-wait-failed text
+plugins-provenance-add-downgrade text
 plugins-provenance-damaged text
 plugins-provenance-downgrade text
 plugins-provenance-io text
