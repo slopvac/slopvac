@@ -103,6 +103,9 @@ impl<'de> Deserialize<'de> for Digest {
 }
 
 /// A content descriptor.
+///
+/// Unknown fields: ignored. Registries add fields such as `platform`, `urls` and the inline
+/// `data` of an empty config. The host trusts a descriptor only through its digest and size.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Descriptor {
@@ -135,6 +138,9 @@ impl Descriptor {
 }
 
 /// An image manifest, used here as an artifact manifest.
+///
+/// Unknown fields: ignored. The client hashes the raw bytes it fetched (`Fetched`), so the digest
+/// also covers the fields this struct drops.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
@@ -159,6 +165,9 @@ pub struct Manifest {
 }
 
 /// An image index, also the shape of a referrers response.
+///
+/// Unknown fields: ignored, including the index-level `annotations` of a multi-platform image,
+/// which no caller reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Index {
@@ -211,6 +220,73 @@ mod tests {
         assert_eq!(
             m.artifact_type.as_deref(),
             Some("application/vnd.slopvac.pack.v1")
+        );
+    }
+
+    // Recorded GHCR responses, 2026-12-01: the `latest` manifest of ghcr.io/slopvac/slopvac-revocations,
+    // a referrers tag of ghcr.io/slopvac/oci-client-ci and the 0.9.0 index of ghcr.io/astral-sh/uv.
+    const MANIFEST: &str = include_str!("../../tests/fixtures/recorded/ghcr-manifest.json");
+    const REFERRERS: &str = include_str!("../../tests/fixtures/recorded/ghcr-referrers-index.json");
+    const PLATFORMS: &str = include_str!("../../tests/fixtures/recorded/ghcr-platform-index.json");
+
+    #[test]
+    fn a_recorded_ghcr_manifest_decodes_and_drops_the_inline_config_data() {
+        let raw: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        assert_eq!(
+            raw["config"]["data"], "e30=",
+            "the recording holds a field the struct lacks"
+        );
+        let m: Manifest = serde_json::from_str(MANIFEST).unwrap();
+        assert_eq!(m.schema_version, 2);
+        assert_eq!(
+            m.artifact_type.as_deref(),
+            Some("application/vnd.slopvac.revocations.v1")
+        );
+        assert_eq!(m.config.media_type, "application/vnd.oci.empty.v1+json");
+        assert_eq!(m.config.size, 2);
+        let titles: Vec<&str> = m
+            .layers
+            .iter()
+            .map(|l| l.annotations["org.opencontainers.image.title"].as_str())
+            .collect();
+        assert_eq!(titles, ["revocations.json", "revocations.json.minisig"]);
+        assert!(m.subject.is_none());
+        assert_eq!(
+            m.annotations["org.opencontainers.image.source"],
+            "https://github.com/slopvac/slopvac"
+        );
+    }
+
+    #[test]
+    fn a_recorded_ghcr_referrers_index_decodes_with_the_artifact_type() {
+        let index: Index = serde_json::from_str(REFERRERS).unwrap();
+        assert_eq!(
+            index.media_type.as_deref(),
+            Some("application/vnd.oci.image.index.v1+json")
+        );
+        assert_eq!(index.manifests.len(), 1);
+        assert_eq!(
+            index.manifests[0].artifact_type.as_deref(),
+            Some("application/vnd.slopvac.ci.referrer.v1")
+        );
+    }
+
+    #[test]
+    fn a_recorded_multi_platform_index_decodes_and_drops_platform_and_index_annotations() {
+        let raw: serde_json::Value = serde_json::from_str(PLATFORMS).unwrap();
+        assert!(raw["annotations"].is_object() && raw["manifests"][0]["platform"].is_object());
+        let index: Index = serde_json::from_str(PLATFORMS).unwrap();
+        assert_eq!(index.schema_version, 2);
+        assert_eq!(index.manifests.len(), 4);
+        assert!(
+            index
+                .manifests
+                .iter()
+                .all(|d| d.media_type == "application/vnd.oci.image.manifest.v1+json")
+        );
+        assert_eq!(
+            index.manifests[3].annotations["vnd.docker.reference.type"],
+            "attestation-manifest"
         );
     }
 }
