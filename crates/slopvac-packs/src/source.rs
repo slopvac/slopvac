@@ -309,9 +309,8 @@ fn walk(
             Err(raw) => {
                 // A lossy spelling could equal the name of another file, so refuse it before
                 // any conversion. The error keeps the lossy spelling for the message only.
-                let cause = match std::str::from_utf8(raw.as_encoded_bytes()) {
-                    Err(cause) => cause,
-                    Ok(_) => return Err(SourceError::TooManyEntries),
+                let Err(cause) = std::str::from_utf8(raw.as_encoded_bytes()) else {
+                    return Err(SourceError::TooManyEntries);
                 };
                 let shown = raw.to_string_lossy();
                 return Err(SourceError::NotText {
