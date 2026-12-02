@@ -572,6 +572,11 @@ impl<'a> Updater<'a> {
     /// lock, in place of an entry with the same id. That entry's signature is the rollback floor.
     /// A missing `.slopvac` directory or lock file is created.
     ///
+    /// With a provenance store, the verified entry is checked against the floor of its id under
+    /// the record's write guard, as update checks an entry, before `commit` runs; its floor is
+    /// recorded as the pending successor before the lock write and completed after it, all under
+    /// that guard (plugins.md, section 7).
+    ///
     /// `commit` runs once the entry is verified, under the guard and before the lock is written.
     /// When it fails, the lock stays as it was.
     pub(crate) fn add<E>(
@@ -619,7 +624,25 @@ impl<'a> Updater<'a> {
         if cfg!(windows) {
             return Err(UpdateError::UnsupportedOnWindows(shown).into());
         }
+        // The entry is checked against its id's floor before the config or the lock changes, and
+        // the record's guard stays held until the new floor is recorded.
+        let mut held = match self.provenance {
+            Some((store, allow)) => {
+                let held = store.hold().map_err(UpdateError::from)?;
+                held.check(project_root, [&entry], allow)
+                    .map_err(UpdateError::from)?;
+                Some((held, allow))
+            }
+            None => None,
+        };
         commit(&entry).map_err(AddError::Commit)?;
+        // The floor goes first, marking the entry as the pending successor, as update does: a
+        // lock write that fails after it never leaves a signed lock entry with no floor.
+        let moved = std::slice::from_ref(&entry);
+        if let Some((held, allow)) = held.as_mut() {
+            held.record(project_root, moved, *allow, true)
+                .map_err(UpdateError::from)?;
+        }
         let expect = match &text {
             Some(text) => Expect::Bytes(text.as_bytes()),
             None => Expect::Absent,
@@ -636,6 +659,10 @@ impl<'a> Updater<'a> {
             path: shown.clone(),
             source: std::io::Error::other(e.to_string()),
         })?;
+        if let Some((held, _)) = held.as_mut() {
+            held.clear_pending(project_root, moved)
+                .map_err(UpdateError::from)?;
+        }
         Ok(Added {
             entry,
             notices: current.notices,

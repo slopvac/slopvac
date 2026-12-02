@@ -1144,6 +1144,7 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
             }
             return Err(match e {
                 AddError::Commit(e) => e,
+                AddError::Run(UpdateError::Provenance(p)) => provenance_failed(&p),
                 AddError::Run(e) => RunError::Failed {
                     source: cause::update(root, &e),
                 },
