@@ -587,12 +587,14 @@ fn a_sync_waits_for_another_sync_from_its_check_to_its_record_and_then_meets_its
                 .recv_timeout(Duration::from_secs(10));
         })),
         waiting: None,
+        clearing: None,
     };
     let second = ProvenanceHooks {
         checked: None,
         waiting: Some(Arc::new(move || {
             let _ = waiting_tx.send(());
         })),
+        clearing: None,
     };
 
     let (a, b) = std::thread::scope(|s| {

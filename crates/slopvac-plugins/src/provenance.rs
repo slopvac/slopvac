@@ -195,6 +195,8 @@ pub struct ProvenanceHooks {
     pub checked: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Runs when another command holds the guard, before this one waits for it.
     pub waiting: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Runs before a pending successor mark is cleared, while the guard is held.
+    pub clearing: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl std::fmt::Debug for ProvenanceHooks {
@@ -572,6 +574,9 @@ impl HeldRecord {
         project_root: &Path,
         packs: impl IntoIterator<Item = &'p LockedPack>,
     ) -> Result<(), ProvenanceError> {
+        if let Some(hook) = &self.store.hooks.clearing {
+            hook();
+        }
         let project = project_key(project_root)?;
         let mut changed = false;
         for pack in packs {

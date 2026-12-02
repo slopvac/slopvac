@@ -22,7 +22,7 @@ use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
 use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, Lockfile, PackKind};
 use slopvac_plugins::oci::{Anonymous, Client, MEDIA_MANIFEST};
-use slopvac_plugins::provenance::ProvenanceStore;
+use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::Network;
@@ -132,6 +132,24 @@ impl Fixture {
         config: &Config,
         remote: &Remote<'_>,
     ) -> Ran {
+        self.run_hooked(
+            words,
+            configured,
+            config,
+            remote,
+            ProvenanceHooks::default(),
+        )
+    }
+
+    /// As [`Self::run_words`], with `hooks` at the provenance record's guard.
+    fn run_hooked(
+        &self,
+        words: &[&str],
+        configured: &[&str],
+        config: &Config,
+        remote: &Remote<'_>,
+        hooks: ProvenanceHooks,
+    ) -> Ran {
         let revocations = Revocations::new(
             self.base.path().join("state"),
             vec![self.root.public()],
@@ -155,7 +173,8 @@ impl Fixture {
             .collect();
         let network = remote.client.map_or(Network::Offline, Network::Online);
         let mut runner = Runner::new(dirs, network, &remote.policy, &revocations, NOW)
-            .with_configured_packs(packs);
+            .with_configured_packs(packs)
+            .with_provenance_hooks(hooks);
         runner = match config {
             Config::Missing => runner,
             Config::Own => runner.with_project_config(ProjectConfig::new(
@@ -564,11 +583,15 @@ fn re_adding_an_id_whose_floor_names_another_origin_is_refused_and_writes_nothin
 
     let (code, message) = refusal(&ran);
     assert_eq!(code, "lock-provenance-downgrade", "{message}");
-    assert!(
-        message.contains(&format!(
-            "`style` was locked from `{floor_registry}/{namespace}`"
-        )),
-        "{message}"
+    // `add` takes no flag that accepts the change, so the refusal names none.
+    assert_eq!(
+        message,
+        format!(
+            "`style` was locked from `{floor_registry}/{namespace}` with a verified signature in \
+             this project, and the version that `plugins add` resolved comes from another \
+             registry host or namespace; the add is refused because of the recorded provenance \
+             floor"
+        )
     );
     assert_eq!(f.config(), CONFIG);
     assert!(f.nothing_locked_or_trusted());
@@ -670,4 +693,148 @@ fn a_first_time_add_with_no_floor_for_its_id_in_the_project_passes_and_records_o
     let mut seen = floors(&f);
     seen.sort();
     assert_eq!(seen, expected);
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// A lock write that fails after the floor is recorded puts the record back as it was: no
+/// floor is left for a plugin that was never locked, so a later add from another registry host
+/// passes.
+#[cfg(unix)]
+#[test]
+fn an_add_whose_lock_write_fails_leaves_no_floor_and_a_later_add_from_another_origin_passes() {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let p = style(DATA_TYPE, "2.0.0");
+    let first = style_registry(TAGS, "2.0.0", &p);
+    let second = style_registry(TAGS, "2.0.0", &p);
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: KeyPolicy {
+            pinned: BTreeMap::from([
+                (
+                    PinScope::new(&first.registry(), "acme"),
+                    vec![Key::primary().public()],
+                ),
+                (
+                    PinScope::new(&second.registry(), "acme"),
+                    vec![Key::primary().public()],
+                ),
+            ]),
+            ..KeyPolicy::default()
+        },
+    };
+    // The lock cannot be created: `.slopvac` is read-only, with its guard file in place.
+    let dot = f.project().join(".slopvac");
+    fs::create_dir_all(&dot).unwrap();
+    fs::write(dot.join("plugins.lock.guard"), b"").unwrap();
+    set_mode(&dot.join("plugins.lock.guard"), 0o600);
+    set_mode(&dot, 0o500);
+    let source = format!("oci://{}/acme/style", first.registry());
+    // The run passes its floor check, so it fails only at the record or at the lock write.
+    let checked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = std::sync::Arc::clone(&checked);
+    let hooks = ProvenanceHooks {
+        checked: Some(std::sync::Arc::new(move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+        })),
+        ..ProvenanceHooks::default()
+    };
+    let ran = f.run_hooked(
+        &["plugins", "add", "style", "--source", &source],
+        &["first"],
+        &Config::Own,
+        &remote,
+        hooks,
+    );
+    set_mode(&dot, 0o700);
+    refusal(&ran);
+    assert!(checked.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(f.config(), CONFIG);
+    assert!(!f.lock_path().exists());
+
+    let source = format!("oci://{}/acme/style", second.registry());
+    let ran = f.add_with(
+        &["style", "--source", &source],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        floors(&f),
+        vec![(
+            canonical(&f.project()),
+            "style".to_owned(),
+            second.registry(),
+            "acme".to_owned(),
+            false,
+        )]
+    );
+}
+
+/// The record cannot be written after the lock write, when the pending mark is cleared: the
+/// config and the lock that `add` wrote stay together and the failure is reported. The floor
+/// still marks the locked entry as pending, and the sync that installs it completes the floor.
+#[cfg(unix)]
+#[test]
+fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_the_lock() {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let p = style(DATA_TYPE, "2.0.0");
+    let server = style_registry(TAGS, "2.0.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
+    let state = f.base.path().join("state");
+    let frozen = state.clone();
+    let hooks = ProvenanceHooks {
+        clearing: Some(std::sync::Arc::new(move || set_mode(&frozen, 0o500))),
+        ..ProvenanceHooks::default()
+    };
+
+    let ran = f.run_hooked(
+        &["plugins", "add", "style", "--source", &source],
+        &["first"],
+        &Config::Own,
+        &remote,
+        hooks,
+    );
+    set_mode(&state, 0o700);
+
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "plugins-store-failed", "{message}");
+    let config = f.config();
+    assert!(
+        config.contains(&format!(
+            "[[plugins]]\nid = \"style\"\nsource = \"{source}\"\nversion = \"^2.0.0\"\n"
+        )),
+        "{config}"
+    );
+    let lock = Lockfile::parse(&fs::read_to_string(f.lock_path()).unwrap()).unwrap();
+    assert_eq!(lock.packs()[0].digest.as_str(), p.digest);
+    let style_floor = |pending| {
+        vec![(
+            canonical(&f.project()),
+            "style".to_owned(),
+            server.registry(),
+            "acme".to_owned(),
+            pending,
+        )]
+    };
+    assert_eq!(floors(&f), style_floor(true));
+
+    let ran = f.run_words(&["plugins", "sync"], &["first"], &Config::Own, &remote);
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(floors(&f), style_floor(false));
 }
