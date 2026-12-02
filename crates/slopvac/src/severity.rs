@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use clap::ArgMatches;
 use slopvac_config::{
-    ConfigError, Discovery, Inputs, LoadedConfig, Rejected, Resolved, describe, load_labeled,
+    ConfigError, Discovery, Inputs, LoadedConfig, Presets, Rejected, Resolved, describe,
+    load_labeled,
 };
 use slopvac_messages::Catalog as _;
 use slopvac_rules::LoadedRule;
@@ -19,7 +20,7 @@ use crate::errors::CliError;
 use crate::lint_messages::LintOptionError;
 use crate::lint_settings::{self, Decided};
 use crate::redact;
-use crate::rule_catalog::Catalog;
+use crate::rule_catalog::{Catalog, RunPlugins};
 
 pub(crate) mod messages;
 use messages::SeverityMessage;
@@ -133,12 +134,14 @@ fn config_error(err: &ConfigError, cwd: &Path) -> CliError {
 }
 
 impl Severities {
-    /// Read the config the command names, or the nearest one, and resolve it.
+    /// Read the config the command names, or the nearest one, load the rules of the synced
+    /// plugins that it lists, and resolve it with their presets, as `slopvac lint` does.
     ///
     /// # Errors
     /// `config-not-found` for a missing `--config` file, `unknown-style` for a style
-    /// that does not ship, and the config error code for a file that is refused.
-    pub fn load(m: &ArgMatches) -> Result<Self, CliError> {
+    /// that no loaded pack supplies, the config error code for a file that is refused, and the
+    /// code of a plugin that does not load.
+    pub fn load(m: &ArgMatches) -> Result<(Self, Catalog), CliError> {
         let cwd = std::env::current_dir().unwrap_or_default();
         let presets = lint_settings::presets();
         let config = if let Some(path) = m.get_one::<std::path::PathBuf>("config") {
@@ -161,11 +164,13 @@ impl Severities {
                 .nearest(&cwd)
                 .map_err(|e| config_error(&e, &cwd))?
         };
+        let plugins = RunPlugins::of(config.as_deref())?;
+        let catalog = Catalog::load_with(&plugins, &lint_settings::declared_contexts())?;
         let Some(config) = config else {
-            return Ok(Self::unconfigured());
+            return Ok((Self::unconfigured(), catalog));
         };
         // Lint's own check, so the three commands accept and refuse the same names.
-        if let Some(name) = lint_settings::unknown_style(&config, presets) {
+        if let Some(name) = lint_settings::unknown_style(&config, catalog.presets()) {
             // The code is the one `lint_messages` registers. The text has no file prefix, so
             // it is its own entry. The name is debug-quoted and not escaped, as before:
             // slopvac-8l4.21.26 tracks the fix.
@@ -182,14 +187,14 @@ impl Severities {
                 }),
             ));
         }
-        Ok(Self::from_config(&config))
+        Ok((Self::from_config(&config, catalog.presets()), catalog))
     }
 
-    /// Resolve `config` with the shipped styles and genres.
+    /// Resolve `config` with the styles and genres of `presets`.
     #[must_use]
-    fn from_config(config: &LoadedConfig) -> Self {
+    fn from_config(config: &LoadedConfig, presets: &dyn Presets) -> Self {
         let inputs = Inputs {
-            presets: lint_settings::presets(),
+            presets,
             front_matter: &[],
             directives: &[],
             cli: &[],
@@ -320,7 +325,7 @@ mod tests {
         std::fs::write(&path, format!("schema_version = 3\n{body}")).expect("write");
         let config =
             slopvac_config::load(&path, lint_settings::presets()).expect("the config loads");
-        Severities::from_config(&config).for_catalog(rules)
+        Severities::from_config(&config, lint_settings::presets()).for_catalog(rules)
     }
 
     /// The levels of `alpha:style.hit` and `beta:style.hit` that `categories` gives them, over
