@@ -13,7 +13,9 @@ use std::sync::Arc;
 use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_engine::discover::{DiscoverError, FileKind, Options, Selection, discover};
+use slopvac_engine::discover::{
+    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover,
+};
 use slopvac_engine::{
     AclCheckFailed, Engine, EngineError, FileContext, FileFix, FixError, Input, Kind, Preparsed,
     Root, RootChanged, fix_file_in,
@@ -672,10 +674,51 @@ fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>),
         .map_err(|err| config_error(&err, &request.root))?;
     let plugins = RunPlugins::of(root_config.as_deref())?;
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts())?;
+    let targets = discover_targets(request);
     run.notices
-        .extend(validate_configs(request, &configs, &rules)?);
-    let items = collect(request, &configs, run)?;
+        .extend(validate_configs(request, &targets, &configs, &rules)?);
+    let items = collect(request, &targets, &configs, run)?;
     Ok((rules, items))
+}
+
+/// What discovery listed for one target, with each file resolved once. Config validation and
+/// collection both read this, so lint uses only a config that validation checked, even when a
+/// link changes between the two phases.
+struct TargetFiles {
+    /// Each file to lint, with its one resolution.
+    files: Vec<(DiscoveredFile, Resolved)>,
+    /// Explicit files that no selected kind covers.
+    skipped: Vec<Skipped>,
+}
+
+/// For each target of `request`, in order: one discovery, and one resolution of each file.
+fn discover_targets(request: &LintRequest) -> Vec<Result<TargetFiles, DiscoverError>> {
+    let selection = if request.code_comments {
+        Selection::CodeComments
+    } else {
+        Selection::Prose
+    };
+    request
+        .targets
+        .iter()
+        .map(|target| {
+            let found = discover(
+                &[target.to_string_lossy().into_owned()],
+                Options::default().with_selection(selection),
+            )?;
+            Ok(TargetFiles {
+                files: found
+                    .files
+                    .into_iter()
+                    .map(|file| {
+                        let resolved = resolve(&file.path);
+                        (file, resolved)
+                    })
+                    .collect(),
+                skipped: found.skipped,
+            })
+        })
+        .collect()
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to
@@ -683,6 +726,7 @@ fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>),
 /// Returns the warning notice of each unknown rule id.
 fn validate_configs(
     request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
     rules: &Catalog,
 ) -> Result<Vec<Notice>, CliError> {
@@ -690,23 +734,16 @@ fn validate_configs(
     if request.stdin.is_some() {
         dirs.push(request.root.clone());
     }
-    for target in &request.targets {
+    for (target, found) in request.targets.iter().zip(targets) {
         let path = request.root.join(target);
         // Every file a target reaches, whether it names a file, a directory or a glob, has
         // its own nearest config. All of them are checked, before any exclusion drops a file.
-        if let Ok(found) = discover(
-            &[target.to_string_lossy().into_owned()],
-            Options::default().with_selection(if request.code_comments {
-                Selection::CodeComments
-            } else {
-                Selection::Prose
-            }),
-        ) {
+        if let Ok(found) = found {
             dirs.extend(
                 found
                     .files
                     .iter()
-                    .map(|f| config_dir(&request.root, &resolve(&f.path).path)),
+                    .map(|(_, resolved)| config_dir(&request.root, &resolved.path)),
             );
         }
         if path.is_dir() {
@@ -791,6 +828,7 @@ fn failed(_request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome 
 
 fn collect(
     request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
     run: &mut Run,
 ) -> Result<Vec<Item>, CliError> {
@@ -798,7 +836,7 @@ fn collect(
     if let Some(bytes) = &request.stdin {
         collect_stdin(request, bytes, configs, run, &mut items)?;
     }
-    collect_targets(request, configs, run, &mut items)?;
+    collect_targets(request, targets, configs, run, &mut items)?;
     unique_identities(&mut items);
     Ok(items)
 }
@@ -922,38 +960,30 @@ fn read_document(path: &Path, shown: &str, run: &mut Run) -> Option<Vec<u8>> {
 
 fn collect_targets(
     request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
     run: &mut Run,
     items: &mut Vec<Item>,
 ) -> Result<(), CliError> {
-    let selection = if request.code_comments {
-        Selection::CodeComments
-    } else {
-        Selection::Prose
-    };
     let mut seen = HashSet::new();
     let shower = redact::PathShower::new(&request.root);
-    for target in &request.targets {
+    for (target, found) in request.targets.iter().zip(targets) {
         let shown_target = redact::shown_path(target, &request.root);
-        let found = match discover(
-            &[target.to_string_lossy().into_owned()],
-            Options::default().with_selection(selection),
-        ) {
+        let found = match found {
             Ok(found) => found,
             Err(err) => {
-                run.skip_unreadable(&shown_target, discover_message(&err, &request.root));
+                run.skip_unreadable(&shown_target, discover_message(err, &request.root));
                 continue;
             }
         };
         #[cfg(test)]
         after_discovery::run();
-        for skipped in found.skipped {
+        for skipped in &found.skipped {
             let shown = redact::shown_path(&skipped.path, &request.root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
-        for file in found.files {
-            let resolved = resolve(&file.path);
-            let canonical = resolved.path;
+        for (file, resolved) in &found.files {
+            let canonical = resolved.path.clone();
             if !seen.insert(canonical.clone()) {
                 continue;
             }
@@ -1003,7 +1033,7 @@ struct Resolved {
     path: PathBuf,
 }
 
-/// Resolve `path`. The lint loop and the config validation both resolve through this.
+/// Resolve `path`. Each discovered file resolves once, and validation and lint share it.
 fn resolve(path: &Path) -> Resolved {
     resolve_with(path, |p| std::fs::canonicalize(p))
 }
@@ -1708,8 +1738,9 @@ pub(crate) fn config_files(config: &LoadedConfig) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// A test seam: code that runs once discovery has listed the files and before they are read,
-/// so a test can change a file in that window deterministically.
+/// A test seam: code that runs after discovery lists and resolves the files and validation
+/// checks their configs, before collection reads them, so a test can change a file in that
+/// window deterministically.
 #[cfg(test)]
 mod after_discovery {
     use std::cell::RefCell;
@@ -1985,6 +2016,45 @@ mod read_tests {
         let outcome = lint_within_timeout(&link, request(&root, &link), None);
         assert_eq!(outcome.incomplete.len(), 0);
         assert_eq!(outcome.documents, 1);
+    }
+
+    /// Validation and collection share one resolution of each file. The `after_discovery`
+    /// seam runs after validation and before collection reads the files, so a link retargeted
+    /// there stands in for one that changes between the two phases. Lint must keep the config
+    /// that validation checked, not load the new target's config that it never checked.
+    #[test]
+    fn lint_uses_the_config_that_validation_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let checked = root.join("checked");
+        let unchecked = root.join("unchecked");
+        for (dir, config) in [
+            (&checked, "schema_version = 3\n"),
+            (
+                &unchecked,
+                "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+            ),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("a.md"), "Hello there.\n").unwrap();
+            std::fs::write(dir.join("slopvac.toml"), config).unwrap();
+        }
+        let link = root.join("link.md");
+        std::os::unix::fs::symlink(checked.join("a.md"), &link).unwrap();
+        let retarget = link.clone();
+        let elsewhere = unchecked.join("a.md");
+        after_discovery::set(Box::new(move || {
+            std::fs::remove_file(&retarget).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &retarget).unwrap();
+        }));
+        let mut run = Run::default();
+        let (_, items) = prepare(&request(&root, &link), &mut run)
+            .unwrap_or_else(|e| panic!("the run was refused: {}", e.message));
+        let roots: Vec<&Path> = items
+            .iter()
+            .filter_map(|i| i.config.as_ref().map(|(c, _)| c.root.as_path()))
+            .collect();
+        assert_eq!(roots, [checked.as_path()]);
     }
 
     /// A target reached through a symlink to an external directory, which vanishes after
