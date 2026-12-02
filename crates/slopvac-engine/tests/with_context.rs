@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use slopvac_context::{
-    DocumentView, GenreRegistry, Tag, TagRegistry, Tagger, builtin_genres, builtin_registry,
-    parse_genres,
+    DocumentView, GenreAssignment, GenreRegistry, Tag, TagRegistry, Tagger, builtin_genres,
+    builtin_registry, parse_genres,
 };
 use slopvac_engine::{Engine, EngineError, Input, Settings};
 use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString};
@@ -60,19 +60,29 @@ impl Tagger for Refuses {
 }
 
 #[test]
-fn a_run_genre_that_only_a_plugin_supplies_needs_the_plugin_genres() {
-    assert!(Engine::new_shared(Vec::new(), run_genre("plugin-notes")).is_err());
+fn a_genre_that_only_a_plugin_supplies_is_detected_with_the_plugin_genres() {
+    let mut settings = run_genre("plugin-notes");
+    settings.genre_assignments = Some(Vec::<GenreAssignment>::new());
+    let input = Input::markdown("plugin/a.md", BODY);
+
+    // The built-in genres have no genre that claims the path.
+    let built_in = Engine::new_shared(Vec::new(), settings.clone()).unwrap();
+    assert!(!matches!(
+        built_in.lint(&input),
+        Ok(d) if d.genre.id.as_str() == "plugin-notes" && d.genre.source == GenreSource::Detected
+    ));
 
     let engine = Engine::with_context(
         Vec::new(),
-        run_genre("plugin-notes"),
+        settings,
         Arc::new(with_plugin_genre()),
         Arc::new(builtin_registry().unwrap()),
     )
     .expect("the plugin genre is in the registry");
-    let linted = engine.lint(&Input::markdown("a.md", BODY)).unwrap();
+    let linted = engine.lint(&input).unwrap();
 
     assert_eq!(linted.genre.id.as_str(), "plugin-notes");
+    assert_eq!(linted.genre.source, GenreSource::Detected);
 }
 
 #[test]
