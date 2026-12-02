@@ -1,0 +1,189 @@
+//! Builders for ZIP fixtures: the `zip` writer for ordinary containers, and a byte-level
+//! builder for layouts that no writer produces.
+#![allow(
+    dead_code,
+    unreachable_pub,
+    reason = "test-support module shared by several test binaries; each uses a subset"
+)]
+
+use std::io::{Cursor, Write};
+
+use zip::CompressionMethod;
+use zip::write::{SimpleFileOptions, ZipWriter};
+
+/// A container that the `zip` writer builds, one `(name, data, method)` per entry.
+pub fn written(entries: &[(&str, &[u8], CompressionMethod)]) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data, method) in entries {
+        let options = SimpleFileOptions::default().compression_method(*method);
+        writer.start_file(*name, options).expect("start entry");
+        writer.write_all(data).expect("write entry");
+    }
+    writer.finish().expect("finish container").into_inner()
+}
+
+/// A container with one deflated entry of `len` zero bytes, written in chunks so the
+/// uncompressed bytes are never held at once.
+pub fn zero_bomb(name: &str, len: usize) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Deflated)
+        .compression_level(Some(9))
+        .large_file(len > u32::MAX as usize);
+    writer.start_file(name, options).expect("start entry");
+    let chunk = vec![0u8; 1 << 20];
+    let mut left = len;
+    while left > 0 {
+        let n = left.min(chunk.len());
+        writer.write_all(&chunk[..n]).expect("write entry");
+        left -= n;
+    }
+    writer.finish().expect("finish container").into_inner()
+}
+
+/// The CRC-32 (IEEE) of `data`, as ZIP headers store it.
+pub fn crc32(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// One entry of a hand-built container. The `local_*` and `central_*` fields let a test
+/// make the two headers disagree.
+#[derive(Clone)]
+pub struct Item {
+    pub name: Vec<u8>,
+    /// The stored bytes, written as they are whatever `method` says.
+    pub data: Vec<u8>,
+    pub method: u16,
+    pub flags: u16,
+    /// The uncompressed size both headers declare; the data length when `None`.
+    pub declared: Option<u32>,
+    pub local_name: Option<Vec<u8>>,
+    pub local_method: Option<u16>,
+    pub local_crc: Option<u32>,
+    /// Write no local header and data for this entry; point the central header at
+    /// `central_offset` instead.
+    pub central_only: bool,
+    pub central_offset: Option<u32>,
+}
+
+impl Item {
+    /// A stored entry.
+    pub fn stored(name: &[u8], data: &[u8]) -> Self {
+        Self {
+            name: name.to_vec(),
+            data: data.to_vec(),
+            method: 0,
+            flags: 0,
+            declared: None,
+            local_name: None,
+            local_method: None,
+            local_crc: None,
+            central_only: false,
+            central_offset: None,
+        }
+    }
+}
+
+/// The local header and data of `item`.
+pub fn local_record(item: &Item) -> Vec<u8> {
+    let name = item.local_name.as_ref().unwrap_or(&item.name);
+    let size = u32::try_from(item.data.len()).expect("small data");
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&item.flags.to_le_bytes());
+    out.extend_from_slice(&item.local_method.unwrap_or(item.method).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&item.local_crc.unwrap_or(crc32(&item.data)).to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&item.declared.unwrap_or(size).to_le_bytes());
+    out.extend_from_slice(&u16::try_from(name.len()).expect("short name").to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(name);
+    out.extend_from_slice(&item.data);
+    out
+}
+
+/// A container of `items`: their local records, the central directory, and the end
+/// record.
+pub fn build(items: &[Item]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut offsets = Vec::new();
+    for item in items {
+        offsets.push(u32::try_from(out.len()).expect("small container"));
+        if !item.central_only {
+            out.extend_from_slice(&local_record(item));
+        }
+    }
+    let directory = u32::try_from(out.len()).expect("small container");
+    for (item, offset) in items.iter().zip(offsets) {
+        out.extend_from_slice(&central_header(item, item.central_offset.unwrap_or(offset)));
+    }
+    let size = u32::try_from(out.len()).expect("small container") - directory;
+    let count = u16::try_from(items.len()).expect("few entries");
+    out.extend_from_slice(&eocd(count, size, directory));
+    out
+}
+
+/// The central directory header of `item`, pointing at a local header at `offset`.
+pub fn central_header(item: &Item, offset: u32) -> Vec<u8> {
+    let size = u32::try_from(item.data.len()).expect("small data");
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&item.flags.to_le_bytes());
+    out.extend_from_slice(&item.method.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&crc32(&item.data).to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&item.declared.unwrap_or(size).to_le_bytes());
+    out.extend_from_slice(&u16::try_from(item.name.len()).expect("short name").to_le_bytes());
+    out.extend_from_slice(&[0; 12]);
+    out.extend_from_slice(&offset.to_le_bytes());
+    out.extend_from_slice(&item.name);
+    out
+}
+
+/// A classic end-of-central-directory record with no comment.
+pub fn eocd(entries: u16, size: u32, offset: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&entries.to_le_bytes());
+    out.extend_from_slice(&entries.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// A tiny file that is only a ZIP64 end record, its locator and a classic end record whose
+/// fields all point at the ZIP64 one. The ZIP64 record declares `entries` entries and a
+/// central directory of `size` bytes that ends where the record starts.
+pub fn zip64_claim(entries: u64, size: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0606_4b50u32.to_le_bytes());
+    out.extend_from_slice(&44u64.to_le_bytes());
+    out.extend_from_slice(&45u16.to_le_bytes());
+    out.extend_from_slice(&45u16.to_le_bytes());
+    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(&entries.to_le_bytes());
+    out.extend_from_slice(&entries.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&0u64.to_le_bytes());
+    out.extend_from_slice(&0x0706_4b50u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u64.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&eocd(u16::MAX, u32::MAX, u32::MAX));
+    out
+}

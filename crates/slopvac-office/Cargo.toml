@@ -1,0 +1,29 @@
+[package]
+name = "slopvac-office"
+description = "Hardened ZIP and XML readers for Office and ODF containers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# `flate2` is here only to pick its Rust inflater: the `zip` crate's `deflate-flate2`
+# feature takes flate2 with no backend, and flate2 then fails to build. No code names it.
+[package.metadata.cargo-shear]
+ignored = ["flate2"]
+
+[dependencies]
+flate2.workspace = true
+quick-xml.workspace = true
+roxmltree.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+cap.workspace = true
+proptest.workspace = true
+rstest.workspace = true
+
+[lints]
+workspace = true

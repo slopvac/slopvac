@@ -1,0 +1,309 @@
+//! The ZIP reader: ordinary containers open, and each hostile layout is refused with its
+//! contract outcome (threat model C3, C6, TM-68 and TM-71).
+#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+
+mod fixture;
+
+use fixture::{Item, build, central_header, eocd, local_record, written, zero_bomb, zip64_claim};
+use rstest::rstest;
+use slopvac_office::{Budget, Check, Limits, Package, ReadError};
+use zip::CompressionMethod;
+
+fn budget(budget: Budget, limit: u64) -> ReadError {
+    ReadError::Budget { budget, limit }
+}
+
+fn malformed(check: Check) -> ReadError {
+    ReadError::Malformed { check }
+}
+
+fn open_err(bytes: &[u8], limits: &Limits) -> ReadError {
+    Package::open(bytes, limits).expect_err("open must refuse")
+}
+
+fn read_err(bytes: &[u8], limits: &Limits, name: &[u8]) -> ReadError {
+    let mut package = Package::open(bytes, limits).expect("open");
+    package.read(name).expect_err("read must refuse")
+}
+
+#[test]
+fn a_normal_package_lists_and_reads_its_entries() {
+    let doc = b"<w:document/>".repeat(50);
+    let bytes = written(&[
+        ("[Content_Types].xml", b"<Types/>", CompressionMethod::Stored),
+        ("word/document.xml", &doc, CompressionMethod::Deflated),
+    ]);
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+
+    let names: Vec<&[u8]> = package.names().collect();
+    assert_eq!(names, [&b"[Content_Types].xml"[..], b"word/document.xml"]);
+    assert_eq!(package.read(b"word/document.xml").expect("read"), Some(doc.clone()));
+    assert_eq!(package.read(b"[Content_Types].xml").expect("read"), Some(b"<Types/>".to_vec()));
+    assert_eq!(package.bytes_read(), 8 + 650);
+}
+
+#[test]
+fn a_missing_entry_reads_as_none() {
+    let bytes = written(&[("a.xml", b"<a/>", CompressionMethod::Stored)]);
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+    assert_eq!(package.read(b"b.xml").expect("read"), None);
+    assert_eq!(package.read(b"A.XML").expect("read"), None);
+}
+
+#[test]
+fn a_hand_built_container_opens_and_reads() {
+    let bytes = build(&[Item::stored(b"a.xml", b"<a/>"), Item::stored(b"b.xml", b"<b/>")]);
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+    assert_eq!(package.read(b"b.xml").expect("read"), Some(b"<b/>".to_vec()));
+}
+
+#[test]
+fn an_input_over_the_cap_is_refused_before_parsing() {
+    let bytes = written(&[("a.xml", b"<a/>", CompressionMethod::Stored)]);
+    let limits = Limits {
+        input_bytes: 64,
+        ..Limits::default()
+    };
+    let err = open_err(&bytes, &limits);
+    assert_eq!(err, budget(Budget::Input, 64));
+    assert_eq!(err.budget_name(), Some("input"));
+}
+
+#[test]
+fn a_deflate_bomb_is_refused_on_its_ratio() {
+    // 8 MiB of zeros deflate to a few KiB, far past 100 to 1.
+    let bytes = zero_bomb("bomb.xml", 8 << 20);
+    let err = read_err(&bytes, &Limits::default(), b"bomb.xml");
+    assert_eq!(err, budget(Budget::ZipRatio, 100));
+    assert_eq!(err.budget_name(), Some("zip-ratio"));
+}
+
+#[test]
+fn a_ratio_within_the_grace_size_is_read() {
+    let data = vec![0u8; 50 * 1024];
+    let bytes = written(&[("zeros.bin", &data, CompressionMethod::Deflated)]);
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+    assert_eq!(package.read(b"zeros.bin").expect("read"), Some(data));
+}
+
+#[test]
+fn an_entry_that_declares_more_than_the_cap_is_refused() {
+    let bytes = written(&[("big.bin", &[7u8; 2048], CompressionMethod::Stored)]);
+    let limits = Limits {
+        entry_bytes: 1024,
+        ..Limits::default()
+    };
+    let err = read_err(&bytes, &limits, b"big.bin");
+    assert_eq!(err, budget(Budget::Entry, 1024));
+    assert_eq!(err.budget_name(), Some("entry"));
+}
+
+#[test]
+fn an_entry_that_understates_its_size_stops_at_the_cap() {
+    let mut item = Item::stored(b"big.bin", &[7u8; 2048]);
+    item.declared = Some(100);
+    let bytes = build(&[item]);
+    let limits = Limits {
+        entry_bytes: 1024,
+        ..Limits::default()
+    };
+    assert_eq!(read_err(&bytes, &limits, b"big.bin"), budget(Budget::Entry, 1024));
+}
+
+#[test]
+fn reads_past_the_container_total_are_refused() {
+    let bytes = written(&[
+        ("a.bin", &[1u8; 600], CompressionMethod::Stored),
+        ("b.bin", &[2u8; 600], CompressionMethod::Stored),
+    ]);
+    let limits = Limits {
+        container_bytes: 1000,
+        ..Limits::default()
+    };
+    let mut package = Package::open(&bytes, &limits).expect("open");
+    assert!(package.read(b"a.bin").expect("first read").is_some());
+    let err = package.read(b"b.bin").expect_err("second read must refuse");
+    assert_eq!(err, budget(Budget::Container, 1000));
+    assert_eq!(err.budget_name(), Some("container"));
+}
+
+#[test]
+fn understated_reads_past_the_container_total_are_refused() {
+    let mut a = Item::stored(b"a.bin", &[1u8; 600]);
+    let mut b = Item::stored(b"b.bin", &[2u8; 600]);
+    a.declared = Some(1);
+    b.declared = Some(1);
+    let bytes = build(&[a, b]);
+    let limits = Limits {
+        container_bytes: 1000,
+        ..Limits::default()
+    };
+    let mut package = Package::open(&bytes, &limits).expect("open");
+    package.read(b"a.bin").expect("first read");
+    assert_eq!(
+        package.read(b"b.bin").expect_err("second read must refuse"),
+        budget(Budget::Container, 1000)
+    );
+}
+
+/// TM-71: the end record alone decides the refusal. Each input is only an end record,
+/// with no central directory behind it.
+#[rstest]
+#[case::classic_entries(eocd(u16::MAX - 1, 0, 0), Budget::ZipEntries, 10_000)]
+#[case::classic_directory(eocd(1, 0xFFFF_FF00, 0), Budget::ZipDirectory, 16 << 20)]
+#[case::zip64_entries(zip64_claim(1_000_000, 0), Budget::ZipEntries, 10_000)]
+#[case::zip64_directory(zip64_claim(1, 1 << 40), Budget::ZipDirectory, 16 << 20)]
+fn a_forged_end_record_is_refused_from_its_claim(
+    #[case] bytes: Vec<u8>,
+    #[case] expected: Budget,
+    #[case] limit: u64,
+) {
+    assert!(bytes.len() < 200, "the fixture is a tiny file");
+    assert_eq!(open_err(&bytes, &Limits::default()), budget(expected, limit));
+}
+
+#[test]
+fn the_entry_cap_applies_to_a_real_directory() {
+    let items: Vec<Item> = (0..5)
+        .map(|i| Item::stored(format!("{i}.xml").as_bytes(), b"<a/>"))
+        .collect();
+    let limits = Limits {
+        zip_entries: 4,
+        ..Limits::default()
+    };
+    let err = open_err(&build(&items), &limits);
+    assert_eq!(err, budget(Budget::ZipEntries, 4));
+    assert_eq!(err.budget_name(), Some("zip-entries"));
+}
+
+#[test]
+fn the_directory_cap_applies_to_a_real_directory() {
+    let items = [Item::stored(b"a-rather-long-entry-name.xml", b"<a/>")];
+    let limits = Limits {
+        zip_directory_bytes: 50,
+        ..Limits::default()
+    };
+    let err = open_err(&build(&items), &limits);
+    assert_eq!(err, budget(Budget::ZipDirectory, 50));
+    assert_eq!(err.budget_name(), Some("zip-directory"));
+}
+
+#[rstest]
+#[case::exact(b"word/document.xml", b"word/document.xml")]
+#[case::ascii_case(b"word/document.xml", b"Word/Document.XML")]
+fn duplicate_names_are_refused(#[case] first: &[u8], #[case] second: &[u8]) {
+    let bytes = build(&[Item::stored(first, b"<a/>"), Item::stored(second, b"<b/>")]);
+    let err = open_err(&bytes, &Limits::default());
+    assert_eq!(err, malformed(Check::DuplicateName));
+    assert_eq!(err.check(), Some("duplicate-name"));
+}
+
+#[test]
+fn entries_that_share_bytes_are_refused() {
+    // The outer entry's stored data is the inner entry's whole local record, so both
+    // central headers are consistent with their local headers, but the bytes overlap.
+    let inner = Item::stored(b"inner.xml", b"<i/>");
+    let inner_offset = 30 + u32::try_from(b"outer.xml".len()).expect("short");
+    let outer = Item::stored(b"outer.xml", &local_record(&inner));
+    let mut inner = inner;
+    inner.central_only = true;
+    inner.central_offset = Some(inner_offset);
+    let bytes = build(&[outer, inner]);
+    let err = open_err(&bytes, &Limits::default());
+    assert_eq!(err, malformed(Check::OverlappingEntries));
+    assert_eq!(err.check(), Some("overlapping-entries"));
+}
+
+#[rstest]
+#[case::name(Item { local_name: Some(b"b.xml".to_vec()), ..Item::stored(b"a.xml", b"<a/>") })]
+#[case::method(Item { local_method: Some(8), ..Item::stored(b"a.xml", b"<a/>") })]
+#[case::checksum(Item { local_crc: Some(0x1234_5678), ..Item::stored(b"a.xml", b"<a/>") })]
+#[case::no_local_header(Item { central_only: true, central_offset: Some(40), ..Item::stored(b"a.xml", b"<a/>") })]
+fn a_local_header_that_differs_is_refused(#[case] item: Item) {
+    let padded = [Item::stored(b"pad.bin", &[0u8; 64]), item];
+    let err = open_err(&build(&padded), &Limits::default());
+    assert_eq!(err, malformed(Check::LocalCentralMismatch));
+    assert_eq!(err.check(), Some("local-central-mismatch"));
+}
+
+#[test]
+fn a_local_header_missing_from_the_directory_fails_header_consistency() {
+    // An orphan local record sits between the listed entry and the central directory.
+    // Only the `zip` crate's consistency scan sees it.
+    let listed = Item::stored(b"a.xml", b"<a/>");
+    let mut bytes = local_record(&listed);
+    bytes.extend_from_slice(&local_record(&Item::stored(b"hidden.xml", b"<h/>")));
+    let directory = u32::try_from(bytes.len()).expect("short");
+    let central = central_header(&listed, 0);
+    bytes.extend_from_slice(&central);
+    let size = u32::try_from(central.len()).expect("short");
+    bytes.extend_from_slice(&eocd(1, size, directory));
+    let err = open_err(&bytes, &Limits::default());
+    assert_eq!(err, malformed(Check::HeaderConsistency));
+    assert_eq!(err.check(), Some("header-consistency"));
+}
+
+#[rstest]
+#[case::parent(b"../evil.xml")]
+#[case::inner_parent(b"word/../../evil.xml")]
+#[case::trailing_parent(b"word/..")]
+#[case::absolute(b"/etc/passwd")]
+#[case::drive_letter(b"C:/evil.xml")]
+#[case::drive_relative(b"c:evil.xml")]
+#[case::backslash(b"word\\..\\evil.xml")]
+#[case::nul(b"a.xml\0.png")]
+fn an_unsafe_name_is_refused(#[case] name: &[u8]) {
+    let bytes = build(&[Item::stored(name, b"<a/>")]);
+    let err = open_err(&bytes, &Limits::default());
+    assert_eq!(err, malformed(Check::UnsafePath));
+    assert_eq!(err.check(), Some("unsafe-path"));
+}
+
+#[rstest]
+#[case::dots_in_a_name(b"word/..document.xml")]
+#[case::dot_component(b"word/./document.xml")]
+#[case::colon_later(b"word/a:b.xml")]
+fn a_safe_name_with_dots_or_colons_opens(#[case] name: &[u8]) {
+    let bytes = build(&[Item::stored(name, b"<a/>")]);
+    assert!(Package::open(&bytes, &Limits::default()).is_ok());
+}
+
+#[rstest]
+#[case::traditional(Item { flags: 1, ..Item::stored(b"a.xml", b"<a/>") })]
+#[case::strong(Item { flags: 1 << 6, ..Item::stored(b"a.xml", b"<a/>") })]
+#[case::aes(Item { method: 99, ..Item::stored(b"a.xml", b"<a/>") })]
+fn an_encrypted_entry_is_refused(#[case] item: Item) {
+    let err = open_err(&build(&[item]), &Limits::default());
+    assert_eq!(err, ReadError::Encrypted);
+    assert_eq!(err.check(), None);
+}
+
+#[test]
+fn an_unsupported_compression_method_is_refused() {
+    let item = Item { method: 12, ..Item::stored(b"a.xml", b"BZh9") };
+    assert_eq!(
+        open_err(&build(&[item]), &Limits::default()),
+        ReadError::UnsupportedMethod { method: 12 }
+    );
+}
+
+#[rstest]
+#[case::empty(Vec::new())]
+#[case::not_a_zip(b"<w:document/>".repeat(10))]
+#[case::directory_past_its_end(eocd(1, 46, 0))]
+fn a_broken_structure_is_malformed(#[case] bytes: Vec<u8>) {
+    let err = open_err(&bytes, &Limits::default());
+    assert_eq!(err, malformed(Check::ZipStructure));
+    assert_eq!(err.check(), Some("zip-structure"));
+    assert!(!Check::ZipStructure.is_contract());
+}
+
+#[test]
+fn a_damaged_deflate_stream_is_malformed_on_read() {
+    let mut bytes = written(&[("a.xml", &b"<a>text</a>".repeat(100), CompressionMethod::Deflated)]);
+    // The compressed data starts after the 30-byte local header and the 5-byte name.
+    for byte in &mut bytes[35..45] {
+        *byte ^= 0xFF;
+    }
+    assert_eq!(read_err(&bytes, &Limits::default(), b"a.xml"), malformed(Check::ZipStructure));
+}

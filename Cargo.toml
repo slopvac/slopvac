@@ -21,6 +21,8 @@ publish = false
 [workspace.dependencies]
 annotate-snippets = "0.12.18"
 base64 = "0.23"
+# Test-only: a counting global allocator for the bounded-memory tests of slopvac-office.
+cap = { version = "0.1.2", features = ["stats"] }
 cap-fs-ext = "4"
 cap-std = "4"
 caseless = "0.2"
@@ -52,6 +54,8 @@ percent-encoding = "2.3"
 proc-macro2 = "1"
 proptest = "1.12.0"
 pulldown-cmark = { version = "0.13", default-features = false }
+# No default features: the XML pre-scan needs only the pull reader.
+quick-xml = { version = "0.42", default-features = false }
 quote = "1"
 rayon = "1.11"
 regex = "1"
@@ -122,6 +126,10 @@ ureq = { version = "=3.5.2", default-features = false, features = [
   "rustls",
   "platform-verifier",
 ] }
+# No default features: Office and ODF use only the stored and deflate methods, so no
+# other codec, no encryption and no time support is built. `deflate-flate2` takes flate2
+# without a backend; the workspace `flate2` entry picks its Rust backend.
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
