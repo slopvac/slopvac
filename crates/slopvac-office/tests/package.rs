@@ -234,21 +234,21 @@ fn a_zip64_locator_that_names_another_disk_is_malformed() {
     );
 }
 
-/// An earlier end-record signature where the `zip` crate searches for one is a record it
-/// could fall back to, so the container is refused.
+/// A stored entry may hold end-record signature bytes, even a whole end record, near the
+/// end of the archive. The `zip` crate sees only the preflighted end record, so the
+/// container opens and the entry reads as it is.
 #[test]
-fn a_second_end_record_signature_near_the_end_is_malformed() {
-    let stray = [&0x0605_4b50u32.to_le_bytes()[..], &[0u8; 18]].concat();
-    let bytes = build(&[Item::stored(b"a.bin", &stray)]);
+fn end_record_signature_bytes_in_a_payload_are_data() {
+    let stray = [eocd(u16::MAX - 1, 0xFFFF_0000, 0), b"PK\x05\x06".to_vec()].concat();
+    let bytes = build(&[
+        Item::stored(b"a.bin", &stray),
+        Item::stored(b"b.xml", b"<b/>"),
+    ]);
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+    assert_eq!(package.read(b"a.bin").expect("read"), Some(stray));
     assert_eq!(
-        open_err(&bytes, &Limits::default()),
-        malformed(Check::ZipStructure)
-    );
-    let far = [stray, vec![0u8; 70 * 1024]].concat();
-    let bytes = build(&[Item::stored(b"a.bin", &far)]);
-    assert!(
-        Package::open(&bytes, &Limits::default()).is_ok(),
-        "a signature outside the search window is data"
+        package.read(b"b.xml").expect("read"),
+        Some(b"<b/>".to_vec())
     );
 }
 

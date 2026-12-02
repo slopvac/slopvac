@@ -1,6 +1,6 @@
 //! The hardened ZIP container: open, list and read entries under the limits.
 
-use std::io::{Cursor, Read};
+use std::io::Read;
 
 use flate2::Crc;
 use flate2::bufread::DeflateDecoder;
@@ -10,6 +10,7 @@ use crate::central::{self, Entry, STORED};
 use crate::eocd;
 use crate::error::{Budget, Check, ReadError, Result};
 use crate::limits::Limits;
+use crate::view::View;
 
 /// The size of the buffer that one read step fills.
 const CHUNK: usize = 8 * 1024;
@@ -66,7 +67,8 @@ impl<'a> Package<'a> {
         }
         let dir = eocd::directory(bytes, limits)?;
         let entries = central::entries(bytes, dir)?;
-        let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| broken())?;
+        let view = View::new(bytes, dir.record);
+        let mut archive = ZipArchive::new(view).map_err(|_| broken())?;
         if archive.len() != entries.len()
             || archive.offset() != 0
             || archive.central_directory_start() != dir.offset

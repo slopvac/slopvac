@@ -9,11 +9,11 @@
 //!
 //! When the crate rejects the record it finds first, it falls back to an earlier one and
 //! reserves memory for the directory that one declares, which this module never checked.
-//! Two rules close that path. Every check the crate makes of a record is made here as
-//! well, including the agreement of the ZIP64 locator's disk field with the ZIP64 record,
-//! so the crate accepts the record this module accepted. And the bytes the crate searches
-//! for a record may hold no other end-record signature, so no earlier record exists for it
-//! to fall back to.
+//! Every check the crate makes of a record is made here as well, including the agreement
+//! of the ZIP64 locator's disk field with the ZIP64 record, so the crate accepts the
+//! record this module accepted. The crate also reads the input through a view that hides
+//! every earlier end-record signature ([`crate::view`]), so it has no record to fall back
+//! to.
 
 use crate::error::{Budget, Check, ReadError, Result};
 use crate::le::{u16_at, u32_at, u64_at};
@@ -25,10 +25,6 @@ const EOCD_SIGNATURE: u32 = 0x0605_4b50;
 const EOCD_LEN: usize = 22;
 /// The longest archive comment.
 const MAX_COMMENT: usize = u16::MAX as usize;
-/// The bytes at the end of the input that the `zip` crate searches for an end record. The
-/// crate (9.9, `ZipArchive::get_metadata`) searches the last 65,572 bytes; this window adds
-/// a margin so a small change in the crate stays covered.
-const ZIP_SEARCH_WINDOW: usize = 66 * 1024;
 /// The signature of the ZIP64 end-of-central-directory locator.
 const LOCATOR_SIGNATURE: u32 = 0x0706_4b50;
 /// The size of that locator.
@@ -49,6 +45,8 @@ pub(crate) struct Directory {
     pub(crate) offset: u64,
     /// The size of all headers together.
     pub(crate) size: u64,
+    /// The offset of the classic end record.
+    pub(crate) record: usize,
 }
 
 /// A structural refusal of the end record.
@@ -112,7 +110,6 @@ fn classic(bytes: &[u8], at: usize) -> Option<Classic> {
 /// directory that ends where the record starts.
 pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
     let at = find_signature(bytes).ok_or_else(broken)?;
-    refuse_earlier_records(bytes, at)?;
     let comment = usize::from(u16_at(bytes, at + 20).ok_or_else(broken)?);
     let record = classic(bytes, at).ok_or_else(broken)?;
     // The declared values are bounded first, so a forged record is a budget refusal
@@ -143,6 +140,7 @@ pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
             entries: u64::from(record.entries),
             offset: u64::from(record.offset),
             size: u64::from(record.size),
+            record: at,
         };
         (dir, at)
     };
@@ -153,16 +151,6 @@ pub(crate) fn directory(bytes: &[u8], limits: &Limits) -> Result<Directory> {
         return Err(broken());
     }
     Ok(dir)
-}
-
-/// Refuse another end-record signature before the one at `at`, in the bytes the `zip`
-/// crate searches. The crate falls back to such a record when it rejects the last one.
-fn refuse_earlier_records(bytes: &[u8], at: usize) -> Result<()> {
-    let window = bytes.len().saturating_sub(ZIP_SEARCH_WINDOW);
-    if (window..at).any(|other| u32_at(bytes, other) == Some(EOCD_SIGNATURE)) {
-        return Err(broken());
-    }
-    Ok(())
 }
 
 /// Bound what the ZIP64 record `dir64` declares, and the classic `record` fields that do
@@ -233,9 +221,44 @@ fn zip64(bytes: &[u8], at: usize) -> Result<Option<(Directory, usize)>> {
         entries: field(32)?,
         size: field(40)?,
         offset: field(48)?,
+        record: at,
     };
     if disk != 0 || directory_disk != 0 || disk_entries != dir.entries {
         return Err(broken());
     }
     Ok(Some((dir, record)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An empty archive that is only a ZIP64 end record, its locator and a classic end
+    /// record whose fields hold the sentinel. `disk` is the locator's disk field.
+    fn zip64_empty(disk: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&EOCD64_SIGNATURE.to_le_bytes());
+        out.extend_from_slice(&44u64.to_le_bytes());
+        out.extend_from_slice(&[45, 0, 45, 0]);
+        out.extend_from_slice(&[0; 40]);
+        out.extend_from_slice(&LOCATOR_SIGNATURE.to_le_bytes());
+        out.extend_from_slice(&disk.to_le_bytes());
+        out.extend_from_slice(&0u64.to_le_bytes());
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&EOCD_SIGNATURE.to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&[0xFF; 12]);
+        out.extend_from_slice(&[0; 2]);
+        out
+    }
+
+    /// The preflight itself refuses a locator that names another disk, before the `zip`
+    /// crate or the view takes part.
+    #[test]
+    fn a_locator_that_names_another_disk_is_refused_by_the_preflight() {
+        let limits = Limits::default();
+        let found = directory(&zip64_empty(0), &limits);
+        assert_eq!(found.map(|dir| (dir.entries, dir.size)), Ok((0, 0)));
+        assert_eq!(directory(&zip64_empty(1), &limits), Err(broken()));
+    }
 }

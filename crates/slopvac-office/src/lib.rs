@@ -26,6 +26,7 @@ mod le;
 mod limits;
 mod package;
 mod probe;
+mod view;
 mod xml;
 
 pub use error::{Budget, Check, ReadError, Result};
