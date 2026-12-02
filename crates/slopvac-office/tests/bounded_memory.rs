@@ -71,23 +71,37 @@ fn eight_mib_of_angle_brackets_in_cdata_allocate_less_than_the_input() {
     );
 }
 
-#[test]
-fn a_forged_end_record_is_refused_within_a_small_allocation() {
+/// TM-71 over a real central directory: 5,000 small entries under a cap of 100 entries, or
+/// under a directory cap of 4 KiB. The refusal comes from the end record, before any
+/// central header is read. Opening the same container without the preflight bound reads
+/// every header: this crate's own checks and the `zip` crate each keep a record per entry,
+/// several hundred KiB in all.
+#[rstest::rstest]
+#[case::entries(Limits { zip_entries: 100, ..Limits::default() }, Budget::ZipEntries, 100)]
+#[case::directory(
+    Limits { zip_directory_bytes: 4096, ..Limits::default() },
+    Budget::ZipDirectory,
+    4096
+)]
+fn a_real_directory_over_its_cap_is_refused_before_its_headers_are_read(
+    #[case] limits: Limits,
+    #[case] expected: Budget,
+    #[case] limit: u64,
+) {
     let _serial = serial();
-    let limits = Limits::default();
-
-    // TM-71: an end record that claims 1,000,000 entries. Opening it with the `zip` crate
-    // alone would reserve a header record for each.
-    let forged = fixture::zip64_claim(1_000_000, 1 << 30);
-    let (bytes, result) = allocated_by(|| Package::open(&forged, &limits).map(|_| ()));
+    let items: Vec<fixture::Item> = (0..5_000)
+        .map(|i| fixture::Item::stored(format!("part{i}.xml").as_bytes(), b"<a/>"))
+        .collect();
+    let bytes = fixture::build(&items);
+    let (allocated, result) = allocated_by(|| Package::open(&bytes, &limits).map(|_| ()));
+    assert!(allocated < 16 * 1024, "open allocated {allocated} bytes");
     assert_eq!(
         result,
         Err(ReadError::Budget {
-            budget: Budget::ZipEntries,
-            limit: 10_000
+            budget: expected,
+            limit
         })
     );
-    assert!(bytes < 4 * 1024, "open allocated {bytes} bytes");
 }
 
 /// TM-71 and C6: the preflighted ZIP64 record is within budget, but its locator names
