@@ -58,11 +58,6 @@ pub enum NoticeLevel {
 
 /// A stable, machine-readable fact with a human message. Consumers branch on `code`, never on
 /// `message`.
-///
-/// The type is `#[non_exhaustive]`, so a new field does not break callers. Its fields stay
-/// `pub` for reading. Outside this crate, build a notice with [`Notice::from_catalog`] or
-/// [`Notice::from_catalog_data`], and set `path` and `data` with [`Notice::with_path`],
-/// [`Notice::with`] and [`Notice::with_data`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions, extend("allOf" = data_conditions()))]
 #[non_exhaustive]
@@ -89,6 +84,11 @@ pub struct Notice {
     pub data: serde_json::Map<String, Value>,
 }
 
+/// [`Notice`] is `#[non_exhaustive]`, so a new field does not break callers. Its fields stay
+/// `pub` for reading. Outside this crate, build a notice with [`Notice::from_catalog`] or
+/// [`Notice::from_catalog_data`], and set `path` and `data` with [`Notice::with_path`],
+/// [`Notice::with`] and [`Notice::with_data`]. This note is not on the type, because the
+/// type doc is the description in the published schema.
 impl Notice {
     /// Build a notice from an already-validated catalog message without further checks.
     /// For a raw code and text, pass [`crate::NoticeMessage::new`].
