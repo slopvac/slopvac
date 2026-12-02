@@ -116,6 +116,7 @@ The exit codes are those of policies.md, section 3.5. A search that could not re
 | Offline, no selected index has a cache | No results. The error `offline-network-needed` and exit 2. A cache that is present but fails its check is a refusal, not a missing cache: the search prints that index's notice, such as `index-signature-invalid`, and exits 2. |
 | `--index` names an index that is not configured | The error `index-unknown` and exit 2. |
 | Every selected index is read and no entry matches | No results. Exit 0. |
+| No index is configured: `[index] default = false` and no `[[index.extra]]` | No index is selected, so there is nothing to read. No results and no notice. Exit 0, online and offline. |
 
 A notice or error never repeats a source or text from the index (section 4).
 

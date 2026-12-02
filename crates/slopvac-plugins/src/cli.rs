@@ -960,10 +960,12 @@ pub fn search_indexes(
         )
         .read_all(&selected, &search.network)
     };
-    // The aggregate refusal only when every selected index lacks a cache; a refused cache
-    // prints its own notice.
+    // The aggregate refusal only when at least one index is selected and every one lacks a
+    // cache; a refused cache prints its own notice. With no index configured, every selected
+    // index is read and nothing matches (plugin-index.md, section 9).
     let offline = matches!(search.network, Network::Offline);
     if offline
+        && !reads.is_empty()
         && reads
             .iter()
             .all(|r| r.notice() == Some(IndexNotice::OfflineNoCache))
