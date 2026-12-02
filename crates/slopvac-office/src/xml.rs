@@ -11,6 +11,11 @@
 //! entity, a character reference or a line end has to be replaced, so they never take more
 //! bytes than the part holds. A document type declaration is refused, so no entity is ever
 //! defined or expanded.
+//!
+//! Each charge comes before any allocation its node causes. The tokenizer copies the name
+//! of every open element, so the depth and node limits are checked before it reads a start
+//! tag. Line ends, references and attribute values are normalized only after their node is
+//! charged.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -467,6 +472,7 @@ impl<'a, 'l> Builder<'a, 'l> {
         config.trim_text(false);
         let mut at = 0;
         loop {
+            self.admit(at)?;
             let event = reader.read_event().map_err(|_| syntax())?;
             let end = usize::try_from(reader.buffer_position()).map_err(|_| syntax())?;
             let span = at..end;
@@ -475,9 +481,9 @@ impl<'a, 'l> Builder<'a, 'l> {
                 Event::Start(element) => self.start(&element, span, false)?,
                 Event::Empty(element) => self.start(&element, span, true)?,
                 Event::End(_) => self.end()?,
-                Event::Text(text) => self.text(text.xml10_content(), span, true)?,
-                Event::CData(cdata) => self.cdata(cdata.xml10_content(), span)?,
-                Event::GeneralRef(reference) => self.text(resolve(&reference)?, span, false)?,
+                Event::Text(text) => self.text(span, true, || Ok(text.xml10_content()))?,
+                Event::CData(cdata) => self.cdata(span, || Ok(cdata.xml10_content()))?,
+                Event::GeneralRef(reference) => self.text(span, false, || resolve(&reference))?,
                 Event::DocType(_) => return Err(ReadError::malformed(Check::XmlDtd)),
                 Event::Decl(_) if span.start != 0 => return Err(syntax()),
                 Event::Decl(_) | Event::Comment(_) | Event::PI(_) => {}
@@ -523,11 +529,49 @@ impl<'a, 'l> Builder<'a, 'l> {
         u32::try_from(self.doc.nodes.len()).map_err(|_| syntax())
     }
 
-    /// Store a text run. Outside the root element only whitespace character data may
-    /// appear, and it is dropped.
-    fn text(&mut self, text: Cow<'a, str>, span: Range<usize>, plain: bool) -> Result<()> {
+    /// Refuse a start tag at `at` that would pass the depth or node limit, before the
+    /// tokenizer reads it. The tokenizer keeps a copy of the name of each open element, so
+    /// this check comes before that copy.
+    fn admit(&self, at: usize) -> Result<()> {
+        let bytes = self.text.as_bytes();
+        let start_tag =
+            bytes.get(at) == Some(&b'<') && !matches!(bytes.get(at + 1), Some(b'/' | b'!' | b'?'));
+        if !start_tag {
+            return Ok(());
+        }
+        self.check_depth()?;
+        if self.used >= self.limits.xml_nodes {
+            return Err(ReadError::budget(
+                Budget::XmlNodes,
+                u64::from(self.limits.xml_nodes),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Refuse an element below the deepest level [`Limits::xml_depth`] allows.
+    fn check_depth(&self) -> Result<()> {
+        if self.open.len() >= usize::try_from(self.limits.xml_depth).unwrap_or(usize::MAX) {
+            return Err(ReadError::budget(
+                Budget::XmlDepth,
+                u64::from(self.limits.xml_depth),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Store a text run that spans `span` of the part, whose text `content` gives. Outside
+    /// the root element only whitespace character data may appear, and it is dropped. The
+    /// run is charged before `content` runs, as it may allocate.
+    fn text(
+        &mut self,
+        span: Range<usize>,
+        plain: bool,
+        content: impl FnOnce() -> Result<Cow<'a, str>>,
+    ) -> Result<()> {
+        let raw = self.text.get(span.clone()).ok_or_else(syntax)?;
         if self.open.is_empty() {
-            let blank = text
+            let blank = raw
                 .bytes()
                 .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
             return if plain && blank {
@@ -536,17 +580,22 @@ impl<'a, 'l> Builder<'a, 'l> {
                 Err(syntax())
             };
         }
-        if text.is_empty() {
+        if raw.is_empty() {
             return Ok(());
         }
         self.charge()?;
+        let text = content()?;
         let span = self.shift(span);
         self.doc.nodes.push(NodeData::Text(TextData { text, span }));
         Ok(())
     }
 
     /// Store the content of a CDATA section, whose markup spans `span`.
-    fn cdata(&mut self, content: Cow<'a, str>, span: Range<usize>) -> Result<()> {
+    fn cdata(
+        &mut self,
+        span: Range<usize>,
+        content: impl FnOnce() -> Result<Cow<'a, str>>,
+    ) -> Result<()> {
         let raw = self.text.get(span.clone()).ok_or_else(syntax)?;
         if raw.len() < CDATA_OPEN.len() + CDATA_CLOSE.len()
             || !raw.starts_with(CDATA_OPEN)
@@ -555,7 +604,7 @@ impl<'a, 'l> Builder<'a, 'l> {
             return Err(syntax());
         }
         let inner = span.start + CDATA_OPEN.len()..span.end - CDATA_CLOSE.len();
-        self.text(content, inner, false)
+        self.text(inner, false, content)
     }
 
     /// Store an element, its namespace declarations and its attributes.
@@ -564,12 +613,9 @@ impl<'a, 'l> Builder<'a, 'l> {
             return Err(syntax());
         }
         let depth = self.open.len();
-        if depth >= usize::try_from(self.limits.xml_depth).unwrap_or(usize::MAX) {
-            return Err(ReadError::budget(
-                Budget::XmlDepth,
-                u64::from(self.limits.xml_depth),
-            ));
-        }
+        self.check_depth()?;
+        // The element is charged before anything it causes is stored or normalized.
+        self.charge()?;
         let text = self.text;
         let inner = text
             .get(span.clone())
@@ -606,7 +652,6 @@ impl<'a, 'l> Builder<'a, 'l> {
         }
         let (local, prefix) = split(qname)?;
         let namespace = self.resolve(prefix, true)?;
-        self.charge()?;
         let index = self.next_index()?;
         let first = u32::try_from(self.doc.attributes.len()).map_err(|_| syntax())?;
         // Second pass: store the attributes that are not declarations.
@@ -617,8 +662,8 @@ impl<'a, 'l> Builder<'a, 'l> {
             }
             let (local, prefix) = split(attribute.key.into_inner())?;
             let namespace = self.resolve(prefix, false)?;
-            let value = value(&attribute)?;
             self.charge()?;
+            let value = value(&attribute)?;
             self.doc.attributes.push(AttributeData {
                 local,
                 namespace,

@@ -181,6 +181,92 @@ fn deep_nesting_is_refused_within_a_small_allocation() {
     assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
 }
 
+/// C6: a start tag one level past the depth cap with a 4 MiB name. The tokenizer keeps a
+/// copy of each open element's name, so the depth guard runs before the tag is read.
+#[test]
+fn a_start_tag_past_the_depth_cap_is_refused_before_its_name_is_copied() {
+    let _serial = serial();
+    let limits = Limits {
+        xml_depth: 2,
+        ..Limits::default()
+    };
+    let deep = format!("<a><b><{}>", "c".repeat(4 << 20));
+    let (bytes, result) = allocated_by(|| parse_xml(deep.as_bytes(), &limits).map(|_| ()));
+    assert_eq!(
+        result,
+        Err(ReadError::Budget {
+            budget: Budget::XmlDepth,
+            limit: 2
+        })
+    );
+    assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
+}
+
+/// C6: the same 4 MiB start tag when the node budget is spent. The element is charged
+/// before the tag is read.
+#[test]
+fn a_start_tag_past_the_node_cap_is_refused_before_its_name_is_copied() {
+    let _serial = serial();
+    let limits = Limits {
+        xml_nodes: 2,
+        ..Limits::default()
+    };
+    let deep = format!("<a><b><{}>", "c".repeat(4 << 20));
+    let (bytes, result) = allocated_by(|| parse_xml(deep.as_bytes(), &limits).map(|_| ()));
+    assert_eq!(
+        result,
+        Err(ReadError::Budget {
+            budget: Budget::XmlNodes,
+            limit: 2
+        })
+    );
+    assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
+}
+
+/// C6: an attribute whose 5 MiB value has a reference in every 5 bytes, when the node
+/// budget is spent on its element. The attribute is charged before its value is
+/// normalized into a new string.
+#[test]
+fn an_attribute_past_the_node_cap_is_refused_before_its_value_is_normalized() {
+    let _serial = serial();
+    let limits = Limits {
+        xml_nodes: 1,
+        ..Limits::default()
+    };
+    let wide = format!("<a v=\"{}\"/>", "&amp;".repeat(1 << 20));
+    let (bytes, result) = allocated_by(|| parse_xml(wide.as_bytes(), &limits).map(|_| ()));
+    assert_eq!(
+        result,
+        Err(ReadError::Budget {
+            budget: Budget::XmlNodes,
+            limit: 1
+        })
+    );
+    assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
+}
+
+/// C6: a text run of 1 MiB of carriage return and line feed pairs, when the node budget is
+/// spent on its element. The run is charged before its line ends are normalized into a new
+/// string.
+#[test]
+fn a_text_run_past_the_node_cap_is_refused_before_its_line_ends_are_normalized() {
+    let _serial = serial();
+    let limits = Limits {
+        xml_nodes: 1,
+        ..Limits::default()
+    };
+    let part = format!("<a>x{}</a>", "\r\n".repeat(1 << 19));
+    let (bytes, result) = allocated_by(|| parse_xml(part.as_bytes(), &limits).map(|_| ()));
+    assert_eq!(
+        result,
+        Err(ReadError::Budget {
+            budget: Budget::XmlNodes,
+            limit: 1
+        })
+    );
+    assert!(bytes < 64 * 1024, "the parse allocated {bytes} bytes");
+}
+
 /// A deflate bomb of 48 MiB of zeros, under the entry cap. The read stops at 100 times the
 /// compressed size, far below what the entry declares.
 #[test]
