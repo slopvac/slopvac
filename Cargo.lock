@@ -2486,6 +2486,7 @@ dependencies = [
 name = "slopvac-comments"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "rstest",
  "thiserror",
  "toml",
@@ -2794,6 +2795,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "toml",
+ "toml_edit",
  "tracing",
  "unicode-normalization",
  "ureq",

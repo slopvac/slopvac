@@ -2458,6 +2458,30 @@ mod cache_reads {
         assert!(c.layer.exists(), "a read-only lookup deleted the blob");
     }
 
+    /// `blobs` is replaced with a link to a copy of itself. The store refuses the link, rather than
+    /// following it to blobs it never checked the place of (slopvac-8l4.9.111, item 3).
+    #[test]
+    fn a_blobs_directory_replaced_by_a_link_is_refused_not_followed() {
+        let c = cached();
+        let blobs = c.env.data.path().join("slopvac/blobs");
+        let elsewhere = c.env.data.path().join("elsewhere");
+        fs::rename(&blobs, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &blobs).unwrap();
+
+        let err = c.verified(Limits::default()).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                SyncError::CacheUnreadable {
+                    cause: CacheCause::NotRegular,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
     #[test]
     fn an_oversize_cached_manifest_is_too_large_and_is_left_in_place() {
         let c = cached();

@@ -47,6 +47,11 @@ struct CachedToken {
     refused: Option<OciError>,
 }
 
+/// A token endpoint reply. Docker's token spec names the field `token` and `OAuth2` names it
+/// `access_token`. GHCR sends only `token`.
+///
+/// Unknown fields: ignored. Registries also send `issued_at`, `scope` and `refresh_token`, and
+/// none of them changes how the client uses the token.
 #[derive(Deserialize)]
 struct Tok {
     token: Option<String>,
@@ -1116,7 +1121,115 @@ fn encode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::encode;
+    use super::{Challenge, Client, OciError, Reference, TestNet, Timeouts};
+    use super::{Tok, encode};
+    use crate::oci::{Credential, CredentialSource, DefaultCredentials, EnvCredentials};
+    use std::io::Read as _;
+    use std::sync::{Arc, Mutex, mpsc};
+
+    /// Each registry a login was asked for, with the secret it got back.
+    type Asked = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+    /// Records each registry the client asks a login for, and what it got back.
+    struct Recording {
+        inner: DefaultCredentials,
+        asked: Asked,
+    }
+
+    impl CredentialSource for Recording {
+        fn credential(&self, registry: &str) -> Result<Option<Credential>, OciError> {
+            let got = self.inner.credential(registry)?;
+            self.asked
+                .lock()
+                .unwrap()
+                .push((registry.to_owned(), got.as_ref().map(|c| c.secret.clone())));
+            Ok(got)
+        }
+    }
+
+    /// A client with one per-registry login, `SLOPVAC_OCI_TOKEN_<key>` set to
+    /// `fake-scoped-token` for `registry`, that sends through `proxy`.
+    fn scoped_client(registry: &str, proxy: Option<String>) -> (Client, Asked) {
+        let key = crate::oci::registry_env_key(registry).unwrap();
+        let mut env = EnvCredentials::default();
+        env.collect_registry_vars([(
+            format!("SLOPVAC_OCI_TOKEN_{key}").into(),
+            "fake-scoped-token".into(),
+        )]);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let creds = Recording {
+            inner: DefaultCredentials {
+                env,
+                ..DefaultCredentials::default()
+            },
+            asked: Arc::clone(&asked),
+        };
+        let net = TestNet { root: None, proxy };
+        let client = Client::build(Box::new(creds), false, Timeouts::default(), &net);
+        (client, asked)
+    }
+
+    /// A proxy that reports the first request line it gets, then hangs up.
+    fn first_proxy_line() -> (String, mpsc::Receiver<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            if let Ok((mut conn, _)) = listener.accept() {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n") && conn.read(&mut byte).is_ok_and(|n| n == 1) {
+                    head.push(byte[0]);
+                }
+                let _ = tx.send(String::from_utf8_lossy(&head).trim_end().to_owned());
+            }
+        });
+        (url, rx)
+    }
+
+    /// The request opens a tunnel to `auth.docker.io` and the registry-1 login is
+    /// looked up. The proxy hangs up before TLS, so the header itself is not seen.
+    #[test]
+    fn a_docker_hub_realm_looks_up_the_registry_1_login() {
+        let (proxy, line) = first_proxy_line();
+        let (client, asked) = scoped_client("registry-1.docker.io", Some(proxy));
+        let r = Reference::parse("registry-1.docker.io/library/x:1").unwrap();
+        let ch = Challenge::parse(
+            r#"Bearer realm="https://auth.docker.io/token",service="registry.docker.io""#,
+        )
+        .unwrap();
+        // The proxy hangs up, so the fetch fails after the request leaves.
+        let _ = client.fetch_token(&r, &ch, "repository:library/x:pull", &mut None);
+        let sent = line
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+        assert!(sent.starts_with("CONNECT auth.docker.io:443 "), "{sent}");
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [(
+                "registry-1.docker.io".to_owned(),
+                Some("fake-scoped-token".to_owned())
+            )]
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::docker_realm_for_another_registry("https://auth.docker.io/token")]
+    #[case::realm_on_another_origin("https://auth.other.example/token")]
+    #[case::realm_on_another_port("https://registry.a.example:8443/token")]
+    fn a_scoped_token_never_reaches_a_realm_off_its_registry(#[case] realm: &str) {
+        let (client, asked) = scoped_client("registry.a.example", None);
+        let r = Reference::parse("registry.a.example/a/b:1").unwrap();
+        let ch = Challenge::parse(&format!(r#"Bearer realm="{realm}",service="reg""#)).unwrap();
+        let err = client
+            .fetch_token(&r, &ch, "repository:a/b:pull", &mut None)
+            .unwrap_err();
+        assert!(matches!(err, OciError::RealmRejected(_)), "{err:?}");
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "the login was looked up for a refused realm"
+        );
+    }
 
     #[test]
     fn query_encoding_keeps_unreserved_and_escapes_the_rest() {
@@ -1125,5 +1238,23 @@ mod tests {
             "repository%3Aa%2Fb%3Apull%2Cpush"
         );
         assert_eq!(encode("ghcr.io"), "ghcr.io");
+    }
+
+    /// An anonymous pull token from ghcr.io for slopvac/slopvac-revocations, recorded
+    /// 2026-12-01, with the token value redacted.
+    #[test]
+    fn a_recorded_ghcr_token_reply_decodes_with_only_the_token_field() {
+        let raw = include_str!("../../tests/fixtures/recorded/ghcr-token.json");
+        let t: Tok = serde_json::from_str(raw).unwrap();
+        assert_eq!(t.token.as_deref(), Some("REDACTED"));
+        assert_eq!((t.access_token, t.expires_in), (None, None));
+    }
+
+    #[test]
+    fn a_token_reply_with_fields_the_client_does_not_read_still_decodes() {
+        let raw =
+            r#"{"token":"t","expires_in":300,"issued_at":"2026-12-01T00:00:00Z","scope":"x"}"#;
+        let t: Tok = serde_json::from_str(raw).unwrap();
+        assert_eq!((t.token.as_deref(), t.expires_in), (Some("t"), Some(300)));
     }
 }

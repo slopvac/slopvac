@@ -12,7 +12,7 @@ use tempfile::NamedTempFile;
 use super::error::{CacheCause, SyncError};
 use super::verified::cause_of;
 use crate::extract::{
-    Evicted, ExtractError, TreeHash, ensure_private_child, ensure_private_dir, evict, open_regular,
+    Evicted, ExtractError, TreeHash, ensure_private_child, ensure_private_dir, evict,
     verify_tree_capturing,
 };
 use crate::lock::{Digest as LockDigest, PackId};
@@ -355,6 +355,16 @@ impl Store {
         self.blobs().join(digest.hex())
     }
 
+    /// Open the cached blob `digest` for reading through handles from the store root, without
+    /// following a link at `blobs` or at the blob (slopvac-8l4.9.111). A link put in place of
+    /// the `blobs` directory is refused, not followed to a directory that holds another blob.
+    ///
+    /// # Errors
+    /// As [`crate::extract::open_regular_under`].
+    pub(super) fn open_blob(&self, digest: &Digest) -> io::Result<File> {
+        crate::extract::open_regular_under(&self.root, &Path::new("blobs").join(digest.hex()))
+    }
+
     fn refs(&self) -> PathBuf {
         self.root.join("refs")
     }
@@ -602,8 +612,9 @@ impl Store {
         digest: &Digest,
         max: u64,
     ) -> Result<Copied, SyncError> {
+        #[cfg(feature = "test-support")]
         let path = self.blob_path(digest);
-        let mut file = match open_regular(&path) {
+        let mut file = match self.open_blob(digest) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Copied::Absent),
             Err(e) => return Err(self.unreadable(id, digest, cause_of(&e))),
@@ -766,10 +777,11 @@ impl Store {
     /// can write the store can write one. Nothing that grants trust or loads a plugin may take
     /// a hash from it; [`Store::verified_tree`] derives the hash from the lock.
     fn recorded(&self, locked: &LockDigest) -> Option<TreeHash> {
-        let path = self.refs().join(&locked.as_str()[7..]);
-        // The handle is checked, not the name: a ref swapped for a FIFO cannot hang the read.
+        let rel = Path::new("refs").join(&locked.as_str()[7..]);
+        // The handle is checked, not the name: a ref swapped for a FIFO cannot hang the read,
+        // and no link in the store is followed.
         let mut text = String::new();
-        crate::extract::open_regular(&path)
+        crate::extract::open_regular_under(&self.root, &rel)
             .ok()?
             .take(65)
             .read_to_string(&mut text)

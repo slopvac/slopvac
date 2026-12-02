@@ -14,16 +14,18 @@ from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
+from schema_registry import registry
 from slopvac_plugin.conformance._unsafe_ranges import UNSAFE_RANGES
-from test_schemas import _registry
 
 _SCHEMAS = Path(__file__).resolve().parents[2] / "schemas/v3"
 _DIGEST = "sha256:" + "0123456789abcdef" * 4
 
 
 def _lock_validator() -> Draft202012Validator:
-    lock = json.loads((_SCHEMAS / "plugins-lock.schema.json").read_text(encoding="utf-8"))
-    return Draft202012Validator(lock, registry=_registry())
+    lock = json.loads(
+        (_SCHEMAS / "plugins-lock.schema.json").read_text(encoding="utf-8")
+    )
+    return Draft202012Validator(lock, registry=registry())
 
 
 _VALIDATOR = _lock_validator()

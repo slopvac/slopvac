@@ -1,0 +1,615 @@
+//! The signed default index: verified with the compiled plugins key only, never the release
+//! key or a pinned key (plugin-index.md section 5.1, conformance I10 to I12).
+#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+mod oci_server;
+mod revocations;
+
+use std::collections::BTreeMap;
+use std::io::Cursor;
+use std::sync::Arc;
+
+use oci_server::{Response, Server};
+use rstest::rstest;
+use slopvac_plugins::index::{
+    ARTIFACT_TYPE_INDEX, INDEX_ARTIFACT_ID, Index, IndexArtifact, IndexFloor, IndexKey,
+    MEDIA_PLUGIN_INDEX, SignedIndexError, fetch_and_verify_index, verify_index,
+};
+use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, Reference};
+use slopvac_plugins::revoke::{RevocationList, Revocations, VerifiedRevocations};
+use slopvac_plugins::sign::{
+    ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
+    PublicKey, SignError, Statement, plugins_key, release_key, verify,
+};
+use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA};
+
+const REG: &str = "ghcr.io";
+const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
+
+struct Key {
+    pk: minisign::PublicKey,
+    sk: minisign::SecretKey,
+}
+
+impl Key {
+    fn new() -> Self {
+        let kp = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        Self {
+            pk: kp.pk,
+            sk: kp.sk,
+        }
+    }
+    fn public(&self) -> PublicKey {
+        PublicKey::from_base64(&self.pk.to_base64()).unwrap()
+    }
+    fn index_key(&self) -> IndexKey {
+        IndexKey::for_tests(self.public())
+    }
+    fn sign(&self, bytes: &[u8]) -> String {
+        minisign::sign(
+            Some(&self.pk),
+            &self.sk,
+            Cursor::new(bytes),
+            Some("trusted"),
+            Some("untrusted"),
+        )
+        .unwrap()
+        .to_string()
+    }
+}
+
+/// What a test varies about the published artifact.
+struct Spec<'a> {
+    artifact_type: &'a str,
+    namespace: &'a str,
+    id: &'a str,
+    version: &'a str,
+    not_before: &'a str,
+    layers: Vec<(&'a str, Vec<u8>)>,
+    /// The key id the statement names, when it is not the signer's own.
+    key_id: Option<String>,
+}
+
+impl Spec<'_> {
+    fn index(version: &str) -> Spec<'_> {
+        Spec {
+            artifact_type: ARTIFACT_TYPE_INDEX,
+            namespace: "slopvac",
+            id: INDEX_ARTIFACT_ID,
+            version,
+            not_before: NOT_BEFORE,
+            layers: vec![(MEDIA_PLUGIN_INDEX, document())],
+            key_id: None,
+        }
+    }
+}
+
+struct Signed {
+    manifest: Manifest,
+    statement: Vec<u8>,
+    minisig: String,
+    document: Vec<u8>,
+}
+
+impl Signed {
+    fn artifact(&self) -> IndexArtifact<'_> {
+        IndexArtifact {
+            manifest: &self.manifest,
+            statement: &self.statement,
+            minisig: &self.minisig,
+            document: &self.document,
+        }
+    }
+}
+
+/// A valid, canonical index document with no entries.
+fn document() -> Vec<u8> {
+    Index::default().to_json().into_bytes()
+}
+
+fn publish(signer: &Key, spec: &Spec<'_>) -> Signed {
+    let mut annotations = BTreeMap::new();
+    annotations.insert(ANNOTATION_ID.to_owned(), spec.id.to_owned());
+    annotations.insert(ANNOTATION_VERSION.to_owned(), spec.version.to_owned());
+    let mut manifest = Manifest {
+        schema_version: 2,
+        media_type: Some(MEDIA_MANIFEST.into()),
+        artifact_type: Some(spec.artifact_type.into()),
+        config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
+        layers: spec
+            .layers
+            .iter()
+            .map(|(m, b)| Descriptor::for_bytes(m, b))
+            .collect(),
+        subject: None,
+        annotations,
+    };
+    let key_id = spec
+        .key_id
+        .clone()
+        .unwrap_or_else(|| signer.public().key_id());
+    let st = Statement::for_manifest(
+        spec.namespace,
+        spec.id,
+        spec.version,
+        &key_id,
+        spec.not_before,
+        &manifest,
+    );
+    let statement = st.canonical_bytes();
+    let minisig = signer.sign(&statement);
+    manifest
+        .layers
+        .push(Descriptor::for_bytes(MEDIA_STATEMENT, &statement));
+    manifest
+        .layers
+        .push(Descriptor::for_bytes(MEDIA_MINISIG, minisig.as_bytes()));
+    let document = spec
+        .layers
+        .first()
+        .map(|(_, b)| b.clone())
+        .unwrap_or_default();
+    Signed {
+        manifest,
+        statement,
+        minisig,
+        document,
+    }
+}
+
+fn check(s: &Signed, key: &IndexKey, floor: Option<&IndexFloor>) -> Result<(), SignedIndexError> {
+    verify_index(&s.artifact(), key, REG, floor, Some(&signed_empty())).map(|_| ())
+}
+
+#[test]
+fn i10_an_index_signed_by_the_plugins_key_verifies_with_its_floor() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.42"));
+    let v = verify_index(
+        &s.artifact(),
+        &plugins.index_key(),
+        REG,
+        None,
+        Some(&signed_empty()),
+    )
+    .unwrap();
+    assert_eq!(v.floor(), &IndexFloor::new("1.0.42", NOT_BEFORE));
+    assert_eq!(v.index(), &Index::default());
+}
+
+#[test]
+fn an_index_signed_by_the_release_key_is_refused() {
+    let (plugins, release) = (Key::new(), Key::new());
+    let s = publish(&release, &Spec::index("1.0.1"));
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SignedIndexError::Signature(SignError::KeyNotPinned { .. })
+        ),
+        "{err:?}"
+    );
+    assert!(
+        err.to_string()
+            .contains("not signed by the plugins key compiled into slopvac"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_release_key_signature_that_names_the_plugins_key_id_is_refused() {
+    let (plugins, release) = (Key::new(), Key::new());
+    let s = publish(
+        &release,
+        &Spec {
+            key_id: Some(plugins.public().key_id()),
+            ..Spec::index("1.0.1")
+        },
+    );
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(
+        matches!(err, SignedIndexError::Signature(SignError::BadSignature)),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn the_compiled_index_key_is_the_plugins_key_and_not_the_release_key() {
+    let key = IndexKey::compiled().unwrap();
+    assert_eq!(key.key_id(), plugins_key().unwrap().key_id());
+    assert_ne!(key.key_id(), release_key().unwrap().key_id());
+}
+
+#[rstest]
+#[case::data(ARTIFACT_TYPE_DATA)]
+#[case::code(ARTIFACT_TYPE_CODE)]
+fn i11_a_plugin_artifact_presented_as_the_index_is_refused(#[case] artifact_type: &str) {
+    let plugins = Key::new();
+    let s = publish(
+        &plugins,
+        &Spec {
+            artifact_type,
+            ..Spec::index("1.0.1")
+        },
+    );
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+}
+
+#[test]
+fn a_plugin_verifier_refuses_the_index_artifact() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.1"));
+    let policy = KeyPolicy {
+        first_party: vec![plugins.public()],
+        first_party_namespaces: vec!["slopvac".into()],
+        ..KeyPolicy::default()
+    };
+    let expect = Expectation {
+        id: INDEX_ARTIFACT_ID,
+        registry: REG,
+        namespace: "slopvac",
+        version: "1.0.1",
+        artifact_types: &[ARTIFACT_TYPE_DATA, ARTIFACT_TYPE_CODE],
+        floor: None,
+        allow_downgrade: false,
+    };
+    let err = verify(&s.manifest, &s.statement, &s.minisig, &policy, &expect).unwrap_err();
+    assert!(matches!(err, SignError::Mismatch(_)), "{err:?}");
+}
+
+#[rstest]
+#[case::other_id("slopvac", "style")]
+#[case::other_namespace("acme", INDEX_ARTIFACT_ID)]
+fn a_statement_for_another_artifact_is_refused(#[case] namespace: &str, #[case] id: &str) {
+    let plugins = Key::new();
+    let s = publish(
+        &plugins,
+        &Spec {
+            namespace,
+            id,
+            ..Spec::index("1.0.1")
+        },
+    );
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
+}
+
+#[rstest]
+#[case::lower_version("1.0.4", NOT_BEFORE)]
+#[case::earlier_not_before("1.0.5", "2026-10-31T23:59:59Z")]
+fn i12_an_index_below_the_floor_is_a_rollback(#[case] version: &str, #[case] not_before: &str) {
+    let plugins = Key::new();
+    let s = publish(
+        &plugins,
+        &Spec {
+            not_before,
+            ..Spec::index(version)
+        },
+    );
+    let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+    let err = check(&s, &plugins.index_key(), Some(&floor)).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Rollback(_)), "{err:?}");
+}
+
+#[rstest]
+#[case::same("1.0.5", NOT_BEFORE)]
+#[case::newer("1.0.6", "2026-11-02T00:00:00Z")]
+fn an_index_at_or_above_the_floor_verifies(#[case] version: &str, #[case] not_before: &str) {
+    let plugins = Key::new();
+    let s = publish(
+        &plugins,
+        &Spec {
+            not_before,
+            ..Spec::index(version)
+        },
+    );
+    let floor = IndexFloor::new("1.0.5", NOT_BEFORE);
+    check(&s, &plugins.index_key(), Some(&floor)).unwrap();
+}
+
+#[rstest]
+#[case::major("2.0.1")]
+#[case::minor("1.1.0")]
+#[case::prerelease("1.0.7-rc.1")]
+fn a_version_not_of_the_form_1_0_n_is_refused(#[case] version: &str) {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index(version));
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+}
+
+#[rstest]
+#[case::no_document(vec![])]
+#[case::two_documents(vec![(MEDIA_PLUGIN_INDEX, document()), (MEDIA_PLUGIN_INDEX, document())])]
+#[case::other_media_type(vec![("application/json", document())])]
+fn an_index_without_exactly_one_document_layer_is_refused(#[case] layers: Vec<(&str, Vec<u8>)>) {
+    let plugins = Key::new();
+    let s = publish(
+        &plugins,
+        &Spec {
+            layers,
+            ..Spec::index("1.0.1")
+        },
+    );
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+}
+
+#[test]
+fn a_document_that_differs_from_its_signed_layer_is_refused() {
+    let plugins = Key::new();
+    let mut s = publish(&plugins, &Spec::index("1.0.1"));
+    s.document = b"{\"plugins\":[],\"schema_version\":3}".to_vec();
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+}
+
+#[test]
+fn a_signed_document_that_fails_the_reader_is_refused() {
+    let plugins = Key::new();
+    let s = publish(
+        &plugins,
+        &Spec {
+            layers: vec![(MEDIA_PLUGIN_INDEX, b"{}".to_vec())],
+            ..Spec::index("1.0.1")
+        },
+    );
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Document(_)), "{err:?}");
+}
+
+/// Serve `s` at `<registry>/slopvac/plugin-index:latest`.
+fn serve(s: &Signed) -> Server {
+    let manifest = serde_json::to_vec(&s.manifest).unwrap();
+    let blobs: Arc<BTreeMap<String, Vec<u8>>> = Arc::new(
+        [
+            (s.manifest.layers[0].digest.to_string(), s.document.clone()),
+            (s.manifest.layers[1].digest.to_string(), s.statement.clone()),
+            (
+                s.manifest.layers[2].digest.to_string(),
+                s.minisig.clone().into_bytes(),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    Server::start(move |req| {
+        if req.path.ends_with("/manifests/latest") {
+            return Response::new(200)
+                .header("Content-Type", MEDIA_MANIFEST)
+                .body(manifest.clone());
+        }
+        let digest = req.path.rsplit('/').next().unwrap_or_default();
+        match blobs.get(digest) {
+            Some(b) => Response::new(200).body(b.clone()),
+            None => Response::new(404),
+        }
+    })
+}
+
+#[test]
+fn fetch_and_verify_index_reads_the_artifact_from_the_registry() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.9"));
+    let server = serve(&s);
+    let r = Reference::parse(&format!(
+        "{}/slopvac/plugin-index:latest",
+        server.registry()
+    ))
+    .unwrap();
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let none = signed_empty();
+    let v = fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap();
+    assert_eq!(v.floor().version(), "1.0.9");
+}
+
+#[test]
+fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
+    let (plugins, release) = (Key::new(), Key::new());
+    let s = publish(&release, &Spec::index("1.0.9"));
+    let server = serve(&s);
+    let r = Reference::parse(&format!(
+        "{}/slopvac/plugin-index:latest",
+        server.registry()
+    ))
+    .unwrap();
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let none = signed_empty();
+    let err =
+        fetch_and_verify_index(&client, &r, &plugins.index_key(), None, Some(&none)).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Signature(_)), "{err:?}");
+    let document = format!("/blobs/{}", s.manifest.layers[0].digest);
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|q| !q.path.ends_with(&document)),
+        "the document was fetched"
+    );
+}
+
+// ---- revocation of the plugins key, and the signature cap (section 5.1) ----
+
+/// A revocation list that names `key_ids`, signed by a test root in place of the compiled
+/// release root.
+fn revoking(key_ids: &[&str]) -> VerifiedRevocations {
+    let root = revocations::Root::new();
+    let bytes =
+        revocations::list_json("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", key_ids, &[]);
+    VerifiedRevocations::for_tests(&bytes, &root.sign(&bytes), &root.public()).unwrap()
+}
+
+/// A signed revocation list that names nothing.
+fn signed_empty() -> VerifiedRevocations {
+    revoking(&[])
+}
+
+fn reference(server: &Server) -> Reference {
+    Reference::parse(&format!(
+        "{}/slopvac/plugin-index:latest",
+        server.registry()
+    ))
+    .unwrap()
+}
+
+#[test]
+fn a_valid_index_is_refused_once_the_revocation_list_names_its_signer() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let key = plugins.index_key();
+    let other = revoking(&["0123456789ABCDEF"]);
+    assert!(verify_index(&s.artifact(), &key, REG, None, Some(&other)).is_ok());
+    let revoked = revoking(&[key.key_id().as_str()]);
+    let err = verify_index(&s.artifact(), &key, REG, None, Some(&revoked)).unwrap_err();
+    assert!(matches!(err, SignedIndexError::KeyRevoked), "{err:?}");
+}
+
+#[test]
+fn fetch_refuses_a_revoked_plugins_key_before_any_request() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let server = serve(&s);
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let key = plugins.index_key();
+    let revoked = revoking(&[key.key_id().as_str()]);
+    let err = fetch_and_verify_index(&client, &reference(&server), &key, None, Some(&revoked))
+        .unwrap_err();
+    assert!(matches!(err, SignedIndexError::KeyRevoked), "{err:?}");
+    assert!(
+        server.requests().is_empty(),
+        "a revoked key makes no request"
+    );
+}
+
+/// `s` with a `.minisig` padded past 4 KiB. The signature line is unchanged.
+fn with_large_minisig(mut s: Signed) -> Signed {
+    s.minisig.push_str(&" ".repeat(4 * 1024));
+    s.manifest.layers[2] = Descriptor::for_bytes(MEDIA_MINISIG, s.minisig.as_bytes());
+    s
+}
+
+#[test]
+fn verify_refuses_a_signature_over_4_kib() {
+    let plugins = Key::new();
+    let s = with_large_minisig(publish(&plugins, &Spec::index("1.0.3")));
+    let err = check(&s, &plugins.index_key(), None).unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+}
+
+#[test]
+fn fetch_refuses_a_signature_over_4_kib_before_it_reads_it() {
+    let plugins = Key::new();
+    let s = with_large_minisig(publish(&plugins, &Spec::index("1.0.3")));
+    let server = serve(&s);
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let none = signed_empty();
+    let err = fetch_and_verify_index(
+        &client,
+        &reference(&server),
+        &plugins.index_key(),
+        None,
+        Some(&none),
+    )
+    .unwrap_err();
+    assert!(matches!(err, SignedIndexError::Layout(_)), "{err:?}");
+    let minisig = format!("/blobs/{}", s.manifest.layers[2].digest);
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|q| !q.path.ends_with(&minisig))
+    );
+}
+
+// ---- the revocation state is a required, verified input (section 5.1) ----
+
+/// What the shipped source gives on a machine with no cached list: `cached` answers with the
+/// unsigned default list, and no verified list.
+fn cache_miss() -> Option<VerifiedRevocations> {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Reference::parse("127.0.0.1:9/slopvac/revocations:latest").unwrap();
+    let shipped =
+        Revocations::with_compiled_root(dir.path(), source, "2026-11-02T00:00:00Z").unwrap();
+    assert_eq!(shipped.cached().unwrap().list, RevocationList::default());
+    shipped.verified_cached()
+}
+
+fn assert_unusable(err: &SignedIndexError) {
+    assert!(
+        matches!(err, SignedIndexError::RevocationsUnavailable),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), Some("revocation-cache-invalid"));
+}
+
+#[test]
+fn verify_refuses_a_missing_revocation_list() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let err = verify_index(&s.artifact(), &plugins.index_key(), REG, None, None).unwrap_err();
+    assert_unusable(&err);
+}
+
+#[test]
+fn verify_refuses_the_unsigned_default_list_of_a_cache_miss() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let missed = cache_miss();
+    assert!(missed.is_none());
+    let err = verify_index(
+        &s.artifact(),
+        &plugins.index_key(),
+        REG,
+        None,
+        missed.as_ref(),
+    )
+    .unwrap_err();
+    assert_unusable(&err);
+}
+
+#[test]
+fn verify_accepts_a_signed_empty_list() {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let empty = signed_empty();
+    assert!(verify_index(&s.artifact(), &plugins.index_key(), REG, None, Some(&empty)).is_ok());
+}
+
+fn fetch_with(revocations: Option<&VerifiedRevocations>) -> (Result<(), SignedIndexError>, Server) {
+    let plugins = Key::new();
+    let s = publish(&plugins, &Spec::index("1.0.3"));
+    let server = serve(&s);
+    let client = Client::with_loopback_http_for_tests(Box::new(Anonymous));
+    let r = fetch_and_verify_index(
+        &client,
+        &reference(&server),
+        &plugins.index_key(),
+        None,
+        revocations,
+    )
+    .map(|_| ());
+    (r, server)
+}
+
+#[test]
+fn fetch_refuses_a_missing_revocation_list_before_any_request() {
+    let (r, server) = fetch_with(None);
+    assert_unusable(&r.unwrap_err());
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn fetch_refuses_the_unsigned_default_list_of_a_cache_miss_before_any_request() {
+    let missed = cache_miss();
+    let (r, server) = fetch_with(missed.as_ref());
+    assert_unusable(&r.unwrap_err());
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn fetch_accepts_a_signed_empty_list() {
+    let empty = signed_empty();
+    let (r, _server) = fetch_with(Some(&empty));
+    r.unwrap();
+}

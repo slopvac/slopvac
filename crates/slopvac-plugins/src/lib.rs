@@ -20,6 +20,7 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.2.32"
 )]
 
+mod add;
 pub mod api;
 pub mod apply;
 pub mod budget;
@@ -54,8 +55,8 @@ mod protocol_corpus;
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
 pub use cli::{
-    Dirs, LoadError, PluginLoader, Runner, command, config_id, config_range, config_source,
-    preflight, run,
+    Dirs, LoadError, PluginLoader, ProjectConfig, Runner, command, config_id, config_range,
+    config_source, preflight, run,
 };
 pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};
