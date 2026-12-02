@@ -127,7 +127,7 @@ pub(crate) struct Source<'a> {
 impl Source<'_> {
     /// The text of the chunk. A compressed chunk is inflated against `inflated_left`, the
     /// bytes the file may still inflate, which this lowers by the inflated size.
-    pub(crate) fn text(&self, inflated_left: &mut u64) -> Result<String, ExtractionStatus> {
+    pub(crate) fn text(&self, inflated_left: &mut u64) -> Result<String, DecodeError> {
         match self.body {
             Body::Latin1(bytes) => Ok(latin1(bytes)),
             Body::ZlibLatin1(bytes) => inflate(bytes, inflated_left).map(|b| latin1(&b)),
@@ -305,39 +305,121 @@ fn split_nul(bytes: &[u8], max: usize) -> Option<(&[u8], &[u8])> {
     Some((head, tail.get(1..)?))
 }
 
+/// Why the text of a source chunk did not decode.
+///
+/// A variant keeps the decoder error as its source. The caller turns it into the fixed
+/// [`ExtractionStatus`] with [`From`], so no source text reaches the public status.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum DecodeError {
+    /// The zlib stream is corrupt or cut short.
+    #[error("{}", DiagramPhrase::PngInvalidCompressed.as_static())]
+    Inflate(#[source] std::io::Error),
+    /// Bytes follow the end of the zlib stream in the same field.
+    #[error("{}", DiagramPhrase::PngInvalidCompressed.as_static())]
+    TrailingBytes,
+    /// The inflated text passed the inflation budget of the file.
+    #[error("{}", DiagramPhrase::BudgetReached.as_static())]
+    Budget,
+    /// The text of an `iTXt` chunk is not UTF-8.
+    #[error("{}", DiagramPhrase::NotUtf8.as_static())]
+    NotUtf8(#[source] std::str::Utf8Error),
+}
+
+impl From<DecodeError> for ExtractionStatus {
+    fn from(error: DecodeError) -> Self {
+        match error {
+            DecodeError::Inflate(_) | DecodeError::TrailingBytes => {
+                malformed(DiagramPhrase::PngInvalidCompressed)
+            }
+            DecodeError::Budget => {
+                ExtractionStatus::BudgetExhausted(BudgetHit::new(CAP_PNG_INFLATED, MAX_INFLATED))
+            }
+            DecodeError::NotUtf8(_) => malformed(DiagramPhrase::NotUtf8),
+        }
+    }
+}
+
 /// Inflate a zlib stream, reading at most one byte past the budget.
 ///
 /// The stream must fill the whole compressed field: bytes after its end, such as a second
 /// stream, make it malformed.
-fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, ExtractionStatus> {
+fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, DecodeError> {
     let mut out = Vec::new();
     let mut decoder = ZlibDecoder::new(stream);
     (&mut decoder)
         .take(*inflated_left + 1)
         .read_to_end(&mut out)
-        .map_err(|_| malformed(DiagramPhrase::PngInvalidCompressed))?;
-    let size = u64::try_from(out.len()).map_err(|_| budget_inflated())?;
-    *inflated_left = inflated_left
-        .checked_sub(size)
-        .ok_or_else(budget_inflated)?;
+        .map_err(DecodeError::Inflate)?;
+    let size = u64::try_from(out.len()).map_err(|_| DecodeError::Budget)?;
+    *inflated_left = inflated_left.checked_sub(size).ok_or(DecodeError::Budget)?;
     if usize::try_from(decoder.total_in()).ok() != Some(stream.len()) {
-        return Err(malformed(DiagramPhrase::PngInvalidCompressed));
+        return Err(DecodeError::TrailingBytes);
     }
     Ok(out)
-}
-
-fn budget_inflated() -> ExtractionStatus {
-    ExtractionStatus::BudgetExhausted(BudgetHit::new(CAP_PNG_INFLATED, MAX_INFLATED))
 }
 
 fn latin1(bytes: &[u8]) -> String {
     bytes.iter().copied().map(char::from).collect()
 }
 
-fn utf8(bytes: Vec<u8>) -> Result<String, ExtractionStatus> {
-    String::from_utf8(bytes).map_err(|_| malformed(DiagramPhrase::NotUtf8))
+/// Read UTF-8 text. The error keeps only the position of the bad byte, not the bytes.
+fn utf8(bytes: Vec<u8>) -> Result<String, DecodeError> {
+    String::from_utf8(bytes).map_err(|e| DecodeError::NotUtf8(e.utf8_error()))
 }
 
 const fn malformed(phrase: DiagramPhrase) -> ExtractionStatus {
     ExtractionStatus::Malformed(phrase.as_static())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+    use std::io::Write as _;
+
+    use flate2::Compression;
+    use flate2::write::ZlibEncoder;
+
+    use super::*;
+
+    fn zlib(bytes: &[u8]) -> Vec<u8> {
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+        enc.write_all(bytes).unwrap();
+        enc.finish().unwrap()
+    }
+
+    #[test]
+    fn a_corrupt_stream_keeps_the_decoder_error_as_its_source() {
+        let error = inflate(b"not a zlib stream", &mut { MAX_INFLATED }).unwrap_err();
+        assert!(matches!(error, DecodeError::Inflate(_)), "{error:?}");
+        assert!(error.source().is_some());
+        assert_eq!(
+            ExtractionStatus::from(error),
+            ExtractionStatus::Malformed("invalid compressed PNG text")
+        );
+    }
+
+    #[test]
+    fn invalid_utf8_keeps_the_utf8_error_as_its_source() {
+        let error = utf8(b"ok\xffok".to_vec()).unwrap_err();
+        let source = error
+            .source()
+            .and_then(|s| s.downcast_ref::<std::str::Utf8Error>());
+        assert_eq!(source.map(std::str::Utf8Error::valid_up_to), Some(2));
+        assert_eq!(
+            ExtractionStatus::from(error),
+            ExtractionStatus::Malformed("input is not valid UTF-8")
+        );
+    }
+
+    #[test]
+    fn trailing_bytes_and_the_budget_map_to_their_statuses() {
+        let stream = [zlib(b"text"), b"tail".to_vec()].concat();
+        let error = inflate(&stream, &mut { MAX_INFLATED }).unwrap_err();
+        assert!(matches!(error, DecodeError::TrailingBytes), "{error:?}");
+        let error = inflate(&zlib(b"text"), &mut 3).unwrap_err();
+        assert_eq!(
+            ExtractionStatus::from(error),
+            ExtractionStatus::BudgetExhausted(BudgetHit::new("png-inflated", MAX_INFLATED))
+        );
+    }
 }

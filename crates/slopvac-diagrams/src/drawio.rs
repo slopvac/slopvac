@@ -107,7 +107,7 @@ fn extract_png_with(bytes: &[u8], base: usize, budget: &mut Budget) -> Extractio
     };
     let text = match source.text(&mut budget.inflated) {
         Ok(text) => text,
-        Err(status) => return Extraction::failed(status),
+        Err(error) => return Extraction::failed(error.into()),
     };
     let Some(xml) = percent_decode(text.as_bytes()) else {
         return Extraction::failed(ExtractionStatus::Malformed(
