@@ -1369,12 +1369,20 @@ fn publish_snapshot(
     // Renaming a directory needs write access to it, so the root is sealed last.
     set_mode(&final_dir, 0o555).map_err(io_err(TransportPhrase::ExtractSealTree.as_static()))?;
     observe(Stage::Published, &final_dir);
-    // The second check: what the store now holds under `hash` must still have it.
-    if published && verify_tree(&final_dir, hash).is_err() {
-        evict(&final_dir)?;
-        return Err(ExtractError::Tampered {
-            path: PathBuf::from(slopvac_fs::display_under_root(&final_dir, Path::new("."))),
-        });
+    // The second check: what the store now holds under `hash` must still have it. Only a
+    // confirmed mismatch removes the tree. A tree that cannot be read may be valid, so the
+    // install fails closed with the I/O error and leaves it in place.
+    if published {
+        match verify_tree(&final_dir, hash) {
+            Ok(()) => {}
+            Err(ExtractError::Tampered { .. }) => {
+                evict(&final_dir)?;
+                return Err(ExtractError::Tampered {
+                    path: PathBuf::from(slopvac_fs::display_under_root(&final_dir, Path::new("."))),
+                });
+            }
+            Err(e) => return Err(e),
+        }
     }
     Ok((final_dir, quarantined))
 }
@@ -2356,13 +2364,55 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
         if !old {
             continue;
         }
-        match evict(&e.path()) {
-            Ok(Evicted::Removed) => report.removed += 1,
-            Ok(Evicted::Quarantined(aside)) => report.quarantined.push(aside),
-            Err(_) => {}
-        }
+        sweep_run(&e.path(), &mut report);
     }
     Ok(report)
+}
+
+/// Remove one stale staging directory. An interrupted install can leave two trees in it, the
+/// staged tree and its snapshot, so each child is evicted under its own node bound before the
+/// directory itself. A child that is quarantined stays where it was renamed, and so does the
+/// directory that holds it.
+fn sweep_run(run: &Path, report: &mut StagingReport) {
+    if fs::symlink_metadata(run).is_ok_and(|m| m.is_dir()) {
+        // Write access to the directory itself, so its children can be removed or renamed.
+        let _ = set_mode(run, 0o700);
+        let mut kept = false;
+        let mut over = false;
+        if let Ok(children) = fs::read_dir(run) {
+            for (seen, child) in children.flatten().enumerate() {
+                if seen >= MAX_TREE_NODES {
+                    // Past the bound, the whole directory goes to one bounded eviction.
+                    over = true;
+                    break;
+                }
+                if child
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(QUARANTINE_PREFIX)
+                {
+                    kept = true;
+                    continue;
+                }
+                match evict(&child.path()) {
+                    Ok(Evicted::Removed) => {}
+                    Ok(Evicted::Quarantined(aside)) => {
+                        kept = true;
+                        report.quarantined.push(aside);
+                    }
+                    Err(_) => kept = true,
+                }
+            }
+        }
+        if kept && !over {
+            return;
+        }
+    }
+    match evict(run) {
+        Ok(Evicted::Removed) => report.removed += 1,
+        Ok(Evicted::Quarantined(aside)) => report.quarantined.push(aside),
+        Err(_) => {}
+    }
 }
 
 #[cfg(test)]
