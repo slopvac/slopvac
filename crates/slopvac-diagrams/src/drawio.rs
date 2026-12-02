@@ -122,7 +122,7 @@ fn parse<'a>(src: &'a str, budget: &mut Budget) -> Result<Document<'a>, Failure>
     let doc = Document::parse_with_options(
         src,
         ParsingOptions {
-            allow_dtd: true,
+            allow_dtd: false,
             nodes_limit: budget.nodes,
             ..ParsingOptions::default()
         },
