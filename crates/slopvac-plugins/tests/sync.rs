@@ -1759,6 +1759,7 @@ mod python {
                 envs: &self.envs,
                 uv: &self.uv,
                 python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &crate::common::FixtureManifests,
             }
         }
 
@@ -1825,6 +1826,7 @@ mod python {
             envs: &envs,
             uv: &uv,
             python_install_dir: Path::new("/nonexistent/uv-python"),
+            manifests: &crate::common::FixtureManifests,
         };
 
         let syncer = Syncer::new(&store, Network::Online(&c), &pol, env.project.path(), &revs);
@@ -2114,6 +2116,7 @@ mod python {
                 envs: &envs,
                 uv: &uv,
                 python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &crate::common::FixtureManifests,
             })
             .sync(&lock)
             .unwrap_err();
@@ -2145,8 +2148,14 @@ mod python {
             ("pylock.toml", EMPTY_LOCK),
         ]);
 
-        let err =
-            status_with_python(&t.env.store(), &t.envs, t.env.project.path(), &t.lock).unwrap_err();
+        let err = status_with_python(
+            &t.env.store(),
+            &t.envs,
+            &crate::common::FixtureManifests,
+            t.env.project.path(),
+            &t.lock,
+        )
+        .unwrap_err();
 
         assert!(
             matches!(
@@ -2166,12 +2175,17 @@ mod python {
         t.sync(Network::Offline, true).unwrap();
         let store = rewriting_store(&t);
 
-        let states: Vec<PythonState> =
-            status_with_python(&store, &t.envs, t.env.project.path(), &t.lock)
-                .unwrap()
-                .into_iter()
-                .map(|p| p.python)
-                .collect();
+        let states: Vec<PythonState> = status_with_python(
+            &store,
+            &t.envs,
+            &crate::common::FixtureManifests,
+            t.env.project.path(),
+            &t.lock,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|p| p.python)
+        .collect();
 
         assert_eq!(
             states,
@@ -2180,11 +2194,17 @@ mod python {
     }
 
     fn python_states(t: &Setup) -> Vec<PythonState> {
-        status_with_python(&t.env.store(), &t.envs, t.env.project.path(), &t.lock)
-            .unwrap()
-            .into_iter()
-            .map(|p| p.python)
-            .collect()
+        status_with_python(
+            &t.env.store(),
+            &t.envs,
+            &crate::common::FixtureManifests,
+            t.env.project.path(),
+            &t.lock,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|p| p.python)
+        .collect()
     }
 
     #[test]

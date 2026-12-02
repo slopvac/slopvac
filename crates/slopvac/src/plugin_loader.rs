@@ -509,6 +509,39 @@ mod tests {
         fixture
     }
 
+    /// A trusted managed-Python plugin whose `python` request has a pre-release suffix, which no
+    /// Python form expresses. Only the launch of a managed environment needs that form, so the
+    /// trust answer, which reads the recorded hash and starts nothing, is still `Trusted`, and a
+    /// lint run loads the plugin's rules.
+    #[test]
+    fn a_trusted_python_plugin_with_a_pre_release_request_reads_as_trusted() {
+        const TOML: &str = "schema_version = 3\nid = \"fmt\"\nversion = \"1.0.0\"\n\
+            slopvac_api = 1\nkind = \"code\"\n[provides]\ncategories = [\"categories/c.json\"]\n\
+            [plugin]\nruntime = \"python\"\npython = \"3.13.0-rc.1\"\ncommand = \"fmt.py\"\n\
+            network = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
+        let trees = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(trees.path()).unwrap().join("fmt");
+        fs::create_dir_all(root.join("categories")).unwrap();
+        fs::write(root.join("slopvac-plugin.toml"), TOML).unwrap();
+        fs::write(root.join("fmt.py"), "").unwrap();
+        fs::write(root.join("categories/c.json"), "{}").unwrap();
+        let tree = slopvac_plugins::extract::tree_hash(&root).unwrap();
+        let lock = slopvac_plugins::lock::Lockfile::parse(&format!(
+            "schema_version = 3\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"plugins/fmt\"\ndigest = \"sha256:{}\"\n",
+            "1".repeat(64)
+        ))
+        .unwrap();
+        let locked = lock.packs()[0].clone();
+        let manifest = slopvac_packs::Manifest::parse(TOML).unwrap();
+        let subject = TrustSubject::new(&locked, &root, &tree, TOML.as_bytes(), &manifest, None);
+        let owned = OwnedTrust::new();
+
+        owned.record(&subject);
+
+        assert_eq!(owned.trust(&subject), Ok(Trust::Trusted));
+    }
+
     /// A trusted code plugin whose manifest digest or signing key the cached revocation list
     /// names is revoked, not untrusted: its records are inert, and `plugins trust` cannot help.
     #[rstest]

@@ -1545,6 +1545,7 @@ plugins-pyenv-lock-too-large text
 plugins-pyenv-lock-version-missing text
 plugins-pyenv-lock-version-unsupported text
 plugins-pyenv-locking-env text
+plugins-pyenv-manifest-invalid text
 plugins-pyenv-manifest-not-regular text
 plugins-pyenv-manifest-too-large text
 plugins-pyenv-manifest-unusable text

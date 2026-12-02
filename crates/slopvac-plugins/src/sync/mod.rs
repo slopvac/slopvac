@@ -89,7 +89,9 @@ use crate::oci::{
     Client, Descriptor, Digest, MAX_MANIFEST_BYTES, MEDIA_MANIFEST, Manifest, OciError, Reference,
     Target,
 };
-use crate::pyenv::{EnvStore, InstallNetwork, Installer, MANIFEST_FILE, PythonRuntime};
+use crate::pyenv::{
+    EnvStore, InstallNetwork, Installer, MANIFEST_FILE, ManifestReader, PythonRuntime,
+};
 use crate::revoke::{RevocationList, RevocationNotice, Revocations};
 use crate::sign::{
     Expectation, KeyPolicy, MAX_STATEMENT_BYTES, MEDIA_MINISIG, MEDIA_STATEMENT, SignError,
@@ -738,6 +740,9 @@ pub struct PythonBuild<'a> {
     pub uv: &'a Path,
     /// Where uv keeps managed interpreters (`UV_PYTHON_INSTALL_DIR`).
     pub python_install_dir: &'a Path,
+    /// Selects each plugin's runtime from the manifest bytes that the pass that accepted its
+    /// tree read.
+    pub manifests: &'a dyn ManifestReader,
 }
 
 /// Installs a lock into a [`Store`].
@@ -953,7 +958,8 @@ impl<'a> Syncer<'a> {
         let Some(manifest) = manifest else {
             return Ok(None);
         };
-        let Some(runtime) = PythonRuntime::from_manifest(tree, manifest).map_err(fail)? else {
+        let Some(runtime) = PythonRuntime::select(build.manifests, tree, manifest).map_err(fail)?
+        else {
             return Ok(None);
         };
         let installer = Installer {
@@ -1432,8 +1438,9 @@ pub fn status(
 
 /// [`status`], plus the full check of each managed Python environment
 /// (`slopvac plugins status` and `doctor`, threat model section 6.6). For an
-/// intact pack whose manifest selects `runtime = "python"`, this loads the
-/// environment from `envs` and hashes every file in it and the interpreter.
+/// intact pack whose manifest selects `runtime = "python"`, as `manifests`
+/// reads it from the bytes that accepted the tree, this loads the environment
+/// from `envs` and hashes every file in it and the interpreter.
 /// The hashing is the cost that the spawn gate avoids (Y5). Environments
 /// that no pack uses are listed by [`EnvStore::list`].
 ///
@@ -1443,20 +1450,26 @@ pub fn status(
 pub fn status_with_python(
     store: &Store,
     envs: &EnvStore,
+    manifests: &dyn ManifestReader,
     project_root: &Path,
     lock: &Lockfile,
 ) -> Result<Vec<PackStatus>, SyncError> {
-    status_in(store, Some(envs), project_root, lock)
+    status_in(store, Some((envs, manifests)), project_root, lock)
 }
 
 /// The state of the environment of an accepted tree. The hash and the manifest are those of the
 /// pass that accepted the tree; nothing here reads the tree again.
-fn python_state(envs: &EnvStore, tree: &Path, accepted: &Accepted) -> PythonState {
+fn python_state(
+    envs: &EnvStore,
+    manifests: &dyn ManifestReader,
+    tree: &Path,
+    accepted: &Accepted,
+) -> PythonState {
     let Accepted { hash, manifest } = accepted;
     let Some(manifest) = manifest else {
         return PythonState::NotChecked;
     };
-    let runtime = match PythonRuntime::from_manifest(tree, manifest) {
+    let runtime = match PythonRuntime::select(manifests, tree, manifest) {
         Ok(None) => return PythonState::NotChecked,
         Ok(Some(r)) => r,
         Err(e) => return PythonState::Failed(e.to_string()),
@@ -1473,7 +1486,7 @@ fn python_state(envs: &EnvStore, tree: &Path, accepted: &Accepted) -> PythonStat
 
 fn status_in(
     store: &Store,
-    envs: Option<&EnvStore>,
+    envs: Option<(&EnvStore, &dyn ManifestReader)>,
     project_root: &Path,
     lock: &Lockfile,
 ) -> Result<Vec<PackStatus>, SyncError> {
@@ -1515,9 +1528,11 @@ fn status_in(
                 },
             };
             let python = match (&state, envs, &accepted) {
-                (PackState::Recorded(dir) | PackState::InPlace(dir), Some(envs), Some(seen)) => {
-                    python_state(envs, dir, seen)
-                }
+                (
+                    PackState::Recorded(dir) | PackState::InPlace(dir),
+                    Some((envs, manifests)),
+                    Some(seen),
+                ) => python_state(envs, manifests, dir, seen),
                 _ => PythonState::NotChecked,
             };
             Ok(PackStatus {
