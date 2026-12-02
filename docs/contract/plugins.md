@@ -24,7 +24,7 @@ Each file type has a schema in `schemas/v3/`, and the schema holds the field des
 | blocklist files | [`blocklist`](../../schemas/v3/blocklist.schema.json) | YAML, TOML or JSON (`.yml`, `.yaml`, `.toml` or `.json`; the suffix picks the format). The opt-in vocabulary check reads them. |
 | `.slopvac/plugins.lock` | [`plugins-lock`](../../schemas/v3/plugins-lock.schema.json) | Written by `slopvac plugins sync`. |
 
-Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
+Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. `slopvac lint` applies the rule categories of a synced plugin and no other file that it provides. A plugin that the root config lists may provide a style, genre, terms, tagger or blocklist file. Then `lint` reports the warning notice `plugin-content-not-applied` for that plugin, and the run exits 2. `slopvac lint --explain-config` lists the same plugins and kinds, and exits 0. The `prime` snippets are not lint content, and `slopvac prime` reads them. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
 
 ## 2. Manifest
 

@@ -160,7 +160,7 @@ struct Ready {
 enum State {
     /// The project config could not be loaded. The text says why.
     Failed(String),
-    /// Boxed: the catalogue and caches are far larger than the failure text.
+    /// Boxed, because a loaded project is far larger than the failure text.
     Ready(Box<Ready>),
 }
 

@@ -294,6 +294,13 @@
     "^x-": true
   },
   "properties": {
+    "content_not_applied": {
+      "description": "The synced plugins that the root config lists and that provide files the run does not apply, in the order the config lists them, each with the kinds of those files. The lint run reports each as the notice `plugin-content-not-applied`. Absent when there is none.",
+      "items": {
+        "$ref": "lint-report.schema.json#/$defs/PluginContentNotAppliedNoticeData"
+      },
+      "type": "array"
+    },
     "inputs": {
       "description": "The inputs that resolved, in argument order. An input that could not be read is left out, and the run exits 2.",
       "items": {

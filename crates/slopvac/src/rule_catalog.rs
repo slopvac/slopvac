@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_engine::locale::spelling_rules;
 use slopvac_engine::{CORE_PACK, diagram_rule_set};
+use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
@@ -18,10 +19,15 @@ use crate::errors::CliError;
 use crate::spelling::Spelling;
 
 mod messages;
+mod not_applied;
 mod synced;
 
 use messages::RuleCatalogError;
-pub use messages::message_entries;
+pub use messages::{message_entries, notice_entries};
+pub(crate) use not_applied::{
+    MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
+    notice as content_notice,
+};
 pub(crate) use synced::RunPlugins;
 
 const FILES: [(&str, &str); 26] = [
@@ -198,6 +204,9 @@ struct SpellingSlot {
 #[derive(Debug)]
 pub struct Catalog {
     sets: Vec<Arc<RuleSet>>,
+    /// The listed synced plugins whose files of some kinds the run does not apply, in the
+    /// order the root config lists them.
+    content_not_applied: Vec<PluginContentNotAppliedNoticeData>,
     spelling: Option<Box<SpellingSlot>>,
     off_by_default: BTreeSet<CategoryName>,
 }
@@ -238,6 +247,7 @@ impl Catalog {
             sets,
             spelling,
             off_by_default,
+            content_not_applied: Vec::new(),
         })
     }
 
@@ -252,8 +262,9 @@ impl Catalog {
     pub(crate) fn load_with(plugins: &RunPlugins, reserved: &[String]) -> Result<Self, CliError> {
         let mut catalog = Self::load()?;
         let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
-        let synced = plugins.load(reserved, &built_in)?;
+        let (synced, not_applied) = plugins.load(reserved, &built_in)?;
         catalog.sets.extend(synced.into_iter().map(Arc::new));
+        catalog.content_not_applied = not_applied;
         Ok(catalog)
     }
 
@@ -265,6 +276,7 @@ impl Catalog {
             sets: sets.into_iter().map(Into::into).collect(),
             spelling: None,
             off_by_default: BTreeSet::new(),
+            content_not_applied: Vec::new(),
         }
     }
 
@@ -276,8 +288,8 @@ impl Catalog {
         self
     }
 
-    /// The categories whose rules ship off: the experimental diagram rules. A config
-    /// `categories` or `rules` entry, or a genre level, turns one on.
+    /// The categories whose rules ship off: the experimental diagram rules. Only a config
+    /// `categories` or `rules` entry turns one on.
     #[must_use]
     pub fn off_by_default(&self) -> &BTreeSet<CategoryName> {
         &self.off_by_default
@@ -326,6 +338,13 @@ impl Catalog {
             slot.choice = choice.clone();
         }
         Ok(self)
+    }
+
+    /// The listed synced plugins whose files of some kinds the run does not apply, in the
+    /// order the root config lists them.
+    #[must_use]
+    pub(crate) fn content_not_applied(&self) -> &[PluginContentNotAppliedNoticeData] {
+        &self.content_not_applied
     }
 
     /// The rule sets, core first.
