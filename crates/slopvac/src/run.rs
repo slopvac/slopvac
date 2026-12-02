@@ -15,7 +15,7 @@ use crate::errors::CliError;
 use crate::preflight::{self, Preflight};
 use crate::{
     exit, generate, init, inspect, lint_settings, logging, offline, output, owners, report,
-    report_dispatch, stdin,
+    report_dispatch, stdin, workflow_stderr,
 };
 
 /// Settings every command shares, resolved once.
@@ -104,6 +104,26 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString>,
 {
+    // Under GitHub Actions each stderr line is escaped for the job log (TM-13). The escaper
+    // drops at the end of the run and writes a last line that has no newline.
+    if workflow_stderr::enabled(env) {
+        let mut escaped = workflow_stderr::LineEscaper::new(err_out);
+        run_io(args, env, out, &mut escaped)
+    } else {
+        run_io(args, env, out, err_out)
+    }
+}
+
+fn run_io<I, T>(
+    args: I,
+    env: &dyn Env,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString>,
+{
     let tree = cli::command();
     let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -180,7 +200,7 @@ where
         }
     };
     let globals = resolve_globals_with(&matches, env, config_offline);
-    logging::init(env, globals.color);
+    logging::init(env, globals.color, workflow_stderr::enabled(env));
     tracing::debug!(
         offline = globals.offline,
         color = globals.color,

@@ -195,6 +195,10 @@ cli-open-no-opener text
 cli-open-skipped-ci text
 cli-output-report-path text
 cli-owners-output-failed text
+cli-panic text
+cli-panic-at text
+cli-panic-backtrace text
+cli-panic-backtrace-note text
 cli-reference-check-needs-write text
 cli-reference-current text
 cli-reference-read-failed text
