@@ -2996,4 +2996,65 @@ mod publish_tests {
         let published = seen.expect("the tree was published");
         assert!(!published.exists(), "the changed tree is left in the store");
     }
+
+    /// A published tree that cannot be read during the second check is an I/O failure, not
+    /// tampering: the install fails closed with the I/O error, and the tree, which may be
+    /// valid, is not removed (#940 review).
+    #[test]
+    fn a_read_failure_after_publish_is_an_io_error_and_keeps_the_tree() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let (root, store, hash) = staged(scratch.path());
+        let mut seen = None;
+
+        let result = install_observed(&root, &store, &hash, &HashSet::new(), &mut |at, dir| {
+            if at == Stage::Published {
+                // Unreadable for this user, so the second hash cannot open it.
+                fs::set_permissions(dir.join("a.txt"), fs::Permissions::from_mode(0o000)).unwrap();
+                seen = Some(dir.to_owned());
+            }
+        });
+
+        assert!(matches!(result, Err(ExtractError::Io { .. })), "{result:?}");
+        let published = seen.expect("the tree was published");
+        assert!(
+            published.exists(),
+            "a tree that could not be read was removed"
+        );
+        fs::set_permissions(published.join("a.txt"), fs::Permissions::from_mode(0o444)).unwrap();
+        verify_tree(&published, &hash).unwrap();
+    }
+
+    /// `count` empty files in a new directory `dir`.
+    fn wide(dir: &Path, count: usize) {
+        fs::create_dir(dir).unwrap();
+        for i in 0..count {
+            File::create(dir.join(format!("f{i}"))).unwrap();
+        }
+    }
+
+    /// An install interrupted with both the staged tree and its snapshot in place leaves two
+    /// trees in one staging directory. Each is in the node bounds, so the sweep removes both
+    /// and quarantines neither (#940 review).
+    #[test]
+    fn the_sweep_bounds_the_staged_tree_and_its_snapshot_each_on_its_own() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let scratch = tempfile::tempdir().unwrap();
+        let store = scratch.path().join("trees");
+        let parent = store.join(".staging");
+        fs::create_dir_all(&parent).unwrap();
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let run = parent.join("x-interrupted");
+        fs::create_dir(&run).unwrap();
+        // Each tree is in the bounds, and the two together are over them.
+        let each = MAX_TREE_NODES / 2 + 1;
+        wide(&run.join("tree"), each);
+        wide(&run.join(SNAPSHOT_DIR), each);
+
+        let report = clean_staging(&store, Duration::ZERO).unwrap();
+
+        assert_eq!(report.quarantined, Vec::<PathBuf>::new());
+        assert!(!run.exists(), "the interrupted install is left in staging");
+    }
 }
