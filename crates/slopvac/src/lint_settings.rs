@@ -877,6 +877,8 @@ fn base_settings(
     };
     let genre = match (named, detected) {
         (Some(_), _) => {
+            // A qualified name resolves through the run's genres: a plugin genre stays
+            // `<plugin>:<genre>`, and a built-in one, even written `core:<genre>`, is bare.
             let key = check_genre(resolved, catalog)?.unwrap_or_default();
             GenreResult {
                 id: GenreRef::new(key).map_err(|e| internal("genre", e))?,
