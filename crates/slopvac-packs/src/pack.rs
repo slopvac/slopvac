@@ -723,6 +723,7 @@ impl Packs {
             &crate::DirSource::new(dir),
             Source::Pack,
             &mut budget,
+            LoadFor::Run,
             crate::synced::check_api,
         )?;
         crate::synced::check_core_requirements(&plugin)?;
