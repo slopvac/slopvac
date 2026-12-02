@@ -33,7 +33,7 @@ impl ByteSpan {
     }
 }
 
-/// One segment as an extractor returned it. Every field is checked by [`crate::validate`].
+/// One segment as an extractor returned it. Every field is checked by [`crate::validate()`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Segment {

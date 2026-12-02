@@ -7,7 +7,7 @@
 //! - [`resolve`] decides a file's [`Detection`] from its name and its [`Evidence`]: the
 //!   [`Signature`] of its first bytes and, for a ZIP or PNG file, the markers that the
 //!   caller read. It parses no container.
-//! - An extractor answers with a [`Reply`]. [`validate`] checks it and returns an
+//! - An extractor answers with a [`Reply`]. [`validate()`] checks it and returns an
 //!   [`Outcome`], or a [`ValidationError`] whose code depends on the [`Extractor`]:
 //!   `extract-output-invalid` for a built-in extractor, `plugin-output-invalid` for a plugin,
 //!   and `extract-budget` for a breached budget.
