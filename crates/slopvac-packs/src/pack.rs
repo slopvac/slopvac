@@ -8,8 +8,8 @@ use std::sync::Arc;
 use semver::Version;
 use slopvac_config::{Code as ConfigCode, PackFile, PresetFailure, Presets, Setting};
 use slopvac_context::{
-    BudgetStop, DeclarativeTagger, DocumentView, GenreSpec, PatternBudget, Tag, TagRegistry,
-    TagSink, Tagger, TaggerSpec,
+    BudgetStop, DeclarativeTagger, DocumentView, GenreRegistry, GenreSpec, PatternBudget, Tag,
+    TagRegistry, TagSink, Tagger, TaggerSpec,
 };
 use slopvac_model::PackId;
 use slopvac_plugins::sign::RESERVED_ID;
@@ -744,6 +744,33 @@ impl Packs {
             }
         }
         Ok(registry)
+    }
+
+    /// The genres of a run over these packs: the engine's built-in genres under their bare ids,
+    /// in the order the binary ships them, then each synced plugin's genres in load order
+    /// under `<plugin>:<genre>`. A run with plugins therefore reports a built-in genre as a
+    /// run without them does. The default genre is the built-in `consumer`.
+    ///
+    /// # Errors
+    /// The registry's refusal of a genre, which the load has already checked.
+    pub fn genre_registry(&self) -> Result<GenreRegistry, slopvac_context::Error> {
+        let mut specs = Vec::new();
+        for (_, text) in slopvac_context::GENRE_FILES {
+            specs.push((RESERVED_ID.to_owned(), GenreSpec::from_yaml(text)?));
+        }
+        for pack in self.loaded.iter().filter(|p| p.origin != Source::Core) {
+            for (_, genre) in &pack.genres {
+                specs.push((pack.manifest.id.to_string(), genre.spec.clone()));
+            }
+        }
+        GenreRegistry::from_packs_with_bare(specs, "consumer", RESERVED_ID)
+    }
+
+    /// The genre names of these packs with who supplies each, for resolving a name that a
+    /// config or a document writes as [`Packs::resolve_genre`] does, after the packs are gone.
+    #[must_use]
+    pub fn genre_names(&self) -> Registry<()> {
+        self.genres.names()
     }
 
     /// Resolve a genre name written at `at`: `<pack>:<genre>` names one genre, and a bare name

@@ -566,7 +566,7 @@ impl Linter for EngineLinter {
                 .with_detected_genre(reads.detected[index].clone());
             let resolved = lint_settings::resolve(config, &rel, &layers);
             // A genre that lint refuses gets the same refusal here, and no record.
-            if let Err(err) = lint_settings::check_genre(&resolved) {
+            if let Err(err) = lint_settings::check_genre(&resolved, &catalog) {
                 run.incomplete.push(err);
                 continue;
             }
@@ -1335,7 +1335,7 @@ fn group_by_settings(
         let resolved = lint_settings::resolve(config, &rel, &layers);
         // A document whose genre no registry holds is not linted, and the run goes on. Its
         // other block errors are still reported, as a linted document's are.
-        if let Err(err) = lint_settings::check_genre(&resolved) {
+        if let Err(err) = lint_settings::check_genre(&resolved, rules) {
             run.front_matter_errors(item, &blocks);
             run.refuse(&item.shown, err);
             continue;

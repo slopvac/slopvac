@@ -63,6 +63,8 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 - `core` is reserved for the built-in plugin, which the binary compiles in. An entry with the id `core` is an error.
 - A listed code plugin loads only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Until then neither its process nor its data files load. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust.
 - A separate `[[packs]]` array is an unknown key.
+- A front matter field, an inline directive or a `[[genres]]` block may name a genre that a listed plugin supplies, as `<plugin>:<genre>`. A bare name also works when no other pack of the run, `core` included, has a genre of that name. A bare name that two packs have names no genre. The run refuses it with `pack-name-ambiguous`, which names each qualified genre, and does not lint the document. The lint report and `--explain-config` name a built-in genre by its bare id and a plugin genre as `<plugin>:<genre>`.
+- The genre chain (layer 3, section 1.1) does not take the `profile` and `categories` of a plugin genre's file yet. So `lint` still reports a plugin that provides a genre with `plugin-content-not-applied`.
 
 #### 1.3.2 Plugin indexes
 

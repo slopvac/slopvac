@@ -701,6 +701,27 @@ impl GenreRegistry {
     /// lists the qualified ids that do). A bare `extends` entry names a genre of the same pack
     /// first. `default` is a qualified or bare key.
     pub fn from_packs(specs: Vec<(String, GenreSpec)>, default: &str) -> Result<Self, Error> {
+        Self::keyed(specs, default, None)
+    }
+
+    /// Like [`GenreRegistry::from_packs`], with the genres of the pack `bare` under their bare
+    /// ids: a run reports a built-in genre as `reference` and a plugin's as `acme:reference`.
+    /// A bare reference still needs exactly one genre to claim it, except where a key is
+    /// that bare id, so the registry's own keys always resolve. The default genre is stored
+    /// under its key.
+    pub fn from_packs_with_bare(
+        specs: Vec<(String, GenreSpec)>,
+        default: &str,
+        bare: &str,
+    ) -> Result<Self, Error> {
+        Self::keyed(specs, default, Some(bare))
+    }
+
+    fn keyed(
+        specs: Vec<(String, GenreSpec)>,
+        default: &str,
+        bare: Option<&str>,
+    ) -> Result<Self, Error> {
         let mut seen = BTreeSet::new();
         let mut genres = Vec::with_capacity(specs.len());
         for (pack, spec) in specs {
@@ -714,9 +735,14 @@ impl GenreRegistry {
                     spec.id
                 )));
             }
-            genres.push(compile_in(Some(pack), spec)?);
+            let keep_bare = bare == Some(pack.as_str());
+            let mut genre = compile_in(Some(pack), spec)?;
+            if keep_bare {
+                genre.key.clone_from(&genre.spec.id);
+            }
+            genres.push(genre);
         }
-        let reg = Self {
+        let mut reg = Self {
             genres,
             default: default.to_string(),
             contexts: BTreeMap::new(),
@@ -736,10 +762,21 @@ impl GenreRegistry {
             }
             reg.chain_genres(g.pack.as_deref(), &g.key)?;
         }
-        match reg.get(default) {
-            Some(_) => Ok(reg),
-            None => Err(Error::UnknownGenre(default.to_string())),
+        let key = match reg.get(default) {
+            Some(g) => g.key.clone(),
+            None => return Err(Error::UnknownGenre(default.to_string())),
+        };
+        if bare.is_some() {
+            reg.default = key;
         }
+        Ok(reg)
+    }
+
+    /// The key of the genre that `reference` names, as [`GenreRegistry::ids`] lists it and a
+    /// lint report shows it. `None` when no genre, or more than one, answers to it.
+    #[must_use]
+    pub fn key(&self, reference: &str) -> Option<&str> {
+        self.get(reference).map(|g| g.key.as_str())
     }
 
     /// The qualified keys of every genre whose bare id is `bare`, in definition order. More
@@ -805,6 +842,7 @@ impl GenreRegistry {
                 .iter()
                 .find(|g| g.pack.as_deref() == Some(pack) && g.spec.id == r)
         })
+        .or_else(|| self.genres.iter().find(|g| g.key == r))
         .or_else(|| unique(r))
     }
 
@@ -938,10 +976,11 @@ impl GenreRegistry {
             .collect();
         scores.sort_by(|a, b| b.1.total_cmp(&a.1));
         let explicit = |id: &str, signal: &str, detail: String| -> Result<GenreResult, Error> {
-            self.get(id)
+            let found = self
+                .get(id)
                 .ok_or_else(|| Error::UnknownGenre(id.to_string()))?;
             Ok(GenreResult {
-                id: id.to_string(),
+                id: found.key.clone(),
                 source: GenreSource::Explicit,
                 reasons: vec![Reason {
                     signal: signal.to_string(),
@@ -965,12 +1004,14 @@ impl GenreRegistry {
             // Front matter picks the genre, but a path or config assignment keeps its
             // contexts and stays on record as a reason.
             let mut result = explicit(id, "front-matter", format!("`genre: {id}`"))?;
-            if let Some((i, a)) = assigned.filter(|(_, a)| a.genre != id) {
+            let key = |name: &str| self.key(name).map(str::to_owned);
+            if let Some((i, a)) = assigned.filter(|(_, a)| key(&a.genre) != Some(result.id.clone()))
+            {
                 result.reasons.push(Reason {
                     signal: "path-glob".to_string(),
                     detail: format!("`[[genres]]` block {i} matches `{rel}`"),
                 });
-                result.assigned = Some(a.genre.clone());
+                result.assigned = Some(key(&a.genre).unwrap_or_else(|| a.genre.clone()));
             }
             return Ok(result);
         }

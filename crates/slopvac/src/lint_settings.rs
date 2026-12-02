@@ -471,24 +471,56 @@ pub(crate) fn declared_contexts() -> Vec<String> {
         .expect("the built-in genres declare their contexts")
 }
 
-/// Check that the genre that a layer of `resolved` names is one the registry holds, as the
-/// engine checks it before it lints the document. `slopvac lint`, `--explain-config`, the
-/// language server and `slopvac migrate` all build settings through [`build_with_origins`],
-/// which calls this, so each refuses the same genre.
+/// Check that the genre that a layer of `resolved` names is one the run's registry holds, as
+/// the engine checks it before it lints the document, and return its key: the bare id of a
+/// built-in genre and `<plugin>:<genre>` for a plugin's. `slopvac lint`, `--explain-config`,
+/// the language server and `slopvac migrate` all build settings through
+/// [`build_with_origins`], which calls this, so each refuses the same genre. `None` when no
+/// layer names a genre.
 ///
 /// # Errors
-/// `config-invalid-value` at the location of the `genre` key. The message names the
-/// location and never the value, which is document or config text (policies.md, section
-/// 1.7).
-pub(crate) fn check_genre(resolved: &Resolved) -> Result<(), CliError> {
+/// `pack-name-ambiguous` when the name is bare and more than one of the run's packs, the core
+/// included, has a genre of that name. Otherwise `config-invalid-value` at the location of
+/// the `genre` key. That message names the location and never the value, which is document
+/// or config text (policies.md, section 1.7).
+pub(crate) fn check_genre(
+    resolved: &Resolved,
+    catalog: &Catalog,
+) -> Result<Option<String>, CliError> {
     let Some(name) = resolved.get(&["genre"]).and_then(Json::as_str) else {
-        return Ok(());
+        return Ok(None);
     };
-    if genre_registry().spec(name).is_some() {
-        return Ok(());
-    }
     let source = resolved.source(&["genre"]);
-    let text = match source.and_then(|s| Some((s.file.as_deref()?, s.line?, s.column?))) {
+    let place = source.and_then(|s| Some((s.file.as_deref()?, s.line?, s.column?)));
+    let context = catalog.context();
+    if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names)
+        && !name.contains(':')
+    {
+        let at = place.and_then(|(file, line, column)| {
+            Some(slopvac_packs::Reference::new(
+                file,
+                u32::try_from(line.get()).ok()?,
+                u32::try_from(column.get()).ok()?,
+            ))
+        });
+        let resolved = match &at {
+            Some(at) => names.resolve_at(name, at),
+            None => names.resolve(name),
+        };
+        if let Err(err) = resolved
+            && let Some(code) = err.code()
+        {
+            return Err(CliError::escaping(code, &err.to_string()));
+        }
+    }
+    let genres: &slopvac_context::GenreRegistry = match context {
+        Some(context) => context.genres(),
+        None => genre_registry(),
+    };
+    if let Some(key) = genres.key(name) {
+        return Ok(Some(key.to_owned()));
+    }
+    let text = match place {
         Some((file, line, column)) => {
             slopvac_messages::render(&LintSettingsText::GenreUnregistered {
                 location: format!("{file}:{line}:{column}"),
@@ -828,6 +860,7 @@ fn is_inherited(layer: ConfigLayer) -> bool {
 /// the engine chose for the document, `detected` or `default` as it says, and without one the
 /// registry's default genre.
 fn base_settings(
+    catalog: &Catalog,
     resolved: &Resolved,
     detected: Option<&GenreResult>,
     sources: Vec<ConfigSource>,
@@ -843,10 +876,10 @@ fn base_settings(
         GenreKey::Ignored => None,
     };
     let genre = match (named, detected) {
-        (Some(name), _) => {
-            check_genre(resolved)?;
+        (Some(_), _) => {
+            let key = check_genre(resolved, catalog)?.unwrap_or_default();
             GenreResult {
-                id: GenreRef::new(name).map_err(|e| internal("genre", e))?,
+                id: GenreRef::new(key).map_err(|e| internal("genre", e))?,
                 source: GenreSource::Explicit,
                 reasons: Vec::new(),
             }
@@ -1119,7 +1152,7 @@ fn build_keyed(
     cli: &Overrides,
     key: GenreKey,
 ) -> Result<(Settings, Vec<RuleOrigin>), CliError> {
-    let mut settings = base_settings(resolved, detected, sources, cli, key)?;
+    let mut settings = base_settings(rules, resolved, detected, sources, cli, key)?;
     let mut origins = Vec::new();
 
     let shift = severity_shift(resolved);
