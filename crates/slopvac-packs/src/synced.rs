@@ -744,10 +744,10 @@ impl Packs {
     ///
     /// # Errors
     /// [`SyncedError`] as for [`load_synced`], and for the registries of [`Packs::new`]. That
-    /// includes [`PackError::Artifact`] with [`crate::ArtifactFault::Invalid`] for a plugin tagger that
-    /// emits a tag in `reserved`, the context tags the project's config declares, arriving as
-    /// `SyncedError::Pack(PackError::Artifact { .. })`. That refusal has no stable code:
-    /// [`PackError::code`] returns `None`. A caller with no such contexts passes `&[]`.
+    /// includes [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger
+    /// that emits a tag in `reserved`, the context tags the project's config declares, arriving
+    /// as `SyncedError::Pack(PackError::TaggerCollision { .. })`. A caller with no such contexts
+    /// passes `&[]`.
     #[expect(
         clippy::too_many_arguments,
         reason = "a load takes its lock, root, store, trust, keys, revocations and reserved tags apart"

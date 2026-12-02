@@ -1005,6 +1005,7 @@ plugin-revoked error
 plugin-rule-id-collision error
 plugin-spawn-failed error
 plugin-store-unreadable error
+plugin-tagger-collision error
 plugin-tampered error
 plugin-timeout error
 plugin-too-large error

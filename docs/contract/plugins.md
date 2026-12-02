@@ -75,6 +75,16 @@ A tagger with `when` reads document structure. `when` takes these conditions, an
 
 A genre lists `contexts` to give every document of the genre a context tag for the whole document, at confidence 1. Genres that extend it inherit the tags. A context such as `security` comes only from a declaration like this one and never from vocabulary.
 
+A plugin adds taggers and tags, and none of them replaces one of the core's. A load refuses a plugin when one of its taggers does any of these:
+
+- It takes the id of a core or built-in tagger, or of another plugin tagger, in the same plugin or an earlier one.
+- It sets a context tag that a core or built-in tagger sets.
+- It sets a context tag that a built-in genre declares, or that the config declares for its genres.
+
+Only ids must be unique. Two plugin taggers may set the same context tag, in one plugin or in two.
+
+The run exits 2 with `plugin-tagger-collision`, and nothing from the plugin loads. The message names the plugin and the tagger id, and holds no pattern text (policies.md, section 1.7).
+
 ## 6. Terms and blocklists
 
 A terms entry needs `term`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.
