@@ -1765,6 +1765,58 @@ mod catalogue_tests {
 }
 
 #[cfg(test)]
+mod jit_parity_tests {
+    use super::*;
+
+    /// One lint of `request` over the core rules built for `purpose`.
+    fn outcome(request: &LintRequest, purpose: Purpose) -> RunOutcome {
+        let mut run = Run::default();
+        let (rules, items) = prepare(request, &mut run, purpose).expect("the run prepares");
+        lint_items(request, None, items, &rules, run)
+    }
+
+    #[test]
+    fn a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let readme = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md"),
+        )
+        .expect("the README");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::write(root.join("readme.md"), readme).expect("readme");
+        std::fs::write(
+            root.join("doc.md"),
+            "# Title\n\nWe leverage Github to utilize a newly-added flag \u{2014} fast.\n\nIt is done by us.\n",
+        )
+        .expect("doc");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("readme.md"), root.join("doc.md")],
+            ..LintRequest::default()
+        };
+
+        // `Match` compiles the core patterns for the JIT and `Describe` does not.
+        let jit = outcome(&request, Purpose::Match);
+        let interpreted = outcome(&request, Purpose::Describe);
+
+        let findings: usize = jit.report.documents.iter().map(|d| d.findings.len()).sum();
+        assert!(findings > 0, "the fixtures must produce findings");
+        assert_eq!(jit.documents, interpreted.documents);
+        assert_eq!(jit.gate_failed, interpreted.gate_failed, "the exit code");
+        assert_eq!(
+            format!("{:?}", jit.incomplete),
+            format!("{:?}", interpreted.incomplete)
+        );
+        // Debug output holds every finding in report order, so equal text is equal bytes.
+        assert_eq!(
+            format!("{:?}", jit.report),
+            format!("{:?}", interpreted.report)
+        );
+    }
+}
+
+#[cfg(test)]
 mod read_tests {
     use super::*;
     use crate::lint_settings::Overrides;

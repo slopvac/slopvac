@@ -13,9 +13,10 @@
 #   p95_ms            = max(100, 2 x base), rounded up to 50
 # The five lint scenarios' peak_rss_kb was re-derived after core patterns moved
 # to the JIT (slopvac-8l4.14.84): base is the worse of the lint scenarios in
-# rust-perf run 46754976571 (ubuntu-24.04, 41511bc6ca), factor 1.35 because the
-# second run (46754977121) had not finished, rounded up to 1024. Other
-# scenarios keep the references above.
+# rust-perf run 46754976571 (ubuntu-24.04, built from 41511bc6ca, the branch before
+# it merged main and before the migrate change), factor 1.35 because the second
+# run (46754977121) had not finished, rounded up to 1024. Other scenarios keep the
+# references above.
 # The rules are in "Installed binary budgets" in docs/release/readiness-gate.md.
 # Every scenario in binary-scenarios.toml needs an entry (tests enforce it).
 

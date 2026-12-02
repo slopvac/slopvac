@@ -761,12 +761,8 @@ fn update_runtime(
 }
 
 fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
-    let linter = slopvac_migrate::EngineLinter::new(
-        vec![crate::rule_catalog::core(
-            crate::rule_catalog::Purpose::Match,
-        )?],
-        Box::new(crate::migrate_lint::MigrateConfigure::load()?),
-    );
+    // The rule sets are built on the first lint: `--restore` and an empty plan lint nothing.
+    let linter = crate::migrate_lint::engine_linter()?;
     // The backup record lives in the per-user cache, outside the project it vouches for.
     let state = slopvac_fs::cache_dir_with(
         &|name| env.var(name).ok_or(std::env::VarError::NotPresent),

@@ -22,15 +22,33 @@ pub struct MigrateConfigure {
 }
 
 impl MigrateConfigure {
-    /// A resolver over the shipped rules, built for matching: migrate lints each document.
+    /// A resolver over the shipped rules, built for describing. It resolves settings and
+    /// detects genres and matches no text, so its patterns skip the JIT; the rule sets that
+    /// match are built by [`engine_linter`].
     ///
     /// # Errors
     /// `rules-unavailable` when the shipped rules do not load.
     pub fn load() -> Result<Self, CliError> {
         Ok(Self {
-            rules: Catalog::load_for(Purpose::Match)?,
+            rules: Catalog::load_for(Purpose::Describe)?,
         })
     }
+}
+
+/// The migrate linter. Its rule sets are built for matching, on the JIT, at the first lint
+/// of a document and not before.
+///
+/// # Errors
+/// `rules-unavailable` when the shipped rules do not load for the configure step.
+pub(crate) fn engine_linter() -> Result<slopvac_migrate::EngineLinter, CliError> {
+    Ok(slopvac_migrate::EngineLinter::deferred(
+        Box::new(|| {
+            crate::rule_catalog::core(Purpose::Match)
+                .map(|set| vec![set])
+                .map_err(lint_error)
+        }),
+        Box::new(MigrateConfigure::load()?),
+    ))
 }
 
 /// The failure as migrate reports it: the unescaped text, which migrate escapes once.
