@@ -945,5 +945,27 @@ mod unix {
             let entry = " deny chown";
             assert!(lists_acl(&directory_with(entry), Acl::Directory));
         }
+
+        // `ls` numbers the entries from 0 and counts one it cannot read without printing
+        // it. The header carries `+` after the mode when the file has an ACL and no
+        // extended attributes, and only entry lines follow it.
+        const HEADER: &str = "drwx------+ 2 u  staff 64 Nov 21 14:33 d\n";
+
+        #[test]
+        fn a_gap_in_the_entry_numbers_is_refused() {
+            let output = format!("{HEADER} 1: group:everyone deny chown\n");
+            assert!(lists_acl(&output, Acl::Directory));
+        }
+
+        #[test]
+        fn a_row_that_is_not_an_entry_is_refused() {
+            let output = format!("{HEADER} 0: group:everyone deny chown\nallow list\n");
+            assert!(lists_acl(&output, Acl::Directory));
+        }
+
+        #[test]
+        fn a_header_marked_with_an_acl_but_no_entries_is_refused() {
+            assert!(lists_acl(HEADER, Acl::Directory));
+        }
     }
 }
