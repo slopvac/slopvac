@@ -508,6 +508,33 @@ fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
     assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
 }
 
+/// A synced plugin style that does not load as a plugin style, here one that sets the core-only
+/// key `genre_settings`, refuses the plugin: the run exits 2 with the style's own code,
+/// `config-unknown-key`, and the message names the plugin and the file and holds no file text.
+#[test]
+fn a_plugin_style_that_does_not_load_exits_2_with_its_code() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "styles = [\"styles/s.toml\"]",
+        &[(
+            "styles/s.toml",
+            "schema_version = 3\ngenre_settings = false\nzqsecretkey = 1\n".to_owned(),
+        )],
+    );
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with(
+            "error[config-unknown-key]: plugin `acme` is refused: its style file `styles/s.toml` "
+        ),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("zqsecretkey"), "{stderr}");
+}
+
 /// A directory plugin that `plugins sync` uses in place loads from that directory: its rule
 /// reports (plugins.md, section 3).
 #[test]
