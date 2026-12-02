@@ -426,12 +426,38 @@ fn idat_with_bad_crc() -> Vec<u8> {
     idat
 }
 
+/// A whole `mxfile` chunk, then an image chunk cut inside its data.
+fn truncated_after_the_source() -> Vec<u8> {
+    let mut bytes = raw(&[ihdr(), text("mxfile", MXFILE)]);
+    bytes.extend_from_slice(&chunk(*b"IDAT", b"pixels")[..10]);
+    bytes
+}
+
+/// A PNG of exactly `total` chunks whose second chunk is the `mxfile` source.
+fn with_chunks_and_source(total: usize) -> Vec<u8> {
+    let mut chunks = vec![text("mxfile", MXFILE)];
+    chunks.extend(std::iter::repeat_n(chunk(*b"teST", &[]), total - 3));
+    png(&chunks)
+}
+
+/// An `mxfile` chunk one byte over the 16 MiB text chunk cap.
+fn oversized_source() -> Vec<u8> {
+    let mut data = b"mxfile\0".to_vec();
+    data.extend_from_slice(MXFILE);
+    data.resize(16 * MIB + 1, b' ');
+    png(&[chunk(*b"tEXt", &data)])
+}
+
 #[rstest]
 #[case::signature(b"not a png".to_vec())]
+#[case::crc_before_the_source(png(&[idat_with_bad_crc(), text("mxfile", MXFILE)]))]
 #[case::crc_after_the_source(png(&[text("mxfile", MXFILE), idat_with_bad_crc()]))]
+#[case::truncated(truncated_after_the_source())]
 #[case::no_end(raw(&[ihdr(), text("mxfile", MXFILE)]))]
 #[case::two_sources(png(&[text("mxfile", MXFILE), text("mxfile", MXFILE)]))]
 #[case::keyword(png(&[text("mxfile", MXFILE), chunk(*b"tEXt", b"\0x")]))]
+#[case::chunk_count(with_chunks_and_source(10_001))]
+#[case::oversized_source(oversized_source())]
 fn extraction_reports_what_the_sniff_reports(#[case] bytes: Vec<u8>) {
     let sniffed = sniff_png(&bytes).unwrap_err();
     let ex = drawio(&bytes, 0);
