@@ -1,7 +1,7 @@
-"""Pydantic v2 models of every plugin protocol v1 message, generated from the published schema.
+"""Pydantic models of every plugin protocol v1 message, generated from the published schema.
 
-The core SDK uses only the standard library. These models need Pydantic, which the `models`
-extra installs:
+The core SDK uses only the standard library. These models need Pydantic 2.5 or later in the 2.x
+line, which the `models` extra installs:
 
     pip install "slopvac-plugin[models]"
 
@@ -14,18 +14,6 @@ Schema stays the full check, as the conformance suite runs it.
 
 from __future__ import annotations
 
-try:
-    import pydantic as _pydantic
-except ImportError as exc:  # pragma: no cover - the test runs it in a subprocess
-    raise ImportError(
-        "slopvac_plugin.models needs Pydantic v2; install the `models` extra: "
-        'pip install "slopvac-plugin[models]"'
-    ) from exc
-
-if not _pydantic.VERSION.startswith("2."):
-    raise ImportError(
-        f"slopvac_plugin.models needs Pydantic v2, found {_pydantic.VERSION}; install the "
-        '`models` extra: pip install "slopvac-plugin[models]"'
-    )
-
+# Fails the import when Pydantic is missing or too old, before the models need it.
+from . import _pydantic  # noqa: F401
 from ._models import *

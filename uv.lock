@@ -1680,7 +1680,7 @@ models = [
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", marker = "extra == 'conformance'", specifier = ">=4.18" },
-    { name = "pydantic", marker = "extra == 'models'", specifier = ">=2,<3" },
+    { name = "pydantic", marker = "extra == 'models'", specifier = ">=2.5,<3" },
 ]
 provides-extras = ["conformance", "models"]
 

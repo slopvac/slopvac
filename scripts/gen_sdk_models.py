@@ -42,6 +42,12 @@ FLAGS = [
     "--formatters",
     "builtin",
     "--disable-timestamp",
+    # JSON carries each value with its own type, so the models do not coerce: "1" is not an
+    # integer id, and 1 is not the string "1". Numbers stay lax, so 1 still meets a number.
+    "--strict-types",
+    "int",
+    "str",
+    "bool",
     "--custom-file-header",
     HEADER,
 ]

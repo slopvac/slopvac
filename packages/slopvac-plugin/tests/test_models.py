@@ -66,13 +66,13 @@ def test_the_generator_pin_matches_the_dev_extra_and_ci() -> None:
     assert f'"{pin}"' in workflow
 
 
-def test_the_models_extra_requires_pydantic_v2() -> None:
+def test_the_models_extra_requires_pydantic_2_5() -> None:
     sdk = tomllib.loads(
         (ROOT / "packages" / "slopvac-plugin" / "pyproject.toml").read_text(
             encoding="utf-8"
         )
     )
-    assert sdk["project"]["optional-dependencies"]["models"] == ["pydantic>=2,<3"]
+    assert sdk["project"]["optional-dependencies"]["models"] == ["pydantic>=2.5,<3"]
     assert sdk["project"]["dependencies"] == []
 
 
@@ -82,55 +82,127 @@ def test_every_definition_of_the_schema_has_a_model() -> None:
     assert missing == []
 
 
-def corpus() -> list[tuple[str, str, object]]:
-    """Each valid corpus document with the definition it must meet and the value to check.
-
-    A file named `<Def>--<case>.json` is an instance of `<Def>`. A request or notification is
-    checked through the params definition that the schema's `Call` names for its method.
-    """
+def params_by_method() -> dict[str, str]:
+    """The params definition that the schema's `Call` names for each method, if it names one."""
     params = {}
     for case in schema()["$defs"]["Call"]["allOf"]:
         ref = case["then"].get("properties", {}).get("params", {}).get("$ref")
         if ref:
             params[case["if"]["properties"]["method"]["const"]] = ref.rsplit("/", 1)[1]
-    cases = []
-    for path in sorted(VALID.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if "--" in path.name:
-            cases.append((path.name, path.name.split("--", 1)[0], data))
-        elif isinstance(data, dict) and data.get("method") in params:
-            cases.append((path.name, params[data["method"]], data["params"]))
-    return cases
+    return params
 
 
-CORPUS = corpus()
+# Valid fixtures that no model checks, each with the reason. Empty: every fixture has a model.
+EXCLUDED: dict[str, str] = {}
 
 
-def test_the_corpus_covers_results_and_params() -> None:
-    names = {name for _, name, _ in CORPUS}
+def checks(file: str, data: object) -> list[tuple[str, object]]:
+    """The definitions a valid corpus document must meet, each with the value to check.
+
+    A file named `<Def>--<case>.json` is an instance of `<Def>`. Any other file is a whole
+    message: it meets the root model, then `Call` with the params definition of its method
+    when the schema names one, or `ErrorResponse`, or `SuccessResponse`.
+    """
+    if "--" in file:
+        return [(file.split("--", 1)[0], data)]
+    if not isinstance(data, dict):
+        return []
+    found: list[tuple[str, object]] = [("SlopvacPluginProtocolV1", data)]
+    if "method" in data:
+        found.append(("Call", data))
+        name = params_by_method().get(data["method"])
+        if name:
+            found.append((name, data["params"]))
+    elif "error" in data:
+        found.append(("ErrorResponse", data))
+    elif "result" in data:
+        found.append(("SuccessResponse", data))
+    else:
+        return []
+    return found
+
+
+VALID_FILES = sorted(path.name for path in VALID.glob("*.json"))
+
+
+def load(file: str) -> object:
+    return json.loads((VALID / file).read_text(encoding="utf-8"))
+
+
+def test_every_valid_fixture_is_checked_or_listed_as_excluded() -> None:
+    assert len(VALID_FILES) == 56
+    unmatched = [f for f in VALID_FILES if f not in EXCLUDED and not checks(f, load(f))]
+    assert unmatched == []
+    assert set(EXCLUDED) <= set(VALID_FILES)
+
+
+def test_the_corpus_covers_results_params_and_envelopes() -> None:
+    names = {name for f in VALID_FILES for name, _ in checks(f, load(f))}
     assert {
         "TagResult",
         "InitializeResult",
         "TagParams",
         "BinaryExtractParams",
+        "Call",
+        "ErrorResponse",
+        "SuccessResponse",
     } <= names
 
 
-@pytest.mark.parametrize(("file", "name", "value"), CORPUS, ids=[c[0] for c in CORPUS])
-def test_each_valid_corpus_document_meets_its_model(
-    file: str, name: str, value: object
-) -> None:
+@pytest.mark.parametrize("file", VALID_FILES)
+def test_each_valid_corpus_document_meets_its_models(file: str) -> None:
+    if file in EXCLUDED:
+        pytest.skip(EXCLUDED[file])
     loaded = models()
-    getattr(loaded, name).model_validate(value)
+    for name, value in checks(file, load(file)):
+        getattr(loaded, name).model_validate(value)
+
+
+@pytest.mark.parametrize("value", ["1", 1.0, True, 0])
+def test_a_request_id_is_not_coerced(value: object) -> None:
+    from pydantic import ValidationError
+
+    loaded = models()
+    with pytest.raises(ValidationError):
+        loaded.RequestId.model_validate(value)
+
+
+def test_a_string_field_does_not_take_a_number() -> None:
+    from pydantic import ValidationError
+
+    loaded = models()
+    error = {"code": -32700, "message": "x", "data": {"slopvac_code": "parse-error"}}
+    loaded.ErrorObject.model_validate(error)
+    with pytest.raises(ValidationError) as caught:
+        loaded.ErrorObject.model_validate({**error, "message": 1})
+    assert [e["loc"] for e in caught.value.errors()] == [("message",)]
 
 
 def test_without_pydantic_the_import_names_the_extra(tmp_path: Path) -> None:
     # A `pydantic` package that fails to import stands in for one that is not installed.
+    last = import_models_with(tmp_path, "raise ImportError('no pydantic')\n")
+    assert last == (
+        "ImportError: slopvac_plugin.models needs Pydantic 2.5 or later; install the "
+        '`models` extra: pip install "slopvac-plugin[models]"'
+    )
+
+
+@pytest.mark.parametrize("version", ["1.10.13", "2.4.2", "3.0.0"])
+def test_a_pydantic_outside_2_5_to_3_refuses_the_import(
+    tmp_path: Path, version: str
+) -> None:
+    last = import_models_with(tmp_path, f"VERSION = {version!r}\n")
+    assert last == (
+        f"ImportError: slopvac_plugin.models needs Pydantic 2.5 or later in 2.x, found "
+        f'{version}; install the `models` extra: pip install "slopvac-plugin[models]"'
+    )
+
+
+def import_models_with(tmp_path: Path, stand_in: str) -> str:
+    """The last stderr line of importing the models over a stand-in `pydantic` package."""
     blocker = tmp_path / "pydantic"
     blocker.mkdir()
-    (blocker / "__init__.py").write_text(
-        "raise ImportError('no pydantic')\n", encoding="utf-8"
-    )
+    (blocker / "__init__.py").write_text(stand_in, encoding="utf-8")
     src = ROOT / "packages" / "slopvac-plugin" / "src"
     env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), str(src)])}
     done = subprocess.run(
@@ -141,11 +213,7 @@ def test_without_pydantic_the_import_names_the_extra(tmp_path: Path) -> None:
         check=False,
     )
     assert done.returncode == 1
-    last = done.stderr.strip().splitlines()[-1]
-    assert last == (
-        "ImportError: slopvac_plugin.models needs Pydantic v2; install the `models` extra: "
-        'pip install "slopvac-plugin[models]"'
-    )
+    return done.stderr.strip().splitlines()[-1]
 
 
 def test_the_core_sdk_imports_without_pydantic(tmp_path: Path) -> None:
