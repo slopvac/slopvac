@@ -8,6 +8,8 @@
 
 use std::io::{Cursor, Write};
 
+use flate2::Compression;
+use flate2::write::DeflateEncoder;
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -82,6 +84,10 @@ pub struct Item {
     pub local_name: Option<Vec<u8>>,
     pub local_method: Option<u16>,
     pub local_crc: Option<u32>,
+    /// The checksum both headers declare; the checksum of `data` when `None`.
+    pub crc: Option<u32>,
+    /// Bytes written after the data, such as a data descriptor.
+    pub trailer: Vec<u8>,
     /// Write no local header and data for this entry; point the central header at
     /// `central_offset` instead.
     pub central_only: bool,
@@ -100,10 +106,34 @@ impl Item {
             local_name: None,
             local_method: None,
             local_crc: None,
+            crc: None,
+            trailer: Vec::new(),
             central_only: false,
             central_offset: None,
         }
     }
+
+    /// A deflated entry whose content is `raw`.
+    pub fn deflated(name: &[u8], raw: &[u8]) -> Self {
+        Self {
+            method: 8,
+            declared: Some(u32::try_from(raw.len()).expect("small data")),
+            crc: Some(crc32(raw)),
+            ..Self::stored(name, &deflate(raw))
+        }
+    }
+
+    /// The checksum both headers declare.
+    pub fn checksum(&self) -> u32 {
+        self.crc.unwrap_or_else(|| crc32(&self.data))
+    }
+}
+
+/// The raw deflate stream of `raw`.
+pub fn deflate(raw: &[u8]) -> Vec<u8> {
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+    encoder.write_all(raw).expect("deflate");
+    encoder.finish().expect("deflate")
 }
 
 /// The local header and data of `item`.
@@ -116,13 +146,14 @@ pub fn local_record(item: &Item) -> Vec<u8> {
     out.extend_from_slice(&item.flags.to_le_bytes());
     out.extend_from_slice(&item.local_method.unwrap_or(item.method).to_le_bytes());
     out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(&item.local_crc.unwrap_or(crc32(&item.data)).to_le_bytes());
+    out.extend_from_slice(&item.local_crc.unwrap_or(item.checksum()).to_le_bytes());
     out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(&item.declared.unwrap_or(size).to_le_bytes());
     out.extend_from_slice(&u16::try_from(name.len()).expect("short name").to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
     out.extend_from_slice(name);
     out.extend_from_slice(&item.data);
+    out.extend_from_slice(&item.trailer);
     out
 }
 
@@ -157,7 +188,7 @@ pub fn central_header(item: &Item, offset: u32) -> Vec<u8> {
     out.extend_from_slice(&item.flags.to_le_bytes());
     out.extend_from_slice(&item.method.to_le_bytes());
     out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(&crc32(&item.data).to_le_bytes());
+    out.extend_from_slice(&item.checksum().to_le_bytes());
     out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(&item.declared.unwrap_or(size).to_le_bytes());
     out.extend_from_slice(

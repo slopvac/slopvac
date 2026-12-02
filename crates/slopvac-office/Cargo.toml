@@ -8,11 +8,6 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# `flate2` is here only to pick its Rust inflater: the `zip` crate's `deflate-flate2`
-# feature takes flate2 with no backend, and flate2 then fails to build. No code names it.
-[package.metadata.cargo-shear]
-ignored = ["flate2"]
-
 [dependencies]
 flate2.workspace = true
 quick-xml.workspace = true

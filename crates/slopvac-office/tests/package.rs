@@ -94,6 +94,54 @@ fn a_deflate_bomb_is_refused_on_its_ratio() {
     assert_eq!(err.budget_name(), Some("zip-ratio"));
 }
 
+/// A deflate bomb whose compressed span is padded after the end of its stream, so the
+/// compressed size in its headers keeps the declared ratio under 100 to 1. The ratio counts
+/// the compressed bytes the decoder consumed, so the padding does not hide the bomb.
+#[test]
+fn padding_after_a_deflate_stream_does_not_hide_its_ratio() {
+    let raw = vec![0u8; 2 << 20];
+    let mut item = Item::deflated(b"bomb.bin", &raw);
+    let span = raw.len() / 100 + 1;
+    item.data.resize(span.max(item.data.len()), 0);
+    assert!(
+        raw.len() / item.data.len() < 100,
+        "the headers declare a low ratio"
+    );
+    let err = read_err(&build(&[item]), &Limits::default(), b"bomb.bin");
+    assert_eq!(err, budget(Budget::ZipRatio, 100));
+}
+
+/// Bytes after the end of a deflate stream, inside the compressed span its headers
+/// declare, are refused even when the ratio stays low.
+#[test]
+fn padding_after_a_deflate_stream_is_malformed() {
+    let raw = b"<a>text</a>".repeat(100);
+    let mut item = Item::deflated(b"a.xml", &raw);
+    item.data.extend_from_slice(&[0; 16]);
+    assert_eq!(
+        read_err(&build(&[item]), &Limits::default(), b"a.xml"),
+        malformed(Check::ZipStructure)
+    );
+}
+
+#[rstest]
+#[case::stored(Item { crc: Some(0x1234_5678), ..Item::stored(b"a.xml", b"<a/>") })]
+#[case::deflated(Item { crc: Some(0x1234_5678), ..Item::deflated(b"a.xml", b"<a/>") })]
+fn an_entry_whose_checksum_differs_is_malformed_on_read(#[case] item: Item) {
+    assert_eq!(
+        read_err(&build(&[item]), &Limits::default(), b"a.xml"),
+        malformed(Check::ZipStructure)
+    );
+}
+
+#[test]
+fn a_hand_built_deflated_entry_reads() {
+    let raw = b"<a>text</a>".repeat(100);
+    let bytes = build(&[Item::deflated(b"a.xml", &raw)]);
+    let mut package = Package::open(&bytes, &Limits::default()).expect("open");
+    assert_eq!(package.read(b"a.xml").expect("read"), Some(raw));
+}
+
 #[test]
 fn a_ratio_within_the_grace_size_is_read() {
     let data = vec![0u8; 50 * 1024];

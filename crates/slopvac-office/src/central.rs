@@ -46,12 +46,14 @@ const AES: u16 = 99;
 pub(crate) struct Entry {
     /// Where the name sits in the input.
     pub(crate) name: Range<usize>,
-    /// The compressed size from the central directory.
-    pub(crate) compressed: u64,
     /// The uncompressed size the central directory declares.
     pub(crate) declared: u64,
+    /// The CRC-32 the central directory declares.
+    pub(crate) crc: u32,
     /// The compression method: [`STORED`] or [`DEFLATED`].
     pub(crate) method: u16,
+    /// Where the compressed data sits in the input.
+    pub(crate) data: Range<usize>,
     /// The bytes of the local header and the compressed data.
     span: Range<u64>,
 }
@@ -135,14 +137,15 @@ fn central(bytes: &[u8], region: &[u8], base: usize, at: usize) -> Result<(Entry
         compressed: sizes.compressed,
         local: sizes.local,
     };
-    let span = local(bytes, &header)?;
+    let local = local(bytes, &header)?;
     let name_start = base + name_at;
     let entry = Entry {
         name: name_start..name_start + name_len,
-        compressed: sizes.compressed,
         declared: sizes.declared,
+        crc,
         method,
-        span,
+        data: local.data,
+        span: local.span,
     };
     Ok((entry, next))
 }
@@ -207,8 +210,16 @@ fn extra_field(extra: &[u8], id: u16) -> Option<&[u8]> {
     None
 }
 
-/// Check the local header of `header` and return the bytes its entry covers.
-fn local(bytes: &[u8], header: &Central<'_>) -> Result<Range<u64>> {
+/// Where an entry's bytes sit, as its local header gives them.
+struct Local {
+    /// The compressed data.
+    data: Range<usize>,
+    /// The local header and the compressed data.
+    span: Range<u64>,
+}
+
+/// Check the local header of `header` and return where its entry's bytes sit.
+fn local(bytes: &[u8], header: &Central<'_>) -> Result<Local> {
     let at = usize::try_from(header.local).map_err(|_| broken())?;
     if u32_at(bytes, at) != Some(LOCAL_SIGNATURE) {
         return Err(mismatch());
@@ -239,9 +250,13 @@ fn local(bytes: &[u8], header: &Central<'_>) -> Result<Range<u64>> {
             return Err(mismatch());
         }
     }
-    let data = u64::try_from(at + LOCAL_LEN + name_len + extra_len).map_err(|_| broken())?;
-    let end = data.checked_add(header.compressed).ok_or_else(broken)?;
-    Ok(header.local..end)
+    let start = at + LOCAL_LEN + name_len + extra_len;
+    let len = usize::try_from(header.compressed).map_err(|_| broken())?;
+    let end = start.checked_add(len).ok_or_else(broken)?;
+    Ok(Local {
+        data: start..end,
+        span: header.local..u64::try_from(end).map_err(|_| broken())?,
+    })
 }
 
 /// Whether an entry name is a relative path that stays inside the container.
