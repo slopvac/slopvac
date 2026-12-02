@@ -1,5 +1,6 @@
-//! The code a plugin command reports for a code-plugin tree over the extraction tree budget of
-//! 256 MiB (policies.md, section 1.9, the code-plugin manifest row).
+//! The code a plugin command reports for an in-place directory code plugin whose tree is over
+//! the extraction tree budget of 256 MiB (policies.md, section 1.9, the code-plugin manifest row).
+//! A cached tree in the store over the budget is not yet mapped to a code, so no case covers it.
 //!
 //! `plugins sync`, `plugins status` and `plugins list` report `sync-failed`, and `plugins trust`
 //! reports `plugin-store-unreadable`. The tree holds a sparse file one byte over the budget, so
