@@ -8,7 +8,7 @@
 //! in the config is an error, and an unknown rule id is a warning notice.
 //!
 //! Styles, genre chains and pack configs come from the packs of the run: the core pack
-//! ([`presets`]) and, in a run with synced plugins, theirs ([`Catalog::presets`]). A document's
+//! ([`presets`]) and, in a run with synced plugins, theirs (`Catalog::presets`). A document's
 //! `slopvac:` front-matter block and its inline directives join the stack as the
 //! `front-matter` and `directive` layers ([`DocumentLayers`]), each value with its file, line
 //! and column. The engine chooses the genre of each document, so the genre in the settings
@@ -750,7 +750,7 @@ fn identity_of(catalog: &Catalog, section: &str, key: &str) -> Option<String> {
 }
 
 /// The merged settings of the file at `rel`, with the layers of its own document and the
-/// styles and genre chains of `presets`, the run's ([`Catalog::presets`]).
+/// styles and genre chains of `presets`, the run's (`Catalog::presets`).
 #[must_use]
 pub fn resolve(
     config: &LoadedConfig,
