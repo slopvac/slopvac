@@ -192,6 +192,23 @@ fn in_quote(
     }
 }
 
+/// A sigil at `at` opens a quote that runs to its closer whatever it holds, so nothing inside
+/// it is a comment.
+fn sigil_quote(here: &[u8], at: usize) -> Option<(usize, State)> {
+    let (len, delim) = sigil(here)?;
+    Some((
+        at + len,
+        State::Quote {
+            quote: Quote {
+                delim,
+                multiline: true,
+                char_literal: false,
+            },
+            start: at,
+        },
+    ))
+}
+
 /// Look for something that starts at `at` in code. Returns the next offset and state. A
 /// char literal is recorded in `strings`, when given, so a docstring pass can skip it.
 fn code(
@@ -262,21 +279,15 @@ fn code(
     {
         return Some((at + len, State::Long { close }));
     }
-    if syntax.sigils
-        && let Some((len, delim)) = sigil(here)
+    if syntax.raw_strings
+        && let Some((len, close)) = raw_string(bytes, at)
     {
-        // A sigil runs to its closer whatever it holds, so nothing inside it is a comment.
-        return Some((
-            at + len,
-            State::Quote {
-                quote: Quote {
-                    delim,
-                    multiline: true,
-                    char_literal: false,
-                },
-                start: at,
-            },
-        ));
+        return Some((at + len, State::Long { close }));
+    }
+    if syntax.sigils
+        && let Some(next) = sigil_quote(here, at)
+    {
+        return Some(next);
     }
     for quote in syntax.strings {
         if !here.starts_with(quote.delim.as_bytes()) {
@@ -393,6 +404,23 @@ fn char_literal(text: &str) -> Option<usize> {
     }
     let end = 1 + first.len_utf8();
     (bytes.get(end) == Some(&b'\'')).then_some(end + 1)
+}
+
+/// A Rust raw string opener at `at` and its closer: `r"` and `"`, or `br##"` and `"##`.
+/// The prefix must start a token, so `bar"` is an identifier and a plain string.
+fn raw_string(bytes: &[u8], at: usize) -> Option<(usize, String)> {
+    if at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || matches!(bytes[at - 1], b'_' | 0x80..)) {
+        return None;
+    }
+    let here = &bytes[at..];
+    let prefix = match here {
+        [b'r', ..] => 1,
+        [b'b' | b'c', b'r', ..] => 2,
+        _ => return None,
+    };
+    let hashes = here[prefix..].iter().take_while(|&&b| b == b'#').count();
+    (here.get(prefix + hashes) == Some(&b'"'))
+        .then(|| (prefix + hashes + 1, format!("\"{}", "#".repeat(hashes))))
 }
 
 /// A Lua long-bracket string opener and its closer: `[[` and `]]`, or `[==[` and `]==]`.
