@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::error::Error;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -16,34 +17,46 @@ use slopvac_schemas::{ARTIFACTS, Artifact, SCHEMA_DIR};
 /// A file that is generated now must leave this list, so the list only shrinks.
 const NOT_GENERATED: &[(&str, &str)] = &[];
 
-/// The schema directory could not be read.
+/// The schema directory, or one entry in it, could not be read.
 #[derive(Debug, thiserror::Error)]
-#[error("cannot read {}", dir.display())]
+#[error("cannot read {}", path.display())]
 struct ScanError {
-    dir: PathBuf,
+    path: PathBuf,
     #[source]
     source: io::Error,
 }
 
 /// The `*.schema.json` names directly under `root/schemas/v3` that are files. A symlink counts
-/// as what it points to, the same rule `Path::is_file` applies to an artifact, and a directory
-/// with such a name is not a schema file. A name that is not UTF-8 is kept in lossy form, so
-/// the file is still reported.
+/// as what it points to, and a directory with such a name is not a schema file. A dangling
+/// symlink points to nothing, so it is not a schema file either; any other error while looking
+/// up an entry fails the scan with that entry's path.
+///
+/// Names stay `OsString`, so a name that is not UTF-8 never equals a listed `&str` name, not
+/// even one with a literal U+FFFD. Messages render such a name lossily.
 ///
 /// An error while listing one entry reports the directory: `read_dir` cannot be made to fail
 /// per entry without a fault layer, so that branch has no test of its own.
-fn schema_files(root: &Path) -> Result<BTreeSet<String>, ScanError> {
+fn schema_files(root: &Path) -> Result<BTreeSet<OsString>, ScanError> {
     let dir = root.join(SCHEMA_DIR);
     let scan = |source| ScanError {
-        dir: dir.clone(),
+        path: dir.clone(),
         source,
     };
     let mut names = BTreeSet::new();
     for entry in fs::read_dir(&dir).map_err(scan)? {
         let entry = entry.map_err(scan)?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".schema.json") && entry.path().is_file() {
-            names.insert(name);
+        let name = entry.file_name();
+        if !name.as_encoded_bytes().ends_with(b".schema.json") {
+            continue;
+        }
+        let path = entry.path();
+        match fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => {
+                names.insert(name);
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => return Err(ScanError { path, source }),
         }
     }
     Ok(names)
@@ -56,25 +69,28 @@ fn problems(
     not_generated: &[(&str, &str)],
 ) -> Result<Vec<String>, ScanError> {
     let disk = schema_files(root)?;
-    let generated: BTreeSet<&str> = artifacts.iter().map(|a| a.file).collect();
+    let generated: BTreeSet<&OsStr> = artifacts.iter().map(|a| OsStr::new(a.file)).collect();
     let mut problems = Vec::new();
 
     for file in &disk {
-        let listed = not_generated.iter().any(|(name, _)| name == file);
-        if !generated.contains(file.as_str()) && !listed {
+        let listed = not_generated
+            .iter()
+            .any(|(name, _)| file.as_os_str() == OsStr::new(name));
+        if !generated.contains(file.as_os_str()) && !listed {
             problems.push(format!(
-                "{file} is neither in ARTIFACTS nor in NOT_GENERATED: generate it, or list it \
-                 in NOT_GENERATED with the bead that will"
+                "{} is neither in ARTIFACTS nor in NOT_GENERATED: generate it, or list it \
+                 in NOT_GENERATED with the bead that will",
+                file.display()
             ));
         }
     }
     for (file, bead) in not_generated {
-        if generated.contains(file) {
+        if generated.contains(OsStr::new(file)) {
             problems.push(format!(
                 "{file} is generated now: drop it from NOT_GENERATED (it named {bead})"
             ));
         }
-        if !disk.contains::<str>(file) {
+        if !disk.contains(OsStr::new(file)) {
             problems.push(format!(
                 "{file} is in NOT_GENERATED but not on disk: remove the entry"
             ));
@@ -165,7 +181,6 @@ fn an_unlisted_symlink_to_a_file_is_reported() -> Result<(), Box<dyn Error>> {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_unlisted_file_with_a_non_utf8_name_is_reported() -> Result<(), Box<dyn Error>> {
-    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
     let root = tree(&[])?;
@@ -182,7 +197,6 @@ fn an_unlisted_file_with_a_non_utf8_name_is_reported() -> Result<(), Box<dyn Err
 #[cfg(target_os = "linux")]
 #[test]
 fn a_non_utf8_name_does_not_match_a_listed_replacement_character() -> Result<(), Box<dyn Error>> {
-    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
     let listed = "\u{fffd}.schema.json";
