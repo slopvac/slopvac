@@ -57,7 +57,7 @@ mod error;
 mod git;
 mod verified;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -82,6 +82,7 @@ use crate::lock::{
     outdated as lock_outdated,
 };
 use crate::manifest_head::ManifestHead;
+use crate::messages::cli::Reported;
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
 use crate::oci::{
@@ -250,6 +251,71 @@ pub fn verified_signer<'p>(
         Err(e) => return Err(e),
     };
     Ok(key_id.and_then(|key_id| policy.signing_key(&reference.registry, namespace, &key_id)))
+}
+
+/// Refuse `pack` at load when the cached revocation list names its locked artifact or the key
+/// that signed it (threat model K5). Every load of a synced plugin calls this before it reads the
+/// plugin's tree, for data and code plugins alike.
+///
+/// It reads the cache only and never the network. A machine that never fetched the list has
+/// nothing cached, and every entry passes (threat model R3).
+///
+/// # Errors
+/// The refusal as [`Reported`] text with its own code: `plugin-revoked` when the list names the
+/// entry, and `revocation-cache-invalid` when the cached list does not verify or cannot be read,
+/// which stops the load. That failure renders as its code alone, because its detail names the
+/// state directory (policies section 1.7).
+pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<(), Reported> {
+    revocations
+        .cached()
+        .map_err(SyncError::from)
+        .and_then(|current| refuse_listed(pack, &current.list))
+        .map_err(|e| crate::cause::load_revocation(&e))
+}
+
+/// The `plugin-revoked` refusal of `pack`, for a caller whose own check found the plugin revoked
+/// after the load's list check passed: a refresh cached a list in between, or the store holds a
+/// local revocation. The refusal names the locked artifact and reads no list.
+#[must_use]
+pub fn revoked_refusal(pack: &LockedPack) -> Reported {
+    let refusal = SyncError::Revoked {
+        id: pack.id.clone(),
+        what: messages::revoked_artifact(&pack.digest),
+    };
+    crate::cause::load_revocation(&refusal)
+}
+
+/// The refusal for a revocation failure that a caller met after the load's list check: the
+/// code of the failure, such as `revocation-cache-invalid`, and no path.
+#[must_use]
+pub fn revocation_failure(error: &crate::revoke::RevocationError) -> Reported {
+    crate::cause::revocation(error)
+}
+
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack` or the key id its
+/// lock entry records.
+fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
+    refuse_listed_artifact(pack, revoked)?;
+    match pack.signature.as_ref() {
+        Some(signature) if revoked.revokes_key(signature.key_id.as_str()) => {
+            Err(SyncError::Revoked {
+                id: pack.id.clone(),
+                what: messages::revoked_key(&signature.key_id.as_str().to_ascii_uppercase()),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`.
+fn refuse_listed_artifact(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
+    if revoked.revokes_digest(pack.digest.as_str()) {
+        return Err(SyncError::Revoked {
+            id: pack.id.clone(),
+            what: messages::revoked_artifact(&pack.digest),
+        });
+    }
+    Ok(())
 }
 
 /// The one layer of a pack manifest that holds the pack, or the sentence that says why it has
@@ -682,7 +748,6 @@ pub struct Syncer<'a> {
     project_root: &'a Path,
     revocations: &'a Revocations,
     limits: Limits,
-    executables: BTreeMap<PackId, HashSet<String>>,
     git: GitSettings,
     python: Option<PythonBuild<'a>>,
 }
@@ -716,7 +781,6 @@ impl<'a> Syncer<'a> {
             project_root,
             revocations,
             limits: Limits::default(),
-            executables: BTreeMap::new(),
             git: GitSettings {
                 timeout: GIT_TIMEOUT,
                 memory: git::GIT_MEMORY_BYTES,
@@ -782,16 +846,6 @@ impl<'a> Syncer<'a> {
         self
     }
 
-    /// Files that become executable in a pack's tree, by pack id.
-    // STUB(slopvac-8l4.9.28): the executable set of a plugin pack comes from
-    // its `[plugin]` command in the pack manifest. No manifest reader exists yet,
-    // so the CLI passes the set in; a pack without an entry has no executables.
-    #[must_use]
-    pub fn with_executables(mut self, executables: BTreeMap<PackId, HashSet<String>>) -> Self {
-        self.executables = executables;
-        self
-    }
-
     /// Install exactly `lock`.
     ///
     /// # Errors
@@ -805,12 +859,7 @@ impl<'a> Syncer<'a> {
         };
         let revoked = &current.list;
         for pack in lock.packs() {
-            if revoked.revokes_digest(pack.digest.as_str()) {
-                return Err(SyncError::Revoked {
-                    id: pack.id.clone(),
-                    what: messages::revoked_artifact(&pack.digest),
-                });
-            }
+            refuse_listed_artifact(pack, revoked)?;
         }
         let _lock = self.store.lock()?;
         // A repair is reported by the run that made it. The marks are dropped under the store
@@ -977,11 +1026,9 @@ impl<'a> Syncer<'a> {
         };
         // The copy was verified when acquisition made it. It is extracted from its own handle, and
         // dropped (removed) when this function returns.
-        let exec = self.executables.get(&pack.id).cloned().unwrap_or_default();
         let done = extract_targz_accepting(
             archive.reader(),
             &self.store.trees(),
-            &exec,
             self.limits,
             |manifest| Self::check_manifest(pack, manifest),
         )

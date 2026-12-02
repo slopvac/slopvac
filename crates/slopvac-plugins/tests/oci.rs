@@ -23,7 +23,7 @@ fn client_with_basic(user: &str, token: &str) -> Client {
         env: EnvCredentials {
             user: Some(user.into()),
             token: Some(token.into()),
-            github_token: None,
+            ..EnvCredentials::default()
         },
         ..DefaultCredentials::default()
     }))
@@ -448,6 +448,73 @@ fn publish_without_credentials_is_refused_by_an_authenticating_registry() {
             .iter()
             .all(|q| q.method != "POST" && q.method != "PUT"),
         "nothing was uploaded"
+    );
+}
+
+#[test]
+fn a_per_registry_token_is_sent_to_its_registry_and_never_to_another() {
+    let a = Server::start(with_auth("reg", Some(("slopvac", "fake-token-a")), |_| {
+        Response::new(201)
+    }));
+    let b = Server::start(with_auth("reg", Some(("slopvac", "fake-token-a")), |_| {
+        Response::new(201)
+    }));
+    let key = slopvac_plugins::oci::registry_env_key(&a.registry()).unwrap();
+    let mut env = EnvCredentials::default();
+    env.collect_registry_vars([(
+        format!("SLOPVAC_OCI_TOKEN_{key}").into(),
+        "fake-token-a".into(),
+    )]);
+    let client = Client::with_loopback_http_for_tests(Box::new(DefaultCredentials {
+        env,
+        ..DefaultCredentials::default()
+    }));
+    // The mock answers the upload oddly; only the login matters here.
+    let pushed = client.push_blob(&reference(&a, "a/b:1"), "x", b"data");
+    assert!(!matches!(pushed, Err(OciError::Denied(_))), "{pushed:?}");
+    assert!(
+        a.requests()
+            .iter()
+            .any(|r| r.path.starts_with("/v2/") && r.header("authorization").is_some()),
+        "registry A got no login"
+    );
+    let err = client
+        .push_blob(&reference(&b, "a/b:1"), "x", b"data")
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    for req in b.requests() {
+        assert!(
+            req.header("authorization").is_none(),
+            "registry A's token reached registry B: {req:?}"
+        );
+    }
+}
+
+#[test]
+fn a_per_registry_token_is_not_sent_to_a_realm_on_another_origin() {
+    let realm_host = Server::start(|_| Response::new(200).body(br#"{"token":"t"}"#.to_vec()));
+    let realm = format!("http://{}/token", realm_host.registry());
+    let a = Server::start(move |_| {
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!("Bearer realm=\"{realm}\",service=\"reg\""),
+        )
+    });
+    let key = slopvac_plugins::oci::registry_env_key(&a.registry()).unwrap();
+    let mut env = EnvCredentials::default();
+    env.collect_registry_vars([(
+        format!("SLOPVAC_OCI_TOKEN_{key}").into(),
+        "fake-token-a".into(),
+    )]);
+    let client = Client::with_loopback_http_for_tests(Box::new(DefaultCredentials {
+        env,
+        ..DefaultCredentials::default()
+    }));
+    let err = client.fetch_manifest(&reference(&a, "a/b:1")).unwrap_err();
+    assert!(matches!(err, OciError::RealmRejected(_)), "{err:?}");
+    assert!(
+        realm_host.requests().is_empty(),
+        "the realm on another origin was contacted"
     );
 }
 
@@ -1554,8 +1621,9 @@ mod helpers {
                 "credential helper `docker-credential-planted` was not found in a trusted \
                  directory; it exists only in {shown}. Tighten the permissions of that \
                  directory so that only you or root can write it, or sign in with a static \
-                 `auths` login in the Docker config, with SLOPVAC_OCI_USER and \
-                 SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN for ghcr.io"
+                 `auths` login in the Docker config, with SLOPVAC_OCI_TOKEN_<key> for this \
+                 registry, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN \
+                 for ghcr.io"
             )
         );
     }
@@ -2190,4 +2258,79 @@ mod config_key_case {
         assert!(matches!(err, OciError::Credential(_)), "{err:?}");
         assert!(err.to_string().contains("conflicting"), "{err}");
     }
+}
+// ---- registry parse failures never echo the registry's text ---------------------------
+
+/// A path, URL user-info and a token-like string, as a hostile registry could place them in
+/// a field the parser then quotes back.
+const MARKER: &str = "/home/someone/private-dir ://user:hunter2@host ghp_AbC123Token";
+
+fn chain(err: &OciError) -> String {
+    use std::error::Error as _;
+    let mut text = err.to_string();
+    let mut next = err.source();
+    while let Some(e) = next {
+        text.push('\n');
+        text.push_str(&e.to_string());
+        next = e.source();
+    }
+    text
+}
+
+fn assert_no_marker(text: &str) {
+    for part in ["/home/someone", "private-dir", "hunter2", "ghp_AbC123Token"] {
+        assert!(!text.contains(part), "{part} leaked: {text}");
+    }
+}
+
+const WRONG_SHAPE: &str = "a field is missing or has the wrong type or form";
+
+#[rstest::rstest]
+#[case::wrong_type(json!({ "tags": MARKER }).to_string().into_bytes(), WRONG_SHAPE)]
+#[case::not_json(format!("{MARKER} not json").into_bytes(), "the body is not valid JSON")]
+#[case::truncated(format!("{{\"tags\": [\"{MARKER}").into_bytes(), "the JSON ends early")]
+fn a_malformed_tag_list_reports_a_safe_reason_and_never_the_body(
+    #[case] body: Vec<u8>,
+    #[case] reason: &str,
+) {
+    let server = Server::start(move |_| Response::new(200).body(body.clone()));
+    let err = anonymous_client()
+        .list_tags(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_no_marker(&chain(&err));
+    assert_eq!(
+        err.to_string(),
+        format!("invalid OCI input: tag list: {reason}")
+    );
+}
+
+#[rstest::rstest]
+#[case::manifest(MEDIA_MANIFEST, "manifest")]
+#[case::index(MEDIA_INDEX, "index")]
+fn a_malformed_manifest_or_index_reports_a_safe_reason_and_never_the_body(
+    #[case] media_type: &str,
+    #[case] what: &str,
+) {
+    use slopvac_plugins::oci::Fetched;
+    let body = json!({
+        "schemaVersion": 2,
+        "config": { "mediaType": MARKER, "digest": MARKER, "size": MARKER },
+        "layers": MARKER, "manifests": MARKER,
+    })
+    .to_string();
+    let fetched = Fetched {
+        digest: Digest::of(body.as_bytes()),
+        media_type: media_type.into(),
+        body: body.into_bytes(),
+    };
+    let err = if media_type == MEDIA_MANIFEST {
+        fetched.manifest().unwrap_err()
+    } else {
+        fetched.index().unwrap_err()
+    };
+    assert_no_marker(&chain(&err));
+    assert_eq!(
+        err.to_string(),
+        format!("invalid OCI input: {what}: {WRONG_SHAPE}")
+    );
 }

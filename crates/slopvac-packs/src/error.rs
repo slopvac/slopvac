@@ -163,6 +163,7 @@ impl PackError {
                 .code(),
             ),
             Self::RuleIdCollision { .. } => Some(code_of!(RuleIdCollision { plugin, rule })),
+            Self::Style { code, .. } => Some(code),
             Self::GlobTooComplex => Some(code_of!(GlobTooComplex {
                 depth,
                 alternatives,
@@ -275,6 +276,23 @@ pub enum PackError {
         plugin: String,
         /// The colliding id without the plugin part: `<category>.<rule>`.
         rule: String,
+    },
+    /// A plugin style does not load as a plugin style: its TOML is malformed, it breaks the
+    /// style schema, or it sets a core-only key such as `genre_settings`. The code is the config
+    /// code of the first problem, such as `config-unknown-key`. The message names the plugin and
+    /// the file and holds no file text. The load refuses the plugin whole.
+    #[error(
+        "plugin `{}` is refused: its style file `{}` does not load as a plugin style, and nothing from the plugin loads",
+        slopvac_sanitize::line(.plugin),
+        slopvac_sanitize::line(.path)
+    )]
+    Style {
+        /// The plugin id.
+        plugin: String,
+        /// The style file, relative to the plugin root.
+        path: String,
+        /// The config code of the first problem.
+        code: &'static str,
     },
     /// A pack or the run is over a budget (X3). The code is `rules-budget-exceeded`, with
     /// `data.budget` the name of the budget (`plugin-files`, `plugin-bytes`, `plugin-run-bytes`,

@@ -14,7 +14,7 @@ use std::path::PathBuf;
 
 use assert_cmd::Command;
 use rstest::rstest;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 mod support;
 
@@ -223,6 +223,16 @@ impl Sandbox {
             format!("# Title\n\nA {WORD} here.\n"),
         )
         .unwrap();
+    }
+
+    /// `slopvac <args>`: the exit code, stdout and stderr.
+    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = self.slopvac().args(args).output().expect("run");
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
     }
 
     /// The content hash that `plugins trust acme` records for the installed plugin, with the
@@ -456,6 +466,33 @@ fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
 
     assert_eq!(code, Some(2), "{stderr}");
     assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
+}
+
+/// A synced plugin style that does not load as a plugin style, here one that sets the core-only
+/// key `genre_settings`, refuses the plugin: the run exits 2 with the style's own code,
+/// `config-unknown-key`, and the message names the plugin and the file and holds no file text.
+#[test]
+fn a_plugin_style_that_does_not_load_exits_2_with_its_code() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "styles = [\"styles/s.toml\"]",
+        &[(
+            "styles/s.toml",
+            "schema_version = 3\ngenre_settings = false\nzqsecretkey = 1\n".to_owned(),
+        )],
+    );
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with(
+            "error[config-unknown-key]: plugin `acme` is refused: its style file `styles/s.toml` "
+        ),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("zqsecretkey"), "{stderr}");
 }
 
 /// A directory plugin that `plugins sync` uses in place loads from that directory: its rule
@@ -915,6 +952,396 @@ fn an_untrusted_code_plugin_that_provides_a_file_lint_reads_exits_2_with_plugin_
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "{report}"
     );
+}
+/// The code of the notice for a synced plugin's content that the run does not apply.
+const NOT_APPLIED: &str = "plugin-content-not-applied";
+
+/// A style file that sets no level.
+const STYLE: &str = "schema_version = 3\ndescription = \"S.\"\n";
+
+/// A genre file with the id `g`.
+const GENRE: &str = "schema_version: 3\nid: g\n";
+
+/// The `provides` table and the files of a data plugin with a rule and one file of every kind
+/// that lint does not apply. The table lists the kinds in another order than the notice does.
+fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
+    (
+        "blocklists = [\"blocklists/b.yml\"]\ntaggers = [\"taggers/t.yaml\"]\n\
+         terms = [\"terms/t.toml\"]\ngenres = [\"genres/g.yaml\"]\nstyles = [\"styles/s.toml\"]\n\
+         categories = [\"categories/c.json\"]",
+        vec![
+            ("categories/c.json", category()),
+            ("styles/s.toml", STYLE.to_owned()),
+            ("genres/g.yaml", GENRE.to_owned()),
+            (
+                "terms/t.toml",
+                "schema_version = 3\n\n[[terms]]\nterm = \"Acme\"\n".to_owned(),
+            ),
+            (
+                "taggers/t.yaml",
+                "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: 'qqq'\n"
+                    .to_owned(),
+            ),
+            (
+                "blocklists/b.yml",
+                "schema_version: 3\nentries:\n  - word: qqq\n    pos: noun\n    reason: R.\n"
+                    .to_owned(),
+            ),
+        ],
+    )
+}
+
+/// The notice text for plugin `acme` with a file of every kind.
+const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, genre, terms, tagger, blocklist \
+                               that this run does not apply, so their checks did not run";
+
+/// The notices of `report` with the code [`NOT_APPLIED`].
+fn not_applied(report: &Value) -> Vec<Value> {
+    report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == NOT_APPLIED)
+        .cloned()
+        .collect()
+}
+
+/// The `data` of each notice of `report` with the code [`NOT_APPLIED`].
+fn not_applied_data(report: &Value) -> Vec<Value> {
+    not_applied(report)
+        .iter()
+        .map(|n| n["data"].clone())
+        .collect()
+}
+
+/// The schema errors of `document` under `validator`.
+fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<String> {
+    validator
+        .iter_errors(document)
+        .map(|e| format!("{}: {e}", e.instance_path()))
+        .collect()
+}
+
+/// A synced data plugin that provides a style, a genre, a terms file, a tagger and a blocklist
+/// gets one warning notice that lists the kinds in the fixed order. Its rule still reports, the
+/// report fits the published schema, stderr carries the notice's text, and the run exits 2.
+#[test]
+fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
+    let sandbox = Sandbox::new();
+    let (provides, files) = every_kind();
+    sandbox.install("data", provides, &files);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        not_applied(&report),
+        [json!({
+            "code": NOT_APPLIED,
+            "level": "warning",
+            "message": EVERY_KIND_TEXT,
+            "data": {"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]},
+        })],
+        "{report}"
+    );
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "{report}"
+    );
+    let errors = schema_errors(&support::report_validator(), &report);
+    assert!(errors.is_empty(), "{errors:#?}");
+    let line = format!("error[{NOT_APPLIED}]: {EVERY_KIND_TEXT}");
+    assert!(stderr.lines().any(|l| l == line), "{stderr}");
+    assert_eq!(code, Some(2), "{stderr}");
+}
+
+/// The text report prints the notice as `notice[<code>]: <message>`.
+#[test]
+fn the_text_report_prints_the_notice_line() {
+    let sandbox = Sandbox::new();
+    let (provides, files) = every_kind();
+    sandbox.install("data", provides, &files);
+
+    let (_, stdout, stderr) = sandbox.run(&["lint", "doc.md"]);
+
+    let line = format!("notice[{NOT_APPLIED}]: {EVERY_KIND_TEXT}");
+    assert!(stdout.lines().any(|l| l == line), "{stdout}\n{stderr}");
+}
+
+/// A plugin with rules only, or with rules and `prime` snippets only, gets no notice: lint
+/// applies its categories, and `prime` is not lint content. The exit code follows the gate.
+#[rstest]
+#[case::rules_only("categories = [\"categories/c.json\"]")]
+#[case::rules_and_prime("categories = [\"categories/c.json\"]\nprime = [\"prime/p.md\"]")]
+fn a_plugin_with_rules_and_no_other_lint_content_gets_no_notice(#[case] provides: &str) {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        provides,
+        &[
+            ("categories/c.json", category()),
+            ("prime/p.md", "A note.\n".to_owned()),
+        ],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    let passed = report["summary"]["passed"].as_bool().expect("a verdict");
+    // Exit 0 when the gate passes, 1 when it fails.
+    assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
+}
+
+/// The terms file of a plugin whose `provides` reaches it through a glob, `terms/*.toml`.
+const TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"Acme\"\n";
+
+/// The notice counts the files that a `provides` glob matches, not the glob itself. A glob that
+/// matches a terms file gives the kind `terms`, and a blocklist glob that matches no file adds no
+/// kind. Lint reads neither list when it loads the plugin, so only the expanded lists can tell
+/// the two apart.
+#[test]
+fn a_glob_counts_the_kinds_of_the_files_it_matches_and_not_a_glob_that_matches_none() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]\nterms = [\"terms/*.toml\"]\n\
+         blocklists = [\"blocklists/*.yml\"]",
+        &[
+            ("categories/c.json", category()),
+            ("terms/t.toml", TERMS.to_owned()),
+        ],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        not_applied_data(&report),
+        [json!({"plugin": "acme", "kinds": ["terms"]})],
+        "{report}\n{stderr}"
+    );
+}
+
+/// A plugin whose only `provides` glob outside its rule categories matches no file gets no
+/// notice, and the exit code follows the gate, not the run-incomplete exit 2.
+#[test]
+fn a_plugin_whose_only_other_glob_matches_no_file_gets_no_notice() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]\nblocklists = [\"blocklists/*.yml\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    let passed = report["summary"]["passed"].as_bool().expect("a verdict");
+    // Exit 0 when the gate passes, 1 when it fails.
+    assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
+}
+
+/// Two plugins that each provide content lint does not apply get one notice each, in the order
+/// the root config lists them, which is not the order of their ids.
+#[test]
+fn the_notices_of_two_plugins_follow_the_config_order() {
+    let sandbox = Sandbox::new();
+    sandbox.install_data(&[
+        (
+            "zeta",
+            "styles = [\"styles/s.toml\"]",
+            &[("styles/s.toml", STYLE.to_owned())],
+        ),
+        (
+            "alpha",
+            "genres = [\"genres/g.yaml\"]",
+            &[("genres/g.yaml", GENRE.to_owned())],
+        ),
+    ]);
+
+    let (_, report, _) = sandbox.lint();
+
+    assert_eq!(
+        not_applied_data(&report),
+        [
+            json!({"plugin": "zeta", "kinds": ["style"]}),
+            json!({"plugin": "alpha", "kinds": ["genre"]}),
+        ],
+        "{report}"
+    );
+}
+
+/// `--explain-config --format json` lists the same plugin and kinds under
+/// `content_not_applied`, the document fits the published schema, and the command exits 0.
+#[test]
+fn explain_config_json_lists_the_content_not_applied_and_exits_0() {
+    let sandbox = Sandbox::new();
+    let (provides, files) = every_kind();
+    sandbox.install("data", provides, &files);
+
+    let (code, stdout, stderr) =
+        sandbox.run(&["lint", "--explain-config", "--format", "json", "doc.md"]);
+
+    let document: Value = serde_json::from_str(&stdout).expect("a JSON document");
+    assert_eq!(
+        document["content_not_applied"],
+        json!([{"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]}]),
+        "{document}"
+    );
+    let errors = schema_errors(&support::explain_config_validator(), &document);
+    assert!(errors.is_empty(), "{errors:#?}");
+    assert_eq!(code, Some(0), "{stderr}");
+}
+
+/// The text form of `--explain-config` prints one line per plugin with the notice's text, and
+/// the command exits 0.
+#[test]
+fn explain_config_text_prints_the_notice_text_and_exits_0() {
+    let sandbox = Sandbox::new();
+    let (provides, files) = every_kind();
+    sandbox.install("data", provides, &files);
+
+    let (code, stdout, stderr) = sandbox.run(&["lint", "--explain-config", "doc.md"]);
+
+    assert_eq!(
+        stdout.lines().filter(|l| *l == EVERY_KIND_TEXT).count(),
+        1,
+        "{stdout}"
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+}
+
+/// With no plugin content that the run does not apply, the explain-config document has no
+/// `content_not_applied` key.
+#[test]
+fn explain_config_json_leaves_the_key_out_when_nothing_is_dropped() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (_, stdout, _) = sandbox.run(&["lint", "--explain-config", "--format", "json", "doc.md"]);
+
+    let document: Value = serde_json::from_str(&stdout).expect("a JSON document");
+    assert!(document.get("content_not_applied").is_none(), "{document}");
+}
+
+/// TM-59 (threat model X6): a plugin cannot turn off another plugin's rule. Plugin `beta`
+/// provides a style that sets `acme:c.hit` to `off`. The run does not apply a synced plugin's
+/// style, so `acme:c.hit` still reports its one finding on `doc.md`, `beta` gets the one
+/// `plugin-content-not-applied` notice, naming `style`, and the run exits 2. The root config
+/// lists both plugins. It does not name `beta:quiet` under `styles`, because a lint run refuses
+/// a style that slopvac does not ship (`unknown-style`).
+#[test]
+fn tm59_a_plugin_style_that_turns_off_another_plugins_rule_gives_the_notice_and_the_rule_still_runs()
+ {
+    let sandbox = Sandbox::new();
+    sandbox.install_data(&[
+        (
+            "acme",
+            "categories = [\"categories/c.json\"]",
+            &[("categories/c.json", category())],
+        ),
+        (
+            "beta",
+            "styles = [\"styles/quiet.toml\"]",
+            &[(
+                "styles/quiet.toml",
+                "schema_version = 3\ndescription = \"Quiet.\"\n\n[rules]\n\"acme:c.hit\" = \"off\"\n"
+                    .to_owned(),
+            )],
+        ),
+    ]);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        not_applied_data(&report),
+        [json!({"plugin": "beta", "kinds": ["style"]})],
+        "{report}"
+    );
+    assert_eq!(
+        rule_ids(&report)
+            .iter()
+            .filter(|id| *id == "acme:c.hit")
+            .count(),
+        1,
+        "{report}"
+    );
+    assert_eq!(code, Some(2), "{stderr}");
+}
+
+/// How a test damages the cached revocation list.
+#[derive(Clone, Copy, Debug)]
+enum Damage {
+    /// A cached list whose signature does not verify.
+    Unverified,
+    /// A cached list that the run cannot read: a directory stands where the file belongs.
+    Unreadable,
+}
+
+/// A cached revocation list that does not verify, or that the run cannot read, stops the load
+/// of a data plugin and of a trusted code plugin: the run exits 2 with
+/// `revocation-cache-invalid`, the plugin adds no rule, and the output names no absolute path,
+/// although the cache sits in the state directory (policies.md, section 1.7). A list that was
+/// never fetched is not damaged: with none cached, the plugins load, as
+/// `a_synced_data_plugin_rule_reports_its_finding` and
+/// `a_trusted_code_plugin_rule_reports_its_finding` show.
+#[rstest]
+#[case::data_with_an_unverified_list("data", Damage::Unverified)]
+#[case::data_with_an_unreadable_list("data", Damage::Unreadable)]
+#[case::trusted_code_with_an_unverified_list("code", Damage::Unverified)]
+#[case::trusted_code_with_an_unreadable_list("code", Damage::Unreadable)]
+fn a_damaged_cached_revocation_list_exits_2_with_revocation_cache_invalid(
+    #[case] kind: &str,
+    #[case] damage: Damage,
+) {
+    let sandbox = Sandbox::new();
+    let mut files = vec![("categories/c.json", category())];
+    if kind == "code" {
+        files.push(("bin/acme", String::new()));
+    }
+    sandbox.install(kind, "categories = [\"categories/c.json\"]", &files);
+    if kind == "code" {
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "trust", "acme"])
+            .assert()
+            .success();
+    }
+    let cache = sandbox.home().join("state/slopvac/revocations.json");
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    match damage {
+        Damage::Unverified => fs::write(
+            &cache,
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#,
+        )
+        .unwrap(),
+        // A directory at the cache path fails to read for every user, root included, which
+        // a mode-000 file does not.
+        Damage::Unreadable => fs::create_dir(&cache).unwrap(),
+    }
+
+    let out = sandbox
+        .slopvac()
+        .args(["lint", "--format", "json", "doc.md"])
+        .output()
+        .expect("run");
+
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.starts_with("error[revocation-cache-invalid]: "),
+        "{stderr}"
+    );
+    let report = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "{report}"
+    );
+    assert_no_absolute_path(&sandbox, &stderr);
+    assert_no_absolute_path(&sandbox, &stdout);
 }
 
 /// A category with `rules`, already-built JSON rule entries, joined by commas.

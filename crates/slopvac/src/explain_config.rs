@@ -14,7 +14,8 @@ use serde::Serialize;
 use slopvac_config::Explained;
 use slopvac_engine::{Level, Settings};
 use slopvac_model::{
-    ConfigSource, GenreSource, NonEmptyString, RuleId, SchemaVersion, Severity, x_extensions,
+    ConfigSource, GenreSource, NonEmptyString, PluginContentNotAppliedNoticeData, RuleId,
+    SchemaVersion, Severity, x_extensions,
 };
 
 use crate::lint_settings::{RuleOrigin, redacted};
@@ -31,6 +32,11 @@ pub struct Document {
     /// The inputs that resolved, in argument order. An input that could not be read is left
     /// out, and the run exits 2.
     inputs: Vec<ExplainInput>,
+    /// The synced plugins that the root config lists and that provide files the run does not
+    /// apply, in the order the config lists them, each with the kinds of those files. The lint
+    /// run reports each as the notice `plugin-content-not-applied`. Absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    content_not_applied: Vec<PluginContentNotAppliedNoticeData>,
 }
 
 impl Document {
@@ -42,7 +48,19 @@ impl Document {
             slopvac_version: NonEmptyString::new(env!("CARGO_PKG_VERSION"))
                 .expect("the package version is not empty"),
             inputs,
+            content_not_applied: Vec::new(),
         }
+    }
+
+    /// The same document, listing `plugins`, the synced plugins whose files of some kinds the
+    /// run does not apply.
+    #[must_use]
+    pub fn with_content_not_applied(
+        mut self,
+        plugins: Vec<PluginContentNotAppliedNoticeData>,
+    ) -> Self {
+        self.content_not_applied = plugins;
+        self
     }
 
     /// The document as pretty-printed JSON with a final newline.

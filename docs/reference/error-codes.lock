@@ -130,6 +130,8 @@ cli-help-offline text
 cli-help-onboard-about text
 cli-help-output-format text
 cli-help-reference-about text
+cli-help-reference-check text
+cli-help-reference-write text
 cli-help-root-about text
 cli-help-root-long-about text
 cli-help-rules-about text
@@ -185,6 +187,7 @@ cli-inspect-rule-unknown text
 cli-inspect-rule-unknown-hint text
 cli-inspect-rules-summary text
 cli-man-write-failed text
+cli-onboard-text text
 cli-open-exited text
 cli-open-failed text
 cli-open-needs-html text
@@ -192,6 +195,12 @@ cli-open-no-opener text
 cli-open-skipped-ci text
 cli-output-report-path text
 cli-owners-output-failed text
+cli-reference-check-needs-write text
+cli-reference-current text
+cli-reference-read-failed text
+cli-reference-write-failed text
+cli-reference-write-needs-file-name text
+cli-reference-wrote text
 cli-removed-comments text
 cli-removed-no-vale text
 cli-removed-profile text
@@ -965,6 +974,7 @@ parse-mdx-syntax text
 parse-segments-disordered text
 plugin-api-unsupported error
 plugin-category-id-collision error
+plugin-content-not-applied notice
 plugin-declaration-mismatch error
 plugin-exited error
 plugin-file-link error
@@ -1430,6 +1440,9 @@ plugins-oci-helper-wait text
 plugins-oci-index text
 plugins-oci-insecure-url text
 plugins-oci-invalid text
+plugins-oci-json-ends text
+plugins-oci-json-shape text
+plugins-oci-json-syntax text
 plugins-oci-location-missing text
 plugins-oci-location-unusable text
 plugins-oci-manifest text
@@ -1688,6 +1701,7 @@ plugins-strict-nesting text
 plugins-strict-phrase-expecting text
 plugins-strict-phrase-non-finite text
 plugins-sync-api-unsupported text
+plugins-sync-api-unsupported-new text
 plugins-sync-cache-io text
 plugins-sync-cache-not-regular text
 plugins-sync-cache-too-large text
@@ -1907,6 +1921,7 @@ prime-topic-disabled-in text
 prime-topic-render-failed text
 prime-topic-unknown text
 protocol-version-unsupported error
+reference-stale error
 removed-option error
 render-failed error
 render-json error
