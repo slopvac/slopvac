@@ -154,54 +154,207 @@ fn unknown(message: &str) -> Option<Unknown> {
     })
 }
 
-/// The byte offset of `key` written as a key, nearest to `anchor` in `direction`.
+/// The byte offset of the first place at or after `anchor` where `key` is written as a key.
 ///
-/// A key is the bare, double-quoted or single-quoted name that starts a line or follows `{`,
-/// `,` or a YAML sequence dash, and that a `:`, `=` or a dotted-key `.` follows.
-fn find_key(text: &str, key: &str, anchor: usize, direction: Direction) -> Option<usize> {
-    let needles = [
-        key.to_owned(),
-        serde_json::to_string(key).ok()?,
-        format!("'{key}'"),
-    ];
-    let (base, hay) = match direction {
-        Direction::Forward => (anchor, text.get(anchor..)?),
-        Direction::Backward => (0, text.get(..anchor)?),
-    };
-    let hits = needles
-        .iter()
-        .filter(|n| !n.is_empty())
-        .flat_map(|n| {
-            hay.match_indices(n.as_str())
-                .map(|(i, m)| (base + i, m.len()))
-        })
-        .inspect(|_| step(1))
-        .filter(|&(at, len)| is_key_at(text, at, len))
-        .map(|(at, _)| at);
-    match direction {
-        Direction::Forward => hits.min(),
-        Direction::Backward => hits.max(),
+/// One pass reads the text from `anchor` as key tokens. A key token starts a line or follows
+/// `{`, `,` or a YAML sequence dash, after any spaces or tabs. It is a double-quoted or
+/// single-quoted name, or a bare name that runs to the next `:`, `=`, `,`, `{`, `}` or line
+/// end, and a `:`, `=` or dotted-key `.` follows it. The scan reads each token once and goes
+/// on after it, so its work is linear in the text.
+fn find_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+    let double = serde_json::to_string(key).ok()?;
+    let single = format!("'{key}'");
+    let bytes = text.as_bytes();
+    let mut opens = opens_at(bytes, anchor);
+    let mut i = anchor;
+    while i < bytes.len() {
+        if !opens {
+            step(1);
+            opens = matches!(bytes.get(i), Some(b'\n' | b'\r' | b'{' | b','));
+            i += 1;
+            continue;
+        }
+        opens = false;
+        let at = skip_blanks(bytes, i);
+        match bytes.get(at).copied() {
+            Some(b'-') if bytes.get(at + 1).is_none_or(u8::is_ascii_whitespace) => {
+                i = at + 1;
+                opens = true;
+            }
+            Some(quote @ (b'"' | b'\'')) => match quoted_end(bytes, at, quote) {
+                Ok(end) => {
+                    let after = skip_blanks(bytes, end);
+                    let named = text
+                        .get(at..end)
+                        .is_some_and(|token| token == double || token == single);
+                    if named && matches!(bytes.get(after), Some(b':' | b'=' | b'.')) {
+                        return Some(at);
+                    }
+                    i = after;
+                }
+                Err(stop) => i = stop,
+            },
+            Some(_) => {
+                let end = bare_end(bytes, at);
+                let named = text
+                    .get(at..end)
+                    .is_some_and(|token| is_bare_key(token.trim_end_matches([' ', '\t']), key));
+                if named && matches!(bytes.get(end), Some(b':' | b'=')) {
+                    return Some(at);
+                }
+                i = end;
+            }
+            None => break,
+        }
+    }
+    None
+}
+
+/// Whether a key token may start at `at`: at the start of the text, or after a line end,
+/// `{`, `,` or a YAML sequence dash, with only spaces or tabs between.
+fn opens_at(bytes: &[u8], at: usize) -> bool {
+    let mut i = at;
+    while i > 0 && bytes.get(i - 1).copied().is_some_and(is_blank) {
+        i -= 1;
+    }
+    step(at - i);
+    match i.checked_sub(1).and_then(|j| bytes.get(j)) {
+        None | Some(b'\n' | b'\r' | b'{' | b',') => true,
+        Some(b'-') => i
+            .checked_sub(2)
+            .and_then(|j| bytes.get(j))
+            .is_none_or(u8::is_ascii_whitespace),
+        Some(_) => false,
     }
 }
 
-fn is_key_at(text: &str, at: usize, len: usize) -> bool {
-    let (Some(before), Some(after)) = (text.get(..at), text.get(at + len..)) else {
-        return false;
-    };
-    let full = before.len();
-    let before = before.trim_end_matches([' ', '\t']);
-    step(full - before.len());
-    let mut back = before.chars().rev();
-    let opens = match back.next() {
-        None | Some('\n' | '\r' | '{' | ',') => true,
-        Some('-') => back.next().is_none_or(char::is_whitespace),
-        Some(_) => false,
-    };
-    let trimmed = after.trim_start_matches([' ', '\t']);
-    step(after.len() - trimmed.len());
-    opens && trimmed.starts_with([':', '=', '.'])
+/// Whether the bare token `token` is `key`, alone or as the first part of a dotted key.
+fn is_bare_key(token: &str, key: &str) -> bool {
+    !key.is_empty()
+        && token.strip_prefix(key).is_some_and(|rest| {
+            rest.is_empty() || rest.trim_start_matches([' ', '\t']).starts_with('.')
+        })
 }
 
+/// Spaces and tabs, which may surround a key.
+fn is_blank(b: u8) -> bool {
+    b == b' ' || b == b'\t'
+}
+
+/// The first offset at or after `from` that holds no space or tab.
+fn skip_blanks(bytes: &[u8], from: usize) -> usize {
+    let mut i = from;
+    while bytes.get(i).copied().is_some_and(is_blank) {
+        i += 1;
+    }
+    step(i - from);
+    i
+}
+
+/// The end of the bare token that starts at `start`: the first `:`, `=`, `,`, `{`, `}` or
+/// line end, or the end of the text.
+fn bare_end(bytes: &[u8], start: usize) -> usize {
+    let end = bytes
+        .get(start..)
+        .and_then(|rest| {
+            rest.iter()
+                .position(|b| matches!(b, b':' | b'=' | b',' | b'{' | b'}' | b'\n' | b'\r'))
+        })
+        .map_or(bytes.len(), |n| start + n);
+    step(end.saturating_sub(start));
+    end
+}
+
+/// The end, after the closing quote, of the string that `quote` opens at `start`. A backslash
+/// escapes the next byte of a double-quoted string. `Err` holds where the scan stopped when a
+/// line or the text ends first.
+fn quoted_end(bytes: &[u8], start: usize, quote: u8) -> Result<usize, usize> {
+    let mut i = start + 1;
+    let end = loop {
+        match bytes.get(i).copied() {
+            None | Some(b'\n' | b'\r') => break Err(i.min(bytes.len())),
+            Some(b'\\') if quote == b'"' => i += 2,
+            Some(b) if b == quote => break Ok(i + 1),
+            Some(_) => i += 1,
+        }
+    };
+    step(i.min(bytes.len()) - start);
+    end
+}
+
+/// One open object or array of a JSON text, as [`find_json_key`] reads it.
+struct Frame {
+    object: bool,
+    /// The next string of the object is a member name.
+    expects_key: bool,
+    /// The offset of the first member named as the key sought.
+    found: Option<usize>,
+}
+
+/// The byte offset of `key` as a member name of the object that `serde_json` rejected.
+///
+/// `serde_json` stops just after the closing brace of the object that holds the unknown key,
+/// or on that brace when it is the last byte of the text. So the object is the one whose brace
+/// is at `anchor - 1`, or else the one whose brace is at `anchor`. One forward pass reads the
+/// text as JSON up to the anchor and notes the first member of each object that has the name.
+/// A member of a nested object, such as an `x-` extension, belongs to that object only, so it
+/// never stands for a member of the object that holds it.
+fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut stack: Vec<Frame> = Vec::new();
+    let mut just_before = None;
+    let mut i = 0;
+    while i <= anchor {
+        let Some(&b) = bytes.get(i) else { break };
+        match b {
+            b'{' | b'[' => stack.push(Frame {
+                object: b == b'{',
+                expects_key: b == b'{',
+                found: None,
+            }),
+            b'}' | b']' => {
+                let frame = stack.pop();
+                if let Some(frame) = frame.filter(|_| b == b'}') {
+                    if i + 1 == anchor {
+                        just_before = frame.found;
+                    } else if i == anchor {
+                        return just_before.or(frame.found);
+                    }
+                }
+            }
+            b',' => {
+                if let Some(top) = stack.last_mut() {
+                    top.expects_key = top.object;
+                }
+            }
+            b'"' => {
+                let end = match quoted_end(bytes, i, b'"') {
+                    Ok(end) | Err(end) => end,
+                };
+                if let Some(top) = stack.last_mut()
+                    && top.expects_key
+                {
+                    top.expects_key = false;
+                    let named = text
+                        .get(i..end)
+                        .and_then(|raw| serde_json::from_str::<String>(raw).ok())
+                        .is_some_and(|name| name == key);
+                    if named && top.found.is_none() {
+                        top.found = Some(i);
+                    }
+                }
+                i = end;
+                continue;
+            }
+            _ => {}
+        }
+        step(1);
+        i += 1;
+    }
+    just_before
+}
+
+/// Counts the bytes a key search reads, so a test can bound its work.
 #[cfg(test)]
 fn step(n: usize) {
     tests::STEPS.with(|s| s.set(s.get().saturating_add(n)));
@@ -259,28 +412,39 @@ mod tests {
     }
 
     #[rstest]
-    #[case::toml_line("a = 1\n  sev = 2\n", "sev", 0, Direction::Forward, Some(8))]
-    #[case::toml_inline("m = { a = 1, sev = 2 }\n", "sev", 0, Direction::Forward, Some(13))]
-    #[case::toml_quoted("\"sev\" = 2\n", "sev", 0, Direction::Forward, Some(0))]
-    #[case::yaml_dash("- sev: 1\n", "sev", 0, Direction::Forward, Some(2))]
-    #[case::json_last(
-        "{\"sev\": {\"sev\": 1}, \"b\": 2}",
-        "sev",
-        27,
-        Direction::Backward,
-        Some(9)
-    )]
-    #[case::value_not_key("a = \"sev\"\n", "sev", 0, Direction::Forward, None)]
-    #[case::extension_suffix("x-sev: 1\n", "sev", 0, Direction::Forward, None)]
-    #[case::longer_key("seven = 1\n", "sev", 0, Direction::Forward, None)]
+    #[case::toml_line("a = 1\n  sev = 2\n", "sev", 0, Some(8))]
+    #[case::toml_inline("m = { a = 1, sev = 2 }\n", "sev", 0, Some(13))]
+    #[case::toml_quoted("\"sev\" = 2\n", "sev", 0, Some(0))]
+    #[case::toml_dotted("sev.x = 2\n", "sev", 0, Some(0))]
+    #[case::yaml_dash("- sev: 1\n", "sev", 0, Some(2))]
+    #[case::yaml_spaced_key("long name: 1\n", "long name", 0, Some(0))]
+    #[case::after_anchor("sev = 1\n[t]\nsev = 2\n", "sev", 8, Some(12))]
+    #[case::value_not_key("a = \"sev\"\n", "sev", 0, None)]
+    #[case::extension_suffix("x-sev: 1\n", "sev", 0, None)]
+    #[case::longer_key("seven = 1\n", "sev", 0, None)]
     fn a_key_is_found_only_where_it_is_written_as_a_key(
         #[case] text: &str,
         #[case] key: &str,
         #[case] anchor: usize,
-        #[case] direction: Direction,
         #[case] want: Option<usize>,
     ) {
-        assert_eq!(find_key(text, key, anchor, direction), want);
+        assert_eq!(find_key(text, key, anchor), want);
+    }
+
+    /// `serde_json` stops after the closing brace of the object that rejected the key, or on
+    /// it when it is the last byte. The key is a member of that object, never of one inside it.
+    #[rstest]
+    #[case::outer_object("{\"sev\": {\"sev\": 1}, \"b\": 2}", 27, Some(1))]
+    #[case::inner_object("{\"sev\": {\"sev\": 1}, \"b\": 2}", 18, Some(9))]
+    #[case::later_extension("{\"a\": 1, \"x-n\": {\"sev\": 1}, \"sev\": 2}", 37, Some(28))]
+    #[case::on_the_last_brace("{\"sev\": 1, \"x\": {\"a\": 1}}", 24, Some(1))]
+    #[case::in_a_value("{\"a\": \"\\\"sev\\\": 1\", \"b\": 2}", 27, None)]
+    fn a_json_key_is_a_member_of_the_object_the_parser_rejected(
+        #[case] text: &str,
+        #[case] anchor: usize,
+        #[case] want: Option<usize>,
+    ) {
+        assert_eq!(find_json_key(text, "sev", anchor), want);
     }
 
     #[test]
