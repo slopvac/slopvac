@@ -129,7 +129,9 @@ ureq = { version = "=3.5.2", default-features = false, features = [
 # No default features: Office and ODF use only the stored and deflate methods, so no
 # other codec, no encryption and no time support is built. `deflate-flate2` takes flate2
 # without a backend; the workspace `flate2` entry picks its Rust backend.
-zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.9", default-features = false, features = [
+  "deflate-flate2",
+] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
