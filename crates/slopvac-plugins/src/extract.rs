@@ -2257,15 +2257,32 @@ const QUARANTINE_PREFIX: &str = ".quarantine-";
 /// # Errors
 /// [`ExtractError::Io`] when removal or quarantine fails.
 pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
+    evict_bounded(dir, &[])
+}
+
+/// [`evict`] for one directory under `.staging`. An install that was interrupted can leave both
+/// its staged tree and its snapshot there, each a tree within the node bound, so each of those
+/// two children is charged to a node budget of its own. Everything else in the directory shares
+/// the budget of the directory, and the depth bound counts from the directory, as in [`evict`].
+fn evict_staging_run(dir: &Path) -> Result<Evicted, ExtractError> {
+    evict_bounded(dir, &[STAGED_TREE_DIR, SNAPSHOT_DIR])
+}
+
+/// The name of the staged tree in its private staging directory.
+const STAGED_TREE_DIR: &str = "tree";
+
+/// [`evict`], with each child of `dir` named in `own_budget` walked under a node budget of its
+/// own, so the walk reads at most `MAX_TREE_NODES` nodes for each of them and for the rest.
+fn evict_bounded(dir: &Path, own_budget: &[&str]) -> Result<Evicted, ExtractError> {
     let dir = normalised(dir);
     let dir = dir.as_path();
     if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
         return remove_tree(dir).map(|()| Evicted::Removed);
     }
-    // (directory, depth); the root is depth 0, as in verification.
-    let mut stack = vec![(dir.to_owned(), 0usize)];
-    let mut nodes = NodeBudget::new(MAX_TREE_NODES);
-    while let Some((path, depth)) = stack.pop() {
+    // (directory, depth, budget); the root is depth 0, as in verification.
+    let mut stack = vec![(dir.to_owned(), 0usize, 0usize)];
+    let mut budgets = vec![NodeBudget::new(MAX_TREE_NODES)];
+    while let Some((path, depth, budget)) = stack.pop() {
         let _ = set_mode(&path, 0o700);
         let Ok(rd) = fs::read_dir(&path) else {
             continue;
@@ -2273,12 +2290,22 @@ pub fn evict(dir: &Path) -> Result<Evicted, ExtractError> {
         let mut oversized = false;
         for e in rd.flatten() {
             let Ok(ty) = e.file_type() else { continue };
-            if nodes.charge(1).is_err() || (ty.is_dir() && depth >= MAX_TREE_DEPTH) {
+            if budgets[budget].charge(1).is_err() || (ty.is_dir() && depth >= MAX_TREE_DEPTH) {
                 oversized = true;
                 break;
             }
             if ty.is_dir() {
-                stack.push((e.path(), depth + 1));
+                let own = depth == 0
+                    && own_budget
+                        .iter()
+                        .any(|n| e.file_name().to_str() == Some(*n));
+                let next = if own {
+                    budgets.push(NodeBudget::new(MAX_TREE_NODES));
+                    budgets.len() - 1
+                } else {
+                    budget
+                };
+                stack.push((e.path(), depth + 1, next));
             } else if cfg!(windows) && ty.is_file() {
                 // Windows refuses to delete read-only files.
                 let _ = set_mode(&e.path(), 0o600);
@@ -2364,55 +2391,13 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
         if !old {
             continue;
         }
-        sweep_run(&e.path(), &mut report);
+        match evict_staging_run(&e.path()) {
+            Ok(Evicted::Removed) => report.removed += 1,
+            Ok(Evicted::Quarantined(aside)) => report.quarantined.push(aside),
+            Err(_) => {}
+        }
     }
     Ok(report)
-}
-
-/// Remove one stale staging directory. An interrupted install can leave two trees in it, the
-/// staged tree and its snapshot, so each child is evicted under its own node bound before the
-/// directory itself. A child that is quarantined stays where it was renamed, and so does the
-/// directory that holds it.
-fn sweep_run(run: &Path, report: &mut StagingReport) {
-    if fs::symlink_metadata(run).is_ok_and(|m| m.is_dir()) {
-        // Write access to the directory itself, so its children can be removed or renamed.
-        let _ = set_mode(run, 0o700);
-        let mut kept = false;
-        let mut over = false;
-        if let Ok(children) = fs::read_dir(run) {
-            for (seen, child) in children.flatten().enumerate() {
-                if seen >= MAX_TREE_NODES {
-                    // Past the bound, the whole directory goes to one bounded eviction.
-                    over = true;
-                    break;
-                }
-                if child
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(QUARANTINE_PREFIX)
-                {
-                    kept = true;
-                    continue;
-                }
-                match evict(&child.path()) {
-                    Ok(Evicted::Removed) => {}
-                    Ok(Evicted::Quarantined(aside)) => {
-                        kept = true;
-                        report.quarantined.push(aside);
-                    }
-                    Err(_) => kept = true,
-                }
-            }
-        }
-        if kept && !over {
-            return;
-        }
-    }
-    match evict(run) {
-        Ok(Evicted::Removed) => report.removed += 1,
-        Ok(Evicted::Quarantined(aside)) => report.quarantined.push(aside),
-        Err(_) => {}
-    }
 }
 
 #[cfg(test)]
