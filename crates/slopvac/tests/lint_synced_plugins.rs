@@ -396,6 +396,46 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
     );
 }
 
+/// A rule gated on `acme-note`, a context tag that only the plugin's tagger emits, at [`WORD`].
+fn gated_category() -> String {
+    format!(
+        r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{{"id":"gated","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"contexts":{{"only":["acme-note"]}},"citation":{{"source":"s"}}}}]}}"#
+    )
+}
+
+/// A synced plugin's tagger takes part in the run: its tag turns on the plugin rule that the
+/// tag gates, and the run reports no plugin content that it does not apply. Without the tagger,
+/// the gated rule stays silent.
+#[rstest]
+#[case::with_the_tagger(true)]
+#[case::without_it(false)]
+fn a_synced_tagger_tag_turns_on_the_plugin_rule_it_gates(#[case] with_tagger: bool) {
+    let sandbox = Sandbox::new();
+    let mut files = vec![("categories/c.json", gated_category())];
+    let mut provides = "categories = [\"categories/c.json\"]".to_owned();
+    if with_tagger {
+        provides.push_str("\ntaggers = [\"taggers/t.yaml\"]");
+        files.push((
+            "taggers/t.yaml",
+            format!(
+                "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: '{WORD}'\n"
+            ),
+        ));
+    }
+    sandbox.install("data", &provides, &files);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.gated"),
+        with_tagger,
+        "{report}\n{stderr}"
+    );
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    // Nothing of the plugin goes unapplied, so the run is complete.
+    assert_ne!(code, Some(2), "{stderr}");
+}
+
 /// A code plugin that `plugins trust` has not trusted loads none of its data files: its rule
 /// file adds no rule, and the run exits 2 with `plugin-untrusted` (config.md, section 1.3.1).
 #[test]
