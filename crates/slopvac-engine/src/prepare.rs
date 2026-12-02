@@ -997,7 +997,7 @@ mod tests {
         for (end, start) in [(2, 2), (2, 3), (3, 2), (6, 1), (0, 0), (0, 1), (4, 3)] {
             let found =
                 tag_between_probing(&index, &word((0, end)), &word((start, start + 1)), || {
-                    probes += 1
+                    probes += 1;
                 });
             assert!(!found, "gap {end}..{start}");
         }
