@@ -15,7 +15,8 @@ chunk. Every file is under 16 KiB. The SHA-256 section at the end gives the dige
 
 - Source: <https://raw.githubusercontent.com/jgraph/drawio-diagrams/844e04e13de45dec8e5c57b503b66ef859517bca/diagrams/from-ochre-to-online.drawio.png>,
   repository `jgraph/drawio-diagrams` at commit `844e04e13de45dec8e5c57b503b66ef859517bca`.
-- License: Apache License 2.0, <https://www.apache.org/licenses/LICENSE-2.0>. The
+- License: Apache License 2.0. `NOTICES.md` attributes the source, and
+  `licenses/jgraph_drawio-diagrams.txt` is the upstream `LICENSE` file, unchanged. The
   upstream `LICENSE` names no copyright holder.
 - Changes: the original is 716,587 bytes. This file keeps its `tEXt mxfile` chunk byte for
   byte and puts it on a 2x2 white RGB image, so the image chunks are new. The chunk holds
@@ -36,8 +37,8 @@ chunk. Every file is under 16 KiB. The SHA-256 section at the end gives the dige
   Not modified.
 - The chunk value is the version 2 wrapper: `encoding` `bstring`, `compressed` `true` and
   a zlib stream in `encoded`.
-- License: MIT, Copyright (c) 2020 Excalidraw. `excalidraw.LICENSE.txt` is the upstream
-  `LICENSE` file at the same commit, unchanged.
+- License: MIT, Copyright (c) 2020 Excalidraw. `NOTICES.md` attributes the source, and
+  `licenses/excalidraw_excalidraw.txt` is the upstream `LICENSE` file, unchanged.
 
 ## `plantuml-1.2026.10-itxt-hello.png` and `plantuml-1.2018.8-ztxt-hello.png`
 
@@ -69,5 +70,6 @@ chunk. Every file is under 16 KiB. The SHA-256 section at the end gives the dige
 d62147db2f66d839881034f8a1c3d82d1fda95d2a1383749d316c5c9db920abc  excalidraw-smiley_embedded_v2.png
 8fbee50e131ce6bd5f4324d3a91cbed20c74016efbbb8c582f940aa0486687ae  plantuml-1.2026.10-itxt-hello.png
 692c304558137f5f3de88000247e03190441babb3fafaaccab3e092855adb3f2  plantuml-1.2018.8-ztxt-hello.png
-1352d204fdb90d5e482c13139d848bc2c9300a9a7de358a0a558a23e72d0d8be  excalidraw.LICENSE.txt
+1352d204fdb90d5e482c13139d848bc2c9300a9a7de358a0a558a23e72d0d8be  licenses/excalidraw_excalidraw.txt
+c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  licenses/jgraph_drawio-diagrams.txt
 ```
