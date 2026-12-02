@@ -8,8 +8,8 @@ use std::sync::Arc;
 use semver::Version;
 use slopvac_config::{Code as ConfigCode, PackFile, PresetFailure, Presets, Setting};
 use slopvac_context::{
-    BudgetStop, DeclarativeTagger, DocumentView, GenreRegistry, GenreSpec, PatternBudget, Tag,
-    TagRegistry, TagSink, Tagger, TaggerSpec,
+    BudgetStop, CompiledGenre, DeclarativeTagger, DocumentView, GenreRegistry, GenreSpec,
+    PatternBudget, Tag, TagRegistry, TagSink, Tagger, TaggerSpec,
 };
 use slopvac_model::PackId;
 use slopvac_plugins::sign::RESERVED_ID;
@@ -32,6 +32,10 @@ pub struct LoadedPack {
     origin: Source,
     rules: RuleSet,
     genres: Vec<(PackPath, GenreFile)>,
+    /// Each genre of a synced plugin as the load compiled its signals under the run budget, so
+    /// the run's genre registry compiles nothing again. Empty for the core pack, whose genres
+    /// the binary compiles.
+    compiled_genres: Vec<CompiledGenre>,
     taggers: Vec<TaggerSpec>,
     /// Each tagger of [`Self::taggers`] as the load compiled it under the run budget, so the
     /// run's tag registry compiles nothing again.
@@ -100,6 +104,19 @@ impl PatternBudget for Charging<'_> {
         self.budget
             .settle(source_bytes, compiled_bytes)
             .map_err(|hit| self.stop(hit))
+    }
+}
+
+/// No budget, for the built-in genres, which the binary compiles in.
+struct Uncharged;
+
+impl PatternBudget for Uncharged {
+    fn reserve(&mut self, _source_bytes: usize) -> Result<(), BudgetStop> {
+        Ok(())
+    }
+
+    fn settle(&mut self, _source_bytes: usize, _compiled_bytes: usize) -> Result<(), BudgetStop> {
+        Ok(())
     }
 }
 
@@ -367,12 +384,28 @@ impl LoadedPack {
         )
         .map_err(|e| rule_problems(&e))?;
         let mut genres = Vec::new();
+        let mut compiled_genres = Vec::new();
         for (path, text) in reader.read_all(&provides.genres)? {
             let spec = GenreSpec::from_yaml(&text)
                 .and_then(|spec| spec.validate().map(|()| spec))
                 .map_err(|e| artifact(&path, &text, &e))?;
             if !is_local(&spec.id) {
                 return Err(artifact_fault(&path, ArtifactFault::Invalid));
+            }
+            if origin != Source::Core {
+                // A heading or text signal pattern is charged to the run budget as a rule or
+                // tagger pattern is, so the first that crosses it stops the load.
+                let mut charging = Charging {
+                    budget: &mut *reader.budget,
+                    hit: None,
+                };
+                let built = spec
+                    .clone()
+                    .compile_within(manifest.id.as_str(), &mut charging);
+                if let Some(hit) = charging.hit {
+                    return Err(hit.into());
+                }
+                compiled_genres.push(built.map_err(|e| artifact(&path, &text, &e))?);
             }
             let root =
                 slopvac_config::tree::parse_yaml(&text).map_err(|e| syntax(&path, &text, &e))?;
@@ -410,6 +443,7 @@ impl LoadedPack {
             origin,
             rules,
             genres,
+            compiled_genres,
             taggers,
             compiled,
             tagger_paths,
@@ -747,23 +781,40 @@ impl Packs {
     }
 
     /// The genres of a run over these packs: the engine's built-in genres under their bare ids,
-    /// in the order the binary ships them, then each synced plugin's genres in load order
-    /// under `<plugin>:<genre>`. A run with plugins therefore reports a built-in genre as a
-    /// run without them does. The default genre is the built-in `consumer`.
+    /// The genres of a run over these packs: the built-in genres under their bare ids, in the
+    /// order the binary ships them, then each synced plugin's under `<plugin>:<genre>`, as the
+    /// load compiled them. A run with plugins therefore reports a built-in genre as a run
+    /// without them does. The default genre is the built-in `consumer`.
+    ///
+    /// The plugins follow `listed`, the order the root config lists them in, so a detection tie
+    /// goes to the plugin listed last (plugins.md, section 4). A plugin that only a listed one
+    /// requires comes before every listed plugin. Loading keeps dependency order.
     ///
     /// # Errors
     /// The registry's refusal of a genre, which the load has already checked.
-    pub fn genre_registry(&self) -> Result<GenreRegistry, slopvac_context::Error> {
-        let mut specs = Vec::new();
+    pub fn genre_registry(
+        &self,
+        listed: &[PackId],
+    ) -> Result<GenreRegistry, slopvac_context::Error> {
+        let mut genres = Vec::new();
         for (_, text) in slopvac_context::GENRE_FILES {
-            specs.push((RESERVED_ID.to_owned(), GenreSpec::from_yaml(text)?));
+            genres.push(GenreSpec::from_yaml(text)?.compile_within(RESERVED_ID, &mut Uncharged)?);
         }
-        for pack in self.loaded.iter().filter(|p| p.origin != Source::Core) {
-            for (_, genre) in &pack.genres {
-                specs.push((pack.manifest.id.to_string(), genre.spec.clone()));
-            }
+        let mut plugins: Vec<&LoadedPack> = self
+            .loaded
+            .iter()
+            .filter(|p| p.origin != Source::Core)
+            .collect();
+        plugins.sort_by_key(|p| {
+            listed
+                .iter()
+                .position(|id| *id == p.manifest.id)
+                .map_or(0, |at| at + 1)
+        });
+        for pack in plugins {
+            genres.extend(pack.compiled_genres.iter().cloned());
         }
-        GenreRegistry::from_packs_with_bare(specs, "consumer", RESERVED_ID)
+        GenreRegistry::from_compiled_with_bare(genres, "consumer", RESERVED_ID)
     }
 
     /// The genre names of these packs with who supplies each, for resolving a name that a

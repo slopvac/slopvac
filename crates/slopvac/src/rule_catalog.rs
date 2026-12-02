@@ -222,15 +222,17 @@ impl std::fmt::Debug for RunContext {
 impl RunContext {
     /// The genres and taggers of a run over `packs`: the built-in genres under their bare ids
     /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
+    /// The plugin genres follow `listed`, the order the root config lists the plugins in, so
+    /// a detection tie goes to the plugin listed last.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted.
-    pub(crate) fn of(packs: &Packs) -> Result<Self, CliError> {
+    pub(crate) fn of(packs: &Packs, listed: &[PackId]) -> Result<Self, CliError> {
         let unavailable = |e: slopvac_context::Error| {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
         Ok(Self {
-            genres: Arc::new(packs.genre_registry().map_err(unavailable)?),
+            genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
             names: Arc::new(packs.genre_names()),
         })

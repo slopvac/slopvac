@@ -110,7 +110,7 @@ impl RunPlugins {
         )
         .map_err(|error| refusal(error, &trusted_env, &self.root))?;
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
-        let context = RunContext::of(&packs)?;
+        let context = RunContext::of(&packs, &self.ids)?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         Ok(Synced {
             sets: packs.into_rule_sets().into_iter().skip(1).collect(),

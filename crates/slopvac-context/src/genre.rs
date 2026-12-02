@@ -20,7 +20,7 @@ use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
     MIN_SIGNALS, check_schema_version, present, unit_variant,
 };
-use crate::{BlockKind, DocumentView, Error, Pattern, normalize_path};
+use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_path};
 
 /// The level a rule or category reports at (`RuleLevel` in `config.schema.json`). It is the
 /// level that `slopvac-config` declares, so the genre reader and the config and style readers
@@ -542,11 +542,13 @@ pub fn parse_genres(yaml: &str) -> Result<Vec<GenreSpec>, Error> {
     serde_saphyr::from_str(yaml).map_err(Error::Yaml)
 }
 
+#[derive(Clone)]
 struct CompiledSignal {
     matcher: Matcher,
     weight: f64,
 }
 
+#[derive(Clone)]
 enum Matcher {
     Heading(Pattern),
     Text(Pattern),
@@ -554,6 +556,7 @@ enum Matcher {
     FrontMatter(String, Option<String>),
 }
 
+#[derive(Clone)]
 struct Genre {
     spec: GenreSpec,
     /// The pack that supplies the genre, when the registry was built from packs.
@@ -722,26 +725,47 @@ impl GenreRegistry {
         default: &str,
         bare: Option<&str>,
     ) -> Result<Self, Error> {
+        let genres = specs
+            .into_iter()
+            .map(|(pack, spec)| {
+                compile_checked(pack, spec, &mut crate::pattern::Unlimited).map(|g| g.0)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::assemble(genres, default, bare)
+    }
+
+    /// Like [`GenreRegistry::from_packs_with_bare`], over genres that a pack load compiled
+    /// already, such as under its run budget with [`GenreSpec::compile_within`]. Detection
+    /// ties follow the order of `genres`.
+    pub fn from_compiled_with_bare(
+        genres: Vec<CompiledGenre>,
+        default: &str,
+        bare: &str,
+    ) -> Result<Self, Error> {
+        Self::assemble(
+            genres.into_iter().map(|g| g.0).collect(),
+            default,
+            Some(bare),
+        )
+    }
+
+    fn assemble(genres: Vec<Genre>, default: &str, bare: Option<&str>) -> Result<Self, Error> {
         let mut seen = BTreeSet::new();
-        let mut genres = Vec::with_capacity(specs.len());
-        for (pack, spec) in specs {
-            spec.validate()?;
-            if !is_slug(&pack) {
-                return Err(Error::Parse(format!("`{pack}` is not a pack id")));
-            }
-            if !seen.insert((pack.clone(), spec.id.clone())) {
+        let mut keyed = Vec::with_capacity(genres.len());
+        for mut genre in genres {
+            let pack = genre.pack.clone().unwrap_or_default();
+            if !seen.insert((pack.clone(), genre.spec.id.clone())) {
                 return Err(Error::Parse(format!(
                     "genre `{}` is defined twice in pack `{pack}`",
-                    spec.id
+                    genre.spec.id
                 )));
             }
-            let keep_bare = bare == Some(pack.as_str());
-            let mut genre = compile_in(Some(pack), spec)?;
-            if keep_bare {
+            if bare == Some(pack.as_str()) {
                 genre.key.clone_from(&genre.spec.id);
             }
-            genres.push(genre);
+            keyed.push(genre);
         }
+        let genres = keyed;
         let mut reg = Self {
             genres,
             default: default.to_string(),
@@ -1169,10 +1193,53 @@ fn files_match(patterns: &[String], native: &str) -> Result<bool, Error> {
 }
 
 fn compile(spec: GenreSpec) -> Result<Genre, Error> {
-    compile_in(None, spec)
+    compile_in(None, spec, &mut crate::pattern::Unlimited)
 }
 
-fn compile_in(pack: Option<String>, spec: GenreSpec) -> Result<Genre, Error> {
+/// A genre of a pack with its signal patterns compiled, ready for
+/// [`GenreRegistry::from_compiled_with_bare`].
+#[derive(Clone)]
+pub struct CompiledGenre(Genre);
+
+impl fmt::Debug for CompiledGenre {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("CompiledGenre").field(&self.0.key).finish()
+    }
+}
+
+impl GenreSpec {
+    /// Validate this genre of pack `pack` and compile its heading and text signal patterns
+    /// under `budget`, so the first pattern that crosses the budget stops the compile.
+    ///
+    /// # Errors
+    /// The genre's validation error, a pack id that is not a slug, a pattern that does not
+    /// compile, or the stop of `budget`, which keeps the reason.
+    pub fn compile_within(
+        self,
+        pack: &str,
+        budget: &mut dyn PatternBudget,
+    ) -> Result<CompiledGenre, Error> {
+        compile_checked(pack.to_owned(), self, budget)
+    }
+}
+
+fn compile_checked(
+    pack: String,
+    spec: GenreSpec,
+    budget: &mut dyn PatternBudget,
+) -> Result<CompiledGenre, Error> {
+    spec.validate()?;
+    if !is_slug(&pack) {
+        return Err(Error::Parse(format!("`{pack}` is not a pack id")));
+    }
+    compile_in(Some(pack), spec, budget).map(CompiledGenre)
+}
+
+fn compile_in(
+    pack: Option<String>,
+    spec: GenreSpec,
+    budget: &mut dyn PatternBudget,
+) -> Result<Genre, Error> {
     let mut signals = Vec::new();
     let mut min_score = 0.0;
     if let Some(d) = &spec.detect {
@@ -1183,8 +1250,12 @@ fn compile_in(pack: Option<String>, spec: GenreSpec) -> Result<Genre, Error> {
                 crate::pattern::check_authored(&field(&s.pattern))?;
             }
             let matcher = match s.kind {
-                SignalKind::Heading => Matcher::Heading(Pattern::new_caseless(&field(&s.pattern))?),
-                SignalKind::Text => Matcher::Text(Pattern::new_caseless(&field(&s.pattern))?),
+                SignalKind::Heading => {
+                    Matcher::Heading(Pattern::new_charged(&field(&s.pattern), true, budget)?)
+                }
+                SignalKind::Text => {
+                    Matcher::Text(Pattern::new_charged(&field(&s.pattern), true, budget)?)
+                }
                 SignalKind::Path => {
                     let glob = field(&s.glob);
                     let g = GlobBuilder::new(&glob)
