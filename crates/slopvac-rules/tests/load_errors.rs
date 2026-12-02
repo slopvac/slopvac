@@ -245,6 +245,24 @@ fn a_misspelled_rule_key_names_its_file_line_column_and_the_nearest_valid_key(
     );
 }
 
+/// A rule that misspells `severity` and holds the same misspelling as a key of a later `x-`
+/// extension object, which the loader ignores.
+const JSON_MISSPELLED_WITH_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\n        \"severty\": \"kept\"\n      }\n    }\n  ]\n}\n";
+
+/// The rejected key is the rule's own `severty` on line 11, column 7, and not the key of the
+/// same name inside the rule's later `x-notes` object on line 15.
+#[test]
+fn a_json_unknown_key_is_located_in_its_own_object_not_in_a_later_extension() {
+    let e = errors(&[("cat.json", JSON_MISSPELLED_WITH_EXTENSION.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, .. } if key == "severty"),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
+}
+
 #[rstest::rstest]
 #[case::toml(
     "cat.toml",

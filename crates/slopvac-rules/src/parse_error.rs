@@ -40,30 +40,15 @@ impl Unknown {
     }
 }
 
-/// Which way the key lies from the parser's position.
-#[derive(Clone, Copy)]
-enum Direction {
-    /// The position is the start of the table (`toml`, `serde-saphyr`).
-    Forward,
-    /// The position is the end of the table (`serde_json`).
-    Backward,
-}
-
-/// Locate a `serde_json` error.
+/// Locate a `serde_json` error. The parser's position is the end of the table that holds
+/// the unknown key, so the key is a member of the object that closes last before it.
 pub(crate) fn json(text: &str, e: &serde_json::Error) -> Located {
     let reason = e.to_string();
     let anchor = json_offset(text, e.line(), e.column());
-    locate(
-        text,
-        anchor,
-        None,
-        Direction::Backward,
-        unknown(&reason),
-        reason,
-    )
+    locate(text, anchor, None, find_json_key, unknown(&reason), reason)
 }
 
-/// Locate a `toml` error.
+/// Locate a `toml` error. The parser's position is the start of the table.
 pub(crate) fn toml(text: &str, e: &toml::de::Error) -> Located {
     let anchor = e.span().map(|s| s.start);
     let unknown = unknown(e.message());
@@ -71,14 +56,14 @@ pub(crate) fn toml(text: &str, e: &toml::de::Error) -> Located {
         text,
         anchor,
         None,
-        Direction::Forward,
+        find_key,
         unknown,
         e.message().to_owned(),
     )
 }
 
 /// Locate a `serde-saphyr` error. The reason leaves out the snippet the parser can render,
-/// because the snippet quotes the document.
+/// because the snippet quotes the document. The parser's position is the start of the table.
 pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
     let bare = e.without_snippet();
     let unknown = match bare {
@@ -99,26 +84,22 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
         let line = u32::try_from(l.line()).ok().filter(|n| *n > 0)?;
         Some((line, u32::try_from(l.column()).ok().filter(|n| *n > 0)))
     });
-    locate(
-        text,
-        anchor,
-        fallback,
-        Direction::Forward,
-        unknown,
-        bare.to_string(),
-    )
+    locate(text, anchor, fallback, find_key, unknown, bare.to_string())
 }
+
+/// Finds where an unknown key is written, from the parser's position.
+type FindKey = fn(&str, &str, usize) -> Option<usize>;
 
 fn locate(
     text: &str,
     anchor: Option<usize>,
     fallback: Option<(u32, Option<u32>)>,
-    direction: Direction,
+    find: FindKey,
     unknown: Option<Unknown>,
     reason: String,
 ) -> Located {
     let offset = match (&unknown, anchor) {
-        (Some(u), Some(at)) => find_key(text, &u.key, at, direction).or(anchor),
+        (Some(u), Some(at)) => find(text, &u.key, at).or(anchor),
         _ => anchor,
     };
     let (line, column) = match offset {
@@ -194,6 +175,7 @@ fn find_key(text: &str, key: &str, anchor: usize, direction: Direction) -> Optio
             hay.match_indices(n.as_str())
                 .map(|(i, m)| (base + i, m.len()))
         })
+        .inspect(|_| step(1))
         .filter(|&(at, len)| is_key_at(text, at, len))
         .map(|(at, _)| at);
     match direction {
@@ -206,18 +188,27 @@ fn is_key_at(text: &str, at: usize, len: usize) -> bool {
     let (Some(before), Some(after)) = (text.get(..at), text.get(at + len..)) else {
         return false;
     };
+    let full = before.len();
     let before = before.trim_end_matches([' ', '\t']);
+    step(full - before.len());
     let mut back = before.chars().rev();
     let opens = match back.next() {
         None | Some('\n' | '\r' | '{' | ',') => true,
         Some('-') => back.next().is_none_or(char::is_whitespace),
         Some(_) => false,
     };
-    opens
-        && after
-            .trim_start_matches([' ', '\t'])
-            .starts_with([':', '=', '.'])
+    let trimmed = after.trim_start_matches([' ', '\t']);
+    step(after.len() - trimmed.len());
+    opens && trimmed.starts_with([':', '=', '.'])
 }
+
+#[cfg(test)]
+fn step(n: usize) {
+    tests::STEPS.with(|s| s.set(s.get().saturating_add(n)));
+}
+
+#[cfg(not(test))]
+fn step(_: usize) {}
 
 #[cfg(test)]
 mod tests {
@@ -299,5 +290,60 @@ mod tests {
         assert_eq!(json_offset(text, 1, 1), Some(0));
         assert_eq!(json_offset(text, 0, 0), None);
         assert_eq!(json_offset(text, 9, 1), None);
+    }
+
+    thread_local! {
+        /// The bytes and candidates a key search on this thread examined, through [`step`].
+        pub(super) static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A whitespace-only key of 1 KiB, written after a 1.5 MiB run of spaces in a string, so
+    /// the key text occurs in the run about 1,500 times.
+    fn blank_key_case(syntax: &str) -> (String, u32) {
+        let key = " ".repeat(1024);
+        let pad = " ".repeat(1536 * 1024);
+        match syntax {
+            "json" => (
+                format!("{{\n\"source\": \"s\",\n\"note\": \"{pad}\",\n\"{key}\": 1\n}}\n"),
+                4,
+            ),
+            _ => (
+                format!("source = \"s\"\nnote = \"{pad}\"\n\"{key}\" = 1\n"),
+                3,
+            ),
+        }
+    }
+
+    /// The key search reads each byte of the text a bounded number of times, so a
+    /// whitespace-only key in a file under the size cap costs work linear in the file.
+    #[rstest]
+    #[case::json("json")]
+    #[case::toml("toml")]
+    fn a_whitespace_only_key_is_found_in_linear_work(#[case] syntax: &str) {
+        let (text, line) = blank_key_case(syntax);
+        assert!(u64::try_from(text.len()).unwrap() < crate::MAX_RULE_FILE_BYTES);
+        STEPS.with(|s| s.set(0));
+        let located = match syntax {
+            "json" => json(
+                &text,
+                &serde_json::from_str::<crate::Citation>(&text).unwrap_err(),
+            ),
+            _ => toml(
+                &text,
+                &toml::from_str::<crate::Citation>(&text).unwrap_err(),
+            ),
+        };
+        let steps = STEPS.with(std::cell::Cell::get);
+        assert!(
+            matches!(&located.kind, LoadErrorKind::UnknownKey { key, .. } if key.len() == 1024),
+            "{}",
+            located.kind
+        );
+        assert_eq!((located.line, located.column), (Some(line), Some(1)));
+        assert!(
+            steps <= 4 * text.len(),
+            "{steps} steps for {} bytes",
+            text.len()
+        );
     }
 }
