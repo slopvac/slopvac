@@ -7,9 +7,9 @@
 use std::fs;
 use std::path::Path;
 
-use assert_cmd::Command;
 use rstest::rstest;
 use serde_json::Value;
+use snapbox::cmd::{Command, cargo_bin};
 
 /// `prose-craft` scores 0 under a budget of 0.01 and weighs as much as `orwell`. The budget
 /// of the whole document is high, so the weighted category score decides the document score.
@@ -50,8 +50,7 @@ impl Project {
     /// The exit code of `lint --format json <flags> doc.md` and the report of its document.
     fn lint(&self, flags: &[&str]) -> (Option<i32>, Value) {
         let root: &Path = self.dir.path();
-        let out = Command::cargo_bin("slopvac")
-            .expect("binary builds")
+        let out = Command::new(cargo_bin!("slopvac"))
             .current_dir(root)
             .env("HOME", root.join("home"))
             .env("XDG_STATE_HOME", root.join("state"))
@@ -65,8 +64,9 @@ impl Project {
             .args(["lint", "--format", "json"])
             .args(flags)
             .arg("doc.md")
-            .output()
-            .expect("run");
+            .assert()
+            .get_output()
+            .clone();
         let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
         (out.status.code(), report["documents"][0].clone())
     }
