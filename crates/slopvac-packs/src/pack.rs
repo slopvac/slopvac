@@ -82,6 +82,22 @@ impl Tagger for Compiled {
     }
 }
 
+/// Compile a plugin genre's signals under the run budget. A heading or text signal pattern is
+/// charged as a rule or tagger pattern is, so the first that crosses the budget stops the load.
+fn compile_genre(
+    spec: &GenreSpec,
+    plugin: &str,
+    budget: &mut Budget,
+    (path, text): (&PackPath, &str),
+) -> Result<CompiledGenre, PackError> {
+    let mut charging = Charging { budget, hit: None };
+    let built = spec.clone().compile_within(plugin, &mut charging);
+    if let Some(hit) = charging.hit {
+        return Err(hit.into());
+    }
+    built.map_err(|e| artifact(path, text, &e))
+}
+
 /// Charges the patterns of a tagger to the run budget as they compile, and keeps the budget that
 /// stopped the compile.
 struct Charging<'a> {
@@ -421,19 +437,9 @@ impl LoadedPack {
                 return Err(artifact_fault(&path, ArtifactFault::Invalid));
             }
             if origin != Source::Core {
-                // A heading or text signal pattern is charged to the run budget as a rule or
-                // tagger pattern is, so the first that crosses it stops the load.
-                let mut charging = Charging {
-                    budget: &mut *reader.budget,
-                    hit: None,
-                };
-                let built = spec
-                    .clone()
-                    .compile_within(manifest.id.as_str(), &mut charging);
-                if let Some(hit) = charging.hit {
-                    return Err(hit.into());
-                }
-                compiled_genres.push(built.map_err(|e| artifact(&path, &text, &e))?);
+                let id = manifest.id.as_str();
+                let built = compile_genre(&spec, id, &mut *reader.budget, (&path, &text))?;
+                compiled_genres.push(built);
             }
             let root =
                 slopvac_config::tree::parse_yaml(&text).map_err(|e| syntax(&path, &text, &e))?;
@@ -924,7 +930,6 @@ impl Packs {
         Ok(registry)
     }
 
-    /// The genres of a run over these packs: the engine's built-in genres under their bare ids,
     /// The genres of a run over these packs: the built-in genres under their bare ids, in the
     /// order the binary ships them, then each synced plugin's under `<plugin>:<genre>`, as the
     /// load compiled them. A run with plugins therefore reports a built-in genre as a run
