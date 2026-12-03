@@ -238,11 +238,13 @@ def test_ci_runs_on_merge_group_checks_requested():
 
 PUSH_MAIN = {"event_name": "push", "ref": "refs/heads/main", "sha": "1" * 40}
 NEXT_PUSH = {"event_name": "push", "ref": "refs/heads/main", "sha": "2" * 40}
+NIGHTLY = {"event_name": "schedule", "ref": "refs/heads/main", "sha": "1" * 40}
+MANUAL = {**NIGHTLY, "event_name": "workflow_dispatch"}
 
 
 def test_concurrency_group_is_unique_per_run():
     template = load("test.yml")["concurrency"]["group"]
-    contexts = (PULL_REQUEST, MERGE_GROUP, OTHER_ENTRY, PUSH_MAIN, NEXT_PUSH)
+    contexts = (PULL_REQUEST, MERGE_GROUP, OTHER_ENTRY, PUSH_MAIN, NEXT_PUSH, NIGHTLY)
     groups = [evaluate(template, ctx(c)) for c in contexts]
     assert groups == [
         "ci-7",
@@ -250,13 +252,14 @@ def test_concurrency_group_is_unique_per_run():
         "ci-refs/heads/gh-readonly-queue/main/pr-8-dddd",
         "ci-" + "1" * 40,
         "ci-" + "2" * 40,
+        "ci-refs/heads/main",
     ]
 
 
 # A false expression yields the boolean false, which Actions renders as 'false'.
 @pytest.mark.parametrize(
     ("context", "cancels"),
-    [(PULL_REQUEST, "true"), (MERGE_GROUP, "false"), (PUSH_MAIN, "false")],
+    [(PULL_REQUEST, "true"), (MERGE_GROUP, "false"), (PUSH_MAIN, "false"), (NIGHTLY, "false")],
 )
 def test_only_pull_request_runs_cancel_a_superseded_run(context, cancels):
     template = load("test.yml")["concurrency"]["cancel-in-progress"]
@@ -286,7 +289,7 @@ def test_every_rust_cache_step_is_checked():
 
 @pytest.mark.parametrize(
     ("context", "saves"),
-    [(PUSH_MAIN, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
+    [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
 @pytest.mark.parametrize("where", sorted(rust_cache_steps()))
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
@@ -326,10 +329,13 @@ def test_pull_requests_test_rust_on_linux_x64_only():
 @pytest.mark.parametrize(
     ("context", "expected"),
     [
-        (PUSH_MAIN, set(EVERY_RUST_LEG)),
+        # A push builds the queue's legs, so each saves the cache the queue restores.
+        (PUSH_MAIN, set(EVERY_RUST_LEG) - {"macos-arm64"}),
         (MERGE_GROUP, set(EVERY_RUST_LEG) - {"macos-arm64"}),
+        (NIGHTLY, set(EVERY_RUST_LEG)),
+        (MANUAL, set(EVERY_RUST_LEG)),
     ],
-    ids=["main", "queue"],
+    ids=["main", "queue", "nightly", "manual"],
 )
 def test_rust_legs_per_event(context, expected):
     legs = matrix_axis("rust", "include", context)
@@ -337,6 +343,15 @@ def test_rust_legs_per_event(context, expected):
     assert by_name == {n: EVERY_RUST_LEG[n] for n in expected}
     assert len(legs) == len(expected)
     assert all(leg.get("musl", False) == ("target" in leg) for leg in legs)
+    # Only macos-x64 gets the longer limit; every other leg falls back to 45 minutes.
+    timeouts = {leg["name"]: leg.get("timeout") for leg in legs}
+    assert timeouts == {n: (75 if n == "macos-x64" else None) for n in expected}
+
+
+def test_the_rust_timeout_is_read_per_leg_with_a_45_minute_default():
+    template = TEST_JOBS["rust"]["timeout-minutes"]
+    assert evaluate(template, {"matrix": {"timeout": 75}}) == "75"
+    assert evaluate(template, {"matrix": {}}) == "45"
 
 
 @pytest.mark.parametrize(
@@ -344,9 +359,9 @@ def test_rust_legs_per_event(context, expected):
     [
         (PULL_REQUEST, ["3.11", "3.14"]),
         (MERGE_GROUP, EVERY_PYTHON),
-        (PUSH_MAIN, EVERY_PYTHON),
+        (NIGHTLY, EVERY_PYTHON),
     ],
-    ids=["pull_request", "queue", "main"],
+    ids=["pull_request", "queue", "nightly"],
 )
 def test_python_versions_per_event(context, versions):
     assert matrix_axis("lint-package", "python", context) == versions
@@ -354,8 +369,8 @@ def test_python_versions_per_event(context, versions):
 
 @pytest.mark.parametrize(
     "context",
-    [PULL_REQUEST, MERGE_GROUP, PUSH_MAIN],
-    ids=["pull_request", "queue", "main"],
+    [PULL_REQUEST, MERGE_GROUP, NIGHTLY],
+    ids=["pull_request", "queue", "nightly"],
 )
 def test_rules_reference_check_runs_on_exactly_one_python_leg(context):
     step = next(
