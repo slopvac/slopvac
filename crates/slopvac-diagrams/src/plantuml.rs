@@ -7,8 +7,9 @@
 //! A PNG that `PlantUML` wrote goes through the PNG chunk walker first (`png.rs`), which
 //! finds the `plantuml` chunk in `tEXt`, `zTXt` or `iTXt`. Its text is the raw source, not
 //! `PlantUML`'s text encoding: the source lines, then a trailer that names the version.
-//! The text is cut after the last line that starts with `@end`, so the trailer is never
-//! read, and the rest is read as a `.puml` file is. Every fragment reports the span of the
+//! The text is cut after the last `@end` line outside a `/' … '/` comment, so the trailer
+//! is never read, and the rest is read as a `.puml` file is. Markers match ASCII
+//! case-insensitively, in a PNG and in a `.puml` file. Every fragment reports the span of the
 //! whole chunk data and carries its text, so it is not fixable. A text with no `@start`
 //! line, or no `@end` line after it, is [`ExtractionStatus::Malformed`]. A valid PNG with
 //! no `plantuml` chunk, or with the source of another format, is
@@ -343,25 +344,83 @@ pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
     }
 }
 
-/// The text of a `PlantUML` PNG chunk up to the end of its last `@end` line, which drops
-/// the trailer `PlantUML` writes after the source. Markers match ASCII case-insensitively.
+/// The text of a `PlantUML` PNG chunk up to the end of its last `@end` line after its first
+/// `@start` line, which drops the trailer `PlantUML` writes after the source. It reads the
+/// lines as [`Markers`] classifies them for `blocks`, in one pass that keeps no per-line
+/// state.
 fn without_trailer(text: &str) -> Result<&str, DiagramPhrase> {
-    let marker = |t: &str, prefix: &str| {
-        t.trim()
-            .get(..prefix.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-    };
-    let found = lines(text);
-    let start = found
-        .iter()
-        .position(|l| marker(l.text, "@start"))
-        .ok_or(DiagramPhrase::PlantUmlPngNoStart)?;
-    let end = found[start..]
-        .iter()
-        .rev()
-        .find(|l| marker(l.text, "@end"))
-        .ok_or(DiagramPhrase::PlantUmlPngNoEnd)?;
-    Ok(&text[..end.start + end.text.len()])
+    let mut markers = Markers::default();
+    let mut started = false;
+    let mut cut = None;
+    let mut at = 0;
+    // Splitting after each CR and LF gives the lines of `lines()`, plus an empty line inside
+    // each CRLF. An empty line is no marker and leaves the comment state as it is.
+    for piece in text.split_inclusive(['\n', '\r']) {
+        let line = piece.trim_end_matches(['\n', '\r']);
+        match markers.classify(line.trim()) {
+            Marker::Start { .. } => started = true,
+            Marker::End { .. } if started => cut = Some(at + line.len()),
+            _ => {}
+        }
+        at += piece.len();
+    }
+    if !started {
+        return Err(DiagramPhrase::PlantUmlPngNoStart);
+    }
+    let end = cut.ok_or(DiagramPhrase::PlantUmlPngNoEnd)?;
+    Ok(&text[..end])
+}
+
+/// What one trimmed line is to the block structure of a source.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marker {
+    /// A line of a `/' … '/` comment, which starts and ends nothing.
+    Comment,
+    /// An `@start` line. `uml` tells whether its type is `uml`.
+    Start { uml: bool },
+    /// An `@end` line. `uml` tells whether it is exactly `@enduml`.
+    End { uml: bool },
+    /// Any other line.
+    Other,
+}
+
+/// Classifies the lines of a source in order. Markers match ASCII case-insensitively, and a
+/// marker inside a `/' … '/` comment is a comment line. `blocks` and the PNG trailer cut
+/// both use it, so they agree on where a diagram starts and ends.
+#[derive(Default)]
+struct Markers {
+    in_comment: bool,
+}
+
+impl Markers {
+    /// Classify the next line, trimmed.
+    fn classify(&mut self, t: &str) -> Marker {
+        let was_comment = self.in_comment;
+        if self.in_comment {
+            self.in_comment = !t.ends_with("'/");
+        } else if t.starts_with("/'") && !t.ends_with("'/") {
+            self.in_comment = true;
+        }
+        if was_comment || self.in_comment || t.starts_with("/'") {
+            Marker::Comment
+        } else if starts_with_ignore_case(t, "@start") {
+            Marker::Start {
+                uml: starts_with_ignore_case(t, "@startuml"),
+            }
+        } else if starts_with_ignore_case(t, "@end") {
+            Marker::End {
+                uml: t.eq_ignore_ascii_case("@enduml"),
+            }
+        } else {
+            Marker::Other
+        }
+    }
+}
+
+fn starts_with_ignore_case(t: &str, prefix: &str) -> bool {
+    t.as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
 /// A diagram body: each line with its offset in the host file.
@@ -377,36 +436,32 @@ struct Blocks<'a> {
 /// Split the source into diagram bodies, one per `@startuml` to `@enduml` block.
 ///
 /// A body without markers is read as one block. Lines before the first `@startuml` stay in
-/// the first block. Lines between blocks are ignored. A terminator must be exactly
-/// `@enduml`, and an opened block must close, so a truncated or mismatched diagram is
+/// the first block. Lines between blocks are ignored. A terminator must be `@enduml`, and an
+/// opened block must close, so a truncated or mismatched diagram is
 /// reported instead of read as far as it went. A block of another type (`@startmindmap`
 /// and so on) runs to its own `@end` marker and is skipped, so it does not hide the
-/// supported blocks around it. A marker inside a `/' … '/` comment starts nothing.
+/// supported blocks around it. [`Markers`] finds the markers: ASCII case-insensitively, and
+/// a marker inside a `/' … '/` comment starts nothing.
 fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
     let mut done = Vec::new();
     let mut current: Option<Body<'_>> = Some(Vec::new());
     let mut explicit = false;
     let mut skipped = false;
-    let mut in_comment = false;
+    let mut markers = Markers::default();
     for source_line in lines(src) {
         let text = source_line.text;
         let lead = text.len() - text.trim_start().len();
         let t = text.trim();
         let at = base + source_line.start + lead;
-        let was_comment = in_comment;
-        if in_comment {
-            in_comment = !t.ends_with("'/");
-        } else if t.starts_with("/'") && !t.ends_with("'/") {
-            in_comment = true;
-        }
-        if was_comment || in_comment || t.starts_with("/'") {
+        let marker = markers.classify(t);
+        if marker == Marker::Comment {
             if let Some(body) = current.as_mut() {
                 body.push((at, t));
             }
             continue;
         }
-        let opens = t.starts_with("@start");
-        if opens && !t.to_ascii_lowercase().starts_with("@startuml") {
+        let opens = matches!(marker, Marker::Start { .. });
+        if marker == (Marker::Start { uml: false }) {
             if explicit && current.is_some() {
                 return Err(ExtractionStatus::Malformed(
                     DiagramPhrase::MissingEnduml.as_static(),
@@ -432,8 +487,8 @@ fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
                 DiagramPhrase::MissingEnduml.as_static(),
             ));
         }
-        if t.starts_with("@end") {
-            if !t.eq_ignore_ascii_case("@enduml") {
+        if let Marker::End { uml } = marker {
+            if !uml {
                 return Err(ExtractionStatus::Malformed(
                     DiagramPhrase::MismatchedTerminator.as_static(),
                 ));

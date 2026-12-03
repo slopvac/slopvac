@@ -50,7 +50,7 @@
 //!   Excalidraw wrapper.
 //!
 //! A `PlantUML` chunk holds the raw source, then a trailer with the version. The text is
-//! read up to the end of its last line that starts with `@end`, as a `.puml` file.
+//! read up to the end of its last `@end` line outside a comment, as a `.puml` file.
 //!
 //! The outcomes of a PNG extraction:
 //!
