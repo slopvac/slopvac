@@ -735,6 +735,15 @@ mod tests {
     #[case::a_declaration_and_an_instruction_first(
         "<?xml version=\"1.0\"?>\n<?app a=\"[>\"?>\n<!DOCTYPE mxfile>\n"
     )]
+    #[case::a_bom_first("\u{feff}<!DOCTYPE mxfile SYSTEM \"m.dtd\">")]
+    #[case::a_bom_and_a_declaration_first(
+        "\u{feff}<?xml version=\"1.0\"?>\n<!DOCTYPE mxfile PUBLIC \"-//X//DTD mxfile//EN\" \"m.dtd\">"
+    )]
+    #[case::name_characters_beyond_ascii("<!DOCTYPE _d\u{e9}j\u{e0}:mx-file.1\u{b7}>")]
+    #[case::every_pubid_punctuation_character(
+        "<!DOCTYPE mxfile PUBLIC \"a-'()+,./:=?;!*#@$_%\r\nZ9\" \"m.dtd\">"
+    )]
+    #[case::non_ascii_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"d\u{e9}j\u{e0}.dtd\">")]
     fn a_doctype_without_an_internal_subset_is_skipped(#[case] prolog: &str) {
         let src = format!("{prolog}{KEPT_PAGE}");
         kept(&extract(Format::Drawio, &src, 0), &src, prolog);
@@ -755,6 +764,33 @@ mod tests {
     #[case::no_space_after_the_keyword("<!DOCTYPEmxfile>", "")]
     #[case::a_keyword_without_a_literal("<!DOCTYPE mxfile SYSTEM>", "")]
     #[case::an_unknown_keyword("<!DOCTYPE mxfile LOCAL \"m.dtd\">", "")]
+    #[case::a_name_that_starts_with_a_digit("<!DOCTYPE 1mxfile>", "")]
+    #[case::a_name_that_starts_with_a_hyphen("<!DOCTYPE -mxfile SYSTEM \"m.dtd\">", "")]
+    #[case::a_name_with_a_character_outside_name_chars("<!DOCTYPE mx%file>", "")]
+    #[case::a_bracket_in_a_public_literal(
+        "<!DOCTYPE mxfile PUBLIC \"-//X[//EN\" \"m.dtd\">",
+        ""
+    )]
+    #[case::a_brace_in_a_public_literal("<!DOCTYPE mxfile PUBLIC '-//X{//EN' 'm.dtd'>", "")]
+    #[case::a_tab_in_a_public_literal("<!DOCTYPE mxfile PUBLIC \"-//X\t//EN\" \"m.dtd\">", "")]
+    #[case::a_non_ascii_public_literal(
+        "<!DOCTYPE mxfile PUBLIC \"-//X\u{e9}//EN\" \"m.dtd\">",
+        ""
+    )]
+    #[case::a_control_character_in_a_system_literal(
+        "<!DOCTYPE mxfile SYSTEM \"m\u{1}.dtd\">",
+        ""
+    )]
+    #[case::a_noncharacter_in_a_system_literal(
+        "<!DOCTYPE mxfile SYSTEM \"m\u{fffe}.dtd\">",
+        ""
+    )]
+    #[case::a_lowercase_doctype_keyword("<!doctype mxfile>", "")]
+    #[case::a_mixed_case_public_keyword(
+        "<!DOCTYPE mxfile Public \"-//X//EN\" \"m.dtd\">",
+        ""
+    )]
+    #[case::a_lowercase_system_keyword("<!DOCTYPE mxfile system \"m.dtd\">", "")]
     fn a_doctype_the_prolog_scan_does_not_skip_is_refused(
         #[case] prolog: &str,
         #[case] epilogue: &str,
