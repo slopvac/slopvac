@@ -31,7 +31,8 @@ use crate::pyenv::MANIFEST_FILE;
 pub struct Limits {
     /// Compressed layer size.
     pub compressed_bytes: u64,
-    /// Expanded size of one artifact.
+    /// Expanded size of one artifact. Values above the verification ceiling of 256 MiB are
+    /// clamped to it, so every extracted tree also verifies.
     pub expanded_bytes: u64,
     /// Largest expanded-to-compressed ratio, checked once 1 MiB has expanded.
     pub max_ratio: u64,
@@ -52,6 +53,15 @@ impl Default for Limits {
             entries: 10_000,
             nodes: MAX_TREE_NODES,
         }
+    }
+}
+
+impl Limits {
+    /// The expanded size an artifact may reach: [`Limits::expanded_bytes`], clamped to the bytes
+    /// a stored tree may hold, so a tree over the ceiling is refused as too large while it is
+    /// read instead of failing verification once it is staged.
+    pub(crate) fn expanded_limit(&self) -> u64 {
+        self.expanded_bytes.min(MAX_TREE_BYTES)
     }
 }
 
@@ -341,12 +351,10 @@ impl<R: Read> Read for Guarded<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
         self.expanded += n as u64;
-        if self.expanded > self.limits.expanded_bytes {
+        let limit = self.limits.expanded_limit();
+        if self.expanded > limit {
             return Err(io::Error::other(
-                TransportText::ExtractExpandedSize {
-                    limit: self.limits.expanded_bytes,
-                }
-                .to_string(),
+                TransportText::ExtractExpandedSize { limit }.to_string(),
             ));
         }
         let comp = self.compressed.load(Ordering::SeqCst).max(1);
