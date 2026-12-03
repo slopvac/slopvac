@@ -23,7 +23,7 @@ use crate::messages::cli::{CliText, Redacted, Reported, RunError};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
-use crate::pyenv::{EnvStore, PythonRuntime};
+use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
@@ -245,7 +245,7 @@ pub struct Runner<'a> {
     trusted_env: TrustEnv,
     loader: Option<&'a dyn PluginLoader>,
     python: Option<PythonBuild<'a>>,
-    envs: Option<&'a EnvStore>,
+    envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
     project_config: Option<ProjectConfig>,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
@@ -357,10 +357,11 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// The store of managed Python environments, which `status` checks in full.
+    /// The store of managed Python environments, which `status` checks in full, and the reader
+    /// that selects each plugin's runtime from its manifest bytes.
     #[must_use]
-    pub fn with_envs(mut self, envs: &'a EnvStore) -> Self {
-        self.envs = Some(envs);
+    pub fn with_envs(mut self, envs: &'a EnvStore, manifests: &'a dyn ManifestReader) -> Self {
+        self.envs = Some((envs, manifests));
         self
     }
 
@@ -456,11 +457,11 @@ impl<'a> Runner<'a> {
     ) -> Result<(TrustGate, PluginSpec), String> {
         let mut gate = TrustGate::new(self.trust_store(), env.to_vec(), vec![vp.clone()])
             .with_revocation_cache(self.revocations.clone());
-        // From the manifest bytes the loader's hash pass read, never from the disk again.
-        let managed =
-            PythonRuntime::from_manifest(&vp.root, &vp.manifest).map_err(|_| withheld(code))?;
+        // The loader read the runtime from the manifest bytes its hash pass read. A request with
+        // no Python form is refused here, where the managed launch is selected.
+        let managed = vp.runtime.clone().map_err(|_| withheld(code))?;
         if managed.is_some() {
-            let envs = self.envs.ok_or_else(|| render(&CliText::WhyNoEnvs))?;
+            let (envs, _) = self.envs.ok_or_else(|| render(&CliText::WhyNoEnvs))?;
             gate = gate.with_python_plugins(envs).map_err(|_| withheld(code))?;
             if let Some((program, args)) = gate.python_launch(&vp.name) {
                 spec.program = program;
@@ -893,7 +894,7 @@ fn statuses(runner: &Runner<'_>, lock: &Lockfile) -> Result<Vec<PackStatus>, Run
     let store = Store::new(&runner.dirs.cache_dir);
     let root = &runner.dirs.project_root;
     match runner.envs {
-        Some(envs) => status_with_python(&store, envs, root, lock),
+        Some((envs, manifests)) => status_with_python(&store, envs, manifests, root, lock),
         None => status(&store, root, lock),
     }
     .map_err(|e| RunError::Failed {

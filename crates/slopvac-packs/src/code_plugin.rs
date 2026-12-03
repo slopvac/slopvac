@@ -11,11 +11,12 @@ use slopvac_plugins::extract::TreeHash;
 use slopvac_plugins::host::PluginSpec;
 use slopvac_plugins::lock::{LockedPack, PackKind as LockKind, SourceKind};
 use slopvac_plugins::protocol::{self, FeatureSet, PluginDeclaration};
+use slopvac_plugins::pyenv::{ManifestReader, PythonRuntime, RuntimeError, RuntimeResult};
 use slopvac_plugins::trust::VerifiedPlugin;
 
 use crate::messages::{PackMessage, code_of};
 use crate::synced::same_requires;
-use crate::{Manifest, ManifestError, PackKind, PackPath};
+use crate::{Manifest, ManifestError, PackKind, PackPath, PluginRuntime, PluginTable};
 
 /// What the caller knows about an installed tree and the child it will start.
 #[derive(Debug, Clone)]
@@ -164,6 +165,10 @@ pub fn load_code_plugin(
     if table.command.starts_with('-') || PackPath::parse(&table.command).is_err() {
         return Err(CodePluginError::Command { id });
     }
+    // The one read of the managed runtime: the gate takes it from the plugin and parses nothing.
+    // A request with no Python form is kept as its typed reason: only the selection of a managed
+    // launch enforces it, so trust and the plugin's data files need no Python.
+    let runtime = python_runtime(&table);
     let declaration = PluginDeclaration {
         network: table.network,
         hooks: table
@@ -204,6 +209,63 @@ pub fn load_code_plugin(
             .as_ref()
             .map(|s| s.key_id.as_str().to_owned()),
         manifest: bytes.to_vec(),
+        runtime,
     };
     Ok((plugin, spec))
+}
+
+/// The managed Python runtime that a checked `[plugin]` table selects, or `None` for the native
+/// runtime. The manifest reader has checked the request and the script path already; the
+/// translation to the form uv takes can still refuse a request that semver allows.
+///
+/// # Errors
+/// The errors of [`PythonRuntime::from_parts`], and [`RuntimeError::Invalid`] for a Python
+/// table without a request, which the manifest reader never returns.
+pub fn python_runtime(table: &PluginTable) -> RuntimeResult<Option<PythonRuntime>> {
+    match table.runtime {
+        PluginRuntime::Native => Ok(None),
+        PluginRuntime::Python => {
+            let python = table.python.as_deref().ok_or(RuntimeError::Invalid)?;
+            PythonRuntime::from_parts(python, &table.command, &table.args).map(Some)
+        }
+    }
+}
+
+/// The plugin host's [`ManifestReader`] over this crate's manifest reader, for sync and status,
+/// which hold manifest bytes and no parsed manifest. It selects what [`load_code_plugin`] puts
+/// on a verified plugin for the same bytes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ManifestRuntimes;
+
+impl ManifestReader for ManifestRuntimes {
+    fn python_runtime(&self, manifest: &[u8]) -> RuntimeResult<Option<PythonRuntime>> {
+        // The manifest error can quote the file, so only its kind crosses into the host: the
+        // field it points at in a Python table, which keeps that field's own reason.
+        let parsed = Manifest::from_reader(manifest).map_err(|e| runtime_reason(&e, manifest))?;
+        parsed.plugin.as_ref().map_or(Ok(None), python_runtime)
+    }
+}
+
+/// The reason a refused manifest gives sync. In a `[plugin]` table with `runtime = "python"`, a
+/// `command` that is not a script inside the plugin is [`RuntimeError::NotAScript`], and a
+/// `python` that is not a plain request, such as one with whitespace, is
+/// [`RuntimeError::NotARequest`]. Every other refusal is [`RuntimeError::Invalid`]. The reason
+/// holds none of the file's text.
+fn runtime_reason(error: &ManifestError, manifest: &[u8]) -> RuntimeError {
+    let python_table = || {
+        std::str::from_utf8(manifest)
+            .ok()
+            .and_then(|text| text.parse::<toml::Table>().ok())
+            .and_then(|doc| {
+                doc.get("plugin")?
+                    .get("runtime")
+                    .map(|r| r.as_str() == Some("python"))
+            })
+            .unwrap_or(false)
+    };
+    match error.pointer() {
+        Some("/plugin/command") if python_table() => RuntimeError::NotAScript,
+        Some("/plugin/python") if python_table() => RuntimeError::NotARequest,
+        _ => RuntimeError::Invalid,
+    }
 }

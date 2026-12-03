@@ -185,6 +185,39 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
     }
 }
 
+/// The raw text of `section` in `doc`, without its heading: every line up to the next heading
+/// at its level or above, fences and markers included, for a reader that parses it. A heading
+/// inside a fence does not end the section. `None` when the heading is missing.
+pub fn section_text(doc: &str, section: &Section) -> Option<String> {
+    let mut text = None::<String>;
+    let mut fence: Option<(char, usize)> = None;
+    for line in doc.lines() {
+        let heading = if let Some((ch, run)) = fence {
+            if fence_close(line, ch, run) {
+                fence = None;
+            }
+            None
+        } else {
+            fence = fence_open(line);
+            atx_heading(line).filter(|&(level, _)| level <= section.level)
+        };
+        match (heading, text.as_mut()) {
+            (Some(_), Some(_)) => break,
+            (Some((level, title)), None) => {
+                if level == section.level && title == section.title {
+                    text = Some(String::new());
+                }
+            }
+            (None, Some(found)) => {
+                found.push_str(line);
+                found.push('\n');
+            }
+            (None, None) => {}
+        }
+    }
+    text
+}
+
 /// The text of the one block `name` in `section`. A missing or repeated block means the
 /// document drifted.
 pub fn block_in(doc: &str, section: &Section, name: &str) -> Result<String, String> {
