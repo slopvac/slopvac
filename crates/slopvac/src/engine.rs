@@ -1283,7 +1283,7 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
         let probe = probe_settings(rules, config, &rel, &request.overrides)
             .ok()
             .and_then(|settings| {
-                Engine::new_shared(rules.shared_sets(), settings)
+                crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
                     .ok()
                     .map(|engine| engine.with_project_roots(roots.clone()))
             });
@@ -1564,12 +1564,8 @@ fn lint_items(
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     for (settings, terms, spelling, indexes) in groups.into_values() {
         // Every group's engine shares the run's one catalogue, with the spelling rule of the
-        // group's locale and `terms.allow` words.
-        let sets = match rules.sets_for(&spelling) {
-            Ok(sets) => sets,
-            Err(err) => return failed(request, run, &err),
-        };
-        let engine = match lint_terms::build_engine(sets, settings, &terms, &request.root) {
+        // group's locale and `terms.allow` words, and the genres and taggers of its plugins.
+        let engine = match rules.engine_for(&spelling, settings, &terms, &request.root) {
             Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
             Err(err) => return failed(request, run, &err),
         };

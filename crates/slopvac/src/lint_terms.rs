@@ -4,7 +4,7 @@
 //! `terms.allow` already reaches the engine as `Settings::allowed_words`. `terms.files` and
 //! `terms.blocklists` are paths relative to the file that holds the value
 //! (docs/contract/config.md), so each is resolved against that file's directory. Every engine
-//! the CLI builds, for `lint` and for the language server, goes through [`build_engine`].
+//! the CLI builds, for `lint` and for the language server, goes through `build_engine`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,7 +28,7 @@ fn refusal(message: &TermsMessage) -> CliError {
 }
 
 /// An `engine-unavailable` error whose detail is `detail`.
-fn engine_unavailable(detail: String) -> CliError {
+pub(crate) fn engine_unavailable(detail: String) -> CliError {
     refusal(&TermsMessage::EngineUnavailable { detail })
 }
 
@@ -126,23 +126,26 @@ fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> C
     CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
 }
 
-/// Build the engine for `sets` and `settings` with the project's terms and blocklists.
+/// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the
+/// genres and taggers of `context`, or the built-in ones when it is `None`.
 ///
 /// # Errors
 /// `terms-invalid` for a terms file or blocklist that cannot be read or is malformed, and
 /// `engine-unavailable` when the engine cannot be built.
-pub fn build_engine(
+pub(crate) fn build_engine(
+    context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
     cwd: &Path,
 ) -> Result<Engine, CliError> {
-    build_engine_reading(sets, settings, terms, cwd, &TermsFile::load)
+    build_engine_reading(context, sets, settings, terms, cwd, &TermsFile::load)
 }
 
 /// [`build_engine`] with the terms file read passed in, so a test can change a file between
 /// the one read and anything that would read it again.
 fn build_engine_reading(
+    context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
@@ -164,7 +167,7 @@ fn build_engine_reading(
         blocklist.merge(loaded);
     }
     let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
-    let mut engine = Engine::new_shared(sets, settings).map_err(unavailable)?;
+    let mut engine = crate::rule_catalog::engine(context, sets, settings).map_err(unavailable)?;
     if !terms.files.is_empty() {
         engine = engine.with_term_entries(entries);
     }
@@ -323,6 +326,7 @@ mod tests {
             loaded
         };
         let engine = build_engine_reading(
+            None,
             catalog.into_sets(),
             settings,
             &inputs,
