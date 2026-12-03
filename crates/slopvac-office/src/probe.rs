@@ -54,11 +54,11 @@ impl ZipMarkers {
     /// The content type of the package's main part.
     ///
     /// The rule: take the `ContentType` of every `Override` element in the OPC content
-    /// types namespace whose value ends in `.main+xml`. Exactly one distinct value gives
-    /// `Some`; no value, or several distinct values, give `None`. Always `None` when
-    /// [`ZipMarkers::has_content_types`] is false, and when [`ZipMarkers::mimetype`] is
-    /// `application/epub+zip`: that marker decides the format first, so the probe does not
-    /// read the part.
+    /// types namespace whose value ends in `.main+xml`, in any ASCII case. Exactly one
+    /// distinct value gives `Some`; no value, or several distinct values, give `None`. Always
+    /// `None` when [`ZipMarkers::has_content_types`] is false, and when
+    /// [`ZipMarkers::mimetype`] is `application/epub+zip`: that marker decides the format
+    /// first, so the probe does not read the part.
     #[must_use]
     pub fn main_content_type(&self) -> Option<&str> {
         self.main_content_type.as_deref()
@@ -115,7 +115,7 @@ fn main_content_type(document: &Document<'_>) -> Option<String> {
             }
             _ => None,
         })
-        .filter(|value| value.ends_with(MAIN_SUFFIX));
+        .filter(|value| has_main_suffix(value));
     for value in overrides {
         match found {
             None => found = Some(value),
@@ -124,4 +124,14 @@ fn main_content_type(document: &Document<'_>) -> Option<String> {
         }
     }
     found.map(str::to_owned)
+}
+
+/// Whether `value` ends in [`MAIN_SUFFIX`] in any ASCII case. The format resolver compares
+/// content types without ASCII case, so the probe must not drop a value by case first.
+fn has_main_suffix(value: &str) -> bool {
+    value
+        .len()
+        .checked_sub(MAIN_SUFFIX.len())
+        .and_then(|start| value.as_bytes().get(start..))
+        .is_some_and(|tail| tail.eq_ignore_ascii_case(MAIN_SUFFIX.as_bytes()))
 }
