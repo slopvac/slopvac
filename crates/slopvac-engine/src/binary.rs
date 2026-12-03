@@ -595,14 +595,24 @@ impl Engine {
     /// [`BinaryExtractor::formats`] is ignored, so a resolved choice never takes over a
     /// format the host did not resolve to it. The extractor that lost the format keeps its
     /// other formats. A second call for the same format replaces the first.
-    #[must_use]
+    ///
+    /// # Errors
+    /// [`EngineError::Unsupported`] naming `format` when the extractor's
+    /// [`BinaryExtractor::formats`] does not list it: an extractor that does not read the
+    /// format is not eligible for it (plugin-protocol.md section 5.5.1). The check comes
+    /// before any change, so the extractor that read the format stays in place.
     pub fn with_resolved_binary_extractor(
         mut self,
         format: BinaryFormat,
         extractor: Box<dyn BinaryExtractor>,
-    ) -> Self {
+    ) -> Result<Self, EngineError> {
+        if !extractor.formats().contains(&format) {
+            return Err(EngineError::Unsupported {
+                format: Some(format.as_str()),
+            });
+        }
         self.binary.replace(format, Arc::from(extractor));
-        self
+        Ok(self)
     }
 
     /// Lint one binary file and return its document and run-level notices.
