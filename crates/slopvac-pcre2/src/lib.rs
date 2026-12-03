@@ -542,9 +542,13 @@ mod tests {
     };
 
     /// Run `compile_code` with a fake compiler that answers the zero-cap probe with
-    /// `probe` and the normal compile with `Ok`. Returns the result and every call as
+    /// `probe` and the normal compile with `normal`. Returns the result and every call as
     /// `(max_var_lookbehind, jit)`.
-    fn decide(jit: bool, probe: Result<(), i32>) -> (Result<&'static str, i32>, Vec<(u32, bool)>) {
+    fn decide(
+        jit: bool,
+        probe: Result<(), i32>,
+        normal: Result<(), i32>,
+    ) -> (Result<&'static str, i32>, Vec<(u32, bool)>) {
         let mut calls = Vec::new();
         let result = compile_code(jit, BOUNDS, |bounds, jit| {
             calls.push((bounds.max_var_lookbehind, jit));
@@ -553,7 +557,7 @@ mod tests {
             if bounds.max_var_lookbehind == 0 {
                 probe.map(|()| "probe")
             } else {
-                Ok("normal")
+                normal.map(|()| "normal")
             }
         });
         (result, calls)
@@ -561,7 +565,7 @@ mod tests {
 
     #[test]
     fn a_successful_probe_is_the_jit_compile_and_the_only_one() {
-        let (result, calls) = decide(true, Ok(()));
+        let (result, calls) = decide(true, Ok(()), Ok(()));
         assert_eq!(result, Ok("probe"));
         assert_eq!(calls, [(0, true)]);
     }
@@ -574,7 +578,7 @@ mod tests {
             PCRE2_ERROR_HEAP_FAILED.cast_signed(),
             PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed(),
         ] {
-            let (result, calls) = decide(true, Err(code));
+            let (result, calls) = decide(true, Err(code), Ok(()));
             assert_eq!(result, Ok("normal"), "probe error {code}");
             assert_eq!(
                 calls,
@@ -585,8 +589,17 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_fallback_returns_its_own_error_not_the_probe_error() {
+        let probe = PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed();
+        let normal = PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed();
+        let (result, calls) = decide(true, Err(probe), Err(normal));
+        assert_eq!(result, Err(normal));
+        assert_eq!(calls, [(0, true), (MAX_VAR_LOOKBEHIND, false)]);
+    }
+
+    #[test]
     fn without_the_jit_there_is_no_probe() {
-        let (result, calls) = decide(false, Ok(()));
+        let (result, calls) = decide(false, Ok(()), Ok(()));
         assert_eq!(result, Ok("normal"));
         assert_eq!(calls, [(MAX_VAR_LOOKBEHIND, false)]);
     }

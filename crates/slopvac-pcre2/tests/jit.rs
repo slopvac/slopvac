@@ -26,19 +26,26 @@ const JIT_EXPECTED: bool = cfg!(all(
     not(target_env = "musl")
 ));
 
-#[allow(clippy::assertions_on_constants)]
 /// A regex with confirmed JIT code, or `None` on a target without a JIT.
 fn jit_regex(pattern: &str, limits: Limits) -> Option<Regex> {
     let re = Regex::with_limits(pattern, Options::new().jit(true), limits).unwrap();
+    has_jit_code(&re, pattern).then_some(re)
+}
+
+#[allow(clippy::assertions_on_constants)]
+/// Whether `re` has JIT code. A missing JIT fails the test on targets in `JIT_EXPECTED`.
+/// Elsewhere the JIT may or may not be there (`pcre2-sys` builds it on x86-64 musl, for
+/// example).
+fn has_jit_code(re: &Regex, pattern: &str) -> bool {
     if re.is_jit() {
-        return Some(re);
+        return true;
     }
     assert!(
         !JIT_EXPECTED,
         "this target must have a PCRE2 JIT, but {pattern:?} compiled without JIT code"
     );
     eprintln!("skipped: this target has no PCRE2 JIT");
-    None
+    false
 }
 
 /// Few steps for the JIT at 12 `a`s, so a budget of 100 is spent and 100,000 is not.
@@ -225,7 +232,7 @@ fn the_jit_compile_keeps_the_option_bits(
     assert_eq!(plain.find_all(subject).unwrap(), expected, "interpreter");
     assert_eq!(jit.find_all(subject).unwrap(), expected, "jit requested");
     if keeps_jit {
-        assert_eq!(jit.is_jit(), JIT_EXPECTED, "{pattern:?}");
+        let _ = has_jit_code(&jit, pattern);
     } else {
         assert!(!jit.is_jit(), "{pattern:?} must run on the interpreter");
     }
