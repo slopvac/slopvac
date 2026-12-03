@@ -864,59 +864,79 @@ fn lockfile_errors_say_where_and_never_echo_file_content() {
     }
 }
 
-/// A pack installed in the store the way `plugins sync` lays it out: a tree named by its hash
-/// and a ref from the locked digest to that tree.
-fn install_pack(data_root: &Path, lock_digest_hex: &str) -> PathBuf {
+/// The manifest of a data plugin `acme-docs` 1.2.0 that provides nothing.
+const ACME_DOCS_MANIFEST: &str = "schema_version = 3\nid = \"acme-docs\"\nversion = \"1.2.0\"\n\
+                                  slopvac_api = 1\nkind = \"data\"\n\n[provides]\n";
+
+/// Installs a tree of `files` in the store the way `plugins sync` lays out a git source: a tree
+/// named by its hash and a ref from the lock digest, which is that hash. Writes a lock with one data plugin `acme-docs` 1.2.0 from a git source pinned
+/// to that hash, so the entry needs no signature. Returns the tree directory.
+fn install_git_pack(w: &World, files: &[(&str, &str)]) -> PathBuf {
     use slopvac_plugins::extract::tree_hash;
     use slopvac_plugins::sync::Store;
-    let store = Store::new(data_root);
+    let data_root = w.data_root();
+    let store = Store::new(&data_root);
     for dir in ["trees", "blobs", "refs"] {
         fs::create_dir_all(data_root.join(dir)).unwrap();
     }
     let scratch = data_root.join("trees/scratch");
     fs::create_dir_all(&scratch).unwrap();
-    fs::write(scratch.join("pack.toml"), "id = \"acme-docs\"\n").unwrap();
+    for (name, body) in files {
+        fs::write(scratch.join(name), body).unwrap();
+    }
     let hash = tree_hash(&scratch).unwrap();
     let tree = store.tree_dir(&hash);
     fs::rename(&scratch, &tree).unwrap();
-    fs::write(data_root.join("refs").join(lock_digest_hex), hash.hex()).unwrap();
+    fs::write(data_root.join("refs").join(hash.hex()), hash.hex()).unwrap();
+    w.write(
+        ".slopvac/plugins.lock",
+        &format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme-docs\"\nkind = \"data\"\n\
+             version = \"1.2.0\"\nslopvac_api = 1\n\
+             source = \"git+https://github.com/acme/docs@{}\"\ndigest = \"{}\"\n",
+            "0".repeat(40),
+            hash.as_str()
+        ),
+    );
     tree
 }
 
-const ACME_DOCS_DIGEST_HEX: &str =
-    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+/// The report entry of plugin `id`.
+fn plugin_entry<'a>(doc: &'a Value, id: &str) -> &'a Value {
+    doc["plugins"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == id)
+        .unwrap()
+}
 
 #[test]
 fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
     let w = World::new();
-    w.write(".slopvac/plugins.lock", LOCK);
-    let tree = install_pack(&w.data_root(), ACME_DOCS_DIGEST_HEX);
+    let tree = install_git_pack(&w, &[("slopvac-plugin.toml", ACME_DOCS_MANIFEST)]);
     let with_data = |c: &mut Command| w.place_dirs(c);
     let state_of = |doc: &Value, id: &str| -> String {
-        doc["plugins"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["id"] == id)
-            .unwrap()["state"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        plugin_entry(doc, id)["state"].as_str().unwrap().to_owned()
     };
 
     let (code, doc) = w.json(&[], with_data);
-    assert_eq!(code, 0);
-    assert_eq!(state_of(&doc, "acme-docs"), "recorded");
+    let acme = plugin_entry(&doc, "acme-docs");
+    assert_eq!(state_of(&doc, "acme-docs"), "recorded", "{acme}");
+    assert_eq!(acme["load"]["status"], "loaded", "{acme}");
+    assert_eq!(code, 0, "{doc}");
+    assert_eq!(doc["ok"], true);
 
-    fs::write(tree.join("pack.toml"), "id = \"evil\"\n").unwrap();
+    let evil = ACME_DOCS_MANIFEST.replace("1.2.0", "6.6.6");
+    fs::write(tree.join("slopvac-plugin.toml"), &evil).unwrap();
     let (code, doc) = w.json(&[], with_data);
     assert_eq!(code, 2);
     assert_eq!(doc["ok"], false);
     assert_eq!(state_of(&doc, "acme-docs"), "tampered");
     // Doctor repairs nothing: the edited file is still there.
     assert_eq!(
-        fs::read_to_string(tree.join("pack.toml")).unwrap(),
-        "id = \"evil\"\n"
+        fs::read_to_string(tree.join("slopvac-plugin.toml")).unwrap(),
+        evil
     );
 
     let mut cmd = w.doctor();
@@ -925,6 +945,21 @@ fn an_intact_installed_pack_is_recorded_and_a_tampered_one_fails_the_check() {
         .code(2)
         .stdout(predicate::str::contains("acme-docs 1.2.0 (data) tampered"))
         .stdout(predicate::str::ends_with("problems found\n"));
+}
+
+/// An intact tree is recorded, but a tree that holds no plugin manifest does not load. Doctor's
+/// load refuses it, and a refusal fails the check (doctor.md, section 2.4).
+#[test]
+fn an_intact_tree_without_a_plugin_manifest_is_refused_and_fails_the_check() {
+    let w = World::new();
+    install_git_pack(&w, &[("pack.toml", "id = \"acme-docs\"\n")]);
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    let acme = plugin_entry(&doc, "acme-docs");
+    assert_eq!(acme["state"], "recorded", "{acme}");
+    assert_eq!(acme["load"]["status"], "refused", "{acme}");
+    assert!(acme["load"]["code"].is_string(), "{acme}");
+    assert_eq!(code, 2);
+    assert_eq!(doc["ok"], false);
 }
 
 #[cfg(unix)]

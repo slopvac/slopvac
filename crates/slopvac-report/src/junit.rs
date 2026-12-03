@@ -4,17 +4,25 @@
 //! the gate failed, with the reasons as its message. Findings are separate test cases that
 //! pass and carry the diagnostic as `system-out`, so a warning under the threshold never
 //! fails a build.
+//!
+//! Root notices follow the documents in one `slopvac` suite of passing test cases.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use slopvac_model::{Document, Report};
+use slopvac_model::{Document, Notice, Report};
 
 use crate::escape::{xml, xml_attr};
-use crate::text::severity_word;
+use crate::text::{notice_level_name, severity_word};
 
 pub(crate) fn render(report: &Report) -> String {
     let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    let tests: usize = report.documents.iter().map(|d| d.findings.len() + 1).sum();
+    let tests: usize = report
+        .documents
+        .iter()
+        .map(|d| d.findings.len() + 1)
+        .sum::<usize>()
+        + report.notices.len();
     let failures = report
         .documents
         .iter()
@@ -28,8 +36,43 @@ pub(crate) fn render(report: &Report) -> String {
     for doc in &report.documents {
         suite(&mut out, doc);
     }
+    notices(&mut out, &report.notices);
     out.push_str("</testsuites>\n");
     out
+}
+
+/// The root notices, as one `slopvac` suite with a passing test case for each notice, so a
+/// notice never fails a build. The class name is the file the notice names, or `.` (the
+/// project root) when it names none, and `system-out` carries the level, the code and the
+/// message. The case name is the code and the ordinal of the notice among the notices with
+/// that code and file, from 1, so two such notices make two cases.
+fn notices(out: &mut String, notices: &[Notice]) {
+    if notices.is_empty() {
+        return;
+    }
+    // ast-grep-ignore: user-text-literal
+    let _ = writeln!(
+        out,
+        "  <testsuite name=\"slopvac\" tests=\"{}\" failures=\"0\">",
+        notices.len()
+    );
+    let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
+    for n in notices {
+        let file = n.path.as_deref().unwrap_or(".");
+        let ordinal = seen.entry((n.code.as_str(), file)).or_default();
+        *ordinal += 1;
+        // ast-grep-ignore: user-text-literal
+        let _ = writeln!(
+            out,
+            "    <testcase classname=\"{}\" name=\"{} {ordinal}\"><system-out>{} {}: {}</system-out></testcase>",
+            xml_attr(file),
+            xml_attr(n.code.as_str()),
+            notice_level_name(n.level),
+            xml(n.code.as_str()),
+            xml(n.message.as_str())
+        );
+    }
+    out.push_str("  </testsuite>\n");
 }
 
 fn suite(out: &mut String, doc: &Document) {

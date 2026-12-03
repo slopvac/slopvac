@@ -109,6 +109,29 @@ impl<T> Serialize for Extensions<T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UniqueVec<T, const MIN: usize = 0>(Vec<T>);
 
+impl<T: Eq + Hash, const MIN: usize> UniqueVec<T, MIN> {
+    /// Wrap items built in code, under the rules a file's list obeys: at least `MIN` items
+    /// and no repeats.
+    ///
+    /// # Errors
+    /// The list is shorter than `MIN`, or an item repeats an earlier one.
+    pub fn new(items: Vec<T>) -> Result<Self, ValueError> {
+        if items.len() < MIN {
+            return Err(ValueError::new(
+                "list length",
+                format!("{} items, at least {MIN} needed", items.len()),
+            ));
+        }
+        if let Some(i) = first_repeat(&items) {
+            return Err(ValueError::new(
+                "list of unique items",
+                format!("item {i} repeats an earlier one"),
+            ));
+        }
+        Ok(Self(items))
+    }
+}
+
 impl<T, const MIN: usize> UniqueVec<T, MIN> {
     /// The items in file order.
     #[must_use]

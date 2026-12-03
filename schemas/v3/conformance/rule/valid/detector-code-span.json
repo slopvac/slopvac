@@ -1,0 +1,30 @@
+{
+  "schema_version": 3,
+  "id": "detector-code-span",
+  "name": "Built-in detector code-span",
+  "message": "found {match}",
+  "severity": "warning",
+  "scope": "raw",
+  "match": {
+    "kind": "tokens",
+    "tokens": ["foo"]
+  },
+  "exceptions": [
+    {
+      "name": "code",
+      "description": "The match lies wholly inside an inline code span.",
+      "detector": "code-span"
+    }
+  ],
+  "cases": [
+    {"input": "Call foo here.\n", "want": 1},
+    {"input": "Call `foo` here.\n", "want": 0},
+    {"input": "Call `foo()` here.\n", "want": 0},
+    {"input": "Call ``a foo b`` here.\n", "want": 0},
+    {"input": "Call `foo` and foo here.\n", "want": 1},
+    {"input": "```\nfoo\n```\n", "want": 1}
+  ],
+  "citation": {
+    "source": "docs/contract/rules.md, section Exceptions"
+  }
+}

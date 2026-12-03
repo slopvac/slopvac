@@ -239,6 +239,15 @@ pub(crate) enum PyenvText {
         actual: String,
         pinned: String,
     },
+    /// The lock pins one wheel path to two different hashes.
+    #[code("plugins-pyenv-wheel-pin-conflict")]
+    #[text("`{path}` is pinned to two hashes: {first} and {second}")]
+    WheelPinConflict {
+        #[display_path]
+        path: String,
+        first: String,
+        second: String,
+    },
     /// A wheel holds an entry that may not be installed.
     #[code("plugins-pyenv-wheel-holds")]
     #[text("`{path}` holds `{name}`, {why}")]
@@ -291,28 +300,6 @@ pub(crate) enum PyenvText {
     BadSha256 {
         #[display_path]
         path: String,
-    },
-    /// `runtime = "python"` without a required field.
-    #[code("plugins-pyenv-missing-field")]
-    #[text("`runtime = \"python\"` needs `{field}`")]
-    MissingField { field: String },
-    /// The manifest is not valid TOML.
-    #[code("plugins-pyenv-toml-at")]
-    #[text("it is not valid TOML (line {line}, column {column})")]
-    TomlAt {
-        #[count]
-        line: usize,
-        #[count]
-        column: usize,
-    },
-    /// Where a manifest failed to parse.
-    #[code("plugins-pyenv-toml-syntax")]
-    #[text("TOML syntax error at line {line}, column {column}")]
-    TomlSyntax {
-        #[count]
-        line: usize,
-        #[count]
-        column: usize,
     },
     /// The built index would pass the size limit.
     #[code("plugins-index-too-big-to-build")]
@@ -745,22 +732,10 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-pyenv-zip-name-not-utf8")]
     #[text("an entry name that is not UTF-8")]
     ZipNameNotUtf8,
-    /// The manifest is not a regular file.
-    #[code("plugins-pyenv-manifest-not-regular")]
-    #[text("it is not a regular file")]
-    ManifestNotRegular,
-    /// The manifest is larger than 1 MiB.
-    #[code("plugins-pyenv-manifest-too-large")]
-    #[text("it is larger than 1 MiB")]
-    ManifestTooLarge,
-    /// `python` is set without `runtime = "python"`.
-    #[code("plugins-pyenv-python-without-runtime")]
-    #[text("`python` needs `runtime = \"python\"`")]
-    PythonWithoutRuntime,
-    /// `runtime` is set in a pack that is not a code pack.
-    #[code("plugins-pyenv-runtime-needs-code-kind")]
-    #[text("`runtime` belongs to a `kind = \"code\"` plugin")]
-    RuntimeNeedsCodeKind,
+    /// The manifest breaks the plugin manifest contract.
+    #[code("plugins-pyenv-manifest-invalid")]
+    #[text("it does not meet the plugin manifest contract; `slopvac lint` names the problem")]
+    ManifestInvalid,
     /// `python` is not a version request.
     #[code("plugins-pyenv-python-not-a-request")]
     #[text("`python` is not a Python version request")]
@@ -769,10 +744,6 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-pyenv-command-not-a-script")]
     #[text("`command` is not a relative script path inside the plugin")]
     CommandNotAScript,
-    /// `runtime` is neither `native` nor `python`.
-    #[code("plugins-pyenv-unknown-runtime")]
-    #[text("`runtime` is not a runtime; use `native` or `python`")]
-    UnknownRuntime,
     /// The request has a pre-release suffix.
     #[code("plugins-pyenv-pre-release")]
     #[text(
@@ -973,11 +944,6 @@ pub(crate) fn securing(path: &Path, root: &Path) -> String {
         path: shown(path, root),
     }
     .to_string()
-}
-
-/// `TomlSyntax` for a manifest failure at `line` and `column`.
-pub(crate) fn toml_syntax(line: usize, column: usize) -> String {
-    PyenvText::TomlSyntax { line, column }.to_string()
 }
 
 /// `IndexErrorLine` for a JSON Pointer and an already escaped message. An empty pointer is the
@@ -1229,6 +1195,14 @@ mod tests {
                 "`path-36` has sha256 actual-36; the lock pins pinned-36",
             ),
             (
+                PyenvText::WheelPinConflict {
+                    path: s("path-p"),
+                    first: s("first-p"),
+                    second: s("second-p"),
+                },
+                "`path-p` is pinned to two hashes: first-p and second-p",
+            ),
+            (
                 PyenvText::WheelHolds {
                     path: s("path-37"),
                     name: s("name-37"),
@@ -1263,26 +1237,6 @@ mod tests {
             (
                 PyenvText::BadSha256 { path: s("path-42") },
                 "`path-42` has a malformed sha256",
-            ),
-            (
-                PyenvText::MissingField {
-                    field: s("field-43"),
-                },
-                "`runtime = \"python\"` needs `field-43`",
-            ),
-            (
-                PyenvText::TomlAt {
-                    line: 51,
-                    column: 51,
-                },
-                "it is not valid TOML (line 51, column 51)",
-            ),
-            (
-                PyenvText::TomlSyntax {
-                    line: 52,
-                    column: 52,
-                },
-                "TOML syntax error at line 52, column 52",
             ),
             (
                 PyenvText::IndexTooBigToBuild {
@@ -1439,7 +1393,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 112] = [
+        let phrases: [(PyenvPhrase, &str); 108] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1581,15 +1535,9 @@ mod tests {
                 PyenvPhrase::ZipNameNotUtf8,
                 "an entry name that is not UTF-8",
             ),
-            (PyenvPhrase::ManifestNotRegular, "it is not a regular file"),
-            (PyenvPhrase::ManifestTooLarge, "it is larger than 1 MiB"),
             (
-                PyenvPhrase::PythonWithoutRuntime,
-                "`python` needs `runtime = \"python\"`",
-            ),
-            (
-                PyenvPhrase::RuntimeNeedsCodeKind,
-                "`runtime` belongs to a `kind = \"code\"` plugin",
+                PyenvPhrase::ManifestInvalid,
+                "it does not meet the plugin manifest contract; `slopvac lint` names the problem",
             ),
             (
                 PyenvPhrase::PythonNotARequest,
@@ -1598,10 +1546,6 @@ mod tests {
             (
                 PyenvPhrase::CommandNotAScript,
                 "`command` is not a relative script path inside the plugin",
-            ),
-            (
-                PyenvPhrase::UnknownRuntime,
-                "`runtime` is not a runtime; use `native` or `python`",
             ),
             (
                 PyenvPhrase::PreRelease,
@@ -1724,7 +1668,6 @@ mod tests {
 
     #[test]
     fn helpers_print_the_wording_of_the_errors_they_replace() {
-        assert_eq!(toml_syntax(3, 9), "TOML syntax error at line 3, column 9");
         assert_eq!(index_error("", "boom"), "/: boom");
         assert_eq!(index_error("/plugins/0", "boom"), "/plugins/0: boom");
     }

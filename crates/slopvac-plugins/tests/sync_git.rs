@@ -531,6 +531,7 @@ fn a_manifest_that_names_no_kind_is_refused_before_the_tree_is_published(
         envs: &envs,
         uv: &uv,
         python_install_dir: Path::new("/nonexistent/uv-python"),
+        manifests: &crate::common::FixtureManifests,
     };
 
     let result = env.sync_in(&env.store(), &remote, &lock, Some(build));
@@ -607,6 +608,7 @@ fn a_stored_git_tree_is_synced_from_the_manifest_that_was_checked() {
         envs: &envs,
         uv: &uv,
         python_install_dir: Path::new("/nonexistent/uv-python"),
+        manifests: &crate::common::FixtureManifests,
     };
     let first = env
         .sync_in(&env.store(), &remote, &lock, Some(build()))
