@@ -541,13 +541,15 @@ Create the files of a new plugin.
 | Argument | Description |
 | --- | --- |
 | `<NAME>` | The id of the new plugin. |
+| `--kind` | The kind of the new plugin: data or code. Default: data. |
+| `--dir` | The directory to create the plugin in. Default: a directory named after the id. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins validate`
 
-Check a plugin's files against their schemas.
+Check a plugin's files against their schemas. A config it provides is checked on its own: a config it extends and a style it lists are not resolved.
 
 | Argument | Description |
 | --- | --- |
@@ -558,7 +560,7 @@ Check a plugin's files against their schemas.
 
 #### `slopvac plugins test`
 
-Run the tests of a plugin.
+Run the test cases and examples of a plugin's rules.
 
 | Argument | Description |
 | --- | --- |

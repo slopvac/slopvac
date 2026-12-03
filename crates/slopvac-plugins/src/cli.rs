@@ -667,7 +667,25 @@ pub fn command() -> Command {
                 .arg(file_option("new-signature", &CliText::ArgNewSignature))
                 .arg(registry()),
         )
-        .subcommand(sub("new", &CliText::HelpNew).arg(arg("name", &CliText::ArgName)))
+        .subcommand(
+            sub("new", &CliText::HelpNew)
+                .arg(arg("name", &CliText::ArgName))
+                .arg(
+                    Arg::new("kind")
+                        .long("kind")
+                        .value_name("KIND")
+                        .value_parser(["data", "code"])
+                        .default_value("data")
+                        .help(render(&CliText::ArgKind)),
+                )
+                .arg(
+                    Arg::new("dir")
+                        .long("dir")
+                        .value_name("PATH")
+                        .value_parser(clap::value_parser!(std::path::PathBuf))
+                        .help(render(&CliText::ArgDir)),
+                ),
+        )
         .subcommand(sub("validate", &CliText::HelpValidate).arg(path_arg()))
         .subcommand(sub("test", &CliText::HelpTest).arg(path_arg()))
         .subcommand(sub("build", &CliText::HelpBuild).arg(path_arg()))
@@ -755,7 +773,10 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
         Some(("pin", m)) => run_pin(runner, m, out),
         Some(("rotate", m)) => run_rotate(runner, m, out),
         // STUB(slopvac-8l4.9.62): `search` needs the index fetch, verify, cache and merge.
-        // STUB(slopvac-8l4.9.63): the authoring commands.
+        // `new`, `validate` and `test` run in the binary, which loads a plugin together with
+        // the core rules. This library has no loader for plugin files, so here they stay
+        // unavailable.
+        // STUB(slopvac-8l4.9.63): `build` and `publish`.
         Some((name, _)) => Err(RunError::NotWired {
             command: render(&CliText::CommandPath {
                 name: name.to_owned(),

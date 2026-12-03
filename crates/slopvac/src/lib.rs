@@ -32,6 +32,7 @@ pub mod offline;
 mod onboard;
 pub mod output;
 pub mod owners;
+mod plugin_author;
 mod plugin_loader;
 mod preflight;
 pub mod redact;

@@ -55,7 +55,7 @@ pub enum SourceError {
     /// The pack holds a link.
     #[error("{}", PackMessage::FileLink { path: slopvac_sanitize::line(.path) })]
     Link {
-        /// The pack-relative path of the link.
+        /// The pack-relative path of the link, or of the listed file whose path runs through one.
         path: String,
     },
     /// The pack holds more entries or levels than a pack may.
@@ -194,15 +194,27 @@ impl DirSource {
                 },
                 _ => SourceError::Read(slopvac_fs::Error::read(&e)),
             })?;
-        slopvac_fs::read_capped_regular_to_string_in(&root, Path::new(rel), cap).map_err(
-            |e| match e.input_kind() {
+        // The bytes are read first, so a file that is not UTF-8 is `NotText`, as the synced
+        // reader classifies it, and not a failure to read.
+        let bytes =
+            slopvac_fs::read_capped_regular_in(&root, Path::new(rel), cap).map_err(|e| match e
+                .input_kind()
+            {
                 Some(slopvac_fs::InputKind::NotFound) => SourceError::Missing {
                     path: rel.to_owned(),
                 },
                 Some(slopvac_fs::InputKind::TooLarge) => SourceError::TooLarge { cap },
+                // A link on the way to the file is the same problem of the pack as a link that
+                // the listing finds.
+                Some(slopvac_fs::InputKind::Symlink) => SourceError::Link {
+                    path: rel.to_owned(),
+                },
                 _ => SourceError::Read(e),
-            },
-        )
+            })?;
+        String::from_utf8(bytes).map_err(|e| SourceError::NotText {
+            path: rel.to_owned(),
+            cause: e.utf8_error(),
+        })
     }
 }
 

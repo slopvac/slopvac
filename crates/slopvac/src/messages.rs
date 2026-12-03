@@ -80,6 +80,7 @@ pub static ALL: &[Registered] = &[
     ("engine", crate::engine::message_entries),
     ("engine phrases", crate::engine::phrase_entries),
     ("owners", crate::owners::message_entries),
+    ("plugin authoring", crate::plugin_author::message_entries),
     ("onboard", crate::onboard::message_entries),
     ("reference", crate::reference::message_entries),
 ];

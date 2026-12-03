@@ -162,7 +162,57 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 - `plugins pin` and `plugins rotate` refuse `slopvac` and `core` before they read any file. Neither command uses the network.
 - No command in the group prompts. Only `plugins trust` records trust, and only `plugins pin` and `plugins rotate` change a key pin.
 - Adding an index grants no trust. A key an index lists is for display, and a pin belongs to a pair of registry host and namespace, whichever index lists the plugin (plugin-index.md, section 10).
-- `plugins build` output and `plugins publish` are specified later.
+- A later version of this contract specifies the output of `plugins build` and `plugins publish`.
+
+The authoring commands `plugins new`, `plugins validate` and `plugins test` work on a plugin in place, in the directory of its author. They read no lockfile, store or trust store, and they use no network. They look for no project config: a `slopvac.toml` in the working directory or above it, valid or not, does not change what they do. The configs that the plugin provides are files of the plugin, and `validate` checks them as the next list says.
+
+`plugins new <name> [--kind data|code] [--dir <path>]` creates a data plugin. It writes into `--dir`, or into a new directory `<name>` under the working directory. It writes these files:
+
+- `slopvac-plugin.toml`, with the id `<name>`, the version `0.1.0` and the highest `slopvac_api` that this slopvac implements;
+- one category file under `categories/`, with one rule that carries a test case and an example;
+- `CHANGELOG.md`.
+
+`plugins new` refuses these inputs with exit 2, and then writes no file and replaces none:
+
+| Input | Code |
+| --- | --- |
+| A `<name>` that is not a plugin id: a lowercase slug that starts with a letter and is not `core` | `plugin-id-invalid` |
+| A target that exists and is not an empty directory | `plugin-dir-exists` |
+| `--kind code`. The command creates data plugins only. | `plugin-kind-unsupported` |
+
+A file that the command cannot write stops it with `plugin-write-failed`, exit 2.
+
+`plugins validate [path]` loads the plugin in `path`, by default the working directory. It loads it the way a lint run loads a synced plugin, with these checks:
+
+- the manifest, and every file that `provides` lists, against their schemas. A config file is checked on its own against the config schema: its keys, their types and their values. Nothing it names is resolved, neither a config it extends nor a style it lists, because both depend on the project that extends it and on the plugins that project syncs. A lint run that extends the config checks them. Two configs with the same file stem give `plugin-invalid`, because a project names a config `<plugin>:<stem>` and would reach only the first;
+- the `slopvac_api` of the manifest, which this slopvac must implement (`plugin-api-unsupported`), and each requirement on `core`, which this slopvac's version must meet (`plugin-requirement-unmet`). A requirement on another plugin is not checked, because no lockfile names that plugin;
+- the path rules of section 1;
+- the load budgets;
+- the rule id check against the built-in rules.
+
+It reports the first problem that the load finds. The report carries the code of the problem, such as `plugin-rule-id-collision` or `plugin-file-not-text`, or `plugin-invalid` for a problem without a code.
+
+Every other failure of the group exits 2. `plugins validate` is a check, like `slopvac lint` and `slopvac validate`, so it uses the exit codes of a check:
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The plugin is valid. |
+| 1 | A file of the plugin has a problem. |
+| 2 | The check could not run. A path that does not exist or is not a directory, or a file that slopvac cannot read, gives `plugin-dir-unreadable`. |
+
+`plugins test [path]` loads the plugin as `plugins validate` does. Then it runs the test cases and examples of the plugin's own rules. The case runner of rules.md runs them (section "Test cases"). The command takes its exit codes:
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every check passed. |
+| 1 | A case or example failed. |
+| 2 | An active rule of a mechanically checkable kind had nothing to check. The warning notice `cases-rule-unchecked` names it. |
+
+`plugins test` also exits 2 in these cases:
+
+- The plugin does not load. The command reports the problem with the code that `plugins validate` gives.
+- The path gives `plugin-dir-unreadable`.
+- The case runner cannot run the rules: `plugin-test-not-run`.
 
 The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.
 
