@@ -317,7 +317,6 @@ EVERY_RUST_LEG = {
     "macos-arm64": ("macos-latest", None),
     "macos-x64": ("macos-15-intel", None),
 }
-SPLIT_RUST_LEGS = {"linux-x64-musl", "macos-x64"}
 EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 
 
@@ -327,31 +326,66 @@ def test_pull_requests_test_rust_on_linux_x64_only():
     ]
 
 
+def rust_row(name, part=None):
+    """The exact matrix row a leg must have; `part` is the nextest partition, if split."""
+    runner, target = EVERY_RUST_LEG[name]
+    row = {"name": name, "os": runner}
+    if target:
+        row["target"] = target
+        row["musl"] = True
+    if name == "macos-x64":
+        row["timeout"] = 75
+    if part:
+        row["part"], row["parts"] = part, "2"
+    return row
+
+
+def split(name):
+    return [rust_row(name, "1"), rust_row(name, "2")]
+
+
+QUEUE_ROWS = [
+    rust_row("linux-x64"),
+    rust_row("linux-arm64"),
+    *split("linux-x64-musl"),
+    rust_row("linux-arm64-musl"),
+    *split("macos-x64"),
+]
+NIGHTLY_ROWS = [
+    *QUEUE_ROWS[:-2],
+    rust_row("macos-arm64"),
+    *QUEUE_ROWS[-2:],
+]
+# A push builds each platform once, so the legs that the queue splits stay whole and
+# each platform's cache is saved by exactly one job.
+PUSH_ROWS = [
+    rust_row("linux-x64"),
+    rust_row("linux-arm64"),
+    rust_row("linux-x64-musl"),
+    rust_row("linux-arm64-musl"),
+    rust_row("macos-x64"),
+]
+
+
 @pytest.mark.parametrize(
     ("context", "expected"),
     [
-        # A push builds the queue's legs, so each saves the cache the queue restores.
-        (PUSH_MAIN, set(EVERY_RUST_LEG) - {"macos-arm64"}),
-        (MERGE_GROUP, set(EVERY_RUST_LEG) - {"macos-arm64"}),
-        (NIGHTLY, set(EVERY_RUST_LEG)),
-        (MANUAL, set(EVERY_RUST_LEG)),
+        (PUSH_MAIN, PUSH_ROWS),
+        (MERGE_GROUP, QUEUE_ROWS),
+        (NIGHTLY, NIGHTLY_ROWS),
+        (MANUAL, NIGHTLY_ROWS),
     ],
     ids=["main", "queue", "nightly", "manual"],
 )
 def test_rust_legs_per_event(context, expected):
-    legs = matrix_axis("rust", "include", context)
-    by_name = {leg["name"]: (leg["os"], leg.get("target")) for leg in legs}
-    assert by_name == {n: EVERY_RUST_LEG[n] for n in expected}
-    # The slow legs run as two partitions; every other leg appears once.
-    assert len(legs) == len(expected) + len(expected & SPLIT_RUST_LEGS)
-    for name in SPLIT_RUST_LEGS & expected:
-        parts = [(leg["part"], leg["parts"]) for leg in legs if leg["name"] == name]
-        assert parts == [("1", "2"), ("2", "2")]
-    assert all("part" not in leg for leg in legs if leg["name"] not in SPLIT_RUST_LEGS)
-    assert all(leg.get("musl", False) == ("target" in leg) for leg in legs)
-    # Only macos-x64 gets the longer limit; every other leg falls back to 45 minutes.
-    timeouts = {leg["name"]: leg.get("timeout") for leg in legs}
-    assert timeouts == {n: (75 if n == "macos-x64" else None) for n in expected}
+    # Every row is compared whole, so a partition cannot lose its runner, target or timeout.
+    assert matrix_axis("rust", "include", context) == expected
+
+
+def test_macos_x64_gets_75_minutes_on_both_partitions_and_nothing_else_does():
+    legs = matrix_axis("rust", "include", MERGE_GROUP)
+    assert [leg.get("timeout") for leg in legs if leg["name"] == "macos-x64"] == [75, 75]
+    assert all("timeout" not in leg for leg in legs if leg["name"] != "macos-x64")
 
 
 def test_the_rust_timeout_is_read_per_leg_with_a_45_minute_default():

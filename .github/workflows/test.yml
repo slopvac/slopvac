@@ -412,13 +412,14 @@ jobs:
         # complete list: GitHub turns an `include` entry that matches no
         # combination into a new one, so legs cannot be filtered out of one list.
         # linux-x64-musl and macos-x64 are the slowest legs, so each is split across two
-        # runners with nextest's hash partitions (`part` of `parts`). Each partition builds
-        # the test binaries itself. Legs without `part` run the whole suite.
+        # runners with nextest's hash partitions (`part` of `parts`) in the queue and the
+        # nightly run. Each partition builds the test binaries itself. Legs without `part`
+        # run the whole suite, and a push to main never splits a leg.
         # Native Windows CI returns with 3.x epic slopvac-8l4.18.8 (3.0 supports Windows via WSL).
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"name": "linux-x64", "os": "ubuntu-latest"}]'
-          || (github.event_name == 'merge_group' || github.event_name == 'push')
+          || github.event_name == 'merge_group'
           && '[{"name": "linux-x64", "os": "ubuntu-latest"},
           {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
@@ -431,6 +432,14 @@ jobs:
           "part": "1", "parts": "2"},
           {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75,
           "part": "2", "parts": "2"}]'
+          || github.event_name == 'push'
+          && '[{"name": "linux-x64", "os": "ubuntu-latest"},
+          {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
+          {"name": "linux-x64-musl", "os": "ubuntu-latest",
+          "target": "x86_64-unknown-linux-musl", "musl": true},
+          {"name": "linux-arm64-musl", "os": "ubuntu-24.04-arm",
+          "target": "aarch64-unknown-linux-musl", "musl": true},
+          {"name": "macos-x64", "os": "macos-15-intel", "timeout": 75}]'
           || '[{"name": "linux-x64", "os": "ubuntu-latest"},
           {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
@@ -468,7 +477,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (!matrix.parts || matrix.part == '1') }}
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
