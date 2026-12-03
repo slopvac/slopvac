@@ -417,6 +417,21 @@ fn each_unread_part_that_may_hold_prose_is_named_and_the_rest_are_quiet() {
     );
 }
 
+#[test]
+fn an_unrecognised_part_of_generic_xml_is_named() {
+    let docx = Docx::new(&p("Body."))
+        .entry("extra/data.xml", None, b"<x>Prose?</x>")
+        .rel(&format!("{REL}customXml"), "../customXml/item1.xml", false)
+        .entry("customXml/item1.xml", None, b"<b:Sources/>");
+    let extraction = read(BinaryFormat::Docx, &docx.build());
+    let skipped: Vec<(&str, Option<&str>)> = extraction
+        .unsupported
+        .iter()
+        .map(|u| (u.part.as_str(), u.media_type.as_deref()))
+        .collect();
+    assert_eq!(skipped, [("extra/data.xml", Some("application/xml"))]);
+}
+
 #[rstest]
 #[case::body(Docx::new(&p("Body.")).main_type(&part_type("styles")))]
 #[case::header(
