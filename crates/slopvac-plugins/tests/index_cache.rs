@@ -212,9 +212,9 @@ fn the_cached_floor_never_falls() {
 
 // ---- the cache keeps the bytes it was given, and decides a source change under the lock ----
 
-/// A compact document of `n` entries with sources and descriptions at their caps.
-fn compact(n: usize) -> Vec<u8> {
-    let entries = (0..n)
+/// `n` entries with sources and descriptions at their caps.
+fn capped_entries(n: usize) -> Vec<IndexEntry> {
+    (0..n)
         .map(|i| {
             let prefix = format!("oci://ghcr.io/acme/p{i}/");
             let mut e = entry("acme", &format!("p{i}"), "", 'a');
@@ -222,27 +222,29 @@ fn compact(n: usize) -> Vec<u8> {
             e.description = "d".repeat(MAX_DESCRIPTION_CHARS);
             e
         })
-        .collect();
-    let pretty: serde_json::Value = serde_json::from_str(&index(entries).to_json()).unwrap();
-    serde_json::to_vec(&pretty).unwrap()
+        .collect()
 }
 
 #[test]
 fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
-    // The largest compact document under the cap. Its pretty form is over the cap, so a cache
-    // that re-encoded it could not read it back.
-    let per_entry = compact(2).len() - compact(1).len();
+    // The largest index the constructor accepts: its canonical form is under the cap, so the
+    // reader takes it back. The cached bytes are the compact form, which the cache must keep as
+    // given rather than re-encode.
+    let per_entry =
+        index(capped_entries(2)).to_json().len() - index(capped_entries(1)).to_json().len();
     let mut n = MAX_INDEX_BYTES / per_entry;
-    let mut bytes = compact(n);
-    while bytes.len() > MAX_INDEX_BYTES {
+    while Index::new(capped_entries(n)).is_err() {
         n -= 1;
-        bytes = compact(n);
     }
-    let canonical = Index::parse(&bytes).unwrap();
+    let canonical = index(capped_entries(n));
     assert!(
-        canonical.to_json().len() > MAX_INDEX_BYTES,
-        "the pretty form is over the cap"
+        Index::new(capped_entries(n + 1)).is_err(),
+        "one more entry is over the cap"
     );
+    let pretty: serde_json::Value = serde_json::from_str(&canonical.to_json()).unwrap();
+    let bytes = serde_json::to_vec(&pretty).unwrap();
+    assert!(bytes.len() < canonical.to_json().len());
+    assert_eq!(Index::parse(&bytes).unwrap(), canonical);
     let dir = tempfile::tempdir().unwrap();
     let cache = IndexCache::new(dir.path());
     let src = "oci://ghcr.io/slopvac/plugin-index";
