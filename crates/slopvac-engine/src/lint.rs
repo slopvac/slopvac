@@ -587,7 +587,7 @@ pub(crate) struct Counts {
 }
 
 /// The result of one lint run, as [`Engine::lint_outcome`] returns it.
-pub(crate) struct Linted {
+pub(crate) struct Linted<'a> {
     /// The report of the document.
     pub(crate) document: Document,
     /// The run-level notices, as [`Engine::lint_with_notices`] returns them.
@@ -596,6 +596,9 @@ pub(crate) struct Linted {
     /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
     /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
     pub(crate) withheld_fixes: usize,
+    /// The line index of the source the run built, so a caller that maps a line back to an
+    /// offset does not scan the source again.
+    pub(crate) lines: Lines<'a>,
 }
 
 /// Drop the fix of every finding that must not carry one, and return how many fixes it
@@ -1133,7 +1136,7 @@ impl Engine {
     }
 
     /// [`Engine::lint_with_notices`], with the number of fixes the run withheld.
-    pub(crate) fn lint_outcome(&self, input: &Input<'_>) -> Result<Linted, EngineError> {
+    pub(crate) fn lint_outcome<'a>(&self, input: &Input<'a>) -> Result<Linted<'a>, EngineError> {
         let owned;
         let pre = if let Some(pre) = input.preparsed {
             pre.check(input)?;
@@ -1221,6 +1224,7 @@ impl Engine {
             document,
             notices: diagram_notices,
             withheld_fixes,
+            lines,
         })
     }
 

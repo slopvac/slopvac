@@ -15,8 +15,8 @@ use std::io::{Cursor, Write};
 use common::{category, engine, rule, ruleset, settings, tokens};
 use serde_json::json;
 use slopvac_engine::{
-    BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason, binary_notice_comparisons,
-    binary_offset_steps, fix_document,
+    BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason,
+    binary_notice_comparisons, binary_offset_steps, fix_document,
 };
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, Extraction, Failure, ReadOutcome, Reply, Segment,
@@ -386,7 +386,10 @@ fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() 
         .collect();
     assert_eq!(origins(&doc), want);
     assert!(doc.findings.iter().all(|f| f.extent.is_none()));
-    assert!(steps <= 2 * LINES, "{steps} steps for {LINES} line findings");
+    assert!(
+        steps <= 2 * LINES,
+        "{steps} steps for {LINES} line findings"
+    );
 }
 
 #[test]

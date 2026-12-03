@@ -12,7 +12,8 @@
 //! whose decoder `slopvac-diagrams` has, and [`Engine::with_binary_extractors`] registers
 //! the others.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use slopvac_diagrams::{ExtractionStatus, Format as DiagramFormat, Fragment};
@@ -23,9 +24,10 @@ use slopvac_extract::{
 };
 use slopvac_model::{
     BomMode, ContextTag, Contexts, Finding, KebabName, NonEmptyString, Notice, NoticeData,
-    NoticeLevel, NoticeMessage, SegmentRange,
+    NoticeLevel, NoticeMessage, SegmentRange, Span,
 };
 
+use crate::directives::Lines;
 use crate::lint::{ChosenGenre, Counts, Engine, EngineError, Input, Kind, LintOutcome, notice};
 use crate::messages::{EngineNotice, EnginePhrase, EngineText};
 
@@ -437,39 +439,61 @@ fn no_source_effects(path: &str) -> Effects {
     }
 }
 
-/// Push each notice of `from` that `into` does not hold yet, in order.
-fn union(into: &mut Vec<Notice>, from: Vec<Notice>) {
-    for n in from {
-        if !into.iter().any(|m| {
-            work::compared();
-            *m == n
-        }) {
-            into.push(n);
+/// Notices in the order they were first added, each at most once. A hash of each notice
+/// indexes the list, so adding a notice compares it only with the few that share its hash.
+#[derive(Default)]
+struct NoticeSet {
+    list: Vec<Notice>,
+    by_hash: HashMap<u64, Vec<usize>>,
+}
+
+impl NoticeSet {
+    /// Add each notice of `from` that the set does not hold yet, in order.
+    fn extend(&mut self, from: Vec<Notice>) {
+        for n in from {
+            let slot = self.by_hash.entry(notice_hash(&n)).or_default();
+            let list = &self.list;
+            if slot.iter().any(|&i| {
+                work::compared();
+                list.get(i) == Some(&n)
+            }) {
+                continue;
+            }
+            slot.push(self.list.len());
+            self.list.push(n);
         }
+    }
+
+    fn into_vec(self) -> Vec<Notice> {
+        self.list
     }
 }
 
-/// The byte offset where 1-based `line` starts in `text`, with the line terminators of the
-/// positions contract (LF, CRLF and a lone CR).
-fn line_start(text: &str, line: usize) -> usize {
-    let bytes = text.as_bytes();
-    let mut seen = 1;
-    let mut i = 0;
-    while seen < line && i < bytes.len() {
-        work::stepped();
-        match bytes[i] {
-            b'\n' => seen += 1,
-            b'\r' => {
-                if bytes.get(i + 1) == Some(&b'\n') {
-                    i += 1;
-                }
-                seen += 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    i.min(text.len())
+/// A hash of the fields that make two notices equal. A field it leaves out only makes more
+/// notices share a hash: equality still decides.
+fn notice_hash(n: &Notice) -> u64 {
+    let mut h = DefaultHasher::new();
+    n.code.as_str().hash(&mut h);
+    std::mem::discriminant(&n.level).hash(&mut h);
+    n.message.as_str().hash(&mut h);
+    n.path.hash(&mut h);
+    n.data.hash(&mut h);
+    h.finish()
+}
+
+/// The byte offset in its segment of a finding with no range: the start of its `line`. It
+/// reads the line index of the segment's own lint run.
+fn line_offset(lines: &Lines<'_>, line: usize) -> usize {
+    work::stepped();
+    lines.start_or_end(line)
+}
+
+/// The physical byte range of `segment` in the container, as a report span.
+fn container_span(segment: &ValidSegment) -> Result<Span, EngineError> {
+    let span = segment.span();
+    let offset = |at: u64| usize::try_from(at).map_err(|e| EngineError::Internal(e.to_string()));
+    Span::new(offset(span.start())?, offset(span.end())?)
+        .map_err(|e| EngineError::Internal(e.to_string()))
 }
 
 /// The cut of `text` that genre detection reads: at most the size of a text document the
@@ -580,7 +604,9 @@ impl Engine {
             // `Empty`, or an outcome added later with no segments.
             _ => self.without_segments(input, Effects::default())?,
         };
-        union(&mut notices, skipped);
+        // One notice per skipped entry (plugin-protocol.md section 5.5.4), even when two
+        // entries render the same.
+        notices.extend(skipped);
         Ok((document, notices))
     }
 
@@ -628,9 +654,10 @@ impl Engine {
         let mut findings: Vec<(usize, Finding)> = Vec::new();
         let mut counts = Counts::default();
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        let mut unchecked = Vec::new();
-        let mut notices = Vec::new();
+        let mut unchecked = NoticeSet::default();
+        let mut notices = NoticeSet::default();
         for (ordinal, segment) in segments.iter().enumerate() {
+            let physical = container_span(segment)?;
             let mut text = Input::new(input.path, segment.text())
                 .with_kind(Kind::Markdown)
                 .with_bom(BomMode::Buffer);
@@ -649,18 +676,24 @@ impl Engine {
                     .iter()
                     .map(|t| t.as_str().to_owned()),
             );
-            union(&mut unchecked, document.unchecked);
-            union(&mut notices, linted.notices);
+            unchecked.extend(document.unchecked);
+            notices.extend(linted.notices);
             for mut finding in document.findings {
                 // A binary host takes no fix, and a finding with an origin carries none.
                 finding.fix = None;
-                let (start, end) = finding.extent.map_or_else(
-                    || {
-                        let at = line_start(segment.text(), finding.start.line());
+                // The match range moves to the origin, and `span` becomes the segment's
+                // physical span in the container. Line and column stay in the segment text
+                // (lint-report.md, Positions of a finding with an origin).
+                let (start, end) = match finding.extent.as_mut() {
+                    Some(extent) => {
+                        let local = std::mem::replace(&mut extent.span, physical);
+                        (local.start(), local.end())
+                    }
+                    None => {
+                        let at = line_offset(&linted.lines, finding.start.line());
                         (at, at)
-                    },
-                    |e| (e.span.start(), e.span.end()),
-                );
+                    }
+                };
                 let range = SegmentRange::new(start, end)
                     .map_err(|e| EngineError::Internal(e.to_string()))?;
                 finding.origin = Some(
@@ -686,9 +719,9 @@ impl Engine {
             contexts_seen,
             counts,
             findings.into_iter().map(|(_, f)| f).collect(),
-            unchecked,
+            unchecked.into_vec(),
         );
-        Ok((document, notices))
+        Ok((document, notices.into_vec()))
     }
 }
 
@@ -741,3 +774,29 @@ mod work {
 
 #[cfg(feature = "test-counters")]
 pub use work::{binary_notice_comparisons, binary_offset_steps};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A notice that differs from the others by its path.
+    fn note(i: usize) -> Notice {
+        notice(NoticeLevel::Info, &EngineNotice::BinaryNoSource).with_path(format!("f{i}.docx"))
+    }
+
+    #[test]
+    fn a_notice_set_keeps_the_first_of_equal_notices_in_order_with_linear_comparisons() {
+        const DISTINCT: usize = 5000;
+        let before = work::binary_notice_comparisons();
+        let mut set = NoticeSet::default();
+        set.extend((0..DISTINCT).map(note).collect());
+        set.extend((0..DISTINCT).rev().map(note).collect());
+        let compared = work::binary_notice_comparisons() - before;
+        assert_eq!(set.into_vec(), (0..DISTINCT).map(note).collect::<Vec<_>>());
+        // Each repeat compares with its first copy, and a hash collision costs one more.
+        assert!(
+            compared <= 2 * DISTINCT,
+            "{compared} comparisons for {DISTINCT} notices added twice"
+        );
+    }
+}
