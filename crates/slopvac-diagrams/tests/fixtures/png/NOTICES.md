@@ -1,6 +1,6 @@
 # Notices for the PNG fixtures
 
-Two fixtures here hold content from other projects. Each project keeps its
+Four fixtures here hold content from other projects. Each project keeps its
 copyright. `README.md` describes every fixture, and the full license texts are
 in `licenses/`.
 
@@ -31,3 +31,10 @@ in `licenses/`.
   - `excalidraw-smiley_embedded_v2.png`, from
     <https://github.com/excalidraw/excalidraw/blob/30a4c631a5e4ffc1c1f9dab6a54b6dca495bc676/packages/excalidraw/tests/fixtures/smiley_embedded_v2.png>,
     unchanged.
+  - `excalidraw-test_embedded_v1.png`, from
+    <https://github.com/excalidraw/excalidraw/blob/30a4c631a5e4ffc1c1f9dab6a54b6dca495bc676/packages/excalidraw/tests/fixtures/test_embedded_v1.png>,
+    unchanged.
+  - `excalidraw-smiley_embedded_v2-uncompressed-derived.png`, derived from
+    `smiley_embedded_v2.png`.
+- Changes: in the derived file, slopvac keeps the image chunks of the original and
+  rebuilds its `tEXt` chunk with the same scene in an uncompressed wrapper.
