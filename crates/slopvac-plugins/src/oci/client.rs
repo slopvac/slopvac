@@ -912,7 +912,7 @@ impl Client {
         match exists.status().as_u16() {
             200 => return Ok(desc),
             404 => {}
-            status => return Err(Self::deny_or_status(&head, status)),
+            status => return Err(Self::deny_or_status(&head, false, status)),
         }
         let start = format!("{base}/v2/{}/blobs/uploads/", r.repository);
         let resp = self.call(
@@ -978,7 +978,7 @@ impl Client {
             let seen = self.call(r, "pull,push", "HEAD", &head, &[], None)?;
             let status = seen.status().as_u16();
             if status != 200 {
-                return Err(Self::deny_or_status(&head, status));
+                return Err(Self::deny_or_status(&head, false, status));
             }
         }
         Ok(desc)
@@ -1034,7 +1034,7 @@ impl Client {
             )?;
             let status = seen.status().as_u16();
             if status != 200 {
-                return Err(Self::deny_or_status(&url, status));
+                return Err(Self::deny_or_status(&url, false, status));
             }
             check_declared_length(
                 &seen,
