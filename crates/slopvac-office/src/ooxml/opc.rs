@@ -18,9 +18,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use slopvac_extract::{ByteSpan, DeclineReason, Failure, Unsupported};
+use slopvac_extract::{ByteSpan, DeclineReason, Failure};
 
 use crate::error::{Check, ReadError, Result};
+use crate::extract::Output;
 use crate::limits::Limits;
 use crate::package::Package;
 use crate::xml::{Element, Node, parse_xml};
@@ -319,36 +320,35 @@ impl<'a> Opc<'a> {
         Ok((main, part))
     }
 
-    /// Every entry not read so far that may hold prose, in container order:
-    /// each entry that is not a directory and whose content type is neither in
+    /// Report every entry not read so far that may hold prose to `out`, in container
+    /// order: each entry that is not a directory and whose content type is neither in
     /// [`QUIET_TYPES`], nor in `quiet`, nor an image. A part of the generic
     /// `application/xml` type is named, because nothing in its type says it holds no prose.
-    pub(crate) fn unread(&self, quiet: &[&str]) -> Vec<Unsupported> {
-        self.package
-            .names()
-            .filter(|raw| !raw.ends_with(b"/"))
-            .map(String::from_utf8_lossy)
-            .filter(|name| !self.read.contains(&name.to_ascii_lowercase()))
-            .filter_map(|name| {
-                let content_type = self.content_type(&name);
-                let silent = content_type.is_some_and(|t| {
-                    let t = t.to_ascii_lowercase();
-                    t.starts_with("image/")
-                        || QUIET_TYPES
-                            .iter()
-                            .chain(quiet)
-                            .any(|q| q.eq_ignore_ascii_case(&t))
-                });
-                if silent {
-                    return None;
-                }
-                let entry = Unsupported::new(name.as_ref());
-                Some(match content_type {
-                    Some(t) if !t.is_empty() => entry.with_media_type(t),
-                    _ => entry,
-                })
-            })
-            .collect()
+    /// Each entry is charged as it is reported, and its content type is not copied to
+    /// compare it, so a long `Default` type that many entries share costs no copy each.
+    pub(crate) fn unread(
+        &self,
+        quiet: &[&str],
+        out: &mut Output,
+    ) -> std::result::Result<(), Failure> {
+        for raw in self.package.names().filter(|raw| !raw.ends_with(b"/")) {
+            let name = String::from_utf8_lossy(raw);
+            if self.read.contains(&name.to_ascii_lowercase()) {
+                continue;
+            }
+            let content_type = self.content_type(&name);
+            let silent = content_type.is_some_and(|t| {
+                t.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("image/"))
+                    || QUIET_TYPES
+                        .iter()
+                        .chain(quiet)
+                        .any(|q| q.eq_ignore_ascii_case(t))
+            });
+            if !silent {
+                out.skip(&name, content_type)?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether the package has an entry `name`, compared ASCII case-insensitively. The entry

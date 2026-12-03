@@ -321,8 +321,7 @@ impl Pptx {
             .unwrap_or_else(|| self.slides.iter().map(|(n, _)| *n).collect());
         let mut list = String::new();
         for (i, n) in numbers.iter().enumerate() {
-            write!(list, r#"<p:sldId id="{}" r:id="s{n}"/>"#, 256 + i)
-                .expect("write to a String");
+            write!(list, r#"<p:sldId id="{}" r:id="s{n}"/>"#, 256 + i).expect("write to a String");
         }
         let presentation = self.presentation.clone().unwrap_or_else(|| {
             format!("<p:presentation{NS}><p:sldIdLst>{list}</p:sldIdLst></p:presentation>")

@@ -18,6 +18,12 @@ use crate::ooxml::{docx, pptx};
 /// The context tag of every segment: Office text is prose.
 const CONTEXT: &str = "prose";
 
+/// The longest media type a skipped entry reports, in bytes: two names of 127 characters
+/// and the slash between them, the longest type RFC 6838 section 4.2 allows. The package
+/// states its own content types, and one `Default` may name thousands of entries, so a
+/// longer type is left out of the report rather than copied into each entry.
+const MAX_MEDIA_TYPE_BYTES: usize = 255;
+
 impl From<ReadError> for Failure {
     /// A reader refusal as the contract outcome: a budget keeps its `data.budget` name and
     /// limit, an encrypted entry is `binary-encrypted`, and every other refusal is
@@ -195,10 +201,18 @@ impl Output {
         Ok(())
     }
 
-    /// Add a skipped entry.
-    pub(crate) fn skip(&mut self, entry: Unsupported) -> Result<(), Failure> {
+    /// Add a skipped entry for `part`, with its media type when it has a non-empty one of
+    /// at most [`MAX_MEDIA_TYPE_BYTES`]. The entry is charged before it is built, so the
+    /// entries held never pass the segment budget, and each holds at most a part name
+    /// within its budget and a media type within the bound.
+    pub(crate) fn skip(&mut self, part: &str, media_type: Option<&str>) -> Result<(), Failure> {
         self.charge_entry()?;
-        Self::check_part(&entry.part)?;
+        Self::check_part(part)?;
+        let entry = Unsupported::new(part);
+        let entry = match media_type {
+            Some(t) if !t.is_empty() && t.len() <= MAX_MEDIA_TYPE_BYTES => entry.with_media_type(t),
+            _ => entry,
+        };
         self.unsupported.push(entry);
         Ok(())
     }
@@ -223,7 +237,7 @@ mod tests {
     use slopvac_extract::{BinaryFormat, BudgetName, Failure};
     use zip::write::{SimpleFileOptions, ZipWriter};
 
-    use super::{OutputLimits, run};
+    use super::{MAX_MEDIA_TYPE_BYTES, Output, OutputLimits, run};
     use crate::limits::Limits;
 
     /// A docx whose body holds the paragraphs `texts`.
@@ -299,5 +313,33 @@ mod tests {
                 limit: 8,
             })
         );
+    }
+
+    /// A skipped entry is charged before it is built, and it keeps a media type of up to
+    /// the bound, not one past it.
+    #[test]
+    fn a_skipped_entry_is_charged_and_keeps_a_media_type_within_the_bound() {
+        let mut out = Output::new(OutputLimits {
+            segments: 3,
+            text_bytes: 0,
+        });
+        let at = "a".repeat(MAX_MEDIA_TYPE_BYTES);
+        let past = "a".repeat(MAX_MEDIA_TYPE_BYTES + 1);
+        assert_eq!(out.skip("a", Some(&at)), Ok(()));
+        assert_eq!(out.skip("b", Some(&past)), Ok(()));
+        assert_eq!(out.skip("c", Some("")), Ok(()));
+        assert_eq!(
+            out.skip("d", Some("text/plain")),
+            Err(Failure::Budget {
+                budget: BudgetName::Segments,
+                limit: 3,
+            })
+        );
+        let kept: Vec<Option<usize>> = out
+            .unsupported
+            .iter()
+            .map(|u| u.media_type.as_ref().map(String::len))
+            .collect();
+        assert_eq!(kept, [Some(MAX_MEDIA_TYPE_BYTES), None, None]);
     }
 }

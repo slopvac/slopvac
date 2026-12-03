@@ -161,10 +161,7 @@ pub(crate) fn read(
             }
         }
     }
-    for entry in opc.unread(QUIET) {
-        out.skip(entry)?;
-    }
-    Ok(())
+    opc.unread(QUIET, out)
 }
 
 /// Require every slide relationship of `rels` to name an existing internal part of the

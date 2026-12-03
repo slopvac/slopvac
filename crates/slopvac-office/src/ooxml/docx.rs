@@ -115,10 +115,7 @@ pub(crate) fn read(
             walk(&part, &doc, doc.root(), role, out)?;
         }
     }
-    for entry in opc.unread(QUIET) {
-        out.skip(entry)?;
-    }
-    Ok(())
+    opc.unread(QUIET, out)
 }
 
 /// Parse `part` and check that its root is `w:<root>`.
