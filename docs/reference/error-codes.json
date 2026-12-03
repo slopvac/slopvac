@@ -25,6 +25,38 @@
       "summary": "A bare rule id that more than one plugin ships."
     },
     {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-encrypted",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A binary container is encrypted or protected by a password."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-format-mismatch",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "The bytes of a binary file do not match the format its name gives."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-input-declined",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A binary extractor declined a whole document."
+    },
+    {
+      "catalog": "slopvac-engine-notices",
+      "code": "binary-no-source",
+      "kind": "notice",
+      "retired": false,
+      "source": "EngineNotice",
+      "summary": "A binary container holds no embedded source."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "cache-tampered",
       "kind": "error",

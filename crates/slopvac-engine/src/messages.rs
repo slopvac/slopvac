@@ -21,6 +21,13 @@ reason_helpers! {
 pub(crate) fn detector(name: &str) -> EngineText {
     EngineText::DuplicateDetector { name: name.into() }
 }
+pub(crate) fn binary_unsupported(format: Option<&str>) -> EngineText {
+    format.map_or(EngineText::BinaryNotBinary, |format| {
+        EngineText::BinaryUnsupported {
+            format: format.into(),
+        }
+    })
+}
 pub(crate) fn rule_match(
     rule: &slopvac_model::RuleId,
     source: &slopvac_text::TextError,
@@ -208,6 +215,34 @@ pub(crate) enum EngineText {
         #[count]
         limit: usize,
     },
+    /// No extractor of the engine reads a binary format, or slopvac reads none of it.
+    #[code("engine-binary-unsupported")]
+    #[text("no extractor reads the {format} format, so the file is not checked")]
+    BinaryUnsupported { format: String },
+    /// A file handed to the binary pipeline has a name that gives no binary format.
+    #[code("engine-binary-not-binary")]
+    #[text("the file name gives no binary format, so the file is not a binary input")]
+    BinaryNotBinary,
+    /// A binary file breaks its format.
+    #[code("engine-binary-malformed")]
+    #[text("{reason}; the file was not checked")]
+    BinaryMalformed { reason: String },
+    /// Reading a binary file reached a limit.
+    #[code("engine-binary-budget")]
+    #[text("the {budget} limit of {limit} was reached; the file was not checked")]
+    BinaryBudget {
+        budget: String,
+        #[count]
+        limit: u64,
+    },
+    /// A binary extractor returned output that the shared validator refused.
+    #[code("engine-binary-output-invalid")]
+    #[text("the extractor returned invalid output ({reason}); the file was not checked")]
+    BinaryOutputInvalid { reason: String },
+    /// A binary extractor skipped a part of the file.
+    #[code("engine-binary-part-skipped")]
+    #[text("the part {part} holds content that no extractor reads, so it was skipped")]
+    BinaryPartSkipped { part: String },
     /// A terms file failed.
     #[code("engine-terms-error")]
     #[text("terms file: {reason}")]
@@ -868,6 +903,26 @@ pub(crate) enum EnginePhrase {
     #[code("engine-preparsed-mismatch")]
     #[text("a preparsed document was read from other text or another kind of file")]
     PreparsedMismatch,
+    /// Two binary extractors handed to one engine read the same format.
+    #[code("engine-binary-extractor-twice")]
+    #[text("two binary extractors read the same format")]
+    BinaryExtractorTwice,
+    /// A finding of a binary segment has a range outside the segment text.
+    #[code("engine-binary-range")]
+    #[text("a finding's range is not inside the text of its segment")]
+    BinaryRange,
+    /// A binary extractor reported malformed bytes without a reason.
+    #[code("engine-binary-not-read")]
+    #[text("the extractor could not read the bytes of the file")]
+    BinaryNotRead,
+    /// The host description of the decline reason `unknown-format`.
+    #[code("engine-binary-declined-format")]
+    #[text("the extractor does not read this format")]
+    BinaryDeclinedFormat,
+    /// The host description of the decline reason `variant-unsupported`.
+    #[code("engine-binary-declined-variant")]
+    #[text("the extractor reads this format, but not this variant of it")]
+    BinaryDeclinedVariant,
 }
 
 impl EnginePhrase {
@@ -970,6 +1025,22 @@ pub(crate) enum EngineNotice {
     #[code("fix-html-unavailable")]
     #[notice("{path}: fixes are not applied in HTML files")]
     FixHtmlUnavailable { path: String },
+    /// A binary container holds no embedded source.
+    #[code("binary-no-source")]
+    #[notice("the file holds no embedded diagram source")]
+    BinaryNoSource,
+    /// The bytes of a binary file do not match the format its name gives.
+    #[code("binary-format-mismatch")]
+    #[notice("the bytes of the file do not match the format its name gives, so it was not checked")]
+    BinaryFormatMismatch,
+    /// A binary container is encrypted or protected by a password.
+    #[code("binary-encrypted")]
+    #[notice("the file is encrypted or protected by a password, so it was not checked")]
+    BinaryEncrypted,
+    /// A binary extractor declined a whole document.
+    #[code("binary-input-declined")]
+    #[notice("{reason}, so the file was not checked")]
+    BinaryInputDeclined { reason: String },
     /// Valid diagram content is unsupported.
     #[code($unsupported)]
     #[notice("{reason}; the diagram was not checked")]

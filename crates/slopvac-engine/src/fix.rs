@@ -101,6 +101,10 @@ pub enum SkipReason {
     /// other than a newline or a tab. A lint run drops such a fix, so this refuses only a
     /// fix that a caller built itself.
     UnsafeReplacement,
+    /// The finding is in a segment of a binary host (it has an `origin`). A binary host takes
+    /// no edit (positions.md section Binary hosts), and a lint run drops such a fix, so this
+    /// refuses only a fix that a caller built itself.
+    BinaryHost,
 }
 
 /// A finding with a fix that was not applied.
@@ -209,6 +213,10 @@ pub fn fix_document(
     };
     for (at, finding) in doc.findings.iter().enumerate() {
         let Some(fix) = &finding.fix else { continue };
+        if finding.origin.is_some() {
+            skipped.push((at, skip(finding, SkipReason::BinaryHost)));
+            continue;
+        }
         if refuse {
             skipped.push((at, skip(finding, SkipReason::Protected)));
             continue;

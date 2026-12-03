@@ -51,6 +51,7 @@
     reason = "TEMPORARY: burn-down in slopvac-8l4.3.50"
 )]
 
+mod binary;
 mod capitalization;
 pub mod cases;
 mod comments;
@@ -79,6 +80,7 @@ mod structure;
 mod tagging;
 mod terms;
 
+pub use binary::{BinaryExtractor, BinaryInput};
 pub use commit::{AclCheckFailed, MAX_FILE_BYTES, Refusal, Root, RootChanged, Step};
 pub use diagrams::{
     DiagramChecker, DiagramHit, DiagramInput, DiagramRule, SignalChecker, diagram_rule_set,

@@ -1,0 +1,620 @@
+//! Binary hosts through `Engine::lint_binary`: detection, the native extractor adapter, the
+//! per-segment lint and the origin of each finding.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+#![allow(missing_docs, reason = "test crate: nothing public to document")]
+
+mod common;
+
+use std::io::{Cursor, Write};
+
+use common::{category, engine, ruleset, settings, tokens};
+use serde_json::json;
+use slopvac_engine::{
+    BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason, fix_document,
+};
+use slopvac_extract::{
+    BinaryFormat, BudgetName, ByteSpan, Extraction, Failure, ReadOutcome, Reply, Segment,
+    Unsupported,
+};
+use slopvac_model::{Document, Edit, Fix, Notice, NoticeLevel, Span};
+use zip::CompressionMethod;
+use zip::write::{SimpleFileOptions, ZipWriter};
+
+const DOCX_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+const PPTX_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
+const SYNTHETIC_DRAWIO: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/synthetic.drawio.png");
+
+/// The bytes the stub extractor tests hand to the engine. Every stub span fits inside.
+const BYTES: &[u8] = b"0123456789";
+
+/// An extractor that answers every file with one reply.
+struct Stub {
+    formats: Vec<BinaryFormat>,
+    reply: Reply,
+}
+
+impl BinaryExtractor for Stub {
+    fn formats(&self) -> &[BinaryFormat] {
+        &self.formats
+    }
+
+    fn extract(&self, _format: BinaryFormat, _bytes: &[u8]) -> Reply {
+        self.reply.clone()
+    }
+}
+
+fn segment(locator: &str, text: &str) -> Segment {
+    Segment::new(
+        "word/document.xml",
+        locator,
+        ByteSpan::new(0, 10),
+        text,
+        "prose",
+        "body",
+    )
+}
+
+fn extracted(segments: Vec<Segment>) -> Reply {
+    Reply::Read(Extraction::new(
+        ReadOutcome::Extracted,
+        segments,
+        Vec::new(),
+    ))
+}
+
+fn dull() -> serde_json::Value {
+    tokens("dull", "leverage", &json!({}))
+}
+
+/// An engine with the `leverage` rule and a stub that reads docx with `reply`.
+fn docx_engine(reply: Reply) -> Engine {
+    engine(&[dull()])
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply,
+        })])
+        .unwrap()
+}
+
+fn lint_docx(reply: Reply) -> (Document, Vec<Notice>) {
+    docx_engine(reply)
+        .lint_binary(&BinaryInput::new("docs/guide.docx", BYTES).with_format(BinaryFormat::Docx))
+        .unwrap()
+}
+
+/// `(segment id, local start, local end)` of each finding.
+fn origins(doc: &Document) -> Vec<(String, usize, usize)> {
+    doc.findings
+        .iter()
+        .map(|f| {
+            let o = f
+                .origin
+                .as_ref()
+                .expect("a binary-host finding has an origin");
+            (
+                o.segment().as_str().to_owned(),
+                o.range().start(),
+                o.range().end(),
+            )
+        })
+        .collect()
+}
+
+fn codes(notices: &[Notice]) -> Vec<(&str, NoticeLevel)> {
+    notices.iter().map(|n| (n.code.as_str(), n.level)).collect()
+}
+
+/// A ZIP package of stored entries.
+fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in entries {
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(data).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn content_types(main: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"{main}\"/></Types>"
+    )
+}
+
+fn ooxml(main: &str) -> Vec<u8> {
+    zip(&[("[Content_Types].xml", content_types(main).as_bytes())])
+}
+
+// --- Per-segment lint (lead ruling Q1) ---
+
+#[test]
+fn a_disable_directive_in_one_segment_leaves_the_same_finding_in_another_reported() {
+    let (doc, _) = lint_docx(extracted(vec![
+        segment("p[1]", "<!-- slopvac-disable -->\n\nPlease leverage it."),
+        segment("p[2]", "Please leverage it."),
+    ]));
+    assert_eq!(origins(&doc), [("s2".to_owned(), 7, 15)]);
+}
+
+#[test]
+fn each_finding_carries_the_origin_of_its_segment_in_local_coordinates() {
+    let (doc, _) = lint_docx(extracted(vec![
+        segment("p[1]", "We leverage."),
+        segment("p%2", "Then leverage again."),
+    ]));
+    assert_eq!(
+        origins(&doc),
+        [("s1".to_owned(), 3, 11), ("s2".to_owned(), 5, 13)]
+    );
+    let second = doc.findings[1].origin.as_ref().unwrap();
+    assert_eq!(second.locator().as_str(), "p%252");
+    assert_eq!(second.label().as_str(), "p%2");
+    // Line and column are local to the segment too.
+    assert_eq!(
+        (doc.findings[1].start.line(), doc.findings[1].start.column()),
+        (1, 6)
+    );
+    for f in &doc.findings {
+        assert!(f.fix.is_none(), "a binary-host finding takes no fix");
+        f.validate().unwrap();
+    }
+}
+
+#[test]
+fn the_same_text_in_two_segments_gives_the_same_local_span_and_distinct_origins() {
+    let (doc, _) = lint_docx(extracted(vec![
+        segment("p[1]", "We leverage."),
+        segment("p[2]", "We leverage."),
+    ]));
+    let [a, b] = [&doc.findings[0], &doc.findings[1]];
+    assert_eq!(a.extent, b.extent);
+    let (oa, ob) = (a.origin.as_ref().unwrap(), b.origin.as_ref().unwrap());
+    assert_eq!(oa.range(), ob.range());
+    assert_ne!(oa.segment(), ob.segment());
+    assert_ne!(oa.locator(), ob.locator());
+}
+
+#[test]
+fn a_label_over_256_code_points_is_cut_and_a_line_separator_is_a_space() {
+    let long = format!("a\u{2028}{}", "b".repeat(300));
+    let (doc, _) = lint_docx(extracted(vec![segment(&long, "We leverage.")]));
+    let origin = doc.findings[0].origin.as_ref().unwrap();
+    let want: String = format!("a {}", "b".repeat(254));
+    assert_eq!(origin.label().as_str(), want);
+    assert_eq!(origin.label().as_str().chars().count(), 256);
+    assert!(origin.locator().as_str().starts_with("a%E2%80%A8b"));
+}
+
+// --- One document per container (lead ruling Q3) ---
+
+#[test]
+fn findings_are_sorted_by_segment_then_position_and_words_are_summed() {
+    let (doc, _) = lint_docx(extracted(vec![
+        segment("p[1]", "Leverage this, then leverage that."),
+        segment("p[2]", "We leverage."),
+    ]));
+    assert_eq!(
+        origins(&doc),
+        [
+            ("s1".to_owned(), 0, 8),
+            ("s1".to_owned(), 20, 28),
+            ("s2".to_owned(), 3, 11)
+        ]
+    );
+    assert_eq!(doc.words, 5 + 2);
+    assert_eq!(doc.path.as_str(), "docs/guide.docx");
+}
+
+#[test]
+fn a_one_segment_container_matches_the_text_path_for_the_same_text() {
+    let text = "Please leverage it.\n\nWe leverage the leverage.\n";
+    let (binary, _) = lint_docx(extracted(vec![segment("p[1]", text)]));
+    let plain = engine(&[dull()])
+        .lint(&Input::markdown("docs/guide.docx", text))
+        .unwrap();
+    let key = |d: &Document| {
+        d.findings
+            .iter()
+            .map(|f| {
+                (
+                    f.rule_id.clone(),
+                    f.severity,
+                    f.message.clone(),
+                    f.start,
+                    f.extent,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(key(&binary), key(&plain));
+    assert!(!binary.findings.is_empty());
+    assert_eq!(binary.words, plain.words);
+    assert_eq!(binary.score, plain.score);
+    assert_eq!(binary.gate, plain.gate);
+    assert_eq!(binary.per_100_words, plain.per_100_words);
+}
+
+#[test]
+fn an_empty_container_is_a_document_with_no_words_and_no_findings() {
+    let (doc, notices) = lint_docx(Reply::Read(Extraction::new(
+        ReadOutcome::Empty,
+        Vec::new(),
+        Vec::new(),
+    )));
+    assert_eq!((doc.words, doc.findings.len()), (0, 0));
+    assert!(doc.unchecked.is_empty());
+    assert!(notices.is_empty());
+}
+
+#[test]
+fn a_no_source_container_is_empty_with_its_notice_decided_by_the_name() {
+    let no_source = || Reply::Read(Extraction::new(ReadOutcome::NoSource, vec![], vec![]));
+    // A docx name promises no source, so the notice is info and the run stays complete.
+    let (doc, notices) = lint_docx(no_source());
+    assert_eq!((doc.words, doc.findings.len()), (0, 0));
+    assert!(doc.unchecked.is_empty());
+    assert_eq!(codes(&notices), [("binary-no-source", NoticeLevel::Info)]);
+    // A .drawio.png promises one, so the document is unchecked.
+    let doc = Engine::new(vec![ruleset(vec![category("cat", &[dull()])])], settings())
+        .unwrap()
+        .lint_binary(&BinaryInput::new("flow.drawio.png", &png_without_source()))
+        .unwrap()
+        .0;
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("binary-no-source", NoticeLevel::Warning)]
+    );
+    assert_eq!(doc.words, 0);
+}
+
+/// The synthetic draw.io PNG with the keyword of its source chunk changed, so it is a valid
+/// PNG that holds no known source. The CRC covers the keyword, so it is recomputed.
+fn png_without_source() -> Vec<u8> {
+    let mut bytes = SYNTHETIC_DRAWIO.to_vec();
+    // The `mxfile` chunk: length at 33, type at 37, data from 41.
+    assert_eq!(&bytes[37..41], b"tEXt");
+    assert_eq!(&bytes[41..47], b"mxfile");
+    bytes[41..47].copy_from_slice(b"Mxfile");
+    let len = u32::from_be_bytes(bytes[33..37].try_into().unwrap()) as usize;
+    let crc = crc32(&bytes[37..41 + len]);
+    bytes[41 + len..45 + len].copy_from_slice(&crc.to_be_bytes());
+    bytes
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFF_u32;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn skipped_parts_are_info_notices_naming_the_part() {
+    let reply = Reply::Read(Extraction::new(
+        ReadOutcome::Extracted,
+        vec![segment("p[1]", "We leverage.")],
+        vec![Unsupported::new("word/embeddings/oleObject1.bin")],
+    ));
+    let (doc, notices) = lint_docx(reply);
+    assert!(doc.unchecked.is_empty());
+    assert_eq!(
+        codes(&notices),
+        [("extract-unsupported", NoticeLevel::Info)]
+    );
+    assert_eq!(notices[0].data["document"], json!("docs/guide.docx"));
+    assert_eq!(
+        notices[0].data["kind"],
+        json!("word/embeddings/oleObject1.bin")
+    );
+    assert!(
+        notices[0]
+            .message
+            .as_str()
+            .contains("word/embeddings/oleObject1.bin")
+    );
+}
+
+// --- Genre (lead ruling Q2) ---
+
+#[test]
+fn the_declared_genre_holds_for_every_segment() {
+    let mut per_document = settings();
+    per_document.genre_assignments = Some(Vec::new());
+    let only = json!({"contexts": {"only": ["security"]}});
+    let rules = [tokens("gated", "leverage", &only)];
+    let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
+        .unwrap()
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(vec![
+                segment("p[1]", "We leverage."),
+                segment("p[2]", "They leverage."),
+            ]),
+        })])
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES)
+        .with_format(BinaryFormat::Docx)
+        .with_declared_genre("security");
+    let (doc, _) = engine.lint_binary(&input).unwrap();
+    assert_eq!(doc.genre.id.as_str(), "security");
+    assert_eq!(origins(&doc).len(), 2);
+}
+
+// --- Extractor outcomes and the validator ---
+
+#[test]
+fn output_the_validator_refuses_leaves_the_document_unchecked() {
+    let (doc, _) = lint_docx(extracted(vec![
+        segment("p[1]", "One."),
+        segment("p[1]", "Two."),
+    ]));
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("extract-output-invalid", NoticeLevel::Warning)]
+    );
+    assert!(doc.findings.is_empty());
+}
+
+#[test]
+fn an_extractor_budget_failure_names_the_budget_and_limit() {
+    let (doc, _) = lint_docx(Reply::Failed(Failure::Budget {
+        budget: BudgetName::Segments,
+        limit: 1_000_000,
+    }));
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("extract-budget", NoticeLevel::Warning)]
+    );
+    assert_eq!(doc.unchecked[0].data["budget"], json!("segments"));
+    assert_eq!(doc.unchecked[0].data["limit"], json!(1_000_000));
+}
+
+#[test]
+fn an_extractor_failure_keeps_its_code() {
+    for (failure, code) in [
+        (Failure::Encrypted, "binary-encrypted"),
+        (Failure::Malformed, "extract-malformed"),
+        (
+            Failure::Declined(slopvac_extract::DeclineReason::VariantUnsupported),
+            "binary-input-declined",
+        ),
+    ] {
+        let (doc, _) = lint_docx(Reply::Failed(failure));
+        assert_eq!(codes(&doc.unchecked), [(code, NoticeLevel::Warning)]);
+        assert_eq!(doc.unchecked[0].path.as_deref(), Some("docs/guide.docx"));
+    }
+}
+
+#[test]
+fn two_extractors_for_one_format_are_refused() {
+    let stub = || -> Box<dyn BinaryExtractor> {
+        Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(Vec::new()),
+        })
+    };
+    let err = engine(&[dull()])
+        .with_binary_extractors(vec![stub(), stub()])
+        .err()
+        .expect("a format two extractors read is refused");
+    assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
+    let builtin = engine(&[dull()]).with_binary_extractors(vec![Box::new(Stub {
+        formats: vec![BinaryFormat::DrawioPng],
+        reply: extracted(Vec::new()),
+    })]);
+    assert!(builtin.is_err(), "the built-in extractor reads drawio-png");
+}
+
+// --- Detection ---
+
+fn detect(path: &str, bytes: &[u8]) -> Result<(Document, Vec<Notice>), EngineError> {
+    engine(&[dull()]).lint_binary(&BinaryInput::new(path, bytes))
+}
+
+#[test]
+fn a_format_no_extractor_reads_is_unsupported_with_its_id() {
+    let err = detect("guide.DOCX", &ooxml(DOCX_MAIN)).unwrap_err();
+    assert_eq!(
+        err,
+        EngineError::Unsupported {
+            format: Some("docx")
+        }
+    );
+    assert!(err.to_string().contains("docx"));
+}
+
+#[test]
+fn an_odf_template_maps_to_the_document_format() {
+    let ott = zip(&[(
+        "mimetype",
+        b"application/vnd.oasis.opendocument.text-template",
+    )]);
+    let err = detect("letter.ott", &ott).unwrap_err();
+    assert_eq!(
+        err,
+        EngineError::Unsupported {
+            format: Some("odt")
+        }
+    );
+}
+
+#[test]
+fn a_stored_epub_mimetype_wins_over_content_types_and_the_name() {
+    let both = zip(&[
+        ("mimetype", b"application/epub+zip"),
+        ("[Content_Types].xml", content_types(DOCX_MAIN).as_bytes()),
+    ]);
+    let err = detect("book.docx", &both).unwrap_err();
+    assert_eq!(
+        err,
+        EngineError::Unsupported {
+            format: Some("epub")
+        }
+    );
+}
+
+#[test]
+fn a_name_outside_the_format_table_is_not_a_binary_input() {
+    let err = detect("notes.txt", &ooxml(DOCX_MAIN)).unwrap_err();
+    assert_eq!(err, EngineError::Unsupported { format: None });
+}
+
+#[test]
+fn bytes_that_disagree_with_the_name_are_a_format_mismatch() {
+    let cases: [(&str, Vec<u8>); 4] = [
+        ("a.docx", ooxml(PPTX_MAIN)),
+        ("a.docx", zip(&[("word/document.xml", b"<w/>")])),
+        ("a.docx", b"plain text".to_vec()),
+        (
+            "a.odt",
+            zip(&[(
+                "mimetype",
+                b"application/vnd.oasis.opendocument.spreadsheet",
+            )]),
+        ),
+    ];
+    for (path, bytes) in cases {
+        let (doc, notices) = detect(path, &bytes).unwrap();
+        assert_eq!(
+            codes(&doc.unchecked),
+            [("binary-format-mismatch", NoticeLevel::Warning)],
+            "{path}"
+        );
+        assert!(notices.is_empty());
+        assert_eq!((doc.words, doc.findings.len()), (0, 0));
+    }
+}
+
+#[test]
+fn a_content_types_part_that_was_not_read_is_no_match() {
+    // `[Content_Types].xml` that does not parse: the main type is unread, not absent.
+    let broken = zip(&[("[Content_Types].xml", b"<Types")]);
+    let (doc, _) = detect("a.docx", &broken).unwrap();
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("binary-format-mismatch", NoticeLevel::Warning)]
+    );
+}
+
+#[test]
+fn an_office_name_on_a_compound_file_is_encrypted() {
+    let (doc, _) = detect("a.docx", b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1rest").unwrap();
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("binary-encrypted", NoticeLevel::Warning)]
+    );
+}
+
+#[test]
+fn a_plain_png_without_a_source_is_an_info_notice() {
+    let (doc, notices) = detect("figure.PNG", &png_without_source()).unwrap();
+    assert!(doc.unchecked.is_empty());
+    assert_eq!(codes(&notices), [("binary-no-source", NoticeLevel::Info)]);
+    assert_eq!(notices[0].path.as_deref(), Some("figure.PNG"));
+}
+
+#[test]
+fn a_malformed_plain_png_leaves_the_document_unchecked() {
+    let mut bytes = SYNTHETIC_DRAWIO.to_vec();
+    bytes[45] ^= 0xFF;
+    let (doc, notices) = detect("figure.png", &bytes).unwrap();
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("extract-malformed", NoticeLevel::Warning)]
+    );
+    assert!(notices.is_empty());
+}
+
+// --- The built-in PNG adapter, on a real draw.io file ---
+
+#[test]
+fn a_drawio_png_lints_each_label_with_its_origin() {
+    let rules = [tokens("greet", "hello", &json!({}))];
+    for path in ["flow.drawio.png", "figure.png"] {
+        let (doc, _) = engine(&rules)
+            .lint_binary(&BinaryInput::new(path, SYNTHETIC_DRAWIO))
+            .unwrap();
+        assert!(doc.unchecked.is_empty(), "{path}: {:?}", doc.unchecked);
+        assert_eq!(origins(&doc), [("s3".to_owned(), 0, 5)], "{path}");
+        let origin = doc.findings[0].origin.as_ref().unwrap();
+        assert_eq!(origin.locator().as_str(), "drawio/Page-1/edge[4]");
+        assert_eq!(doc.findings[0].matched_text, "hello");
+        assert_eq!(doc.words, 4, "Alice, Bob & Co, hello");
+    }
+}
+
+#[test]
+fn a_drawio_png_finding_matches_the_text_path_for_its_label() {
+    let rules = [tokens("greet", "hello", &json!({}))];
+    let engine = engine(&rules);
+    let (binary, _) = engine
+        .lint_binary(&BinaryInput::new("flow.drawio.png", SYNTHETIC_DRAWIO))
+        .unwrap();
+    let plain = engine
+        .lint(&Input::markdown("flow.drawio.png", "hello"))
+        .unwrap();
+    let key = |d: &Document| {
+        d.findings
+            .iter()
+            .map(|f| (f.rule_id.clone(), f.severity, f.message.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(key(&binary), key(&plain));
+}
+
+#[test]
+fn excalidraw_and_plantuml_pngs_have_no_extractor_yet() {
+    let excalidraw: &[u8] = include_bytes!(
+        "../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png"
+    );
+    let err = detect("board.excalidraw.png", excalidraw).unwrap_err();
+    assert_eq!(
+        err,
+        EngineError::Unsupported {
+            format: Some("excalidraw-png")
+        }
+    );
+}
+
+// --- Fix ---
+
+#[test]
+fn fix_refuses_a_finding_of_a_binary_host() {
+    let (mut doc, _) = lint_docx(extracted(vec![segment("p[1]", "We leverage.")]));
+    let finding = &mut doc.findings[0];
+    finding.fix = Some(
+        Fix::new(vec![Edit {
+            span: Span::new(3, 11).unwrap(),
+            text: "use".to_owned(),
+        }])
+        .unwrap(),
+    );
+    let engine = engine(&[dull()]);
+    let report = fix_document(
+        &engine,
+        &Input::markdown("a.md", "We leverage."),
+        &doc,
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::BinaryHost);
+    assert_eq!(report.text, "We leverage.");
+}
