@@ -1191,7 +1191,8 @@ const STYLE: &str = "schema_version = 3\ndescription = \"S.\"\n";
 const GENRE: &str = "schema_version: 3\nid: g\n";
 
 /// The `provides` table and the files of a data plugin with a rule and one file of every kind
-/// that lint does not apply. The table lists the kinds in another order than the notice does.
+/// it may provide. Lint applies the rule and the tagger and none of the others. The table lists
+/// the kinds in another order than the notice does.
 fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
     (
         "blocklists = [\"blocklists/b.yml\"]\ntaggers = [\"taggers/t.yaml\"]\n\
@@ -1219,8 +1220,8 @@ fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
     )
 }
 
-/// The notice text for plugin `acme` with a file of every kind.
-const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, genre, terms, tagger, blocklist \
+/// The notice text for plugin `acme` with a file of every kind: every kind but the tagger.
+const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, genre, terms, blocklist \
                                that this run does not apply, so their checks did not run";
 
 /// The notices of `report` with the code [`NOT_APPLIED`].
@@ -1251,8 +1252,9 @@ fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<Str
 }
 
 /// A synced data plugin that provides a style, a genre, a terms file, a tagger and a blocklist
-/// gets one warning notice that lists the kinds in the fixed order. Its rule still reports, the
-/// report fits the published schema, stderr carries the notice's text, and the run exits 2.
+/// gets one warning notice that lists the kinds the run does not apply, which leaves out the
+/// tagger, in the fixed order. Its rule still reports, the report fits the published schema,
+/// stderr carries the notice's text, and the run exits 2.
 #[test]
 fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
     let sandbox = Sandbox::new();
@@ -1267,7 +1269,7 @@ fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_
             "code": NOT_APPLIED,
             "level": "warning",
             "message": EVERY_KIND_TEXT,
-            "data": {"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]},
+            "data": {"plugin": "acme", "kinds": ["style", "genre", "terms", "blocklist"]},
         })],
         "{report}"
     );
@@ -1452,7 +1454,7 @@ fn explain_config_json_lists_the_content_not_applied_and_exits_0() {
     let document: Value = serde_json::from_str(&stdout).expect("a JSON document");
     assert_eq!(
         document["content_not_applied"],
-        json!([{"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]}]),
+        json!([{"plugin": "acme", "kinds": ["style", "genre", "terms", "blocklist"]}]),
         "{document}"
     );
     let errors = schema_errors(&support::explain_config_validator(), &document);
