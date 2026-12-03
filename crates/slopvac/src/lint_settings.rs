@@ -1024,17 +1024,37 @@ fn category_is_off(resolved: &Resolved, category: &CategoryKey<'_>) -> bool {
         .is_some_and(|named| engine_level(named.level) == Some(Level::Off))
 }
 
-/// The score weight of a category: 0 when the layers set the category to off, otherwise the
-/// weight at `paths`, or `None` to keep the weight of the rule data.
+/// The score weight of a category: 0 when the command line or the layers turn the category
+/// off, otherwise the weight at `paths`, or `None` to keep the weight of the rule data.
 fn category_weight<'a>(
     resolved: &'a Resolved,
     category: &CategoryKey<'_>,
     paths: &[Vec<&'a str>],
+    off_on_the_command_line: bool,
 ) -> Option<f64> {
-    if category_is_off(resolved, category) {
+    if off_on_the_command_line || category_is_off(resolved, category) {
         return Some(0.0);
     }
     resolved.get_by_any(paths).and_then(Json::as_f64)
+}
+
+/// Whether `--disable` or `--category` turns the whole category off: `--disable` names it, or
+/// a `--category` list names neither the category nor a rule in it. A rule that either flag
+/// names turns off at most that rule or the rest of its category, never the whole category.
+fn turned_off_on_the_command_line(
+    disabled: &[Selected],
+    only: &[Selected],
+    category: &CategoryName,
+    rules: &[slopvac_rules::LoadedRule],
+) -> bool {
+    let disabled_whole = disabled
+        .iter()
+        .any(|n| matches!(n, Selected::Category(c) if c == category));
+    let selected = |n: &Selected| match n {
+        Selected::Category(c) => c == category,
+        Selected::Rule(r) => rules.iter().any(|rule| rule.id() == r),
+    };
+    disabled_whole || (!only.is_empty() && !only.iter().any(selected))
 }
 
 /// What the layers say about the level of one rule.
@@ -1189,12 +1209,14 @@ fn build_keyed(
         };
         let floor = category_floor(resolved, &key);
         // An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
-        // M7), so it weighs 0 whatever weight a layer gives it. Its dials get the weight and
-        // no level: the engine takes a category level as the level of each rule without one,
-        // so `off` there would also turn off the category's judgement rules, and a category
-        // entry never sets a judgement rule's level (see `layered_level`). The other rules of
-        // the category are off through `rule_levels` below.
-        let weight = category_weight(resolved, &key, &field("weight"));
+        // M7), so it weighs 0 whatever weight a layer gives it. That holds for a category that
+        // the layers set off and for one that `--disable` or `--category` turns off. Its dials
+        // get the weight and no level: the engine takes a category level as the level of each
+        // rule without one, so `off` there would also turn off the category's judgement rules,
+        // and a category entry never sets a judgement rule's level (see `layered_level`). The
+        // other rules of the category are off through `rule_levels` below.
+        let off = turned_off_on_the_command_line(&disabled, &only, &reported, category.rules());
+        let weight = category_weight(resolved, &key, &field("weight"), off);
         settings.categories.insert(
             reported.clone(),
             CategoryDials::default()

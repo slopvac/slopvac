@@ -308,7 +308,8 @@ pub(crate) fn render(catalog: &Catalog) -> String {
         enable_directive().into(),
         String::new(),
         "Weight is how much the findings of a category count in the score, before a config \
-         changes it. A category that a config or style sets to off has weight 0."
+         changes it. A category that a config or style sets to off, or that `--disable` or \
+         `--category` turns off, has weight 0."
             .into(),
         String::new(),
         "## Checked rules".into(),
