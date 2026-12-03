@@ -423,6 +423,8 @@ fn percent_decode(bytes: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use crate::{ExtractionStatus, Format, Role, extract, extract_bytes};
 
     const COMPRESSED: &str = "jU9bCgMhDDxN/tXcoPbx1UMIBlqIRqJb7O3r1oWWwkI/ApOZTJgB9KlfNJTbVSIx4AnQq0ibKHVPzODMPQIewTkzBtx5R7Vv1ZSglNs/BjcNj8ALTcZLKkq1Uhx8HpnmRW1P3i5UlhxpfWABD9sD0kZ9N4T9DjHAp+BYfvq/AA==";
@@ -564,8 +566,16 @@ mod tests {
 
     /// One page whose only label is the internal entity `&e;`, declared as `Expanded`.
     const ENTITY_FILE: &str = "<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// The page of `ENTITY_FILE`, with an external identifier before the internal subset.
+    const EXTERNAL_ENTITY_FILE: &str = "<!DOCTYPE mxfile SYSTEM \"mxfile.dtd\" [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
     /// A DOCTYPE that declares nothing, before a page whose one label is `Kept`.
     const DOCTYPE_FILE: &str = "<!DOCTYPE mxfile><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// The page of `DOCTYPE_FILE` with no DOCTYPE.
+    const KEPT_PAGE: &str = "<mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// The DOCTYPE that draw.io writes at the top of every SVG export.
+    const SVG_DOCTYPE: &str = "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">";
+    /// The `content` attribute of an SVG export: the escaped page of `KEPT_PAGE`.
+    const EXPORT_CONTENT: &str = "&lt;mxfile&gt;&lt;diagram name=&quot;P&quot;&gt;&lt;mxGraphModel&gt;&lt;root&gt;&lt;mxCell id=&quot;2&quot; value=&quot;Kept&quot; vertex=&quot;1&quot;/&gt;&lt;/root&gt;&lt;/mxGraphModel&gt;&lt;/diagram&gt;&lt;/mxfile&gt;";
 
     /// Assert that `ex` was refused as invalid XML and kept no fragment.
     fn refused(ex: &crate::Extraction, name: &str) {
@@ -577,41 +587,163 @@ mod tests {
         assert_eq!(ex.fragments, [], "{name}");
     }
 
+    /// Assert that `ex`, extracted from `src`, read the one label `Kept`.
+    fn kept(ex: &crate::Extraction, src: &str, name: &str) {
+        assert_eq!(ex.status, ExtractionStatus::Ok, "{name}");
+        let labels: Vec<_> = ex
+            .fragments
+            .iter()
+            .map(|f| {
+                f.text
+                    .clone()
+                    .unwrap_or_else(|| src[f.span.clone()].to_string())
+            })
+            .collect();
+        assert_eq!(labels, ["Kept"], "{name}");
+    }
+
+    /// Escape `inner` into the `content` attribute of an SVG export.
+    fn svg_with_content(inner: &str) -> String {
+        let escaped = inner
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
+        format!("<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{escaped}\"/>")
+    }
+
+    /// An SVG export whose prolog holds `doctype` and whose one label is `label`.
+    fn svg_export(doctype: &str, label: &str) -> String {
+        let content = EXPORT_CONTENT.replace("Kept", label);
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{doctype}\n<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{content}\"/>"
+        )
+    }
+
+    #[rstest]
+    #[case::internal_subset(ENTITY_FILE)]
+    #[case::external_id_and_internal_subset(EXTERNAL_ENTITY_FILE)]
+    fn a_plain_file_with_an_internal_subset_is_refused(#[case] src: &str) {
+        refused(&extract(Format::Drawio, src, 0), src);
+    }
+
+    /// The DOCTYPE is blanked before the parse, so the label keeps its exact span.
     #[test]
-    fn a_plain_file_with_a_doctype_or_an_internal_entity_is_refused() {
-        refused(&extract(Format::Drawio, ENTITY_FILE, 0), "entity");
-        refused(&extract(Format::Drawio, DOCTYPE_FILE, 0), "doctype");
+    fn a_plain_file_with_a_bare_doctype_is_read_with_exact_spans() {
+        let ex = extract(Format::Drawio, DOCTYPE_FILE, 3);
+        kept(&ex, DOCTYPE_FILE, "bare");
+        let start = DOCTYPE_FILE.find("Kept").unwrap() + 3;
+        assert_eq!(ex.fragments[0].span, start..start + "Kept".len());
+        assert!(ex.fragments[0].fixable());
+    }
+
+    #[rstest]
+    #[case::internal_subset(ENTITY_FILE)]
+    #[case::external_id_and_internal_subset(EXTERNAL_ENTITY_FILE)]
+    fn an_svg_content_attribute_with_an_internal_subset_is_refused(#[case] inner: &str) {
+        refused(
+            &extract(Format::DrawioSvg, &svg_with_content(inner), 0),
+            inner,
+        );
     }
 
     #[test]
-    fn an_svg_content_attribute_with_a_doctype_is_refused() {
-        for (name, inner) in [("entity", ENTITY_FILE), ("doctype", DOCTYPE_FILE)] {
-            let escaped = inner
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-                .replace('"', "&quot;");
-            let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{escaped}\"/>");
-            refused(&extract(Format::DrawioSvg, &svg, 0), name);
+    fn an_svg_content_attribute_with_a_bare_doctype_is_read() {
+        let svg = svg_with_content(DOCTYPE_FILE);
+        kept(&extract(Format::DrawioSvg, &svg, 0), &svg, "content");
+    }
+
+    /// draw.io writes the SVG 1.1 DOCTYPE at the top of every SVG export. It has only an
+    /// external identifier, so it is skipped and the export is read.
+    #[test]
+    fn an_svg_export_with_the_svg_doctype_is_read() {
+        let svg = svg_export(SVG_DOCTYPE, "Kept");
+        let ex = extract(Format::DrawioSvg, &svg, 5);
+        kept(&ex, &svg, "export");
+        let start = svg.find(EXPORT_CONTENT).unwrap() + 5;
+        assert_eq!(ex.fragments[0].span, start..start + EXPORT_CONTENT.len());
+    }
+
+    #[rstest]
+    #[case::internal_subset("<!DOCTYPE svg [<!ENTITY e \"Expanded\">]>")]
+    #[case::external_id_and_internal_subset(
+        "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [<!ENTITY e \"Expanded\">]>"
+    )]
+    fn an_svg_export_with_an_internal_subset_is_refused(#[case] doctype: &str) {
+        refused(
+            &extract(Format::DrawioSvg, &svg_export(doctype, "&e;"), 0),
+            doctype,
+        );
+    }
+
+    /// The external DTD exists and declares `e`, but nothing reads it: a literal label is
+    /// read and a reference to `e` stays undefined.
+    #[test]
+    fn an_external_dtd_is_never_read() {
+        let dtd = std::env::temp_dir().join(format!(
+            "slopvac-diagrams-external-dtd-{}.dtd",
+            std::process::id()
+        ));
+        std::fs::write(&dtd, "<!ENTITY e \"Expanded\">").unwrap();
+        let file_url = format!("file://{}", dtd.display());
+        let results: Vec<_> = [file_url.as_str(), "http://192.0.2.1/mxfile.dtd"]
+            .into_iter()
+            .map(|system| {
+                let doctype = format!("<!DOCTYPE mxfile SYSTEM \"{system}\">");
+                let literal = format!("{doctype}{KEPT_PAGE}");
+                let entity = format!("{doctype}{}", KEPT_PAGE.replace("Kept", "&e;"));
+                let read = extract(Format::Drawio, &literal, 0);
+                (
+                    system.to_string(),
+                    literal,
+                    read,
+                    extract(Format::Drawio, &entity, 0),
+                )
+            })
+            .collect();
+        std::fs::remove_file(&dtd).unwrap();
+        for (system, literal, read, entity) in &results {
+            kept(read, literal, system);
+            refused(entity, system);
         }
     }
 
-    /// draw.io writes this DOCTYPE at the top of every SVG export. It declares no entity,
-    /// but the reader refuses every DOCTYPE, so such a file is not read.
-    #[test]
-    fn an_svg_export_with_the_svg_doctype_is_refused() {
-        let inner = "&lt;mxfile&gt;&lt;diagram name=&quot;P&quot;&gt;&lt;mxGraphModel&gt;&lt;root&gt;&lt;mxCell id=&quot;2&quot; value=&quot;Kept&quot; vertex=&quot;1&quot;/&gt;&lt;/root&gt;&lt;/mxGraphModel&gt;&lt;/diagram&gt;&lt;/mxfile&gt;";
-        let svg = format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{inner}\"/>"
-        );
-        refused(&extract(Format::DrawioSvg, &svg, 0), "export");
-        let without = svg.replace(
-            "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">",
-            "",
-        );
-        let ex = extract(Format::DrawioSvg, &without, 0);
-        assert_eq!(ex.status, ExtractionStatus::Ok);
-        assert_eq!(ex.fragments.len(), 1);
+    #[rstest]
+    #[case::brackets_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"a[b>c]d.dtd\">")]
+    #[case::brackets_in_a_single_quoted_literal(
+        "<!DOCTYPE mxfile PUBLIC '-//X//DTD mxfile//EN' 'y]>[.dtd'>"
+    )]
+    #[case::space_before_the_close("<!DOCTYPE mxfile SYSTEM \"m.dtd\" >")]
+    #[case::a_comment_first("<!-- <!DOCTYPE x [<!ENTITY e \"x\">]> --><!DOCTYPE mxfile>")]
+    #[case::a_declaration_and_an_instruction_first(
+        "<?xml version=\"1.0\"?>\n<?app a=\"[>\"?>\n<!DOCTYPE mxfile>\n"
+    )]
+    fn a_doctype_without_an_internal_subset_is_skipped(#[case] prolog: &str) {
+        let src = format!("{prolog}{KEPT_PAGE}");
+        kept(&extract(Format::Drawio, &src, 0), &src, prolog);
+    }
+
+    #[rstest]
+    #[case::a_second_doctype("<!DOCTYPE mxfile><!DOCTYPE mxfile>", "")]
+    #[case::a_second_doctype_with_a_subset(
+        "<!DOCTYPE mxfile>\n<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]>",
+        ""
+    )]
+    #[case::a_doctype_after_the_root("", "<!DOCTYPE mxfile>")]
+    #[case::a_subset_after_a_quoted_close(
+        "<!DOCTYPE mxfile SYSTEM \"]>\" [<!ENTITY e \"x\">]>",
+        ""
+    )]
+    #[case::an_unclosed_literal("<!DOCTYPE mxfile SYSTEM \"m.dtd>", "")]
+    #[case::no_space_after_the_keyword("<!DOCTYPEmxfile>", "")]
+    #[case::a_keyword_without_a_literal("<!DOCTYPE mxfile SYSTEM>", "")]
+    #[case::an_unknown_keyword("<!DOCTYPE mxfile LOCAL \"m.dtd\">", "")]
+    fn a_doctype_the_prolog_scan_does_not_skip_is_refused(
+        #[case] prolog: &str,
+        #[case] epilogue: &str,
+    ) {
+        let src = format!("{prolog}{KEPT_PAGE}{epilogue}");
+        refused(&extract(Format::Drawio, &src, 0), &src);
     }
 }
 
@@ -623,6 +755,7 @@ mod limit_tests {
     use base64::engine::general_purpose::STANDARD;
     use flate2::Compression;
     use flate2::write::DeflateEncoder;
+    use rstest::rstest;
 
     use super::*;
 
@@ -659,13 +792,25 @@ mod limit_tests {
         format!("<mxfile>{body}</mxfile>")
     }
 
-    #[test]
-    fn a_compressed_page_with_a_doctype_is_refused() {
-        let page =
-            format!("<!DOCTYPE m [<!ENTITY e \"Expanded\">]>{}", model(1)).replace("L0", "&e;");
+    #[rstest]
+    #[case::internal_subset("<!DOCTYPE m [<!ENTITY e \"Expanded\">]>")]
+    #[case::external_id_and_internal_subset(
+        "<!DOCTYPE m SYSTEM \"m.dtd\" [<!ENTITY e \"Expanded\">]>"
+    )]
+    fn a_compressed_page_with_an_internal_subset_is_refused(#[case] doctype: &str) {
+        let page = format!("{doctype}{}", model(1)).replace("L0", "&e;");
         let ex = extract_xml(&file(&[compressed_page(&page)]), 0);
         assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
         assert_eq!(ex.fragments, []);
+    }
+
+    #[test]
+    fn a_compressed_page_with_an_external_doctype_is_read() {
+        let page = format!("<!DOCTYPE mxGraphModel SYSTEM \"m.dtd\">{}", model(1));
+        let ex = extract_xml(&file(&[compressed_page(&page)]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        let texts: Vec<_> = ex.fragments.iter().map(|f| f.text.as_deref()).collect();
+        assert_eq!(texts, [Some("L0")]);
     }
 
     #[test]

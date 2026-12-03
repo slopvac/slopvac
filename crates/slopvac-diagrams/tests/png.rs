@@ -496,19 +496,37 @@ fn percent(xml: &str) -> Vec<u8> {
 
 /// One page whose only label is the internal entity `&e;`, declared as `Expanded`.
 const ENTITY_FILE: &str = "<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+/// The page of `ENTITY_FILE`, with an external identifier before the internal subset.
+const EXTERNAL_ENTITY_FILE: &str = "<!DOCTYPE mxfile SYSTEM \"mxfile.dtd\" [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
 /// A DOCTYPE that declares nothing, before a page whose one label is `Kept`.
 const DOCTYPE_FILE: &str = "<!DOCTYPE mxfile><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+/// A DOCTYPE with only an external identifier, before the page of `DOCTYPE_FILE`.
+const EXTERNAL_DOCTYPE_FILE: &str = "<?xml version=\"1.0\"?>\n<!DOCTYPE mxfile PUBLIC \"-//X//DTD mxfile//EN\" \"http://192.0.2.1/mxfile[1].dtd\">\n<mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
 
 #[rstest]
 #[case::text_entity(text("mxfile", &percent(ENTITY_FILE)))]
-#[case::text_doctype(text("mxfile", &percent(DOCTYPE_FILE)))]
+#[case::text_external_entity(text("mxfile", &percent(EXTERNAL_ENTITY_FILE)))]
 #[case::ztxt_entity(ztxt("mxfile", 0, &zlib(&percent(ENTITY_FILE))))]
+#[case::ztxt_external_entity(ztxt("mxfile", 0, &zlib(&percent(EXTERNAL_ENTITY_FILE))))]
 #[case::itxt_entity(itxt("mxfile", 0, 0, &percent(ENTITY_FILE)))]
 #[case::itxt_compressed_entity(itxt("mxfile", 1, 0, &zlib(&percent(ENTITY_FILE))))]
-fn an_mxfile_with_a_doctype_or_an_internal_entity_is_refused(#[case] source: Vec<u8>) {
+#[case::itxt_compressed_external_entity(itxt("mxfile", 1, 0, &zlib(&percent(EXTERNAL_ENTITY_FILE))))]
+fn an_mxfile_with_an_internal_subset_is_refused(#[case] source: Vec<u8>) {
     let ex = drawio(&png(&[source]), 0);
     assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
     assert_eq!(ex.fragments, []);
+}
+
+#[rstest]
+#[case::text_bare(text("mxfile", &percent(DOCTYPE_FILE)))]
+#[case::text_external(text("mxfile", &percent(EXTERNAL_DOCTYPE_FILE)))]
+#[case::ztxt_external(ztxt("mxfile", 0, &zlib(&percent(EXTERNAL_DOCTYPE_FILE))))]
+#[case::itxt_compressed_external(itxt("mxfile", 1, 0, &zlib(&percent(EXTERNAL_DOCTYPE_FILE))))]
+fn an_mxfile_with_a_doctype_without_an_internal_subset_is_read(#[case] source: Vec<u8>) {
+    let ex = drawio(&png(&[source]), 0);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    let texts: Vec<_> = ex.fragments.iter().map(|f| f.text.as_deref()).collect();
+    assert_eq!(texts, [Some("Kept")]);
 }
 
 fn idat_with_bad_crc() -> Vec<u8> {
