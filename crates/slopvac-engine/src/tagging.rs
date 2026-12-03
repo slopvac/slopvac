@@ -502,7 +502,7 @@ pub(crate) fn tag_budget(source_len: usize) -> usize {
 pub(crate) struct SegmentContextTagger<'a>(pub(crate) &'a str);
 
 impl Tagger for SegmentContextTagger<'_> {
-    fn id(&self) -> &str {
+    fn id(&self) -> &'static str {
         "segment-context"
     }
 
