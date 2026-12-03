@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use slopvac_messages::Catalog;
 use slopvac_model::{
     ContextTag, Origin, OriginLabel, OriginLocator, SegmentId, SegmentRange, is_slug,
 };
@@ -77,6 +78,12 @@ pub enum FieldFault {
 }
 
 impl FieldFault {
+    /// The stable code of the phrase that describes this fault, such as
+    /// `extract-fault-role-length`.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        Catalog::code(&self.phrase())
+    }
     const fn phrase(self) -> ExtractPhrase {
         match self {
             Self::PartEmpty => ExtractPhrase::PartEmpty,

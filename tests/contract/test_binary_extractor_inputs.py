@@ -18,6 +18,7 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -33,6 +34,11 @@ DOCX_MAIN = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 )
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
+RELS_TYPE = "application/vnd.openxmlformats-package.relationships+xml"
+PACKAGE_RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+STRICT_OFFICE_DOCUMENT = (
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
+)
 
 
 def _zip(entries: dict[str, bytes]) -> bytes:
@@ -43,9 +49,11 @@ def _zip(entries: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-def _content_types() -> bytes:
+def _content_types(*, rels: bool = False) -> bytes:
+    default = f'<Default Extension="rels" ContentType="{RELS_TYPE}"/>' if rels else ""
     return (
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        f"{default}"
         f'<Override PartName="/word/document.xml" ContentType="{DOCX_MAIN}"/>'
         "</Types>"
     ).encode()
@@ -163,9 +171,25 @@ def _read_cfb_streams(data: bytes) -> dict[str, bytes]:
 
 
 def _strict_docx() -> bytes:
-    """A Strict Open XML document: the strict namespace marks the variant."""
+    """A Strict Open XML document: the strict namespace marks the variant.
+
+    The package relationship points at the main part, as in every real package, so an
+    extractor that follows relationships finds the Strict part before it checks the namespace.
+    """
     body = f'<w:document xmlns:w="{STRICT_NS}"><w:body/></w:document>'.encode()
-    return _zip({"[Content_Types].xml": _content_types(), "word/document.xml": body})
+    relationships = (
+        f'<Relationships xmlns="{PACKAGE_RELS_NS}">'
+        f'<Relationship Id="rId1" Type="{STRICT_OFFICE_DOCUMENT}" '
+        'Target="word/document.xml"/>'
+        "</Relationships>"
+    ).encode()
+    return _zip(
+        {
+            "[Content_Types].xml": _content_types(rels=True),
+            "_rels/.rels": relationships,
+            "word/document.xml": body,
+        }
+    )
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:
@@ -330,6 +354,29 @@ def test_the_builders_make_the_failures_they_claim() -> None:
     assert png.startswith(b"\x89PNG\r\n\x1a\n")
     assert b"tEXt" not in png
     assert b"iTXt" not in png
+
+
+def test_the_strict_package_relationship_resolves_to_the_strict_main_part() -> None:
+    case = next(c for c in CASES if c["id"] == "strict-docx")
+    data = base64.b64decode(case["document"]["bytes"], validate=True)
+    package = zipfile.ZipFile(io.BytesIO(data))
+    types = ElementTree.fromstring(package.read("[Content_Types].xml"))
+    ns = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+    defaults = {
+        d.get("Extension"): d.get("ContentType") for d in types.iter(f"{ns}Default")
+    }
+    assert defaults["rels"] == RELS_TYPE
+    rels = ElementTree.fromstring(package.read("_rels/.rels"))
+    rel_ns = f"{{{PACKAGE_RELS_NS}}}"
+    main = [
+        r
+        for r in rels.iter(f"{rel_ns}Relationship")
+        if r.get("Type") == STRICT_OFFICE_DOCUMENT
+    ]
+    assert len(main) == 1
+    target = main[0].get("Target")
+    assert target == "word/document.xml"
+    assert STRICT_NS.encode() in package.read(target)
 
 
 if __name__ == "__main__":
