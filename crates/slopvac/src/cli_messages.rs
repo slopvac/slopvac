@@ -386,7 +386,7 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --category`.
     #[code("cli-help-lint-category")]
     #[text(
-        "Run only these categories. Repeatable. A category left out counts for nothing in the score."
+        "Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score."
     )]
     HelpLintCategory,
     /// Help for `lint --diff-base`.
