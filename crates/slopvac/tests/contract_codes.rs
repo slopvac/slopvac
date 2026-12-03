@@ -89,6 +89,7 @@ const PACK_MESSAGE_SUBSET: &[&str] = &[
 const RUN_ERROR_SUBSET: &[&str] = &[
     "plugins-trust-inputs-failed",
     "plugins-store-failed",
+    "lock-provenance-downgrade",
     "plugins-add-no-config",
     "plugins-add-inherited",
     "plugins-config-write-failed",

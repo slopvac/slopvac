@@ -4,13 +4,13 @@
 //! `terms.allow` already reaches the engine as `Settings::allowed_words`. `terms.files` and
 //! `terms.blocklists` are paths relative to the file that holds the value
 //! (docs/contract/config.md), so each is resolved against that file's directory. Every engine
-//! the CLI builds, for `lint` and for the language server, goes through [`build_engine`].
+//! the CLI builds, for `lint` and for the language server, goes through `build_engine`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value as Json;
-use slopvac_config::Resolved;
+use slopvac_config::{ConfigLayer, Resolved};
 use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
@@ -28,7 +28,7 @@ fn refusal(message: &TermsMessage) -> CliError {
 }
 
 /// An `engine-unavailable` error whose detail is `detail`.
-fn engine_unavailable(detail: String) -> CliError {
+pub(crate) fn engine_unavailable(detail: String) -> CliError {
     refusal(&TermsMessage::EngineUnavailable { detail })
 }
 
@@ -56,9 +56,14 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     // The paths are relative to the file that holds the value: the directory of the config
-    // file, or the project root when no file is known. A built-in style names no files.
-    let base = match resolved.source(&path).and_then(|s| s.file.as_deref()) {
-        Some(file) if file.starts_with("preset:") => return Vec::new(),
+    // file, or the project root when no file is known. A style lives in a plugin, outside the
+    // project root, so a value from the style layer names no files. The layer decides, never
+    // the file name: a local config may sit in a directory named `plugin:<id>`.
+    let source = resolved.source(&path);
+    if source.is_some_and(|s| s.layer == ConfigLayer::Style) {
+        return Vec::new();
+    }
+    let base = match source.and_then(|s| s.file.as_deref()) {
         Some(file) => root
             .join(file)
             .parent()
@@ -121,23 +126,26 @@ fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> C
     CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
 }
 
-/// Build the engine for `sets` and `settings` with the project's terms and blocklists.
+/// Build the engine for `sets` and `settings` with the project's terms and blocklists, and the
+/// genres and taggers of `context`, or the built-in ones when it is `None`.
 ///
 /// # Errors
 /// `terms-invalid` for a terms file or blocklist that cannot be read or is malformed, and
 /// `engine-unavailable` when the engine cannot be built.
-pub fn build_engine(
+pub(crate) fn build_engine(
+    context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
     cwd: &Path,
 ) -> Result<Engine, CliError> {
-    build_engine_reading(sets, settings, terms, cwd, &TermsFile::load)
+    build_engine_reading(context, sets, settings, terms, cwd, &TermsFile::load)
 }
 
 /// [`build_engine`] with the terms file read passed in, so a test can change a file between
 /// the one read and anything that would read it again.
 fn build_engine_reading(
+    context: Option<&crate::rule_catalog::RunContext>,
     sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
@@ -159,7 +167,7 @@ fn build_engine_reading(
         blocklist.merge(loaded);
     }
     let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
-    let mut engine = Engine::new_shared(sets, settings).map_err(unavailable)?;
+    let mut engine = crate::rule_catalog::engine(context, sets, settings).map_err(unavailable)?;
     if !terms.files.is_empty() {
         engine = engine.with_term_entries(entries);
     }
@@ -183,6 +191,110 @@ mod tests {
     use slopvac_engine::Input;
 
     const SENTINEL: &str = "SENTINEL-NOT-A-TERMS-FILE {{{";
+
+    /// A local config in a directory named `plugin:local` names its files on disk, so its
+    /// `terms.files` and `terms.blocklists` stay, resolved against that directory. Its
+    /// `ConfigSource.file` starts with `plugin:`, the form a plugin file also takes.
+    #[cfg(unix)]
+    #[test]
+    fn a_local_config_under_a_plugin_colon_directory_keeps_its_terms() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let base = root.join("plugin:local");
+        std::fs::create_dir(&base).expect("base dir");
+        std::fs::write(
+            base.join("base.toml"),
+            "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\nblocklists = [\"block.toml\"]\n",
+        )
+        .expect("base config");
+        let config = root.join("slopvac.toml");
+        std::fs::write(
+            &config,
+            format!(
+                "schema_version = 3\nextends = [\"{}\"]\n",
+                base.join("base.toml").display()
+            ),
+        )
+        .expect("config");
+        let loaded =
+            slopvac_config::load(&config, lint_settings::presets()).expect("the config loads");
+        let resolved = lint_settings::resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &lint_settings::DocumentLayers::default(),
+        );
+        let file = resolved
+            .source(&["terms", "files"])
+            .and_then(|s| s.file.clone());
+        assert_eq!(file.as_deref(), Some("plugin:local/base.toml"));
+        assert_eq!(
+            inputs(&resolved, &root),
+            TermInputs {
+                files: vec![base.join("terms.toml")],
+                blocklists: vec![base.join("block.toml")],
+            }
+        );
+    }
+
+    /// Presets with one style, `house`, whose `terms.files` and `terms.blocklists` come from a
+    /// style file inside a plugin, in layer `style`.
+    struct HouseStyle;
+
+    impl slopvac_config::Presets for HouseStyle {
+        fn style(&self, name: &str) -> Option<Vec<slopvac_config::Setting>> {
+            let setting = |key: &str, value: &str| slopvac_config::Setting {
+                path: vec!["terms".to_owned(), key.to_owned()],
+                value: serde_json::json!([value]),
+                source: slopvac_config::ConfigSource {
+                    layer: ConfigLayer::Style,
+                    file: Some("plugin:acme/styles/house.toml".to_owned()),
+                    line: std::num::NonZeroUsize::new(1),
+                    column: std::num::NonZeroUsize::new(1),
+                },
+            };
+            (name == "house").then(|| {
+                vec![
+                    setting("files", "terms.toml"),
+                    setting("blocklists", "block.toml"),
+                ]
+            })
+        }
+
+        fn genre_chain(&self, _name: &str) -> Vec<Vec<slopvac_config::Setting>> {
+            Vec::new()
+        }
+
+        fn pack_config(&self, _name: &str) -> Option<slopvac_config::PackFile> {
+            None
+        }
+    }
+
+    /// A style lives in a plugin, outside the project root, so the `terms.files` and
+    /// `terms.blocklists` that a style sets name no files.
+    #[test]
+    fn the_terms_files_and_blocklists_of_a_style_are_skipped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let config = root.join("slopvac.toml");
+        std::fs::write(&config, "schema_version = 3\nstyles = [\"house\"]\n").expect("config");
+        let presets = HouseStyle;
+        let loaded = slopvac_config::load(&config, &presets).expect("the config loads");
+        let resolved = loaded.resolve(
+            Path::new("doc.md"),
+            &slopvac_config::Inputs {
+                presets: &presets,
+                front_matter: &[],
+                directives: &[],
+                cli: &[],
+                env: &[],
+            },
+        );
+        for key in ["files", "blocklists"] {
+            let source = resolved.source(&["terms", key]).expect("the style sets it");
+            assert_eq!(source.layer, ConfigLayer::Style, "terms.{key}");
+        }
+        assert_eq!(inputs(&resolved, &root), TermInputs::default());
+    }
 
     #[test]
     fn a_validated_terms_file_is_not_read_again() {
@@ -214,6 +326,7 @@ mod tests {
             loaded
         };
         let engine = build_engine_reading(
+            None,
             catalog.into_sets(),
             settings,
             &inputs,

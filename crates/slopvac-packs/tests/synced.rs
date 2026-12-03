@@ -1274,6 +1274,25 @@ fn a_synced_plugin_registers_its_taggers_after_the_core_ones() {
     let ids: Vec<&str> = packs.taggers().map(|t| t.id.as_str()).collect();
     assert_eq!(ids.len(), Packs::core().unwrap().taggers().count() + 1);
     assert_eq!(ids.last(), Some(&"t"));
+
+    // The run's registry holds the engine's built-in taggers, then the plugin's, by bare id.
+    let registry = packs.tag_registry().unwrap();
+    let built_in = slopvac_context::builtin_registry().unwrap();
+    let mut expected = built_in.ids();
+    expected.push("t");
+    assert_eq!(registry.ids(), expected);
+    assert!(registry.emitted_tags().contains(&"acme-tag"));
+}
+
+/// A run over the core alone gets the engine's built-in taggers.
+#[test]
+fn the_core_alone_gives_the_built_in_taggers() {
+    let packs = Packs::core().unwrap();
+
+    assert_eq!(
+        packs.tag_registry().unwrap().ids(),
+        slopvac_context::builtin_registry().unwrap().ids()
+    );
 }
 
 // Policies section 1.9: an authored tagger pattern over 8,192 bytes is refused with the code

@@ -22,6 +22,7 @@ use crate::lock::{
 use crate::messages::cli::{CliText, Redacted, Reported, RunError};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
+use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
@@ -33,7 +34,9 @@ use crate::trust::{
     NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
     VerifiedPlugin,
 };
-use crate::update::{AddError, LISTING_BUDGET_BYTES, Outcome, Updater, list_candidates};
+use crate::update::{
+    AddError, LISTING_BUDGET_BYTES, Outcome, UpdateError, Updater, list_candidates,
+};
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
 ///
@@ -248,6 +251,12 @@ pub struct Runner<'a> {
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
     host_api: Option<u64>,
+    /// `update` fails to write the lock, when a test sets it.
+    #[cfg(feature = "test-support")]
+    lock_write_fault: bool,
+    /// The hooks at the provenance record's guard, when a test sets them.
+    #[cfg(feature = "test-support")]
+    provenance_hooks: crate::provenance::ProvenanceHooks,
 }
 
 impl<'a> Runner<'a> {
@@ -277,6 +286,10 @@ impl<'a> Runner<'a> {
             project_config: None,
             #[cfg(feature = "test-support")]
             host_api: None,
+            #[cfg(feature = "test-support")]
+            lock_write_fault: false,
+            #[cfg(feature = "test-support")]
+            provenance_hooks: crate::provenance::ProvenanceHooks::default(),
         }
     }
 
@@ -377,8 +390,55 @@ impl<'a> Runner<'a> {
         self
     }
 
+    /// Test seam: `update` fails to write the lock ([`Updater::with_lock_write_fault`]). Not
+    /// part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_update_lock_write_fault(mut self) -> Self {
+        self.lock_write_fault = true;
+        self
+    }
+
+    /// Test seam: run `hooks` at the provenance record's guard
+    /// ([`ProvenanceStore::with_hooks`]). Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_provenance_hooks(mut self, hooks: crate::provenance::ProvenanceHooks) -> Self {
+        self.provenance_hooks = hooks;
+        self
+    }
+
     fn trust_store(&self) -> TrustStore {
         TrustStore::open(&self.dirs.state_dir)
+    }
+
+    fn provenance_store(&self) -> ProvenanceStore {
+        let store = ProvenanceStore::open(&self.dirs.state_dir);
+        #[cfg(feature = "test-support")]
+        let store = store.with_hooks(self.provenance_hooks.clone());
+        store
+    }
+
+    /// [`Self::locked_code`], refused with `lock-provenance-downgrade` when the entry is below
+    /// the provenance floor of its id, unless `allow_downgrade` (plugins.md, section 7). The
+    /// record is read under its write guard and must be valid even with `allow_downgrade`. The
+    /// caller keeps the returned guard until it has recorded trust, so no other command moves
+    /// the floor in between.
+    fn locked_code_above_floor(
+        &self,
+        id: &str,
+        allow_downgrade: bool,
+    ) -> Result<(LockedPack, HeldRecord), RunError> {
+        let pack = self.locked_code(id)?;
+        let held = self
+            .provenance_store()
+            .hold()
+            .map_err(|e| provenance_failed(&e))?;
+        held.check(&self.dirs.project_root, [&pack], allow_downgrade)
+            .map_err(|e| provenance_failed(&e))?;
+        Ok((pack, held))
     }
 
     /// The gate that the host spawns through, built over `vp`, and the spec to hash. A managed
@@ -527,6 +587,17 @@ fn path_arg() -> Arg {
         .help(render(&CliText::ArgPath))
 }
 
+/// The flag that accepts a lock entry below its provenance floor.
+const ALLOW_PROVENANCE_DOWNGRADE: &str = "allow-provenance-downgrade";
+
+/// `--allow-provenance-downgrade`, of `sync`, `trust` and `update` (plugins.md, section 7).
+fn allow_provenance_downgrade() -> Arg {
+    Arg::new(ALLOW_PROVENANCE_DOWNGRADE)
+        .long(ALLOW_PROVENANCE_DOWNGRADE)
+        .action(ArgAction::SetTrue)
+        .help(render(&CliText::ArgAllowProvenanceDowngrade))
+}
+
 /// The `plugins` command group.
 #[must_use]
 pub fn command() -> Command {
@@ -561,18 +632,24 @@ pub fn command() -> Command {
                         .help(render(&CliText::ArgIndex)),
                 ),
         )
-        .subcommand(sub("sync", &CliText::HelpSync))
+        .subcommand(sub("sync", &CliText::HelpSync).arg(allow_provenance_downgrade()))
         .subcommand(sub("status", &CliText::HelpStatus))
         .subcommand(sub("outdated", &CliText::HelpOutdated))
         .subcommand(
-            sub("update", &CliText::HelpUpdate).arg(
-                Arg::new("id")
-                    .num_args(0..)
-                    .action(ArgAction::Append)
-                    .help(render(&CliText::ArgIds)),
-            ),
+            sub("update", &CliText::HelpUpdate)
+                .arg(
+                    Arg::new("id")
+                        .num_args(0..)
+                        .action(ArgAction::Append)
+                        .help(render(&CliText::ArgIds)),
+                )
+                .arg(allow_provenance_downgrade()),
         )
-        .subcommand(sub("trust", &CliText::HelpTrust).arg(arg("id", &CliText::ArgId)))
+        .subcommand(
+            sub("trust", &CliText::HelpTrust)
+                .arg(arg("id", &CliText::ArgId))
+                .arg(allow_provenance_downgrade()),
+        )
         .subcommand(sub("untrust", &CliText::HelpUntrust).arg(arg("id", &CliText::ArgId)))
         .subcommand(
             sub("pin", &CliText::HelpPin)
@@ -675,11 +752,12 @@ pub fn preflight(matches: &ArgMatches) -> Result<(), RunError> {
 /// with `plugins-command-unavailable`.
 pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
     let id_of = |m: &ArgMatches| m.get_one::<String>("id").cloned().unwrap_or_default();
+    let allow = |m: &ArgMatches| m.get_flag(ALLOW_PROVENANCE_DOWNGRADE);
     match matches.subcommand() {
         Some(("list", _)) => run_list(runner, out),
         Some(("add", m)) => run_add(runner, m, out),
         Some(("status", _)) => run_status(runner, out),
-        Some(("sync", _)) => run_sync(runner, out),
+        Some(("sync", m)) => run_sync(runner, allow(m), out),
         Some(("outdated", _)) => run_outdated(runner, out),
         Some(("update", m)) => {
             let only: Vec<String> = m
@@ -688,9 +766,9 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
                 .flatten()
                 .cloned()
                 .collect();
-            run_update(runner, &only, out)
+            run_update(runner, &only, allow(m), out)
         }
-        Some(("trust", m)) => run_trust(runner, &id_of(m), out),
+        Some(("trust", m)) => run_trust(runner, &id_of(m), allow(m), out),
         Some(("untrust", m)) => run_untrust(runner, &id_of(m), out),
         Some(("pin", m)) => run_pin(runner, m, out),
         Some(("rotate", m)) => run_rotate(runner, m, out),
@@ -738,6 +816,20 @@ fn read_lock(runner: &Runner<'_>, required: bool) -> Result<Lockfile, RunError> 
 
 fn kind_name(kind: PackKind) -> String {
     kind.as_str().to_owned()
+}
+
+/// A provenance floor failure: a refused lock entry keeps `lock-provenance-downgrade`, and a
+/// record that cannot be used reports `plugins-store-failed`, with the record named as
+/// `<external>/provenance.json` and no text from the file.
+fn provenance_failed(e: &ProvenanceError) -> RunError {
+    let detail = line(&e.to_string());
+    match e {
+        ProvenanceError::Downgrade { .. } => RunError::ProvenanceDowngrade { detail },
+        _ => RunError::Store {
+            source: Redacted::new(detail.clone()),
+            detail,
+        },
+    }
 }
 
 /// A trust store failure, with every path shown under `root`, the project root. A failure with
@@ -1048,33 +1140,34 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
 
     let store = Store::new(&runner.dirs.cache_dir);
     let mut written: Option<(String, String)> = None;
-    let added = updater(runner, &store).add(root, &id, &source, range.as_ref(), |entry| {
-        let req = version
-            .clone()
-            .unwrap_or_else(|| format!("^{}", entry.version));
-        let after = append(Some(&req))?;
-        replace_config(&handle, name, &before, &after).map_err(failed)?;
-        written = Some((after, req));
-        Ok(())
-    });
+    let provenance = runner.provenance_store();
+    let added = updater(runner, &store, &provenance, false).add(
+        root,
+        &id,
+        &source,
+        range.as_ref(),
+        |entry| {
+            let req = version
+                .clone()
+                .unwrap_or_else(|| format!("^{}", entry.version));
+            let after = append(Some(&req))?;
+            replace_config(&handle, name, &before, &after).map_err(failed)?;
+            written = Some((after, req));
+            Ok(())
+        },
+    );
     let added = match added {
         Ok(added) => added,
+        // The config and the lock are both written: keep them together and report the failure.
+        // A later `plugins sync` installs the entry and completes its floor.
+        Err(e @ AddError::Committed(_)) => return Err(add_failed(root, e, shown)),
         Err(e) => {
             // The lock write failed after the config was written: put the config back, so the
             // project is as it was. A file changed since then is left alone.
             if let Some((after, _)) = &written {
                 let _ = replace_config(&handle, name, after, &before);
             }
-            return Err(match e {
-                AddError::Commit(e) => e,
-                AddError::Run(e) => RunError::Failed {
-                    source: cause::update(root, &e),
-                },
-                AddError::Refused(e) => RunError::Failed {
-                    source: cause::sync(root, &e),
-                },
-                AddError::NoVersion => RunError::AddNoVersion { id: shown },
-            });
+            return Err(add_failed(root, e, shown));
         }
     };
     let req = written.map(|(_, req)| req).unwrap_or_default();
@@ -1089,6 +1182,32 @@ fn run_add(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u
     )?;
     notices(out, &added.notices)?;
     add_install(runner, &store, &added.entry, &shown, out)
+}
+
+/// The error of a `plugins add` that locked nothing, or whose cleanup after the lock write
+/// failed, for plugin `shown`. `add` takes no flag that accepts a downgrade, so its floor
+/// refusal names none.
+fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
+    match e {
+        AddError::Commit(e) => e,
+        AddError::Run(UpdateError::Provenance(ProvenanceError::Downgrade {
+            id, origin, ..
+        })) => RunError::ProvenanceDowngrade {
+            detail: line(&crate::messages::provenance::add_downgrade(
+                id.as_str(),
+                &origin,
+            )),
+        },
+        AddError::Run(UpdateError::Provenance(p))
+        | AddError::Committed(UpdateError::Provenance(p)) => provenance_failed(&p),
+        AddError::Run(e) | AddError::Committed(e) => RunError::Failed {
+            source: cause::update(root, &e),
+        },
+        AddError::Refused(e) => RunError::Failed {
+            source: cause::sync(root, &e),
+        },
+        AddError::NoVersion => RunError::AddNoVersion { id: shown },
+    }
 }
 
 /// Installs the entry that `add` locked, alone, as `sync` installs a lock. A failure leaves the
@@ -1144,13 +1263,26 @@ fn replace_config(
     })
 }
 
-/// The updater that `update` and `add` resolve with.
-fn updater<'r>(runner: &'r Runner<'_>, store: &'r Store) -> Updater<'r> {
-    let updater = Updater::new(store, runner.network, runner.policy, runner.revocations);
+/// The updater that `update` and `add` resolve with, checking and recording the provenance
+/// floors in `provenance` (plugins.md, section 7).
+fn updater<'r>(
+    runner: &'r Runner<'_>,
+    store: &'r Store,
+    provenance: &'r ProvenanceStore,
+    allow_downgrade: bool,
+) -> Updater<'r> {
+    let updater = Updater::new(store, runner.network, runner.policy, runner.revocations)
+        .with_provenance_floor(provenance, allow_downgrade);
     #[cfg(feature = "test-support")]
     let updater = match runner.host_api {
         Some(api) => updater.with_host_api(api),
         None => updater,
+    };
+    #[cfg(feature = "test-support")]
+    let updater = if runner.lock_write_fault {
+        updater.with_lock_write_fault()
+    } else {
+        updater
     };
     updater
 }
@@ -1199,7 +1331,11 @@ fn say_sync(out: &mut dyn Write, report: &SyncReport) -> Result<(), RunError> {
     notices(out, &report.notices)
 }
 
-fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_sync(
+    runner: &Runner<'_>,
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     let lock = read_lock(runner, runner.locked)?;
     if runner.locked {
         // CI runs from the lock, so a lock that the config has outgrown is a failure
@@ -1218,12 +1354,27 @@ fn run_sync(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
             });
         }
     }
+    let root = &runner.dirs.project_root;
+    // The guard is held from the check through the install to the record, so a concurrent
+    // sync, trust or update cannot move the floor in between. Before any fetch: an entry below
+    // its floor installs nothing, and a record that cannot be used stops the sync even when the
+    // flag waives the floor.
+    let mut held = runner
+        .provenance_store()
+        .hold()
+        .map_err(|e| provenance_failed(&e))?;
+    held.check(root, lock.packs(), allow_downgrade)
+        .map_err(|e| provenance_failed(&e))?;
     let store = Store::new(&runner.dirs.cache_dir);
     let report = syncer(runner, &store)
         .sync(&lock)
         .map_err(|e| RunError::Failed {
             source: cause::sync(&runner.dirs.project_root, &e),
         })?;
+    // Sync verified the signature of every OCI entry, so each one sets its floor.
+    held.record(root, lock.packs(), allow_downgrade, false)
+        .map_err(|e| provenance_failed(&e))?;
+    drop(held);
     say_sync(out, &report)?;
     Ok(0)
 }
@@ -1256,7 +1407,12 @@ fn run_outdated(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError
     Ok(if listed.results.is_empty() { 0 } else { 2 })
 }
 
-fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_update(
+    runner: &Runner<'_>,
+    only: &[String],
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     let mut ids = Vec::with_capacity(only.len());
     for text in only {
         ids.push(
@@ -1266,10 +1422,14 @@ fn run_update(runner: &Runner<'_>, only: &[String], out: &mut dyn Write) -> Resu
     }
     let ranges = runner.ranges();
     let store = Store::new(&runner.dirs.cache_dir);
-    let report = updater(runner, &store)
+    let provenance = runner.provenance_store();
+    let report = updater(runner, &store, &provenance, allow_downgrade)
         .update(&runner.dirs.project_root, &ranges, &ids)
-        .map_err(|e| RunError::Failed {
-            source: cause::update(&runner.dirs.project_root, &e),
+        .map_err(|e| match e {
+            UpdateError::Provenance(p) => provenance_failed(&p),
+            e => RunError::Failed {
+                source: cause::update(&runner.dirs.project_root, &e),
+            },
         })?;
     for p in &report.packs {
         let id = line(p.id.as_str());
@@ -1346,10 +1506,18 @@ fn locked_kind(lock: &Lockfile, id: &str) -> Option<PackKind> {
         .map(|p| p.kind)
 }
 
-fn run_trust(runner: &Runner<'_>, id: &str, out: &mut dyn Write) -> Result<u8, RunError> {
+fn run_trust(
+    runner: &Runner<'_>,
+    id: &str,
+    allow_downgrade: bool,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
     // One snapshot: this entry is checked against the revocation list and the signature, it is
     // what the loader loads, and its source is what the output reports.
-    let pack = &runner.locked_code(id)?;
+    // The guard is held until trust is recorded, so no other command moves the floor of this
+    // entry in between.
+    let (pack, _floor) = runner.locked_code_above_floor(id, allow_downgrade)?;
+    let pack = &pack;
     let env = runner.trusted_hashes()?;
     let refused = |detail: String| RunError::TrustInputs {
         id: line(id),
