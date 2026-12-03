@@ -583,8 +583,8 @@ mod tests {
     /// The targets resolved for a main part with `references` header references that
     /// all name one header relationship.
     fn header_resolutions(references: usize) -> u64 {
-        let refs = r#"<w:headerReference w:type="default" r:id="h1"/>"#.repeat(references);
-        let body = format!("<w:p><w:r><w:t>Body.</w:t></w:r></w:p><w:sectPr>{refs}</w:sectPr>");
+        let sect = r#"<w:headerReference w:type="default" r:id="h1"/>"#.repeat(references);
+        let body = format!("<w:p><w:r><w:t>Body.</w:t></w:r></w:p><w:sectPr>{sect}</w:sectPr>");
         let rels = format!(r#"<Relationship Id="h1" Type="{REL}header" Target="header1.xml"/>"#);
         let header = (
             "word/header1.xml",
