@@ -256,7 +256,7 @@ impl RuleSet {
             if bytes > MAX_PACK_BYTES {
                 return Err(over_budget(dir, PackBudget::Bytes, MAX_PACK_BYTES));
             }
-            Ok((p, text))
+            Ok(Source::Text(p, text))
         });
         Self::build(pack, sources, options, None)
     }
@@ -271,7 +271,40 @@ impl RuleSet {
         sources: impl IntoIterator<Item = (PathBuf, String)>,
         options: &CompileOptions,
     ) -> Result<Self, LoadErrors> {
-        Self::build(pack, sources.into_iter().map(Ok), options, None)
+        Self::build(
+            pack,
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
+            options,
+            None,
+        )
+    }
+
+    /// Build a set from categories made in code, as a host does for a rule it generates.
+    /// `label` stands where a file path would: errors name it. The categories take the same
+    /// path as loaded files: duplicate ids, entry and pattern limits, pattern compilation and
+    /// rule examples are checked, and report the same errors. The values are already typed, so
+    /// nothing is serialized and parsed again, and the checks a file passes as it is read run
+    /// on each rule: a judgement rule's constraints, a `contexts` or `applies_to` that sets
+    /// neither key, an empty `placeholders` map, and a case or range that names nothing. Each
+    /// failure is a [`LoadErrorKind::Parse`] with the message the file loader gives.
+    ///
+    /// # Errors
+    /// As [`RuleSet::load_dir`], except that no file can fail to read or parse.
+    pub fn from_categories(
+        pack: &PackId,
+        categories: impl IntoIterator<Item = (PathBuf, Category)>,
+        options: &CompileOptions,
+    ) -> Result<Self, LoadErrors> {
+        Self::build(
+            pack,
+            categories
+                .into_iter()
+                .map(|(label, category)| Ok(Source::Typed(label, category))),
+            options,
+            None,
+        )
     }
 
     /// Like [`RuleSet::from_sources`], and asks `budget` around the compile of each pattern. A
@@ -286,13 +319,20 @@ impl RuleSet {
         options: &CompileOptions,
         budget: &mut dyn CompileBudget,
     ) -> Result<Self, LoadErrors> {
-        Self::build(pack, sources.into_iter().map(Ok), options, Some(budget))
+        Self::build(
+            pack,
+            sources
+                .into_iter()
+                .map(|(file, text)| Ok(Source::Text(file, text))),
+            options,
+            Some(budget),
+        )
     }
 
     /// Compile sources one at a time. A source that fails to arrive stops the load at once.
     fn build(
         pack: &PackId,
-        sources: impl IntoIterator<Item = Result<(PathBuf, String), LoadError>>,
+        sources: impl IntoIterator<Item = Result<Source, LoadError>>,
         options: &CompileOptions,
         mut budget: Option<&mut dyn CompileBudget>,
     ) -> Result<Self, LoadErrors> {
@@ -300,13 +340,16 @@ impl RuleSet {
         let mut categories: Vec<LoadedCategory> = Vec::new();
         let mut seen: HashSet<CategoryId> = HashSet::new();
         for source in sources {
-            let (file, text) = source?;
-            let mut category = match parse::<Category>(&file, &text) {
-                Ok(c) => c,
-                Err(e) => {
-                    errors.push(e);
-                    continue;
-                }
+            let (file, text, mut category) = match source? {
+                Source::Text(file, text) => match parse::<Category>(&file, &text) {
+                    Ok(c) => (file, text, c),
+                    Err(e) => {
+                        errors.push(e);
+                        continue;
+                    }
+                },
+                // A typed category has no text, so its rules carry no line.
+                Source::Typed(file, category) => (file, String::new(), category),
             };
             if !seen.insert(category.id.clone()) {
                 errors.push(LoadError {
@@ -467,6 +510,14 @@ fn over_budget(dir: &Path, budget: PackBudget, limit: u64) -> LoadError {
     }
 }
 
+/// A category as `RuleSet::build` receives it.
+enum Source {
+    /// Text in a format the path's extension names.
+    Text(PathBuf, String),
+    /// A category already typed, under a label.
+    Typed(PathBuf, Category),
+}
+
 fn load_rules(
     pack: &PackId,
     category: &CategoryId,
@@ -494,6 +545,11 @@ fn load_rules(
         };
         if !seen.insert(local.clone()) {
             errors.push(error(LoadErrorKind::DuplicateRule(local.to_string())));
+            continue;
+        }
+        // A file's rule passed these checks as it was read; a typed rule has not.
+        if let Err(reason) = rule.check() {
+            errors.push(error(LoadErrorKind::Parse(reason)));
             continue;
         }
         if entry_count(&rule.match_) > MAX_RULE_ENTRIES {

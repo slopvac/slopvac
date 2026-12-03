@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "artifactType": "application/vnd.slopvac.revocations.v1",
+  "config": {
+    "mediaType": "application/vnd.oci.empty.v1+json",
+    "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "size": 2,
+    "data": "e30="
+  },
+  "layers": [
+    {
+      "mediaType": "application/vnd.slopvac.revocations.v1+json",
+      "digest": "sha256:52fe4e21055b6ef61f3943066392250f4cba90211179270fd93520fe81a43afe",
+      "size": 129,
+      "annotations": {
+        "org.opencontainers.image.title": "revocations.json"
+      }
+    },
+    {
+      "mediaType": "application/vnd.slopvac.signature.minisig.v1",
+      "digest": "sha256:7576d536ed6dbebb96006d2802fb7846209a5343c3dd36a43bc859598c83c14b",
+      "size": 311,
+      "annotations": {
+        "org.opencontainers.image.title": "revocations.json.minisig"
+      }
+    }
+  ],
+  "annotations": {
+    "org.opencontainers.image.created": "2026-11-30T16:55:16Z",
+    "org.opencontainers.image.source": "https://github.com/slopvac/slopvac"
+  }
+}

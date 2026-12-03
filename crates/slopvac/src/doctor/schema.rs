@@ -120,6 +120,27 @@ pub(super) fn extensible(schema: &mut Schema) {
     schema.insert("x-slopvac-extensible".into(), true.into());
 }
 
+/// How the load of a locked plugin ended. The set grows.
+pub(super) fn plugin_load_status(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "enum": ["loaded", "refused"],
+        "x-slopvac-extensible": true
+    })
+}
+
+/// A stable kebab-case code, or `null` when there is no refusal.
+pub(super) fn nullable_code(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "oneOf": [
+            {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])"
+            },
+            { "type": "null" }
+        ]
+    })
+}
+
 /// What reading the trust store showed.
 pub(super) fn trust_status(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "enum": ["absent", "ok", "unreadable"] })

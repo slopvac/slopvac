@@ -2,9 +2,7 @@
 
 use semver::Version;
 
-use crate::messages::pyenv::PyenvText;
-
-use super::model::{Index, IndexEntry, IndexError, MAX_INDEX_BYTES, PackKind, PublisherKey};
+use super::model::{Index, IndexEntry, IndexError, PackKind, PublisherKey};
 
 /// What the scheduled job learned about one pack: fields of its manifest plus
 /// the source it found the pack at and the key that signs it.
@@ -50,20 +48,10 @@ impl From<Listing> for IndexEntry {
 /// namespace and id, so the same set of listings gives the same bytes from
 /// [`Index::to_json`]. Fails on the first invalid listing or repeated
 /// namespace and id pair; the error pointer is the listing's position. Also
-/// fails when the canonical document would exceed [`MAX_INDEX_BYTES`], so every
+/// fails when the canonical document would exceed
+/// [`MAX_INDEX_BYTES`](super::MAX_INDEX_BYTES), so every
 /// index that this function returns is one that a reader accepts.
 pub fn build_index(listings: impl IntoIterator<Item = Listing>) -> Result<Index, IndexError> {
-    let index = Index::new(listings.into_iter().map(IndexEntry::from).collect())?;
-    let size = index.to_json().len();
-    if size > MAX_INDEX_BYTES {
-        return Err(IndexError::new(
-            "",
-            PyenvText::IndexTooBigToBuild {
-                size,
-                limit: MAX_INDEX_BYTES,
-            }
-            .to_string(),
-        ));
-    }
-    Ok(index)
+    // `Index::new` holds the size invariant for every index, built or parsed.
+    Index::new(listings.into_iter().map(IndexEntry::from).collect())
 }

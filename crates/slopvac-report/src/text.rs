@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use slopvac_model::{Document, Notice, Report, Score, Severity};
+use slopvac_model::{Document, Notice, NoticeLevel, Report, Score, Severity};
 use slopvac_sanitize::line;
 
 use crate::messages::{Label, Line};
@@ -14,6 +14,14 @@ pub(crate) const fn severity_word(severity: Severity) -> &'static str {
         Severity::Suggestion => Label::SeveritySuggestion,
     }
     .as_static()
+}
+
+/// The level of a notice as the JSON report spells it.
+pub(crate) const fn notice_level_name(level: NoticeLevel) -> &'static str {
+    match level {
+        NoticeLevel::Info => "info",
+        NoticeLevel::Warning => "warning",
+    }
 }
 
 pub(crate) const fn verdict_word(passed: bool) -> &'static str {

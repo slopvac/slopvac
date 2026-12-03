@@ -17,9 +17,9 @@ use rstest::rstest;
 use slopvac_config::Presets;
 use slopvac_model::PackId;
 use slopvac_packs::{
-    ArtifactFault, Budget, Limits, LoadedPack, PackError, Packs, Reference, RuleFault, Source,
-    SourceError, SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject,
-    core_source, load_synced, load_synced_within,
+    Budget, Limits, LoadedPack, PackError, Packs, Reference, RuleFault, Source, SourceError,
+    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject, core_source,
+    load_synced, load_synced_within,
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash};
 use slopvac_plugins::lock::Lockfile;
@@ -1792,6 +1792,10 @@ fn a_budget_refusal_renders_no_tree_path() {
     SyncedError::Pack(PackError::Source(slopvac_packs::SourceError::TooManyEntries)),
     Some("plugin-too-many-entries")
 )]
+#[case::pack_tagger(
+    SyncedError::Pack(PackError::TaggerCollision { plugin: "a".into(), tagger: "t".into() }),
+    Some("plugin-tagger-collision")
+)]
 #[case::pack_without_code(SyncedError::Pack(PackError::NotCore), None)]
 #[case::not_locked(SyncedError::NotLocked { id: "a".into() }, Some("plugin-not-locked"))]
 #[case::not_installed(SyncedError::NotInstalled { id: "a".into() }, Some("plugin-not-installed"))]
@@ -1802,6 +1806,7 @@ fn a_budget_refusal_renders_no_tree_path() {
 #[case::cycle(SyncedError::RequiresCycle { cycle: vec!["a".into(), "a".into()] }, Some("plugin-requires-cycle"))]
 #[case::unmet(SyncedError::RequirementUnmet { id: "a".into(), needs: "b".into(), requirement: ">=1".into() }, Some("plugin-requirement-unmet"))]
 #[case::untrusted(SyncedError::Untrusted { id: "a".into() }, Some("plugin-untrusted"))]
+#[case::no_trustable_launch(SyncedError::NoTrustableLaunch { id: "a".into() }, Some("plugin-untrusted"))]
 #[case::changed_after_trust(SyncedError::ChangedAfterTrust { id: "a".into() }, Some("plugin-hash-mismatch"))]
 #[case::trust_unchecked(SyncedError::TrustUnchecked { id: "a".into(), source: TrustQueryError::StoreUnreadable }, Some("plugins-store-failed"))]
 fn every_error_reports_its_catalog_code(#[case] error: SyncedError, #[case] code: Option<&str>) {
@@ -1849,52 +1854,128 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
     assert_eq!(got[0].0, "core");
 }
 
-#[test]
-fn a_synced_tagger_that_takes_a_core_tagger_id_is_refused() {
-    let (id, _) = core_tagger();
-    let mut w = World::new();
-    w.install(&with_tagger(
-        "acme",
-        &format!("schema_version: 3\nid: {id}\ntag: acme-tag\nmatch:\n  - pattern: 'a'\n"),
-    ));
+/// A tagger file whose pattern is `PATTERN`, so a test can check that no message quotes it.
+fn tagger_yaml(id: &str, tag: &str) -> String {
+    format!("schema_version: 3\nid: {id}\ntag: {tag}\nmatch:\n  - pattern: '{PATTERN}'\n")
+}
 
-    let err = Packs::with_synced(
-        &ids(&["acme"]),
+/// A pattern text that no message of a refusal may hold (policies.md, section 1.7).
+const PATTERN: &str = "zq-secret-pattern";
+
+/// `err` is the stable tagger refusal for `tagger` of `plugin`: the code
+/// `plugin-tagger-collision`, and a message that names both and never the pattern.
+fn assert_tagger_collision(err: &PackError, plugin: &str, tagger: &str) {
+    match err {
+        PackError::TaggerCollision {
+            plugin: got_plugin,
+            tagger: got_tagger,
+        } => {
+            assert_eq!(got_plugin, plugin);
+            assert_eq!(got_tagger, tagger);
+        }
+        other => panic!("not a tagger collision: {other:?}"),
+    }
+    assert_eq!(err.code(), Some("plugin-tagger-collision"), "{err}");
+    let text = err.to_string();
+    assert!(text.contains(&format!("plugin `{plugin}`")), "{text}");
+    assert!(text.contains(&format!("tagger `{tagger}`")), "{text}");
+    assert!(!text.contains(PATTERN), "{text}");
+}
+
+/// The synced load of `requested` from `w`, with `reserved` held back.
+fn synced(w: &World, requested: &[&str], reserved: &[String]) -> Result<Packs, SyncedError> {
+    Packs::with_synced(
+        &ids(requested),
         &w.lock(),
         w.tmp.path(),
         &w.store(),
         NO_TRUST,
         &KeyPolicy::default(),
         &no_list(),
-        &[],
+        reserved,
     )
-    .unwrap_err();
+}
 
-    assert!(err.to_string().contains("taggers/t.yaml"), "{err}");
+/// The pack refusal inside a synced refusal.
+fn pack_error(err: SyncedError) -> PackError {
+    match err {
+        SyncedError::Pack(e) => e,
+        other => panic!("not a pack refusal: {other:?}"),
+    }
+}
+
+#[test]
+fn a_synced_tagger_that_takes_a_core_tagger_id_is_refused() {
+    let (id, _) = core_tagger();
+    let mut w = World::new();
+    w.install(&with_tagger("acme", &tagger_yaml(&id, "acme-tag")));
+
+    let err = synced(&w, &["acme"], &[]).err().unwrap();
+
+    assert_tagger_collision(&pack_error(err), "acme", &id);
 }
 
 #[test]
 fn a_synced_tagger_that_emits_a_core_tag_is_refused() {
     let (_, tag) = core_tagger();
     let mut w = World::new();
-    w.install(&with_tagger(
-        "acme",
-        &format!("schema_version: 3\nid: acme-t\ntag: {tag}\nmatch:\n  - pattern: 'a'\n"),
+    w.install(&with_tagger("acme", &tagger_yaml("acme-t", &tag)));
+
+    let err = synced(&w, &["acme"], &[]).err().unwrap();
+
+    assert_tagger_collision(&pack_error(err), "acme", "acme-t");
+}
+
+// Plugin tagger ids share one namespace: a plugin whose tagger takes the id of a tagger that an
+// earlier plugin supplies is refused, and the error names the later plugin.
+#[test]
+fn a_synced_tagger_that_takes_an_earlier_plugin_tagger_id_is_refused() {
+    let mut w = World::new();
+    w.install(&with_tagger("base", &tagger_yaml("shared-t", "base-tag")));
+    w.install(&with_tagger("top", &tagger_yaml("shared-t", "top-tag")).requires("base"));
+
+    let err = synced(&w, &["top"], &[]).err().unwrap();
+
+    assert_tagger_collision(&pack_error(err), "top", "shared-t");
+}
+
+/// A plugin `acme` with two tagger files, `a.yaml` and `b.yaml`.
+fn with_two_taggers(first: String, second: String) -> Spec {
+    let mut spec = Spec::new("acme");
+    spec.provides = "taggers = [\"taggers/a.yaml\", \"taggers/b.yaml\"]".into();
+    spec.files.push(("taggers/a.yaml", first));
+    spec.files.push(("taggers/b.yaml", second));
+    spec
+}
+
+// Two tagger files in one plugin that declare the same id collide too: the second is refused.
+#[test]
+fn two_taggers_of_one_plugin_with_the_same_id_are_refused() {
+    let mut w = World::new();
+    w.install(&with_two_taggers(
+        tagger_yaml("acme-t", "acme-one"),
+        tagger_yaml("acme-t", "acme-two"),
     ));
 
-    let err = Packs::with_synced(
-        &ids(&["acme"]),
-        &w.lock(),
-        w.tmp.path(),
-        &w.store(),
-        NO_TRUST,
-        &KeyPolicy::default(),
-        &no_list(),
-        &[],
-    )
-    .unwrap_err();
+    let err = synced(&w, &["acme"], &[]).err().unwrap();
 
-    assert!(err.to_string().contains("taggers/t.yaml"), "{err}");
+    assert_tagger_collision(&pack_error(err), "acme", "acme-t");
+}
+
+// Only ids collide among plugin taggers: two taggers may set the same context tag, in one
+// plugin or across a plugin and the plugin it requires.
+#[test]
+fn plugin_taggers_that_share_a_context_tag_load() {
+    let mut w = World::new();
+    w.install(&with_two_taggers(
+        tagger_yaml("acme-a", "acme-shared"),
+        tagger_yaml("acme-b", "acme-shared"),
+    ));
+    w.install(&with_tagger("top", &tagger_yaml("top-t", "acme-shared")).requires("acme"));
+
+    let packs = synced(&w, &["top"], &[]);
+
+    assert!(packs.is_ok(), "{:?}", packs.err());
 }
 
 // A tagger id and an emitted tag are two namespaces. A built-in tagger id reserves only ids and
@@ -1918,10 +1999,7 @@ fn a_plugin_tagger_is_checked_against_built_in_ids_and_tags_separately(
     #[case] refused: bool,
 ) {
     let mut w = World::new();
-    w.install(&with_tagger(
-        "acme",
-        &format!("schema_version: 3\nid: {id}\ntag: {tag}\nmatch:\n  - pattern: 'a'\n"),
-    ));
+    w.install(&with_tagger("acme", &tagger_yaml(id, tag)));
     // The plugin loads on its own, so the refusal below is the assembly check.
     let loaded = w.load(&["acme"]).unwrap();
 
@@ -1929,17 +2007,13 @@ fn a_plugin_tagger_is_checked_against_built_in_ids_and_tags_separately(
 
     match (refused, assembled) {
         (false, Ok(_)) => {}
-        (true, Err(PackError::Artifact { path, fault })) => {
-            assert_eq!(path, "taggers/t.yaml");
-            assert!(matches!(fault, ArtifactFault::Invalid), "{fault:?}");
-        }
+        (true, Err(err)) => assert_tagger_collision(&err, "acme", id),
         (_, other) => panic!("refused={refused}: {:?}", other.err()),
     }
 }
 
 // The project's config can declare context tags for a genre. A plugin tagger must not emit one,
-// for the same reason it must not emit a built-in genre's tag. The refusal is the typed
-// `PackError::Artifact` with `ArtifactFault::Invalid`, which has no stable code.
+// for the same reason it must not emit a built-in genre's tag.
 #[rstest]
 #[case::tag_the_config_declares("config-ctx", true)]
 #[case::tag_the_config_does_not_declare("acme-tag", false)]
@@ -1952,20 +2026,14 @@ fn a_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
     let genres = genres.with_contexts(&genre, &["config-ctx"]).unwrap();
     let reserved = genres.declared_context_tags().unwrap();
     let mut w = World::new();
-    w.install(&with_tagger(
-        "acme",
-        &format!("schema_version: 3\nid: acme-t\ntag: {tag}\nmatch:\n  - pattern: 'a'\n"),
-    ));
+    w.install(&with_tagger("acme", &tagger_yaml("acme-t", tag)));
     let loaded = w.load(&["acme"]).unwrap();
 
     let assembled = Packs::new(loaded, &reserved);
 
     match (refused, assembled) {
         (false, Ok(_)) => {}
-        (true, Err(PackError::Artifact { path, fault })) => {
-            assert_eq!(path, "taggers/t.yaml");
-            assert!(matches!(fault, ArtifactFault::Invalid), "{fault:?}");
-        }
+        (true, Err(err)) => assert_tagger_collision(&err, "acme", "acme-t"),
         (_, other) => panic!("refused={refused}: {:?}", other.err()),
     }
 }
@@ -1981,28 +2049,11 @@ fn a_synced_plugin_tagger_is_checked_against_the_contexts_a_config_declares(
 ) {
     let reserved = vec!["config-ctx".to_owned()];
     let mut w = World::new();
-    w.install(&with_tagger(
-        "acme",
-        &format!("schema_version: 3\nid: acme-t\ntag: {tag}\nmatch:\n  - pattern: 'a'\n"),
-    ));
+    w.install(&with_tagger("acme", &tagger_yaml("acme-t", tag)));
 
-    let synced = Packs::with_synced(
-        &ids(&["acme"]),
-        &w.lock(),
-        w.tmp.path(),
-        &w.store(),
-        NO_TRUST,
-        &KeyPolicy::default(),
-        &no_list(),
-        &reserved,
-    );
-
-    match (refused, synced) {
+    match (refused, synced(&w, &["acme"], &reserved)) {
         (false, Ok(_)) => {}
-        (true, Err(SyncedError::Pack(PackError::Artifact { path, fault }))) => {
-            assert_eq!(path, "taggers/t.yaml");
-            assert!(matches!(fault, ArtifactFault::Invalid), "{fault:?}");
-        }
+        (true, Err(err)) => assert_tagger_collision(&pack_error(err), "acme", "acme-t"),
         (_, other) => panic!("refused={refused}: {:?}", other.err()),
     }
 }
@@ -3176,5 +3227,186 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
         tree_bytes(&w.tmp.path().join("store")),
         before,
         "the load changed the store"
+    );
+}
+
+/// A plugin `acme` of `kind` whose `prime` list is `entries` and whose files are `files`.
+fn prime_plugin(kind: &'static str, entries: &str, files: Vec<(&'static str, String)>) -> Spec {
+    let mut spec = Spec {
+        kind,
+        locked_kind: kind,
+        ..Spec::new("acme")
+    };
+    spec.provides = format!("prime = [{entries}]");
+    spec.files = files;
+    spec
+}
+
+fn prime_load(w: &World, trust: &dyn TrustQuery) -> Result<Packs, SyncedError> {
+    Packs::with_synced_for_prime(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        trust,
+        &KeyPolicy::default(),
+        &no_list(),
+        &[],
+    )
+}
+
+// The prime command's load expands a `prime` glob in sorted order and reads each snippet.
+// A run's load reads none.
+#[test]
+fn the_prime_load_expands_a_glob_and_reads_each_snippet() {
+    let mut w = World::new();
+    w.install(&prime_plugin(
+        "data",
+        "\"prime/*.md\"",
+        vec![
+            ("prime/b.md", "B\n".to_owned()),
+            ("prime/a.md", "A\n".to_owned()),
+            ("other/c.md", "C\n".to_owned()),
+        ],
+    ));
+
+    let packs = prime_load(&w, NO_TRUST).unwrap();
+    let got: Vec<(String, &str, &str)> = packs
+        .prime_snippets()
+        .map(|s| (s.plugin.to_string(), s.path, s.text))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("acme".to_owned(), "prime/a.md", "A\n"),
+            ("acme".to_owned(), "prime/b.md", "B\n"),
+        ]
+    );
+
+    let run = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(run.prime_snippets().count(), 0);
+}
+
+// A `prime` glob the prime load cannot use refuses the plugin there, with the glob codes of
+// every other list. A run's load leaves the list alone, so the same plugin loads for lint.
+#[rstest]
+#[case::does_not_parse("\"prime/[a.md\"", None)]
+#[case::too_complex("\"prime/{{{{{{{{{a}}}}}}}}}.md\"", Some("plugin-glob-too-complex"))]
+fn a_refused_prime_glob_stops_only_the_prime_load(#[case] entry: &str, #[case] code: Option<&str>) {
+    let mut w = World::new();
+    w.install(&prime_plugin(
+        "data",
+        entry,
+        vec![("prime/a.md", "A\n".to_owned())],
+    ));
+
+    let err = prime_load(&w, NO_TRUST).err().unwrap();
+    assert!(
+        matches!(
+            err,
+            SyncedError::Pack(PackError::Glob { .. } | PackError::GlobTooComplex)
+        ),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), code, "{err}");
+
+    let run = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &[],
+    );
+    assert!(run.is_ok(), "{:?}", run.err());
+}
+
+// Snippets count toward the per-plugin file cap in the prime load: one past the cap is
+// refused with `rules-budget-exceeded` for `plugin-files`, and exactly the cap loads.
+#[rstest]
+#[case::at_the_cap(slopvac_packs::MAX_PACK_FILES, true)]
+#[case::one_over(slopvac_packs::MAX_PACK_FILES + 1, false)]
+fn prime_snippets_count_toward_the_file_cap(#[case] count: usize, #[case] loads: bool) {
+    let files: Vec<(&'static str, String)> = (0..count)
+        .map(|n| {
+            let path: &'static str = Box::leak(format!("prime/n{n}.md").into_boxed_str());
+            (path, "x\n".to_owned())
+        })
+        .collect();
+    let mut w = World::new();
+    w.install(&prime_plugin("data", "\"prime/*.md\"", files));
+
+    match prime_load(&w, NO_TRUST) {
+        Ok(packs) => {
+            assert!(loads, "loaded past the cap");
+            assert_eq!(packs.prime_snippets().count(), count);
+        }
+        Err(err) => {
+            assert!(!loads, "{err}");
+            assert_eq!(err.code(), Some("rules-budget-exceeded"), "{err}");
+            assert_eq!(
+                err.budget().map(|(b, _)| b),
+                Some(PackBudget::Files),
+                "{err}"
+            );
+        }
+    }
+}
+
+// A code plugin that provides only snippets needs no trust for a run, which reads none of
+// them. The prime load reads them, so it refuses the untrusted plugin with `plugin-untrusted`.
+#[test]
+fn the_prime_load_refuses_an_untrusted_code_plugin_with_snippets() {
+    let mut w = World::new();
+    w.install(&prime_plugin(
+        "code",
+        "\"prime/a.md\"",
+        vec![("prime/a.md", "A\n".to_owned())],
+    ));
+
+    let err = prime_load(&w, NO_TRUST).err().unwrap();
+    assert!(matches!(err, SyncedError::Untrusted { .. }), "{err:?}");
+    assert_eq!(err.code(), Some("plugin-untrusted"));
+
+    let run = Packs::with_synced(
+        &ids(&["acme"]),
+        &w.lock(),
+        w.tmp.path(),
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        &[],
+    );
+    assert!(run.is_ok(), "{:?}", run.err());
+}
+
+#[test]
+fn the_prime_load_reads_the_snippets_of_a_trusted_code_plugin() {
+    let mut w = World::new();
+    let tree = w.install(&prime_plugin(
+        "code",
+        "\"prime/a.md\"",
+        vec![("prime/a.md", "A\n".to_owned())],
+    ));
+    let record = Recorded::trusting("acme", &tree, tree_hash(&tree).unwrap());
+
+    let packs = prime_load(&w, &record).unwrap();
+
+    assert_eq!(
+        packs.prime_snippets().map(|s| s.text).collect::<Vec<_>>(),
+        ["A\n"]
     );
 }
