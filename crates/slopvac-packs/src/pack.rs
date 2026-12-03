@@ -31,6 +31,9 @@ pub struct LoadedPack {
     styles: Vec<(PackPath, String)>,
     configs: Vec<(PackPath, String)>,
     prime: Vec<(PackPath, String)>,
+    /// The terms and blocklist files, read by the authoring load only.
+    terms: Vec<(PackPath, String)>,
+    blocklists: Vec<(PackPath, String)>,
     pub(crate) bytes: u64,
     pub(crate) pattern_bytes: u64,
 }
@@ -389,6 +392,16 @@ impl LoadedPack {
         } else {
             Vec::new()
         };
+        // A run reads terms and blocklists when it needs them, after the load. The authoring
+        // load reads them here, so they count toward the byte budgets like every other file.
+        let (terms, blocklists) = if load_for == LoadFor::Author {
+            (
+                reader.read_all(&provides.terms)?,
+                reader.read_all(&provides.blocklists)?,
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let bytes = reader.bytes;
         Ok(Self {
             manifest,
@@ -399,6 +412,8 @@ impl LoadedPack {
             styles,
             configs,
             prime,
+            terms,
+            blocklists,
             bytes,
             pattern_bytes,
         })
@@ -431,6 +446,20 @@ impl LoadedPack {
         &self.taggers
     }
 
+    /// The plugin's terms files and their text, in `provides` order. Only the authoring load of
+    /// [`Packs::with_dir_within`] reads them; for any other load this is empty.
+    #[must_use]
+    pub fn terms(&self) -> &[(PackPath, String)] {
+        &self.terms
+    }
+
+    /// The plugin's blocklist files and their text, in `provides` order. Only the authoring load
+    /// of [`Packs::with_dir_within`] reads them; for any other load this is empty.
+    #[must_use]
+    pub fn blocklists(&self) -> &[(PackPath, String)] {
+        &self.blocklists
+    }
+
     fn provenance(&self, file: &PackPath) -> Provenance {
         Provenance::new(
             self.manifest.id.clone(),
@@ -449,7 +478,8 @@ pub(crate) enum LoadFor {
     /// Every kind, `prime` included, for the prime command.
     Prime,
     /// Every kind, `prime` included, for the authoring commands, which check every file that
-    /// `provides` lists.
+    /// `provides` lists. The load also reads the terms and blocklist files, which a run reads
+    /// after the load, so they count toward the byte budgets.
     Author,
 }
 

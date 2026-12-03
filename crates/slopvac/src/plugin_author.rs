@@ -215,8 +215,9 @@ enum Deferred {
     },
 }
 
-/// Check the files that a load reads only when a run needs them: the plugin's styles, configs,
-/// terms and blocklists, each with the parser that a run uses for it.
+/// Check the files that a run reads only when it needs them: the plugin's styles, configs,
+/// terms and blocklists, each with the parser that a run uses for it. The authoring load read
+/// and charged the terms and blocklists already.
 fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
     let Some(pack) = plugin(packs) else {
         return Ok(());
@@ -247,17 +248,16 @@ fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
     for path in &provides.styles {
         slopvac_styles::Style::parse_plugin(&stem(path), &read(path)?).map_err(|e| invalid(&e))?;
     }
-    for path in &provides.terms {
-        slopvac_terms::TermsFile::parse(path.as_str(), &read(path)?).map_err(|e| invalid(&e))?;
+    for (path, text) in pack.terms() {
+        slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
     }
-    for path in &provides.blocklists {
+    for (path, text) in pack.blocklists() {
         let format = Path::new(path.as_str())
             .extension()
             .and_then(|e| e.to_str())
             .unwrap_or_default()
             .to_ascii_lowercase();
-        slopvac_terms::Blocklist::parse(path.as_str(), &format, &read(path)?)
-            .map_err(|e| invalid(&e))?;
+        slopvac_terms::Blocklist::parse(path.as_str(), &format, text).map_err(|e| invalid(&e))?;
     }
     // A config of a plugin is checked against the config schema on its own. What it names, a
     // config it extends or a style it lists, depends on the project that extends it and is not
