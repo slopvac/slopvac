@@ -106,7 +106,14 @@ pub struct Input<'a> {
     /// The document read already, for the same text and kind. The engine reads it again
     /// when unset.
     pub(crate) preparsed: Option<&'a Preparsed>,
+    /// The genre chosen already for the container this text is a segment of. Every segment
+    /// of a binary host takes the one genre of its container.
+    pub(crate) genre: Option<&'a ChosenGenre>,
 }
+
+/// A document's genre and, when front matter chose another one, the genre a `[[genres]]`
+/// assignment gave.
+pub(crate) type ChosenGenre = (GenreResult, Option<String>);
 
 impl<'a> Input<'a> {
     /// A Markdown file read from disk. Change the rest with the `with_*` setters.
@@ -120,6 +127,7 @@ impl<'a> Input<'a> {
             relative_path: None,
             declared_genre: None,
             preparsed: None,
+            genre: None,
         }
     }
 
@@ -317,6 +325,16 @@ pub enum EngineError {
     /// `slopvac-comments`, so the file is incomplete.
     #[error("{}", crate::messages::comments(.0))]
     Comments(String),
+    /// A binary input that the engine does not lint. `format` is the format id the file was
+    /// detected as, such as `docx`, `epub` or `pdf`, for a format no extractor of this engine
+    /// reads or one slopvac does not read at all: the host reports `input-unsupported` with
+    /// `data.format` (plugin-protocol.md section 5.5.1). `None` means the name is in no row of
+    /// the format table, so the file is not a binary input and the text pipeline decides.
+    #[error("{}", crate::messages::binary_unsupported(*.format))]
+    Unsupported {
+        /// The detected format id, or `None` for a name that gives no binary format.
+        format: Option<&'static str>,
+    },
     /// A value the engine built broke a model invariant. This is a bug.
     #[error("{}", crate::messages::internal(.0))]
     Internal(String),
@@ -427,6 +445,8 @@ pub struct Engine {
     /// interpreter on the first file.
     rst_options: RstOptions,
     rst: RstAdapter,
+    /// The binary extractors, at most one per format.
+    pub(crate) binary: crate::binary::Extractors,
 }
 
 /// Whether the engine matches rules of this kind in the text of a unit.
@@ -558,8 +578,16 @@ pub(crate) fn notice(level: NoticeLevel, message: &EngineNotice) -> Notice {
     Notice::from_catalog(level, message)
 }
 
+/// The counts a document report holds.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Counts {
+    pub(crate) words: usize,
+    pub(crate) sentences: usize,
+    pub(crate) paragraphs: usize,
+}
+
 /// The result of one lint run, as [`Engine::lint_outcome`] returns it.
-pub(crate) struct Linted {
+pub(crate) struct Linted<'a> {
     /// The report of the document.
     pub(crate) document: Document,
     /// The run-level notices, as [`Engine::lint_with_notices`] returns them.
@@ -568,6 +596,9 @@ pub(crate) struct Linted {
     /// standalone HTML file. A fix run reports `fix-html-unavailable` when this is not zero.
     /// A fix dropped because its text is unsafe does not count: no file kind would carry it.
     pub(crate) withheld_fixes: usize,
+    /// The line index of the source the run built, so a caller that maps a line back to an
+    /// offset does not scan the source again.
+    pub(crate) lines: Lines<'a>,
 }
 
 /// Drop the fix of every finding that must not carry one, and return how many fixes it
@@ -689,6 +720,7 @@ impl Engine {
             categories: std::collections::BTreeMap::new(),
             rst_options: RstOptions::from_env(),
             rst: RstAdapter::new(RstOptions::from_env()),
+            binary: crate::binary::Extractors::builtin(),
         };
         engine.resolve();
         if !engine.casing_rules.is_empty() {
@@ -1046,6 +1078,22 @@ impl Engine {
             .map(|(genre, _)| Some(genre))
     }
 
+    /// The genre `input` gets, as [`Engine::lint`] chooses it, with the assignment's genre when
+    /// front matter chose another. It reads the text only when the settings choose a genre per
+    /// document.
+    pub(crate) fn choose_genre(&self, input: &Input<'_>) -> Result<ChosenGenre, EngineError> {
+        if self.genres.is_none() || self.settings.genre_assignments.is_none() {
+            return Ok((self.settings.genre.clone(), None));
+        }
+        let pre = Preparsed::read(input, &self.rst)?;
+        let front_matter = pre
+            .front
+            .clone()
+            .and_then(|b| FrontMatter::parse_block(input.source, b).ok());
+        let prepared = Prepared::new(input.source, &pre.parsed)?;
+        self.genre_of(input, &pre.parsed, &prepared, front_matter.as_ref())
+    }
+
     /// Use `registry` for the genres of documents, such as one that holds the genres of
     /// plugins. Call it right after [`Engine::new`], and only for settings that choose a genre
     /// per document (`genre_assignments` set).
@@ -1088,7 +1136,7 @@ impl Engine {
     }
 
     /// [`Engine::lint_with_notices`], with the number of fixes the run withheld.
-    pub(crate) fn lint_outcome(&self, input: &Input<'_>) -> Result<Linted, EngineError> {
+    pub(crate) fn lint_outcome<'a>(&self, input: &Input<'a>) -> Result<Linted<'a>, EngineError> {
         let owned;
         let pre = if let Some(pre) = input.preparsed {
             pre.check(input)?;
@@ -1176,6 +1224,7 @@ impl Engine {
             document,
             notices: diagram_notices,
             withheld_fixes,
+            lines,
         })
     }
 
@@ -1243,6 +1292,9 @@ impl Engine {
         prepared: &Prepared<'_>,
         front_matter: Option<&FrontMatter<'_>>,
     ) -> Result<(GenreResult, Option<String>), EngineError> {
+        if let Some(chosen) = input.genre {
+            return Ok(chosen.clone());
+        }
         let (Some(registry), Some(assignments), false) = (
             &self.genres,
             &self.settings.genre_assignments,
@@ -1400,6 +1452,35 @@ impl Engine {
         if !matches!(input.kind, Kind::Comments(_)) {
             unchecked.extend(self.vocabulary.plan(&genre.id).notices().iter().cloned());
         }
+        self.scored(
+            input.path,
+            genre,
+            contexts(seen),
+            Counts {
+                words,
+                sentences: prepared.sentence_count(),
+                paragraphs: prepared.paragraph_count(),
+            },
+            findings,
+            unchecked,
+        )
+    }
+
+    /// The report of one document, scored once over its findings, words and `unchecked`.
+    pub(crate) fn scored(
+        &self,
+        path: &str,
+        genre: GenreResult,
+        contexts_seen: Contexts,
+        counts: Counts,
+        findings: Vec<Finding>,
+        unchecked: Vec<Notice>,
+    ) -> Document {
+        let Counts {
+            words,
+            sentences,
+            paragraphs,
+        } = counts;
         let scoring = score_document(
             &findings,
             words,
@@ -1408,16 +1489,16 @@ impl Engine {
             &unchecked,
         );
         Document {
-            path: NonEmptyString::new(input.path).unwrap_or_else(|_| {
+            path: NonEmptyString::new(path).unwrap_or_else(|_| {
                 NonEmptyString::new("<stdin>").expect("a literal is not empty")
             }),
             profile: self.settings.profile.clone(),
             genre,
-            contexts_seen: contexts(seen),
+            contexts_seen,
             config_sources: self.settings.config_sources.clone(),
             words,
-            sentences: prepared.sentence_count(),
-            paragraphs: prepared.paragraph_count(),
+            sentences,
+            paragraphs,
             findings,
             categories: scoring.categories,
             total_findings: scoring.total_findings,

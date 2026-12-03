@@ -54,6 +54,22 @@ const LINT_NOTICE_EXCLUDED: &[(&str, &str)] = &[
         "described in the extraction bullet of 3.5",
     ),
     (
+        "binary-no-source",
+        "defined in plugin-protocol.md section 10",
+    ),
+    (
+        "binary-format-mismatch",
+        "defined in plugin-protocol.md section 10",
+    ),
+    (
+        "binary-encrypted",
+        "defined in plugin-protocol.md section 10",
+    ),
+    (
+        "binary-input-declined",
+        "defined in plugin-protocol.md section 10",
+    ),
+    (
         "comment-rules-not-run",
         "an info notice that the exit 2 bullet of 3.5 describes",
     ),

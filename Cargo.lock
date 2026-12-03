@@ -2664,9 +2664,11 @@ dependencies = [
  "slopvac-context",
  "slopvac-diagrams",
  "slopvac-engine",
+ "slopvac-extract",
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
+ "slopvac-office",
  "slopvac-parse",
  "slopvac-pos",
  "slopvac-report",
@@ -2677,6 +2679,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "toml",
+ "zip",
 ]
 
 [[package]]
