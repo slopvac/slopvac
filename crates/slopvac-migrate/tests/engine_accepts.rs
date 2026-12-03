@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use slopvac_engine::{Engine, Input, Settings};
 use slopvac_migrate::{RenameTable, rewrite_directives};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn rule(id: &str, token: &str) -> Value {
@@ -37,7 +37,7 @@ fn engine() -> Engine {
     let settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("reference").unwrap(),
+            id: GenreRef::new("reference").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

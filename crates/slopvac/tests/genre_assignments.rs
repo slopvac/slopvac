@@ -149,6 +149,39 @@ fn lint_note(config: &str, text: &str) -> (Option<i32>, Value) {
 const ASSIGNED: &str =
     "schema_version = 3\n\n[[genres]]\nfiles = [\"notes/**\"]\ngenre = \"internal\"\n";
 
+/// A front-matter genre with a pack prefix, such as `core:consumer`, is not a genre id that the
+/// run takes from a document: lint and `--explain-config` both report the run incomplete.
+#[test]
+fn a_qualified_front_matter_genre_leaves_the_run_incomplete() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
+    fs::write(
+        dir.path().join("n.md"),
+        format!("---\nslopvac:\n  v: 3\n  genre: core:consumer\n---\n{HISTORY}"),
+    )
+    .expect("write document");
+    for args in [
+        &["lint", "--format", "json", "n.md"][..],
+        &["lint", "--explain-config", "--format", "json", "n.md"][..],
+    ] {
+        let out = slopvac()
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .expect("run");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {text}");
+        assert!(
+            !text.contains("\"id\":\"core:consumer\""),
+            "{args:?}: {text}"
+        );
+    }
+}
+
 #[test]
 fn a_top_level_genre_key_never_overrides_the_assignment() {
     let text = format!("---\ngenre: reference\n---\n{HISTORY}");

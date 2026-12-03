@@ -18,8 +18,8 @@ use slopvac_engine::{
     Settings, diagram_rule_set,
 };
 use slopvac_model::{
-    CategoryName, Document, GenreId, GenreResult, GenreSource, NonEmptyString, Notice, NoticeLevel,
-    PackId, RuleId, Severity,
+    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, Notice,
+    NoticeLevel, PackId, RuleId, Severity,
 };
 
 const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
@@ -52,7 +52,7 @@ fn per_document() -> Settings {
     let mut settings = Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("informal").unwrap(),
+            id: GenreRef::new("informal").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

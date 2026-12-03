@@ -22,7 +22,7 @@ use slopvac_diagrams::{
 };
 use slopvac_model::{
     AiSignal, BomMode, CategoryId, CategoryName, ContextTag, Contexts, Document, Edit, Extent,
-    Finding, Fix, GenreId, GenreReason, GenreResult, GenreSource, KebabName, LineCol,
+    Finding, Fix, GenreId, GenreReason, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
     NonEmptyString, Notice, NoticeData, NoticeLevel, PackId, PositionError, RuleId, RuleProvenance,
     Severity, SourceIndex, Span, SpanError,
 };
@@ -900,7 +900,7 @@ impl Engine {
                                 && applies
                                     .genres
                                     .as_ref()
-                                    .is_some_and(|g| !g.contains(&self.settings.genre.id)))
+                                    .is_some_and(|g| !lists_genre(g, &self.settings.genre.id)))
                         {
                             continue;
                         }
@@ -1266,12 +1266,12 @@ impl Engine {
 
     /// The notices about active rules the engine does not run and that apply to a document of
     /// `genre`.
-    fn not_run_notices(&self, genre: &GenreId, kind: Kind) -> Vec<Notice> {
+    fn not_run_notices(&self, genre: &GenreRef, kind: Kind) -> Vec<Notice> {
         let mut ids: std::collections::BTreeMap<&str, Vec<&RuleId>> =
             std::collections::BTreeMap::new();
         for n in &self.not_run {
             let on_diagram = matches!(kind, Kind::Diagram(_));
-            if n.genres.as_ref().is_none_or(|g| g.contains(genre))
+            if n.genres.as_ref().is_none_or(|g| lists_genre(g, genre))
                 && !(on_diagram && reads_no_diagram(n.kind))
             {
                 ids.entry(n.kind).or_default().push(&n.id);
@@ -1323,7 +1323,7 @@ impl Engine {
             let loaded = self.loaded(f.rule_id.as_str());
             if loaded
                 .and_then(|l| l.rule().applies_to.as_ref()?.genres.as_ref())
-                .is_some_and(|g| !g.contains(&genre.id))
+                .is_some_and(|g| !lists_genre(g, &genre.id))
             {
                 return false;
             }
@@ -1382,7 +1382,7 @@ impl Engine {
     /// A rule that is on by default goes into one `info` notice, so the run stays complete:
     /// it cannot apply to comments, which is not a failed check. A rule the user enabled by
     /// name (`Settings::named_rules`) goes into a `warning` notice, so the run is incomplete.
-    fn comment_notices(&self, genre: &GenreId) -> Vec<Notice> {
+    fn comment_notices(&self, genre: &GenreRef) -> Vec<Notice> {
         let runs: HashSet<&RuleId> = self
             .active
             .iter()
@@ -1400,7 +1400,7 @@ impl Engine {
                         .applies_to
                         .as_ref()
                         .and_then(|a| a.genres.as_ref())
-                        .is_none_or(|g| g.contains(genre))
+                        .is_none_or(|g| lists_genre(g, genre))
                     && !skipped.contains(&id.as_str())
                 {
                     skipped.push(id.as_str());
@@ -1557,6 +1557,12 @@ fn signal_of_rule(loaded: &LoadedRule) -> Option<Signal> {
 )]
 fn meta_category() -> CategoryId {
     CategoryId::new("meta").expect("meta is a category id")
+}
+
+/// Whether a rule's `applies_to.genres` lists `genre`. The list holds bare genre ids, so it
+/// names core genres only: a plugin genre, reported as `<plugin>:<genre>`, is never listed.
+fn lists_genre(genres: &[GenreId], genre: &GenreRef) -> bool {
+    genres.iter().any(|g| g.as_str() == genre.as_str())
 }
 
 /// The category a rule id names, as a report names it: the plugin of the rule id and the
@@ -1767,7 +1773,7 @@ impl Run<'_> {
         rule.applies_to
             .as_ref()
             .and_then(|a| a.genres.as_ref())
-            .is_none_or(|g| g.contains(&self.genre.id))
+            .is_none_or(|g| lists_genre(g, &self.genre.id))
     }
 
     /// Whether the diagram rule `id` runs and applies to the document's genre. A rule of a
@@ -2696,7 +2702,7 @@ fn choose_genre(
     .map_err(|e| EngineError::from_context(&e))?;
     let assigned = found.assigned.clone();
     let result = GenreResult {
-        id: GenreId::new(found.id).map_err(|e| EngineError::Internal(e.to_string()))?,
+        id: GenreRef::new(found.id).map_err(|e| EngineError::Internal(e.to_string()))?,
         source: match found.source {
             slopvac_context::GenreSource::Explicit => GenreSource::Explicit,
             slopvac_context::GenreSource::Detected => GenreSource::Detected,

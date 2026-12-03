@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId, RuleId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId, RuleId};
 use slopvac_rules::{CompileOptions, LoadErrors, RuleSet};
 
 use super::{coverage, run_cases};
@@ -194,7 +194,7 @@ pub fn default_settings() -> Result<Settings, CasesError> {
     Ok(Settings::new(
         NonEmptyString::new("normal").map_err(|e| bad(&e))?,
         GenreResult {
-            id: GenreId::new("reference").map_err(|e| bad(&e))?,
+            id: GenreRef::new("reference").map_err(|e| bad(&e))?,
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

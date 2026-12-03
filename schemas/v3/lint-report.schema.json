@@ -595,7 +595,7 @@
       "properties": {
         "id": {
           "description": "Genre id.",
-          "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
+          "pattern": "^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\\s\\S])",
           "type": "string"
         },
         "reasons": {

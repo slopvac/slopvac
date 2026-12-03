@@ -142,6 +142,7 @@ The tags are registered by taggers and are defined with the data plugins (slopva
 
 `applies_to` narrows the rule by lint `modes` and by `genres`.
 An absent key means no restriction.
+`genres` lists bare genre ids, so it names core genres only. It cannot name a genre that a plugin supplies yet: a document of a plugin genre has the qualified id `<plugin>:<genre>`, which no `genres` entry matches.
 
 ## Exceptions
 

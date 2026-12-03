@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use slopvac_engine::{CategoryDials, Engine, Level, Settings};
 use slopvac_model::{
-    CategoryName, Document, GenreId, GenreResult, GenreSource, NonEmptyString, PackId, RuleId,
+    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, PackId, RuleId,
     Severity,
 };
 use slopvac_rules::{CompileOptions, RuleSet};
@@ -68,7 +68,7 @@ pub fn settings() -> Settings {
     Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new("reference").unwrap(),
+            id: GenreRef::new("reference").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -205,7 +205,7 @@ pub fn legacy_settings(profile: &str) -> Settings {
     let mut settings = Settings::new(
         NonEmptyString::new(profile).unwrap(),
         GenreResult {
-            id: GenreId::new("reference").unwrap(),
+            id: GenreRef::new("reference").unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
