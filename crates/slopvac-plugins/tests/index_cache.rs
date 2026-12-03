@@ -119,6 +119,14 @@ fn a_higher_score_outranks_the_index_order() {
 
 // ---- cache (section 8) ----
 
+/// A directory for a cache: the user's, closed to group and others, as the cache requires.
+fn private_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
 fn one() -> Index {
     index(vec![style("acme", "oci://ghcr.io/acme/style", 'a')])
 }
@@ -130,7 +138,7 @@ fn doc(index: &Index) -> Vec<u8> {
 
 #[test]
 fn a_cached_index_reads_back_with_its_fetch_time() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
         .write(
@@ -150,7 +158,7 @@ fn a_cached_index_reads_back_with_its_fetch_time() {
 
 #[test]
 fn i24_a_changed_source_discards_the_cache() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
         .write(
@@ -179,7 +187,7 @@ fn i24_a_changed_source_discards_the_cache() {
 
 #[test]
 fn a_damaged_cache_file_is_no_cache() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     std::fs::write(cache.file("acme").unwrap(), b"{\"schema_version\":1}").unwrap();
     assert!(
@@ -191,7 +199,7 @@ fn a_damaged_cache_file_is_no_cache() {
 
 #[test]
 fn the_cached_floor_never_falls() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let src = "oci://ghcr.io/slopvac/plugin-index";
     let high = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
@@ -248,7 +256,7 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     let bytes = serde_json::to_vec(&pretty).unwrap();
     assert!(bytes.len() < canonical.to_json().len());
     assert_eq!(Index::parse(&bytes).unwrap(), canonical);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let src = "oci://ghcr.io/slopvac/plugin-index";
     let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
@@ -273,13 +281,13 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
 #[test]
 fn a_reader_with_a_new_source_never_removes_a_file_written_for_it_meanwhile() {
     let (old_src, new_src) = ("https://a.example/i.json", "https://b.example/i.json");
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
         .write("acme", old_src, EARLIER, &doc(&Index::default()), None)
         .unwrap();
     // The record that a search with the new source writes.
-    let other = tempfile::tempdir().unwrap();
+    let other = private_dir();
     let fresh_cache = IndexCache::new(other.path());
     fresh_cache
         .write("acme", new_src, NOW, &doc(&one()), None)
@@ -318,7 +326,7 @@ fn a_failed_write_for_a_changed_source_keeps_the_old_record_and_its_floor() {
         "oci://ghcr.io/x/plugin-index",
     );
     let floor = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     IndexCache::new(dir.path())
         .write(
             "slopvac",
@@ -357,7 +365,7 @@ fn a_write_with_a_malformed_time_or_floor_is_refused_and_changes_nothing(
 ) {
     let src = "oci://ghcr.io/slopvac/plugin-index";
     let old = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
         .write("slopvac", src, EARLIER, &doc(&Index::default()), Some(&old))
@@ -376,7 +384,7 @@ fn a_write_with_a_malformed_time_or_floor_is_refused_and_changes_nothing(
 
 #[test]
 fn a_write_with_a_malformed_time_for_an_extra_index_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let refused = cache.write(
         "acme",
@@ -412,7 +420,7 @@ fn failed_at(result: &Result<(), IndexCacheError>, step: &str) -> bool {
 
 #[test]
 fn a_linked_cache_directory_is_neither_read_nor_written_nor_chmodded() {
-    let root = tempfile::tempdir().unwrap();
+    let root = private_dir();
     let real = root.path().join("real");
     IndexCache::new(&real)
         .write("acme", SRC, EARLIER, &doc(&one()), None)
@@ -436,7 +444,7 @@ fn a_linked_cache_directory_is_neither_read_nor_written_nor_chmodded() {
 #[case::group_writable(0o770)]
 #[case::world_writable(0o777)]
 fn a_cache_directory_open_to_others_is_neither_read_nor_written(#[case] bits: u32) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache
         .write("acme", SRC, EARLIER, &doc(&one()), None)
@@ -455,8 +463,8 @@ fn a_cache_directory_open_to_others_is_neither_read_nor_written(#[case] bits: u3
 
 #[test]
 fn a_linked_lock_file_is_refused_and_its_target_is_left_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
+    let dir = private_dir();
+    let outside = private_dir();
     let target = outside.path().join("target");
     std::fs::write(&target, b"kept").unwrap();
     symlink(&target, dir.path().join(".lock")).unwrap();
@@ -469,7 +477,7 @@ fn a_linked_lock_file_is_refused_and_its_target_is_left_alone() {
 
 #[test]
 fn a_lock_that_is_a_fifo_is_refused_without_blocking() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let made = std::process::Command::new("mkfifo")
         .arg(dir.path().join(".lock"))
         .status()

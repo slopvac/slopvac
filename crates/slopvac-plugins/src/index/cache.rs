@@ -9,19 +9,30 @@
 //! A write replaces the file atomically under an exclusive lock. For the default index the
 //! write re-reads the cached floor under that lock and refuses a document below it, so two
 //! searches that run at once cannot lower the floor.
+//!
+//! Every read, removal and replace goes through one handle on the cache directory, opened
+//! without following a link. The directory must belong to the user and be closed to group and
+//! others, or nothing in it is read or written (threat model E9, CWE-59 and CWE-732). A write
+//! creates a missing directory with mode 0700 and changes the mode of none. The lock file is
+//! opened through the same handle, without following a link or blocking, and must be a regular
+//! file.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::ambient_authority;
-use cap_std::fs::Dir;
+use cap_std::fs::{Dir, DirBuilder, DirBuilderExt, MetadataExt, OpenOptions, OpenOptionsExt};
+use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
-use slopvac_fs::{InputKind, ReadOptions, WriteOptions, read_capped_regular, write_atomic};
+use slopvac_fs::{
+    InputKind, ReadOptions, WriteOptions, read_capped_regular_in_with, write_atomic,
+};
 use thiserror::Error;
 
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
-use crate::revoke::create_private_dir;
 
 use super::model::{Index, IndexError, MAX_INDEX_BYTES};
 use super::signed::IndexFloor;
@@ -40,7 +51,9 @@ pub enum IndexCacheError {
     /// The index name cannot name a cache file.
     #[error("{}", PyenvPhrase::IndexCacheName.as_static())]
     Name,
-    /// The cache directory, its lock or the encoding failed.
+    /// The cache directory, its lock or the encoding failed. A cache directory that is a link,
+    /// belongs to another user or is open to group or others is refused at the directory step,
+    /// and a lock file that is a link or not a regular file at the lock step.
     #[error("{}", messages::index_cache_io(.what, &.source.to_string()))]
     Io {
         /// The step that failed.
@@ -185,31 +198,42 @@ impl IndexCache {
     /// The cache file of the index `name`, or `None` when `name` is not a slug.
     #[must_use]
     pub fn file(&self, name: &str) -> Option<PathBuf> {
-        slopvac_model::is_slug(name).then(|| self.dir.join(format!("{name}.json")))
+        record_name(name).map(|rel| self.dir.join(rel))
     }
 
     /// The cached index `name` when its file was written for `source`. A file for another
     /// source is removed, so the old document never shows. `signed` says whether the index is
     /// the default index, whose file must carry a floor. A missing or unreadable file, and one
     /// that does not parse as a record or whose document, time or floor is malformed, gives
-    /// `None`. The read does not check that the document is the one a fetch verified.
+    /// `None`, as does a cache directory that is refused. The read does not check that the
+    /// document is the one a fetch verified.
     #[must_use]
     pub fn read(&self, name: &str, source: &str, signed: bool) -> Option<CachedIndex> {
-        let path = self.file(name)?;
-        let raw = read_raw(&path, self.cap)?;
+        let rel = record_name(name)?;
+        let dir = match self.open_dir(false) {
+            Ok(dir) => dir,
+            Err(e) => {
+                if e.kind() != io::ErrorKind::NotFound {
+                    tracing::debug!(kind = %e.kind(), "plugin index cache: directory not used");
+                }
+                return None;
+            }
+        };
+        let raw = read_raw(&dir, &rel, self.cap)?;
         let doc = parse_doc(&raw)?;
         if doc.source == source {
             return accepted(doc, signed);
         }
-        self.discard_stale(&path, &raw, source, signed)
+        self.discard_stale(&dir, &rel, &raw, source, signed)
     }
 
-    /// Remove the file at `path` that was read as `observed` and is for another source. The
-    /// file is read again under the lock, and only the very record observed is removed: a
+    /// Remove the file `rel` in `dir` that was read as `observed` and is for another source.
+    /// The file is read again under the lock, and only the record it observed is removed: a
     /// search with the new source may have just written its own file, which is then read.
     fn discard_stale(
         &self,
-        path: &Path,
+        dir: &Dir,
+        rel: &Path,
         observed: &[u8],
         source: &str,
         signed: bool,
@@ -218,11 +242,11 @@ impl IndexCache {
         if let Some(hook) = &self.before_lock {
             (hook.0)();
         }
-        let Ok(_lock) = self.lock() else {
+        let Ok(_lock) = lock(dir) else {
             tracing::debug!("plugin index cache: stale file kept, no lock");
             return None;
         };
-        let raw = read_raw(path, self.cap)?;
+        let raw = read_raw(dir, rel, self.cap)?;
         if raw != observed {
             let doc = parse_doc(&raw)?;
             return if doc.source == source {
@@ -232,7 +256,7 @@ impl IndexCache {
             };
         }
         // A change of source discards the cache. A failed removal still shows nothing.
-        if let Err(e) = std::fs::remove_file(path) {
+        if let Err(e) = dir.remove_file(rel) {
             tracing::debug!(kind = %e.kind(), "plugin index cache: stale file not removed");
         }
         None
@@ -259,9 +283,9 @@ impl IndexCache {
         document: &[u8],
         floor: Option<&IndexFloor>,
     ) -> Result<(), IndexCacheError> {
-        if self.file(name).is_none() {
+        let Some(rel) = record_name(name) else {
             return Err(IndexCacheError::Name);
-        }
+        };
         // A record that a read would refuse is never written.
         if crate::sign::utc_seconds(now).is_none() || floor.is_some_and(|f| !f.is_well_formed()) {
             return Err(IndexCacheError::Record);
@@ -269,9 +293,13 @@ impl IndexCache {
         // A document that reads as an index is JSON, so UTF-8.
         let text = std::str::from_utf8(document).unwrap_or_default();
         Index::parse(text.as_bytes()).map_err(IndexCacheError::Document)?;
-        let _lock = self.lock()?;
+        let dir = self.open_dir(true).map_err(|source| IndexCacheError::Io {
+            what: PyenvPhrase::IndexCacheDir.as_static(),
+            source,
+        })?;
+        let _lock = lock(&dir)?;
         if let Some(new) = floor
-            && let Some(cached) = self.peek(name, source)
+            && let Some(cached) = self.peek(&dir, &rel, source)
             && let Some(old) = cached.floor()
             && new.is_below(old)
         {
@@ -299,51 +327,87 @@ impl IndexCache {
                 limit: usize::try_from(self.cap).unwrap_or(usize::MAX),
             });
         }
-        let dir = Dir::open_ambient_dir(&self.dir, ambient_authority()).map_err(|source| {
-            IndexCacheError::Io {
-                what: PyenvPhrase::IndexCacheDir.as_static(),
-                source,
-            }
-        })?;
         write_atomic(
             &dir,
-            Path::new(&format!("{name}.json")),
+            &rel,
             &bytes,
             WriteOptions::new().forced_mode(0o600),
         )
         .map_err(IndexCacheError::Write)
     }
 
-    fn lock(&self) -> Result<File, IndexCacheError> {
-        let fail = |what: PyenvPhrase| {
-            move |source| IndexCacheError::Io {
-                what: what.as_static(),
-                source,
-            }
+    /// Open the cache directory without following a link, after creating it with mode 0700
+    /// (less the umask) when `create` is set and it is absent. The directories above it are
+    /// created the same way. The directory must belong to the user and give group and others no
+    /// access. Its mode is never changed. A refused directory is `PermissionDenied`.
+    fn open_dir(&self, create: bool) -> io::Result<Dir> {
+        let Some(own) = self.dir.file_name() else {
+            return Err(io::ErrorKind::InvalidInput.into());
         };
-        create_private_dir(&self.dir).map_err(fail(PyenvPhrase::IndexCacheDir))?;
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.dir.join(LOCK_FILE))
-            .map_err(fail(PyenvPhrase::IndexCacheLock))?;
-        file.lock().map_err(fail(PyenvPhrase::IndexCacheLock))?;
-        Ok(file)
+        let above = match self.dir.parent() {
+            Some(above) if !above.as_os_str().is_empty() => above,
+            _ => Path::new("."),
+        };
+        if create {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(above)?;
+        }
+        let above = Dir::open_ambient_dir(above, ambient_authority())?;
+        if create {
+            match above.create_dir_with(own, DirBuilder::new().mode(0o700)) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+        }
+        let dir = above.open_dir_nofollow(own)?;
+        let meta = dir.dir_metadata()?;
+        if meta.uid() != rustix::process::getuid().as_raw() || meta.mode() & 0o077 != 0 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(dir)
     }
-}
 
-/// The default index `name` cached for `source`, read without removing anything. The caller
-/// holds the lock.
-impl IndexCache {
-    fn peek(&self, name: &str, source: &str) -> Option<CachedIndex> {
-        let doc = parse_doc(&read_raw(&self.file(name)?, self.cap)?)?;
+    /// The default index in the file `rel` of `dir`, cached for `source`, read without
+    /// removing anything. The caller holds the lock.
+    fn peek(&self, dir: &Dir, rel: &Path, source: &str) -> Option<CachedIndex> {
+        let doc = parse_doc(&read_raw(dir, rel, self.cap)?)?;
         if doc.source == source {
             accepted(doc, true)
         } else {
             None
         }
     }
+}
+
+/// The name of the cache file of the index `name`, or `None` when `name` is not a slug.
+fn record_name(name: &str) -> Option<PathBuf> {
+    slopvac_model::is_slug(name).then(|| PathBuf::from(format!("{name}.json")))
+}
+
+/// Take the cache lock in `dir`, creating its file with mode 0600 if it is absent. The file is
+/// opened for writing, which an exclusive lock on a network file system needs, without
+/// following a link and without blocking on a FIFO, and it must be a regular file. Waits until
+/// the lock is free.
+fn lock(dir: &Dir) -> Result<File, IndexCacheError> {
+    let fail = |source| IndexCacheError::Io {
+        what: PyenvPhrase::IndexCacheLock.as_static(),
+        source,
+    };
+    let mut opts = OpenOptions::new();
+    opts.read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .follow(FollowSymlinks::No);
+    opts.custom_flags(i32::try_from(OFlags::NONBLOCK.bits()).unwrap_or_default());
+    let file = dir.open_with(LOCK_FILE, &opts).map_err(fail)?.into_std();
+    if !file.metadata().map_err(fail)?.is_file() {
+        return Err(fail(io::ErrorKind::InvalidInput.into()));
+    }
+    file.lock().map_err(fail)?;
+    Ok(file)
 }
 
 /// `doc` as a cached index, when its document, fetch time and floor are well formed. `signed`
@@ -372,8 +436,9 @@ fn parse_doc(raw: &[u8]) -> Option<CacheDoc> {
         .filter(|d| d.schema_version == CACHE_SCHEMA)
 }
 
-fn read_raw(path: &Path, cap: u64) -> Option<Vec<u8>> {
-    match read_capped_regular(path, cap, ReadOptions::new()) {
+/// The file `rel` in `dir`, read without following a link or blocking, within `cap`.
+fn read_raw(dir: &Dir, rel: &Path, cap: u64) -> Option<Vec<u8>> {
+    match read_capped_regular_in_with(dir, rel, cap, ReadOptions::new()) {
         Ok(raw) => Some(raw),
         Err(e) => {
             if e.input_kind() != Some(InputKind::NotFound) {
