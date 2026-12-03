@@ -368,6 +368,34 @@ fn validate_refuses_two_provided_dotfile_configs_that_lint_names_alike() {
     );
 }
 
+/// A `prime` snippet is a file that `provides` lists, so `validate` reads it, though a lint run
+/// does not.
+#[rstest::rstest]
+#[case::missing(None, "error[")]
+#[case::not_text(Some(&b"# \xff\n"[..]), "error[plugin-file-not-text]: ")]
+fn validate_exits_1_for_a_prime_snippet_that_does_not_load(
+    #[case] bytes: Option<&[u8]>,
+    #[case] start: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        "[provides]\nprime = [\"prime/a.md\"]\n",
+    );
+    if let Some(bytes) = bytes {
+        fs::create_dir_all(plugin.join("prime")).unwrap();
+        fs::write(plugin.join("prime/a.md"), bytes).unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with(start) && ran.out.contains("prime/a.md"),
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn validate_exits_1_for_a_rule_that_takes_the_id_of_a_core_rule() {
     let sandbox = Sandbox::new();
