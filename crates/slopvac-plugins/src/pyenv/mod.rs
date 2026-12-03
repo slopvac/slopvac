@@ -12,7 +12,9 @@
 //! # Wiring
 //!
 //! The pack manifest selects an environment with `runtime = "python"` and a
-//! `python` request in its `[plugin]` table ([`PythonRuntime::read`]).
+//! `python` request in its `[plugin]` table. The pack loader reads it: it sets
+//! [`crate::trust::VerifiedPlugin::runtime`] and implements [`ManifestReader`]
+//! for sync and status, and [`PythonRuntime::from_parts`] builds the runtime.
 //! [`crate::sync::Syncer::with_python`] builds the environment after it
 //! extracts the pack (offline when the sync is offline),
 //! [`crate::sync::status_with_python`] runs [`ManagedEnv::verify_full`] for
@@ -83,7 +85,7 @@ use slopvac_sanitize::{line as esc, terminal};
 use lock::MAX_LOCK_BYTES;
 pub use lock::{LockedPackage, LockedWheel, PyLock};
 pub use runtime::{
-    MANIFEST_FILE, PythonRuntime, RuntimeError, RuntimeResult, TomlCause, pep440_specifier,
+    MANIFEST_FILE, ManifestReader, PythonRuntime, RuntimeError, RuntimeResult, pep440_specifier,
 };
 
 use crate::extract::{Evicted, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording};

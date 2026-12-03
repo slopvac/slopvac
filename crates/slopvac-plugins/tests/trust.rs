@@ -118,6 +118,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
         manifest_digest: Some(Digest::of(version.as_bytes()).to_string()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some("ABCDEF0123456789".into()),
+        runtime: Ok(None),
     }
 }
 
@@ -2036,6 +2037,7 @@ mod unix_only {
             manifest_digest: Some(Digest::of(b"fence-tagger").to_string()),
             key_fingerprint: Some("e".repeat(64)),
             key_id: None,
+            runtime: Ok(None),
         }
     }
 
@@ -2387,6 +2389,7 @@ mod unix_only {
             manifest_digest: None,
             key_fingerprint: None,
             key_id: None,
+            runtime: Ok(None),
         }
     }
 

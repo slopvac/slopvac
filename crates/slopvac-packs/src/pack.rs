@@ -36,7 +36,6 @@ pub struct LoadedPack {
     /// Each tagger of [`Self::taggers`] as the load compiled it under the run budget, so the
     /// run's tag registry compiles nothing again.
     compiled: Vec<Compiled>,
-    tagger_paths: Vec<PackPath>,
     styles: Vec<(PackPath, String)>,
     configs: Vec<(PackPath, String)>,
     prime: Vec<(PackPath, String)>,
@@ -405,7 +404,6 @@ impl LoadedPack {
         }
         let mut taggers = Vec::new();
         let mut compiled = Vec::new();
-        let mut tagger_paths = Vec::new();
         for (path, text) in reader.read_all(&provides.taggers)? {
             // Each pattern reserves its source bytes before it compiles and settles its compiled
             // size after, as a rule pattern does, so the first pattern that crosses the run
@@ -424,7 +422,6 @@ impl LoadedPack {
             let (spec, tagger) = built.map_err(|e| artifact(&path, &text, &e))?;
             taggers.push(spec);
             compiled.push(Compiled(Arc::new(tagger)));
-            tagger_paths.push(path);
         }
         let pattern_bytes = reader.budget.pattern_used().saturating_sub(patterns_before);
         let styles = reader.read_files(&provides.styles, FileCap::Style)?;
@@ -444,7 +441,6 @@ impl LoadedPack {
             genres,
             taggers,
             compiled,
-            tagger_paths,
             styles,
             configs,
             prime,
@@ -573,6 +569,7 @@ fn built_in_taggers() -> &'static BuiltIn {
 /// core tagger emits. A synced plugin may add tags and taggers, never stand in for the core's:
 /// the core rules read those tags, so a plugin that set `procedure` could turn them on or off.
 /// The tags in `reserved`, which a config declares for its genres, are held back the same way.
+/// Each refusal is [`PackError::TaggerCollision`], which names the plugin and the tagger id.
 fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackError> {
     // The core's taggers first, wherever the core sits in the list.
     let core_taggers = || {
@@ -588,9 +585,12 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
     let mut ids: HashSet<&str> = core_taggers().map(|t| t.id.as_str()).collect();
     ids.extend(built_in.ids.iter().map(String::as_str));
     for pack in packs.iter().filter(|p| p.origin != Source::Core) {
-        for (path, spec) in pack.tagger_paths.iter().zip(&pack.taggers) {
+        for spec in &pack.taggers {
             if core_tags.contains(spec.tag.as_str()) || !ids.insert(spec.id.as_str()) {
-                return Err(artifact_fault(path, ArtifactFault::Invalid));
+                return Err(PackError::TaggerCollision {
+                    plugin: pack.manifest.id.to_string(),
+                    tagger: spec.id.clone(),
+                });
             }
         }
     }
@@ -680,9 +680,9 @@ impl Packs {
     /// [`PackError::MissingParent`] for a genre that extends one no pack supplies,
     /// [`PackError::GenreCycle`] for a genre that extends itself through its parents,
     /// [`PackError::Style`] for a plugin style that does not load as a plugin style, and
-    /// [`PackError::Artifact`] with [`ArtifactFault::Invalid`] for a plugin tagger that takes
+    /// [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger that takes
     /// the id of another tagger or emits a tag that a built-in tagger, a built-in genre or
-    /// `reserved` supplies. That refusal has no stable code: [`PackError::code`] returns `None`.
+    /// `reserved` supplies.
     pub fn new(packs: Vec<LoadedPack>, reserved: &[String]) -> Result<Self, PackError> {
         Self::new_within(packs, Limits::default(), reserved)
     }
