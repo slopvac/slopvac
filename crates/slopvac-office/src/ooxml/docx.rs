@@ -136,7 +136,7 @@ fn walk_part(
         part,
         out,
         paragraphs: paragraph_starts(&doc),
-        ids: Vec::new(),
+        ids: HashSet::new(),
     };
     walk.block(doc.root(), role)
 }
@@ -163,7 +163,7 @@ struct Walk<'w> {
     out: &'w mut Output,
     paragraphs: Vec<usize>,
     /// The paragraph ids this part has used in a locator.
-    ids: Vec<String>,
+    ids: HashSet<String>,
 }
 
 impl Walk<'_> {
@@ -289,9 +289,9 @@ impl Walk<'_> {
         let id = p
             .attribute(Some(W14), "paraId")
             .filter(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-            .filter(|id| !self.ids.iter().any(|used| used == id));
+            .filter(|id| !self.ids.contains(*id));
         let suffix = if let Some(id) = id {
-            self.ids.push(id.to_owned());
+            self.ids.insert(id.to_owned());
             format!("#w:p[@w14:paraId={id}]")
         } else {
             let start = p.span().start;
