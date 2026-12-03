@@ -284,6 +284,51 @@ fn a_json_unknown_key_is_located_in_its_own_object_when_an_extension_closes_besi
     assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
 }
 
+/// A TOML rule file whose rule holds `body` as its `message`, before the rule's own misspelled
+/// `severty` key on line 12, column 3.
+fn toml_with_message(body: &str) -> String {
+    format!(
+        "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = {body}\n  severty = \"warning\"\nmatch = {{ kind = \"tokens\", tokens = [\"x\"] }}\ncitation = {{ source = \"s\" }}\n"
+    )
+}
+
+/// A YAML rule file whose rule holds `body` as its `message`, before the rule's own misspelled
+/// `severty` key on line 10, column 5.
+fn yaml_with_message(body: &str) -> String {
+    format!(
+        "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    message: {body}\n    severty: warning\n    match: {{kind: tokens, tokens: [x]}}\n    citation: {{source: s}}\n"
+    )
+}
+
+/// Text inside a multiline string or block scalar that reads like the misspelled key never
+/// stands for it: the error names where the rule writes the key.
+#[rstest::rstest]
+#[case::toml_literal("cat.toml", toml_with_message("'''\nseverty = \"inside\"\n'''"), 12, 3)]
+#[case::toml_basic(
+    "cat.toml",
+    toml_with_message("\"\"\"\nseverty = \"inside\"\n\"\"\""),
+    12,
+    3
+)]
+#[case::yaml_literal("cat.yaml", yaml_with_message("|\n      severty: inside"), 10, 5)]
+#[case::yaml_folded("cat.yaml", yaml_with_message(">\n      severty: inside"), 10, 5)]
+#[case::yaml_quoted("cat.yaml", yaml_with_message("\"m\n      severty: inside\""), 10, 5)]
+fn an_unknown_key_is_located_where_it_is_written_not_inside_a_multiline_value(
+    #[case] file: &str,
+    #[case] text: String,
+    #[case] line: u32,
+    #[case] column: u32,
+) {
+    let e = errors(&[(file, text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, nearest } if key == "severty" && nearest.as_deref() == Some("severity")),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(line), Some(column)), "{e}");
+}
+
 #[rstest::rstest]
 #[case::toml(
     "cat.toml",
