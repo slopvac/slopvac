@@ -9,6 +9,8 @@
 
 mod fixture;
 
+use std::fmt::Write as _;
+
 use fixture::docx::{DOCX_MAIN, Docx, NS, REL, p, part_type};
 use fixture::{Item, build};
 use rstest::rstest;
@@ -276,9 +278,14 @@ fn a_paragraph_without_a_usable_id_gets_its_position() {
 /// makes 11 billion comparisons, while a set lookup finishes in seconds.
 #[test]
 fn many_distinct_paragraph_ids_are_read_in_linear_time() {
-    let body: String = (0..150_000_u32)
-        .map(|n| format!(r#"<w:p w14:paraId="{n:08X}"><w:r><w:t>x</w:t></w:r></w:p>"#))
-        .collect();
+    let mut body = String::new();
+    for n in 0..150_000_u32 {
+        write!(
+            body,
+            r#"<w:p w14:paraId="{n:08X}"><w:r><w:t>x</w:t></w:r></w:p>"#
+        )
+        .expect("write to a String");
+    }
     let bytes = Docx::new(&body).build();
     let started = std::time::Instant::now();
     let reply = extract(BinaryFormat::Docx, &bytes);
