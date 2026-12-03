@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use divan::{Bencher, black_box};
 use slopvac_engine::{CORE_PACK, Engine, Input, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 fn main() {
@@ -57,7 +57,7 @@ fn core_engine(sources: Vec<(PathBuf, String)>) -> Engine {
     let settings = Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
-            id: GenreId::new("reference").expect("genre id"),
+            id: GenreRef::new("reference").expect("genre id"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
