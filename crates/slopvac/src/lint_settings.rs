@@ -1038,23 +1038,42 @@ fn category_weight<'a>(
     resolved.get_by_any(paths).and_then(Json::as_f64)
 }
 
-/// Whether `--disable` or `--category` turns the whole category off: `--disable` names it, or
-/// a `--category` list names neither the category nor a rule in it. A rule that either flag
+/// The categories that `--disable` or `--category` turns off as a whole, by the name a report
+/// gives each: `--disable` names the category, or a `--category` list names neither the
+/// category nor a rule in it. A rule set may carry its own copy of a category that another set
+/// also carries (the spelling set's `ste-words`), so the decision reads every copy: a rule
+/// that `--category` names in any copy keeps the whole category on. A rule that either flag
 /// names turns off at most that rule or the rest of its category, never the whole category.
 fn turned_off_on_the_command_line(
+    rules: &Catalog,
     disabled: &[Selected],
     only: &[Selected],
-    category: &CategoryName,
-    rules: &[slopvac_rules::LoadedRule],
-) -> bool {
-    let disabled_whole = disabled
-        .iter()
-        .any(|n| matches!(n, Selected::Category(c) if c == category));
-    let selected = |n: &Selected| match n {
-        Selected::Category(c) => c == category,
-        Selected::Rule(r) => rules.iter().any(|rule| rule.id() == r),
+) -> HashSet<CategoryName> {
+    let copies = || {
+        rules.sets().iter().flat_map(|set| {
+            set.categories()
+                .iter()
+                .map(move |c| (CategoryName::of(set.pack(), c.id()), c))
+        })
     };
-    disabled_whole || (!only.is_empty() && !only.iter().any(selected))
+    let kept: HashSet<CategoryName> = copies()
+        .filter(|(name, category)| {
+            only.iter().any(|n| match n {
+                Selected::Category(c) => c == name,
+                Selected::Rule(r) => category.rules().iter().any(|rule| rule.id() == r),
+            })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    copies()
+        .map(|(name, _)| name)
+        .filter(|name| {
+            let disabled_whole = disabled
+                .iter()
+                .any(|n| matches!(n, Selected::Category(c) if c == name));
+            disabled_whole || (!only.is_empty() && !kept.contains(name))
+        })
+        .collect()
 }
 
 /// What the layers say about the level of one rule.
@@ -1178,6 +1197,7 @@ fn build_keyed(
     let shift = severity_shift(resolved);
     let disabled = selected(rules, &cli.disable)?;
     let only = selected(rules, &cli.only_categories)?;
+    let off_on_the_command_line = turned_off_on_the_command_line(rules, &disabled, &only);
     let categories = rules
         .sets()
         .iter()
@@ -1214,16 +1234,20 @@ fn build_keyed(
         // get the weight and no level: the engine takes a category level as the level of each
         // rule without one, so `off` there would also turn off the category's judgement rules,
         // and a category entry never sets a judgement rule's level (see `layered_level`). The
-        // other rules of the category are off through `rule_levels` below.
-        let off = turned_off_on_the_command_line(&disabled, &only, &reported, category.rules());
+        // other rules of the category are off through `rule_levels` below. Every copy of a
+        // category reads the same layers and flags under the same name, so the first copy sets
+        // its dials for all of them.
+        let off = off_on_the_command_line.contains(&reported);
         let weight = category_weight(resolved, &key, &field("weight"), off);
-        settings.categories.insert(
-            reported.clone(),
-            CategoryDials::default()
-                .with_weight(weight)
-                .with_max_per_100_words(budget.and_then(Json::as_f64))
-                .with_budget_cleared(budget.is_some_and(Json::is_null)),
-        );
+        settings
+            .categories
+            .entry(reported.clone())
+            .or_insert_with(|| {
+                CategoryDials::default()
+                    .with_weight(weight)
+                    .with_max_per_100_words(budget.and_then(Json::as_f64))
+                    .with_budget_cleared(budget.is_some_and(Json::is_null))
+            });
         for rule in category.rules() {
             let id = rule.id();
             let RuleLevel {
@@ -1959,6 +1983,13 @@ pub(crate) mod tests {
     #[case::a_rule(&[NAMED_RULE], &["prose-craft"])]
     #[case::a_bare_rule(&["prose-craft.sentence-length"], &["prose-craft"])]
     #[case::a_rule_and_a_category(&[NAMED_RULE, "orwell"], &["orwell", "prose-craft"])]
+    // The spelling rule set carries its own copy of `ste-words`: a rule in either copy keeps
+    // the whole category weighted.
+    #[case::a_core_rule_in_a_split_category(
+        &["core:ste-words.approved-word-substitution", "orwell"],
+        &["orwell", "ste-words"]
+    )]
+    #[case::the_spelling_rule(&["core:ste-words.spelling"], &["ste-words"])]
     fn selecting_on_the_command_line_gives_every_unselected_category_weight_zero(
         #[case] names: &[&str],
         #[case] kept: &[&str],
