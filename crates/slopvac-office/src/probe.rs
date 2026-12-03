@@ -55,7 +55,8 @@ impl ZipMarkers {
     ///
     /// The rule: take the `ContentType` of every `Override` element in the OPC content
     /// types namespace whose value ends in `.main+xml`, in any ASCII case. Exactly one
-    /// distinct value gives `Some`; no value, or several distinct values, give `None`. Always
+    /// distinct value gives `Some`; no value, or several distinct values, give `None`. Values
+    /// that differ only in ASCII case are one value, in the spelling that comes first. Always
     /// `None` when [`ZipMarkers::has_content_types`] is false, and when
     /// [`ZipMarkers::mimetype`] is `application/epub+zip`: that marker decides the format
     /// first, so the probe does not read the part.
@@ -104,6 +105,8 @@ pub fn probe_markers(bytes: &[u8], limits: &Limits) -> Result<ZipMarkers> {
 }
 
 /// The one distinct main part content type that `document` names, if exactly one exists.
+/// Values that differ only in ASCII case are one type, as the format resolver compares them,
+/// and the first spelling is kept.
 fn main_content_type(document: &Document<'_>) -> Option<String> {
     let mut found: Option<&str> = None;
     let overrides = document
@@ -119,7 +122,7 @@ fn main_content_type(document: &Document<'_>) -> Option<String> {
     for value in overrides {
         match found {
             None => found = Some(value),
-            Some(seen) if seen == value => {}
+            Some(seen) if seen.eq_ignore_ascii_case(value) => {}
             Some(_) => return None,
         }
     }
