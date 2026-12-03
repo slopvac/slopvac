@@ -28,7 +28,7 @@ use cap_std::fs::{Dir, DirBuilder, DirBuilderExt, MetadataExt, OpenOptions, Open
 use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 use slopvac_fs::{
-    InputKind, ReadOptions, WriteOptions, read_capped_regular_in_with, write_atomic_if,
+    InputKind, Op, ReadOptions, WriteOptions, read_capped_regular_in_with, write_atomic_if,
 };
 use thiserror::Error;
 
@@ -62,7 +62,7 @@ pub enum IndexCacheError {
         #[source]
         source: io::Error,
     },
-    /// The atomic replace failed.
+    /// The atomic replace failed before the replace, so the old file stands.
     #[error("{}", messages::index_cache_io(PyenvPhrase::IndexCacheWrite.as_static(), &.0.to_string()))]
     Write(#[source] slopvac_fs::Error),
     /// The cache already holds a default index with a higher floor.
@@ -292,7 +292,8 @@ impl IndexCache {
     /// [`IndexCacheError::BelowFloor`] when the cache already holds a default index with a
     /// higher floor, [`IndexCacheError::TooLarge`] when the record is over the size that a
     /// read accepts, and the I/O failures of the lock and the write. The file and its floor are
-    /// unchanged on any error.
+    /// unchanged on any error. A write whose replace happened but whose directory sync after it
+    /// failed is done: it returns `Ok` and logs a warning, because the new record is the cache.
     pub fn write(
         &self,
         name: &str,
@@ -345,7 +346,7 @@ impl IndexCache {
                 limit: usize::try_from(self.cap).unwrap_or(usize::MAX),
             });
         }
-        write_atomic_if(
+        let written = write_atomic_if(
             &dir,
             &rel,
             &bytes,
@@ -357,8 +358,22 @@ impl IndexCache {
                 }
                 Ok(true)
             },
-        )
-        .map_err(IndexCacheError::Write)
+        );
+        match written {
+            // The rename replaced the record, and only the directory sync after it failed. The new
+            // record and its floor are the cache now, so the write is done, and reporting it
+            // as failed would claim the old floor still stands.
+            Err(
+                e @ slopvac_fs::Error::Io {
+                    op: Op::SyncDirectory,
+                    ..
+                },
+            ) => {
+                tracing::warn!(error = %e, "plugin index cache: file replaced, directory not synced");
+                Ok(())
+            }
+            written => written.map_err(IndexCacheError::Write),
+        }
     }
 
     /// Open the cache directory without following a link, after creating it with mode 0700
