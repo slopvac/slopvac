@@ -335,6 +335,13 @@ pub enum EngineError {
         /// The detected format id, or `None` for a name that gives no binary format.
         format: Option<&'static str>,
     },
+    /// The host resolved a binary format to an extractor that does not list the format, so
+    /// the engine installed nothing (plugin-protocol.md section 5.5.1).
+    #[error("{}", crate::messages::binary_resolved_not_read(.format))]
+    ResolvedExtractorNotRead {
+        /// The resolved format id.
+        format: &'static str,
+    },
     /// A value the engine built broke a model invariant. This is a bug.
     #[error("{}", crate::messages::internal(.0))]
     Internal(String),

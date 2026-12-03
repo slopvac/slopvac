@@ -572,6 +572,7 @@ engine-binary-not-read text
 engine-binary-output-invalid text
 engine-binary-part-skipped text
 engine-binary-range text
+engine-binary-resolved-not-read text
 engine-binary-unsupported text
 engine-case-absent text
 engine-case-argument text
