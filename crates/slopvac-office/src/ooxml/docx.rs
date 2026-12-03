@@ -1,9 +1,11 @@
 //! The docx extractor, which also reads docm, dotx and dotm.
 //!
-//! It reads the main part, then the footnotes, endnotes, comments, headers and footers that
-//! the main part relates, in that order, each group in the order of its relationships. The
-//! text boxes of a part follow the paragraph that anchors them. Each paragraph with text is
-//! one segment.
+//! It reads the one `w:body` of the main part, then the footnotes, endnotes, comments,
+//! headers and footers that the main part relates, in that order, each group in the order
+//! of its relationships. Each header and footer reference of the main part must name a
+//! relationship of its own type with a target inside the package. The text boxes of a part
+//! follow the paragraph that anchors them. Each paragraph with text is one segment, and
+//! its span covers its text, tabs and breaks.
 //!
 //! The text is the accepted view of the tracked changes: `w:del`, `w:delText`, `w:moveFrom`
 //! and `w:instrText` are left out, while `w:ins`, `w:moveTo` and field results are read. A
@@ -19,7 +21,7 @@ use std::collections::HashSet;
 
 use slopvac_extract::{BinaryFormat, DeclineReason, Failure};
 
-use super::opc::{Opc, Part, Target, broken, elements};
+use super::opc::{Opc, Part, Relationships, Target, broken, elements};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::xml::{Document, Element, Node, parse_xml};
@@ -32,6 +34,8 @@ const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 /// The prefix of every transitional relationship type.
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+/// The relationships namespace, which holds `r:id`.
+const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 /// The main document relationship of a Strict package, which this reader declines.
 const STRICT_DOCUMENT: &str =
     "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
@@ -97,7 +101,9 @@ pub(crate) fn read(
     kinds.push(custom_xml.clone());
     let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
     let rels = opc.relationships(&main, &kinds)?;
-    walk_part(&part, "document", "body", limits, out)?;
+    let doc = parse_part(&part, "document", limits)?;
+    check_references(&doc, &rels)?;
+    walk(&part, &doc, body(&doc)?, "body", out)?;
     let mut done = HashSet::from([main.to_ascii_lowercase()]);
     for ((_, content_type, root, role), kind) in RELATED.iter().zip(&kinds) {
         for rel in rels.of(kind) {
@@ -112,7 +118,8 @@ pub(crate) fn read(
                 continue;
             }
             let part = opc.part(&name, &part_type(content_type))?;
-            walk_part(&part, root, role, limits, out)?;
+            let doc = parse_part(&part, root, limits)?;
+            walk(&part, &doc, doc.root(), role, out)?;
         }
     }
     // A custom XML data part holds structured data, such as bibliography sources or the
@@ -129,26 +136,68 @@ pub(crate) fn read(
     Ok(())
 }
 
-/// Parse `part`, check that its root is `w:<root>`, and give its paragraphs to `out`.
-fn walk_part(
-    part: &Part,
-    root: &str,
-    role: &'static str,
-    limits: &Limits,
-    out: &mut Output,
-) -> Result<(), Failure> {
+/// Parse `part` and check that its root is `w:<root>`.
+fn parse_part<'p>(part: &'p Part, root: &str, limits: &Limits) -> Result<Document<'p>, Failure> {
     let doc = parse_xml(&part.bytes, limits)?;
     if !doc.root().has_name(Some(W), root) {
         return Err(broken().into());
     }
+    Ok(doc)
+}
+
+/// Give the paragraphs of `container`, an element of `doc`, the parsed `part`, to `out`.
+fn walk(
+    part: &Part,
+    doc: &Document<'_>,
+    container: Element<'_>,
+    role: &'static str,
+    out: &mut Output,
+) -> Result<(), Failure> {
     Output::check_part(&part.name)?;
     let mut walk = Walk {
         part,
         out,
-        paragraphs: paragraph_starts(&doc),
+        paragraphs: paragraph_starts(doc),
         ids: HashSet::new(),
     };
-    walk.block(doc.root(), role)
+    walk.block(container, role)
+}
+
+/// The one `w:body` of the main part `doc`. None, or more than one, is malformed.
+fn body<'d>(doc: &'d Document<'_>) -> Result<Element<'d>, Failure> {
+    let mut bodies = elements(doc.root()).filter(|e| e.has_name(Some(W), "body"));
+    match (bodies.next(), bodies.next()) {
+        (Some(body), None) => Ok(body),
+        _ => Err(broken().into()),
+    }
+}
+
+/// Check that each header and footer reference of the main part `doc` names, by its
+/// `r:id`, a relationship of its own type whose target is inside the package. A dangling
+/// or mistyped reference would drop the prose of a header or footer without a word, so it
+/// is malformed (threat model C11).
+fn check_references(doc: &Document<'_>, rels: &Relationships) -> Result<(), Failure> {
+    for node in doc.nodes() {
+        let Node::Element(e) = node else {
+            continue;
+        };
+        let kind = if e.has_name(Some(W), "headerReference") {
+            "header"
+        } else if e.has_name(Some(W), "footerReference") {
+            "footer"
+        } else {
+            continue;
+        };
+        let rel = e
+            .attribute(Some(R), "id")
+            .and_then(|id| rels.by_id(id))
+            .filter(|rel| rel.kind.strip_prefix(REL) == Some(kind))
+            .ok_or_else(broken)?;
+        if !matches!(rels.target(rel), Target::Internal(_)) {
+            return Err(broken().into());
+        }
+    }
+    Ok(())
 }
 
 /// The start offsets of every `w:p` of `doc`, in document order.
@@ -165,6 +214,15 @@ fn paragraph_starts(doc: &Document<'_>) -> Vec<usize> {
 struct Carry {
     text: String,
     bytes: Option<std::ops::Range<usize>>,
+}
+
+impl Carry {
+    /// Widen the source range of the text to cover the part bytes `span`.
+    fn cover(&mut self, span: std::ops::Range<usize>) {
+        self.bytes = Some(self.bytes.take().map_or(span.clone(), |b| {
+            b.start.min(span.start)..b.end.max(span.end)
+        }));
+    }
 }
 
 /// The walk over one part.
@@ -267,10 +325,7 @@ impl Walk<'_> {
                         if let Node::Text(run) = node {
                             self.out.room(text.text.len(), run.text().len())?;
                             text.text.push_str(run.text());
-                            let span = run.span();
-                            text.bytes = Some(text.bytes.take().map_or(span.clone(), |b| {
-                                b.start.min(span.start)..b.end.max(span.end)
-                            }));
+                            text.cover(run.span());
                         }
                     }
                 }
@@ -281,6 +336,7 @@ impl Walk<'_> {
                     } else {
                         '\n'
                     });
+                    text.cover(child.span());
                 }
                 "txbxContent" => boxes.push(child),
                 "pPr" | "rPr" => {}

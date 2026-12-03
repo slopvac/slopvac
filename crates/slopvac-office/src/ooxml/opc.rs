@@ -84,12 +84,19 @@ pub(crate) struct Relationships {
     /// The directory of the source part, against which internal targets resolve.
     dir: String,
     list: Vec<Relationship>,
+    /// The index in `list` of each relationship id.
+    ids: HashMap<String, usize>,
 }
 
 impl Relationships {
     /// The relationships of type `kind`, in document order.
     pub(crate) fn of<'r>(&'r self, kind: &'r str) -> impl Iterator<Item = &'r Relationship> {
         self.list.iter().filter(move |r| r.kind == kind)
+    }
+
+    /// The relationship whose id is `id`.
+    pub(crate) fn by_id(&self, id: &str) -> Option<&Relationship> {
+        self.ids.get(id).and_then(|&n| self.list.get(n))
     }
 
     /// Where `rel` points.
@@ -211,6 +218,7 @@ impl<'a> Opc<'a> {
         let mut out = Relationships {
             dir: dir.to_owned(),
             list: Vec::new(),
+            ids: HashMap::new(),
         };
         let Some(bytes) = self.raw(&rels)? else {
             return Ok(out);
@@ -236,6 +244,7 @@ impl<'a> Opc<'a> {
             if !kinds.contains(&kind) {
                 continue;
             }
+            out.ids.insert(id.to_owned(), out.list.len());
             out.list.push(Relationship {
                 kind: kind.to_owned(),
                 target: target.to_owned(),
