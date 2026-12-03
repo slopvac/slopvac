@@ -103,9 +103,29 @@ impl Relationships {
         if rel.external {
             Target::External
         } else {
+            resolved();
             resolve(&self.dir, &rel.target).map_or(Target::Unsafe, Target::Internal)
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The internal targets resolved so far, for the tests that bound that work.
+    pub(crate) static RESOLVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count one resolved target. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn resolved() {
+    #[cfg(test)]
+    RESOLVED.with(|r| r.set(r.get().saturating_add(1)));
 }
 
 /// One part a format read.

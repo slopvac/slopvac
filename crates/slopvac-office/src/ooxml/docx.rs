@@ -480,7 +480,8 @@ mod tests {
     use slopvac_extract::{BinaryFormat, Extraction, Reply};
     use zip::write::{SimpleFileOptions, ZipWriter};
 
-    use super::{R, W, W14, WORK};
+    use super::{R, REL, W, W14, WORK};
+    use crate::ooxml::opc::RESOLVED;
 
     /// A docx whose main part holds `body` and has the relationships `rels`, with the
     /// extra `entries`, each a name, a content type and its bytes.
@@ -575,5 +576,36 @@ mod tests {
             large <= 3 * small,
             "work {large} for 4,000 paragraphs after {small} for 2,000"
         );
+    }
+
+    /// The targets resolved for a main part with `references` header references that
+    /// all name one header relationship.
+    fn header_resolutions(references: usize) -> u64 {
+        let refs = r#"<w:headerReference w:type="default" r:id="h1"/>"#.repeat(references);
+        let body = format!("<w:p><w:r><w:t>Body.</w:t></w:r></w:p><w:sectPr>{refs}</w:sectPr>");
+        let rels = format!(r#"<Relationship Id="h1" Type="{REL}header" Target="header1.xml"/>"#);
+        let header = (
+            "word/header1.xml",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+            format!(r#"<w:hdr xmlns:w="{W}"><w:p><w:r><w:t>Header.</w:t></w:r></w:p></w:hdr>"#),
+        );
+        let bytes = docx(&body, &rels, &[header]);
+        RESOLVED.with(|r| r.set(0));
+        let (extraction, _) = counted(&bytes);
+        let resolved = RESOLVED.with(std::cell::Cell::get);
+        let texts: Vec<&str> = extraction
+            .segments
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(texts, ["Body.", "Header."]);
+        resolved
+    }
+
+    /// Each reference is checked for its id and type, but the target of its relationship
+    /// is resolved once, however many references name it.
+    #[test]
+    fn header_references_resolve_their_relationship_once() {
+        assert_eq!(header_resolutions(1_000), header_resolutions(1));
     }
 }
