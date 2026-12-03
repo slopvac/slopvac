@@ -200,6 +200,30 @@ pub(crate) enum DiagramPhrase {
     #[code("diagram-reason-png-format-not-read")]
     #[text("this PNG source format is not read yet")]
     PngFormatNotRead,
+    /// The scene chunk of an Excalidraw PNG is not JSON.
+    #[code("diagram-reason-excalidraw-png-not-json")]
+    #[text("Excalidraw PNG text is not JSON")]
+    ExcalidrawPngNotJson,
+    /// The scene chunk of an Excalidraw PNG has no `encoded` member and is not a scene.
+    #[code("diagram-reason-excalidraw-png-not-scene")]
+    #[text("Excalidraw PNG text is not a scene")]
+    ExcalidrawPngNotScene,
+    /// The `encoded` member of an Excalidraw PNG wrapper is not a string.
+    #[code("diagram-reason-excalidraw-png-encoded-not-string")]
+    #[text("Excalidraw PNG encoded data is not a string")]
+    ExcalidrawPngEncodedNotString,
+    /// The `encoding` of an Excalidraw PNG wrapper is missing or is not `bstring`.
+    #[code("diagram-reason-excalidraw-png-encoding")]
+    #[text("unknown Excalidraw PNG encoding")]
+    ExcalidrawPngEncoding,
+    /// The `compressed` member of an Excalidraw PNG wrapper is not a boolean.
+    #[code("diagram-reason-excalidraw-png-compressed-not-bool")]
+    #[text("Excalidraw PNG compressed flag is not a boolean")]
+    ExcalidrawPngCompressedNotBool,
+    /// The `encoded` string of an Excalidraw PNG wrapper holds a character above U+00FF.
+    #[code("diagram-reason-excalidraw-png-byte-string")]
+    #[text("Excalidraw PNG encoded data is not a byte string")]
+    ExcalidrawPngByteString,
 }
 
 /// The entries of the sentences with parameters.
@@ -292,6 +316,30 @@ mod tests {
         DiagramPhrase::PngFormatNotRead,
         "this PNG source format is not read yet"
     )]
+    #[case::excalidraw_not_json(
+        DiagramPhrase::ExcalidrawPngNotJson,
+        "Excalidraw PNG text is not JSON"
+    )]
+    #[case::excalidraw_not_scene(
+        DiagramPhrase::ExcalidrawPngNotScene,
+        "Excalidraw PNG text is not a scene"
+    )]
+    #[case::excalidraw_encoded(
+        DiagramPhrase::ExcalidrawPngEncodedNotString,
+        "Excalidraw PNG encoded data is not a string"
+    )]
+    #[case::excalidraw_encoding(
+        DiagramPhrase::ExcalidrawPngEncoding,
+        "unknown Excalidraw PNG encoding"
+    )]
+    #[case::excalidraw_compressed(
+        DiagramPhrase::ExcalidrawPngCompressedNotBool,
+        "Excalidraw PNG compressed flag is not a boolean"
+    )]
+    #[case::excalidraw_byte_string(
+        DiagramPhrase::ExcalidrawPngByteString,
+        "Excalidraw PNG encoded data is not a byte string"
+    )]
     fn each_reason_reads_as_its_published_text(
         #[case] phrase: DiagramPhrase,
         #[case] expected: &str,
@@ -313,7 +361,7 @@ mod tests {
             ]
         );
         let phrases = phrase_entries();
-        assert_eq!(phrases.len(), 36);
+        assert_eq!(phrases.len(), 42);
         assert!(phrases.iter().all(|e| e.kind == Kind::Text));
         assert!(
             phrases
