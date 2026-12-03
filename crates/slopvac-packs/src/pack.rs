@@ -447,14 +447,14 @@ impl LoadedPack {
     }
 
     /// The plugin's terms files and their text, in `provides` order. Only the authoring load of
-    /// [`Packs::with_dir_within`] reads them; for any other load this is empty.
+    /// [`Packs::with_dir_within`] reads them. For any other load this is empty.
     #[must_use]
     pub fn terms(&self) -> &[(PackPath, String)] {
         &self.terms
     }
 
     /// The plugin's blocklist files and their text, in `provides` order. Only the authoring load
-    /// of [`Packs::with_dir_within`] reads them; for any other load this is empty.
+    /// of [`Packs::with_dir_within`] reads them. For any other load this is empty.
     #[must_use]
     pub fn blocklists(&self) -> &[(PackPath, String)] {
         &self.blocklists
@@ -737,7 +737,7 @@ impl Packs {
     /// manifest is read, the same budgets under `limits`, the same tagger rule for `reserved`,
     /// the same rule id check, with the rules of `built_in` counted as the core's, and the same
     /// check of what the plugin requires of `core`. Unlike a lint run, the load also reads the
-    /// plugin's `prime` snippets, so every file that `provides` lists is checked. The plugin is
+    /// plugin's `prime` snippets, so it checks every file that `provides` lists. The plugin is
     /// read in place, with no lock,
     /// store, signature or trust check, so its author can check it before it is published. Its
     /// requirements on other plugins are not checked, because no lock names them.

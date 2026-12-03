@@ -165,8 +165,8 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
     Ok(exit::PASS)
 }
 
-/// The directory that `new` holds a handle on, and the destination's path below it. `new`
-/// writes through that handle, and no step below it follows a link (threat-model.md, CWE-59).
+/// The directory that `new` holds a handle on, and the destination's path under it. `new`
+/// writes through that handle, and no step under it follows a link (threat-model.md, CWE-59).
 /// A destination with no file name, such as `.`, is the handle's directory itself.
 fn split_destination(dir: &Path) -> (&Path, PathBuf) {
     match dir.file_name() {
@@ -180,7 +180,7 @@ fn split_destination(dir: &Path) -> (&Path, PathBuf) {
     }
 }
 
-/// Whether the destination `leaf` below `base` is anything but an empty directory or nothing.
+/// Whether something other than an empty directory is at `leaf` under `base`.
 /// The destination's own status counts, not that of what a link there points to: a link is
 /// not an empty directory, whatever its target is.
 fn occupied(base: &Path, leaf: &Path) -> bool {
