@@ -240,6 +240,42 @@ fn chars(c: char, n: usize) -> String {
 }
 
 #[rstest]
+#[case::role_at_cap(&chars('a', 64), None)]
+#[case::role_over_cap(&chars('a', 65), Some(FieldFault::RoleLength))]
+fn a_role_holds_at_most_64_characters(#[case] role: &str, #[case] fault: Option<FieldFault>) {
+    let segment = Segment::new("a", "x", ByteSpan::new(0, 1), "t", "prose", role);
+    match fault {
+        None => assert!(run(extracted(vec![segment])).is_ok()),
+        Some(expected) => assert_eq!(segment_fault(segment), expected),
+    }
+}
+
+#[rstest]
+#[case::media_type_at_cap(&chars('a', 1024), None)]
+#[case::media_type_with_parameters(
+    "application/vnd.example+xml; charset=utf-8; version=2",
+    None
+)]
+#[case::media_type_over_cap(&chars('a', 1025), Some(FieldFault::MediaTypeLength))]
+fn a_media_type_holds_at_most_1024_characters(
+    #[case] media_type: &str,
+    #[case] fault: Option<FieldFault>,
+) {
+    let entry = Unsupported::new("a").with_media_type(media_type);
+    let reply = read(ReadOutcome::Empty, vec![], vec![entry]);
+    match fault {
+        None => assert!(run(reply).is_ok()),
+        Some(expected) => assert_eq!(
+            invalid(reply),
+            InvalidReason::Unsupported {
+                ordinal: 1,
+                fault: expected
+            }
+        ),
+    }
+}
+
+#[rstest]
 #[case::part_at_cap(seg(&chars('é', 1024), "x"), None)]
 #[case::part_over_cap(seg(&chars('é', 1025), "x"), Some(("part", 1024)))]
 #[case::locator_at_cap(seg("a", &chars('é', 1024)), None)]
