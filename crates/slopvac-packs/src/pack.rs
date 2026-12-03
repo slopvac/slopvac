@@ -9,7 +9,7 @@ use slopvac_context::{BudgetStop, GenreSpec, PatternBudget, TaggerSpec};
 use slopvac_model::PackId;
 use slopvac_plugins::sign::RESERVED_ID;
 use slopvac_rules::{BudgetHit, CompileBudget, CompileOptions, PackBudget, RuleSet};
-use slopvac_styles::{Style, StyleError, StylePresets, StyleSource};
+use slopvac_styles::{Style, StyleError, StyleFile, StylePresets, StyleSource};
 
 use crate::budget::{Budget, Limits, refusal};
 use crate::expand::expand;
@@ -857,7 +857,8 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
 /// nothing. The error keeps the code of the first problem, such as `config-unknown-key`, and
 /// names the plugin and the file, never file text.
 fn check_plugin_style(pack: &LoadedPack, path: &PackPath, text: &str) -> Result<(), PackError> {
-    let Err(error) = Style::parse_plugin(stem(path), text) else {
+    let file = StyleFile::new(pack.manifest.id.as_str(), path.as_str());
+    let Err(error) = Style::parse_plugin(stem(path), file, text) else {
         return Ok(());
     };
     let code = match &error {
@@ -898,10 +899,11 @@ impl StyleSource for PackStyles<'_> {
             .resolve(name)
             .map_err(|_| StyleError::NotFound(name.to_owned()))?;
         let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
+        let file = StyleFile::new(entry.provenance.pack.as_str(), &entry.provenance.file);
         // Only a core style may set a core-only key such as `genre_settings`.
         match entry.provenance.source {
-            Source::Core => Style::parse(bare, &entry.value),
-            Source::Pack | Source::Plugin => Style::parse_plugin(bare, &entry.value),
+            Source::Core => Style::parse_at(bare, file, &entry.value),
+            Source::Pack | Source::Plugin => Style::parse_plugin(bare, file, &entry.value),
         }
     }
 }
