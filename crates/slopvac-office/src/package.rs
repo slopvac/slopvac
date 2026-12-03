@@ -1,5 +1,7 @@
 //! The hardened ZIP container: open, list and read entries under the limits.
 
+use std::ops::Range;
+
 use flate2::{Crc, Decompress, FlushDecompress, Status};
 use zip::ZipArchive;
 
@@ -120,6 +122,13 @@ impl<'a> Package<'a> {
     /// The compression method and declared size of the entry whose raw name is `name`.
     pub(crate) fn shape(&self, name: &[u8]) -> Option<(u16, u64)> {
         self.find(name).map(|e| (e.method, e.declared))
+    }
+
+    /// Where the stored or compressed data of the entry whose raw name is `name` sits in
+    /// the input, and whether it is stored.
+    pub(crate) fn data_span(&self, name: &[u8]) -> Option<(Range<usize>, bool)> {
+        self.find(name)
+            .map(|e| (e.data.clone(), e.method == STORED))
     }
 
     /// Read the entry whose raw name is `name`. `None` when no entry has that name.

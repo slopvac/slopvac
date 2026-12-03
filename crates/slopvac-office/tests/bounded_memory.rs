@@ -285,3 +285,30 @@ fn a_deflate_bomb_is_refused_within_a_small_allocation() {
     );
     assert!(bytes < 16 << 20, "the read allocated {bytes} bytes");
 }
+
+/// Relationships of a type the reader does not read cost no resolved part names. Each of
+/// 20,000 such relationships of a main part deep in the package names a sibling: resolving
+/// them all would copy the 900-character directory 20,000 times, 18 MB, for a relationships
+/// part of about 1 MB.
+#[test]
+fn relationships_the_reader_ignores_are_not_resolved() {
+    let _serial = serial();
+    let mut docx = fixture::docx::Docx::new(&fixture::docx::p("Body."))
+        .main_part(&format!("word/{}/document.xml", "d".repeat(900)))
+        .stored();
+    for _ in 0..20_000 {
+        docx = docx.rel("urn:x", "a", false);
+    }
+    let bytes = docx.build();
+    let (allocated, reply) =
+        allocated_by(|| slopvac_office::extract(slopvac_extract::BinaryFormat::Docx, &bytes));
+    assert!(
+        matches!(reply, slopvac_extract::Reply::Read(_)),
+        "{reply:?}"
+    );
+    assert!(
+        allocated < 12 << 20,
+        "the read allocated {allocated} bytes for a package of {} bytes",
+        bytes.len()
+    );
+}

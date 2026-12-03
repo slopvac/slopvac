@@ -2804,6 +2804,7 @@ dependencies = [
  "proptest",
  "quick-xml",
  "rstest",
+ "slopvac-extract",
  "thiserror",
  "zip",
 ]

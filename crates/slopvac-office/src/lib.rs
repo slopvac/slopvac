@@ -22,14 +22,17 @@
 mod central;
 mod eocd;
 mod error;
+mod extract;
 mod le;
 mod limits;
+mod ooxml;
 mod package;
 mod probe;
 mod view;
 mod xml;
 
 pub use error::{Budget, Check, ReadError, Result};
+pub use extract::{extract, extract_with};
 pub use limits::{
     CONTAINER_BYTES, ENTRY_BYTES, INPUT_BYTES, Limits, XML_ATTRIBUTES, XML_BYTES, XML_DEPTH,
     XML_NAMESPACES, XML_NODES, ZIP_DIRECTORY_BYTES, ZIP_ENTRIES, ZIP_RATIO, ZIP_RATIO_GRACE_BYTES,
