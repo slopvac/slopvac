@@ -437,6 +437,43 @@ fn a_text_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] do
     );
 }
 
+#[rstest]
+#[case::default_twice(Docx::new(&p("Body.")).raw_type(r#"<Default Extension="XML" ContentType="text/plain"/>"#))]
+#[case::override_twice(Docx::new(&p("Body.")).raw_type(&format!(
+    r#"<Override PartName="/WORD/Document.xml" ContentType="{DOCX_MAIN}"/>"#
+)))]
+#[case::no_id(Docx::new(&p("Body.")).raw_rel(r#"<Relationship Type="urn:x" Target="a.xml"/>"#))]
+#[case::id_twice(Docx::new(&p("Body.")).raw_rel(concat!(
+    r#"<Relationship Id="dup" Type="urn:x" Target="a.xml"/>"#,
+    r#"<Relationship Id="dup" Type="urn:y" Target="b.xml"/>"#,
+)))]
+#[case::mode_lower_case(Docx::new(&p("Body.")).raw_rel(
+    r#"<Relationship Id="x1" Type="urn:x" Target="http://127.0.0.1:9/" TargetMode="external"/>"#
+))]
+#[case::mode_unknown(Docx::new(&p("Body.")).raw_rel(
+    r#"<Relationship Id="x1" Type="urn:x" Target="a.xml" TargetMode="Bogus"/>"#
+))]
+fn an_ambiguous_content_type_or_relationship_is_malformed(#[case] docx: Docx) {
+    assert_eq!(
+        failed(BinaryFormat::Docx, &docx.build()),
+        Failure::Malformed
+    );
+}
+
+#[test]
+fn an_explicit_internal_target_mode_is_read() {
+    let docx = Docx::new(&p("Body."))
+        .raw_rel(&format!(
+            r#"<Relationship Id="h1" Type="{REL}header" Target="header1.xml" TargetMode="Internal"/>"#
+        ))
+        .entry(
+            "word/header1.xml",
+            Some(&part_type("header")),
+            format!("<w:hdr{NS}>{}</w:hdr>", p("Header.")).as_bytes(),
+        );
+    assert_eq!(plain(&docx.build()), ["Body.", "Header."]);
+}
+
 #[test]
 fn a_target_outside_the_package_on_a_part_that_is_not_read_is_skipped() {
     let docx = Docx::new(&p("Body.")).rel(&format!("{REL}image"), "../../outside.png", false);

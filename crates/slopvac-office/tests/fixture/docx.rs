@@ -43,6 +43,7 @@ pub struct Docx {
     document: String,
     entries: Vec<(String, Option<String>, Vec<u8>)>,
     rels: String,
+    types: String,
     method: CompressionMethod,
 }
 
@@ -56,6 +57,7 @@ impl Docx {
             document: format!("<w:document{NS}><w:body>{body}</w:body></w:document>"),
             entries: Vec::new(),
             rels: String::new(),
+            types: String::new(),
             method: CompressionMethod::Deflated,
         }
     }
@@ -123,6 +125,18 @@ impl Docx {
         self
     }
 
+    /// Raw XML appended to the relationships of the main part.
+    pub fn raw_rel(mut self, xml: &str) -> Self {
+        self.rels.push_str(xml);
+        self
+    }
+
+    /// Raw XML appended to the declarations of `[Content_Types].xml`.
+    pub fn raw_type(mut self, xml: &str) -> Self {
+        self.types.push_str(xml);
+        self
+    }
+
     /// An entry, with an `Override` for `content_type` when it is given.
     pub fn entry(mut self, name: &str, content_type: Option<&str>, bytes: &[u8]) -> Self {
         self.entries.push((
@@ -162,6 +176,7 @@ impl Docx {
                 .expect("write to a String");
             }
         }
+        types.push_str(&self.types);
         types.push_str("</Types>");
         let rels_open = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
         let root = format!(
