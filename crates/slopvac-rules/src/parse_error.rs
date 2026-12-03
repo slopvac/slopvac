@@ -173,23 +173,20 @@ fn unknown(message: &str) -> Option<Unknown> {
 /// visits each table, array and member of the document once, so the work is linear in the text.
 /// `None` when the text does not parse or no such table holds the key.
 fn find_toml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
-    use toml::de::{DeTable, DeValue};
-
-    let Ok(root) = DeTable::parse(text) else {
+    let Ok(root) = toml::de::DeTable::parse(text) else {
         return None;
     };
-    let mut tables: Vec<(usize, &DeTable<'_>)> = vec![(root.span().start, root.get_ref())];
+    let mut tables: Vec<(usize, &toml::de::DeTable<'_>)> =
+        vec![(root.span().start, root.get_ref())];
     let mut arrays = Vec::new();
     loop {
         while let Some(array) = arrays.pop() {
             for value in array {
                 step(1);
-                visit_toml_value(value, &mut tables, &mut arrays);
+                queue_toml_value(value, &mut tables, &mut arrays);
             }
         }
-        let Some((start, table)) = tables.pop() else {
-            return None;
-        };
+        let (start, table) = tables.pop()?;
         if start == anchor
             && let Some(at) = table.keys().find_map(|name| {
                 step(1 + name.get_ref().len().min(key.len()));
@@ -200,21 +197,22 @@ fn find_toml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
         }
         for value in table.values() {
             step(1);
-            visit_toml_value(value, &mut tables, &mut arrays);
+            queue_toml_value(value, &mut tables, &mut arrays);
         }
     }
+}
 
-    /// Queues a table or array value for the walk; other values hold no members.
-    fn visit_toml_value<'a, 'i>(
-        value: &'a toml::Spanned<DeValue<'i>>,
-        tables: &mut Vec<(usize, &'a DeTable<'i>)>,
-        arrays: &mut Vec<&'a toml::de::DeArray<'i>>,
-    ) {
-        match value.get_ref() {
-            DeValue::Table(table) => tables.push((value.span().start, table)),
-            DeValue::Array(array) => arrays.push(array),
-            _ => {}
-        }
+/// Queues a TOML table, with its start, or an array for [`find_toml_key`]'s walk. Other values
+/// hold no members.
+fn queue_toml_value<'a, 'i>(
+    value: &'a toml::Spanned<toml::de::DeValue<'i>>,
+    tables: &mut Vec<(usize, &'a toml::de::DeTable<'i>)>,
+    arrays: &mut Vec<&'a toml::de::DeArray<'i>>,
+) {
+    match value.get_ref() {
+        toml::de::DeValue::Table(table) => tables.push((value.span().start, table)),
+        toml::de::DeValue::Array(array) => arrays.push(array),
+        _ => {}
     }
 }
 
