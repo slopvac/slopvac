@@ -212,10 +212,12 @@ fn body<'d>(doc: &'d Document<'_>) -> Result<Element<'d>, Failure> {
 }
 
 /// Check that each header and footer reference of the main part `doc` names, by its
-/// `r:id`, a relationship of its own type whose target is inside the package. A dangling
-/// or mistyped reference would drop the prose of a header or footer without a word, so it
-/// is malformed (threat model C11).
+/// `r:id`, a relationship of its own type whose target is inside the package. The id and
+/// type are checked for every reference, the target once for each relationship. A
+/// dangling or mistyped reference would drop the prose of a header or footer without a
+/// word, so it is malformed (threat model C11).
 fn check_references(doc: &Document<'_>, rels: &Relationships) -> Result<(), Failure> {
+    let mut resolved = HashSet::new();
     for node in doc.nodes() {
         let Node::Element(e) = node else {
             continue;
@@ -227,12 +229,12 @@ fn check_references(doc: &Document<'_>, rels: &Relationships) -> Result<(), Fail
         } else {
             continue;
         };
-        let rel = e
-            .attribute(Some(R), "id")
-            .and_then(|id| rels.by_id(id))
+        let id = e.attribute(Some(R), "id").ok_or_else(broken)?;
+        let rel = rels
+            .by_id(id)
             .filter(|rel| rel.kind.strip_prefix(REL) == Some(kind))
             .ok_or_else(broken)?;
-        if !matches!(rels.target(rel), Target::Internal(_)) {
+        if resolved.insert(id) && !matches!(rels.target(rel), Target::Internal(_)) {
             return Err(broken().into());
         }
     }
