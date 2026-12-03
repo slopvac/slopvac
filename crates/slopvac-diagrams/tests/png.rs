@@ -861,11 +861,27 @@ fn a_plantuml_chunk_reads_as_the_plain_source() {
 #[rstest]
 #[case::label("@startuml\nA -> B : kept\n@enduml\n\nA -> B : trailer\n")]
 #[case::open_block("@startuml\r\nA -> B : kept\r\n@enduml\r\n\n@startuml\nA -> B : trailer\n")]
+#[case::commented_marker_first(
+    "/'\n@enduml\n'/\n@startuml\nA -> B : kept\n@enduml\n\nA -> B : trailer\n"
+)]
 fn the_trailer_after_the_last_end_line_is_not_read(#[case] value: &str) {
     let ex = plantuml(&png(&[text(PLANTUML, value.as_bytes())]));
     assert_eq!(ex.status, ExtractionStatus::Ok);
     let texts: Vec<_> = ex.fragments.iter().map(|f| f.text.as_deref()).collect();
     assert_eq!(texts, [Some("kept")]);
+}
+
+/// Markers match ASCII case-insensitively, in a `.puml` file and in a PNG alike.
+#[test]
+fn an_uppercase_end_marker_closes_the_block() {
+    let source = "@startuml\nA -> B : kept\n@ENDUML\n";
+    let plain = slopvac_diagrams::extract(Format::PlantUml, source, 0);
+    let value = format!("{source}\n1.2026.10");
+    let ex = plantuml(&png(&[text(PLANTUML, value.as_bytes())]));
+    for got in [&plain, &ex] {
+        assert_eq!(got.status, ExtractionStatus::Ok);
+        assert_eq!(got.fragments.len(), 1);
+    }
 }
 
 #[rstest]
@@ -888,6 +904,21 @@ fn the_trailer_after_the_last_end_line_is_not_read(#[case] value: &str) {
 #[case::nested_start(
     text(PLANTUML, b"@startuml\nA -> B : x\n@startuml\n@enduml\n"),
     "missing @enduml"
+)]
+#[case::markers_only_in_a_comment(
+    text(PLANTUML, b"/'\n@startuml\nA -> B : x\n@enduml\n'/\n\n1.2026.10"),
+    "PlantUML PNG text has no @start line"
+)]
+#[case::end_only_in_a_comment(
+    text(PLANTUML, b"@startuml\nA -> B : x\n/'\n@enduml\n'/\n\n1.2026.10"),
+    "PlantUML PNG text has no @end line"
+)]
+#[case::commented_block_before_an_open_one(
+    text(
+        PLANTUML,
+        b"/'\n@startuml\n@enduml\n'/\n@startuml\nA -> B : x\n\n1.2026.10"
+    ),
+    "PlantUML PNG text has no @end line"
 )]
 #[case::ztxt_corrupt(ztxt(PLANTUML, 0, b"not zlib"), "invalid compressed PNG text")]
 #[case::itxt_corrupt(itxt(PLANTUML, 1, 0, b"not zlib"), "invalid compressed PNG text")]
