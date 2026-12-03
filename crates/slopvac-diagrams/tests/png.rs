@@ -1,5 +1,7 @@
 //! The PNG chunk walker, seen through `sniff_png`: which source a PNG names and which
-//! structural failures and caps refuse it.
+//! structural failures and caps refuse it. The draw.io and Excalidraw PNG extractors, seen
+//! through `extract_bytes`: how each decodes its source chunk and which decode failures
+//! refuse it.
 #![allow(
     clippy::panic,
     clippy::unwrap_used,
@@ -573,18 +575,185 @@ fn a_text_bomb_stops_at_the_inflation_cap() {
     assert_eq!(ex.fragments, []);
 }
 
-#[rstest]
-#[case::excalidraw(Format::ExcalidrawPng)]
-#[case::plantuml(Format::PlantUmlPng)]
-fn the_png_formats_without_a_decoder_are_unsupported(#[case] format: Format) {
+#[test]
+fn the_plantuml_png_has_no_decoder_yet() {
+    let format = Format::PlantUmlPng;
     let ex = extract_bytes(format, &png(&[]), 0);
     assert_eq!(
         ex.status,
         ExtractionStatus::Unsupported("this PNG source format is not read yet")
     );
     assert_eq!(ex.fragments, []);
-    assert_eq!(
-        slopvac_diagrams::extract(format, "\u{89}PNG", 0).status,
-        ExtractionStatus::Unsupported("binary format needs byte input")
+    for binary in [Format::ExcalidrawPng, Format::PlantUmlPng] {
+        assert_eq!(
+            slopvac_diagrams::extract(binary, "\u{89}PNG", 0).status,
+            ExtractionStatus::Unsupported("binary format needs byte input")
+        );
+    }
+}
+
+const EXCALIDRAW: &str = "application/vnd.excalidraw+json";
+/// A scene with one free text element that reads `Hello`.
+const SCENE: &[u8] =
+    br#"{"type":"excalidraw","version":2,"elements":[{"type":"text","id":"t1","text":"Hello"}]}"#;
+
+/// A JSON string of `bytes` as Excalidraw writes it: one character per byte, with the quote,
+/// the backslash and the control bytes escaped, so bytes 0x80 to 0xFF stay raw Latin-1.
+fn bstring(bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'"'];
+    for &b in bytes {
+        match b {
+            b'"' | b'\\' => out.extend_from_slice(&[b'\\', b]),
+            0..=0x1f => out.extend_from_slice(format!("\\u{b:04x}").as_bytes()),
+            _ => out.push(b),
+        }
+    }
+    out.push(b'"');
+    out
+}
+
+/// A version 2 wrapper with the given fields before `encoded`.
+fn wrapper(fields: &str, encoded: &[u8]) -> Vec<u8> {
+    let mut out = format!(r#"{{"version":"1",{fields},"encoded":"#).into_bytes();
+    out.extend_from_slice(&bstring(encoded));
+    out.push(b'}');
+    out
+}
+
+const COMPRESSED: &str = r#""encoding":"bstring","compressed":true"#;
+const UNCOMPRESSED: &str = r#""encoding":"bstring","compressed":false"#;
+
+fn excalidraw(value: &[u8]) -> slopvac_diagrams::Extraction {
+    extract_bytes(Format::ExcalidrawPng, &png(&[text(EXCALIDRAW, value)]), 0)
+}
+
+#[rstest]
+#[case::compressed(wrapper(COMPRESSED, &zlib(SCENE)))]
+#[case::uncompressed(wrapper(UNCOMPRESSED, SCENE))]
+#[case::no_compressed_flag(wrapper(r#""encoding":"bstring""#, SCENE))]
+#[case::legacy_bare_scene(SCENE.to_vec())]
+fn an_excalidraw_wrapper_yields_the_scene_text_at_the_chunk_span(#[case] value: Vec<u8>) {
+    let ex = excalidraw(&value);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    assert_eq!(ex.diagram.as_deref(), Some("excalidraw"));
+    let [f] = ex.fragments.as_slice() else {
+        panic!("expected one fragment, got {:?}", ex.fragments);
+    };
+    assert_eq!(f.text.as_deref(), Some("Hello"));
+    assert_eq!(f.logical, "excalidraw/text[t1]");
+    let data = EXCALIDRAW.len() + 1 + value.len();
+    assert_eq!(f.span, FIRST_DATA..FIRST_DATA + data);
+    assert!(!f.fixable());
+}
+
+#[rstest]
+#[case::not_json(b"{not json".to_vec(), "Excalidraw PNG text is not JSON")]
+#[case::missing_encoded(
+    br#"{"version":"1","encoding":"bstring","compressed":false}"#.to_vec(),
+    "Excalidraw PNG text is not a scene"
+)]
+#[case::legacy_other_type(
+    br#"{"type":"other","elements":[]}"#.to_vec(),
+    "Excalidraw PNG text is not a scene"
+)]
+#[case::legacy_array(b"[]".to_vec(), "Excalidraw PNG text is not a scene")]
+#[case::encoded_not_a_string(
+    br#"{"version":"1","encoding":"bstring","compressed":false,"encoded":5}"#.to_vec(),
+    "Excalidraw PNG encoded data is not a string"
+)]
+#[case::unknown_encoding(
+    wrapper(r#""encoding":"base64","compressed":false"#, SCENE),
+    "unknown Excalidraw PNG encoding"
+)]
+#[case::no_encoding(
+    wrapper(r#""compressed":false"#, SCENE),
+    "unknown Excalidraw PNG encoding"
+)]
+#[case::compressed_not_a_boolean(
+    wrapper(r#""encoding":"bstring","compressed":"yes""#, SCENE),
+    "Excalidraw PNG compressed flag is not a boolean"
+)]
+#[case::char_above_latin1(
+    br#"{"version":"1","encoding":"bstring","compressed":false,"encoded":"\u0100"}"#.to_vec(),
+    "Excalidraw PNG encoded data is not a byte string"
+)]
+#[case::bad_zlib_stream(
+    wrapper(COMPRESSED, b"not a zlib stream"),
+    "invalid compressed PNG text"
+)]
+#[case::bad_zlib_trailer(
+    wrapper(COMPRESSED, &{
+        let mut z = zlib(SCENE);
+        *z.last_mut().unwrap() ^= 1;
+        z
+    }),
+    "invalid compressed PNG text"
+)]
+#[case::bytes_after_the_zlib_stream(
+    wrapper(COMPRESSED, &[zlib(SCENE), b"tail".to_vec()].concat()),
+    "invalid compressed PNG text"
+)]
+#[case::inflated_not_utf8(wrapper(COMPRESSED, &zlib(b"{\xff}")), "input is not valid UTF-8")]
+#[case::uncompressed_not_utf8(wrapper(UNCOMPRESSED, b"{\xff}"), "input is not valid UTF-8")]
+#[case::scene_not_json(wrapper(COMPRESSED, &zlib(b"{oops")), "invalid JSON")]
+fn a_bad_excalidraw_wrapper_is_malformed(#[case] value: Vec<u8>, #[case] reason: &'static str) {
+    let ex = excalidraw(&value);
+    assert_eq!(ex.status, ExtractionStatus::Malformed(reason));
+    assert_eq!(ex.fragments, []);
+}
+
+#[test]
+fn an_excalidraw_bomb_stops_at_the_inflation_cap() {
+    let stream = zlib(&vec![b'a'; 32 * MIB + 1]);
+    assert!(
+        stream.len() < 256 * 1024,
+        "the bomb is {} bytes",
+        stream.len()
     );
+    let ex = excalidraw(&wrapper(COMPRESSED, &stream));
+    match ex.status {
+        ExtractionStatus::BudgetExhausted(hit) => {
+            assert_eq!((hit.cap, hit.limit), ("png-inflated", 32 * 1024 * 1024));
+        }
+        other => panic!("expected a budget status, got {other:?}"),
+    }
+    assert_eq!(ex.fragments, []);
+}
+
+#[rstest]
+#[case::no_source(png(&[]))]
+#[case::drawio_source(png(&[text("mxfile", MXFILE)]))]
+#[case::keyword_in_ztxt(png(&[ztxt(EXCALIDRAW, 0, &zlib(SCENE))]))]
+fn a_png_without_an_excalidraw_source_has_no_source(#[case] bytes: Vec<u8>) {
+    let ex = extract_bytes(Format::ExcalidrawPng, &bytes, 0);
+    assert_eq!(ex.status, ExtractionStatus::NoSource);
+    assert_eq!(ex.fragments, []);
+}
+
+/// `sniff_png` and `extract_bytes` report the same status for a structural failure of an
+/// Excalidraw PNG, whatever its scene holds.
+#[rstest]
+#[case::bad_source_crc({
+    let mut chunks = vec![ihdr(), text(EXCALIDRAW, &wrapper(COMPRESSED, &zlib(SCENE))), idat(), iend()];
+    break_crc(&mut chunks, 1);
+    raw(&chunks)
+})]
+#[case::truncated({
+    let mut bytes = png(&[text(EXCALIDRAW, SCENE)]);
+    bytes.truncate(bytes.len() - 20);
+    bytes
+})]
+#[case::two_sources(png(&[text(EXCALIDRAW, SCENE), text(EXCALIDRAW, SCENE)]))]
+#[case::no_image(raw(&[ihdr(), text(EXCALIDRAW, SCENE), iend()]))]
+fn an_excalidraw_png_structural_failure_matches_sniff_png(#[case] bytes: Vec<u8>) {
+    let Err(sniffed) = sniff_png(&bytes) else {
+        panic!("expected a structural failure, got {:?}", sniff_png(&bytes));
+    };
+    let ex = extract_bytes(Format::ExcalidrawPng, &bytes, 0);
+    assert_eq!(ex.status, sniffed);
+    assert!(
+        matches!(sniffed, ExtractionStatus::Malformed(_)),
+        "{sniffed:?}"
+    );
+    assert_eq!(ex.fragments, []);
 }
