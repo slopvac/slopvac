@@ -6,9 +6,13 @@
 //!
 //! A key that no table member matches comes from a struct that embeds the `x-` extension keys
 //! with `#[serde(flatten)]`. Serde buffers such a table before it rejects the key, so the
-//! parser's position is the table's, not the key's. The loader then looks for the key in the
-//! text next to that position and reports where the key is written. When it cannot find the
-//! key, it keeps the table's position.
+//! parser's position is the table's, not the key's. The loader then reads the members of the
+//! table at that position and reports where the member with the key's name is written. For
+//! TOML and YAML it takes the members and their spans from the parser's own tree (`toml`'s
+//! spanned document, the `serde-saphyr` parser's event marks), so text inside a string or a
+//! block scalar is never read as a key. `serde_json` exposes no spans, so a JSON text is read as
+//! JSON tokens up to the parser's position. When the loader cannot find the key, it keeps the
+//! table's position.
 
 use frontmatter_spans::LineIndex;
 
@@ -56,7 +60,7 @@ pub(crate) fn toml(text: &str, e: &toml::de::Error) -> Located {
         text,
         anchor,
         None,
-        find_key,
+        find_toml_key,
         unknown,
         e.message().to_owned(),
     )
@@ -84,7 +88,14 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
         let line = u32::try_from(l.line()).ok().filter(|n| *n > 0)?;
         Some((line, u32::try_from(l.column()).ok().filter(|n| *n > 0)))
     });
-    locate(text, anchor, fallback, find_key, unknown, bare.to_string())
+    locate(
+        text,
+        anchor,
+        fallback,
+        find_yaml_key,
+        unknown,
+        bare.to_string(),
+    )
 }
 
 /// Finds where the file writes an unknown key, from the parser's position.
@@ -154,115 +165,127 @@ fn unknown(message: &str) -> Option<Unknown> {
     })
 }
 
-/// The byte offset of the first place at or after `anchor` where the text writes `key` as a key.
+/// The byte offset of `key` as a member name of the TOML table that starts at `anchor`.
 ///
-/// One pass reads the text from `anchor` as key tokens. A key token starts a line or follows
-/// `{`, `,` or a YAML sequence dash, after any spaces or tabs. It is a double-quoted or
-/// single-quoted name, or a bare name that runs to the next `:`, `=`, `,`, `{`, `}` or line
-/// end, and a `:`, `=` or dotted-key `.` follows it. The scan reads each token once and goes
-/// on after it, so its work is linear in the text.
-fn find_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
-    let double = serde_json::to_string(key).ok()?;
-    let single = format!("'{key}'");
-    let bytes = text.as_bytes();
-    let mut opens = opens_at(bytes, anchor);
-    let mut i = anchor;
-    while i < bytes.len() {
-        if !opens {
-            step(1);
-            opens = matches!(bytes.get(i), Some(b'\n' | b'\r' | b'{' | b','));
-            i += 1;
-            continue;
+/// `toml` reports the span of the table it rejected, so the table is one that starts at
+/// `anchor` in the parser's spanned document, and the key is one of its members. The first such
+/// table, outer before inner, that has a member of the name gives the member's span. This runs
+/// only after `toml::from_str` has rejected the text, and it parses the same bytes once more with
+/// the same parser. So it costs one more parse of text already capped by `MAX_RULE_FILE_BYTES`,
+/// plus one walk that visits each table, array and member once.
+/// `None` when the text does not parse or no such table holds the key.
+fn find_toml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+    let Ok(root) = toml::de::DeTable::parse(text) else {
+        return None;
+    };
+    let mut tables: Vec<(usize, &toml::de::DeTable<'_>)> =
+        vec![(root.span().start, root.get_ref())];
+    let mut arrays = Vec::new();
+    loop {
+        while let Some(array) = arrays.pop() {
+            for value in array {
+                step(1);
+                queue_toml_value(value, &mut tables, &mut arrays);
+            }
         }
-        opens = false;
-        let at = skip_blanks(bytes, i);
-        match bytes.get(at).copied() {
-            Some(b'-') if bytes.get(at + 1).is_none_or(u8::is_ascii_whitespace) => {
-                i = at + 1;
-                opens = true;
-            }
-            Some(quote @ (b'"' | b'\'')) => match quoted_end(bytes, at, quote) {
-                Ok(end) => {
-                    let after = skip_blanks(bytes, end);
-                    let named = text
-                        .get(at..end)
-                        .is_some_and(|token| token == double || token == single);
-                    if named && matches!(bytes.get(after), Some(b':' | b'=' | b'.')) {
-                        return Some(at);
-                    }
-                    i = after;
+        let (start, table) = tables.pop()?;
+        if start == anchor
+            && let Some(at) = table.keys().find_map(|name| {
+                step(1 + name.get_ref().len().min(key.len()));
+                (name.get_ref() == key).then(|| name.span().start)
+            })
+        {
+            return Some(at);
+        }
+        for value in table.values() {
+            step(1);
+            queue_toml_value(value, &mut tables, &mut arrays);
+        }
+    }
+}
+
+/// Queues a TOML table, with its start, or an array for [`find_toml_key`]'s walk. Other values
+/// hold no members.
+fn queue_toml_value<'a, 'i>(
+    value: &'a toml::Spanned<toml::de::DeValue<'i>>,
+    tables: &mut Vec<(usize, &'a toml::de::DeTable<'i>)>,
+    arrays: &mut Vec<&'a toml::de::DeArray<'i>>,
+) {
+    match value.get_ref() {
+        toml::de::DeValue::Table(table) => tables.push((value.span().start, table)),
+        toml::de::DeValue::Array(array) => arrays.push(array),
+        _ => {}
+    }
+}
+
+/// One open mapping or sequence of a YAML document, as [`find_yaml_key`] reads its events.
+struct YamlFrame {
+    /// A mapping that starts at the parser's position, whose keys are the candidates.
+    at_anchor: bool,
+    mapping: bool,
+    /// The next node of the mapping is a key.
+    expects_key: bool,
+    /// The offset of the key with the name sought.
+    found: Option<usize>,
+}
+
+/// The byte offset of `key` as a key of the YAML mapping that starts at `anchor`.
+///
+/// `serde-saphyr` reports the start of the mapping it rejected. One pass reads the document as
+/// the events of its parser, `granit-parser`, and notes the key of each mapping that starts at
+/// `anchor`: a scalar in key position whose value is the name. The parser reads block scalars
+/// and quoted scalars whole, so their text is never a key. The first such mapping to close with
+/// the key gives its mark. `None` when the events stop on an error or no such mapping holds it.
+fn find_yaml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
+    use serde_saphyr::granit_parser::{Event, Parser};
+
+    let mut stack: Vec<YamlFrame> = Vec::new();
+    for event in Parser::new_from_str(text) {
+        let Ok((event, span)) = event else {
+            return None;
+        };
+        step(1);
+        let node = matches!(
+            event,
+            Event::Scalar(..)
+                | Event::Alias(..)
+                | Event::UnresolvedAlias(..)
+                | Event::MappingStart(..)
+                | Event::SequenceStart(..)
+        );
+        if node && let Some(top) = stack.last_mut().filter(|top| top.mapping) {
+            let is_key = top.expects_key;
+            top.expects_key = !is_key;
+            if let Event::Scalar(value, ..) = &event
+                && is_key
+                && top.at_anchor
+                && top.found.is_none()
+            {
+                step(value.len().min(key.len()));
+                if value == key {
+                    top.found = span.start.byte_offset();
                 }
-                Err(stop) => i = stop,
-            },
-            Some(_) => {
-                let end = bare_end(bytes, at);
-                let named = text
-                    .get(at..end)
-                    .is_some_and(|token| is_bare_key(token.trim_end_matches([' ', '\t']), key));
-                if named && matches!(bytes.get(end), Some(b':' | b'=')) {
-                    return Some(at);
-                }
-                i = end;
             }
-            None => break,
+        }
+        match event {
+            Event::MappingStart(..) | Event::SequenceStart(..) => {
+                let mapping = matches!(event, Event::MappingStart(..));
+                stack.push(YamlFrame {
+                    at_anchor: mapping && span.start.byte_offset() == Some(anchor),
+                    mapping,
+                    expects_key: mapping,
+                    found: None,
+                });
+            }
+            Event::MappingEnd | Event::SequenceEnd => {
+                if let Some(found) = stack.pop().and_then(|frame| frame.found) {
+                    return Some(found);
+                }
+            }
+            _ => {}
         }
     }
     None
-}
-
-/// Whether a key token may start at `at`: at the start of the text, or after a line end,
-/// `{`, `,` or a YAML sequence dash, with only spaces or tabs between.
-fn opens_at(bytes: &[u8], at: usize) -> bool {
-    let mut i = at;
-    while i > 0 && bytes.get(i - 1).copied().is_some_and(is_blank) {
-        i -= 1;
-    }
-    step(at - i);
-    match i.checked_sub(1).and_then(|j| bytes.get(j)) {
-        None | Some(b'\n' | b'\r' | b'{' | b',') => true,
-        Some(b'-') => i
-            .checked_sub(2)
-            .and_then(|j| bytes.get(j))
-            .is_none_or(u8::is_ascii_whitespace),
-        Some(_) => false,
-    }
-}
-
-/// Whether the bare token `token` is `key`, alone or as the first part of a dotted key.
-fn is_bare_key(token: &str, key: &str) -> bool {
-    !key.is_empty()
-        && token.strip_prefix(key).is_some_and(|rest| {
-            rest.is_empty() || rest.trim_start_matches([' ', '\t']).starts_with('.')
-        })
-}
-
-/// Spaces and tabs, which may surround a key.
-fn is_blank(b: u8) -> bool {
-    b == b' ' || b == b'\t'
-}
-
-/// The first offset at or after `from` that holds no space or tab.
-fn skip_blanks(bytes: &[u8], from: usize) -> usize {
-    let mut i = from;
-    while bytes.get(i).copied().is_some_and(is_blank) {
-        i += 1;
-    }
-    step(i - from);
-    i
-}
-
-/// The end of the bare token that starts at `start`: the first `:`, `=`, `,`, `{`, `}` or
-/// line end, or the end of the text.
-fn bare_end(bytes: &[u8], start: usize) -> usize {
-    let end = bytes
-        .get(start..)
-        .and_then(|rest| {
-            rest.iter()
-                .position(|b| matches!(b, b':' | b'=' | b',' | b'{' | b'}' | b'\n' | b'\r'))
-        })
-        .map_or(bytes.len(), |n| start + n);
-    step(end.saturating_sub(start));
-    end
 }
 
 /// The end, after the closing quote, of the string that `quote` opens at `start`. A backslash
@@ -355,7 +378,7 @@ fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
     just_before
 }
 
-/// Counts the bytes a key search reads, so a test can bound its work.
+/// Counts the bytes, nodes and events a key search reads, so a test can bound its work.
 #[cfg(test)]
 fn step(n: usize) {
     tests::STEPS.with(|s| s.set(s.get().saturating_add(n)));
@@ -412,24 +435,41 @@ mod tests {
         );
     }
 
+    /// The anchor is the start of the table the parser rejected, and the key is one of its
+    /// members as the parser read them, never text inside a value or a member of another table.
     #[rstest]
-    #[case::toml_line("a = 1\n  sev = 2\n", "sev", 0, Some(8))]
-    #[case::toml_inline("m = { a = 1, sev = 2 }\n", "sev", 0, Some(13))]
-    #[case::toml_quoted("\"sev\" = 2\n", "sev", 0, Some(0))]
-    #[case::toml_dotted("sev.x = 2\n", "sev", 0, Some(0))]
-    #[case::yaml_dash("- sev: 1\n", "sev", 0, Some(2))]
-    #[case::yaml_spaced_key("long name: 1\n", "long name", 0, Some(0))]
-    #[case::after_anchor("sev = 1\n[t]\nsev = 2\n", "sev", 8, Some(12))]
-    #[case::value_not_key("a = \"sev\"\n", "sev", 0, None)]
-    #[case::extension_suffix("x-sev: 1\n", "sev", 0, None)]
-    #[case::longer_key("seven = 1\n", "sev", 0, None)]
+    #[case::toml_line(find_toml_key, "a = 1\n  sev = 2\n", "sev", 0, Some(8))]
+    #[case::toml_inline(find_toml_key, "m = { a = 1, sev = 2 }\n", "sev", 4, Some(13))]
+    #[case::toml_inline_is_not_outer(find_toml_key, "m = { a = 1, sev = 2 }\n", "sev", 0, None)]
+    #[case::toml_quoted(find_toml_key, "\"sev\" = 2\n", "sev", 0, Some(0))]
+    #[case::toml_dotted(find_toml_key, "sev.x = 2\n", "sev", 0, Some(0))]
+    #[case::toml_after_anchor(find_toml_key, "sev = 1\n[t]\nsev = 2\n", "sev", 8, Some(12))]
+    #[case::toml_value_not_key(find_toml_key, "a = \"sev\"\n", "sev", 0, None)]
+    #[case::toml_longer_key(find_toml_key, "seven = 1\n", "sev", 0, None)]
+    #[case::toml_multiline_string(
+        find_toml_key,
+        "a = '''\nsev = 1\n'''\nsev = 2\n",
+        "sev",
+        0,
+        Some(20)
+    )]
+    #[case::toml_not_parsed(find_toml_key, "sev = = 1\n", "sev", 0, None)]
+    #[case::yaml_dash(find_yaml_key, "- sev: 1\n", "sev", 2, Some(2))]
+    #[case::yaml_spaced_key(find_yaml_key, "long name: 1\n", "long name", 0, Some(0))]
+    #[case::yaml_quoted(find_yaml_key, "a: 1\n\"sev\": 2\n", "sev", 0, Some(5))]
+    #[case::yaml_value_not_key(find_yaml_key, "a: sev\n", "sev", 0, None)]
+    #[case::yaml_extension_suffix(find_yaml_key, "x-sev: 1\n", "sev", 0, None)]
+    #[case::yaml_nested_is_not_outer(find_yaml_key, "a:\n  sev: 1\nb: 2\n", "sev", 0, None)]
+    #[case::yaml_block_scalar(find_yaml_key, "a: |\n  sev: 1\nsev: 2\n", "sev", 0, Some(14))]
+    #[case::yaml_not_parsed(find_yaml_key, "a: [1\nsev: 2\n", "sev", 0, None)]
     fn a_key_is_found_only_where_it_is_written_as_a_key(
+        #[case] find: FindKey,
         #[case] text: &str,
         #[case] key: &str,
         #[case] anchor: usize,
         #[case] want: Option<usize>,
     ) {
-        assert_eq!(find_key(text, key, anchor), want);
+        assert_eq!(find(text, key, anchor), want);
     }
 
     /// `serde_json` stops after the closing brace of the object that rejected the key, or on
@@ -464,18 +504,27 @@ mod tests {
     }
 
     /// A whitespace-only key of 1 KiB, written after a 1.5 MiB run of spaces in a string, so
-    /// the key text occurs in the run about 1,500 times.
-    fn blank_key_case(syntax: &str) -> (String, u32) {
+    /// the key text occurs in the run about 1,500 times, with the line and column of the key.
+    /// YAML writes the key as an explicit `? ` key, because an implicit key holds at most 1024
+    /// characters.
+    fn blank_key_case(syntax: &str) -> (String, u32, u32) {
         let key = " ".repeat(1024);
         let pad = " ".repeat(1536 * 1024);
         match syntax {
             "json" => (
                 format!("{{\n\"source\": \"s\",\n\"note\": \"{pad}\",\n\"{key}\": 1\n}}\n"),
                 4,
+                1,
+            ),
+            "yaml" => (
+                format!("source: s\nnote: \"{pad}\"\n? \"{key}\"\n: 1\n"),
+                3,
+                3,
             ),
             _ => (
                 format!("source = \"s\"\nnote = \"{pad}\"\n\"{key}\" = 1\n"),
                 3,
+                1,
             ),
         }
     }
@@ -486,7 +535,7 @@ mod tests {
     #[case::json("json")]
     #[case::toml("toml")]
     fn a_whitespace_only_key_is_found_in_linear_work(#[case] syntax: &str) {
-        let (text, line) = blank_key_case(syntax);
+        let (text, line, column) = blank_key_case(syntax);
         assert!(u64::try_from(text.len()).unwrap() < crate::MAX_RULE_FILE_BYTES);
         STEPS.with(|s| s.set(0));
         let located = match syntax {
@@ -505,7 +554,31 @@ mod tests {
             "{}",
             located.kind
         );
-        assert_eq!((located.line, located.column), (Some(line), Some(1)));
+        assert_eq!((located.line, located.column), (Some(line), Some(column)));
+        assert!(
+            steps <= 4 * text.len(),
+            "{steps} steps for {} bytes",
+            text.len()
+        );
+    }
+
+    /// The YAML key search reads each event once. `serde-saphyr` gives no position for a key
+    /// of the top mapping, so the search starts from that mapping, at offset 0.
+    #[test]
+    fn a_whitespace_only_yaml_key_is_found_in_linear_work() {
+        let (text, line, column) = blank_key_case("yaml");
+        assert!(u64::try_from(text.len()).unwrap() < crate::MAX_RULE_FILE_BYTES);
+        STEPS.with(|s| s.set(0));
+        let at = find_yaml_key(&text, &" ".repeat(1024), 0);
+        let steps = STEPS.with(std::cell::Cell::get);
+        let at = LineIndex::new(&text).line_col(at.unwrap());
+        assert_eq!(
+            (
+                u32::try_from(at.line).unwrap(),
+                u32::try_from(at.column).unwrap()
+            ),
+            (line, column)
+        );
         assert!(
             steps <= 4 * text.len(),
             "{steps} steps for {} bytes",
