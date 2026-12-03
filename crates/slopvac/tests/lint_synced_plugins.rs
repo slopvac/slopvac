@@ -396,46 +396,6 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
     );
 }
 
-/// A rule gated on `acme-note`, a context tag that only the plugin's tagger emits, at [`WORD`].
-fn gated_category() -> String {
-    format!(
-        r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{{"id":"gated","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"contexts":{{"only":["acme-note"]}},"citation":{{"source":"s"}}}}]}}"#
-    )
-}
-
-/// A synced plugin's tagger takes part in the run: its tag turns on the plugin rule that the
-/// tag gates, and the run reports no plugin content that it does not apply. Without the tagger,
-/// the gated rule stays silent.
-#[rstest]
-#[case::with_the_tagger(true)]
-#[case::without_it(false)]
-fn a_synced_tagger_tag_turns_on_the_plugin_rule_it_gates(#[case] with_tagger: bool) {
-    let sandbox = Sandbox::new();
-    let mut files = vec![("categories/c.json", gated_category())];
-    let mut provides = "categories = [\"categories/c.json\"]".to_owned();
-    if with_tagger {
-        provides.push_str("\ntaggers = [\"taggers/t.yaml\"]");
-        files.push((
-            "taggers/t.yaml",
-            format!(
-                "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: '{WORD}'\n"
-            ),
-        ));
-    }
-    sandbox.install("data", &provides, &files);
-
-    let (code, report, stderr) = sandbox.lint();
-
-    assert_eq!(
-        rule_ids(&report).iter().any(|id| id == "acme:c.gated"),
-        with_tagger,
-        "{report}\n{stderr}"
-    );
-    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
-    // Nothing of the plugin goes unapplied, so the run is complete.
-    assert_ne!(code, Some(2), "{stderr}");
-}
-
 /// A code plugin that `plugins trust` has not trusted loads none of its data files: its rule
 /// file adds no rule, and the run exits 2 with `plugin-untrusted` (config.md, section 1.3.1).
 #[test]
@@ -487,9 +447,230 @@ fn a_trusted_code_plugin_rule_reports_its_finding() {
     );
 }
 
+impl Sandbox {
+    /// `slopvac doctor --format json`: the exit code, the report's `ok` and the `load` of the
+    /// entry of `acme`.
+    fn doctor_load_of_acme(&self) -> (Option<i32>, Value, Value) {
+        let out = self
+            .slopvac()
+            .args(["doctor", "--format", "json"])
+            .output()
+            .expect("run");
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        let entry = doc["plugins"]["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|p| p["id"] == "acme"))
+            .cloned();
+        assert!(entry.is_some(), "no acme entry: {doc}");
+        let entry = entry.unwrap_or_default();
+        (out.status.code(), doc["ok"].clone(), entry["load"].clone())
+    }
+}
+
+/// Doctor loads each installed plugin as a run would: a synced data plugin loads, and its entry
+/// says so.
+#[test]
+fn doctor_reports_that_a_synced_data_plugin_loads() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
+
+    assert_eq!(code, Some(0));
+    assert_eq!(ok, Value::Bool(true));
+    assert_eq!(load, serde_json::json!({"status": "loaded", "code": null}));
+}
+
+/// An untrusted code plugin that provides a rule file awaits `plugins trust`, a normal state:
+/// its load is refused with the code a run reports, `plugin-untrusted`, while `ok` stays true
+/// and doctor exits 0. Once `plugins trust` records it, it loads.
+#[test]
+fn doctor_reports_a_code_plugin_that_awaits_trust_and_stays_ok_until_it_is_trusted() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[
+            ("categories/c.json", category()),
+            ("bin/acme", String::new()),
+        ],
+    );
+
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
+    assert_eq!(code, Some(0));
+    assert_eq!(ok, Value::Bool(true));
+    assert_eq!(
+        load,
+        serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
+    );
+
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "trust", "acme"])
+        .assert()
+        .success();
+    let (_, _, load) = sandbox.doctor_load_of_acme();
+    assert_eq!(load, serde_json::json!({"status": "loaded", "code": null}));
+}
+
+/// A plugin that the load refuses for any cause but missing trust fails the check: here a rule
+/// takes the id of the built-in term-casing rule. `ok` is false, doctor exits 2 as for every
+/// failed check, and the text line names the refusal code.
+#[test]
+fn doctor_fails_the_check_for_a_plugin_the_load_refuses() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/terms.json\"]",
+        &[("categories/terms.json", category_with("terms", "casing"))],
+    );
+
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
+
+    assert_eq!(code, Some(2));
+    assert_eq!(ok, Value::Bool(false));
+    assert_eq!(
+        load,
+        serde_json::json!({"status": "refused", "code": "plugin-rule-id-collision"})
+    );
+    sandbox
+        .slopvac()
+        .arg("doctor")
+        .assert()
+        .code(2)
+        .stdout(predicates::str::contains(
+            "acme 1.0.0 (data) recorded, refused: plugin-rule-id-collision",
+        ))
+        .stdout(predicates::str::ends_with("problems found\n"));
+}
+
+/// A project directory plugin that differs from its lock has no `load`: its state already says
+/// why it cannot load.
+#[test]
+fn doctor_gives_a_changed_plugin_no_load() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    fs::write(sandbox.project().join("plugins/acme/extra.txt"), "x").unwrap();
+
+    let (_, _, load) = sandbox.doctor_load_of_acme();
+
+    assert_eq!(load, Value::Null);
+}
+
+impl Sandbox {
+    /// Data plugin `acme`, listed in the config, that requires code plugin `base`. Both have a
+    /// category file, so a load of `acme` needs `base`'s trust answer, and `base` has its
+    /// launcher `bin/base`. Both are locked and synced, the shape of
+    /// `a_bad_slopvac_trust_entry_stops_lint_for_a_code_plugin_that_a_listed_data_plugin_requires`.
+    fn install_data_requiring_code(&self) {
+        let base = self.archive(
+            "base",
+            "code",
+            "1.0.0",
+            "categories = [\"categories/c.json\"]",
+            "[]",
+            &[
+                ("categories/c.json", category()),
+                ("bin/base", String::new()),
+            ],
+        );
+        let acme = self.archive(
+            "acme",
+            "data",
+            "1.0.0",
+            "categories = [\"categories/c.json\"]\n\n[[requires]]\nid = \"base\"\nversion = \">=1\"",
+            "[]",
+            &[("categories/c.json", category())],
+        );
+        fs::write(
+            self.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n",
+        )
+        .unwrap();
+        fs::write(
+            self.project().join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"dist/acme.tar.gz\"\n\
+                 digest = \"{acme}\"\nrequires = [\"base\"]\n\n[[plugins]]\nid = \"base\"\n\
+                 kind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+                 source = \"dist/base.tar.gz\"\ndigest = \"{base}\"\n"
+            ),
+        )
+        .unwrap();
+        self.slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+    }
+}
+
+/// A data plugin that requires an untrusted code plugin awaits trust for that code plugin, not
+/// for itself, because `plugins trust` takes only code plugins. The JSON keeps the code, `ok`
+/// stays true, and the text advice names `base`.
+#[test]
+fn doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for() {
+    let sandbox = Sandbox::new();
+    sandbox.install_data_requiring_code();
+
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
+    assert_eq!(code, Some(0));
+    assert_eq!(ok, Value::Bool(true));
+    assert_eq!(
+        load,
+        serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
+    );
+
+    let out = sandbox.slopvac().arg("doctor").output().expect("run");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains(
+            "acme 1.0.0 (data) recorded, awaiting trust: run `slopvac plugins trust base`\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("plugins trust acme"), "{text}");
+}
+
+/// A code plugin whose launcher is missing has the code `plugin-untrusted` in a run, as lint
+/// reports it, but no approval clears it: `plugins trust` cannot hash its launch. Doctor reports
+/// a refusal, `ok` is false, doctor exits 2, and the text gives no trust advice.
+#[test]
+fn doctor_fails_the_check_for_a_code_plugin_whose_launcher_is_missing() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "code",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+
+    let (code, ok, load) = sandbox.doctor_load_of_acme();
+    assert_eq!(code, Some(2));
+    assert_eq!(ok, Value::Bool(false));
+    assert_eq!(
+        load,
+        serde_json::json!({"status": "refused", "code": "plugin-untrusted"})
+    );
+
+    let out = sandbox.slopvac().arg("doctor").output().expect("run");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("acme 1.0.0 (code) recorded, refused: plugin-untrusted\n"),
+        "{text}"
+    );
+    assert!(!text.contains("awaiting trust"), "{text}");
+}
+
 /// A plugin tagger may not emit a context tag that a genre of the run declares, here the
 /// `security` context of the built-in `security` genre. The plugin does not load, and the run
-/// exits 2 with `plugin-not-loaded`.
+/// exits 2 with `plugin-tagger-collision`, whose message names the plugin and the tagger and
+/// never the pattern.
 #[test]
 fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
     let sandbox = Sandbox::new();
@@ -498,14 +679,21 @@ fn a_plugin_tagger_that_emits_a_declared_context_is_refused() {
         "taggers = [\"taggers/t.yaml\"]",
         &[(
             "taggers/t.yaml",
-            "schema_version: 3\nid: acme-t\ntag: security\nmatch:\n  - pattern: 'a'\n".to_owned(),
+            "schema_version: 3\nid: acme-t\ntag: security\nmatch:\n  - pattern: 'zq-secret'\n"
+                .to_owned(),
         )],
     );
 
     let (code, _, stderr) = sandbox.lint();
 
     assert_eq!(code, Some(2), "{stderr}");
-    assert!(stderr.starts_with("error[plugin-not-loaded]: "), "{stderr}");
+    assert!(
+        stderr.starts_with(
+            "error[plugin-tagger-collision]: plugin `acme` is refused: its tagger `acme-t` "
+        ),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("zq-secret"), "{stderr}");
 }
 
 /// A synced plugin style that does not load as a plugin style, here one that sets the core-only
@@ -1002,9 +1190,9 @@ const STYLE: &str = "schema_version = 3\ndescription = \"S.\"\n";
 /// A genre file with the id `g`.
 const GENRE: &str = "schema_version: 3\nid: g\n";
 
-/// The `provides` table and the files of a data plugin with a rule, one file of every kind that
-/// lint does not apply, and a tagger, which lint applies. The table lists the kinds in another
-/// order than the notice does.
+/// The `provides` table and the files of a data plugin with a rule and one file of every kind
+/// it may provide. Lint applies the rule and the tagger and none of the others. The table lists
+/// the kinds in another order than the notice does.
 fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
     (
         "blocklists = [\"blocklists/b.yml\"]\ntaggers = [\"taggers/t.yaml\"]\n\
@@ -1032,7 +1220,7 @@ fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
     )
 }
 
-/// The notice text for plugin `acme` with a file of every kind.
+/// The notice text for plugin `acme` with a file of every kind: every kind but the tagger.
 const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, genre, terms, blocklist \
                                that this run does not apply, so their checks did not run";
 
@@ -1064,9 +1252,9 @@ fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<Str
 }
 
 /// A synced data plugin that provides a style, a genre, a terms file, a tagger and a blocklist
-/// gets one warning notice that lists the kinds in the fixed order, without the tagger, which the
-/// run applies. Its rule still reports, the report fits the published schema, stderr carries the
-/// notice's text, and the run exits 2.
+/// gets one warning notice that lists the kinds the run does not apply, which leaves out the
+/// tagger, in the fixed order. Its rule still reports, the report fits the published schema,
+/// stderr carries the notice's text, and the run exits 2.
 #[test]
 fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
     let sandbox = Sandbox::new();
@@ -1128,6 +1316,47 @@ fn a_plugin_with_rules_and_no_other_lint_content_gets_no_notice(#[case] provides
     let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    let passed = report["summary"]["passed"].as_bool().expect("a verdict");
+    // Exit 0 when the gate passes, 1 when it fails.
+    assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
+}
+
+/// A listed plugin that provides only a tagger gets no notice, because the run applies its
+/// tagger: the tag it sets on the sentence that holds [`WORD`] lets a rule of another plugin
+/// that runs `only` in that context report. The run is complete, so the exit code follows the
+/// gate, not the run-incomplete exit 2.
+#[test]
+fn a_plugin_that_provides_only_a_tagger_gets_no_notice_and_its_tagger_applies() {
+    let sandbox = Sandbox::new();
+    let gated = format!(
+        r#"{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"contexts":{{"only":["acme-note"]}},"citation":{{"source":"s"}}}}"#
+    );
+    sandbox.install_data(&[
+        (
+            "tags",
+            "taggers = [\"taggers/t.yaml\"]",
+            &[(
+                "taggers/t.yaml",
+                format!(
+                    "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: '{WORD}'\n"
+                ),
+            )],
+        ),
+        (
+            "rules",
+            "categories = [\"categories/c.json\"]",
+            &[("categories/c.json", category_with_rules("c", &gated))],
+        ),
+    ]);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "rules:c.hit"),
+        "{report}\n{stderr}"
+    );
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    assert!(!stderr.contains(NOT_APPLIED), "{stderr}");
     let passed = report["summary"]["passed"].as_bool().expect("a verdict");
     // Exit 0 when the gate passes, 1 when it fails.
     assert_eq!(code, Some(i32::from(!passed)), "{stderr}");

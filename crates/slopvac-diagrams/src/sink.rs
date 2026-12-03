@@ -24,6 +24,16 @@ pub(crate) const CAP_RETAINED_BYTES: &str = "retained-bytes";
 pub(crate) const CAP_INFLATED_BYTES: &str = "inflated-bytes";
 /// Cap name: the XML nodes of one draw.io file.
 pub(crate) const CAP_XML_NODES: &str = "xml-nodes";
+/// Cap name: the chunks of one PNG.
+pub(crate) const CAP_PNG_CHUNKS: &str = "png-chunks";
+/// Cap name: the data bytes of one PNG text chunk.
+pub(crate) const CAP_PNG_CHUNK: &str = "png-chunk";
+/// Cap name: the inflated bytes of PNG text chunks.
+pub(crate) const CAP_PNG_INFLATED: &str = "png-inflated";
+
+/// Most bytes one file may inflate, summed over its compressed PNG text chunk and its
+/// compressed draw.io pages.
+pub(crate) const MAX_INFLATED: u64 = 32 * 1024 * 1024;
 
 /// Clip an identifier to [`MAX_IDENT_CHARS`] characters, ending in `…` when it was cut.
 ///

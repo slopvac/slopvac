@@ -233,8 +233,12 @@ pub(crate) enum Line {
     },
     /// A notice in the Markdown report.
     #[code("report-markdown-notice")]
-    #[text("- `{code}`: {message}")]
-    MarkdownNotice { code: String, message: String },
+    #[text("- {level} `{code}`: {message}")]
+    MarkdownNotice {
+        level: String,
+        code: String,
+        message: String,
+    },
     /// A document heading in the Markdown report.
     #[code("report-markdown-document-heading")]
     #[text("## {path} {verdict}")]

@@ -51,7 +51,7 @@
       "type": "object"
     },
     "EffectiveSeverity": {
-      "description": "The level a rule runs at after the configuration layers. The set is closed, because gate and score logic depend on these values. `off` means the configuration disables the rule, which a shipped rule never does.",
+      "description": "The level a rule runs at after the configuration layers. The set is closed, because gate and score logic depend on these values. `off` means the rule does not run: the configuration disables it, or it ships off, as the experimental diagram rules do.",
       "enum": [
         "suggestion",
         "warning",

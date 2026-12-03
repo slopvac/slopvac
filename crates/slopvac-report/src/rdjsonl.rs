@@ -1,7 +1,7 @@
 //! reviewdog diagnostic format. Columns are UTF-8 bytes (reviewdog.proto).
 
 use serde::Serialize;
-use slopvac_model::{ColumnUnit, Report, Severity};
+use slopvac_model::{ColumnUnit, NoticeLevel, Report, Severity};
 
 use crate::locate::{DocIndex, Pos};
 use crate::{RenderError, RenderOptions, Sources};
@@ -34,11 +34,13 @@ struct Location<'a> {
 }
 
 /// The range of a finding: both ends, or the start line alone when it has no source range.
+/// A root notice that names a file starts at line 1, column 1.
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Range {
     Span(Span),
     Line { start: Line },
+    Point { start: Position },
 }
 
 #[derive(Serialize)]
@@ -148,6 +150,35 @@ pub(crate) fn render(
             out.push_str(&serde_json::to_string(&diagnostic)?);
             out.push('\n');
         }
+    }
+    // A root notice that names a file is one diagnostic with its code at line 1, column 1 of
+    // that file, at INFO for an `info` notice, so reviewdog filters it like any other
+    // diagnostic on line 1. A notice that names no file has no place in rdjsonl.
+    for n in &report.notices {
+        let Some(path) = n.path.as_deref() else {
+            continue;
+        };
+        let diagnostic = Diagnostic {
+            code: Code {
+                url: None,
+                value: n.code.as_str(),
+            },
+            location: Location {
+                path,
+                range: Range::Point {
+                    start: Position { column: 1, line: 1 },
+                },
+            },
+            message: n.message.as_str(),
+            severity: match n.level {
+                NoticeLevel::Info => Level::Info,
+                NoticeLevel::Warning => Level::Warning,
+            },
+            source: Source { name: "slopvac" },
+            suggestions: None,
+        };
+        out.push_str(&serde_json::to_string(&diagnostic)?);
+        out.push('\n');
     }
     Ok(out)
 }
