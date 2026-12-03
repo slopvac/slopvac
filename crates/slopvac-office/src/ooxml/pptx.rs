@@ -258,7 +258,9 @@ impl<'w> Walk<'w> {
     /// the `starts` of the part.
     fn step(ids: &mut IdSet, starts: &[usize], tag: &str, key: &str, e: Element<'_>) -> String {
         let id = decimal(e.attribute(None, key).or_else(|| cnvpr_id(e)));
-        if let Some(id) = id.filter(|id| ids.claim(&format!("{tag}:{id}"))) { format!("{tag}[@{key}={id}]") } else {
+        if let Some(id) = id.filter(|id| ids.claim(&format!("{tag}:{id}"))) {
+            format!("{tag}[@{key}={id}]")
+        } else {
             let at = e.span().start;
             let n = starts.partition_point(|s| *s < at).saturating_add(1);
             format!("{tag}[{n}]")
@@ -289,9 +291,10 @@ impl<'w> Walk<'w> {
             } else if child.has_name(Some(P), "graphicFrame") {
                 self.frame(child, tree)?;
             } else if child.has_name(Some(MC), "AlternateContent")
-                && let Some(choice) = elements(child).find(|e| e.has_name(Some(MC), "Choice")) {
-                    self.tree(choice, tree)?;
-                }
+                && let Some(choice) = elements(child).find(|e| e.has_name(Some(MC), "Choice"))
+            {
+                self.tree(choice, tree)?;
+            }
         }
         Ok(())
     }

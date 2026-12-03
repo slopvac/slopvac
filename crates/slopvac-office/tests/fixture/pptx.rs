@@ -41,10 +41,11 @@ pub fn part_type(kind: &str) -> String {
 
 /// The paragraphs of a text body, one run each.
 pub fn paras(texts: &[&str]) -> String {
-    texts
-        .iter()
-        .map(|t| format!(r#"<a:p><a:r><a:t>{t}</a:t></a:r></a:p>"#))
-        .collect()
+    let mut out = String::new();
+    for t in texts {
+        write!(out, "<a:p><a:r><a:t>{t}</a:t></a:r></a:p>").expect("write to a String");
+    }
+    out
 }
 
 /// A shape with id `id` (none when empty), the placeholder type `ph` (none when empty) and
