@@ -633,10 +633,12 @@ pub(crate) mod loads {
 mod tests {
     use super::{Catalog, Purpose};
 
-    /// The ids of the lexical rules of `catalog` on the JIT, then those on the interpreter.
-    fn jit_split(catalog: &Catalog) -> (Vec<String>, Vec<String>) {
+    /// The ids of the lexical rules of `catalog` on the JIT, then those on the interpreter,
+    /// then those whose JIT was skipped for a variable-length lookbehind.
+    fn jit_split(catalog: &Catalog) -> (Vec<String>, Vec<String>, Vec<String>) {
         let mut jit = Vec::new();
         let mut interpreted = Vec::new();
+        let mut skipped = Vec::new();
         for set in catalog.sets() {
             for rule in set
                 .categories()
@@ -645,6 +647,9 @@ mod tests {
             {
                 if let Some(m) = rule.matcher() {
                     let id = rule.id().to_string();
+                    if m.jit_skipped_for_lookbehind() {
+                        skipped.push(id.clone());
+                    }
                     if m.is_jit() {
                         jit.push(id);
                     } else {
@@ -653,31 +658,47 @@ mod tests {
                 }
             }
         }
-        (jit, interpreted)
+        (jit, interpreted, skipped)
     }
 
     /// `rules`, `explain`, `inspect` and `reference` load through `Catalog::load`: their rules
     /// carry no JIT code, so they keep the memory budget they had before the JIT.
     #[test]
     fn the_catalogue_of_a_listing_command_has_no_jit_code() {
-        let (jit, interpreted) = jit_split(&Catalog::load().expect("the rules load"));
+        let (jit, interpreted, skipped) = jit_split(&Catalog::load().expect("the rules load"));
         assert!(!interpreted.is_empty(), "the core rules have lexical rules");
         assert!(jit.is_empty(), "listing rules on the JIT: {jit:?}");
+        assert!(
+            skipped.is_empty(),
+            "no JIT asked for, none skipped: {skipped:?}"
+        );
     }
 
     /// `lint`, `fix`, `lsp` and `migrate` load for matching: every core pattern runs on the
-    /// JIT where the target has one.
+    /// JIT where the target has one, except those with a variable-length lookbehind, which
+    /// `slopvac-pcre2` keeps on the interpreter because PCRE2's JIT disagrees with it there
+    /// (slopvac-8l4.3.99). PCRE2's own probe decides the set, so it is derived, not listed.
     #[test]
     fn the_catalogue_of_a_matching_command_runs_the_core_patterns_on_the_jit() {
         let has_jit = slopvac_text::Pattern::with_jit("a", false, true)
             .expect("a trivial pattern compiles")
             .is_jit();
-        let (jit, interpreted) =
+        let (jit, mut interpreted, mut skipped) =
             jit_split(&Catalog::load_for(Purpose::Match).expect("the rules load"));
+        assert!(
+            !skipped.is_empty(),
+            "the core rules have variable lookbehinds"
+        );
+        assert!(
+            !jit.iter().any(|id| skipped.contains(id)),
+            "a skipped rule has JIT code: {skipped:?}"
+        );
         if has_jit {
-            assert!(
-                interpreted.is_empty(),
-                "core rules off the JIT: {interpreted:?}"
+            interpreted.sort();
+            skipped.sort();
+            assert_eq!(
+                interpreted, skipped,
+                "core rules off the JIT must be exactly the skipped ones"
             );
         } else {
             assert!(jit.is_empty(), "JIT code on a target without one: {jit:?}");

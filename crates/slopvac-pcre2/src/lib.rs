@@ -287,6 +287,7 @@ impl Captures {
 pub struct Regex {
     code: Arc<Code>,
     limits: Limits,
+    jit_skipped_for_lookbehind: bool,
 }
 
 impl Regex {
@@ -314,13 +315,17 @@ impl Regex {
             max_var_lookbehind: MAX_VAR_LOOKBEHIND,
         };
         let bits = options.bits();
-        let code = compile_code(options.jit, bounds, |bounds, jit| {
+        let (code, probe_error) = compile_code(options.jit, bounds, |bounds, jit| {
             Code::compile(pattern, bits, bounds, jit)
         })
         .map_err(|f| compile_error(&f))?;
+        let jit_skipped_for_lookbehind = probe_error.is_some_and(|f| {
+            f.code == pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed()
+        });
         Ok(Self {
             code: Arc::new(code),
             limits,
+            jit_skipped_for_lookbehind,
         })
     }
 
@@ -335,6 +340,14 @@ impl Regex {
     #[must_use]
     pub fn is_jit(&self) -> bool {
         self.code.is_jit()
+    }
+
+    /// Whether [`Options::jit`] requested the JIT and the pattern runs on the interpreter
+    /// because it has a variable-length lookbehind. False without a JIT request. The answer
+    /// does not depend on whether the target has a JIT.
+    #[must_use]
+    pub fn jit_skipped_for_lookbehind(&self) -> bool {
+        self.jit_skipped_for_lookbehind
     }
 
     /// Whether the pattern matches anywhere in `subject`.
@@ -491,21 +504,25 @@ fn span(
 /// lookaheads and possessive or atomic items inside the lookbehind give the JIT a different
 /// answer: `(?<=a?$)` on `" "` matches at offset 0 with the JIT only, although `$` does not
 /// hold there. Fixed-length lookbehinds compile to other code and keep the JIT.
+///
+/// Returns the compiled code and, when the fallback ran, the error of the zero-cap compile.
 fn compile_code<C, E>(
     jit: bool,
     bounds: ffi::CompileBounds,
     mut compile: impl FnMut(ffi::CompileBounds, bool) -> Result<C, E>,
-) -> Result<C, E> {
+) -> Result<(C, Option<E>), E> {
+    let mut probe_error = None;
     if jit {
         let probe = ffi::CompileBounds {
             max_var_lookbehind: 0,
             ..bounds
         };
-        if let Ok(code) = compile(probe, true) {
-            return Ok(code);
+        match compile(probe, true) {
+            Ok(code) => return Ok((code, None)),
+            Err(e) => probe_error = Some(e),
         }
     }
-    compile(bounds, false)
+    Ok((compile(bounds, false)?, probe_error))
 }
 
 /// Map a PCRE2 compile failure to a typed error.
@@ -541,6 +558,9 @@ mod tests {
         max_var_lookbehind: MAX_VAR_LOOKBEHIND,
     };
 
+    /// What the fake compile returned, and the probe error when the fallback ran.
+    type Decision = Result<(&'static str, Option<i32>), i32>;
+
     /// Run `compile_code` with a fake compiler that answers the zero-cap probe with
     /// `probe` and the normal compile with `normal`. Returns the result and every call as
     /// `(max_var_lookbehind, jit)`.
@@ -548,7 +568,7 @@ mod tests {
         jit: bool,
         probe: Result<(), i32>,
         normal: Result<(), i32>,
-    ) -> (Result<&'static str, i32>, Vec<(u32, bool)>) {
+    ) -> (Decision, Vec<(u32, bool)>) {
         let mut calls = Vec::new();
         let result = compile_code(jit, BOUNDS, |bounds, jit| {
             calls.push((bounds.max_var_lookbehind, jit));
@@ -566,7 +586,7 @@ mod tests {
     #[test]
     fn a_successful_probe_is_the_jit_compile_and_the_only_one() {
         let (result, calls) = decide(true, Ok(()), Ok(()));
-        assert_eq!(result, Ok("probe"));
+        assert_eq!(result, Ok(("probe", None)));
         assert_eq!(calls, [(0, true)]);
     }
 
@@ -579,7 +599,7 @@ mod tests {
             PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed(),
         ] {
             let (result, calls) = decide(true, Err(code), Ok(()));
-            assert_eq!(result, Ok("normal"), "probe error {code}");
+            assert_eq!(result, Ok(("normal", Some(code))), "probe error {code}");
             assert_eq!(
                 calls,
                 [(0, true), (MAX_VAR_LOOKBEHIND, false)],
@@ -600,7 +620,7 @@ mod tests {
     #[test]
     fn without_the_jit_there_is_no_probe() {
         let (result, calls) = decide(false, Ok(()), Ok(()));
-        assert_eq!(result, Ok("normal"));
+        assert_eq!(result, Ok(("normal", None)));
         assert_eq!(calls, [(MAX_VAR_LOOKBEHIND, false)]);
     }
 

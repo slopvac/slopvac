@@ -69,6 +69,13 @@ impl LexicalMatcher {
         self.pattern.is_jit()
     }
 
+    /// Whether this is a core pattern that runs on the interpreter despite a JIT request,
+    /// because it has a variable-length lookbehind (see `slopvac_pcre2::Options::jit`).
+    #[must_use]
+    pub fn jit_skipped_for_lookbehind(&self) -> bool {
+        self.pattern.jit_skipped_for_lookbehind()
+    }
+
     /// Whether matching ignores case.
     #[must_use]
     pub const fn ignore_case(&self) -> bool {

@@ -203,13 +203,22 @@ fn a_variable_length_lookbehind_sees_the_whole_subject_with_the_jit_on(
 fn a_variable_length_lookbehind_compiles_without_jit_code(#[case] pattern: &str) {
     let re = Regex::new(pattern, Options::new().jit(true)).unwrap();
     assert!(!re.is_jit(), "{pattern:?} must run on the interpreter");
+    assert!(re.jit_skipped_for_lookbehind(), "{pattern:?}");
+    let plain = Regex::new(pattern, Options::new()).unwrap();
+    assert!(
+        !plain.jit_skipped_for_lookbehind(),
+        "no JIT was asked for {pattern:?}, so none was skipped"
+    );
 }
 
 /// Branches of different fixed lengths still count as fixed length, so they keep the JIT.
 #[test]
 fn a_fixed_length_lookbehind_keeps_the_jit() {
-    let _ = jit_regex(r"(?<=ab|c)d", Limits::POLICY);
-    let _ = jit_regex(r"(?<!a)b$", Limits::POLICY);
+    for pattern in [r"(?<=ab|c)d", r"(?<!a)b$"] {
+        let _ = jit_regex(pattern, Limits::POLICY);
+        let re = Regex::new(pattern, Options::new().jit(true)).unwrap();
+        assert!(!re.jit_skipped_for_lookbehind(), "{pattern:?}");
+    }
 }
 
 /// The JIT code comes from the zero-cap probe compile, so that compile must use the same
@@ -231,6 +240,7 @@ fn the_jit_compile_keeps_the_option_bits(
     let plain = Regex::new(pattern, options.jit(false)).unwrap();
     assert_eq!(plain.find_all(subject).unwrap(), expected, "interpreter");
     assert_eq!(jit.find_all(subject).unwrap(), expected, "jit requested");
+    assert_eq!(jit.jit_skipped_for_lookbehind(), !keeps_jit, "{pattern:?}");
     if keeps_jit {
         let _ = has_jit_code(&jit, pattern);
     } else {
