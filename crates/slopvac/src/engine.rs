@@ -22,7 +22,8 @@ use slopvac_engine::{
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, Report, SchemaVersion,
+    Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, Report,
+    SchemaVersion,
 };
 use slopvac_sanitize::line;
 
@@ -31,7 +32,7 @@ use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::redact;
-use crate::rule_catalog::{Catalog, RunPlugins};
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 use crate::severity::messages::SeverityMessage;
 use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
@@ -178,13 +179,11 @@ impl Run {
 
     /// The warning notice of a skipped input, with no data.
     fn skip_notice(code: &'static str, shown: &str, message: String) -> Notice {
-        Notice {
-            code: KebabName::new(code).expect("skip codes are kebab-case"),
-            level: NoticeLevel::Warning,
-            message: NonEmptyString::new(message).expect("messages are not empty"),
-            path: Some(shown.to_owned()),
-            data: serde_json::Map::new(),
-        }
+        let message = NoticeMessage::new(
+            KebabName::new(code).expect("skip codes are kebab-case"),
+            NonEmptyString::new(message).expect("messages are not empty"),
+        );
+        Notice::from_catalog(NoticeLevel::Warning, message).with_path(shown)
     }
 
     /// Record a document whose settings were refused: an exit-2 error and a report notice
@@ -194,13 +193,11 @@ impl Run {
             .report_message
             .clone()
             .unwrap_or_else(|| error.message.clone());
-        let notice = Notice {
-            code: KebabName::new(error.code).expect("error codes are kebab-case"),
-            level: NoticeLevel::Warning,
-            message: NonEmptyString::new(raw).expect("messages are not empty"),
-            path: Some(shown.to_owned()),
-            data: serde_json::Map::new(),
-        };
+        let message = NoticeMessage::new(
+            KebabName::new(error.code).expect("error codes are kebab-case"),
+            NonEmptyString::new(raw).expect("messages are not empty"),
+        );
+        let notice = Notice::from_catalog(NoticeLevel::Warning, message).with_path(shown);
         self.notices.push(error.notice_with_data(notice));
         self.incomplete.push(error);
     }
@@ -211,13 +208,13 @@ impl Run {
     /// text, which each report format escapes for itself.
     fn front_matter_errors(&mut self, item: &Item, blocks: &DocumentBlocks) {
         for e in block_errors(&item.shown, &item.text, blocks) {
-            self.notices.push(Notice {
-                code: KebabName::new(e.code).expect("diagnostic codes are kebab-case"),
-                level: NoticeLevel::Warning,
-                message: NonEmptyString::new(e.raw).expect("messages are not empty"),
-                path: Some(item.shown.clone()),
-                data: serde_json::Map::new(),
-            });
+            let message = NoticeMessage::new(
+                KebabName::new(e.code).expect("diagnostic codes are kebab-case"),
+                NonEmptyString::new(e.raw).expect("messages are not empty"),
+            );
+            self.notices.push(
+                Notice::from_catalog(NoticeLevel::Warning, message).with_path(item.shown.clone()),
+            );
             self.incomplete.push(CliError::new(e.code, e.escaped));
         }
     }
@@ -527,7 +524,7 @@ impl Linter for EngineLinter {
         // Open the root once, before any file is collected, so a later swap of its path for
         // a link cannot move a fix elsewhere.
         let root = request.fix.then(|| Root::open(&request.root));
-        match prepare(request, &mut run) {
+        match prepare(request, &mut run, Purpose::Match) {
             Ok((rules, items)) => {
                 run.content_not_applied(&rules);
                 lint_items(request, root.as_ref(), items, &rules, run)
@@ -538,7 +535,9 @@ impl Linter for EngineLinter {
 
     fn explain_config(&self, request: &LintRequest) -> ExplainOutcome {
         let mut run = Run::default();
-        let (catalog, items) = match prepare(request, &mut run) {
+        // The explanation resolves settings and matches no rule against the text, so its
+        // rules skip the JIT.
+        let (catalog, items) = match prepare(request, &mut run, Purpose::Describe) {
             Ok(prepared) => prepared,
             Err(err) => {
                 let refusal = failed(request, run, &err);
@@ -650,8 +649,13 @@ fn redact_urls(value: &mut serde_json::Value) {
     }
 }
 
-/// Load the configs, the rules and the inputs of a run, or say why it cannot start.
-fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>), CliError> {
+/// Load the configs, the rules for `purpose` and the inputs of a run, or say why it cannot
+/// start.
+fn prepare(
+    request: &LintRequest,
+    run: &mut Run,
+    purpose: Purpose,
+) -> Result<(Catalog, Vec<Item>), CliError> {
     let mut configs = Configs {
         discovery: Discovery::new(lint_settings::presets()),
         explicit: None,
@@ -673,7 +677,7 @@ fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>),
         .of(&request.root)
         .map_err(|err| config_error(&err, &request.root))?;
     let plugins = RunPlugins::of(root_config.as_deref())?;
-    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts())?;
+    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     let targets = discover_targets(request);
     run.notices
         .extend(validate_configs(request, &targets, &configs, &rules)?);
@@ -783,28 +787,24 @@ fn failure_notice(error: &CliError) -> Notice {
         detail: String::new(),
     }
     .code();
-    let notice = Notice {
-        code: KebabName::new(error.code).unwrap_or_else(|_| {
-            #[expect(
-                clippy::expect_used,
-                reason = "the registry rejects a code that is not kebab-case, so `lint-failed` is"
-            )]
-            let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
-            code
-        }),
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new(notice_message.to_owned()).unwrap_or_else(|_| {
-            #[expect(
-                clippy::expect_used,
-                reason = "a registered text template is never empty, so its text is not"
-            )]
-            let text = NonEmptyString::new(InputPhrase::FailureNoticeFallback.as_static())
-                .expect("the fallback phrase is not empty");
-            text
-        }),
-        path: None,
-        data: serde_json::Map::new(),
-    };
+    let code = KebabName::new(error.code).unwrap_or_else(|_| {
+        #[expect(
+            clippy::expect_used,
+            reason = "the registry rejects a code that is not kebab-case, so `lint-failed` is"
+        )]
+        let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
+        code
+    });
+    let text = NonEmptyString::new(notice_message.to_owned()).unwrap_or_else(|_| {
+        #[expect(
+            clippy::expect_used,
+            reason = "a registered text template is never empty, so its text is not"
+        )]
+        let text = NonEmptyString::new(InputPhrase::FailureNoticeFallback.as_static())
+            .expect("the fallback phrase is not empty");
+        text
+    });
+    let notice = Notice::from_catalog(NoticeLevel::Warning, NoticeMessage::new(code, text));
     error.notice_with_data(notice)
 }
 
@@ -1344,7 +1344,7 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
         let probe = probe_settings(rules, config, &rel, &request.overrides)
             .ok()
             .and_then(|settings| {
-                Engine::new_shared(rules.shared_sets(), settings)
+                crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
                     .ok()
                     .map(|engine| engine.with_project_roots(roots.clone()))
             });
@@ -1625,12 +1625,8 @@ fn lint_items(
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     for (settings, terms, spelling, indexes) in groups.into_values() {
         // Every group's engine shares the run's one catalogue, with the spelling rule of the
-        // group's locale and `terms.allow` words.
-        let sets = match rules.sets_for(&spelling) {
-            Ok(sets) => sets,
-            Err(err) => return failed(request, run, &err),
-        };
-        let engine = match lint_terms::build_engine(sets, settings, &terms, &request.root) {
+        // group's locale and `terms.allow` words, and the genres and taggers of its plugins.
+        let engine = match rules.engine_for(&spelling, settings, &terms, &request.root) {
             Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
             Err(err) => return failed(request, run, &err),
         };
@@ -1851,6 +1847,61 @@ mod catalogue_tests {
 }
 
 #[cfg(test)]
+mod jit_parity_tests {
+    use super::*;
+
+    // Prose that trips several rules, repeated so the document is long enough to
+    // exercise many patterns.
+    const SECTION: &str = "## Section\n\nIn order to utilize the tool, we leverage Github. It is very easy and \
+simply works. The flag was added by the team \u{2014} it is newly-added.\n\n- First item\n- Second item\n\n\
+```sh\n$ npm install\n```\n\nSee [here](https://example.com) for more.\n\n";
+
+    /// One lint of `request` over the core rules built for `purpose`.
+    fn outcome(request: &LintRequest, purpose: Purpose) -> RunOutcome {
+        let mut run = Run::default();
+        let (rules, items) = prepare(request, &mut run, purpose).expect("the run prepares");
+        lint_items(request, None, items, &rules, run)
+    }
+
+    #[test]
+    fn a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let readme = format!("# Guide\n\n{}", SECTION.repeat(20));
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::write(root.join("readme.md"), readme).expect("readme");
+        std::fs::write(
+            root.join("doc.md"),
+            "# Title\n\nWe leverage Github to utilize a newly-added flag \u{2014} fast.\n\nIt is done by us.\n",
+        )
+        .expect("doc");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("readme.md"), root.join("doc.md")],
+            ..LintRequest::default()
+        };
+
+        // `Match` compiles the core patterns for the JIT and `Describe` does not.
+        let jit = outcome(&request, Purpose::Match);
+        let interpreted = outcome(&request, Purpose::Describe);
+
+        let findings: usize = jit.report.documents.iter().map(|d| d.findings.len()).sum();
+        assert!(findings > 0, "the fixtures must produce findings");
+        assert_eq!(jit.documents, interpreted.documents);
+        assert_eq!(jit.gate_failed, interpreted.gate_failed, "the exit code");
+        assert_eq!(
+            format!("{:?}", jit.incomplete),
+            format!("{:?}", interpreted.incomplete)
+        );
+        // Debug output holds every finding in report order, so equal text is equal bytes.
+        assert_eq!(
+            format!("{:?}", jit.report),
+            format!("{:?}", interpreted.report)
+        );
+    }
+}
+
+#[cfg(test)]
 mod read_tests {
     use super::*;
     use crate::lint_settings::Overrides;
@@ -2048,7 +2099,7 @@ mod read_tests {
             std::os::unix::fs::symlink(&elsewhere, &retarget).unwrap();
         }));
         let mut run = Run::default();
-        let (_, items) = prepare(&request(&root, &link), &mut run)
+        let (_, items) = prepare(&request(&root, &link), &mut run, Purpose::Match)
             .unwrap_or_else(|e| panic!("the run was refused: {}", e.message));
         let roots: Vec<&Path> = items
             .iter()
@@ -2226,10 +2277,7 @@ mod skip_tests {
         assert_eq!(data["limit"], limit);
         assert_eq!(data["path"], "docs/a.md");
         // The error the run returns carries the same detail as the notice.
-        let bare = Notice {
-            data: serde_json::Map::new(),
-            ..run.notices[0].clone()
-        };
+        let bare = run.notices[0].clone().with_data(serde_json::Map::new());
         let carried = run.incomplete[0].notice_with_data(bare).data;
         assert_eq!(
             serde_json::Value::Object(carried),

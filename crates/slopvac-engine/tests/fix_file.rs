@@ -528,12 +528,7 @@ mod unix {
     fn a_file_with_an_extended_acl_is_refused_and_left_untouched() {
         let root = project();
         let path = root.path().join("doc.md");
-        let set = std::process::Command::new("chmod")
-            .args(["+a", "everyone allow read"])
-            .arg(&path)
-            .status()
-            .is_ok_and(|s| s.success());
-        if !set {
+        if !chmod_acl("everyone allow read", &path) {
             skip_without_acl_support("chmod +a failed");
             return;
         }
@@ -546,6 +541,63 @@ mod unix {
         assert_eq!(refused(&out).code(), "fix-acl-present");
         assert_eq!(read(&path), DOC);
         assert_eq!(names(root.path()), ["doc.md"], "nothing was staged");
+    }
+
+    /// Add the ACL `entry` to `path` with `chmod +a`; false when the host cannot.
+    #[cfg(target_os = "macos")]
+    fn chmod_acl(entry: &str, path: &Path) -> bool {
+        std::process::Command::new("/bin/chmod")
+            .args(["+a", entry])
+            .arg(path)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// Fix `doc.md` in a project whose directory carries the ACL `entry`.
+    #[cfg(target_os = "macos")]
+    fn fix_under_directory_acl(entry: &str) -> Option<(tempfile::TempDir, FileFix)> {
+        let root = project();
+        if !chmod_acl(entry, root.path()) {
+            skip_without_acl_support("chmod +a failed");
+            return None;
+        }
+        let out = run(root.path(), "doc.md", false);
+        Some((root, out))
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_allow_entry_on_the_directory_refuses_the_write_even_when_files_do_not_inherit_it() {
+        let Some((root, out)) = fix_under_directory_acl("everyone allow add_file,delete_child")
+        else {
+            return;
+        };
+        assert_eq!(refused(&out), Refusal::AclPresent);
+        assert_eq!(refused(&out).code(), "fix-acl-present");
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+        assert_eq!(names(root.path()), ["doc.md"], "nothing was staged");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_deny_entry_new_files_inherit_refuses_the_write() {
+        let Some((root, out)) = fix_under_directory_acl("everyone deny chown,file_inherit") else {
+            return;
+        };
+        assert_eq!(refused(&out).code(), "fix-acl-present");
+        assert_eq!(read(root.path().join("doc.md")), DOC);
+        assert_eq!(names(root.path()), ["doc.md"], "nothing was staged");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_deny_entry_new_files_do_not_inherit_lets_the_write_through() {
+        let Some((root, out)) = fix_under_directory_acl("everyone deny chown") else {
+            return;
+        };
+        assert!(done(out).written);
+        assert_eq!(read(root.path().join("doc.md")), FIXED);
+        assert_eq!(names(root.path()), ["doc.md"], "no temp file is left");
     }
 
     #[cfg(target_os = "linux")]

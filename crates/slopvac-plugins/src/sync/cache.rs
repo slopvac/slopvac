@@ -433,6 +433,38 @@ impl Store {
         Ok((staged, file))
     }
 
+    /// Open the lock file `.lock` in the store root `root`, and create it when it does not exist.
+    /// It opens with `O_NOFOLLOW` and `O_NONBLOCK`, so it refuses a link in place of the file and
+    /// a FIFO there cannot hang the open.
+    ///
+    /// It opens the file without `O_CREAT` first, and creates it with `O_EXCL` only when it does
+    /// not exist. On macOS an `openat` with `O_CREAT` and no `O_EXCL` fails with ENOENT when
+    /// another caller creates the same name at the same moment. Callers that race to create the
+    /// lock of a new store then fail before the lock can order them. A caller that loses the
+    /// exclusive create opens the file that the winner made.
+    fn open_lock_file(root: &Dir) -> io::Result<cap_std::fs::File> {
+        /// How often a caller tries again when the lock file disappears between the two opens.
+        const ATTEMPTS: usize = 8;
+        let mut opts = DirOptions::new();
+        opts.write(true)
+            .follow(FollowSymlinks::No)
+            .custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+        let mut create = opts.clone();
+        create.create_new(true).mode(0o600);
+        let mut last = io::Error::from(io::ErrorKind::NotFound);
+        for _ in 0..ATTEMPTS {
+            match root.open_with(".lock", &opts) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                opened => return opened,
+            }
+            match root.open_with(".lock", &create) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = e,
+                created => return created,
+            }
+        }
+        Err(last)
+    }
+
     /// Take the exclusive store lock, waiting until another process releases it.
     ///
     /// `sync` holds it from the first inspection to the last record, so two
@@ -453,16 +485,7 @@ impl Store {
         // lock from the staging area.
         let root = Dir::open_ambient_dir(&self.root, ambient_authority())
             .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?;
-        let mut opts = DirOptions::new();
-        // Non-blocking, so a FIFO put in place of the lock file cannot hang the open.
-        opts.create(true)
-            .truncate(false)
-            .write(true)
-            .mode(0o600)
-            .follow(FollowSymlinks::No)
-            .custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
-        let file = root
-            .open_with(".lock", &opts)
+        let file = Self::open_lock_file(&root)
             .map_err(|e| SyncError::Store(messages::store_lock_open(&e)))?
             .into_std();
         if !file

@@ -11,6 +11,12 @@
 #   binary_size_bytes = 1.25 x base, rounded up to 1048576
 #   median_ms         = max(50, 1.5 x base), rounded up to 25
 #   p95_ms            = max(100, 2 x base), rounded up to 50
+# The five lint scenarios' peak_rss_kb was re-derived after core patterns moved
+# to the JIT (slopvac-8l4.14.84): base is the worse of the lint scenarios in
+# rust-perf run 46754976571 (ubuntu-24.04, built from 41511bc6ca, the branch before
+# it merged main and before the migrate change), factor 1.35 because the second
+# run (46754977121) had not finished, rounded up to 1024. Other scenarios keep the
+# references above.
 # The rules are in "Installed binary budgets" in docs/release/readiness-gate.md.
 # Every scenario in binary-scenarios.toml needs an entry (tests enforce it).
 
@@ -39,27 +45,27 @@ peak_rss_kb = 27648 # measured 21732
 [scenario."lint fixture warm"]
 median_ms = 200     # measured 127.777
 p95_ms = 300        # measured 128.59
-peak_rss_kb = 31744 # measured 24896
+peak_rss_kb = 36864 # measured 28708
 
 [scenario."lint fixture cold"]
 median_ms = 200     # measured 127.366
 p95_ms = 300        # measured 128.502
-peak_rss_kb = 31744 # measured 24944
+peak_rss_kb = 35840 # measured 28444
 
 [scenario."lint README warm"]
 median_ms = 1875    # measured 1247.576
 p95_ms = 2550       # measured 1273.449
-peak_rss_kb = 31744 # measured 25056
+peak_rss_kb = 36864 # measured 28800
 
 [scenario."lint README cold"]
 median_ms = 1875    # measured 1246.931
 p95_ms = 2550       # measured 1270.131
-peak_rss_kb = 31744 # measured 24976
+peak_rss_kb = 36864 # measured 28940
 
 [scenario."lint comments source"]
 median_ms = 200     # measured 120.307
 p95_ms = 250        # measured 121.204
-peak_rss_kb = 31744 # measured 24988
+peak_rss_kb = 35840 # measured 28460
 
 # Measured later than the rest, with the same rules: release build of
 # f13d4b330c, rust-perf.yml runs 46718679063 and 46720883376, 2026-12-01.

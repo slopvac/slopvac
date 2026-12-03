@@ -353,6 +353,7 @@ fn an_allowed_word_exempts_the_heading_rule_it_is_injected_into() {
     let sources = vec![(PathBuf::from("c.json"), category("cat", &[rule]))];
     let options = CompileOptions {
         allowed_words: vec!["Acme".into()],
+        ..CompileOptions::default()
     };
     let set = RuleSet::from_sources(&pack(), sources, &options).unwrap();
     let rule = set.rules().next().unwrap();

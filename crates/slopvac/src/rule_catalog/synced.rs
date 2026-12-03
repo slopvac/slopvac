@@ -12,6 +12,7 @@ use slopvac_plugins::sync::Store;
 use slopvac_plugins::trust::TrustEnv;
 use slopvac_rules::RuleSet;
 
+use super::RunContext;
 use crate::errors::CliError;
 use crate::plugin_loader::{LoadRefusal, RecordedTrust};
 
@@ -79,12 +80,13 @@ impl RunPlugins {
     /// and `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
     /// incomplete.
     ///
-    /// With the rule sets comes each listed plugin that provides files the run does not apply.
+    /// With the rule sets comes each listed plugin that provides files the run does not apply,
+    /// and the genres and taggers of the run: the core's, then the plugins'.
     pub(crate) fn load(
         &self,
         reserved: &[String],
         built_in: &[&RuleSet],
-    ) -> Result<(Vec<RuleSet>, Vec<PluginContentNotAppliedNoticeData>), CliError> {
+    ) -> Result<Synced, CliError> {
         self.load_typed(reserved, built_in).map_err(|r| r.error)
     }
 
@@ -98,9 +100,9 @@ impl RunPlugins {
         &self,
         reserved: &[String],
         built_in: &[&RuleSet],
-    ) -> Result<(Vec<RuleSet>, Vec<PluginContentNotAppliedNoticeData>), Refused> {
+    ) -> Result<Synced, Refused> {
         if self.ids.is_empty() {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(Synced::default());
         }
         let lock = read_project_lock(&self.root, false)
             .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
@@ -139,12 +141,26 @@ impl RunPlugins {
             }
         })?;
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
+        let context = RunContext::of(&packs)?;
         // The core pack comes first. The binary's core rules come from the catalogue itself.
-        Ok((
-            packs.into_rule_sets().into_iter().skip(1).collect(),
+        Ok(Synced {
+            sets: packs.into_rule_sets().into_iter().skip(1).collect(),
             not_applied,
-        ))
+            context: Some(context),
+        })
     }
+}
+
+/// What the synced plugins of a run add to the built-in catalogue.
+#[derive(Debug, Default)]
+pub(crate) struct Synced {
+    /// The rule set of each plugin, in dependency order.
+    pub(crate) sets: Vec<RuleSet>,
+    /// Each listed plugin that provides files the run does not apply.
+    pub(crate) not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// The genres and taggers of the run, or `None` when no plugin loaded and the engine's
+    /// built-in ones serve.
+    pub(crate) context: Option<RunContext>,
 }
 
 /// A plugin load that did not succeed: the error a run reports, and the cause doctor reads.

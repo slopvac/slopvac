@@ -14,9 +14,34 @@ use crate::StyleError;
 use crate::messages::StyleMessage;
 use crate::types::{CategoryPatch, Level, Terms};
 
-/// The file name shown in provenance for the style `name`.
-fn origin_name(name: &str) -> String {
-    format!("preset:{name}")
+/// Where a style file sits: the plugin that ships it and the file's path inside that plugin,
+/// with forward slashes. A value of the style names it as `plugin:<id>/<path>`
+/// (docs/contract/config.md, section 1.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StyleFile<'a> {
+    /// The id of the plugin that ships the style, `core` for the built-in core.
+    pub plugin: &'a str,
+    /// The style file's path inside the plugin.
+    pub path: &'a str,
+}
+
+impl<'a> StyleFile<'a> {
+    /// The style file at `path` inside plugin `plugin`.
+    #[must_use]
+    pub const fn new(plugin: &'a str, path: &'a str) -> Self {
+        Self { plugin, path }
+    }
+
+    /// The file that the style's values name: `plugin:<id>/<path>`.
+    fn origin(self) -> String {
+        format!("plugin:{}/{}", self.plugin, self.path)
+    }
+}
+
+/// The path of the built-in style `name` inside the core.
+fn core_path(name: &str) -> String {
+    format!("styles/{name}.toml")
 }
 
 const fn default_genre_settings() -> bool {
@@ -48,43 +73,52 @@ pub struct Style {
     /// set it: [`Style::parse_plugin`] refuses the key.
     #[serde(default = "default_genre_settings")]
     pub genre_settings: bool,
-    /// The style's own settings as a config layer. Each value names `preset:<name>` and the
-    /// line of its key.
+    /// The style's own settings as a config layer. Each value names the style file as
+    /// `plugin:<id>/<path>` and the line of its key.
     #[serde(skip)]
     settings: Vec<Setting>,
 }
 
 impl Style {
-    /// Parse and validate a style file that the core pack ships. Unknown keys that do not start
-    /// with `x-` are errors.
+    /// Parse and validate the style `name` of the built-in core, whose file is
+    /// `styles/<name>.toml` in the core. Unknown keys that do not start with `x-` are errors.
     ///
     /// # Errors
     /// [`StyleError::Parse`] for bad TOML and [`StyleError::Invalid`] for a file that breaks
     /// the schema, including a `schema_version` other than 3.
     pub fn parse(name: &str, text: &str) -> Result<Self, StyleError> {
-        Self::parse_with(name, text, validate_style)
+        let path = core_path(name);
+        Self::parse_at(name, StyleFile::new("core", &path), text)
     }
 
-    /// Parse and validate a style file that a plugin ships. As [`Style::parse`], except that
-    /// `genre_settings` is a core-only key, so a plugin style that sets it fails as a style with
-    /// an unknown key fails.
+    /// As [`Style::parse`], for a core style at `file`.
     ///
     /// # Errors
     /// As [`Style::parse`].
-    pub fn parse_plugin(name: &str, text: &str) -> Result<Self, StyleError> {
-        Self::parse_with(name, text, validate_plugin_style)
+    pub fn parse_at(name: &str, file: StyleFile<'_>, text: &str) -> Result<Self, StyleError> {
+        Self::parse_with(name, &file.origin(), text, validate_style)
+    }
+
+    /// Parse and validate a style file that a plugin ships at `file`. As [`Style::parse`],
+    /// except that `genre_settings` is a core-only key, so a plugin style that sets it fails as
+    /// a style with an unknown key fails.
+    ///
+    /// # Errors
+    /// As [`Style::parse`].
+    pub fn parse_plugin(name: &str, file: StyleFile<'_>, text: &str) -> Result<Self, StyleError> {
+        Self::parse_with(name, &file.origin(), text, validate_plugin_style)
     }
 
     fn parse_with(
         name: &str,
+        file: &str,
         text: &str,
         validate: fn(&Node, &str) -> Vec<Diagnostic>,
     ) -> Result<Self, StyleError> {
-        let file = origin_name(name);
         let root = parse_toml(text).map_err(|e| StyleError::Parse {
             style: name.to_owned(),
             message: render(
-                SourceFile { name: &file, text },
+                SourceFile { name: file, text },
                 &[Diagnostic {
                     code: Code::Parse,
                     message: StyleMessage::TomlInvalid { reason: e.message }.to_string(),
@@ -110,7 +144,7 @@ impl Style {
                     .iter()
                     .map(|d| (d.code.as_str().to_owned(), d.pointer()))
                     .collect(),
-                rendered: render(SourceFile { name: &file, text }, &diagnostics),
+                rendered: render(SourceFile { name: file, text }, &diagnostics),
             });
         }
         let mut style: Self =
@@ -122,7 +156,7 @@ impl Style {
             &root,
             Origin {
                 layer: ConfigLayer::Style,
-                file: &file,
+                file,
                 text,
             },
             &[

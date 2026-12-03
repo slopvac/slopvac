@@ -61,6 +61,7 @@ pub enum NoticeLevel {
 /// `message`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions, extend("allOf" = data_conditions()))]
+#[non_exhaustive]
 pub struct Notice {
     /// Stable kebab-case identifier. A code is never reused for a different meaning.
     pub code: KebabName,
@@ -84,8 +85,14 @@ pub struct Notice {
     pub data: serde_json::Map<String, Value>,
 }
 
+/// [`Notice`] is `#[non_exhaustive]`, so a new field does not break callers. Its fields stay
+/// `pub` for reading. Outside this crate, build a notice with [`Notice::from_catalog`] or
+/// [`Notice::from_catalog_data`], and set `path` and `data` with [`Notice::with_path`],
+/// [`Notice::with`] and [`Notice::with_data`]. This note is not on the type, because the
+/// type doc is the description in the published schema.
 impl Notice {
     /// Build a notice from an already-validated catalog message without further checks.
+    /// For a raw code and text, pass [`crate::NoticeMessage::new`].
     #[must_use]
     pub fn from_catalog(level: NoticeLevel, catalog: crate::NoticeMessage) -> Self {
         let (code, message) = catalog.into_parts();
@@ -159,6 +166,13 @@ impl Notice {
     #[must_use]
     pub fn with_data(mut self, data: serde_json::Map<String, Value>) -> Self {
         self.data = data;
+        self
+    }
+
+    /// Returns the notice with `path` set to the file it concerns.
+    #[must_use]
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
         self
     }
 }

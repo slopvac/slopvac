@@ -165,6 +165,12 @@ impl Fixture {
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
         }
+        if setup.lock_write_fault {
+            runner = runner.with_update_lock_write_fault();
+        }
+        if let Some(hooks) = setup.provenance_hooks {
+            runner = runner.with_provenance_hooks(hooks);
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         run(&matches, &runner, out)
@@ -180,6 +186,8 @@ struct Setup<'a> {
     python: Option<PythonBuild<'a>>,
     locked: bool,
     host_api: Option<u64>,
+    lock_write_fault: bool,
+    provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
 }
 
 impl<'a> Setup<'a> {
@@ -233,6 +241,19 @@ impl<'a> Setup<'a> {
 
     fn host_api(mut self, api: u64) -> Self {
         self.host_api = Some(api);
+        self
+    }
+
+    /// `update` fails to write the lock, as a full disk would make it.
+    fn lock_write_fault(mut self) -> Self {
+        self.lock_write_fault = true;
+        self
+    }
+
+    /// Run `hooks` at the provenance record's guard: after a check under it, and when another
+    /// command holds it.
+    fn provenance_hooks(mut self, hooks: slopvac_plugins::provenance::ProvenanceHooks) -> Self {
+        self.provenance_hooks = Some(hooks);
         self
     }
 }
@@ -3430,4 +3451,16 @@ fn a_key_pinned_with_pin_verifies_the_update_that_advances_the_lock() {
         (style.version.to_string(), style.digest.to_string()),
         ("1.3.0".to_owned(), digest)
     );
+    // The update verified the signature of the entry it wrote, so it set the id's floor.
+    let floors = slopvac_plugins::provenance::ProvenanceStore::open(f.state())
+        .floors()
+        .unwrap();
+    let floor: Vec<(&str, &str, &str)> = floors
+        .iter()
+        .map(|fl| (fl.id.as_str(), fl.registry.as_str(), fl.namespace.as_str()))
+        .collect();
+    assert_eq!(floor, [("style", reg.as_str(), "acme")]);
 }
+
+#[path = "command/provenance_floor.rs"]
+mod provenance_floor;

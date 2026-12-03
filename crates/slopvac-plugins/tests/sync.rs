@@ -1164,6 +1164,35 @@ fn a_second_sync_waits_for_the_store_lock_and_then_sees_the_first_result() {
 }
 
 #[test]
+fn callers_that_race_to_create_the_lock_file_of_a_new_store_all_take_the_lock() {
+    // E9: every caller reaches the lock. On macOS, an `openat` with `O_CREAT` that races
+    // another one creating the same name can fail with ENOENT, so a fresh store must not
+    // depend on that call.
+    const ROUNDS: usize = 40;
+    const CALLERS: usize = 8;
+    let data = support::scratch();
+    for round in 0..ROUNDS {
+        let store = Store::new(data.path().join(format!("store-{round}")));
+        let start = std::sync::Barrier::new(CALLERS);
+        let errors: Vec<SyncError> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..CALLERS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        store.lock().err()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().unwrap())
+                .collect()
+        });
+        assert!(errors.is_empty(), "round {round}: {errors:?}");
+    }
+}
+
+#[test]
 fn concurrent_syncs_of_one_store_all_succeed_with_an_intact_tree() {
     let env = Env::new();
     let lock = lock_text(&[local_archive(&env, "style", FILES)]);

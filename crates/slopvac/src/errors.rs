@@ -108,13 +108,14 @@ mod tests {
             slopvac_model::NoticeData::context_budget_exceeded("tags", 9, "docs/a.md"),
         );
         assert_eq!(error.code, "context-budget-exceeded");
-        let bare = slopvac_model::Notice {
-            code: slopvac_model::KebabName::new("lint-failed")?,
-            level: slopvac_model::NoticeLevel::Warning,
-            message: slopvac_model::NonEmptyString::new("docs/a.md: too many tags")?,
-            path: Some("docs/a.md".to_owned()),
-            data: serde_json::Map::new(),
-        };
+        let bare = slopvac_model::Notice::from_catalog(
+            slopvac_model::NoticeLevel::Warning,
+            slopvac_model::NoticeMessage::new(
+                slopvac_model::KebabName::new("lint-failed")?,
+                slopvac_model::NonEmptyString::new("docs/a.md: too many tags")?,
+            ),
+        )
+        .with_path("docs/a.md");
         let notice = error.notice_with_data(bare);
         assert_eq!(notice.code.as_str(), "context-budget-exceeded");
         assert_eq!(notice.path.as_deref(), Some("docs/a.md"));

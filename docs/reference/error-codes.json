@@ -571,6 +571,14 @@
       "summary": "The resolved plugins differ from the lock."
     },
     {
+      "catalog": "slopvac-plugins",
+      "code": "lock-provenance-downgrade",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "A lock entry drops the signature or changes the source of an id that was locked with a verified signature."
+    },
+    {
       "catalog": "slopvac-lsp",
       "code": "lsp-binary-unchecked",
       "kind": "notice",

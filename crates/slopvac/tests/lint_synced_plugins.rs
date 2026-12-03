@@ -1218,7 +1218,8 @@ const STYLE: &str = "schema_version = 3\ndescription = \"S.\"\n";
 const GENRE: &str = "schema_version: 3\nid: g\n";
 
 /// The `provides` table and the files of a data plugin with a rule and one file of every kind
-/// that lint does not apply. The table lists the kinds in another order than the notice does.
+/// it may provide. Lint applies the rule and the tagger and none of the others. The table lists
+/// the kinds in another order than the notice does.
 fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
     (
         "blocklists = [\"blocklists/b.yml\"]\ntaggers = [\"taggers/t.yaml\"]\n\
@@ -1246,8 +1247,8 @@ fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
     )
 }
 
-/// The notice text for plugin `acme` with a file of every kind.
-const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, genre, terms, tagger, blocklist \
+/// The notice text for plugin `acme` with a file of every kind: every kind but the tagger.
+const EVERY_KIND_TEXT: &str = "plugin `acme` provides style, genre, terms, blocklist \
                                that this run does not apply, so their checks did not run";
 
 /// The notices of `report` with the code [`NOT_APPLIED`].
@@ -1278,8 +1279,9 @@ fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<Str
 }
 
 /// A synced data plugin that provides a style, a genre, a terms file, a tagger and a blocklist
-/// gets one warning notice that lists the kinds in the fixed order. Its rule still reports, the
-/// report fits the published schema, stderr carries the notice's text, and the run exits 2.
+/// gets one warning notice that lists the kinds the run does not apply, which leaves out the
+/// tagger, in the fixed order. Its rule still reports, the report fits the published schema,
+/// stderr carries the notice's text, and the run exits 2.
 #[test]
 fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
     let sandbox = Sandbox::new();
@@ -1294,7 +1296,7 @@ fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_
             "code": NOT_APPLIED,
             "level": "warning",
             "message": EVERY_KIND_TEXT,
-            "data": {"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]},
+            "data": {"plugin": "acme", "kinds": ["style", "genre", "terms", "blocklist"]},
         })],
         "{report}"
     );
@@ -1341,6 +1343,47 @@ fn a_plugin_with_rules_and_no_other_lint_content_gets_no_notice(#[case] provides
     let (code, report, stderr) = sandbox.lint();
 
     assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    let passed = report["summary"]["passed"].as_bool().expect("a verdict");
+    // Exit 0 when the gate passes, 1 when it fails.
+    assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
+}
+
+/// A listed plugin that provides only a tagger gets no notice, because the run applies its
+/// tagger: the tag it sets on the sentence that holds [`WORD`] lets a rule of another plugin
+/// that runs `only` in that context report. The run is complete, so the exit code follows the
+/// gate, not the run-incomplete exit 2.
+#[test]
+fn a_plugin_that_provides_only_a_tagger_gets_no_notice_and_its_tagger_applies() {
+    let sandbox = Sandbox::new();
+    let gated = format!(
+        r#"{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"contexts":{{"only":["acme-note"]}},"citation":{{"source":"s"}}}}"#
+    );
+    sandbox.install_data(&[
+        (
+            "tags",
+            "taggers = [\"taggers/t.yaml\"]",
+            &[(
+                "taggers/t.yaml",
+                format!(
+                    "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: '{WORD}'\n"
+                ),
+            )],
+        ),
+        (
+            "rules",
+            "categories = [\"categories/c.json\"]",
+            &[("categories/c.json", category_with_rules("c", &gated))],
+        ),
+    ]);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "rules:c.hit"),
+        "{report}\n{stderr}"
+    );
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    assert!(!stderr.contains(NOT_APPLIED), "{stderr}");
     let passed = report["summary"]["passed"].as_bool().expect("a verdict");
     // Exit 0 when the gate passes, 1 when it fails.
     assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
@@ -1438,7 +1481,7 @@ fn explain_config_json_lists_the_content_not_applied_and_exits_0() {
     let document: Value = serde_json::from_str(&stdout).expect("a JSON document");
     assert_eq!(
         document["content_not_applied"],
-        json!([{"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]}]),
+        json!([{"plugin": "acme", "kinds": ["style", "genre", "terms", "blocklist"]}]),
         "{document}"
     );
     let errors = schema_errors(&support::explain_config_validator(), &document);
