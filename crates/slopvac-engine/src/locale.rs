@@ -377,6 +377,7 @@ pub fn spelling_rules(
         LocaleError::Load(LoadErrors::from(LoadError {
             file: file.clone(),
             line: None,
+            column: None,
             rule: None,
             kind: LoadErrorKind::Parse(reason),
         }))

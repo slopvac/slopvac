@@ -1192,6 +1192,46 @@ fn an_unparseable_rule_file_in_a_trusted_code_plugin_is_a_file_error() {
     }
 }
 
+/// A misspelled optional rule key keeps its line, its column and the nearest valid key, and
+/// the refusal text leaves out the key as written.
+#[test]
+fn a_misspelled_rule_key_in_a_plugin_keeps_its_column_and_the_nearest_key() {
+    let mut w = World::new();
+    let mut spec = code_plugin(&[]);
+    spec.files = vec![(
+        "categories/c.json",
+        "{\n  \"schema_version\": 3,\n  \"id\": \"c\",\n  \"title\": \"T\",\n  \"description\": \"D\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"N\",\n      \"message\": \"M\",\n        \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"}\n    }\n  ]\n}\n"
+            .to_owned(),
+    )];
+    let root = w.install(&spec);
+    let record = Recorded::trusting("acme", &root, tree_hash(&root).unwrap());
+
+    let err = w.load_trusting(&["acme"], &record).unwrap_err();
+
+    match &err {
+        SyncedError::Pack(PackError::Rules { problems }) => {
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert_eq!(
+                (problems[0].line, problems[0].column),
+                (Some(11), Some(9)),
+                "{problems:?}"
+            );
+            assert_eq!(
+                problems[0].fault,
+                RuleFault::UnknownKey {
+                    nearest: Some("severity".to_owned())
+                }
+            );
+            assert_eq!(
+                problems[0].to_string(),
+                "categories/c.json:11:9: a key is not one the schema defines; the nearest valid key is `severity`"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(!err.to_string().contains("severty"), "{err}");
+}
+
 #[rstest]
 #[case::untrusted(Trust::Untrusted)]
 #[case::changed_after_trust(Trust::Changed)]

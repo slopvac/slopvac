@@ -2591,7 +2591,6 @@ dependencies = [
  "slopvac-messages",
  "slopvac-model",
  "slopvac-sanitize",
- "strsim",
  "tempfile",
  "thiserror",
  "toml_edit",
@@ -2736,6 +2735,7 @@ version = "0.0.0"
 dependencies = [
  "rstest",
  "slopvac-messages-derive",
+ "strsim",
  "trybuild",
 ]
 
@@ -2940,6 +2940,7 @@ dependencies = [
 name = "slopvac-rules"
 version = "0.0.0"
 dependencies = [
+ "frontmatter-spans",
  "jsonschema",
  "rstest",
  "schemars",

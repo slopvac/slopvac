@@ -19,6 +19,7 @@ mod ext;
 mod matcher;
 mod messages;
 mod model;
+mod parse_error;
 mod ruleset;
 mod schema;
 
