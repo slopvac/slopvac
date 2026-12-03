@@ -18,8 +18,8 @@ use slopvac_engine::{
     Settings, diagram_rule_set,
 };
 use slopvac_model::{
-    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, Notice, NoticeLevel,
-    PackId, RuleId, Severity,
+    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, Notice,
+    NoticeLevel, PackId, RuleId, Severity,
 };
 
 const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
