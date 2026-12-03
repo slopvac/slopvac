@@ -103,7 +103,12 @@ fn problems(
     }
     for artifact in artifacts {
         let path = artifact.path(root);
-        if !path.is_file() {
+        let is_file = match fs::metadata(&path) {
+            Ok(meta) => meta.is_file(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => false,
+            Err(source) => return Err(ScanError { path, source }),
+        };
+        if !is_file {
             problems.push(format!(
                 "{} is in ARTIFACTS but {} is not a file: write the schemas again",
                 artifact.file,
@@ -243,15 +248,78 @@ fn a_schema_symlink_that_cannot_be_followed_is_an_error_naming_the_entry()
         eprintln!("skipped: this process reads through a mode 0o000 directory (running as root?)");
         return Ok(());
     }
-    let Err(err) = problems(root.path(), &[], &[]) else {
-        return Err("a schema symlink that cannot be followed passed the scan".into());
+    let err = scan_error(problems(root.path(), &[], &[]), &link)?;
+    assert_eq!(io_source(&err)?.kind(), io::ErrorKind::PermissionDenied);
+    Ok(())
+}
+
+/// The scan failure in `result`, checked to name `path` in its message.
+fn scan_error<T>(result: Result<T, ScanError>, path: &Path) -> Result<ScanError, Box<dyn Error>> {
+    let Err(err) = result else {
+        return Err(format!("the scan passed instead of failing on {}", path.display()).into());
     };
-    assert_eq!(err.to_string(), format!("cannot read {}", link.display()));
-    let kind = err
-        .source()
+    assert_eq!(err.to_string(), format!("cannot read {}", path.display()));
+    Ok(err)
+}
+
+/// The `io::Error` kept as the source of `err`.
+fn io_source(err: &ScanError) -> Result<&io::Error, Box<dyn Error>> {
+    err.source()
         .and_then(|source| source.downcast_ref::<io::Error>())
-        .map(io::Error::kind);
-    assert_eq!(kind, Some(io::ErrorKind::PermissionDenied));
+        .ok_or_else(|| "the io error is not kept as the source".into())
+}
+
+/// A symlink loop is a failed lookup, not a missing file, and no permission check hides it, so
+/// this runs as root too. The errno is whatever the platform reports for a direct probe of the
+/// same path, so no value is hard-coded.
+#[cfg(unix)]
+#[test]
+fn a_schema_symlink_loop_is_an_error_naming_the_entry() -> Result<(), Box<dyn Error>> {
+    let root = tree(&[])?;
+    let link = root.path().join(SCHEMA_DIR).join("a.schema.json");
+    std::os::unix::fs::symlink(&link, &link)?;
+    let probe = fs::metadata(&link).err().and_then(|err| err.raw_os_error());
+    assert!(
+        probe.is_some(),
+        "the probe of the loop must fail with an os error"
+    );
+    let err = scan_error(problems(root.path(), &[], &[]), &link)?;
+    assert_eq!(io_source(&err)?.raw_os_error(), probe);
+    Ok(())
+}
+
+/// A nested `Artifact::file` resolves below the schema directory, so the top-level listing
+/// does not hold it and the presence check must follow the resolved path.
+#[test]
+fn a_nested_artifact_is_found_at_its_resolved_path() -> Result<(), Box<dyn Error>> {
+    let root = tree(&[])?;
+    let nested = root.path().join(SCHEMA_DIR).join("nested");
+    fs::create_dir(&nested)?;
+    fs::write(nested.join("a.schema.json"), "{}")?;
+    let found = problems(root.path(), &[artifact("nested/a.schema.json")], &[])?;
+    assert_eq!(found, Vec::<String>::new());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn an_artifact_that_cannot_be_checked_is_an_error_naming_the_path() -> Result<(), Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tree(&[])?;
+    let locked = root.path().join(SCHEMA_DIR).join("locked");
+    fs::create_dir(&locked)?;
+    let path = locked.join("a.schema.json");
+    fs::write(&path, "{}")?;
+    let _unlock = Unlock(&locked);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+    if fs::metadata(&path).is_ok() {
+        eprintln!("skipped: this process reads through a mode 0o000 directory (running as root?)");
+        return Ok(());
+    }
+    let result = problems(root.path(), &[artifact("locked/a.schema.json")], &[]);
+    let err = scan_error(result, &path)?;
+    assert_eq!(io_source(&err)?.kind(), io::ErrorKind::PermissionDenied);
     Ok(())
 }
 
