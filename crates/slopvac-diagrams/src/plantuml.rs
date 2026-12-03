@@ -3,10 +3,22 @@
 //! Handles `@startuml` diagrams: sequence, class, state, activity, and the
 //! component family. Other `@start` types (mindmap, gantt and so on) are
 //! unsupported. Usecase shorthand such as `(Login)` and `:Actor:` is not read.
+//!
+//! A PNG that `PlantUML` wrote goes through the PNG chunk walker first (`png.rs`), which
+//! finds the `plantuml` chunk in `tEXt`, `zTXt` or `iTXt`. Its text is the raw source, not
+//! `PlantUML`'s text encoding: the source lines, then a trailer that names the version.
+//! The text is cut after the last line that starts with `@end`, so the trailer is never
+//! read, and the rest is read as a `.puml` file is. Every fragment reports the span of the
+//! whole chunk data and carries its text, so it is not fixable. A text with no `@start`
+//! line, or no `@end` line after it, is [`ExtractionStatus::Malformed`]. A valid PNG with
+//! no `plantuml` chunk, or with the source of another format, is
+//! [`ExtractionStatus::NoSource`]. A compressed chunk inflates against the 32 MiB
+//! `png-inflated` cap.
 
 use crate::messages::DiagramPhrase;
-use crate::sink::{Sink, clip};
-use crate::{Extraction, ExtractionStatus, Fragment, Role, lines};
+use crate::png;
+use crate::sink::{MAX_INFLATED, Origin, Sink, clip};
+use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, lines};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -45,6 +57,8 @@ enum Block {
 struct Out {
     kind: Kind,
     frags: Sink,
+    /// Where the source sits in the host file.
+    origin: Origin,
     /// Work done, summed over the diagram: one per line read plus the bytes each label scan examines.
     work: usize,
 }
@@ -65,9 +79,13 @@ impl Out {
         if a >= b {
             return;
         }
+        let (span, text) = match &self.origin {
+            Origin::Direct(_) => (off + a..off + b, None),
+            Origin::Whole(whole) => (whole.clone(), Some(s[a..b].to_owned())),
+        };
         self.frags.push(Fragment {
-            span: off + a..off + b,
-            text: None,
+            span,
+            text,
             role,
             logical: format!(
                 "plantuml.{}/{}[{}]",
@@ -304,7 +322,46 @@ const SKIPPED: &[&str] = &[
 ];
 
 pub(crate) fn extract(src: &str, base: usize) -> Extraction {
-    extract_counted(src, base).0
+    extract_counted(src, &Origin::Direct(base)).0
+}
+
+pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
+    let source = match png::walk(bytes) {
+        Ok(Some(source)) if source.format == Format::PlantUmlPng => source,
+        Ok(_) => return Extraction::failed(ExtractionStatus::NoSource),
+        Err(status) => return Extraction::failed(status),
+    };
+    let whole = Origin::Whole(base + source.span.start..base + source.span.end);
+    let mut inflated_left = MAX_INFLATED;
+    let text = match source.text(&mut inflated_left) {
+        Ok(text) => text,
+        Err(error) => return Extraction::failed(error.into()),
+    };
+    match without_trailer(&text) {
+        Ok(src) => extract_counted(src, &whole).0,
+        Err(phrase) => Extraction::failed(ExtractionStatus::Malformed(phrase.as_static())),
+    }
+}
+
+/// The text of a `PlantUML` PNG chunk up to the end of its last `@end` line, which drops
+/// the trailer `PlantUML` writes after the source. Markers match ASCII case-insensitively.
+fn without_trailer(text: &str) -> Result<&str, DiagramPhrase> {
+    let marker = |t: &str, prefix: &str| {
+        t.trim()
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
+    let found = lines(text);
+    let start = found
+        .iter()
+        .position(|l| marker(l.text, "@start"))
+        .ok_or(DiagramPhrase::PlantUmlPngNoStart)?;
+    let end = found[start..]
+        .iter()
+        .rev()
+        .find(|l| marker(l.text, "@end"))
+        .ok_or(DiagramPhrase::PlantUmlPngNoEnd)?;
+    Ok(&text[..end.start + end.text.len()])
 }
 
 /// A diagram body: each line with its offset in the host file.
@@ -400,7 +457,11 @@ fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
 
 /// Extract and also return the work done: one per line read, one per body detected, and the
 /// bytes label scans examine.
-fn extract_counted(src: &str, base: usize) -> (Extraction, usize) {
+fn extract_counted(src: &str, origin: &Origin) -> (Extraction, usize) {
+    let base = match origin {
+        Origin::Direct(base) => *base,
+        Origin::Whole(_) => 0,
+    };
     let Blocks { bodies, skipped } = match blocks(src, base) {
         Ok(found) => found,
         Err(status) => return (Extraction::failed(status), 0),
@@ -411,6 +472,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, usize) {
     let mut out = Out {
         kind: Kind::Sequence,
         frags: Sink::default(),
+        origin: origin.clone(),
         work: 0,
     };
     let mut first = None;
@@ -658,6 +720,7 @@ fn parens(out: &mut Out, at: usize, t: &str, cond: bool) {
 #[cfg(test)]
 mod tests {
     use super::extract_counted;
+    use crate::sink::Origin;
     use crate::{ExtractionStatus, Format, MAX_FRAGMENTS, Role, extract};
 
     #[test]
@@ -665,7 +728,10 @@ mod tests {
         let doc = |n: usize| format!("@startuml\n{}@enduml\n", "A -> B : m\n".repeat(n));
         let head = doc(MAX_FRAGMENTS + 1);
         let full = doc(MAX_FRAGMENTS + 1 + 50_000);
-        assert_eq!(extract_counted(&full, 0).1, extract_counted(&head, 0).1);
+        assert_eq!(
+            extract_counted(&full, &Origin::Direct(0)).1,
+            extract_counted(&head, &Origin::Direct(0)).1
+        );
     }
 
     #[test]
@@ -678,8 +744,8 @@ mod tests {
             )
         };
         assert_eq!(
-            extract_counted(&doc(50), 0).1,
-            extract_counted(&doc(1), 0).1
+            extract_counted(&doc(50), &Origin::Direct(0)).1,
+            extract_counted(&doc(1), &Origin::Direct(0)).1
         );
     }
 
@@ -688,7 +754,10 @@ mod tests {
         let doc = |n: usize| format!("@startuml\nif {}\n@enduml\n", "(x) ".repeat(n));
         let head = doc(MAX_FRAGMENTS + 1);
         let full = doc(MAX_FRAGMENTS + 1 + 50_000);
-        assert_eq!(extract_counted(&full, 0).1, extract_counted(&head, 0).1);
+        assert_eq!(
+            extract_counted(&full, &Origin::Direct(0)).1,
+            extract_counted(&head, &Origin::Direct(0)).1
+        );
     }
 
     #[test]

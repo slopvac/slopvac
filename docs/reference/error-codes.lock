@@ -512,6 +512,8 @@ diagram-reason-no-elements text
 diagram-reason-not-drawio text
 diagram-reason-not-graph-model text
 diagram-reason-not-utf8 text
+diagram-reason-plantuml-png-no-end text
+diagram-reason-plantuml-png-no-start text
 diagram-reason-plantuml-unsupported text
 diagram-reason-png-ambiguous-source text
 diagram-reason-png-compression text

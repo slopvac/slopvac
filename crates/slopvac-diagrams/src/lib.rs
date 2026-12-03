@@ -30,8 +30,8 @@
 //! # PNG input
 //!
 //! A PNG can embed a diagram source in a text chunk. A chunk walker reads it for
-//! [`sniff_png`] and for [`extract_bytes`] with [`Format::DrawioPng`] and
-//! [`Format::ExcalidrawPng`]. It checks the PNG
+//! [`sniff_png`] and for [`extract_bytes`] with [`Format::DrawioPng`],
+//! [`Format::ExcalidrawPng`] and [`Format::PlantUmlPng`]. It checks the PNG
 //! signature and the CRC of every chunk, and it reads the chunk stream up to `IEND` before
 //! it uses the source, so a bad chunk after the source still fails the file. The first
 //! chunk must be the one `IHDR`, of 13 bytes, and a run of consecutive `IDAT` chunks must
@@ -49,16 +49,21 @@
 //!   inside it inflate against the same 32 MiB, and so does the zlib stream inside an
 //!   Excalidraw wrapper.
 //!
+//! A `PlantUML` chunk holds the raw source, then a trailer with the version. The text is
+//! read up to the end of its last line that starts with `@end`, as a `.puml` file.
+//!
 //! The outcomes of a PNG extraction:
 //!
 //! - [`ExtractionStatus::Ok`]: the source was read. It may hold no labels.
 //! - [`ExtractionStatus::NoSource`]: a valid PNG with no source chunk for the format.
 //! - [`ExtractionStatus::Malformed`]: the PNG breaks its format, as [`sniff_png`] lists, or
 //!   the source does not decode: a corrupt zlib stream, invalid UTF-8 in `iTXt`, invalid
-//!   percent encoding, XML that does not parse or whose DOCTYPE has an internal subset, or an
-//!   Excalidraw wrapper that does not decode to a scene.
+//!   percent encoding, XML that does not parse or whose DOCTYPE has an internal subset, an
+//!   Excalidraw wrapper that does not decode to a scene, or a `PlantUML` text with no
+//!   `@start` line or no `@end` line after it, or whose markers do not pair up.
 //! - [`ExtractionStatus::BudgetExhausted`]: a cap above, or a draw.io cap.
-//! - [`ExtractionStatus::Unsupported`]: a `PlantUML` PNG. Its decoder is not written yet.
+//! - [`ExtractionStatus::Unsupported`]: a `PlantUML` source of a type the crate does not
+//!   read, such as `@startmindmap`.
 #![warn(clippy::indexing_slicing, clippy::string_slice)]
 #![allow(
     clippy::indexing_slicing,
@@ -374,8 +379,7 @@ pub fn extract_bytes(format: Format, bytes: &[u8], base: usize) -> Extraction {
     match format {
         Format::DrawioPng => return drawio::extract_png(bytes, base),
         Format::ExcalidrawPng => return excalidraw::extract_png(bytes, base),
-        // STUB(slopvac-8l4.20.6): the PlantUML PNG decoder is not written yet.
-        Format::PlantUmlPng => return png_not_read(),
+        Format::PlantUmlPng => return plantuml::extract_png(bytes, base),
         Format::Mermaid
         | Format::PlantUml
         | Format::Excalidraw
@@ -392,12 +396,6 @@ pub fn extract_bytes(format: Format, bytes: &[u8], base: usize) -> Extraction {
     )
 }
 
-fn png_not_read() -> Extraction {
-    Extraction::failed(ExtractionStatus::Unsupported(
-        DiagramPhrase::PngFormatNotRead.as_static(),
-    ))
-}
-
 /// Check a PNG and name the diagram source format it embeds, without decoding the source.
 ///
 /// The check reads the whole chunk stream up to `IEND`: the signature, every chunk CRC, the
@@ -408,9 +406,8 @@ fn png_not_read() -> Extraction {
 /// - `Ok(Some(format))`: the PNG holds exactly one source chunk. Pass `format` to
 ///   [`extract_bytes`]. The keywords are `mxfile` ([`Format::DrawioPng`]),
 ///   `application/vnd.excalidraw+json` in `tEXt` ([`Format::ExcalidrawPng`]) and `plantuml`
-///   ([`Format::PlantUmlPng`]). [`extract_bytes`] with [`Format::DrawioPng`] or
-///   [`Format::ExcalidrawPng`] on a PNG whose source is another format reports
-///   [`ExtractionStatus::NoSource`].
+///   ([`Format::PlantUmlPng`]). [`extract_bytes`] with one of these formats on a PNG whose
+///   source is another format reports [`ExtractionStatus::NoSource`].
 /// - `Ok(None)`: a valid PNG with no source chunk. Other text chunks, such as `Software`,
 ///   do not count. `Ok(None)` is the `no-source` outcome of
 ///   `docs/contract/plugin-protocol.md`, section 5.5: the host decides from the file name
@@ -432,9 +429,9 @@ fn png_not_read() -> Extraction {
 ///
 /// # Errors
 ///
-/// For a draw.io or Excalidraw PNG, returns the status that [`extract_bytes`] with
-/// [`Format::DrawioPng`] or [`Format::ExcalidrawPng`] reports for the same structural
-/// failure. [`extract_bytes`] does not read a `PlantUML` PNG yet.
+/// Returns the status that [`extract_bytes`] with [`Format::DrawioPng`],
+/// [`Format::ExcalidrawPng`] or [`Format::PlantUmlPng`] reports for the same structural
+/// failure.
 pub fn sniff_png(bytes: &[u8]) -> Result<Option<Format>, ExtractionStatus> {
     png::walk(bytes).map(|source| source.map(|s| s.format))
 }
