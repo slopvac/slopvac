@@ -534,7 +534,9 @@ impl Engine {
     /// exclusions and context tags hold within the segment. The genre is chosen once for
     /// the container, and the findings of all segments make one document, sorted by segment,
     /// then position, then rule id, and scored once. Every finding carries an
-    /// `origin` and no fix.
+    /// `origin` with its match range in the segment text, and no fix. Its line and column
+    /// count in the segment text, and its span, when it has one, is the segment's physical
+    /// byte range in the container.
     ///
     /// A detection or outcome that ends the document without segments gives a document with
     /// no words and no findings, with its entry in [`slopvac_model::Document::unchecked`] or its `info`
