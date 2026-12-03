@@ -532,6 +532,54 @@ fn a_segment_context_silences_a_rule_that_skips_it_in_that_segment_only() {
     assert_eq!(locators(&doc), ["p[2]"]);
 }
 
+#[test]
+fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
+    let mut per_document = settings();
+    per_document.genre_assignments = Some(Vec::new());
+    let rules = [
+        tokens(
+            "on",
+            "leverage",
+            &json!({"contexts": {"only": ["invented-tag"]}}),
+        ),
+        tokens(
+            "off",
+            "leverage",
+            &json!({"contexts": {"skip": ["invented-tag"]}}),
+        ),
+        tokens(
+            "genre",
+            "leverage",
+            &json!({"contexts": {"only": ["security"]}}),
+        ),
+    ];
+    let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
+        .unwrap()
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(vec![
+                in_context("p[1]", "We leverage.", "invented-tag"),
+                in_context("p[2]", "They leverage.", "prose"),
+            ]),
+        })])
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES)
+        .with_format(BinaryFormat::Docx)
+        .with_declared_genre("security");
+    let (doc, _) = engine.lint_binary(&input).unwrap();
+    let by_rule = |id: &str| -> Vec<String> {
+        doc.findings
+            .iter()
+            .filter(|f| f.rule_id.as_str().ends_with(id))
+            .map(|f| f.origin.as_ref().unwrap().locator().as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(by_rule(".on"), ["p[1]"]);
+    assert_eq!(by_rule(".off"), ["p[2]"]);
+    // The genre's own tag still holds in both segments.
+    assert_eq!(by_rule(".genre"), ["p[1]", "p[2]"]);
+}
+
 // --- Extractor outcomes and the validator ---
 
 #[test]

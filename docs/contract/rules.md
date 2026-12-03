@@ -139,6 +139,7 @@ It equals `sentence` with `exclude_blocks: [heading, table]`, and the scope stay
 `only` runs the rule on text that carries at least one listed tag.
 `skip` silences it on text that carries any listed tag.
 The tags are registered by taggers and are defined with the data plugins (slopvac-8l4.2.4).
+An unregistered tag is still a tag: it affects only rules that name it.
 
 `applies_to` narrows the rule by lint `modes` and by `genres`.
 An absent key means no restriction.
