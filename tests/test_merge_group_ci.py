@@ -343,6 +343,15 @@ def test_rust_legs_per_event(context, expected):
     assert by_name == {n: EVERY_RUST_LEG[n] for n in expected}
     assert len(legs) == len(expected)
     assert all(leg.get("musl", False) == ("target" in leg) for leg in legs)
+    # Only macos-x64 gets the longer limit; every other leg falls back to 45 minutes.
+    timeouts = {leg["name"]: leg.get("timeout") for leg in legs}
+    assert timeouts == {n: (75 if n == "macos-x64" else None) for n in expected}
+
+
+def test_the_rust_timeout_is_read_per_leg_with_a_45_minute_default():
+    template = TEST_JOBS["rust"]["timeout-minutes"]
+    assert evaluate(template, {"matrix": {"timeout": 75}}) == "75"
+    assert evaluate(template, {"matrix": {}}) == "45"
 
 
 @pytest.mark.parametrize(
