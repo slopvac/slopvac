@@ -28,7 +28,7 @@ permissions: {}
 jobs:
   dependency-review:
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && inputs.dependencies }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -253,7 +253,7 @@ jobs:
 
   trivy:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.filesystem }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
       contents: read
@@ -323,7 +323,7 @@ jobs:
   # class and would skip a change to crates/, docs/ or other paths outside it.
   trivy-secret:
     if: ${{ inputs.secrets }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -383,7 +383,7 @@ jobs:
           bash scripts/ci/run_trivy.sh secret HIGH,CRITICAL "$RUNNER_TEMP/trivy-secret-results.sarif"
 
   security-gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions: {}
     needs: [dependency-review, trufflehog, codeql, osv, trivy, trivy-secret]

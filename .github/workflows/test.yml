@@ -9,6 +9,10 @@ name: CI
 # full suite in its merge-group run. Every other job and the gates skip on push.
 # A nightly schedule, and a manual dispatch, run every suite on main, including
 # the full Rust matrix with macos-arm64 and the security scans of main itself.
+# Jobs that need no x64-only tool, image or target run on ubuntu-24.04-arm, which
+# keeps the x64 runner pool for the x64 Rust legs and x64-only tools. rust-cache
+# keys include the runner architecture. Each cache is saved on push by the same
+# job that restores it, so the save and the restore always run on the same arch.
 on:
   # Draft pull requests do no work: the root jobs below skip, and the gate fails
   # so no required check turns green. Marking the PR ready starts the real run.
@@ -46,7 +50,7 @@ jobs:
   changes:
     name: Classify changes
     if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
       code: ${{ steps.filter.outputs.code }}
@@ -157,7 +161,7 @@ jobs:
   quick-lint:
     name: Quick lint
     if: github.event_name != 'push' && github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -213,7 +217,7 @@ jobs:
     if: >-
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     env:
       RUSTDOCFLAGS: -D warnings
@@ -530,7 +534,7 @@ jobs:
     if: >-
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -591,7 +595,7 @@ jobs:
     if: >-
       needs.changes.outputs.force_all == 'true' ||
       needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
       # The Action and fork-review tests run this binary. They fail in CI when it is missing.
@@ -750,7 +754,7 @@ jobs:
         needs.changes.outputs.force_all == 'true' ||
         needs.changes.outputs.package == 'true'
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -962,7 +966,7 @@ jobs:
   # succeed when its path class matched and must be skipped when it did not.
   gate:
     name: Tests gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     needs:
       - changes
@@ -1098,7 +1102,7 @@ jobs:
     name: gate
     needs: gate
     if: always() && github.event_name != 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     permissions: {}
     steps:
@@ -1111,7 +1115,7 @@ jobs:
     name: security-gate
     needs: gate
     if: always() && github.event_name != 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 2
     permissions: {}
     steps:
