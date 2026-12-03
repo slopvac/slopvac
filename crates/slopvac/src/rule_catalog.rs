@@ -267,6 +267,9 @@ impl Catalog {
         Ok(catalog)
     }
 
+    /// The rule sets of this catalogue, the core first. In a catalogue from
+    /// [`Catalog::load`] these are the built-in rules that a plugin rule may not share a local
+    /// id with.
     pub(crate) fn built_in(&self) -> Vec<&RuleSet> {
         self.sets.iter().map(AsRef::as_ref).collect()
     }
