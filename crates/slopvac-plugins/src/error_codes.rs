@@ -446,9 +446,29 @@ mod tests {
         assert!(refused(&doc), "{doc}");
     }
 
+    /// Only a heading at the top level of the document ends section 10. A heading inside a
+    /// block quote or a list item belongs to that container, so the row after the container
+    /// is still a stray row of section 10.
+    #[rstest]
+    #[case::in_a_block_quote("> ## 11. Example\n\n")]
+    #[case::in_a_list_item("- ## 11. Example\n\n")]
+    #[case::in_an_ordered_list_item("1. # Example\n\n")]
+    #[case::in_a_list_item_in_a_block_quote("> - ## 11. Example\n\n")]
+    fn a_heading_inside_a_container_does_not_end_section_10(#[case] text: &str) {
+        let doc = format!(
+            "# P\n\n## 10. Error codes\n{GOOD_BLOCKS}{text}| -32020 | `still` | In section 10. |\n## 11. Security\n"
+        );
+        assert_eq!(
+            rows_outside_blocks(&doc),
+            ["| -32020 | `still` | In section 10. |"]
+        );
+    }
+
     #[rstest]
     #[case::closing_hashes("## 10. Error codes ##")]
     #[case::tab_after_the_opener("##\t10. Error codes")]
+    #[case::trailing_tab("## 10. Error codes\t")]
+    #[case::tab_before_the_closing_hashes("## 10. Error codes\t##")]
     fn a_heading_with_the_exact_title_opens_section_10(#[case] heading: &str) {
         let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
         assert!(!refused(&doc), "{doc}");
@@ -463,6 +483,8 @@ mod tests {
     #[case::non_breaking_space("## 10. Error codes\u{a0}")]
     #[case::in_a_fence("```text\n## 10. Error codes\n```")]
     #[case::in_a_multi_line_comment("<!-- a note\n## 10. Error codes\n-->")]
+    #[case::in_a_block_quote("> ## 10. Error codes")]
+    #[case::in_a_list_item("- ## 10. Error codes")]
     fn a_heading_that_only_keeps_the_prefix_is_not_section_10(#[case] heading: &str) {
         let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
         assert!(refused(&doc), "{doc}");

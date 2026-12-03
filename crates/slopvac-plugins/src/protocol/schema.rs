@@ -1199,6 +1199,8 @@ mod tests {
     #[case::in_another_block(
         "<!-- method-table:other begin -->\n| Kind | Method |\n|---|---|\n| x | `x/y` |\n<!-- method-table:other end -->\n"
     )]
+    #[case::after_a_quoted_heading("> ### Note\n\nKind | Method\n--- | ---\nx | `x/y`\n")]
+    #[case::after_a_heading_in_a_list_item("- ### Note\n\nKind | Method\n--- | ---\nx | `x/y`\n")]
     fn a_second_table_in_section_5_1_fails_the_drift_check(#[case] extra: &str) {
         let doc = with_after_the_table(extra);
         assert!(method_table_drift(&doc).is_err(), "passed with:\n{extra}");
