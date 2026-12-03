@@ -133,6 +133,15 @@ fn a_main_part_suffix_in_another_case_is_counted() {
 }
 
 #[test]
+fn main_types_that_differ_only_in_case_are_one_type_in_its_first_spelling() {
+    let mixed = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.Main+XML";
+    let types = content_types(&[DOCX_MAIN, mixed]);
+    let bytes = written(&[("[Content_Types].xml", &types, Stored)]);
+    let markers = probe_markers(&bytes, &Limits::default()).expect("probe");
+    assert_eq!(markers.main_content_type(), Some(DOCX_MAIN));
+}
+
+#[test]
 fn content_types_with_a_dtd_are_refused() {
     let part = br#"<?xml version="1.0"?><!DOCTYPE Types [<!ENTITY x "x">]><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#;
     let bytes = written(&[("[Content_Types].xml", part, Stored)]);
