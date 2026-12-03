@@ -383,6 +383,34 @@ fn invalid_output_takes_the_code_of_its_extractor(
 }
 
 #[rstest]
+#[case::role_built_in(Extractor::BuiltIn, "extract-output-invalid", true)]
+#[case::role_plugin(Extractor::Plugin, "plugin-output-invalid", true)]
+#[case::media_type_built_in(Extractor::BuiltIn, "extract-output-invalid", false)]
+#[case::media_type_plugin(Extractor::Plugin, "plugin-output-invalid", false)]
+fn an_over_long_role_or_media_type_is_output_invalid_with_its_fault_message(
+    #[case] extractor: Extractor,
+    #[case] code: &'static str,
+    #[case] role: bool,
+) {
+    let reply = if role {
+        let segment = Segment::new("a", "x", ByteSpan::new(0, 1), "t", "prose", chars('a', 65));
+        extracted(vec![segment])
+    } else {
+        let entry = Unsupported::new("a").with_media_type(chars('a', 1025));
+        read(ReadOutcome::Empty, vec![], vec![entry])
+    };
+    let error = validate(FILE, reply, extractor).expect_err("over the cap");
+    assert_eq!(error.code(), code);
+    assert_eq!(error.disposition(), Disposition::Incomplete(code));
+    let expected = if role {
+        "the role is longer than 64 characters"
+    } else {
+        "the media type is longer than 1024 characters"
+    };
+    assert!(error.to_string().contains(expected), "{error}");
+}
+
+#[rstest]
 #[case::built_in(Extractor::BuiltIn)]
 #[case::plugin(Extractor::Plugin)]
 fn a_budget_breach_is_extract_budget_for_either_extractor(#[case] extractor: Extractor) {

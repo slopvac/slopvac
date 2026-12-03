@@ -696,9 +696,11 @@ extract-fault-context text
 extract-fault-locator-character text
 extract-fault-locator-empty text
 extract-fault-media-type-empty text
+extract-fault-media-type-length text
 extract-fault-part-character text
 extract-fault-part-empty text
 extract-fault-role text
+extract-fault-role-length text
 extract-fault-span-beyond-file text
 extract-fault-span-reversed text
 extract-fault-text-empty text
