@@ -292,7 +292,11 @@ jobs:
         uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
         with:
           version: 2026.11.9
-          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
+          sha256: >-
+            ${{ runner.arch == 'ARM64'
+            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
+            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
           install_args: ast-grep
           cache: false
           env: false
@@ -631,8 +635,8 @@ jobs:
           key: pytest
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # A push to main only saves the `pytest` cache for pull requests to restore. The
-      # merge-group run already ran the suite on this tree, so the steps below skip.
+      # A push to main only saves the `pytest` and Vale caches for pull requests to restore.
+      # The merge-group run already ran the suite on this tree, so the other steps skip.
       - name: Build the slopvac binary
         run: cargo build --locked -p slopvac
 
@@ -650,14 +654,14 @@ jobs:
         with:
           node-version: "24.22.3"
 
+      # A push to main still downloads Vale: this job runs on ubuntu-24.04-arm, so the push
+      # saves the vale-Linux-ARM64 cache that this job, lint-package and evals-ratchet restore.
       - name: Cache Vale download
-        if: github.event_name != 'push'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/vale-cache
           key: vale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install_vale.py') }}
       - name: Install Vale
-        if: github.event_name != 'push'
         run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
       - name: Add Vale to PATH
         if: github.event_name != 'push'
