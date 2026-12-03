@@ -219,7 +219,8 @@ fn an_allow_list_that_exempts_every_spelling_is_a_load_error() {
             PathBuf::from(format!("<generated locale {tag}>.json"))
         );
         assert!(
-            matches!(&e.kind, slopvac_rules::LoadErrorKind::Parse(reason) if reason.contains("substitutions")),
+            matches!(&e.kind, slopvac_rules::LoadErrorKind::Parse(reason)
+                if reason == "The substitutions must name at least one entry, but terms.allow exempts every spelling."),
             "{tag}: {e:?}"
         );
     }

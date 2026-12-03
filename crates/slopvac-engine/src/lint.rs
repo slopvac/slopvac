@@ -391,9 +391,9 @@ pub struct Engine {
     pub(crate) blocklist: Blocklist,
     pub(crate) settings: Settings,
     detectors: Detectors,
-    tagger: TagRegistry,
+    tagger: Arc<TagRegistry>,
     /// The genres a document is matched to, when the settings ask for per-document genres.
-    genres: Option<GenreRegistry>,
+    genres: Option<Arc<GenreRegistry>>,
     /// The contexts the run's genre declares, when documents do not choose their own genre.
     run_declared: Option<DeclaredContextTagger>,
     /// The diagram checkers, each with the ids of the rules it reports.
@@ -631,12 +631,29 @@ impl Engine {
     }
 
     /// Like [`Engine::new`], over rule sets that other engines share.
-    pub fn new_shared(
-        sets: Vec<Arc<RuleSet>>,
-        mut settings: Settings,
-    ) -> Result<Self, EngineError> {
+    pub fn new_shared(sets: Vec<Arc<RuleSet>>, settings: Settings) -> Result<Self, EngineError> {
         let genres =
             slopvac_context::builtin_genres().map_err(|e| EngineError::from_context(&e))?;
+        let tagger =
+            slopvac_context::builtin_registry().map_err(|e| EngineError::from_context(&e))?;
+        Self::with_context(sets, settings, Arc::new(genres), Arc::new(tagger))
+    }
+
+    /// Like [`Engine::new_shared`], with `genres` and `tagger` in place of the built-in genres
+    /// and taggers, such as the registries that hold a run's synced plugins after the core's.
+    /// `genres` decides the genre levels and declared contexts of the run, or the genre of each
+    /// document when the settings choose one per document. Engines that share one `tagger`
+    /// tag every document alike, and engines that share one `genres` match documents alike.
+    ///
+    /// # Errors
+    /// As [`Engine::new`], and [`EngineError::Internal`] when `genres` does not hold the genre
+    /// the settings name for the run.
+    pub fn with_context(
+        sets: Vec<Arc<RuleSet>>,
+        mut settings: Settings,
+        genres: Arc<GenreRegistry>,
+        tagger: Arc<TagRegistry>,
+    ) -> Result<Self, EngineError> {
         // Per-document genres apply their levels to each document's findings. Otherwise the
         // run's genre sets the genre levels now. Levels the caller already filled stay.
         let (genres, run_declared) = if settings.genre_assignments.is_some() {
@@ -648,8 +665,6 @@ impl Engine {
             let declared = declared_tagger(&genres, settings.genre.id.as_str(), None)?;
             (None, declared)
         };
-        let tagger =
-            slopvac_context::builtin_registry().map_err(|e| EngineError::from_context(&e))?;
         let mut engine = Self {
             sets,
             blocklist: Blocklist::default(),
@@ -742,7 +757,7 @@ impl Engine {
     /// Replace the context taggers.
     #[must_use]
     pub fn with_taggers(mut self, tagger: TagRegistry) -> Self {
-        self.tagger = tagger;
+        self.tagger = Arc::new(tagger);
         self
     }
 
@@ -1043,7 +1058,7 @@ impl Engine {
                 crate::messages::EnginePhrase::GenresNeedAssignments.text(),
             ));
         }
-        self.genres = Some(registry);
+        self.genres = Some(Arc::new(registry));
         Ok(self)
     }
 

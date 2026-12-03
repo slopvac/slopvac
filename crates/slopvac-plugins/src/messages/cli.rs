@@ -109,6 +109,12 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-ids")]
     #[text("Update only these plugins. Default: every locked plugin.")]
     ArgIds,
+    /// Help for the `--allow-provenance-downgrade` flag of `sync`, `trust` and `update`.
+    #[code("plugins-help-arg-allow-provenance-downgrade")]
+    #[text(
+        "Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature."
+    )]
+    ArgAllowProvenanceDowngrade,
     /// Help for a namespace argument.
     #[code("plugins-help-arg-namespace")]
     #[text("The publisher namespace.")]
@@ -552,6 +558,14 @@ pub enum RunError {
         /// The plugin id.
         id: String,
         /// What went wrong.
+        detail: String,
+    },
+    /// A lock entry drops the signature or changes the source of an id that was locked with a
+    /// verified signature.
+    #[code("lock-provenance-downgrade")]
+    #[message("{detail}")]
+    ProvenanceDowngrade {
+        /// The sentence of the refusal, which names the plugin and the change.
         detail: String,
     },
     /// `add` found no `slopvac.toml` for the project.

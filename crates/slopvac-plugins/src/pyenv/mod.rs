@@ -73,7 +73,7 @@ mod lock;
 mod runtime;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -88,6 +88,7 @@ pub use runtime::{
     MANIFEST_FILE, ManifestReader, PythonRuntime, RuntimeError, RuntimeResult, pep440_specifier,
 };
 
+use crate::error::scrub_io;
 use crate::extract::{Evicted, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
@@ -248,7 +249,7 @@ impl PyEnvError {
             Self::Refused(m) => PyenvText::EnvRefused { detail: m.clone() }.to_string(),
             Self::UnsupportedPlatform => PyenvPhrase::UnsupportedPlatform.as_static().into(),
             Self::Record { path, why } => PyenvText::RecordDamaged {
-                path: path.to_string_lossy().into_owned(),
+                path: slopvac_fs::display_external(path),
                 why: why.clone(),
             }
             .to_string(),
@@ -310,14 +311,18 @@ impl From<ExtractError> for PyEnvError {
 impl PyEnvError {
     fn io(what: impl Into<String>) -> impl FnOnce(io::Error) -> Self {
         let what = what.into();
-        move |source| Self::Io { what, source }
+        move |source| Self::Io {
+            what,
+            source: scrub_io(&source),
+        }
     }
 }
 
-/// `NotAbsolute` for an installer path.
+/// `NotAbsolute` for an installer path. A relative path that climbs out of the working
+/// directory shows as `<external>/<file name>` (policies section 1.7).
 fn not_absolute(path: &Path) -> String {
     PyenvText::NotAbsolute {
-        path: path.display().to_string(),
+        path: slopvac_fs::display_under_root(path, Path::new(".")),
     }
     .to_string()
 }
@@ -469,12 +474,62 @@ struct EnvRecord {
 /// The project root as interpreter diagnostics see it.
 #[derive(Debug, Clone)]
 enum ProjectRoot {
-    /// The root with its links resolved.
-    Resolved(PathBuf),
+    /// The root with its links resolved, and the device and inode of the directory that path
+    /// named when the store opened.
+    Resolved {
+        /// The resolved root.
+        path: PathBuf,
+        /// The device and inode of the directory.
+        id: (u64, u64),
+    },
     /// The root did not resolve. The store keeps no OS error, because its text can name a path
     /// outside the project (policies section 1.7), so an interpreter path shows only as
     /// `<external>/<file name>`.
     Unresolved,
+}
+
+impl ProjectRoot {
+    /// Resolve `project` once, and keep the identity of the directory it names.
+    fn of(project: &Path) -> Self {
+        let Ok(path) = fs::canonicalize(project) else {
+            return Self::Unresolved;
+        };
+        match dir_id(&path) {
+            Some(id) => Self::Resolved { path, id },
+            None => Self::Unresolved,
+        }
+    }
+
+    /// A canonical path as the project shows it: relative to the resolved root while that path
+    /// still names the directory the store resolved, and as `<external>/<file name>` otherwise.
+    /// A project that moved and left its old name to another directory would otherwise show
+    /// that directory's components (policies section 1.7).
+    fn show(&self, canonical: &Path) -> String {
+        match self {
+            Self::Resolved { path, id } if dir_id(path) == Some(*id) => {
+                slopvac_fs::display_under_root(canonical, path)
+            }
+            // The `.` root accepts only relative paths, and a canonical path is absolute, so
+            // this renders `<external>/<file name>`.
+            _ => slopvac_fs::display_under_root(canonical, Path::new(".")),
+        }
+    }
+}
+
+/// The device and inode of the directory at `path`.
+#[cfg(unix)]
+fn dir_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path)
+        .ok()
+        .filter(fs::Metadata::is_dir)
+        .map(|m| (m.dev(), m.ino()))
+}
+
+/// No identity off Unix, so every path shows as `<external>/<file name>` there.
+#[cfg(not(unix))]
+fn dir_id(_: &Path) -> Option<(u64, u64)> {
+    None
 }
 
 /// A built environment and its record.
@@ -593,12 +648,7 @@ impl ManagedEnv {
     /// A canonical path as the project shows it. The recorded interpreter paths are canonical,
     /// so this compares them with the canonical project root that the store resolved once.
     fn shown(&self, canonical: &Path) -> String {
-        match &self.canonical_project {
-            ProjectRoot::Resolved(root) => slopvac_fs::display_under_root(canonical, root),
-            // The `.` root accepts only relative paths, and a canonical path is absolute, so
-            // this renders `<external>/<file name>`.
-            ProjectRoot::Unresolved => slopvac_fs::display_under_root(canonical, Path::new(".")),
-        }
+        self.canonical_project.show(canonical)
     }
 
     fn check_interpreter(&self, full: bool) -> Result<(), PyEnvError> {
@@ -688,10 +738,7 @@ impl EnvStore {
     #[must_use]
     pub fn open(root: impl Into<PathBuf>, project: impl Into<PathBuf>) -> Self {
         let project = project.into();
-        let canonical_project = match fs::canonicalize(&project) {
-            Ok(resolved) => ProjectRoot::Resolved(resolved),
-            Err(_) => ProjectRoot::Unresolved,
-        };
+        let canonical_project = ProjectRoot::of(&project);
         Self {
             root: root.into(),
             canonical_project,
@@ -1110,7 +1157,7 @@ impl Pin {
     fn verify(&self, env: &Path, project: &Path) -> Result<(), PyEnvError> {
         let now = Self::take(env, project)?;
         let changed = |path: &Path, why: &str| PyEnvError::Changed {
-            path: path.display().to_string(),
+            path: slopvac_fs::display_under_root(path, project),
             why: PyenvText::DuringBuild {
                 why: why.to_owned(),
             }
@@ -1299,12 +1346,12 @@ fn write_record(dir: &Path, path: &Path, r: &EnvRecord) -> Result<(), PyEnvError
         .prefix(".record-")
         .tempfile_in(dir)
         .map_err(PyEnvError::io(PyenvPhrase::CreatingRecordFile.as_static()))?;
-    tmp.write_all(&bytes)
+    crate::error::write_temp(&mut tmp, &bytes)
         .and_then(|()| tmp.as_file().sync_all())
         .map_err(PyEnvError::io(PyenvPhrase::WritingRecord.as_static()))?;
     tmp.persist(path).map_err(|e| PyEnvError::Io {
         what: PyenvPhrase::ReplacingRecord.as_static().into(),
-        source: e.error,
+        source: scrub_io(&e.error),
     })?;
     Ok(())
 }
@@ -1363,5 +1410,24 @@ mod tests {
             (t.walk.nodes, t.walk.depth, t.walk.bytes, t.step),
             (5, 3, 7, Duration::from_millis(9))
         );
+    }
+
+    /// A project that moved, leaving its old name to another directory, no longer shows paths
+    /// under that name as project-relative: the store checks that the cached name still names
+    /// the directory it resolved (threat model R6, policies section 1.7).
+    #[cfg(unix)]
+    #[test]
+    fn a_moved_project_root_shows_paths_under_its_old_name_as_external() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(tmp.path()).unwrap();
+        let project = base.join("project");
+        fs::create_dir(&project).unwrap();
+        let root = ProjectRoot::of(&project);
+        let inside = project.join("LEAKDIR").join("python");
+        assert_eq!(root.show(&inside), "LEAKDIR/python");
+        fs::rename(&project, base.join("moved")).unwrap();
+        fs::create_dir(&project).unwrap();
+        assert_eq!(root.show(&inside), "<external>/python");
+        assert_eq!(ProjectRoot::of(&project).show(&inside), "LEAKDIR/python");
     }
 }

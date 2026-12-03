@@ -55,8 +55,8 @@
 //! - [`ExtractionStatus::NoSource`]: a valid PNG with no source chunk for the format.
 //! - [`ExtractionStatus::Malformed`]: the PNG breaks its format, as [`sniff_png`] lists, or
 //!   the source does not decode: a corrupt zlib stream, invalid UTF-8 in `iTXt`, invalid
-//!   percent encoding, XML that does not parse or holds a DOCTYPE, or an Excalidraw wrapper
-//!   that does not decode to a scene.
+//!   percent encoding, XML that does not parse or whose DOCTYPE has an internal subset, or an
+//!   Excalidraw wrapper that does not decode to a scene.
 //! - [`ExtractionStatus::BudgetExhausted`]: a cap above, or a draw.io cap.
 //! - [`ExtractionStatus::Unsupported`]: a `PlantUML` PNG. Its decoder is not written yet.
 #![warn(clippy::indexing_slicing, clippy::string_slice)]
@@ -79,6 +79,7 @@ mod mermaid;
 mod messages;
 mod plantuml;
 mod png;
+mod prolog;
 mod signals;
 mod sink;
 

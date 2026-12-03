@@ -166,6 +166,23 @@ impl IndexFloor {
     pub fn not_before(&self) -> &str {
         &self.not_before
     }
+
+    /// Whether this floor is below `floor`: a lower version or an earlier `notBefore`, as
+    /// [`sign::verify`] judges a rollback. A value that does not parse counts as below.
+    #[must_use]
+    pub fn is_below(&self, floor: &Self) -> bool {
+        let version = |f: &Self| semver::Version::parse(&f.version).ok();
+        let time = |f: &Self| sign::utc_seconds(&f.not_before);
+        match (version(self), version(floor), time(self), time(floor)) {
+            (Some(v), Some(fv), Some(t), Some(ft)) => v < fv || t < ft,
+            _ => true,
+        }
+    }
+
+    /// Whether both values have the form that an accepted index gives.
+    pub(super) fn is_well_formed(&self) -> bool {
+        is_index_version(&self.version) && sign::utc_seconds(&self.not_before).is_some()
+    }
 }
 
 /// The parts of a default index artifact that verification reads.
@@ -265,11 +282,7 @@ pub fn fetch_and_verify_index(
         document: &[],
     };
     let floor = verify_statement(&checked, key, &reference.registry, floor)?;
-    if layer.size > MAX_INDEX_BYTES as u64 {
-        return Err(SignedIndexError::Layout(
-            PyenvPhrase::SignedContent.as_static(),
-        ));
-    }
+    // An over-cap layer fails here as a fetch, before any byte of it is read.
     let document = client.fetch_blob_bytes(reference, layer, MAX_INDEX_BYTES as u64)?;
     read_document(layer, &document).map(|index| VerifiedIndex { index, floor })
 }

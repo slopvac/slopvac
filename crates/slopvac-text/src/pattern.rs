@@ -95,6 +95,13 @@ impl Pattern {
         self.0.compiled_size()
     }
 
+    /// Whether the pattern has JIT code. False when it was compiled for the interpreter, and
+    /// on a target without a JIT.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.0.is_jit()
+    }
+
     /// Byte ranges of every non-overlapping match, left to right.
     pub fn find_all(&self, text: &str) -> Result<Vec<std::ops::Range<usize>>, TextError> {
         Ok(self.0.find_all(text)?)

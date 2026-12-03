@@ -410,6 +410,10 @@ pub(crate) enum PyenvText {
     #[code("plugins-index-signed-rollback")]
     #[text("the default index is older than the one already accepted: {why}")]
     SignedRollback { why: String },
+    /// A step of the plugin index cache failed.
+    #[code("plugins-index-cache-io")]
+    #[text("plugin index cache: could not {what}: {why}")]
+    IndexCacheIo { what: String, why: String },
     /// The first line of a search hit.
     #[code("plugins-index-search-head")]
     #[text("{namespace}/{id} {version} ({kind}, needs slopvac API {api})")]
@@ -868,6 +872,34 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-index-signed-version-form")]
     #[text("its signed version is not of the form 1.0.<number>")]
     SignedVersionForm,
+    /// An index name that cannot name a cache file.
+    #[code("plugins-index-cache-name")]
+    #[text("the index name cannot name a cache file")]
+    IndexCacheName,
+    /// The cache holds a default index with a higher floor than the one being written.
+    #[code("plugins-index-cache-floor")]
+    #[text("the cache already holds a newer default index")]
+    IndexCacheFloor,
+    /// The cache step: open the cache directory.
+    #[code("plugins-index-cache-dir")]
+    #[text("open its directory")]
+    IndexCacheDir,
+    /// The cache step: take the cache lock.
+    #[code("plugins-index-cache-lock")]
+    #[text("take its lock")]
+    IndexCacheLock,
+    /// The cache step: replace the cache file.
+    #[code("plugins-index-cache-write")]
+    #[text("replace its file")]
+    IndexCacheWrite,
+    /// The cache step: encode the cache file.
+    #[code("plugins-index-cache-encode")]
+    #[text("encode its file")]
+    IndexCacheEncode,
+    /// The fetch time or floor given to the index cache is malformed.
+    #[code("plugins-index-cache-record")]
+    #[text("the fetch time or floor of the index is malformed")]
+    IndexCacheRecord,
     /// The revocation list names the compiled plugins key.
     #[code("plugins-index-signed-key-revoked")]
     #[text("the revocation list names the plugins key compiled into slopvac")]
@@ -972,6 +1004,14 @@ pub(crate) fn signed_index_refused(why: &str) -> String {
 
 pub(crate) fn signed_index_rollback(why: &str) -> String {
     PyenvText::SignedRollback {
+        why: why.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn index_cache_io(what: &str, why: &str) -> String {
+    PyenvText::IndexCacheIo {
+        what: what.to_owned(),
         why: why.to_owned(),
     }
     .to_string()
@@ -1378,6 +1418,13 @@ mod tests {
                 PyenvText::SignedRollback { why: s("why-70") },
                 "the default index is older than the one already accepted: why-70",
             ),
+            (
+                PyenvText::IndexCacheIo {
+                    what: s("what-71"),
+                    why: s("why-71"),
+                },
+                "plugin index cache: could not what-71: why-71",
+            ),
         ];
         let registered = PyenvText::entries();
         for (message, text) in &texts {
@@ -1393,7 +1440,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 108] = [
+        let phrases: [(PyenvPhrase, &str); 115] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1636,6 +1683,22 @@ mod tests {
             (
                 PyenvPhrase::SignedVersionForm,
                 "its signed version is not of the form 1.0.<number>",
+            ),
+            (
+                PyenvPhrase::IndexCacheName,
+                "the index name cannot name a cache file",
+            ),
+            (
+                PyenvPhrase::IndexCacheFloor,
+                "the cache already holds a newer default index",
+            ),
+            (PyenvPhrase::IndexCacheDir, "open its directory"),
+            (PyenvPhrase::IndexCacheLock, "take its lock"),
+            (PyenvPhrase::IndexCacheWrite, "replace its file"),
+            (PyenvPhrase::IndexCacheEncode, "encode its file"),
+            (
+                PyenvPhrase::IndexCacheRecord,
+                "the fetch time or floor of the index is malformed",
             ),
             (
                 PyenvPhrase::SignedKeyRevoked,

@@ -69,6 +69,7 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     "conformance": (*_NEXTEST, "test(/^conformance::/)"),
     "conformance-contract": (*_PYTEST, "tests/contract"),
     "migration-e2e": (*_NEXTEST, "test(/^migration_e2e::/)"),
+    "perf-budgets": (*_NEXTEST, "test(/^perf_budget::/)"),
     "perf-installed-binary": (
         "python3",
         "scripts/perf/binary_bench.py",

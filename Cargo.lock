@@ -2635,6 +2635,7 @@ dependencies = [
  "slopvac-messages",
  "slopvac-model",
  "slopvac-parse",
+ "tempfile",
  "thiserror",
 ]
 
@@ -2850,6 +2851,7 @@ dependencies = [
  "serde_json",
  "slopvac-messages",
  "slopvac-model",
+ "slopvac-parse",
  "thiserror",
 ]
 

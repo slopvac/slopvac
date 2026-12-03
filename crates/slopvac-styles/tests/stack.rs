@@ -50,12 +50,12 @@ fn a_value_from_a_preset_names_the_preset_and_its_line() {
         .source(&["rules", "ste-verbs.passive-voice"])
         .unwrap();
     assert_eq!(source.layer, ConfigLayer::Style);
-    assert_eq!(source.file.as_deref(), Some("preset:ste"));
+    assert_eq!(source.file.as_deref(), Some("plugin:core/styles/ste.toml"));
     assert_eq!(
         (source.line, source.column),
         (NonZeroUsize::new(31), NonZeroUsize::new(1))
     );
-    assert_eq!(describe(source), "style preset:ste:31:1");
+    assert_eq!(describe(source), "style plugin:core/styles/ste.toml:31:1");
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn explain_shows_a_project_value_replacing_a_preset_value() {
         block,
         [
             "rules.\"ste-verbs.passive-voice\" = \"error\"  [project slopvac.toml:4:1]",
-            "    replaced \"suggestion\"  [style preset:ste:31:1]",
+            "    replaced \"suggestion\"  [style plugin:core/styles/ste.toml:31:1]",
         ]
     );
 }
@@ -106,7 +106,13 @@ fn the_later_listed_style_wins_and_the_earlier_one_stays_in_the_history() {
         .iter()
         .map(|c| c.source.file.clone().unwrap())
         .collect();
-    assert_eq!(files, ["preset:google", "preset:ste"]);
+    assert_eq!(
+        files,
+        [
+            "plugin:core/styles/google.toml",
+            "plugin:core/styles/ste.toml"
+        ]
+    );
     assert_eq!(resolved.get(&key), Some(&json!("off")));
 }
 
@@ -132,7 +138,13 @@ fn a_shared_parent_does_not_restore_a_value_the_earlier_style_overrode() {
         .iter()
         .map(|c| c.source.file.clone().unwrap())
         .collect();
-    assert_eq!(files, ["preset:parent", "preset:left"]);
+    assert_eq!(
+        files,
+        [
+            "plugin:core/styles/parent.toml",
+            "plugin:core/styles/left.toml"
+        ]
+    );
 }
 
 #[test]
@@ -146,7 +158,10 @@ fn a_child_category_level_beats_its_parents_rule_level() {
     // parent's rule entry.
     let level = resolved.level("core:a", Some("c")).unwrap();
     assert_eq!(level.level, ConfigLevel::On(Severity::Error));
-    assert_eq!(level.source.file.as_deref(), Some("preset:child"));
+    assert_eq!(
+        level.source.file.as_deref(),
+        Some("plugin:core/styles/child.toml")
+    );
 }
 
 #[test]
