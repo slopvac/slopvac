@@ -1240,8 +1240,10 @@ def test_security_gate_still_requires_codeql_on_a_pull_request():
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 def test_security_gate_accepts_trufflehog_skipped_and_rejects_it_when_it_runs(event):
     assert run_trim_gate(event, {"trivy-secret": "success"}, secrets="true") == 0
-    bad = {"trivy-secret": "success", "trufflehog": "failure"}
-    assert run_trim_gate(event, bad, secrets="true") == 1
+    # The job is skipped here, so any result at all, a pass included, is unclassified.
+    for result in ("failure", "success", "cancelled"):
+        bad = {"trivy-secret": "success", "trufflehog": result}
+        assert run_trim_gate(event, bad, secrets="true") == 1, result
 
 
 @pytest.mark.parametrize("event", ["schedule", "workflow_dispatch"])
@@ -1255,4 +1257,5 @@ def test_security_gate_requires_trufflehog_and_codeql_on_full_runs(event):
     assert run_trim_gate(event, ok) == 0
     assert run_trim_gate(event, {**ok, "trufflehog": "failure"}) == 1
     assert run_trim_gate(event, {**ok, "trufflehog": "skipped"}) == 1
-    assert run_trim_gate(event, {**ok, "codeql": "failure"}) == 1
+    for result in ("failure", "skipped", "cancelled"):
+        assert run_trim_gate(event, {**ok, "codeql": result}) == 1, result

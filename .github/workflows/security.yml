@@ -45,7 +45,7 @@ jobs:
           head-ref: ${{ github.event.merge_group.head_sha }}
 
   # Secret scanning of the history runs nightly and on demand only. Pull requests, the
-  # queue and pushes to main rely on the Trivy secret scan.
+  # queue rely on the Trivy secret scan. A push to main skips this workflow entirely.
   trufflehog:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
