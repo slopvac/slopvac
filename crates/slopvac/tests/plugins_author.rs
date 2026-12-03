@@ -180,6 +180,30 @@ fn new_refuses_a_directory_that_holds_files_and_writes_nothing() {
     assert_eq!(names, ["notes.md"]);
 }
 
+/// A destination that is a link is not an empty directory, even when its target is one, and
+/// `new` writes nothing through it.
+#[cfg(unix)]
+#[test]
+fn new_refuses_a_destination_that_is_a_link_and_leaves_its_target_alone() {
+    let sandbox = Sandbox::new();
+    let target = sandbox.dir.path().join("elsewhere");
+    fs::create_dir(&target).unwrap();
+    std::os::unix::fs::symlink(&target, sandbox.work().join("acme")).unwrap();
+    let ran = sandbox.plugins(&["new", "acme"]).code(2);
+    assert!(
+        ran.err.starts_with("error[plugin-dir-exists]: "),
+        "{}",
+        ran.err
+    );
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    assert!(
+        fs::symlink_metadata(sandbox.work().join("acme"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
+
 #[rstest::rstest]
 #[case::reserved(&["new", "core"], "plugin-id-invalid")]
 #[case::not_a_slug(&["new", "Acme"], "plugin-id-invalid")]
