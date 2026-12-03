@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use slopvac_comments::Language;
 use slopvac_context::{
     DeclaredContextTagger, DeclaredGenre, GenreAssignment, GenreRegistry, ResolveOptions, TagIndex,
-    TagRegistry,
+    TagRegistry, Tagger,
 };
 use slopvac_diagrams::{
     Extraction, ExtractionStatus, Format as DiagramFormat, Signal, extract, extract_fenced,
@@ -48,7 +48,7 @@ use crate::score::{CategoryInfo, score_document};
 use crate::settings::{Level, Settings};
 use crate::skip::{self, SkipRanges};
 use crate::structure::{self, Check};
-use crate::tagging;
+use crate::tagging::{self, SegmentContextTagger};
 use crate::terms;
 
 mod casing;
@@ -109,6 +109,8 @@ pub struct Input<'a> {
     /// The genre chosen already for the container this text is a segment of. Every segment
     /// of a binary host takes the one genre of its container.
     pub(crate) genre: Option<&'a ChosenGenre>,
+    /// The context tag of the binary segment this text is: it holds over the whole text.
+    pub(crate) segment_context: Option<&'a ContextTag>,
 }
 
 /// A document's genre and, when front matter chose another one, the genre a `[[genres]]`
@@ -128,6 +130,7 @@ impl<'a> Input<'a> {
             declared_genre: None,
             preparsed: None,
             genre: None,
+            segment_context: None,
         }
     }
 
@@ -1251,6 +1254,14 @@ impl Engine {
         } else {
             &self.tagger
         };
+        let segment = input
+            .segment_context
+            .map(|c| SegmentContextTagger(c.as_str()));
+        let extra: Vec<&dyn Tagger> = declared
+            .iter()
+            .map(|d| d as &dyn Tagger)
+            .chain(segment.iter().map(|s| s as &dyn Tagger))
+            .collect();
         let tags = tagging::tag(
             registry,
             input.path,
@@ -1258,7 +1269,7 @@ impl Engine {
             parsed,
             prepared,
             front_matter,
-            declared.as_ref(),
+            &extra,
         )
         .map_err(EngineError::from_tag)?;
         Ok((genre, tags))

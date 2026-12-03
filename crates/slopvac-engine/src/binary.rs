@@ -666,6 +666,7 @@ impl Engine {
             text.relative_path = input.relative_path;
             text.declared_genre = input.declared_genre;
             text.genre = Some(&chosen);
+            text.segment_context = Some(segment.context());
             let linted = self.lint_outcome(&text)?;
             let document = linted.document;
             counts.words += document.words;

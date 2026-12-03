@@ -460,6 +460,78 @@ fn the_declared_genre_holds_for_every_segment() {
     assert_eq!(origins(&doc).len(), 2);
 }
 
+// --- Segment context (plugin-protocol.md section 5.5, the BinarySegment table) ---
+
+fn in_context(locator: &str, text: &str, context: &str) -> Segment {
+    Segment::new(
+        "word/document.xml",
+        locator,
+        ByteSpan::new(0, 10),
+        text,
+        context,
+        "body",
+    )
+}
+
+/// The locators of the segments that carry a finding, in report order.
+fn locators(doc: &Document) -> Vec<String> {
+    doc.findings
+        .iter()
+        .map(|f| {
+            let o = f
+                .origin
+                .as_ref()
+                .expect("a binary-host finding has an origin");
+            o.locator().as_str().to_owned()
+        })
+        .collect()
+}
+
+fn lint_gated(gate: &serde_json::Value, segments: Vec<Segment>) -> Document {
+    let rules = [tokens("gated", "leverage", gate)];
+    let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], settings())
+        .unwrap()
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(segments),
+        })])
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
+    engine.lint_binary(&input).unwrap().0
+}
+
+#[test]
+fn a_segment_context_lets_a_rule_gated_on_it_fire_in_that_segment_only() {
+    let only = json!({"contexts": {"only": ["security"]}});
+    let doc = lint_gated(
+        &only,
+        vec![
+            in_context("p[1]", "We leverage.", "security"),
+            in_context("p[2]", "They leverage.", "prose"),
+        ],
+    );
+    assert_eq!(locators(&doc), ["p[1]"]);
+    assert!(
+        doc.contexts_seen
+            .as_slice()
+            .iter()
+            .any(|t| t.as_str() == "security")
+    );
+}
+
+#[test]
+fn a_segment_context_silences_a_rule_that_skips_it_in_that_segment_only() {
+    let skip = json!({"contexts": {"skip": ["security"]}});
+    let doc = lint_gated(
+        &skip,
+        vec![
+            in_context("p[1]", "We leverage.", "security"),
+            in_context("p[2]", "They leverage.", "prose"),
+        ],
+    );
+    assert_eq!(locators(&doc), ["p[2]"]);
+}
+
 // --- Extractor outcomes and the validator ---
 
 #[test]
