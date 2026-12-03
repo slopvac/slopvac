@@ -482,6 +482,9 @@ mod tests {
     #[case::hash_kept_in_the_title("## 10. Error codes#")]
     #[case::escaped_closing_hashes("## 10. Error codes \\##")]
     #[case::setext_heading_with_hashes("10\\. Error codes\t##\n---")]
+    #[case::setext_heading_split_by_a_soft_break("10\\. Error co\ndes\n---")]
+    #[case::setext_heading_split_by_a_hard_break("10\\. Error co\\\ndes\n---")]
+    #[case::setext_heading_split_by_a_bare_cr("10\\. Error co\rdes\n---")]
     #[case::no_space_after_the_hashes("##10. Error codes")]
     #[case::non_breaking_space("## 10. Error codes\u{a0}")]
     #[case::in_a_fence("```text\n## 10. Error codes\n```")]
@@ -514,6 +517,15 @@ mod tests {
     )]
     #[case::before_the_blocks(
         "## 10. Error codes\n| -2 | `b` | extra |\n<!-- generated:rpc-codes begin -->\n| -1 | `a` | m |\n<!-- generated:rpc-codes end -->\n## 11. Security\n"
+    )]
+    #[case::bare_cr_before_the_next_heading(
+        "## 10. Error codes\n<!-- generated:rpc-codes begin -->\n| -1 | `a` | m |\n<!-- generated:rpc-codes end -->\n| -2 | `b` | extra |\r## 11. Security\n"
+    )]
+    #[case::bare_cr_line_endings(
+        "## 10. Error codes\r<!-- generated:rpc-codes begin -->\r| -1 | `a` | m |\r<!-- generated:rpc-codes end -->\r| -2 | `b` | extra |\r## 11. Security\r"
+    )]
+    #[case::crlf_line_endings(
+        "## 10. Error codes\r\n<!-- generated:rpc-codes begin -->\r\n| -1 | `a` | m |\r\n<!-- generated:rpc-codes end -->\r\n| -2 | `b` | extra |\r\n## 11. Security\r\n"
     )]
     fn a_row_outside_the_blocks_is_reported(#[case] doc: &str) {
         let doc = format!("# P\n\n{doc}");
