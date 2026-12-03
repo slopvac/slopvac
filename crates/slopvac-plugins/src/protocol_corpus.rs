@@ -137,7 +137,7 @@ const HOST_BUILT: &[(&str, &str)] = &[
     ("valid", "notification-initialized-empty-params.json"),
     ("valid", "notification-initialized.json"),
     ("valid", "request-binary-extract-empty-file.json"),
-    ("valid", "request-binary-extract-media-type-255.json"),
+    ("valid", "request-binary-extract-media-type-1024.json"),
     ("valid", "request-binary-extract-one-padding.json"),
     ("valid", "request-binary-extract-ppsm.json"),
     ("valid", "request-binary-extract-ppsx.json"),
@@ -192,7 +192,8 @@ const PENDING_BINARY: &[(&str, &str)] = &[
     ("valid", "BinaryExtractResult--encrypted.json"),
     ("valid", "BinaryExtractResult--extracted.json"),
     ("valid", "BinaryExtractResult--locator-1024.json"),
-    ("valid", "BinaryExtractResult--media-type-255.json"),
+    ("valid", "BinaryExtractResult--media-type-1024.json"),
+    ("valid", "BinaryExtractResult--media-type-parameters.json"),
     (
         "valid",
         "BinaryExtractResult--open-span-and-unknown-role.json",

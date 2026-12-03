@@ -57,13 +57,109 @@ def _corrupt_zip() -> bytes:
     return whole[: whole.index(b"PK\x01\x02")]
 
 
-def _encrypted_zip() -> bytes:
-    """A package whose only entry carries the ZIP encryption flag (bit 0)."""
-    whole = bytearray(_zip({"[Content_Types].xml": _content_types()}))
-    for signature, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
-        at = whole.index(signature) + offset
-        whole[at] |= 0x01
-    return bytes(whole)
+CFB_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")
+ENDOFCHAIN, FREESECT, FATSECT, NOSTREAM = 0xFFFFFFFE, 0xFFFFFFFF, 0xFFFFFFFD, 0xFFFFFFFF
+
+
+def _directory_entry(
+    name: str,
+    kind: int,
+    color: int,
+    left: int,
+    right: int,
+    child: int,
+    start: int,
+    size: int,
+) -> bytes:
+    raw = (name + "\0").encode("utf-16-le") if name else b""
+    return (
+        raw.ljust(64, b"\0")
+        + struct.pack("<HBB", len(raw), kind, color)
+        + struct.pack("<III", left, right, child)
+        + bytes(16)
+        + struct.pack("<I", 0)
+        + bytes(16)
+        + struct.pack("<IQ", start, size)
+    )
+
+
+def _encrypted_package() -> bytes:
+    """A minimal Compound File Binary with the two streams of a protected OOXML package.
+
+    Version 3 layout of five 512-byte sectors: header, FAT, directory, mini FAT and the
+    mini stream. ``EncryptionInfo`` and ``EncryptedPackage`` sit in the mini stream, as for a
+    real package. The payload is a placeholder, so nothing here can be decrypted.
+    """
+    info = struct.pack("<HHI", 4, 4, 0x40) + b"<encryption/>"
+    package = struct.pack("<Q", 16) + bytes(16)
+    assert len(info) <= 64
+    assert len(package) <= 64
+    info = info.ljust(64, b"\0")
+    package = package.ljust(64, b"\0")
+    header = (
+        CFB_SIGNATURE
+        + bytes(16)
+        + struct.pack("<HHHHH", 0x3E, 3, 0xFFFE, 9, 6)
+        + bytes(6)
+        + struct.pack(
+            "<III", 0, 1, 1
+        )  # directory sectors, FAT sectors, first directory
+        + struct.pack("<III", 0, 4096, 2)  # transaction, mini cutoff, first mini FAT
+        + struct.pack("<III", 1, ENDOFCHAIN, 0)  # mini FAT sectors, DIFAT start, count
+        + struct.pack("<I", 0)  # the FAT is sector 0
+        + struct.pack("<108I", *([FREESECT] * 108))
+    )
+    fat = struct.pack("<4I", FATSECT, ENDOFCHAIN, ENDOFCHAIN, ENDOFCHAIN)
+    fat += struct.pack("<124I", *([FREESECT] * 124))
+    mini_fat = struct.pack("<2I", ENDOFCHAIN, ENDOFCHAIN)
+    mini_fat += struct.pack("<126I", *([FREESECT] * 126))
+    directory = b"".join(
+        (
+            _directory_entry("Root Entry", 5, 1, NOSTREAM, NOSTREAM, 1, 3, 128),
+            _directory_entry(
+                "EncryptionInfo", 2, 1, NOSTREAM, 2, NOSTREAM, 0, len(info)
+            ),
+            _directory_entry(
+                "EncryptedPackage", 2, 0, NOSTREAM, NOSTREAM, NOSTREAM, 1, len(package)
+            ),
+            _directory_entry("", 0, 0, NOSTREAM, NOSTREAM, NOSTREAM, 0, 0),
+        )
+    )
+    mini_stream = (info + package).ljust(512, b"\0")
+    return header + fat + directory + mini_fat + mini_stream
+
+
+def _read_cfb_streams(data: bytes) -> dict[str, bytes]:
+    """Read the streams of a v3 Compound File Binary that has one FAT sector."""
+    assert data[:8] == CFB_SIGNATURE
+
+    def sector(n: int) -> bytes:
+        return data[512 * (n + 1) : 512 * (n + 2)]
+
+    fat = struct.unpack("<128I", sector(0))
+    entries = []
+    n = struct.unpack_from("<I", data, 48)[0]
+    while n != ENDOFCHAIN:
+        for at in range(0, 512, 128):
+            entries.append(sector(n)[at : at + 128])
+        n = fat[n]
+    first_mini = struct.unpack_from("<I", data, 60)[0]
+    mini_fat = struct.unpack("<128I", sector(first_mini))
+    root_start, root_size = struct.unpack_from("<IQ", entries[0], 116)
+    mini_stream = sector(root_start)[:root_size]
+    streams = {}
+    for entry in entries[1:]:
+        length = struct.unpack_from("<H", entry, 64)[0]
+        if not length:
+            continue
+        name = entry[: length - 2].decode("utf-16-le")
+        start, size = struct.unpack_from("<IQ", entry, 116)
+        body = b""
+        while start != ENDOFCHAIN:
+            body += mini_stream[64 * start : 64 * (start + 1)]
+            start = mini_fat[start]
+        streams[name] = body[:size]
+    return streams
 
 
 def _strict_docx() -> bytes:
@@ -96,7 +192,7 @@ BUILDERS = {
         "docx",
         "docs/secret.docx",
         "encrypted",
-        _encrypted_zip,
+        _encrypted_package,
     ),
     "strict-docx": (
         "office",
@@ -140,10 +236,12 @@ DESCRIPTION = (
     "Tiny binary inputs for row P21 (plugin-protocol.md section 5.5.4). Each case is one "
     "document in a declared format. expected_case names the case of binary-outcomes.json "
     "whose reply the plugin gives: extract-malformed for a ZIP whose central directory is "
-    "cut off, binary-encrypted for an entry with the ZIP encryption flag, "
+    "cut off, binary-encrypted for a protected Office Open XML package (a Compound File "
+    "Binary with EncryptionInfo and EncryptedPackage streams), "
     "binary-input-declined with reason variant-unsupported for a Strict Open XML document, "
     "and no-source for a PNG with no text chunk. None is empty and none is "
-    "extract-unsupported. The bytes are generated by tests/contract/"
+    "extract-unsupported. The scripted fake-host plugin suite will send these inputs; no "
+    "runner executes them today. The bytes are generated by tests/contract/"
     "test_binary_extractor_inputs.py, which also checks that this file matches its output."
 )
 
@@ -191,7 +289,7 @@ def test_each_request_is_valid_on_the_wire(case: dict) -> None:
 def test_each_document_is_tiny_and_decodes_to_its_length(case: dict) -> None:
     data = base64.b64decode(case["document"]["bytes"], validate=True)
     assert len(data) == case["document"]["byte_length"]
-    assert len(data) < 1024
+    assert len(data) < 4096
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
@@ -219,8 +317,13 @@ def test_the_builders_make_the_failures_they_claim() -> None:
     corrupt = _corrupt_zip()
     with pytest.raises(zipfile.BadZipFile):
         zipfile.ZipFile(io.BytesIO(corrupt))
-    encrypted = zipfile.ZipFile(io.BytesIO(_encrypted_zip()))
-    assert encrypted.infolist()[0].flag_bits & 0x1
+    encrypted = _encrypted_package()
+    assert encrypted.startswith(CFB_SIGNATURE)
+    assert not zipfile.is_zipfile(io.BytesIO(encrypted))
+    streams = _read_cfb_streams(encrypted)
+    assert set(streams) == {"EncryptionInfo", "EncryptedPackage"}
+    assert streams["EncryptionInfo"][:4] == struct.pack("<HH", 4, 4)
+    assert struct.unpack_from("<Q", streams["EncryptedPackage"])[0] == 16
     strict = zipfile.ZipFile(io.BytesIO(_strict_docx()))
     assert STRICT_NS.encode() in strict.read("word/document.xml")
     png = _plain_png()

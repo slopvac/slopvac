@@ -117,10 +117,18 @@ pub(crate) enum ExtractPhrase {
     #[code("extract-fault-role")]
     #[text("the role is not a lower-case slug")]
     Role,
+    /// A role longer than its cap.
+    #[code("extract-fault-role-length")]
+    #[text("the role is longer than 64 characters")]
+    RoleLength,
     /// An empty media type.
     #[code("extract-fault-media-type-empty")]
     #[text("the media type is empty")]
     MediaTypeEmpty,
+    /// A media type longer than its cap.
+    #[code("extract-fault-media-type-length")]
+    #[text("the media type is longer than 1024 characters")]
+    MediaTypeLength,
 }
 
 /// The entries of the sentence catalog.

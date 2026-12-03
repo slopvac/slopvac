@@ -12,8 +12,8 @@ use slopvac_model::{
 };
 
 use crate::budget::{
-    BudgetName, MAX_ESCAPED_LOCATOR_CHARS, MAX_LOCATOR_CHARS, MAX_PART_CHARS, MAX_SEGMENTS,
-    MAX_TEXT_BYTES,
+    BudgetName, MAX_ESCAPED_LOCATOR_CHARS, MAX_LOCATOR_CHARS, MAX_MEDIA_TYPE_CHARS, MAX_PART_CHARS,
+    MAX_ROLE_CHARS, MAX_SEGMENTS, MAX_TEXT_BYTES,
 };
 use crate::codes;
 use crate::detect::name_promises_source;
@@ -68,8 +68,12 @@ pub enum FieldFault {
     Context,
     /// The role is not a lower-case slug.
     Role,
+    /// The role is longer than [`MAX_ROLE_CHARS`].
+    RoleLength,
     /// The media type is empty.
     MediaTypeEmpty,
+    /// The media type is longer than [`MAX_MEDIA_TYPE_CHARS`].
+    MediaTypeLength,
 }
 
 impl FieldFault {
@@ -84,7 +88,9 @@ impl FieldFault {
             Self::TextEmpty => ExtractPhrase::TextEmpty,
             Self::Context => ExtractPhrase::Context,
             Self::Role => ExtractPhrase::Role,
+            Self::RoleLength => ExtractPhrase::RoleLength,
             Self::MediaTypeEmpty => ExtractPhrase::MediaTypeEmpty,
+            Self::MediaTypeLength => ExtractPhrase::MediaTypeLength,
         }
     }
 }
@@ -548,6 +554,7 @@ fn segment_fault(byte_length: u64, segment: &Segment) -> Option<FieldFault> {
     .or_else(|| segment.text.is_empty().then_some(FieldFault::TextEmpty))
     .or_else(|| (!is_slug(&segment.context)).then_some(FieldFault::Context))
     .or_else(|| (!is_slug(&segment.role)).then_some(FieldFault::Role))
+    .or_else(|| over(&segment.role, MAX_ROLE_CHARS).then_some(FieldFault::RoleLength))
 }
 
 fn unsupported_fault(entry: &Unsupported) -> Option<FieldFault> {
@@ -563,11 +570,13 @@ fn unsupported_fault(entry: &Unsupported) -> Option<FieldFault> {
             .and_then(|l| name_fault(l, FieldFault::LocatorEmpty, FieldFault::LocatorCharacter))
     })
     .or_else(|| {
-        entry
-            .media_type
-            .as_deref()
-            .is_some_and(str::is_empty)
-            .then_some(FieldFault::MediaTypeEmpty)
+        entry.media_type.as_deref().and_then(|m| {
+            if m.is_empty() {
+                Some(FieldFault::MediaTypeEmpty)
+            } else {
+                over(m, MAX_MEDIA_TYPE_CHARS).then_some(FieldFault::MediaTypeLength)
+            }
+        })
     })
 }
 

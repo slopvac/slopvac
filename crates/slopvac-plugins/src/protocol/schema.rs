@@ -37,11 +37,12 @@ const PART: &str = r"^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,
 const FEATURE_NAME: &str = r"^[a-z][a-z0-9-]*(?![\s\S])|^x-[a-z0-9-]+(?![\s\S])";
 /// The largest integer a JSON number carries without loss.
 const MAX_SAFE: u64 = crate::host::MAX_REQUEST_ID;
-/// The longest `media_type`: RFC 6838 section 4.2 allows 127 characters in the type and 127 in
-/// the subtype, and the `/` between them makes 255.
-const MEDIA_TYPE_MAX: u32 = 255;
+/// The longest `media_type`, parameters such as `; charset=utf-8` included. RFC 6838 bounds
+/// the type and the subtype, not the parameters, so the cap is the bound that `part` uses.
+/// `slopvac_extract::MAX_MEDIA_TYPE_CHARS` holds the same number; a contract test pins the match.
+const MEDIA_TYPE_MAX: u32 = 1024;
 /// The longest segment `role`: a slug such as `body` or `comment`, so 64 leaves room for a
-/// compound name.
+/// compound name. `slopvac_extract::MAX_ROLE_CHARS` holds the same number.
 const ROLE_MAX: u32 = 64;
 
 // ---- transforms

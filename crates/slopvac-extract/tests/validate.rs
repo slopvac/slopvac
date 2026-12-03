@@ -252,10 +252,7 @@ fn a_role_holds_at_most_64_characters(#[case] role: &str, #[case] fault: Option<
 
 #[rstest]
 #[case::media_type_at_cap(&chars('a', 1024), None)]
-#[case::media_type_with_parameters(
-    "application/vnd.example+xml; charset=utf-8; version=2",
-    None
-)]
+#[case::media_type_with_parameters("application/vnd.example+xml; charset=utf-8; version=2", None)]
 #[case::media_type_over_cap(&chars('a', 1025), Some(FieldFault::MediaTypeLength))]
 fn a_media_type_holds_at_most_1024_characters(
     #[case] media_type: &str,

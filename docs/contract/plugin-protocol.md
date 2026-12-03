@@ -253,7 +253,7 @@ A [`BinarySegment`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinarySe
 | `context` | A context tag, as for `extractor`. |
 | `role` | The structural role, such as `body` or `comment`. It is a slug of at most 64 characters. |
 
-The optional `media_type` of a `BinaryDocument` and of a `BinaryUnsupported` entry is at most 255 characters. RFC 6838 section 4.2 allows 127 characters in the type and 127 in the subtype, so 127, the `/` and 127 make 255. A longer value fails schema validation.
+The optional `media_type` of a BinaryDocument and of a BinaryUnsupported entry is at most 1024 characters, the bound that `part` uses. A longer value fails schema validation.
 
 The span is a [`BinarySpan`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinarySpan). The schema defines it locally because the common `Span` does not fit:
 
