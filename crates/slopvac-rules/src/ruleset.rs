@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
-use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RuleId};
+use slopvac_model::{CategoryId, Density, GenreId, NonEmptyString, PackId, RESERVED_ID, RuleId};
 use slopvac_text::TextError;
 
 use crate::error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
@@ -529,6 +529,11 @@ fn load_rules(
 ) -> (Vec<LoadedRule>, Option<BudgetHit>) {
     let mut seen: HashSet<LocalRuleId> = HashSet::new();
     let mut loaded = Vec::new();
+    // Only the built-in core pack runs on the JIT, and only for a command that matches text
+    // (`CompileOptions::jit`): the binary compiles the pack in, and no plugin may take its
+    // reserved id. A plugin pattern is untrusted (threat-model.md, X1), so it runs on the
+    // interpreter, whose match limit bounds the work of every call.
+    let jit = options.jit && pack.as_str() == RESERVED_ID;
     for rule in rules {
         let local = rule.id.clone();
         let line = rule_line(text, local.as_str());
@@ -571,7 +576,7 @@ fn load_rules(
             return (loaded, Some(hit));
         }
         let source_len = planned.as_ref().map_or(0, Planned::source_len);
-        let matcher = match planned.map(Planned::compile).transpose() {
+        let matcher = match planned.map(|p| p.compile(jit)).transpose() {
             Ok(m) => m,
             Err(e) => {
                 errors.push(error(LoadErrorKind::Compile(e.to_string())));

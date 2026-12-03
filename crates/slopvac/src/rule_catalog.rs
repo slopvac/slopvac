@@ -137,16 +137,38 @@ const FILES: [(&str, &str); 26] = [
     ),
 ];
 
-/// Load the core rules.
+/// What a command does with the rules. It decides how the core patterns compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// The command runs the engine over documents (`lint`, `fix`, `lsp`, `migrate`): core
+    /// patterns compile for the PCRE2 JIT, which matches several times faster.
+    Match,
+    /// The command lists or describes rules and matches no text (`rules`, `explain`, `inspect`,
+    /// `reference`, `lint --explain-config`): patterns compile for the interpreter alone,
+    /// because JIT code adds about 6 MB to peak memory.
+    Describe,
+}
+
+impl Purpose {
+    /// The compile options of this purpose.
+    fn options(self) -> CompileOptions {
+        CompileOptions {
+            jit: self == Self::Match,
+            ..CompileOptions::default()
+        }
+    }
+}
+
+/// Load the core rules for `purpose`.
 ///
 /// # Errors
 /// `rules-unavailable` when an embedded file fails to load.
-pub fn core() -> Result<RuleSet, CliError> {
+pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
     let pack = PackId::new(CORE_PACK).expect("core is a valid plugin id");
     let sources = FILES
         .iter()
         .map(|(name, text)| (PathBuf::from(name), (*text).to_owned()));
-    RuleSet::from_sources(&pack, sources, &CompileOptions::default()).map_err(|err| {
+    RuleSet::from_sources(&pack, sources, &purpose.options()).map_err(|err| {
         RuleCatalogError::RulesUnavailable {
             detail: err.to_string(),
         }
@@ -168,14 +190,19 @@ fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
     })
 }
 
-/// The generated spelling rule of `choice`, built over `core`, or `None` for `und`.
-fn spelling_set(core: &RuleSet, choice: &Spelling) -> Result<Option<RuleSet>, CliError> {
+/// The generated spelling rule of `choice`, built over `core` for `purpose`, or `None` for
+/// `und`.
+fn spelling_set(
+    core: &RuleSet,
+    choice: &Spelling,
+    purpose: Purpose,
+) -> Result<Option<RuleSet>, CliError> {
     spelling_rules(
         core.pack(),
         core,
         choice.tag(),
         choice.allow(),
-        &CompileOptions::default(),
+        &purpose.options(),
     )
     .map_err(|err| {
         RuleCatalogError::RulesUnavailable {
@@ -191,6 +218,7 @@ fn spelling_set(core: &RuleSet, choice: &Spelling) -> Result<Option<RuleSet>, Cl
 struct SpellingSlot {
     at: usize,
     choice: Spelling,
+    purpose: Purpose,
     built: Mutex<HashMap<Spelling, Arc<RuleSet>>>,
 }
 
@@ -213,17 +241,27 @@ pub struct Catalog {
 
 impl Catalog {
     /// Load the core and term-casing rules, the experimental diagram rules and the spelling
-    /// rule of the default locale. The diagram rules ship off.
+    /// rule of the default locale, for a command that describes rules
+    /// ([`Purpose::Describe`]). The diagram rules ship off.
     ///
     /// # Errors
     /// `rules-unavailable` when an embedded file, the diagram pack or the spelling rule fails
     /// to load, and `engine-unavailable` when the term-casing pack does not.
     pub fn load() -> Result<Self, CliError> {
+        Self::load_for(Purpose::Describe)
+    }
+
+    /// Load the core and term-casing rules and the spelling rule of the default locale, for
+    /// `purpose`.
+    ///
+    /// # Errors
+    /// As [`Catalog::load`].
+    pub fn load_for(purpose: Purpose) -> Result<Self, CliError> {
         #[cfg(test)]
         loads::count();
-        let core = core()?;
+        let core = core(purpose)?;
         let choice = Spelling::default();
-        let spelling = spelling_set(&core, &choice)?;
+        let spelling = spelling_set(&core, &choice, purpose)?;
         let diagrams = diagrams(core.pack())?;
         let off_by_default = diagrams
             .categories()
@@ -240,6 +278,7 @@ impl Catalog {
             Box::new(SpellingSlot {
                 at: sets.len() - 1,
                 choice,
+                purpose,
                 built: Mutex::new(HashMap::new()),
             })
         });
@@ -251,7 +290,8 @@ impl Catalog {
         })
     }
 
-    /// Load the core and term-casing rules, then the rules of the synced plugins in `plugins`.
+    /// Load the core and term-casing rules for `purpose`, then the rules of the synced plugins
+    /// in `plugins`.
     /// A plugin tagger may not emit a tag in `reserved`, the context tags that the run's
     /// genres declare, and a plugin rule may not take the local id of a built-in rule, the
     /// term-casing rules included.
@@ -259,8 +299,12 @@ impl Catalog {
     /// # Errors
     /// As [`Catalog::load`], and the refusal of a plugin that does not load, under its own
     /// code.
-    pub(crate) fn load_with(plugins: &RunPlugins, reserved: &[String]) -> Result<Self, CliError> {
-        let mut catalog = Self::load()?;
+    pub(crate) fn load_with(
+        plugins: &RunPlugins,
+        reserved: &[String],
+        purpose: Purpose,
+    ) -> Result<Self, CliError> {
+        let mut catalog = Self::load_for(purpose)?;
         let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
         let (synced, not_applied) = plugins.load(reserved, &built_in)?;
         catalog.sets.extend(synced.into_iter().map(Arc::new));
@@ -328,7 +372,7 @@ impl Catalog {
         let set = if let Some(set) = built.get(choice) {
             Arc::clone(set)
         } else {
-            let Some(set) = spelling_set(&self.sets[0], choice)? else {
+            let Some(set) = spelling_set(&self.sets[0], choice, slot.purpose)? else {
                 return Ok(sets);
             };
             let set = Arc::new(set);
@@ -499,5 +543,61 @@ pub(crate) mod loads {
     /// The loads since the last call.
     pub(crate) fn take() -> usize {
         LOADS.with(|n| n.replace(0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Catalog, Purpose};
+
+    /// The ids of the lexical rules of `catalog` on the JIT, then those on the interpreter.
+    fn jit_split(catalog: &Catalog) -> (Vec<String>, Vec<String>) {
+        let mut jit = Vec::new();
+        let mut interpreted = Vec::new();
+        for set in catalog.sets() {
+            for rule in set
+                .categories()
+                .iter()
+                .flat_map(super::LoadedCategory::rules)
+            {
+                if let Some(m) = rule.matcher() {
+                    let id = rule.id().to_string();
+                    if m.is_jit() {
+                        jit.push(id);
+                    } else {
+                        interpreted.push(id);
+                    }
+                }
+            }
+        }
+        (jit, interpreted)
+    }
+
+    /// `rules`, `explain`, `inspect` and `reference` load through `Catalog::load`: their rules
+    /// carry no JIT code, so they keep the memory budget they had before the JIT.
+    #[test]
+    fn the_catalogue_of_a_listing_command_has_no_jit_code() {
+        let (jit, interpreted) = jit_split(&Catalog::load().expect("the rules load"));
+        assert!(!interpreted.is_empty(), "the core rules have lexical rules");
+        assert!(jit.is_empty(), "listing rules on the JIT: {jit:?}");
+    }
+
+    /// `lint`, `fix`, `lsp` and `migrate` load for matching: every core pattern runs on the
+    /// JIT where the target has one.
+    #[test]
+    fn the_catalogue_of_a_matching_command_runs_the_core_patterns_on_the_jit() {
+        let has_jit = slopvac_text::Pattern::with_jit("a", false, true)
+            .expect("a trivial pattern compiles")
+            .is_jit();
+        let (jit, interpreted) =
+            jit_split(&Catalog::load_for(Purpose::Match).expect("the rules load"));
+        if has_jit {
+            assert!(
+                interpreted.is_empty(),
+                "core rules off the JIT: {interpreted:?}"
+            );
+        } else {
+            assert!(jit.is_empty(), "JIT code on a target without one: {jit:?}");
+        }
     }
 }

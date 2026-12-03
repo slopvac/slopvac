@@ -30,7 +30,7 @@ use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::redact;
-use crate::rule_catalog::{Catalog, RunPlugins};
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 use crate::severity::messages::SeverityMessage;
 use crate::spelling::{self, Spelling};
 use crate::stdin::StdinPlan;
@@ -522,7 +522,7 @@ impl Linter for EngineLinter {
         // Open the root once, before any file is collected, so a later swap of its path for
         // a link cannot move a fix elsewhere.
         let root = request.fix.then(|| Root::open(&request.root));
-        match prepare(request, &mut run) {
+        match prepare(request, &mut run, Purpose::Match) {
             Ok((rules, items)) => {
                 run.content_not_applied(&rules);
                 lint_items(request, root.as_ref(), items, &rules, run)
@@ -533,7 +533,9 @@ impl Linter for EngineLinter {
 
     fn explain_config(&self, request: &LintRequest) -> ExplainOutcome {
         let mut run = Run::default();
-        let (catalog, items) = match prepare(request, &mut run) {
+        // The explanation resolves settings and matches no rule against the text, so its
+        // rules skip the JIT.
+        let (catalog, items) = match prepare(request, &mut run, Purpose::Describe) {
             Ok(prepared) => prepared,
             Err(err) => {
                 let refusal = failed(request, run, &err);
@@ -645,8 +647,13 @@ fn redact_urls(value: &mut serde_json::Value) {
     }
 }
 
-/// Load the configs, the rules and the inputs of a run, or say why it cannot start.
-fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>), CliError> {
+/// Load the configs, the rules for `purpose` and the inputs of a run, or say why it cannot
+/// start.
+fn prepare(
+    request: &LintRequest,
+    run: &mut Run,
+    purpose: Purpose,
+) -> Result<(Catalog, Vec<Item>), CliError> {
     let mut configs = Configs {
         discovery: Discovery::new(lint_settings::presets()),
         explicit: None,
@@ -668,7 +675,7 @@ fn prepare(request: &LintRequest, run: &mut Run) -> Result<(Catalog, Vec<Item>),
         .of(&request.root)
         .map_err(|err| config_error(&err, &request.root))?;
     let plugins = RunPlugins::of(root_config.as_deref())?;
-    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts())?;
+    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
     run.notices
         .extend(validate_configs(request, &configs, &rules)?);
     let items = collect(request, &configs, run)?;
@@ -1746,6 +1753,61 @@ mod catalogue_tests {
             [("a.md".to_owned(), 1), ("sub/b.md".to_owned(), 0)],
             "each group applies its own config: {:?}",
             outcome.incomplete
+        );
+    }
+}
+
+#[cfg(test)]
+mod jit_parity_tests {
+    use super::*;
+
+    // Prose that trips several rules, repeated so the document is long enough to
+    // exercise many patterns.
+    const SECTION: &str = "## Section\n\nIn order to utilize the tool, we leverage Github. It is very easy and \
+simply works. The flag was added by the team \u{2014} it is newly-added.\n\n- First item\n- Second item\n\n\
+```sh\n$ npm install\n```\n\nSee [here](https://example.com) for more.\n\n";
+
+    /// One lint of `request` over the core rules built for `purpose`.
+    fn outcome(request: &LintRequest, purpose: Purpose) -> RunOutcome {
+        let mut run = Run::default();
+        let (rules, items) = prepare(request, &mut run, purpose).expect("the run prepares");
+        lint_items(request, None, items, &rules, run)
+    }
+
+    #[test]
+    fn a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        let readme = format!("# Guide\n\n{}", SECTION.repeat(20));
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
+        std::fs::write(root.join("readme.md"), readme).expect("readme");
+        std::fs::write(
+            root.join("doc.md"),
+            "# Title\n\nWe leverage Github to utilize a newly-added flag \u{2014} fast.\n\nIt is done by us.\n",
+        )
+        .expect("doc");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("readme.md"), root.join("doc.md")],
+            ..LintRequest::default()
+        };
+
+        // `Match` compiles the core patterns for the JIT and `Describe` does not.
+        let jit = outcome(&request, Purpose::Match);
+        let interpreted = outcome(&request, Purpose::Describe);
+
+        let findings: usize = jit.report.documents.iter().map(|d| d.findings.len()).sum();
+        assert!(findings > 0, "the fixtures must produce findings");
+        assert_eq!(jit.documents, interpreted.documents);
+        assert_eq!(jit.gate_failed, interpreted.gate_failed, "the exit code");
+        assert_eq!(
+            format!("{:?}", jit.incomplete),
+            format!("{:?}", interpreted.incomplete)
+        );
+        // Debug output holds every finding in report order, so equal text is equal bytes.
+        assert_eq!(
+            format!("{:?}", jit.report),
+            format!("{:?}", interpreted.report)
         );
     }
 }
