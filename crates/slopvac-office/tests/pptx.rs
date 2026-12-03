@@ -556,6 +556,11 @@ fn masters_and_layouts_are_unsupported_and_metadata_parts_are_quiet() {
     r#"<p:presentation{NS}><p:sldIdLst><p:sldId id="256" r:id="x1"/></p:sldIdLst></p:presentation>"#))
     .related("notesMaster", "ppt/nm.xml", Some(&part_type("notesMaster")), b"<p:notesMaster/>"))]
 #[case::presentation_root(Pptx::new().presentation(&format!("<p:sld{NS}/>")))]
+#[case::unlisted_external_slide(Pptx::with_slide(&sp("5", "", &["S."])).raw_rel(&format!(
+    r#"<Relationship Id="x9" Type="{REL}slide" Target="http://example.com/s.xml" TargetMode="External"/>"#)))]
+#[case::unlisted_missing_slide(Pptx::with_slide(&sp("5", "", &["S."])).raw_rel(&format!(
+    r#"<Relationship Id="x9" Type="{REL}slide" Target="slides/slide9.xml"/>"#)).raw_type(&format!(
+    r#"<Override PartName="/ppt/slides/slide9.xml" ContentType="{}"/>"#, part_type("slide"))))]
 #[case::no_main(Pptx::with_slide(&sp("5", "", &["S."])).office_document(&format!("{REL}other")))]
 fn a_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] pptx: Pptx) {
     assert_eq!(failed(&pptx.build()), Failure::Malformed);

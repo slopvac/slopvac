@@ -351,6 +351,12 @@ impl<'a> Opc<'a> {
             .collect()
     }
 
+    /// Whether the package has an entry `name`, compared ASCII case-insensitively. The entry
+    /// is not read.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.entry(name).is_some()
+    }
+
     /// The stored name of the entry `name`, compared ASCII case-insensitively as part names
     /// are. The package refuses two names that differ only in case.
     fn entry(&self, name: &str) -> Option<&'a [u8]> {

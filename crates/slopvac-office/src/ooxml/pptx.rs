@@ -105,10 +105,7 @@ pub(crate) fn read(
         return Err(broken().into());
     }
     let slide_type = part_type("slide");
-    // Every slide relationship is checked, whether or not the list names it.
-    for rel in rels.of(&slide_kind) {
-        named(&opc, &rels, rel, &slide_type)?;
-    }
+    check_slides(&opc, &rels, &slide_kind, &slide_type)?;
     let related = [
         (
             format!("{REL}notesSlide"),
@@ -166,6 +163,24 @@ pub(crate) fn read(
     }
     for entry in opc.unread(QUIET) {
         out.skip(entry)?;
+    }
+    Ok(())
+}
+
+/// Require every slide relationship of `rels` to name an existing internal part of the
+/// slide type, whether or not the slide list names it. The part is not read here, and an
+/// external target is malformed: a slide is never outside the package.
+fn check_slides(
+    opc: &Opc<'_>,
+    rels: &Relationships,
+    slide_kind: &str,
+    slide_type: &str,
+) -> Result<(), Failure> {
+    for rel in rels.of(slide_kind) {
+        match named(opc, rels, rel, slide_type)? {
+            Some(name) if opc.contains(&name) => {}
+            _ => return Err(broken().into()),
+        }
     }
     Ok(())
 }
