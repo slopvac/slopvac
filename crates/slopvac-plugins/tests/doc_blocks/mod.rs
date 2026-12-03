@@ -52,8 +52,9 @@ pub struct Scan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Line {
     /// The first line of a heading at the top level of the document: its level, and its title
-    /// as [`heading_title`] reads it.
-    Heading(usize, String),
+    /// as [`heading_title`] reads it, or `None` when the title spans more than one source line,
+    /// so the heading ends a section but opens none.
+    Heading(usize, Option<String>),
     /// A line of a fenced or indented code block, or a line of an HTML block after its first,
     /// such as the rest of a multi-line comment. It holds no heading, marker or row.
     Hidden,
@@ -79,9 +80,9 @@ fn lines(doc: &str) -> Vec<(String, Line)> {
     let line_of = |offset: usize| index.line_col(offset).line - 1;
     let chunks: Vec<&str> = doc.split_inclusive('\n').collect();
     let mut kinds = vec![Line::Open; chunks.len()];
-    // The line, level and inline text of the open heading, and whether it is an ATX heading:
-    // one line, where a setext heading takes two.
-    let mut heading: Option<(usize, usize, String, bool)> = None;
+    // The first and last line, level and inline text of the open heading. An ATX heading takes
+    // one line, and a setext heading takes its title lines and its underline.
+    let mut heading: Option<(usize, usize, usize, String)> = None;
     // The tags open around the current event. A container holds a heading only through its
     // start and end tags, and no leaf block holds one.
     let mut depth = 0_usize;
@@ -96,29 +97,22 @@ fn lines(doc: &str) -> Vec<(String, Line)> {
         }
         let hidden = match event {
             Event::Start(Tag::Heading { level, .. }) if top_level => {
-                heading = Some((first, level as usize, String::new(), first == last));
+                heading = Some((first, last, level as usize, String::new()));
                 None
             }
             Event::Text(text) | Event::Code(text) => {
-                if let Some((_, _, title, _)) = heading.as_mut() {
+                if let Some((_, _, _, title)) = heading.as_mut() {
                     title.push_str(&text);
                 }
                 None
             }
-            // A break stays in the title, so a heading over two lines never equals a title on
-            // one.
-            Event::SoftBreak | Event::HardBreak => {
-                if let Some((_, _, title, _)) = heading.as_mut() {
-                    title.push('\n');
-                }
-                None
-            }
             Event::End(TagEnd::Heading(_)) => {
-                if let Some((line, level, title, atx)) = heading.take()
+                if let Some((line, end, level, title)) = heading.take()
                     && let Some(kind) = kinds.get_mut(line)
                 {
-                    let raw = chunks.get(line).copied().filter(|_| atx).map(content);
-                    *kind = Line::Heading(level, heading_title(&title, raw));
+                    let raw = chunks.get(line).copied().filter(|_| line == end).map(content);
+                    let title = (end <= line + 1).then(|| heading_title(&title, raw));
+                    *kind = Line::Heading(level, title);
                 }
                 None
             }
@@ -206,7 +200,7 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
         if let Line::Heading(level, title) = &kind
             && *level <= section.level
         {
-            inside = *level == section.level && title == section.title;
+            inside = *level == section.level && title.as_deref() == Some(section.title);
             heading |= inside;
         }
         if line.contains(&loose) {
@@ -262,7 +256,7 @@ pub fn section_text(doc: &str, section: &Section) -> Option<String> {
         match (kind, text.as_mut()) {
             (Line::Heading(level, _), Some(_)) if level <= section.level => break,
             (Line::Heading(level, title), None) => {
-                if level == section.level && title == section.title {
+                if level == section.level && title.as_deref() == Some(section.title) {
                     text = Some(String::new());
                 }
             }
