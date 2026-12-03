@@ -20,6 +20,9 @@ const CONTENT_TYPES: &[u8] = b"[Content_Types].xml";
 const CONTENT_TYPES_NS: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
 /// The suffix that marks the content type of a package's main part.
 const MAIN_SUFFIX: &str = ".main+xml";
+/// The `mimetype` value of an EPUB package. It decides the format before
+/// `[Content_Types].xml`, so the probe reads no further.
+const EPUB_MIMETYPE: &str = "application/epub+zip";
 
 /// The detection markers of one ZIP package.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -53,7 +56,9 @@ impl ZipMarkers {
     /// The rule: take the `ContentType` of every `Override` element in the OPC content
     /// types namespace whose value ends in `.main+xml`. Exactly one distinct value gives
     /// `Some`; no value, or several distinct values, give `None`. Always `None` when
-    /// [`ZipMarkers::has_content_types`] is false.
+    /// [`ZipMarkers::has_content_types`] is false, and when [`ZipMarkers::mimetype`] is
+    /// `application/epub+zip`: that marker decides the format first, so the probe does not
+    /// read the part.
     #[must_use]
     pub fn main_content_type(&self) -> Option<&str> {
         self.main_content_type.as_deref()
@@ -67,6 +72,8 @@ impl ZipMarkers {
 /// is a marker, see [`ZipMarkers::mimetype`]) and `[Content_Types].xml` are read, each under
 /// the entry, container and ratio limits. `[Content_Types].xml` is parsed with
 /// [`parse_xml`], so a DTD, a breached XML limit or a part that does not parse is refused.
+/// A stored `mimetype` of `application/epub+zip` ends the probe before that part is read,
+/// so a broken part never hides the EPUB marker.
 pub fn probe_markers(bytes: &[u8], limits: &Limits) -> Result<ZipMarkers> {
     let mut package = Package::open(bytes, limits)?;
     let mimetype = match package.shape(MIMETYPE) {
@@ -75,6 +82,13 @@ pub fn probe_markers(bytes: &[u8], limits: &Limits) -> Result<ZipMarkers> {
             .and_then(|value| String::from_utf8(value).ok()),
         _ => None,
     };
+    if mimetype.as_deref() == Some(EPUB_MIMETYPE) {
+        return Ok(ZipMarkers {
+            mimetype,
+            content_types: package.shape(CONTENT_TYPES).is_some(),
+            main_content_type: None,
+        });
+    }
     let Some(part) = package.read(CONTENT_TYPES)? else {
         return Ok(ZipMarkers {
             mimetype,
