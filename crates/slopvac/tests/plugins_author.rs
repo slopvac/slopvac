@@ -418,3 +418,28 @@ fn test_exits_2_for_a_rule_with_nothing_to_check() {
     let ran = sandbox.plugins(&["test", "acme"]).code(2);
     assert!(ran.out.contains("cases-rule-unchecked"), "{}", ran.out);
 }
+
+/// A link in the plugin is a problem of its files, whether a glob finds it or the manifest
+/// names it, so both give `plugin-file-link` and exit 1.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::found_by_a_glob("categories/*.json", "categories/link.json")]
+#[case::listed("categories/words.json\", \"linked.json", "linked.json")]
+fn validate_exits_1_for_a_link_in_the_plugin(#[case] categories: &str, #[case] link: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "categories = [\"categories/*.json\"]",
+        &format!("categories = [\"{categories}\"]"),
+    );
+    let outside = sandbox.work().join("outside.json");
+    fs::copy(category(&plugin), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, plugin.join(link)).unwrap();
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[plugin-file-link]: "),
+        "{}",
+        ran.out
+    );
+}
