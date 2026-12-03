@@ -1,7 +1,7 @@
 //! The PNG chunk walker, seen through `sniff_png`: which source a PNG names and which
-//! structural failures and caps refuse it. The draw.io and Excalidraw PNG extractors, seen
-//! through `extract_bytes`: how each decodes its source chunk and which decode failures
-//! refuse it.
+//! structural failures and caps refuse it. The draw.io, Excalidraw and `PlantUML` PNG
+//! extractors, seen through `extract_bytes`: how each decodes its source chunk and which
+//! decode failures refuse it.
 #![allow(
     clippy::panic,
     clippy::unwrap_used,
@@ -14,7 +14,7 @@ use flate2::Compression;
 use flate2::Crc;
 use flate2::write::ZlibEncoder;
 use rstest::rstest;
-use slopvac_diagrams::{ExtractionStatus, Format, extract_bytes, sniff_png};
+use slopvac_diagrams::{ExtractionStatus, Format, Role, extract_bytes, sniff_png};
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const MIB: usize = 1024 * 1024;
@@ -594,14 +594,7 @@ fn a_text_bomb_stops_at_the_inflation_cap() {
 }
 
 #[test]
-fn the_plantuml_png_has_no_decoder_yet() {
-    let format = Format::PlantUmlPng;
-    let ex = extract_bytes(format, &png(&[]), 0);
-    assert_eq!(
-        ex.status,
-        ExtractionStatus::Unsupported("this PNG source format is not read yet")
-    );
-    assert_eq!(ex.fragments, []);
+fn a_binary_format_given_as_text_needs_byte_input() {
     for binary in [Format::ExcalidrawPng, Format::PlantUmlPng] {
         assert_eq!(
             slopvac_diagrams::extract(binary, "\u{89}PNG", 0).status,
@@ -789,4 +782,215 @@ fn an_excalidraw_png_structural_failure_matches_sniff_png(#[case] bytes: Vec<u8>
         "{sniffed:?}"
     );
     assert_eq!(ex.fragments, []);
+}
+
+const PLANTUML: &str = "plantuml";
+/// A sequence diagram as `PlantUML` 1.2026.10 stores it: the source, a blank line and the
+/// version string.
+const HELLO: &[u8] =
+    b"@startuml\nAlice -> Bob : Hello there\nnote right: A note\n@enduml\n\n1.2026.10";
+/// A class diagram with a title, a member, an edge label and a note.
+const CLASSES: &str = "@startuml\ntitle Orders\nclass Order {\n  +id : int\n}\nOrder --> Line : holds\nnote left of Order : kept\n@enduml\n";
+
+fn plantuml(bytes: &[u8]) -> slopvac_diagrams::Extraction {
+    extract_bytes(Format::PlantUmlPng, bytes, 0)
+}
+
+/// The data span of a chunk that a `png` holds right after its header.
+fn first_data(chunk: &[u8]) -> std::ops::Range<usize> {
+    FIRST_DATA..FIRST_DATA + chunk.len() - 12
+}
+
+#[rstest]
+#[case::text(text(PLANTUML, HELLO))]
+#[case::ztxt(ztxt(PLANTUML, 0, &zlib(HELLO)))]
+#[case::itxt(itxt(PLANTUML, 0, 0, HELLO))]
+#[case::itxt_zlib(itxt(PLANTUML, 1, 0, &zlib(HELLO)))]
+fn each_text_chunk_type_carries_a_plantuml_source(#[case] source: Vec<u8>) {
+    let span = first_data(&source);
+    let ex = plantuml(&png(&[source]));
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    let got: Vec<_> = ex
+        .fragments
+        .iter()
+        .map(|f| (f.role, f.text.as_deref(), f.span.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (Role::Message, Some("Hello there"), span.clone()),
+            (Role::Note, Some("A note"), span),
+        ]
+    );
+}
+
+#[test]
+fn a_plantuml_chunk_reads_as_the_plain_source() {
+    let source = text(PLANTUML, CLASSES.as_bytes());
+    let span = first_data(&source);
+    let ex = plantuml(&png(&[source]));
+    let plain = slopvac_diagrams::extract(Format::PlantUml, CLASSES, 0);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    assert_eq!(ex.diagram, plain.diagram);
+    assert_eq!(plain.fragments.len(), 4);
+    let got: Vec<_> = ex
+        .fragments
+        .iter()
+        .map(|f| {
+            (
+                f.role,
+                f.logical.as_str(),
+                f.text.as_deref(),
+                f.span.clone(),
+            )
+        })
+        .collect();
+    let want: Vec<_> = plain
+        .fragments
+        .iter()
+        .map(|f| {
+            let label = CLASSES.get(f.span.clone());
+            (f.role, f.logical.as_str(), label, span.clone())
+        })
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// The lines after the last `@end` line are the trailer that `PlantUML` appends. A line
+/// there that would be a label, or open a block, is not read.
+#[rstest]
+#[case::label("@startuml\nA -> B : kept\n@enduml\n\nA -> B : trailer\n")]
+#[case::open_block("@startuml\r\nA -> B : kept\r\n@enduml\r\n\n@startuml\nA -> B : trailer\n")]
+fn the_trailer_after_the_last_end_line_is_not_read(#[case] value: &str) {
+    let ex = plantuml(&png(&[text(PLANTUML, value.as_bytes())]));
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    let texts: Vec<_> = ex.fragments.iter().map(|f| f.text.as_deref()).collect();
+    assert_eq!(texts, [Some("kept")]);
+}
+
+#[rstest]
+#[case::no_start(
+    text(PLANTUML, b"A -> B : x\n@enduml\n\n1.2026.10"),
+    "PlantUML PNG text has no @start line"
+)]
+#[case::no_end(
+    text(PLANTUML, b"@startuml\nA -> B : x\n\n1.2026.10"),
+    "PlantUML PNG text has no @end line"
+)]
+#[case::end_before_start(
+    text(PLANTUML, b"@enduml\n@startuml\nA -> B : x\n"),
+    "PlantUML PNG text has no @end line"
+)]
+#[case::mismatched(
+    text(PLANTUML, b"@startuml\nA -> B : x\n@endmindmap\n\n1.2026.10"),
+    "mismatched terminator"
+)]
+#[case::nested_start(
+    text(PLANTUML, b"@startuml\nA -> B : x\n@startuml\n@enduml\n"),
+    "missing @enduml"
+)]
+#[case::ztxt_corrupt(ztxt(PLANTUML, 0, b"not zlib"), "invalid compressed PNG text")]
+#[case::itxt_corrupt(itxt(PLANTUML, 1, 0, b"not zlib"), "invalid compressed PNG text")]
+#[case::itxt_not_utf8(
+    itxt(PLANTUML, 0, 0, b"@startuml\nA -> B : \xff\n@enduml\n"),
+    "input is not valid UTF-8"
+)]
+fn a_bad_plantuml_source_is_malformed(#[case] source: Vec<u8>, #[case] reason: &'static str) {
+    let ex = plantuml(&png(&[source]));
+    assert_eq!(ex.status, ExtractionStatus::Malformed(reason));
+    assert_eq!(ex.fragments, []);
+}
+
+#[test]
+fn an_unsupported_plantuml_type_stays_unsupported() {
+    let value = b"@startmindmap\n* root\n@endmindmap\n\n1.2026.10";
+    let ex = plantuml(&png(&[text(PLANTUML, value)]));
+    assert_eq!(
+        ex.status,
+        ExtractionStatus::Unsupported("unsupported PlantUML diagram type")
+    );
+    assert_eq!(ex.fragments, []);
+}
+
+#[rstest]
+#[case::ztxt(ztxt(PLANTUML, 0, &zlib(&vec![b'a'; 32 * MIB + 1])))]
+#[case::itxt(itxt(PLANTUML, 1, 0, &zlib(&vec![b'a'; 32 * MIB + 1])))]
+fn a_plantuml_bomb_stops_at_the_inflation_cap(#[case] bomb: Vec<u8>) {
+    assert!(bomb.len() < 256 * 1024, "the bomb is {} bytes", bomb.len());
+    let ex = plantuml(&png(&[bomb]));
+    match ex.status {
+        ExtractionStatus::BudgetExhausted(hit) => {
+            assert_eq!((hit.cap, hit.limit), ("png-inflated", 32 * 1024 * 1024));
+        }
+        other => panic!("expected a budget status, got {other:?}"),
+    }
+    assert_eq!(ex.fragments, []);
+}
+
+#[rstest]
+#[case::no_source(png(&[]))]
+#[case::drawio_source(png(&[text("mxfile", MXFILE)]))]
+#[case::excalidraw_source(png(&[text(EXCALIDRAW, SCENE)]))]
+#[case::other_keyword(png(&[text("Software", HELLO)]))]
+fn a_png_without_a_plantuml_source_has_no_source(#[case] bytes: Vec<u8>) {
+    let ex = plantuml(&bytes);
+    assert_eq!(ex.status, ExtractionStatus::NoSource);
+    assert_eq!(ex.fragments, []);
+}
+
+/// `sniff_png` and `extract_bytes` report the same status for a structural failure of a
+/// `PlantUML` PNG, whatever its source holds.
+#[rstest]
+#[case::bad_source_crc({
+    let mut chunks = vec![ihdr(), text(PLANTUML, HELLO), idat(), iend()];
+    break_crc(&mut chunks, 1);
+    raw(&chunks)
+})]
+#[case::truncated({
+    let mut bytes = png(&[text(PLANTUML, HELLO)]);
+    bytes.truncate(bytes.len() - 20);
+    bytes
+})]
+#[case::two_sources(png(&[text(PLANTUML, HELLO), ztxt(PLANTUML, 0, &zlib(HELLO))]))]
+#[case::with_a_drawio_source(png(&[text(PLANTUML, HELLO), text("mxfile", MXFILE)]))]
+#[case::no_image(raw(&[ihdr(), text(PLANTUML, HELLO), iend()]))]
+fn a_plantuml_png_structural_failure_matches_sniff_png(#[case] bytes: Vec<u8>) {
+    let Err(sniffed) = sniff_png(&bytes) else {
+        panic!("expected a structural failure, got {:?}", sniff_png(&bytes));
+    };
+    let ex = plantuml(&bytes);
+    assert_eq!(ex.status, sniffed);
+    assert!(
+        matches!(sniffed, ExtractionStatus::Malformed(_)),
+        "{sniffed:?}"
+    );
+    assert_eq!(ex.fragments, []);
+}
+
+/// Each fragment of a `PlantUML` PNG carries its label, so the label counts toward the
+/// 16 MiB retained-bytes cap. The source holds 17,000 messages of 1,000 bytes. A fragment
+/// retains its logical name `plantuml.sequence/message[A -> B]` (33 bytes) and, from the
+/// PNG, its text (1,000 bytes). The plain source retains 33 bytes a fragment and passes.
+#[test]
+fn the_carried_plantuml_text_counts_toward_the_retained_byte_budget() {
+    let label = "x".repeat(1_000);
+    let mut src = String::from("@startuml\n");
+    for _ in 0..17_000 {
+        src.push_str("A -> B : ");
+        src.push_str(&label);
+        src.push('\n');
+    }
+    src.push_str("@enduml\n");
+    let plain = slopvac_diagrams::extract(Format::PlantUml, &src, 0);
+    assert_eq!(plain.status, ExtractionStatus::Ok);
+    assert_eq!(plain.fragments.len(), 17_000);
+    let ex = plantuml(&png(&[ztxt(PLANTUML, 0, &zlib(src.as_bytes()))]));
+    match ex.status {
+        ExtractionStatus::BudgetExhausted(hit) => {
+            assert_eq!((hit.cap, hit.limit), ("retained-bytes", 16 * 1024 * 1024));
+        }
+        other => panic!("expected a budget status, got {other:?}"),
+    }
+    // 16,241 fragments of 1,033 bytes fit in 16,777,216 bytes, and one more does not.
+    assert_eq!(ex.fragments.len(), 16_241);
 }

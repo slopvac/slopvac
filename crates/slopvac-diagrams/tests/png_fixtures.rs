@@ -150,3 +150,53 @@ fn the_legacy_excalidraw_png_extracts_its_text_element() {
         )]
     );
 }
+
+/// The `(role, logical, text, span)` of each fragment of a `PlantUML` PNG, after checking the
+/// status, the diagram type and that no fragment is fixable.
+fn plantuml_fragments(
+    bytes: &[u8],
+    format: Format,
+    base: usize,
+) -> Vec<(Role, String, Option<String>, std::ops::Range<usize>)> {
+    let ex = extract_bytes(format, bytes, base);
+    assert_eq!(ex.status, ExtractionStatus::Ok);
+    assert_eq!(ex.diagram.as_deref(), Some("plantuml.sequence"));
+    assert!(ex.fragments.iter().all(|f| !f.fixable()));
+    ex.fragments
+        .into_iter()
+        .map(|f| (f.role, f.logical, f.text, f.span))
+        .collect()
+}
+
+/// Both files hold `Alice -> Bob : Hello there` and `note right: A note`. The 1.2026.10
+/// file keeps its `iTXt` chunk data at bytes 467 to 557, after a `copyleft` chunk. The
+/// 1.2018.8 file keeps its `zTXt` chunk data at bytes 94 to 365, and its source has CRLF
+/// line ends.
+#[rstest]
+#[case::itxt(PLANTUML_ITXT, 467..557)]
+#[case::ztxt(PLANTUML_ZTXT, 94..365)]
+fn each_real_plantuml_png_extracts_its_message_and_note(
+    #[case] bytes: &[u8],
+    #[case] data: std::ops::Range<usize>,
+) {
+    let base = 5;
+    let span = base + data.start..base + data.end;
+    let want = [
+        (
+            Role::Message,
+            "plantuml.sequence/message[Alice -> Bob]".to_string(),
+            Some("Hello there".to_string()),
+            span.clone(),
+        ),
+        (
+            Role::Note,
+            "plantuml.sequence/note[note]".to_string(),
+            Some("A note".to_string()),
+            span,
+        ),
+    ];
+    assert_eq!(plantuml_fragments(bytes, Format::PlantUmlPng, base), want);
+    let sniffed = sniff_png(bytes).unwrap_or_else(|s| panic!("{s:?}"));
+    let format = sniffed.unwrap_or_else(|| panic!("no source found"));
+    assert_eq!(plantuml_fragments(bytes, format, base), want);
+}
