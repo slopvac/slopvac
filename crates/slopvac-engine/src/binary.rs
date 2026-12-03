@@ -686,15 +686,12 @@ impl Engine {
                 // The match range moves to the origin, and `span` becomes the segment's
                 // physical span in the container. Line and column stay in the segment text
                 // (lint-report.md, Positions of a finding with an origin).
-                let (start, end) = match finding.extent.as_mut() {
-                    Some(extent) => {
-                        let local = std::mem::replace(&mut extent.span, physical);
-                        (local.start(), local.end())
-                    }
-                    None => {
-                        let at = line_offset(&linted.lines, finding.start.line());
-                        (at, at)
-                    }
+                let (start, end) = if let Some(extent) = finding.extent.as_mut() {
+                    let local = std::mem::replace(&mut extent.span, physical);
+                    (local.start(), local.end())
+                } else {
+                    let at = line_offset(&linted.lines, finding.start.line());
+                    (at, at)
                 };
                 let range = SegmentRange::new(start, end)
                     .map_err(|e| EngineError::Internal(e.to_string()))?;
