@@ -630,8 +630,8 @@ fn a_resolved_extractor_that_does_not_read_the_format_is_refused() {
     assert!(
         matches!(
             err,
-            EngineError::Unsupported {
-                format: Some("drawio-png")
+            EngineError::ResolvedExtractorNotRead {
+                format: "drawio-png"
             }
         ),
         "{err:?}"

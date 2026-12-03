@@ -28,6 +28,11 @@ pub(crate) fn binary_unsupported(format: Option<&str>) -> EngineText {
         }
     })
 }
+pub(crate) fn binary_resolved_not_read(format: &str) -> EngineText {
+    EngineText::BinaryResolvedNotRead {
+        format: format.into(),
+    }
+}
 pub(crate) fn rule_match(
     rule: &slopvac_model::RuleId,
     source: &slopvac_text::TextError,
@@ -219,6 +224,12 @@ pub(crate) enum EngineText {
     #[code("engine-binary-unsupported")]
     #[text("no extractor reads the {format} format, so the file is not checked")]
     BinaryUnsupported { format: String },
+    /// The extractor the host resolved for a binary format does not list that format.
+    #[code("engine-binary-resolved-not-read")]
+    #[text(
+        "the extractor resolved for the {format} format does not list it, so it is not installed"
+    )]
+    BinaryResolvedNotRead { format: String },
     /// A file handed to the binary pipeline has a name that gives no binary format.
     #[code("engine-binary-not-binary")]
     #[text("the file name gives no binary format, so the file is not a binary input")]

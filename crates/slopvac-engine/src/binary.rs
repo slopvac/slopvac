@@ -597,18 +597,19 @@ impl Engine {
     /// other formats. A second call for the same format replaces the first.
     ///
     /// # Errors
-    /// [`EngineError::Unsupported`] naming `format` when the extractor's
+    /// [`EngineError::ResolvedExtractorNotRead`] naming `format` when the extractor's
     /// [`BinaryExtractor::formats`] does not list it: an extractor that does not read the
-    /// format is not eligible for it (plugin-protocol.md section 5.5.1). The check comes
-    /// before any change, so the extractor that read the format stays in place.
+    /// format is not eligible for it (plugin-protocol.md section 5.5.1). The refusal comes
+    /// before any change, so no registry is altered. The method consumes the engine and
+    /// returns no engine on error, so the caller builds a new one.
     pub fn with_resolved_binary_extractor(
         mut self,
         format: BinaryFormat,
         extractor: Box<dyn BinaryExtractor>,
     ) -> Result<Self, EngineError> {
         if !extractor.formats().contains(&format) {
-            return Err(EngineError::Unsupported {
-                format: Some(format.as_str()),
+            return Err(EngineError::ResolvedExtractorNotRead {
+                format: format.as_str(),
             });
         }
         self.binary.replace(format, Arc::from(extractor));
