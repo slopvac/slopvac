@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Test seams of this crate. Only the dev-dependency below and the `test-support` features of
+# the crates above it enable it, so a release build has none.
+test-support = []
+
 [dependencies]
 # Pinned: 0.2.10 vendors PCRE2 10.46; the rules need >= 10.43 (slopvac-8l4.3.20).
 pcre2-sys = { workspace = true }
@@ -16,6 +21,8 @@ thiserror = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 rstest = { workspace = true }
+# Enables `test-support` for this package's own test and doc builds.
+slopvac-pcre2 = { workspace = true, features = ["test-support"] }
 
 # The workspace sets `unsafe_code = "forbid"`, which no `allow` can override, so this
 # crate cannot inherit the table. It repeats the workspace lints with one change:

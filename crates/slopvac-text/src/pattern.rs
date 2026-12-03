@@ -102,6 +102,16 @@ impl Pattern {
         self.0.is_jit()
     }
 
+    /// Whether [`Pattern::with_jit`] requested the JIT but the pattern runs on the interpreter
+    /// because it has a variable-length lookbehind, where PCRE2's JIT and interpreter
+    /// disagree. False without a JIT request. A test seam: it exists only with the
+    /// `test-support` feature.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn jit_skipped_for_lookbehind(&self) -> bool {
+        self.0.jit_skipped_for_lookbehind()
+    }
+
     /// Byte ranges of every non-overlapping match, left to right.
     pub fn find_all(&self, text: &str) -> Result<Vec<std::ops::Range<usize>>, TextError> {
         Ok(self.0.find_all(text)?)
