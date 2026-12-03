@@ -235,7 +235,7 @@ fn a_one_segment_container_matches_the_text_path_for_the_same_text() {
             .collect::<Vec<_>>()
     };
     assert_eq!(key(&binary), key(&plain));
-    assert!(!binary.findings.is_empty());
+    assert_ne!(binary.findings.len(), 0);
     assert_eq!(binary.words, plain.words);
     assert_eq!(binary.score, plain.score);
     assert_eq!(binary.gate, plain.gate);
@@ -250,8 +250,8 @@ fn an_empty_container_is_a_document_with_no_words_and_no_findings() {
         Vec::new(),
     )));
     assert_eq!((doc.words, doc.findings.len()), (0, 0));
-    assert!(doc.unchecked.is_empty());
-    assert!(notices.is_empty());
+    assert_eq!(doc.unchecked.len(), 0);
+    assert_eq!(notices.len(), 0);
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn a_no_source_container_is_empty_with_its_notice_decided_by_the_name() {
     // A docx name promises no source, so the notice is info and the run stays complete.
     let (doc, notices) = lint_docx(no_source());
     assert_eq!((doc.words, doc.findings.len()), (0, 0));
-    assert!(doc.unchecked.is_empty());
+    assert_eq!(doc.unchecked.len(), 0);
     assert_eq!(codes(&notices), [("binary-no-source", NoticeLevel::Info)]);
     // A .drawio.png promises one, so the document is unchecked.
     let doc = Engine::new(vec![ruleset(vec![category("cat", &[dull()])])], settings())
@@ -312,7 +312,7 @@ fn skipped_parts_are_info_notices_naming_the_part() {
         vec![Unsupported::new("word/embeddings/oleObject1.bin")],
     ));
     let (doc, notices) = lint_docx(reply);
-    assert!(doc.unchecked.is_empty());
+    assert_eq!(doc.unchecked.len(), 0);
     assert_eq!(
         codes(&notices),
         [("extract-unsupported", NoticeLevel::Info)]
@@ -368,7 +368,7 @@ fn output_the_validator_refuses_leaves_the_document_unchecked() {
         codes(&doc.unchecked),
         [("extract-output-invalid", NoticeLevel::Warning)]
     );
-    assert!(doc.findings.is_empty());
+    assert_eq!(doc.findings.len(), 0);
 }
 
 #[test]
@@ -496,7 +496,7 @@ fn bytes_that_disagree_with_the_name_are_a_format_mismatch() {
             [("binary-format-mismatch", NoticeLevel::Warning)],
             "{path}"
         );
-        assert!(notices.is_empty());
+        assert_eq!(notices.len(), 0);
         assert_eq!((doc.words, doc.findings.len()), (0, 0));
     }
 }
@@ -524,7 +524,7 @@ fn an_office_name_on_a_compound_file_is_encrypted() {
 #[test]
 fn a_plain_png_without_a_source_is_an_info_notice() {
     let (doc, notices) = detect("figure.PNG", &png_without_source()).unwrap();
-    assert!(doc.unchecked.is_empty());
+    assert_eq!(doc.unchecked.len(), 0);
     assert_eq!(codes(&notices), [("binary-no-source", NoticeLevel::Info)]);
     assert_eq!(notices[0].path.as_deref(), Some("figure.PNG"));
 }
@@ -538,7 +538,7 @@ fn a_malformed_plain_png_leaves_the_document_unchecked() {
         codes(&doc.unchecked),
         [("extract-malformed", NoticeLevel::Warning)]
     );
-    assert!(notices.is_empty());
+    assert_eq!(notices.len(), 0);
 }
 
 // --- The built-in PNG adapter, on a real draw.io file ---
@@ -550,7 +550,7 @@ fn a_drawio_png_lints_each_label_with_its_origin() {
         let (doc, _) = engine(&rules)
             .lint_binary(&BinaryInput::new(path, SYNTHETIC_DRAWIO))
             .unwrap();
-        assert!(doc.unchecked.is_empty(), "{path}: {:?}", doc.unchecked);
+        assert_eq!(doc.unchecked.len(), 0, "{path}: {:?}", doc.unchecked);
         assert_eq!(origins(&doc), [("s3".to_owned(), 0, 5)], "{path}");
         let origin = doc.findings[0].origin.as_ref().unwrap();
         assert_eq!(origin.locator().as_str(), "drawio/Page-1/edge[4]");
