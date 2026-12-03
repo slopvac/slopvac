@@ -62,28 +62,22 @@ enum Line {
     Open,
 }
 
-/// Each line of `doc`, split as `str::lines` splits it, with how `CommonMark` reads it.
+/// Each line of `doc`, without its line break, with how `CommonMark` reads it. `CommonMark` ends a
+/// line at LF, CRLF or a bare CR, so every break becomes one LF before the parser reads the
+/// text, and the parser's offsets, the line index and the split see the same lines. Line `n`
+/// here is line `n` of `doc`.
 /// `pulldown-cmark` decides the block structure: a line is a heading, code or HTML where its
 /// offset events say so, and every other line is open. Only a heading with no open tag around
 /// it counts, so a heading in a block quote, a list item or any other container never opens or
 /// ends a section.
-fn lines(doc: &str) -> Vec<(&str, Line)> {
+fn lines(doc: &str) -> Vec<(String, Line)> {
+    use frontmatter_spans::LineIndex;
     use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
+    let doc = doc.replace("\r\n", "\n").replace('\r', "\n");
+    let index = LineIndex::new(&doc);
+    let line_of = |offset: usize| index.line_col(offset).line - 1;
     let chunks: Vec<&str> = doc.split_inclusive('\n').collect();
-    let starts: Vec<usize> = chunks
-        .iter()
-        .scan(0, |offset, chunk| {
-            let start = *offset;
-            *offset += chunk.len();
-            Some(start)
-        })
-        .collect();
-    let line_of = |offset: usize| {
-        starts
-            .partition_point(|&start| start <= offset)
-            .saturating_sub(1)
-    };
     let mut kinds = vec![Line::Open; chunks.len()];
     // The line, level and inline text of the open heading, and whether it is an ATX heading:
     // one line, where a setext heading takes two.
@@ -91,7 +85,7 @@ fn lines(doc: &str) -> Vec<(&str, Line)> {
     // The tags open around the current event. A container holds a heading only through its
     // start and end tags, and no leaf block holds one.
     let mut depth = 0_usize;
-    for (event, range) in Parser::new_ext(doc, Options::ENABLE_TABLES).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&doc, Options::ENABLE_TABLES).into_offset_iter() {
         let first = line_of(range.start);
         let last = line_of(range.end.saturating_sub(1).max(range.start));
         let top_level = depth == 0;
@@ -108,6 +102,14 @@ fn lines(doc: &str) -> Vec<(&str, Line)> {
             Event::Text(text) | Event::Code(text) => {
                 if let Some((_, _, title, _)) = heading.as_mut() {
                     title.push_str(&text);
+                }
+                None
+            }
+            // A break stays in the title, so a heading over two lines never equals a title on
+            // one.
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some((_, _, title, _)) = heading.as_mut() {
+                    title.push('\n');
                 }
                 None
             }
@@ -128,14 +130,16 @@ fn lines(doc: &str) -> Vec<(&str, Line)> {
             kinds.fill(Line::Hidden);
         }
     }
-    chunks.into_iter().map(content).zip(kinds).collect()
+    chunks
+        .into_iter()
+        .map(|chunk| content(chunk).to_owned())
+        .zip(kinds)
+        .collect()
 }
 
-/// A source chunk without its line break.
+/// A source chunk without its line feed.
 fn content(chunk: &str) -> &str {
-    chunk
-        .strip_suffix('\n')
-        .map_or(chunk, |line| line.strip_suffix('\r').unwrap_or(line))
+    chunk.strip_suffix('\n').unwrap_or(chunk)
 }
 
 /// Whether `line`, without the trailing `blanks`, ends in a run of `#` that a blank precedes.
@@ -187,6 +191,7 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
     let mut inside = false;
     let mut heading = false;
     for (line, kind) in lines(doc) {
+        let line = line.as_str();
         // Code and the rest of an HTML block decide nothing. Inside a block, the raw text
         // between the markers is kept, fences included.
         if kind == Line::Hidden {
@@ -262,7 +267,7 @@ pub fn section_text(doc: &str, section: &Section) -> Option<String> {
                 }
             }
             (_, Some(found)) => {
-                found.push_str(line);
+                found.push_str(&line);
                 found.push('\n');
             }
             (_, None) => {}

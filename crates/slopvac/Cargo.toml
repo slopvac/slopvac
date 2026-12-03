@@ -69,6 +69,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 [dev-dependencies]
 assert_cmd = "2.2.2"
 flate2.workspace = true
+# The line index of the shared `doc_blocks` scanner, which docs/engineering.md names.
+frontmatter-spans.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
 minisign.workspace = true
