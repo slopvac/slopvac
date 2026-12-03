@@ -112,6 +112,27 @@ fn a_mimetype_in_another_case_is_not_a_marker() {
 }
 
 #[test]
+fn an_epub_marker_is_kept_when_content_types_do_not_parse() {
+    let bytes = written(&[
+        ("mimetype", b"application/epub+zip", Stored),
+        ("[Content_Types].xml", b"<Types", Stored),
+    ]);
+    let markers = probe_markers(&bytes, &Limits::default()).expect("probe");
+    assert_eq!(markers.mimetype(), Some("application/epub+zip"));
+    assert!(markers.has_content_types());
+    assert_eq!(markers.main_content_type(), None);
+}
+
+#[test]
+fn a_main_part_suffix_in_another_case_is_counted() {
+    let mixed = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.Main+XML";
+    let types = content_types(&[mixed]);
+    let bytes = written(&[("[Content_Types].xml", &types, Stored)]);
+    let markers = probe_markers(&bytes, &Limits::default()).expect("probe");
+    assert_eq!(markers.main_content_type(), Some(mixed));
+}
+
+#[test]
 fn content_types_with_a_dtd_are_refused() {
     let part = br#"<?xml version="1.0"?><!DOCTYPE Types [<!ENTITY x "x">]><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#;
     let bytes = written(&[("[Content_Types].xml", part, Stored)]);
@@ -158,12 +179,19 @@ fn the_probe_inflates_no_other_entry() {
         "word/document.xml",
         8 << 20,
         &[
-            ("mimetype", b"application/epub+zip", Stored),
+            (
+                "mimetype",
+                b"application/vnd.oasis.opendocument.text",
+                Stored,
+            ),
             ("[Content_Types].xml", &types, Deflated),
         ],
     );
     let markers = probe_markers(&bytes, &Limits::default()).expect("probe");
-    assert_eq!(markers.mimetype(), Some("application/epub+zip"));
+    assert_eq!(
+        markers.mimetype(),
+        Some("application/vnd.oasis.opendocument.text")
+    );
     assert_eq!(markers.main_content_type(), Some(DOCX_MAIN));
 }
 
