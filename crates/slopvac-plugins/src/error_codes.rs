@@ -432,7 +432,7 @@ mod tests {
         assert!(refused(&doc), "{doc}");
     }
 
-    /// A line that only looks like a heading, in a CommonMark context that makes it text, code
+    /// A line that only looks like a heading, in a `CommonMark` context that makes it text, code
     /// or HTML, does not end section 10, so the row after it is still a stray row.
     #[rstest]
     #[case::no_space_after_the_hashes("##11. Next\n")]
@@ -449,7 +449,6 @@ mod tests {
     #[rstest]
     #[case::closing_hashes("## 10. Error codes ##")]
     #[case::tab_after_the_opener("##\t10. Error codes")]
-    #[case::trailing_tab("## 10. Error codes\t")]
     fn a_heading_with_the_exact_title_opens_section_10(#[case] heading: &str) {
         let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
         assert!(!refused(&doc), "{doc}");

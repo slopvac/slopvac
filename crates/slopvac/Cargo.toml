@@ -74,6 +74,8 @@ jsonschema.workspace = true
 minisign.workspace = true
 predicates = "3.1.4"
 proptest.workspace = true
+# Reads the block structure of policies.md section 3.5 in the shared `doc_blocks` scanner.
+pulldown-cmark.workspace = true
 roxmltree.workspace = true
 rstest.workspace = true
 # The TM-19 test compares the JSON text of each request value as written.
