@@ -19,9 +19,10 @@
 
 use std::collections::HashSet;
 
-use slopvac_extract::{BinaryFormat, DeclineReason, Failure};
+use slopvac_extract::{BinaryFormat, Failure};
 
-use super::opc::{Opc, Part, Relationships, Target, broken, elements};
+use super::ids::IdSet;
+use super::opc::{Opc, Part, REL, Relationships, Target, broken, elements};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::xml::{Document, Element, Node, parse_xml};
@@ -32,13 +33,8 @@ const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 /// The markup compatibility namespace.
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-/// The prefix of every transitional relationship type.
-const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 /// The relationships namespace, which holds `r:id`.
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-/// The main document relationship of a Strict package, which this reader declines.
-const STRICT_DOCUMENT: &str =
-    "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
 
 /// The content types of `WordprocessingML` parts that hold no prose: styles, settings,
 /// numbering, fonts and comment metadata without text.
@@ -72,45 +68,6 @@ fn part_type(kind: &str) -> String {
     format!("application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml")
 }
 
-#[cfg(test)]
-thread_local! {
-    /// The paragraph id probes and comparisons made so far, for the tests that bound them.
-    static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// Count one paragraph id probe or comparison. A no-op outside tests.
-#[cfg_attr(
-    not(test),
-    expect(
-        clippy::missing_const_for_fn,
-        reason = "the test build updates a thread-local counter"
-    )
-)]
-fn work() {
-    #[cfg(test)]
-    WORK.with(|w| w.set(w.get().saturating_add(1)));
-}
-
-/// A paragraph id that a locator of the part used. Each comparison of two ids counts as
-/// [`work`].
-#[derive(Debug)]
-struct ParaId(String);
-
-impl PartialEq for ParaId {
-    fn eq(&self, other: &Self) -> bool {
-        work();
-        self.0 == other.0
-    }
-}
-
-impl Eq for ParaId {}
-
-impl std::hash::Hash for ParaId {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.hash(state);
-    }
-}
-
 /// Read a docx package of `format` into `out`.
 pub(crate) fn read(
     format: BinaryFormat,
@@ -120,18 +77,7 @@ pub(crate) fn read(
 ) -> Result<(), Failure> {
     let main_type = format.main_content_type().ok_or(Failure::Malformed)?;
     let mut opc = Opc::open(bytes, limits)?;
-    let office_document = format!("{REL}officeDocument");
-    let root = opc.relationships("", &[&office_document, STRICT_DOCUMENT])?;
-    let Some(main) = root.of(&office_document).next() else {
-        if root.of(STRICT_DOCUMENT).next().is_some() {
-            return Err(Failure::Declined(DeclineReason::VariantUnsupported));
-        }
-        return Err(broken().into());
-    };
-    let Target::Internal(main) = root.target(main) else {
-        return Err(broken().into());
-    };
-    let part = opc.part(&main, main_type)?;
+    let (main, part) = opc.main_part(main_type)?;
     let kinds: Vec<String> = RELATED
         .iter()
         .map(|(kind, ..)| format!("{REL}{kind}"))
@@ -169,10 +115,7 @@ pub(crate) fn read(
             walk(&part, &doc, doc.root(), role, out)?;
         }
     }
-    for entry in opc.unread(QUIET) {
-        out.skip(entry)?;
-    }
-    Ok(())
+    opc.unread(QUIET, out)
 }
 
 /// Parse `part` and check that its root is `w:<root>`.
@@ -197,7 +140,7 @@ fn walk(
         part,
         out,
         paragraphs: paragraph_starts(doc),
-        ids: HashSet::new(),
+        ids: IdSet::default(),
     };
     walk.block(container, role)
 }
@@ -272,15 +215,14 @@ struct Walk<'w> {
     out: &'w mut Output,
     paragraphs: Vec<usize>,
     /// The paragraph ids this part has used in a locator.
-    ids: HashSet<ParaId>,
+    ids: IdSet,
 }
 
 impl Walk<'_> {
     /// Claim the paragraph id `id` for a locator: true when no earlier segment of the part
     /// used it.
     fn claim(&mut self, id: &str) -> bool {
-        work();
-        self.ids.insert(ParaId(id.to_owned()))
+        self.ids.claim(id)
     }
 
     /// Read the block content of `container`: paragraphs, tables and the elements that
@@ -482,7 +424,8 @@ mod tests {
     use slopvac_extract::{BinaryFormat, Extraction, Reply};
     use zip::write::{SimpleFileOptions, ZipWriter};
 
-    use super::{R, REL, W, W14, WORK};
+    use super::{R, REL, W, W14};
+    use crate::ooxml::ids::WORK;
     use crate::ooxml::opc::RESOLVED;
 
     /// A docx whose main part holds `body` and has the relationships `rels`, with the

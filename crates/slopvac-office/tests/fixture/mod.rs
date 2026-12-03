@@ -14,6 +14,7 @@ use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
 pub mod docx;
+pub mod pptx;
 
 /// A container that the `zip` writer builds, one `(name, data, method)` per entry.
 pub fn written(entries: &[(&str, &[u8], CompressionMethod)]) -> Vec<u8> {

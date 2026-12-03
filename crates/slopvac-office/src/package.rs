@@ -52,6 +52,26 @@ fn wide(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The entry name comparisons and index probes made so far, for the tests that bound
+    /// the work of finding entries.
+    pub(crate) static LOOKUPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count one entry name comparison or index probe. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+pub(crate) fn looked() {
+    #[cfg(test)]
+    LOOKUPS.with(|l| l.set(l.get().saturating_add(1)));
+}
+
 impl<'a> Package<'a> {
     /// Open the container in `bytes` under `limits`.
     ///
@@ -111,23 +131,36 @@ impl<'a> Package<'a> {
         self.read
     }
 
-    /// The checked entry whose raw name is `name`.
-    fn find(&self, name: &[u8]) -> Option<&Entry> {
+    /// The index, in central directory order, of the entry whose raw name is `name`. Each
+    /// call scans the entries; a reader that looks up many names indexes them once.
+    fn find(&self, name: &[u8]) -> Option<usize> {
+        let bytes = self.bytes;
+        self.entries.iter().position(|e| {
+            looked();
+            bytes.get(e.name.clone()) == Some(name)
+        })
+    }
+
+    /// The raw name of the entry at `index` in central directory order.
+    pub(crate) fn name(&self, index: usize) -> Option<&'a [u8]> {
         let bytes = self.bytes;
         self.entries
-            .iter()
-            .find(|e| bytes.get(e.name.clone()) == Some(name))
+            .get(index)
+            .and_then(|e| bytes.get(e.name.clone()))
     }
 
     /// The compression method and declared size of the entry whose raw name is `name`.
     pub(crate) fn shape(&self, name: &[u8]) -> Option<(u16, u64)> {
-        self.find(name).map(|e| (e.method, e.declared))
+        self.find(name)
+            .and_then(|i| self.entries.get(i))
+            .map(|e| (e.method, e.declared))
     }
 
-    /// Where the stored or compressed data of the entry whose raw name is `name` sits in
-    /// the input, and whether it is stored.
-    pub(crate) fn data_span(&self, name: &[u8]) -> Option<(Range<usize>, bool)> {
-        self.find(name)
+    /// Where the stored or compressed data of the entry at `index` sits in the input, and
+    /// whether it is stored.
+    pub(crate) fn data_span(&self, index: usize) -> Option<(Range<usize>, bool)> {
+        self.entries
+            .get(index)
             .map(|e| (e.data.clone(), e.method == STORED))
     }
 
@@ -144,9 +177,16 @@ impl<'a> Package<'a> {
     /// compressed size its headers declare: bytes after the stream would hide the true
     /// ratio.
     pub fn read(&mut self, name: &[u8]) -> Result<Option<Vec<u8>>> {
-        let Some(entry) = self.find(name).cloned() else {
-            return Ok(None);
-        };
+        match self.find(name) {
+            Some(index) => self.read_at(index).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Read the entry at `index` in central directory order, under the limits and checks
+    /// of [`Package::read`]. An index past the last entry is a broken structure.
+    pub(crate) fn read_at(&mut self, index: usize) -> Result<Vec<u8>> {
+        let entry = self.entries.get(index).cloned().ok_or_else(broken)?;
         let limits = self.limits;
         if entry.declared > limits.entry_bytes {
             return Err(ReadError::budget(Budget::Entry, limits.entry_bytes));
@@ -169,7 +209,7 @@ impl<'a> Package<'a> {
         if crc.sum() != entry.crc {
             return Err(broken());
         }
-        Ok(Some(out))
+        Ok(out)
     }
 
     /// Inflate the compressed `data` of `entry` under the read limits.
