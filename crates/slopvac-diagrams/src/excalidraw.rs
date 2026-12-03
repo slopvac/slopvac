@@ -267,6 +267,15 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_token_in_an_ignored_field_is_malformed() {
+        let src = r#"{"type":"excalidraw","appState":oops,"elements":[{"type":"text","id":"t","text":"x"}]}"#;
+        assert_eq!(
+            extract(Format::Excalidraw, src, 0),
+            Extraction::failed(ExtractionStatus::Malformed("invalid JSON"))
+        );
+    }
+
+    #[test]
     fn a_scene_without_elements_is_malformed() {
         assert_eq!(
             extract(Format::Excalidraw, "{}", 0).status,

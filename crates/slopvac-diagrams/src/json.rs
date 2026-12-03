@@ -216,4 +216,30 @@ mod tests {
         assert!(parse(&"[".repeat(500)).is_none());
         assert!(parse("{} x").is_none());
     }
+
+    #[test]
+    fn rejects_a_bare_token_that_is_not_a_literal_or_a_number() {
+        for token in [
+            "oops", "1.2.3", "-", "01", "1.", ".5", "nul", "True", "1e", "+1",
+        ] {
+            let src = format!(r#"{{"a":{token}}}"#);
+            assert!(parse(&src).is_none(), "{src}");
+            assert!(parse(&format!("[{token}]")).is_none(), "[{token}]");
+        }
+    }
+
+    #[test]
+    fn reads_the_literals_and_rfc_8259_numbers() {
+        for token in ["null", "0", "-0", "12", "1e5", "1.5E-3", "-2.25e+10"] {
+            let src = format!(r#"{{"a":{token}}}"#);
+            assert!(
+                matches!(parse(&src).unwrap().get("a"), Some(Json::Other)),
+                "{src}"
+            );
+        }
+        assert!(
+            matches!(parse("[true]"), Some(Json::Arr(v)) if matches!(v[..], [Json::Bool(true)]))
+        );
+        assert!(matches!(parse("false"), Some(Json::Bool(false))));
+    }
 }

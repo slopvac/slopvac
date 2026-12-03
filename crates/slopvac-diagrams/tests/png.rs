@@ -696,6 +696,21 @@ fn an_excalidraw_wrapper_yields_the_scene_text_at_the_chunk_span(#[case] value: 
 #[case::inflated_not_utf8(wrapper(COMPRESSED, &zlib(b"{\xff}")), "input is not valid UTF-8")]
 #[case::uncompressed_not_utf8(wrapper(UNCOMPRESSED, b"{\xff}"), "input is not valid UTF-8")]
 #[case::scene_not_json(wrapper(COMPRESSED, &zlib(b"{oops")), "invalid JSON")]
+#[case::bare_token_in_an_ignored_wrapper_field(
+    wrapper(r#""encoding":"bstring","compressed":false,"extra":oops"#, SCENE),
+    "Excalidraw PNG text is not JSON"
+)]
+#[case::bare_token_in_an_ignored_scene_field(
+    wrapper(
+        COMPRESSED,
+        &zlib(br#"{"type":"excalidraw","appState":oops,"elements":[{"type":"text","id":"t1","text":"Hello"}]}"#)
+    ),
+    "invalid JSON"
+)]
+#[case::bad_number_in_an_ignored_legacy_field(
+    br#"{"type":"excalidraw","version":1.2.3,"elements":[]}"#.to_vec(),
+    "Excalidraw PNG text is not JSON"
+)]
 fn a_bad_excalidraw_wrapper_is_malformed(#[case] value: Vec<u8>, #[case] reason: &'static str) {
     let ex = excalidraw(&value);
     assert_eq!(ex.status, ExtractionStatus::Malformed(reason));
