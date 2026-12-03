@@ -541,50 +541,68 @@ mod tests {
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
     use crate::ooxml::ids::WORK;
+    use crate::package::LOOKUPS;
 
-    /// A pptx with one slide whose shape tree holds `shapes`, stored uncompressed.
-    fn pptx(shapes: &str) -> Vec<u8> {
+    /// A pptx with `slides` slides whose shape trees each hold `shapes`, stored
+    /// uncompressed.
+    fn deck(slides: u32, shapes: &str) -> Vec<u8> {
         let main = BinaryFormat::Pptx.main_content_type().expect("a main type");
         let slide = part_type("slide");
-        let types = format!(
-            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="{main}"/><Override PartName="/ppt/slides/slide1.xml" ContentType="{slide}"/></Types>"#
-        );
+        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let (mut overrides, mut slide_rels, mut list) =
+            (String::new(), String::new(), String::new());
+        let mut entries = Vec::new();
+        for n in 1..=slides {
+            write!(
+                overrides,
+                r#"<Override PartName="/ppt/slides/slide{n}.xml" ContentType="{slide}"/>"#
+            )
+            .expect("write to a String");
+            write!(
+                slide_rels,
+                r#"<Relationship Id="s{n}" Type="{r}/slide" Target="slides/slide{n}.xml"/>"#
+            )
+            .expect("write to a String");
+            write!(list, r#"<p:sldId id="{}" r:id="s{n}"/>"#, 255 + n).expect("write to a String");
+            entries.push((
+                format!("ppt/slides/slide{n}.xml"),
+                format!(
+                    r#"<p:sld xmlns:p="{P}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:sld>"#
+                ),
+            ));
+        }
         let rels = |inner: &str| {
             format!(
                 r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
             )
         };
-        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-        let entries = [
-            ("[Content_Types].xml", types),
+        let head = [
             (
-                "_rels/.rels",
+                "[Content_Types].xml".to_owned(),
+                format!(
+                    r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="{main}"/>{overrides}</Types>"#
+                ),
+            ),
+            (
+                "_rels/.rels".to_owned(),
                 rels(&format!(
                     r#"<Relationship Id="r" Type="{r}/officeDocument" Target="ppt/presentation.xml"/>"#
                 )),
             ),
             (
-                "ppt/_rels/presentation.xml.rels",
-                rels(&format!(
-                    r#"<Relationship Id="s1" Type="{r}/slide" Target="slides/slide1.xml"/>"#
-                )),
+                "ppt/_rels/presentation.xml.rels".to_owned(),
+                rels(&slide_rels),
             ),
             (
-                "ppt/presentation.xml",
+                "ppt/presentation.xml".to_owned(),
                 format!(
-                    r#"<p:presentation xmlns:p="{P}" xmlns:r="{r}"><p:sldIdLst><p:sldId id="256" r:id="s1"/></p:sldIdLst></p:presentation>"#
-                ),
-            ),
-            (
-                "ppt/slides/slide1.xml",
-                format!(
-                    r#"<p:sld xmlns:p="{P}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree>{shapes}</p:spTree></p:cSld></p:sld>"#
+                    r#"<p:presentation xmlns:p="{P}" xmlns:r="{r}"><p:sldIdLst>{list}</p:sldIdLst></p:presentation>"#
                 ),
             ),
         ];
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, data) in entries {
+        for (name, data) in head.into_iter().chain(entries) {
             writer.start_file(name, options).expect("start entry");
             writer.write_all(data.as_bytes()).expect("write entry");
         }
@@ -612,7 +630,7 @@ mod tests {
         };
         run(
             BinaryFormat::Pptx,
-            &pptx(shapes),
+            &deck(1, shapes),
             &Limits::default(),
             budget,
         )
@@ -639,6 +657,34 @@ mod tests {
                 "work {large} for 4,000 shapes after {small} for 2,000"
             );
         }
+    }
+
+    /// The entry lookups that reading a deck of `n` slides took.
+    fn lookups(n: u32) -> u64 {
+        let bytes = deck(n, &shapes(1, |_| 4));
+        LOOKUPS.with(|l| l.set(0));
+        let extraction = run(
+            BinaryFormat::Pptx,
+            &bytes,
+            &Limits::default(),
+            OutputLimits::CONTRACT,
+        )
+        .expect("a read result");
+        assert_eq!(extraction.segments.len(), n as usize);
+        LOOKUPS.with(std::cell::Cell::get)
+    }
+
+    /// Each part lookup is one index probe, so the lookups double with the slides. A scan
+    /// of the entries for each lookup would make about n² comparisons, which quadruple.
+    #[test]
+    fn entry_lookup_work_grows_linearly_with_the_slides() {
+        let small = lookups(500);
+        let large = lookups(1_000);
+        assert!(small <= 8 * 500, "{small} lookups for 500 slides");
+        assert!(
+            large <= 3 * small,
+            "{large} lookups for 1,000 slides after {small} for 500"
+        );
     }
 
     #[test]

@@ -169,19 +169,31 @@ pub(crate) struct Opc<'a> {
     limits: Limits,
     defaults: HashMap<String, String>,
     overrides: HashMap<String, String>,
-    /// The entry names read so far, ASCII lower-cased.
-    read: HashSet<String>,
+    /// The index of each entry by its raw name, ASCII lower-cased: one copy of each name,
+    /// which [`Limits::zip_directory_bytes`] and [`Limits::zip_entries`] bound. A lookup
+    /// is one probe, so reading a part per slide costs no scan of the entries each.
+    index: HashMap<Vec<u8>, usize>,
+    /// The indices of the entries read so far.
+    read: HashSet<usize>,
 }
 
 impl<'a> Opc<'a> {
     /// Open the package in `bytes` and read its content types.
     pub(crate) fn open(bytes: &'a [u8], limits: &Limits) -> Result<Self> {
         let package = Package::open(bytes, limits)?;
+        let mut index = HashMap::with_capacity(package.len());
+        for (i, raw) in package.names().enumerate() {
+            // The package refuses two names that differ only in ASCII case.
+            if index.insert(raw.to_ascii_lowercase(), i).is_some() {
+                return Err(broken());
+            }
+        }
         let mut opc = Self {
             package,
             limits: *limits,
             defaults: HashMap::new(),
             overrides: HashMap::new(),
+            index,
             read: HashSet::new(),
         };
         let types = opc.raw("[Content_Types].xml")?.ok_or_else(broken)?;
@@ -286,8 +298,9 @@ impl<'a> Opc<'a> {
         if !declared.eq_ignore_ascii_case(content_type) {
             return Err(broken());
         }
-        let stored = self.entry(name).ok_or_else(broken)?;
-        let (data, is_stored) = self.package.data_span(stored).ok_or_else(broken)?;
+        let at = self.entry(name).ok_or_else(broken)?;
+        let stored = self.package.name(at).ok_or_else(broken)?;
+        let (data, is_stored) = self.package.data_span(at).ok_or_else(broken)?;
         let bytes = self.raw(name)?.ok_or_else(broken)?;
         Ok(Part {
             name: String::from_utf8_lossy(stored).into_owned(),
@@ -331,11 +344,11 @@ impl<'a> Opc<'a> {
         quiet: &[&str],
         out: &mut Output,
     ) -> std::result::Result<(), Failure> {
-        for raw in self.package.names().filter(|raw| !raw.ends_with(b"/")) {
-            let name = String::from_utf8_lossy(raw);
-            if self.read.contains(&name.to_ascii_lowercase()) {
+        for (i, raw) in self.package.names().enumerate() {
+            if raw.ends_with(b"/") || self.read.contains(&i) {
                 continue;
             }
+            let name = String::from_utf8_lossy(raw);
             let content_type = self.content_type(&name);
             let silent = content_type.is_some_and(|t| {
                 t.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("image/"))
@@ -357,21 +370,22 @@ impl<'a> Opc<'a> {
         self.entry(name).is_some()
     }
 
-    /// The stored name of the entry `name`, compared ASCII case-insensitively as part names
-    /// are. The package refuses two names that differ only in case.
-    fn entry(&self, name: &str) -> Option<&'a [u8]> {
-        self.package
-            .names()
-            .find(|raw| raw.eq_ignore_ascii_case(name.as_bytes()))
+    /// The index of the entry `name`, compared ASCII case-insensitively as part names are:
+    /// one probe of the name index.
+    fn entry(&self, name: &str) -> Option<usize> {
+        crate::package::looked();
+        self.index
+            .get(name.as_bytes().to_ascii_lowercase().as_slice())
+            .copied()
     }
 
     /// Read the entry `name` under the package limits and mark it read.
     fn raw(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
-        let Some(stored) = self.entry(name) else {
+        let Some(at) = self.entry(name) else {
             return Ok(None);
         };
-        self.read.insert(name.to_ascii_lowercase());
-        self.package.read(stored)
+        self.read.insert(at);
+        self.package.read_at(at).map(Some)
     }
 }
 
