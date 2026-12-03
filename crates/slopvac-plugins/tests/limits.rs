@@ -182,12 +182,14 @@ fn tm5_an_allocation_loop_ends_at_the_wall_clock_cap_with_a_diagnostic() {
     assert!(err.to_string().contains("wall-clock cap"), "{err}");
 }
 
-/// The ids of the processes in process group `pgid`.
+/// The ids of the processes in process group `pgid`. A `ps` that fails
+/// fails the test, so an unreadable table never reads as an empty group.
 fn members(pgid: i32) -> Vec<i32> {
     let out = std::process::Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,pgid="])
         .output()
-        .unwrap();
+        .expect("cannot run ps");
+    assert!(out.status.success(), "ps failed: {}", out.status);
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| {
@@ -204,8 +206,16 @@ fn members(pgid: i32) -> Vec<i32> {
 fn tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies() {
     let mut c = cfg();
     c.caps.wall_clock = LOOP_CAP;
-    let (dir, p) = start_logged("tm5-fork", "fork-loop", &c);
+    let dir = scratch("tm5-fork");
     let pidfile = dir.join("pids");
+    // Every fork inherits the marker, so the owner can end a survivor, on
+    // unwind too. The leftover check reads the process group by id, so a
+    // fork whose marker the owner cannot see still counts.
+    let marker = Marker::new("tm5-fork");
+    let _owner = marker.owner();
+    let mut s = spec_with("fork-loop", &json!({}), Some(&pidfile), decl());
+    marker.mark(&mut s);
+    let p = Plugin::start(&s, &c, &Allow).expect("plugin starts");
     let group = pids_n(&beside(&pidfile, ".leader"), 1)[0];
     let err = failure_within(&p, NO_HANG).expect("the fork loop was not ended");
     // Written after the first fork.
@@ -216,12 +226,14 @@ fn tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies() {
         std::thread::sleep(Duration::from_millis(50));
         left = members(group);
     }
-    end(&left);
+    let ended = marker.end_all(Duration::from_secs(10));
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(looped, "the cap fired before the loop started");
     assert_eq!(err.slopvac_code(), "plugin-timeout", "{err}");
     assert!(err.to_string().contains("wall-clock cap"), "{err}");
     assert!(left.is_empty(), "forks {left:?} survived");
+    let ended = ended.expect("the owner could not end the marked processes");
+    assert!(ended.is_empty(), "the owner could not end {ended:?}");
 }
 
 /// A loader hook that writes, for each process it loads into, that process's

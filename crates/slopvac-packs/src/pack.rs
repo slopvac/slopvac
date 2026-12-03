@@ -28,9 +28,9 @@ pub struct LoadedPack {
     rules: RuleSet,
     genres: Vec<(PackPath, GenreFile)>,
     taggers: Vec<TaggerSpec>,
-    tagger_paths: Vec<PackPath>,
     styles: Vec<(PackPath, String)>,
     configs: Vec<(PackPath, String)>,
+    prime: Vec<(PackPath, String)>,
     pub(crate) bytes: u64,
     pub(crate) pattern_bytes: u64,
 }
@@ -95,6 +95,18 @@ impl Reader<'_> {
         paths
             .iter()
             .map(|p| {
+                // A source that holds the bytes already says their length, so both byte budgets
+                // are charged before the file is decoded: a file past what is left of a budget is
+                // refused by that budget, whatever its bytes are. A file over the cap of its kind
+                // is left to the read, which refuses it under the cap's own code.
+                let kind_cap = match cap {
+                    FileCap::None | FileCap::Rules => slopvac_rules::MAX_RULE_FILE_BYTES,
+                    FileCap::Style => slopvac_styles::MAX_STYLE_BYTES,
+                };
+                let known = self.source.byte_len(p).filter(|&len| len <= kind_cap);
+                if let Some(len) = known {
+                    self.charge(len)?;
+                }
                 let text = match cap {
                     FileCap::None => self.source.read(p)?,
                     FileCap::Rules => self
@@ -111,15 +123,21 @@ impl Reader<'_> {
                             other => other,
                         })?,
                 };
-                let len = text.len() as u64;
-                self.bytes = self.bytes.saturating_add(len);
-                if self.bytes > self.budget.limits().pack_bytes {
-                    return Err(refusal(PackBudget::Bytes, self.budget.limits().pack_bytes));
+                if known.is_none() {
+                    self.charge(text.len() as u64)?;
                 }
-                self.budget.charge_bytes(len)?;
                 Ok((p.clone(), text))
             })
             .collect()
+    }
+
+    /// Count `len` bytes against the per-pack and the run byte budget.
+    fn charge(&mut self, len: u64) -> Result<(), PackError> {
+        self.bytes = self.bytes.saturating_add(len);
+        if self.bytes > self.budget.limits().pack_bytes {
+            return Err(refusal(PackBudget::Bytes, self.budget.limits().pack_bytes));
+        }
+        self.budget.charge_bytes(len)
     }
 }
 
@@ -224,16 +242,18 @@ impl LoadedPack {
         let (text, bytes) = Self::manifest_text(source, budget)?;
         budget.charge_bytes(bytes)?;
         let manifest = Self::parse_manifest(&text, origin)?;
-        Self::load_rest(source, origin, budget, manifest, bytes)
+        Self::load_rest(source, origin, budget, manifest, bytes, LoadFor::Run)
     }
 
     /// Like [`LoadedPack::load_within`], and `check` sees the parsed manifest first. `check` runs
     /// before the load charges `budget` and before it reads any other file. A manifest that
-    /// `check` refuses leaves the budget as it was.
+    /// `check` refuses leaves the budget as it was. With [`LoadFor::Prime`] the load also expands,
+    /// counts and reads the `prime` snippets.
     pub(crate) fn load_checked<E: From<PackError>>(
         source: &dyn PackSource,
         origin: Source,
         budget: &mut Budget,
+        load_for: LoadFor,
         check: impl FnOnce(&Manifest) -> Result<(), E>,
     ) -> Result<Self, E> {
         // The per-plugin cap bounds the parse. The charge waits until `check` accepts the
@@ -242,7 +262,7 @@ impl LoadedPack {
         let manifest = Self::parse_manifest(&text, origin)?;
         check(&manifest)?;
         budget.charge_bytes(bytes)?;
-        Self::load_rest(source, origin, budget, manifest, bytes).map_err(E::from)
+        Self::load_rest(source, origin, budget, manifest, bytes, load_for).map_err(E::from)
     }
 
     /// The manifest text and its length, refused over the per-plugin byte cap.
@@ -279,9 +299,11 @@ impl LoadedPack {
         budget: &mut Budget,
         manifest: Manifest,
         bytes: u64,
+        load_for: LoadFor,
     ) -> Result<Self, PackError> {
         let id = manifest.id.clone();
-        Self::load_files(source, origin, budget, manifest, bytes).map_err(|e| e.in_plugin(&id))
+        Self::load_files(source, origin, budget, manifest, bytes, load_for)
+            .map_err(|e| e.in_plugin(&id))
     }
 
     /// Read and check the files the manifest lists, once the manifest is in and charged.
@@ -291,10 +313,12 @@ impl LoadedPack {
         budget: &mut Budget,
         mut manifest: Manifest,
         manifest_bytes: u64,
+        load_for: LoadFor,
     ) -> Result<Self, PackError> {
-        manifest.provides = expand(source, &manifest.provides)?;
+        let with_prime = load_for == LoadFor::Prime;
+        manifest.provides = expand(source, &manifest.provides, with_prime)?;
         let provides = &manifest.provides;
-        if file_count(provides) > budget.limits().pack_files {
+        if file_count(provides, with_prime) > budget.limits().pack_files {
             return Err(refusal(
                 PackBudget::Files,
                 budget.limits().pack_files as u64,
@@ -339,7 +363,6 @@ impl LoadedPack {
             genres.push((path, GenreFile::new(spec, text, root)));
         }
         let mut taggers = Vec::new();
-        let mut tagger_paths = Vec::new();
         for (path, text) in reader.read_all(&provides.taggers)? {
             // Each pattern reserves its source bytes before it compiles and settles its compiled
             // size after, as a rule pattern does, so the first pattern that crosses the run
@@ -355,11 +378,17 @@ impl LoadedPack {
             }
             let spec = compiled.map_err(|e| artifact(&path, &text, &e))?;
             taggers.push(spec);
-            tagger_paths.push(path);
         }
         let pattern_bytes = reader.budget.pattern_used().saturating_sub(patterns_before);
         let styles = reader.read_files(&provides.styles, FileCap::Style)?;
         let configs = reader.read_all(&provides.configs)?;
+        // Only the prime command's load reads snippets. They count toward the file and byte
+        // caps and budgets like every other file the load reads.
+        let prime = if with_prime {
+            reader.read_all(&provides.prime)?
+        } else {
+            Vec::new()
+        };
         let bytes = reader.bytes;
         Ok(Self {
             manifest,
@@ -367,9 +396,9 @@ impl LoadedPack {
             rules,
             genres,
             taggers,
-            tagger_paths,
             styles,
             configs,
+            prime,
             bytes,
             pattern_bytes,
         })
@@ -412,21 +441,44 @@ impl LoadedPack {
     }
 }
 
-/// The number of files a `provides` table lists for a data load: every kind but `prime`, which
-/// the load does not read.
-fn file_count(p: &Provides) -> usize {
-    [
-        &p.categories,
-        &p.styles,
-        &p.genres,
-        &p.terms,
-        &p.taggers,
-        &p.configs,
-        &p.blocklists,
-    ]
-    .into_iter()
-    .map(Vec::len)
-    .sum()
+/// What a load reads: the files a run uses, or those and the `prime` snippets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoadFor {
+    /// Every kind but `prime`, which a lint or other run does not read.
+    Run,
+    /// Every kind, `prime` included, for the prime command.
+    Prime,
+}
+
+/// One `prime` snippet of a loaded plugin, read by [`Packs::with_synced_for_prime`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PrimeSnippet<'a> {
+    /// The plugin that ships the snippet.
+    pub plugin: &'a PackId,
+    /// The snippet file, relative to the plugin root.
+    pub path: &'a str,
+    /// The snippet text, as UTF-8.
+    pub text: &'a str,
+}
+
+/// The number of files a `provides` table lists for a load: every kind but `prime`, which only
+/// the prime command's load (`with_prime`) reads and counts.
+fn file_count(p: &Provides, with_prime: bool) -> usize {
+    let prime = if with_prime { p.prime.len() } else { 0 };
+    prime
+        + [
+            &p.categories,
+            &p.styles,
+            &p.genres,
+            &p.terms,
+            &p.taggers,
+            &p.configs,
+            &p.blocklists,
+        ]
+        .into_iter()
+        .map(Vec::len)
+        .sum::<usize>()
 }
 
 fn stem(path: &PackPath) -> &str {
@@ -472,6 +524,7 @@ fn built_in_taggers() -> &'static BuiltIn {
 /// core tagger emits. A synced plugin may add tags and taggers, never stand in for the core's:
 /// the core rules read those tags, so a plugin that set `procedure` could turn them on or off.
 /// The tags in `reserved`, which a config declares for its genres, are held back the same way.
+/// Each refusal is [`PackError::TaggerCollision`], which names the plugin and the tagger id.
 fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackError> {
     // The core's taggers first, wherever the core sits in the list.
     let core_taggers = || {
@@ -487,9 +540,12 @@ fn check_taggers(packs: &[LoadedPack], reserved: &[String]) -> Result<(), PackEr
     let mut ids: HashSet<&str> = core_taggers().map(|t| t.id.as_str()).collect();
     ids.extend(built_in.ids.iter().map(String::as_str));
     for pack in packs.iter().filter(|p| p.origin != Source::Core) {
-        for (path, spec) in pack.tagger_paths.iter().zip(&pack.taggers) {
+        for spec in &pack.taggers {
             if core_tags.contains(spec.tag.as_str()) || !ids.insert(spec.id.as_str()) {
-                return Err(artifact_fault(path, ArtifactFault::Invalid));
+                return Err(PackError::TaggerCollision {
+                    plugin: pack.manifest.id.to_string(),
+                    tagger: spec.id.clone(),
+                });
             }
         }
     }
@@ -579,9 +635,9 @@ impl Packs {
     /// [`PackError::MissingParent`] for a genre that extends one no pack supplies,
     /// [`PackError::GenreCycle`] for a genre that extends itself through its parents,
     /// [`PackError::Style`] for a plugin style that does not load as a plugin style, and
-    /// [`PackError::Artifact`] with [`ArtifactFault::Invalid`] for a plugin tagger that takes
+    /// [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger that takes
     /// the id of another tagger or emits a tag that a built-in tagger, a built-in genre or
-    /// `reserved` supplies. That refusal has no stable code: [`PackError::code`] returns `None`.
+    /// `reserved` supplies.
     pub fn new(packs: Vec<LoadedPack>, reserved: &[String]) -> Result<Self, PackError> {
         Self::new_within(packs, Limits::default(), reserved)
     }
@@ -661,6 +717,19 @@ impl Packs {
     /// Every plugin's rule set, in load order.
     pub fn rule_sets(&self) -> impl Iterator<Item = &RuleSet> {
         self.loaded.iter().map(LoadedPack::rules)
+    }
+
+    /// The `prime` snippets of every plugin, in load order and then in the order of the
+    /// expanded `prime` list. Only [`Packs::with_synced_for_prime`] reads snippets: any other
+    /// load yields none.
+    pub fn prime_snippets(&self) -> impl Iterator<Item = PrimeSnippet<'_>> {
+        self.loaded.iter().flat_map(|p| {
+            p.prime.iter().map(|(path, text)| PrimeSnippet {
+                plugin: &p.manifest.id,
+                path: path.as_str(),
+                text,
+            })
+        })
     }
 
     /// Every plugin's rule set, in load order, handed over. A rule set does not clone, so a caller
@@ -869,5 +938,79 @@ impl Presets for Packs {
             display: display_path(&id, path.as_str()),
             text: text.clone(),
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+mod tests {
+    use super::*;
+    use crate::source::MemorySource;
+
+    const MANIFEST: &str = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\n\
+        slopvac_api = 1\nkind = \"data\"\n\n[provides]\nprime = [\"prime/a.md\"]\n";
+
+    /// A plugin with one 64-byte snippet that is not UTF-8, well under the per-file cap.
+    fn source() -> MemorySource {
+        MemorySource::new(
+            [
+                (
+                    crate::MANIFEST_FILE.to_owned(),
+                    MANIFEST.as_bytes().to_vec(),
+                ),
+                ("prime/a.md".to_owned(), vec![0xff; 64]),
+            ]
+            .into_iter()
+            .collect(),
+        )
+    }
+
+    fn prime_load(limits: Limits) -> PackError {
+        let mut budget = Budget::new(limits);
+        match LoadedPack::load_checked(&source(), Source::Pack, &mut budget, LoadFor::Prime, |_| {
+            Ok::<(), PackError>(())
+        }) {
+            Err(e) => e,
+            Ok(_) => panic!("the snippet loaded"),
+        }
+    }
+
+    // A snippet past what is left of a byte budget is refused by that budget before it is
+    // decoded, so bytes that are not UTF-8 there report the budget, not `plugin-file-not-text`.
+    #[test]
+    fn a_snippet_over_a_remaining_byte_budget_is_refused_before_it_is_decoded() {
+        let room = MANIFEST.len() as u64 + 10;
+        let pack = prime_load(Limits {
+            pack_bytes: room,
+            ..Limits::default()
+        });
+        assert_eq!(
+            pack.budget().map(|(b, _)| b),
+            Some(PackBudget::Bytes),
+            "{pack:?}"
+        );
+        assert_eq!(pack.code(), Some("rules-budget-exceeded"));
+
+        let run = prime_load(Limits {
+            run_bytes: room,
+            ..Limits::default()
+        });
+        assert_eq!(
+            run.budget().map(|(b, _)| b),
+            Some(PackBudget::RunBytes),
+            "{run:?}"
+        );
+        assert_eq!(run.code(), Some("rules-budget-exceeded"));
+    }
+
+    // Within both budgets the same snippet reaches the decode and is refused as not text.
+    #[test]
+    fn a_snippet_within_the_byte_budgets_that_is_not_utf8_is_not_text() {
+        let err = prime_load(Limits::default());
+        assert_eq!(err.code(), Some("plugin-file-not-text"), "{err:?}");
     }
 }

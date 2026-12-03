@@ -85,8 +85,8 @@ mod conformance {
             .success();
         let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
         for name in [
-            "list", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
-            "rotate", "new", "validate", "test", "build", "publish",
+            "list", "add", "search", "sync", "status", "outdated", "update", "trust", "untrust",
+            "pin", "rotate", "new", "validate", "test", "build", "publish",
         ] {
             assert!(
                 out.lines().any(|l| l.trim_start().starts_with(name)),

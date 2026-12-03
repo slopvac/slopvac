@@ -47,6 +47,11 @@ fn out(format: Format, report: &Report, text: &str) -> String {
     render(format, report, &sources).unwrap()
 }
 
+/// The first line of rdjsonl output: the finding. The fixture's root notice follows it.
+fn first_line(rdjsonl: &str) -> &str {
+    rdjsonl.lines().next().unwrap()
+}
+
 #[test]
 fn spans_render_as_the_vectors_say() {
     let v = read("conformance/positions/vectors.json");
@@ -74,7 +79,8 @@ fn spans_render_as_the_vectors_say() {
         let region = &sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"];
         assert_eq!(region, &f["sarif"], "sarif {id}");
 
-        let rd: Value = serde_json::from_str(out(Format::Rdjsonl, &report, text).trim()).unwrap();
+        let rd: Value =
+            serde_json::from_str(first_line(&out(Format::Rdjsonl, &report, text))).unwrap();
         let range = &rd["location"]["range"];
         assert_eq!(range["start"], f["rdjsonl"]["start"], "rdjsonl start {id}");
         assert_eq!(range["end"], f["rdjsonl"]["end"], "rdjsonl end {id}");
@@ -230,7 +236,7 @@ fn rdjsonl_suggestions_use_byte_columns() {
             .unwrap(),
     );
     let rd: Value =
-        serde_json::from_str(out(Format::Rdjsonl, &report, "a\u{1F600}b\n").trim()).unwrap();
+        serde_json::from_str(first_line(&out(Format::Rdjsonl, &report, "a\u{1F600}b\n"))).unwrap();
     assert_eq!(
         rd["suggestions"][0]["range"],
         json!({"start": {"line": 1, "column": 2}, "end": {"line": 1, "column": 6}})

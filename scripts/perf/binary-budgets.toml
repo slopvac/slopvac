@@ -60,3 +60,10 @@ peak_rss_kb = 31744 # measured 24976
 median_ms = 200     # measured 120.307
 p95_ms = 250        # measured 121.204
 peak_rss_kb = 31744 # measured 24988
+
+# Measured later than the rest, with the same rules: release build of
+# f13d4b330c, rust-perf.yml runs 46718679063 and 46720883376, 2026-12-01.
+[scenario."startup review plugin"]
+median_ms = 150     # measured 95.367
+p95_ms = 350        # measured 155.706
+peak_rss_kb = 28672 # measured 22236

@@ -49,6 +49,7 @@ thiserror = { workspace = true }
 rustix = { workspace = true, features = ["fs", "process"] }
 
 [dev-dependencies]
+divan.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 # The accuracy ratchet hashes the corpus manifest.
@@ -66,6 +67,11 @@ slopvac-parse = { workspace = true, features = ["test-counters"] }
 # The sentence budget test counts the sentence records the splitter builds.
 slopvac-text = { workspace = true, features = ["work-counters"] }
 toml.workspace = true
+
+# Run with `just bench`. Not part of pull request CI.
+[[bench]]
+name = "lint"
+harness = false
 
 [lints]
 workspace = true

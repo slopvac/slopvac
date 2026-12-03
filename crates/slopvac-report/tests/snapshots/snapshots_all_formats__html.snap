@@ -17,7 +17,7 @@ expression: "rendered(Format::Html)"
 <p class="fail"><strong>FAIL</strong> &mdash; 3 documents, 4 findings (1 errors, 2 warnings, 1 suggestions), score 93.0. slopvac 3.0.0.</p>
 <section class="panel"><h2>Notices</h2>
 <ul>
-<li><code>directory-entries-skipped</code>: Skipped 4 files under node_modules.</li>
+<li>info <code>directory-entries-skipped</code>: Skipped 4 files under node_modules.</li>
 </ul></section>
 <section class="panel" id="findings"><h2>Documents</h2>
 <table><caption>Result for each document</caption>

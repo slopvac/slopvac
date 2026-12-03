@@ -18,11 +18,10 @@ from pathlib import Path
 import pytest
 import yaml
 from jsonschema import Draft202012Validator
-from referencing import Registry, Resource
+from schema_registry import SCHEMA_DIR, SCHEMA_FILES, load_schema, registry
 
 BASE = "https://slopvac.github.io/slopvac/schemas/"
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
-SCHEMA_DIR = Path(__file__).resolve().parents[2] / "schemas" / "v3"
 CONFORMANCE = SCHEMA_DIR / "conformance"
 LOADERS = {
     ".json": json.loads,
@@ -34,26 +33,13 @@ LOADERS = {
 # A schema whose keys are all in this set only defines $defs and has no root shape.
 DEFS_ONLY_KEYS = {"$schema", "$id", "$comment", "title", "description", "$defs"}
 
-SCHEMA_FILES = sorted(SCHEMA_DIR.glob("*.schema.json"))
-
-
-def _load_schema(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _registry() -> Registry:
-    resources = [
-        (s["$id"], Resource.from_contents(s)) for s in map(_load_schema, SCHEMA_FILES)
-    ]
-    return Registry().with_resources(resources)
-
 
 def _artifact(path: Path) -> str:
     return path.name.removesuffix(".schema.json")
 
 
 def _validator(artifact: str, instance_name: str) -> Draft202012Validator:
-    schema = _load_schema(SCHEMA_DIR / f"{artifact}.schema.json")
+    schema = load_schema(SCHEMA_DIR / f"{artifact}.schema.json")
     if "--" in instance_name:
         definition = instance_name.split("--", 1)[0]
         assert definition in schema.get("$defs", {}), (
@@ -64,7 +50,7 @@ def _validator(artifact: str, instance_name: str) -> Draft202012Validator:
         assert not set(schema) <= DEFS_ONLY_KEYS, (
             f"{instance_name}: {artifact} has no root shape; name it <Def>--<name>.<ext>"
         )
-    return Draft202012Validator(schema, registry=_registry())
+    return Draft202012Validator(schema, registry=registry())
 
 
 def _instances(kind: str) -> list[tuple[str, Path]]:
@@ -92,7 +78,7 @@ def _pointer(error) -> str:
 
 @pytest.mark.parametrize("path", SCHEMA_FILES, ids=lambda p: p.name)
 def test_schema_is_valid_draft_2020_12_with_stable_id(path: Path) -> None:
-    schema = _load_schema(path)
+    schema = load_schema(path)
     Draft202012Validator.check_schema(schema)
     assert schema["$schema"] == DIALECT
     assert schema["$id"] == f"{BASE}v3/{path.name}"
@@ -112,8 +98,8 @@ def test_schema_has_no_repeated_object_key(path: Path) -> None:
 
 @pytest.mark.parametrize("path", SCHEMA_FILES, ids=lambda p: p.name)
 def test_refs_resolve_offline(path: Path) -> None:
-    schema = _load_schema(path)
-    resolver = _registry().resolver(base_uri=schema["$id"])
+    schema = load_schema(path)
+    resolver = registry().resolver(base_uri=schema["$id"])
 
     def walk(node: object) -> None:
         if isinstance(node, dict):
@@ -160,7 +146,9 @@ _SCHEMA_ONLY = [
 
 
 @pytest.mark.parametrize(
-    ("artifact", "path"), _SCHEMA_ONLY, ids=lambda v: v if isinstance(v, str) else v.name
+    ("artifact", "path"),
+    _SCHEMA_ONLY,
+    ids=lambda v: v if isinstance(v, str) else v.name,
 )
 def test_schema_only_instance_fails_at_declared_pointer(
     artifact: str, path: Path
