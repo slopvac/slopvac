@@ -488,12 +488,17 @@ fn an_unrecognised_part_of_generic_xml_is_named() {
 }
 
 #[test]
-fn custom_xml_data_that_the_main_part_relates_is_passed_over() {
+fn custom_xml_data_that_the_main_part_relates_is_named() {
     let docx = Docx::new(&p("Body."))
         .rel(&format!("{REL}customXml"), "../customXml/item1.xml", false)
         .entry("customXml/item1.xml", None, b"<b:Sources/>");
     let extraction = read(BinaryFormat::Docx, &docx.build());
-    assert_eq!(extraction.unsupported, []);
+    let skipped: Vec<(&str, Option<&str>)> = extraction
+        .unsupported
+        .iter()
+        .map(|u| (u.part.as_str(), u.media_type.as_deref()))
+        .collect();
+    assert_eq!(skipped, [("customXml/item1.xml", Some("application/xml"))]);
 }
 
 #[rstest]
