@@ -226,6 +226,54 @@ impl Starts {
         }
         starts
     }
+
+    /// The positions of the elements of `kind`.
+    fn list(&self, kind: Kind) -> &[usize] {
+        match kind {
+            Kind::Shape => &self.shapes,
+            Kind::Frame => &self.frames,
+            Kind::Comment => &self.comments,
+            Kind::Reply => &self.replies,
+        }
+    }
+}
+
+/// The kinds of element that a locator step names.
+#[derive(Clone, Copy)]
+enum Kind {
+    Shape,
+    Frame,
+    Comment,
+    Reply,
+}
+
+/// The locator step of one element, built when the first segment under the element is
+/// emitted. An element with no text so claims no id, and leaves it to a later element.
+struct Step<'e> {
+    kind: Kind,
+    tag: &'static str,
+    key: &'static str,
+    element: Element<'e>,
+    built: Option<String>,
+}
+
+impl<'e> Step<'e> {
+    const fn new(kind: Kind, tag: &'static str, key: &'static str, element: Element<'e>) -> Self {
+        Self {
+            kind,
+            tag,
+            key,
+            element,
+            built: None,
+        }
+    }
+
+    /// The step, claiming its id in `ids` the first time.
+    fn get(&mut self, ids: &mut IdSet, starts: &Starts) -> &str {
+        let (kind, tag, key, e) = (self.kind, self.tag, self.key, self.element);
+        self.built
+            .get_or_insert_with(|| Walk::step(ids, starts.list(kind), tag, key, e))
+    }
 }
 
 /// The walk over one part.
@@ -268,11 +316,24 @@ impl<'w> Walk<'w> {
     }
 
     /// Give the paragraphs of the text body `body` to the output, under the locator path
-    /// `base`.
-    fn body(&mut self, base: &str, body: Element<'_>, role: &str) -> Result<(), Failure> {
+    /// of `steps` joined by `/`, then `rest`.
+    fn body(
+        &mut self,
+        steps: &mut [&mut Step<'_>],
+        rest: &str,
+        body: Element<'_>,
+        role: &str,
+    ) -> Result<(), Failure> {
         for (k, p) in drawingml::paragraphs(body).enumerate() {
             if let Some(text) = drawingml::text(p, self.out)? {
-                let suffix = format!("#{base}/a:p[{}]", k.saturating_add(1));
+                let mut suffix = String::from("#");
+                for (i, step) in steps.iter_mut().enumerate() {
+                    if i > 0 {
+                        suffix.push('/');
+                    }
+                    suffix.push_str(step.get(&mut self.ids, &self.starts));
+                }
+                suffix.push_str(&format!("{rest}/a:p[{}]", k.saturating_add(1)));
                 let span = self.part.span(text.bytes);
                 self.out
                     .push(&self.part.name, &suffix, span, text.text, role)?;
@@ -314,8 +375,8 @@ impl<'w> Walk<'w> {
             (Tree::Slide, Some("title" | "ctrTitle")) => "heading",
             (Tree::Slide, _) => "body",
         };
-        let base = Self::step(&mut self.ids, &self.starts.shapes, "p:sp", "id", sp);
-        self.body(&base, body, role)
+        let mut step = Step::new(Kind::Shape, "p:sp", "id", sp);
+        self.body(&mut [&mut step], "", body, role)
     }
 
     fn frame(&mut self, frame: Element<'_>, tree: Tree) -> Result<(), Failure> {
@@ -332,24 +393,18 @@ impl<'w> Walk<'w> {
         } else {
             "table-cell"
         };
-        let frame = Self::step(
-            &mut self.ids,
-            &self.starts.frames,
-            "p:graphicFrame",
-            "id",
-            frame,
-        );
+        let mut frame = Step::new(Kind::Frame, "p:graphicFrame", "id", frame);
         let rows = elements(table).filter(|e| e.has_name(Some(A), "tr"));
         for (r, row) in rows.enumerate() {
             let cells = elements(row).filter(|e| e.has_name(Some(A), "tc"));
             for (c, cell) in cells.enumerate() {
                 if let Some(body) = elements(cell).find(|e| e.has_name(Some(A), "txBody")) {
-                    let base = format!(
-                        "{frame}/a:tbl/a:tr[{}]/a:tc[{}]",
+                    let rest = format!(
+                        "/a:tbl/a:tr[{}]/a:tc[{}]",
                         r.saturating_add(1),
                         c.saturating_add(1)
                     );
-                    self.body(&base, body, role)?;
+                    self.body(&mut [&mut frame], &rest, body, role)?;
                 }
             }
         }
@@ -377,7 +432,13 @@ impl<'w> Walk<'w> {
             let Some(bytes) = bytes.filter(|_| !value.trim().is_empty()) else {
                 continue;
             };
-            let step = Self::step(&mut self.ids, &self.starts.comments, "p:cm", "idx", cm);
+            let step = Self::step(
+                &mut self.ids,
+                self.starts.list(Kind::Comment),
+                "p:cm",
+                "idx",
+                cm,
+            );
             let span = self.part.span(bytes);
             self.out
                 .push(&self.part.name, &format!("#{step}"), span, value, "comment")?;
@@ -388,9 +449,9 @@ impl<'w> Walk<'w> {
     /// Read a modern comment list: each comment, then its replies.
     fn modern(&mut self, list: Element<'_>) -> Result<(), Failure> {
         for cm in elements(list).filter(|e| e.has_name(Some(P188), "cm")) {
-            let base = Self::step(&mut self.ids, &self.starts.comments, "p188:cm", "id", cm);
+            let mut comment = Step::new(Kind::Comment, "p188:cm", "id", cm);
             if let Some(body) = elements(cm).find(|e| e.has_name(Some(P188), "txBody")) {
-                self.body(&base, body, "comment")?;
+                self.body(&mut [&mut comment], "", body, "comment")?;
             }
             let replies = elements(cm).find(|e| e.has_name(Some(P188), "replyLst"));
             for reply in replies
@@ -398,15 +459,9 @@ impl<'w> Walk<'w> {
                 .flat_map(elements)
                 .filter(|e| e.has_name(Some(P188), "reply"))
             {
-                let step = Self::step(
-                    &mut self.ids,
-                    &self.starts.replies,
-                    "p188:reply",
-                    "id",
-                    reply,
-                );
+                let mut step = Step::new(Kind::Reply, "p188:reply", "id", reply);
                 if let Some(body) = elements(reply).find(|e| e.has_name(Some(P188), "txBody")) {
-                    self.body(&format!("{base}/{step}"), body, "comment")?;
+                    self.body(&mut [&mut comment, &mut step], "", body, "comment")?;
                 }
             }
         }

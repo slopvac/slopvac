@@ -320,6 +320,16 @@ fn a_missing_or_repeated_shape_id_gets_its_position() {
 }
 
 #[test]
+fn a_shape_without_text_leaves_its_id_to_a_later_shape() {
+    let shapes = format!("{}{}", sp("9", "", &[]), sp("9", "", &["Text."]));
+    let extraction = read(&Pptx::with_slide(&shapes).build());
+    assert_eq!(
+        locators(&extraction),
+        ["ppt/slides/slide1.xml#p:sp[@id=9]/a:p[1]"]
+    );
+}
+
+#[test]
 fn a_repeated_comment_idx_gets_its_position() {
     let inner = concat!(
         r#"<p:cm idx="1"><p:text>A.</p:text></p:cm><p:cm idx="1"><p:text>B.</p:text></p:cm>"#,
