@@ -1,0 +1,350 @@
+//! The docx extractor, which also reads docm, dotx and dotm.
+//!
+//! It reads the main part, then the footnotes, endnotes, comments, headers and footers that
+//! the main part relates, in that order, each group in the order of its relationships. The
+//! text boxes of a part follow the paragraph that anchors them. Each paragraph with text is
+//! one segment.
+//!
+//! The text is the accepted view of the tracked changes: `w:del`, `w:delText`, `w:moveFrom`
+//! and `w:instrText` are left out, while `w:ins`, `w:moveTo` and field results are read. A
+//! paragraph whose mark is deleted or moved away joins the next paragraph, and a deleted
+//! table row is left out. In `mc:AlternateContent` only the first `mc:Choice` is read, so
+//! text that the `mc:Fallback` repeats appears once.
+//!
+//! A locator is `<part>#w:p[@w14:paraId=<id>]` when the paragraph stores an id of eight
+//! hex digits that no earlier segment of the part used, and `<part>#w:p[<n>]` otherwise,
+//! where `n` counts every `w:p` of the part in document order from 1.
+
+use slopvac_extract::{BinaryFormat, DeclineReason, Failure};
+
+use super::opc::{Opc, Part, Relationship, Target, broken, elements};
+use crate::extract::Output;
+use crate::limits::Limits;
+use crate::xml::{Document, Element, Node, parse_xml};
+
+/// The WordprocessingML namespace.
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+/// The Word 2010 namespace that holds `w14:paraId`.
+const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+/// The markup compatibility namespace.
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+/// The prefix of every transitional relationship type.
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+/// The main document relationship of a Strict package, which this reader declines.
+const STRICT_DOCUMENT: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
+
+/// The content types of WordprocessingML parts that hold no prose: styles, settings,
+/// numbering, fonts and comment metadata without text.
+const QUIET: &[&str] = &[
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsIds+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtensible+xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.people+xml",
+    "application/vnd.ms-word.stylesWithEffects+xml",
+    "application/vnd.ms-word.vbaData+xml",
+    "application/vnd.ms-word.keyMapCustomizations+xml",
+];
+
+/// A part the main part relates, in reading order: relationship type, content type, root
+/// element and role.
+const RELATED: &[(&str, &str, &str, &str)] = &[
+    ("footnotes", "footnotes", "footnotes", "footnote"),
+    ("endnotes", "endnotes", "endnotes", "endnote"),
+    ("comments", "comments", "comments", "comment"),
+    ("header", "header", "hdr", "header"),
+    ("footer", "footer", "ftr", "footer"),
+];
+
+/// The content type of the WordprocessingML part `kind`.
+fn part_type(kind: &str) -> String {
+    format!("application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml")
+}
+
+/// Read a docx package of `format` into `out`.
+pub(crate) fn read(
+    format: BinaryFormat,
+    bytes: &[u8],
+    limits: &Limits,
+    out: &mut Output,
+) -> Result<(), Failure> {
+    let main_type = format.main_content_type().ok_or(Failure::Malformed)?;
+    let mut opc = Opc::open(bytes, limits)?;
+    let root = opc.relationships("")?;
+    let Some(main) = root.iter().find(|r| r.kind == format!("{REL}officeDocument")) else {
+        if root.iter().any(|r| r.kind == STRICT_DOCUMENT) {
+            return Err(Failure::Declined(DeclineReason::VariantUnsupported));
+        }
+        return Err(broken().into());
+    };
+    let Target::Internal(main) = main.target.clone() else {
+        return Err(broken().into());
+    };
+    let part = opc.part(&main, main_type)?;
+    let rels = opc.relationships(&main)?;
+    walk_part(&part, "document", "body", limits, out)?;
+    let mut done = vec![main.to_ascii_lowercase()];
+    for (kind, content_type, root, role) in RELATED {
+        for name in targets(&rels, kind)? {
+            if done.contains(&name.to_ascii_lowercase()) {
+                continue;
+            }
+            let part = opc.part(&name, &part_type(content_type))?;
+            walk_part(&part, root, role, limits, out)?;
+            done.push(name.to_ascii_lowercase());
+        }
+    }
+    for entry in opc.unread(QUIET) {
+        out.skip(entry)?;
+    }
+    Ok(())
+}
+
+/// The internal targets of the relationships of type `kind`. An external one is never
+/// followed, and an unsafe one is malformed, because the type is one this reader reads.
+fn targets(rels: &[Relationship], kind: &str) -> Result<Vec<String>, Failure> {
+    let kind = format!("{REL}{kind}");
+    let mut names = Vec::new();
+    for rel in rels.iter().filter(|r| r.kind == kind) {
+        match &rel.target {
+            Target::Internal(name) => names.push(name.clone()),
+            Target::External => {}
+            Target::Unsafe => return Err(broken().into()),
+        }
+    }
+    Ok(names)
+}
+
+/// Parse `part`, check that its root is `w:<root>`, and give its paragraphs to `out`.
+fn walk_part(
+    part: &Part,
+    root: &str,
+    role: &'static str,
+    limits: &Limits,
+    out: &mut Output,
+) -> Result<(), Failure> {
+    let doc = parse_xml(&part.bytes, limits)?;
+    if !doc.root().has_name(Some(W), root) {
+        return Err(broken().into());
+    }
+    out.check_part(&part.name)?;
+    let mut walk = Walk {
+        part,
+        out,
+        paragraphs: paragraph_starts(&doc),
+        ids: Vec::new(),
+    };
+    walk.block(doc.root(), role)
+}
+
+/// The start offsets of every `w:p` of `doc`, in document order.
+fn paragraph_starts(doc: &Document<'_>) -> Vec<usize> {
+    doc.nodes()
+        .filter_map(|node| match node {
+            Node::Element(e) if e.has_name(Some(W), "p") => Some(e.span().start),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The text of a paragraph whose mark is deleted, carried into the next paragraph.
+struct Carry {
+    text: String,
+    bytes: Option<std::ops::Range<usize>>,
+}
+
+/// The walk over one part.
+struct Walk<'w> {
+    part: &'w Part,
+    out: &'w mut Output,
+    paragraphs: Vec<usize>,
+    /// The paragraph ids this part has used in a locator.
+    ids: Vec<String>,
+}
+
+impl Walk<'_> {
+    /// Read the block content of `container`: paragraphs, tables and the elements that
+    /// wrap them.
+    fn block(&mut self, container: Element<'_>, role: &'static str) -> Result<(), Failure> {
+        let mut carry: Option<(Carry, Element<'_>)> = None;
+        for child in elements(container) {
+            if child.has_name(Some(W), "p") {
+                let held = carry.take().map(|(c, _)| c);
+                carry = self.paragraph(child, role, held)?.map(|c| (c, child));
+                continue;
+            }
+            if let Some((held, p)) = carry.take() {
+                self.emit(p, role, held)?;
+            }
+            if skipped(child) || (child.has_name(Some(W), "tr") && row_deleted(child)) {
+                continue;
+            }
+            if child.has_name(Some(MC), "AlternateContent") {
+                if let Some(choice) = elements(child).find(|e| e.has_name(Some(MC), "Choice")) {
+                    self.block(choice, role)?;
+                }
+                continue;
+            }
+            let inner = if child.has_name(Some(W), "tc") && role == "body" {
+                "table-cell"
+            } else {
+                role
+            };
+            self.block(child, inner)?;
+        }
+        if let Some((held, p)) = carry {
+            self.emit(p, role, held)?;
+        }
+        Ok(())
+    }
+
+    /// Read the paragraph `p`, starting from the text `held` that a deleted mark carried.
+    /// Returns the text to carry on when the mark of `p` is deleted too.
+    fn paragraph(
+        &mut self,
+        p: Element<'_>,
+        role: &'static str,
+        held: Option<Carry>,
+    ) -> Result<Option<Carry>, Failure> {
+        let mut text = held.unwrap_or(Carry {
+            text: String::new(),
+            bytes: None,
+        });
+        let mut boxes = Vec::new();
+        self.inline(p, &mut text, &mut boxes)?;
+        let carried = if mark_deleted(p) {
+            Some(text)
+        } else {
+            let role = if role == "body" { body_role(p) } else { role };
+            self.emit(p, role, text)?;
+            None
+        };
+        for content in boxes {
+            self.block(content, "text-box")?;
+        }
+        Ok(carried)
+    }
+
+    /// Append the accepted text inside `element` to `text`, and collect its text boxes.
+    fn inline<'d>(
+        &mut self,
+        element: Element<'d>,
+        text: &mut Carry,
+        boxes: &mut Vec<Element<'d>>,
+    ) -> Result<(), Failure> {
+        for node in element.children() {
+            let child = match node {
+                Node::Element(child) => child,
+                Node::Text(_) => continue,
+            };
+            if child.has_name(Some(MC), "AlternateContent") {
+                if let Some(choice) = elements(child).find(|e| e.has_name(Some(MC), "Choice")) {
+                    self.inline(choice, text, boxes)?;
+                }
+                continue;
+            }
+            if child.namespace() != Some(W) {
+                self.inline(child, text, boxes)?;
+                continue;
+            }
+            match child.local_name() {
+                "t" => {
+                    for node in child.children() {
+                        if let Node::Text(run) = node {
+                            self.out.room(text.text.len(), run.text().len())?;
+                            text.text.push_str(run.text());
+                            let span = run.span();
+                            text.bytes = Some(text.bytes.take().map_or(span.clone(), |b| {
+                                b.start.min(span.start)..b.end.max(span.end)
+                            }));
+                        }
+                    }
+                }
+                "tab" | "br" | "cr" => {
+                    self.out.room(text.text.len(), 1)?;
+                    text.text.push(if child.local_name() == "tab" { '\t' } else { '\n' });
+                }
+                "txbxContent" => boxes.push(child),
+                "pPr" | "rPr" => {}
+                _ if skipped(child) => {}
+                _ => self.inline(child, text, boxes)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Give the text of the paragraph `p` to the output as one segment, unless it is blank.
+    fn emit(&mut self, p: Element<'_>, role: &'static str, text: Carry) -> Result<(), Failure> {
+        if text.text.trim().is_empty() {
+            return Ok(());
+        }
+        let id = p
+            .attribute(Some(W14), "paraId")
+            .filter(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            .filter(|id| !self.ids.iter().any(|used| used == id));
+        let suffix = if let Some(id) = id {
+            self.ids.push(id.to_owned());
+            format!("#w:p[@w14:paraId={id}]")
+        } else {
+            let start = p.span().start;
+            let n = self.paragraphs.partition_point(|s| *s < start).saturating_add(1);
+            format!("#w:p[{n}]")
+        };
+        let span = self.part.span(text.bytes.unwrap_or_else(|| p.span()));
+        self.out
+            .push(&self.part.name, &suffix, span, text.text, role)
+    }
+}
+
+/// Whether `element` is left out of the accepted view, with everything inside it.
+fn skipped(element: Element<'_>) -> bool {
+    (element.namespace() == Some(W)
+        && matches!(
+            element.local_name(),
+            "del" | "delText" | "moveFrom" | "instrText" | "sectPr"
+        ))
+        || element.has_name(Some(MC), "Fallback")
+}
+
+/// The `w:pPr` of a paragraph, or the `w:trPr` of a row: the first child named `local`.
+fn properties<'d>(element: Element<'d>, local: &str) -> Option<Element<'d>> {
+    elements(element).find(|e| e.has_name(Some(W), local))
+}
+
+/// Whether the mark of the paragraph `p` is deleted or moved away.
+fn mark_deleted(p: Element<'_>) -> bool {
+    properties(p, "pPr")
+        .and_then(|ppr| properties(ppr, "rPr"))
+        .is_some_and(|rpr| {
+            elements(rpr).any(|e| e.has_name(Some(W), "del") || e.has_name(Some(W), "moveFrom"))
+        })
+}
+
+/// Whether the table row `tr` is deleted.
+fn row_deleted(tr: Element<'_>) -> bool {
+    properties(tr, "trPr").is_some_and(|trpr| elements(trpr).any(|e| e.has_name(Some(W), "del")))
+}
+
+/// The role of a body paragraph: a heading by its style, a list item by its numbering,
+/// else body text.
+fn body_role(p: Element<'_>) -> &'static str {
+    let Some(ppr) = properties(p, "pPr") else {
+        return "body";
+    };
+    let style = properties(ppr, "pStyle").and_then(|s| s.attribute(Some(W), "val"));
+    if style.is_some_and(|s| {
+        s.eq_ignore_ascii_case("title")
+            || s.get(..7).is_some_and(|head| head.eq_ignore_ascii_case("heading"))
+    }) {
+        "heading"
+    } else if properties(ppr, "numPr").is_some() {
+        "list-item"
+    } else {
+        "body"
+    }
+}

@@ -86,6 +86,10 @@ pub enum Check {
     XmlSyntax,
     /// An XML part has a document type declaration.
     XmlDtd,
+    /// An Office Open XML package breaks a packaging rule: its content types or
+    /// relationships cannot be read, a relationship to a part it reads has a target that is
+    /// missing or outside the package, or such a part has the wrong content type or root.
+    Package,
 }
 
 impl Check {
@@ -101,6 +105,7 @@ impl Check {
             Self::ZipStructure => "zip-structure",
             Self::XmlSyntax => "xml-syntax",
             Self::XmlDtd => "xml-dtd",
+            Self::Package => "package-structure",
         }
     }
 
