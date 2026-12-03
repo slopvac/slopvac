@@ -70,7 +70,9 @@ impl LexicalMatcher {
     }
 
     /// Whether this is a core pattern that runs on the interpreter despite a JIT request,
-    /// because it has a variable-length lookbehind (see `slopvac_pcre2::Options::jit`).
+    /// because it has a variable-length lookbehind (see `slopvac_pcre2::Options::jit`). A test
+    /// seam: it exists only with the `test-support` feature.
+    #[cfg(feature = "test-support")]
     #[must_use]
     pub fn jit_skipped_for_lookbehind(&self) -> bool {
         self.pattern.jit_skipped_for_lookbehind()

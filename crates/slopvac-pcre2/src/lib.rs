@@ -287,6 +287,7 @@ impl Captures {
 pub struct Regex {
     code: Arc<Code>,
     limits: Limits,
+    #[cfg(feature = "test-support")]
     jit_skipped_for_lookbehind: bool,
 }
 
@@ -319,13 +320,16 @@ impl Regex {
             Code::compile(pattern, bits, bounds, jit)
         })
         .map_err(|f| compile_error(&f))?;
-        let jit_skipped_for_lookbehind = probe_error.is_some_and(|f| {
-            f.code == pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed()
-        });
+        // Only the `test-support` seam reads why the probe failed.
+        #[cfg(not(feature = "test-support"))]
+        let _ = probe_error;
         Ok(Self {
             code: Arc::new(code),
             limits,
-            jit_skipped_for_lookbehind,
+            #[cfg(feature = "test-support")]
+            jit_skipped_for_lookbehind: probe_error.is_some_and(|f| {
+                f.code == pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed()
+            }),
         })
     }
 
@@ -344,7 +348,9 @@ impl Regex {
 
     /// Whether [`Options::jit`] requested the JIT and the pattern runs on the interpreter
     /// because it has a variable-length lookbehind. False without a JIT request. The answer
-    /// does not depend on whether the target has a JIT.
+    /// does not depend on whether the target has a JIT. A test seam: it exists only with the
+    /// `test-support` feature.
+    #[cfg(feature = "test-support")]
     #[must_use]
     pub fn jit_skipped_for_lookbehind(&self) -> bool {
         self.jit_skipped_for_lookbehind

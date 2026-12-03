@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Test seams of this crate and the crates below it. Only dev-dependencies enable it, so a
+# release build has none.
+test-support = ["slopvac-text/test-support"]
+
 [dependencies]
 schemars = { workspace = true }
 serde = { workspace = true }
@@ -23,6 +28,8 @@ toml = { workspace = true }
 [dev-dependencies]
 jsonschema = { workspace = true }
 rstest = { workspace = true }
+# Enables `test-support` for this package's own test and doc builds.
+slopvac-rules = { workspace = true, features = ["test-support"] }
 tempfile = { workspace = true }
 
 [lints]
