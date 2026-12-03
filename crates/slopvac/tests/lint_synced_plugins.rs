@@ -1319,6 +1319,47 @@ fn a_plugin_with_rules_and_no_other_lint_content_gets_no_notice(#[case] provides
     assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
 }
 
+/// A listed plugin that provides only a tagger gets no notice, because the run applies its
+/// tagger: the tag it sets on the sentence that holds [`WORD`] lets a rule of another plugin
+/// that runs `only` in that context report. The run is complete, so the exit code follows the
+/// gate, not the run-incomplete exit 2.
+#[test]
+fn a_plugin_that_provides_only_a_tagger_gets_no_notice_and_its_tagger_applies() {
+    let sandbox = Sandbox::new();
+    let gated = format!(
+        r#"{{"id":"hit","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"contexts":{{"only":["acme-note"]}},"citation":{{"source":"s"}}}}"#
+    );
+    sandbox.install_data(&[
+        (
+            "tags",
+            "taggers = [\"taggers/t.yaml\"]",
+            &[(
+                "taggers/t.yaml",
+                format!(
+                    "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: '{WORD}'\n"
+                ),
+            )],
+        ),
+        (
+            "rules",
+            "categories = [\"categories/c.json\"]",
+            &[("categories/c.json", category_with_rules("c", &gated))],
+        ),
+    ]);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "rules:c.hit"),
+        "{report}\n{stderr}"
+    );
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    assert!(!stderr.contains(NOT_APPLIED), "{stderr}");
+    let passed = report["summary"]["passed"].as_bool().expect("a verdict");
+    // Exit 0 when the gate passes, 1 when it fails.
+    assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
+}
+
 /// The terms file of a plugin whose `provides` reaches it through a glob, `terms/*.toml`.
 const TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"Acme\"\n";
 
