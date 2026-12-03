@@ -12,10 +12,11 @@ mod common;
 
 use std::io::{Cursor, Write};
 
-use common::{category, engine, ruleset, settings, tokens};
+use common::{category, engine, rule, ruleset, settings, tokens};
 use serde_json::json;
 use slopvac_engine::{
-    BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason, fix_document,
+    BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason, binary_notice_comparisons,
+    binary_offset_steps, fix_document,
 };
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, Extraction, Failure, ReadOutcome, Reply, Segment,
@@ -229,13 +230,21 @@ fn a_one_segment_container_matches_the_text_path_for_the_same_text() {
                     f.severity,
                     f.message.clone(),
                     f.start,
-                    f.extent,
+                    f.extent.map(|e| e.end),
                 )
             })
             .collect::<Vec<_>>()
     };
     assert_eq!(key(&binary), key(&plain));
     assert_ne!(binary.findings.len(), 0);
+    // The match range of the text path is the segment-local range of the origin, and the
+    // span of a binary finding is the segment's physical span in the container.
+    for (b, p) in binary.findings.iter().zip(&plain.findings) {
+        let range = b.origin.as_ref().unwrap().range();
+        let local = p.extent.unwrap().span;
+        assert_eq!((range.start(), range.end()), (local.start(), local.end()));
+        assert_eq!(b.extent.unwrap().span, Span::new(0, 10).unwrap());
+    }
     assert_eq!(binary.words, plain.words);
     assert_eq!(binary.score, plain.score);
     assert_eq!(binary.gate, plain.gate);
@@ -327,6 +336,98 @@ fn skipped_parts_are_info_notices_naming_the_part() {
             .message
             .as_str()
             .contains("word/embeddings/oleObject1.bin")
+    );
+}
+
+// --- Positions and notices of a container (lint-report.md, plugin-protocol.md 5.5.4) ---
+
+#[test]
+fn a_finding_span_is_the_segment_span_in_the_container_and_its_range_is_local() {
+    let (doc, _) = lint_docx(extracted(vec![Segment::new(
+        "word/document.xml",
+        "p[1]",
+        ByteSpan::new(2, 9),
+        "We leverage.",
+        "prose",
+        "body",
+    )]));
+    assert_eq!(origins(&doc), [("s1".to_owned(), 3, 11)]);
+    let f = &doc.findings[0];
+    let extent = f.extent.expect("a token finding has a range");
+    assert_eq!(extent.span, Span::new(2, 9).unwrap());
+    // Line and column still count in the segment text.
+    assert_eq!((f.start.line(), f.start.column()), (1, 4));
+    assert_eq!((extent.end.line(), extent.end.column()), (1, 12));
+}
+
+#[test]
+fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() {
+    const LINES: usize = 2000;
+    let line = "One two three.\n";
+    let text = line.repeat(LINES);
+    let long = rule(
+        "long",
+        &json!({"kind": "metric", "metric": "sentence_words", "threshold": 2.0, "comparison": "gt"}),
+        &json!({"scope": "sentence", "message": "Long sentence."}),
+    );
+    let engine = engine(&[long])
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(vec![segment("p[1]", &text)]),
+        })])
+        .unwrap();
+    let before = binary_offset_steps();
+    let (doc, _) = engine
+        .lint_binary(&BinaryInput::new("docs/guide.docx", BYTES).with_format(BinaryFormat::Docx))
+        .unwrap();
+    let steps = binary_offset_steps() - before;
+    let want: Vec<_> = (0..LINES)
+        .map(|i| ("s1".to_owned(), i * line.len(), i * line.len()))
+        .collect();
+    assert_eq!(origins(&doc), want);
+    assert!(doc.findings.iter().all(|f| f.extent.is_none()));
+    assert!(steps <= 2 * LINES, "{steps} steps for {LINES} line findings");
+}
+
+#[test]
+fn two_skipped_entries_that_render_the_same_give_two_notices() {
+    let reply = Reply::Read(Extraction::new(
+        ReadOutcome::Extracted,
+        vec![segment("p[1]", "We leverage.")],
+        vec![
+            Unsupported::new("word/media/image1.emf").with_locator("a"),
+            Unsupported::new("word/media/image1.emf").with_locator("b"),
+        ],
+    ));
+    let (_, notices) = lint_docx(reply);
+    assert_eq!(
+        codes(&notices),
+        [
+            ("extract-unsupported", NoticeLevel::Info),
+            ("extract-unsupported", NoticeLevel::Info)
+        ]
+    );
+    assert_eq!(notices[0], notices[1]);
+}
+
+#[test]
+fn many_skipped_entries_are_reported_without_comparing_notices_pairwise() {
+    const ENTRIES: usize = 2000;
+    let skipped = (0..ENTRIES)
+        .map(|i| Unsupported::new(format!("word/media/image{i}.emf")))
+        .collect();
+    let reply = Reply::Read(Extraction::new(
+        ReadOutcome::Extracted,
+        vec![segment("p[1]", "We leverage.")],
+        skipped,
+    ));
+    let before = binary_notice_comparisons();
+    let (_, notices) = lint_docx(reply);
+    let compared = binary_notice_comparisons() - before;
+    assert_eq!(notices.len(), ENTRIES);
+    assert!(
+        compared <= ENTRIES,
+        "{compared} notice comparisons for {ENTRIES} entries"
     );
 }
 
@@ -461,6 +562,21 @@ fn a_stored_epub_mimetype_wins_over_content_types_and_the_name() {
         ("[Content_Types].xml", content_types(DOCX_MAIN).as_bytes()),
     ]);
     let err = detect("book.docx", &both).unwrap_err();
+    assert_eq!(
+        err,
+        EngineError::Unsupported {
+            format: Some("epub")
+        }
+    );
+}
+
+#[test]
+fn a_stored_epub_mimetype_wins_when_content_types_do_not_parse() {
+    let broken = zip(&[
+        ("mimetype", b"application/epub+zip"),
+        ("[Content_Types].xml", b"<Types"),
+    ]);
+    let err = detect("book.docx", &broken).unwrap_err();
     assert_eq!(
         err,
         EngineError::Unsupported {

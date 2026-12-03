@@ -440,7 +440,10 @@ fn no_source_effects(path: &str) -> Effects {
 /// Push each notice of `from` that `into` does not hold yet, in order.
 fn union(into: &mut Vec<Notice>, from: Vec<Notice>) {
     for n in from {
-        if !into.contains(&n) {
+        if !into.iter().any(|m| {
+            work::compared();
+            *m == n
+        }) {
             into.push(n);
         }
     }
@@ -453,6 +456,7 @@ fn line_start(text: &str, line: usize) -> usize {
     let mut seen = 1;
     let mut i = 0;
     while seen < line && i < bytes.len() {
+        work::stepped();
         match bytes[i] {
             b'\n' => seen += 1,
             b'\r' => {
@@ -687,3 +691,53 @@ impl Engine {
         Ok((document, notices))
     }
 }
+
+/// Counters of the work that merging the results of a container's segments does, for tests
+/// that check it is linear. They are per thread, so tests that run side by side do not see
+/// each other's work. Ordinary builds carry no counter and each call compiles to nothing.
+mod work {
+    #[cfg(any(test, feature = "test-counters"))]
+    thread_local! {
+        static NOTICE_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        static OFFSET_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Record one equality check between two notices.
+    #[cfg(any(test, feature = "test-counters"))]
+    pub(super) fn compared() {
+        NOTICE_COMPARISONS.set(NOTICE_COMPARISONS.get() + 1);
+    }
+
+    /// Record one equality check between two notices.
+    #[cfg(not(any(test, feature = "test-counters")))]
+    pub(super) const fn compared() {}
+
+    /// Record one step of finding where a line starts in a segment.
+    #[cfg(any(test, feature = "test-counters"))]
+    pub(super) fn stepped() {
+        OFFSET_STEPS.set(OFFSET_STEPS.get() + 1);
+    }
+
+    /// Record one step of finding where a line starts in a segment.
+    #[cfg(not(any(test, feature = "test-counters")))]
+    pub(super) const fn stepped() {}
+
+    /// The notice equality checks made so far on this thread while merging the notices of
+    /// a container's segments. A test lints one container and reads the difference.
+    #[cfg(any(test, feature = "test-counters"))]
+    #[must_use]
+    pub fn binary_notice_comparisons() -> usize {
+        NOTICE_COMPARISONS.get()
+    }
+
+    /// The steps made so far on this thread to find where the line of a finding with no
+    /// range starts in its segment. A test lints one container and reads the difference.
+    #[cfg(any(test, feature = "test-counters"))]
+    #[must_use]
+    pub fn binary_offset_steps() -> usize {
+        OFFSET_STEPS.get()
+    }
+}
+
+#[cfg(feature = "test-counters")]
+pub use work::{binary_notice_comparisons, binary_offset_steps};
