@@ -38,6 +38,7 @@ pub fn p(text: &str) -> String {
 /// A docx package under construction.
 pub struct Docx {
     main_type: String,
+    main: String,
     office_document: String,
     document: String,
     entries: Vec<(String, Option<String>, Vec<u8>)>,
@@ -50,6 +51,7 @@ impl Docx {
     pub fn new(body: &str) -> Self {
         Self {
             main_type: DOCX_MAIN.to_owned(),
+            main: "word/document.xml".to_owned(),
             office_document: format!("{REL}officeDocument"),
             document: format!("<w:document{NS}><w:body>{body}</w:body></w:document>"),
             entries: Vec::new(),
@@ -61,6 +63,12 @@ impl Docx {
     /// Declare `main_type` as the content type of the main part.
     pub fn main_type(mut self, main_type: &str) -> Self {
         main_type.clone_into(&mut self.main_type);
+        self
+    }
+
+    /// Store the main part at `name` instead of `word/document.xml`.
+    pub fn main_part(mut self, name: &str) -> Self {
+        name.clone_into(&mut self.main);
         self
     }
 
@@ -141,8 +149,8 @@ impl Docx {
         ));
         write!(
             types,
-            r#"<Override PartName="/word/document.xml" ContentType="{}"/>"#,
-            self.main_type
+            r#"<Override PartName="/{}" ContentType="{}"/>"#,
+            self.main, self.main_type
         )
         .expect("write to a String");
         for (name, content_type, _) in &self.entries {
@@ -157,19 +165,17 @@ impl Docx {
         types.push_str("</Types>");
         let rels_open = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
         let root = format!(
-            r#"{rels_open}<Relationship Id="rId1" Type="{}" Target="word/document.xml"/></Relationships>"#,
-            self.office_document
+            r#"{rels_open}<Relationship Id="rId1" Type="{}" Target="{}"/></Relationships>"#,
+            self.office_document, self.main
         );
+        let (dir, file) = self.main.rsplit_once('/').unwrap_or(("", &self.main));
+        let rels_name = format!("{dir}/_rels/{file}.rels");
         let document_rels = format!("{rels_open}{}</Relationships>", self.rels);
         let mut all: Vec<(&str, &[u8], CompressionMethod)> = vec![
             ("[Content_Types].xml", types.as_bytes(), self.method),
             ("_rels/.rels", root.as_bytes(), self.method),
-            ("word/document.xml", self.document.as_bytes(), self.method),
-            (
-                "word/_rels/document.xml.rels",
-                document_rels.as_bytes(),
-                self.method,
-            ),
+            (&self.main, self.document.as_bytes(), self.method),
+            (&rels_name, document_rels.as_bytes(), self.method),
         ];
         for (name, _, bytes) in &self.entries {
             all.push((name, bytes, self.method));
