@@ -469,6 +469,7 @@ mod tests {
     #[case::tab_after_the_opener("##\t10. Error codes")]
     #[case::trailing_tab("## 10. Error codes\t")]
     #[case::tab_before_the_closing_hashes("## 10. Error codes\t##")]
+    #[case::tab_after_the_closing_hashes("## 10. Error codes ##\t")]
     fn a_heading_with_the_exact_title_opens_section_10(#[case] heading: &str) {
         let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
         assert!(!refused(&doc), "{doc}");
@@ -479,6 +480,8 @@ mod tests {
     #[case::suffix("## 10. Error codes and more")]
     #[case::other_level("### 10. Error codes")]
     #[case::hash_kept_in_the_title("## 10. Error codes#")]
+    #[case::escaped_closing_hashes("## 10. Error codes \\##")]
+    #[case::setext_heading_with_hashes("10\\. Error codes\t##\n---")]
     #[case::no_space_after_the_hashes("##10. Error codes")]
     #[case::non_breaking_space("## 10. Error codes\u{a0}")]
     #[case::in_a_fence("```text\n## 10. Error codes\n```")]

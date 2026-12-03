@@ -6,8 +6,9 @@
 //! begin marker and its end marker, `<!-- PREFIX:NAME begin -->` and `<!-- PREFIX:NAME end -->`,
 //! and the table rows of the section outside every block. `pulldown-cmark` reads the block
 //! structure, so a heading-shaped, marker or row line inside a code block, or inside an HTML
-//! block after its first line, counts for nothing. Any other line that holds the marker prefix
-//! is an error, so no reader can take a loose marker differently.
+//! block after its first line, counts for nothing, and only a top-level heading opens or ends a
+//! section. Any other line that holds the marker prefix is an error, so no reader can take a
+//! loose marker differently.
 #![allow(
     dead_code,
     unreachable_pub,
@@ -50,20 +51,22 @@ pub struct Scan {
 /// How `CommonMark` reads one source line, for the scanners below.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Line {
-    /// The first line of a heading: its level, and its inline text as the title. The parser
-    /// strips the `#` runs and the spaces around the title, and no other white space: a title
-    /// that ends in a non-breaking space, or in a tab, keeps it.
+    /// The first line of a heading at the top level of the document: its level, and its title
+    /// as [`heading_title`] reads it.
     Heading(usize, String),
     /// A line of a fenced or indented code block, or a line of an HTML block after its first,
     /// such as the rest of a multi-line comment. It holds no heading, marker or row.
     Hidden,
-    /// Any other line. A marker, which is a one-line HTML block, or a table row sits here.
+    /// Any other line. A marker, which is a one-line HTML block, or a table row sits here, and
+    /// so does a heading inside a container such as a block quote or a list item.
     Open,
 }
 
 /// Each line of `doc`, split as `str::lines` splits it, with how `CommonMark` reads it.
 /// `pulldown-cmark` decides the block structure: a line is a heading, code or HTML where its
-/// offset events say so, and every other line is open.
+/// offset events say so, and every other line is open. Only a heading with no open tag around
+/// it counts, so a heading in a block quote, a list item or any other container never opens or
+/// ends a section.
 fn lines(doc: &str) -> Vec<(&str, Line)> {
     use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
@@ -82,26 +85,38 @@ fn lines(doc: &str) -> Vec<(&str, Line)> {
             .saturating_sub(1)
     };
     let mut kinds = vec![Line::Open; chunks.len()];
-    let mut heading: Option<(usize, usize, String)> = None;
+    // The line, level and inline text of the open heading, and whether it is an ATX heading:
+    // one line, where a setext heading takes two.
+    let mut heading: Option<(usize, usize, String, bool)> = None;
+    // The tags open around the current event. A container holds a heading only through its
+    // start and end tags, and no leaf block holds one.
+    let mut depth = 0_usize;
     for (event, range) in Parser::new_ext(doc, Options::ENABLE_TABLES).into_offset_iter() {
         let first = line_of(range.start);
         let last = line_of(range.end.saturating_sub(1).max(range.start));
+        let top_level = depth == 0;
+        match &event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         let hidden = match event {
-            Event::Start(Tag::Heading { level, .. }) => {
-                heading = Some((first, level as usize, String::new()));
+            Event::Start(Tag::Heading { level, .. }) if top_level => {
+                heading = Some((first, level as usize, String::new(), first == last));
                 None
             }
             Event::Text(text) | Event::Code(text) => {
-                if let Some((_, _, title)) = heading.as_mut() {
+                if let Some((_, _, title, _)) = heading.as_mut() {
                     title.push_str(&text);
                 }
                 None
             }
             Event::End(TagEnd::Heading(_)) => {
-                if let Some((line, level, title)) = heading.take()
+                if let Some((line, level, title, atx)) = heading.take()
                     && let Some(kind) = kinds.get_mut(line)
                 {
-                    *kind = Line::Heading(level, title);
+                    let raw = chunks.get(line).copied().filter(|_| atx).map(content);
+                    *kind = Line::Heading(level, heading_title(&title, raw));
                 }
                 None
             }
@@ -113,15 +128,38 @@ fn lines(doc: &str) -> Vec<(&str, Line)> {
             kinds.fill(Line::Hidden);
         }
     }
-    chunks
-        .into_iter()
-        .map(|chunk| {
-            chunk
-                .strip_suffix('\n')
-                .map_or(chunk, |line| line.strip_suffix('\r').unwrap_or(line))
-        })
-        .zip(kinds)
-        .collect()
+    chunks.into_iter().map(content).zip(kinds).collect()
+}
+
+/// A source chunk without its line break.
+fn content(chunk: &str) -> &str {
+    chunk
+        .strip_suffix('\n')
+        .map_or(chunk, |line| line.strip_suffix('\r').unwrap_or(line))
+}
+
+/// Whether `line`, without the trailing `blanks`, ends in a run of `#` that a blank precedes.
+fn closing_run(line: &str, blanks: [char; 2]) -> bool {
+    let line = line.trim_end_matches(blanks);
+    let text = line.trim_end_matches('#');
+    text.len() < line.len() && text.ends_with(blanks)
+}
+
+/// The title of a heading from the inline `text` the parser read, and the source line `atx` of
+/// an ATX heading. The title loses the ASCII spaces and tabs around it, and no other white
+/// space. `CommonMark` ends an ATX heading at a closing run of `#` that a space or a tab
+/// precedes; the pinned `pulldown-cmark` drops that run only when a space precedes it and no tab
+/// follows it, so the title loses a run that the parser keeps.
+fn heading_title(text: &str, atx: Option<&str>) -> String {
+    let title = text.trim_matches([' ', '\t']);
+    let kept =
+        atx.is_some_and(|line| closing_run(line, [' ', '\t']) && !closing_run(line, [' '; 2]));
+    if kept {
+        title.trim_end_matches('#').trim_end_matches([' ', '\t'])
+    } else {
+        title
+    }
+    .to_owned()
 }
 
 /// The name and edge of a whole-line marker with `prefix`: `true` for begin.
@@ -158,8 +196,8 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
             }
             continue;
         }
-        // A heading at the section's level or above ends the section, and only the exact
-        // title at that level opens it.
+        // A top-level heading at the section's level or above ends the section, and only the
+        // exact title at that level opens it.
         if let Line::Heading(level, title) = &kind
             && *level <= section.level
         {
@@ -211,8 +249,8 @@ pub fn scan(doc: &str, section: &Section) -> Result<Scan, String> {
 
 /// The raw text of `section` in `doc`, without its heading line: every line up to the next
 /// heading at its level or above, code, HTML and markers included, for a reader that parses
-/// it. A heading-shaped line in code or HTML does not end the section. `None` when the heading
-/// is missing.
+/// it. A heading-shaped line in code or HTML, or a heading inside a block quote or a list item,
+/// does not end the section. `None` when the heading is missing.
 pub fn section_text(doc: &str, section: &Section) -> Option<String> {
     let mut text = None::<String>;
     for (line, kind) in lines(doc) {
