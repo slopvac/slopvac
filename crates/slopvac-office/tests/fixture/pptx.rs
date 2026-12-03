@@ -268,6 +268,15 @@ impl Pptx {
         self
     }
 
+    /// The part `xml` of slide `n`, with `show="0"` on its root when the slide is hidden.
+    fn shown(&self, n: u32, xml: &str) -> String {
+        if self.hidden.contains(&n) {
+            xml.replacen("<p:sld ", r#"<p:sld show="0" "#, 1)
+        } else {
+            xml.to_owned()
+        }
+    }
+
     /// The package bytes.
     pub fn build(&self) -> Vec<u8> {
         let slide_type = part_type("slide");
@@ -343,13 +352,7 @@ impl Pptx {
             .collect();
         let slide_xmls: Vec<String> = all_slides
             .iter()
-            .map(|(n, xml)| {
-                if self.hidden.contains(n) {
-                    xml.replacen("<p:sld ", r#"<p:sld show="0" "#, 1)
-                } else {
-                    xml.clone()
-                }
-            })
+            .map(|(n, xml)| self.shown(*n, xml))
             .collect();
         let m = self.method;
         let mut all: Vec<(&str, &[u8], CompressionMethod)> = vec![

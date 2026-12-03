@@ -338,14 +338,14 @@ impl<'w> Walk<'w> {
     ) -> Result<(), Failure> {
         for (k, p) in drawingml::paragraphs(body).enumerate() {
             if let Some(text) = drawingml::text(p, self.out)? {
-                let mut suffix = String::from("#");
+                let mut path = String::new();
                 for (i, step) in steps.iter_mut().enumerate() {
                     if i > 0 {
-                        suffix.push('/');
+                        path.push('/');
                     }
-                    suffix.push_str(step.get(&mut self.ids, &self.starts));
+                    path.push_str(step.get(&mut self.ids, &self.starts));
                 }
-                suffix.push_str(&format!("{rest}/a:p[{}]", k.saturating_add(1)));
+                let suffix = format!("#{path}{rest}/a:p[{}]", k.saturating_add(1));
                 let span = self.part.span(text.bytes);
                 self.out
                     .push(&self.part.name, &suffix, span, text.text, role)?;
