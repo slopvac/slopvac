@@ -72,6 +72,45 @@ fn part_type(kind: &str) -> String {
     format!("application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The paragraph id probes and comparisons made so far, for the tests that bound them.
+    static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count one paragraph id probe or comparison. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn work() {
+    #[cfg(test)]
+    WORK.with(|w| w.set(w.get().saturating_add(1)));
+}
+
+/// A paragraph id that a locator of the part used. Each comparison of two ids counts as
+/// [`work`].
+#[derive(Debug)]
+struct ParaId(String);
+
+impl PartialEq for ParaId {
+    fn eq(&self, other: &Self) -> bool {
+        work();
+        self.0 == other.0
+    }
+}
+
+impl Eq for ParaId {}
+
+impl std::hash::Hash for ParaId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
 /// Read a docx package of `format` into `out`.
 pub(crate) fn read(
     format: BinaryFormat,
@@ -231,10 +270,17 @@ struct Walk<'w> {
     out: &'w mut Output,
     paragraphs: Vec<usize>,
     /// The paragraph ids this part has used in a locator.
-    ids: HashSet<String>,
+    ids: HashSet<ParaId>,
 }
 
 impl Walk<'_> {
+    /// Claim the paragraph id `id` for a locator: true when no earlier segment of the part
+    /// used it.
+    fn claim(&mut self, id: &str) -> bool {
+        work();
+        self.ids.insert(ParaId(id.to_owned()))
+    }
+
     /// Read the block content of `container`: paragraphs, tables and the elements that
     /// wrap them.
     fn block(&mut self, container: Element<'_>, role: &'static str) -> Result<(), Failure> {
@@ -354,10 +400,8 @@ impl Walk<'_> {
         }
         let id = p
             .attribute(Some(W14), "paraId")
-            .filter(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-            .filter(|id| !self.ids.contains(*id));
-        let suffix = if let Some(id) = id {
-            self.ids.insert(id.to_owned());
+            .filter(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        let suffix = if let Some(id) = id.filter(|id| self.claim(id)) {
             format!("#w:p[@w14:paraId={id}]")
         } else {
             let start = p.span().start;
@@ -419,5 +463,117 @@ fn body_role(p: Element<'_>) -> &'static str {
         "list-item"
     } else {
         "body"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        clippy::panic,
+        reason = "test code: a panic is a failed test"
+    )]
+
+    use std::fmt::Write as _;
+    use std::io::{Cursor, Write as _};
+
+    use slopvac_extract::{BinaryFormat, Extraction, Reply};
+    use zip::write::{SimpleFileOptions, ZipWriter};
+
+    use super::{R, W, W14, WORK};
+
+    /// A docx whose main part holds `body` and has the relationships `rels`, with the
+    /// extra `entries`, each a name, a content type and its bytes.
+    fn docx(body: &str, rels: &str, entries: &[(&str, &str, String)]) -> Vec<u8> {
+        let main = BinaryFormat::Docx.main_content_type().expect("a main type");
+        let mut types = format!(
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="{main}"/>"#
+        );
+        for (name, content_type, _) in entries {
+            write!(
+                types,
+                r#"<Override PartName="/{name}" ContentType="{content_type}"/>"#
+            )
+            .expect("write to a String");
+        }
+        types.push_str("</Types>");
+        let relationships = |inner: &str| {
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
+            )
+        };
+        let mut all = vec![
+            ("[Content_Types].xml".to_owned(), types),
+            (
+                "_rels/.rels".to_owned(),
+                relationships(
+                    r#"<Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>"#,
+                ),
+            ),
+            (
+                "word/_rels/document.xml.rels".to_owned(),
+                relationships(rels),
+            ),
+            (
+                "word/document.xml".to_owned(),
+                format!(
+                    r#"<w:document xmlns:w="{W}" xmlns:w14="{W14}" xmlns:r="{R}"><w:body>{body}</w:body></w:document>"#
+                ),
+            ),
+        ];
+        all.extend(
+            entries
+                .iter()
+                .map(|(name, _, data)| ((*name).to_owned(), data.clone())),
+        );
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in all {
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .expect("start entry");
+            writer.write_all(data.as_bytes()).expect("write entry");
+        }
+        writer.finish().expect("finish").into_inner()
+    }
+
+    /// Extract `bytes` as a docx, require a read result, and give it with the paragraph id
+    /// work it took.
+    fn counted(bytes: &[u8]) -> (Extraction, u64) {
+        WORK.with(|w| w.set(0));
+        let reply = crate::extract::extract(BinaryFormat::Docx, bytes);
+        let work = WORK.with(std::cell::Cell::get);
+        let Reply::Read(extraction) = reply else {
+            panic!("expected a read result, got {reply:?}");
+        };
+        (extraction, work)
+    }
+
+    /// The paragraph id work for a body of `n` paragraphs with distinct ids.
+    fn paragraph_id_work(n: u32) -> u64 {
+        let mut body = String::new();
+        for i in 0..n {
+            write!(
+                body,
+                r#"<w:p w14:paraId="{i:08X}"><w:r><w:t>x</w:t></w:r></w:p>"#
+            )
+            .expect("write to a String");
+        }
+        let (extraction, work) = counted(&docx(&body, "", &[]));
+        assert_eq!(extraction.segments.len(), n as usize);
+        work
+    }
+
+    /// Each paragraph id is one set probe, with a comparison only when two hashes meet, so
+    /// the work doubles with the paragraphs. A scan of the earlier ids makes about n²/2
+    /// comparisons, which quadruple.
+    #[test]
+    fn paragraph_id_work_grows_linearly() {
+        let small = paragraph_id_work(2_000);
+        let large = paragraph_id_work(4_000);
+        assert!(small <= 2 * 2_000, "work {small} for 2,000 paragraphs");
+        assert!(
+            large <= 3 * small,
+            "work {large} for 4,000 paragraphs after {small} for 2,000"
+        );
     }
 }

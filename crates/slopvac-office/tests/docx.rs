@@ -274,10 +274,10 @@ fn a_paragraph_without_a_usable_id_gets_its_position() {
     );
 }
 
-/// 150,000 paragraphs with distinct ids: a reader that scans the earlier ids for each one
-/// makes 11 billion comparisons, while a set lookup finishes in seconds.
+/// 150,000 paragraphs with distinct ids each get a locator from their own id. The unit test
+/// `paragraph_id_work_grows_linearly` bounds the work of the id checks.
 #[test]
-fn many_distinct_paragraph_ids_are_read_in_linear_time() {
+fn many_distinct_paragraph_ids_each_name_their_paragraph() {
     let mut body = String::new();
     for n in 0..150_000_u32 {
         write!(
@@ -287,9 +287,7 @@ fn many_distinct_paragraph_ids_are_read_in_linear_time() {
         .expect("write to a String");
     }
     let bytes = Docx::new(&body).build();
-    let started = std::time::Instant::now();
     let reply = extract(BinaryFormat::Docx, &bytes);
-    let elapsed = started.elapsed();
     let Reply::Read(extraction) = reply else {
         panic!("expected a read result, got {reply:?}");
     };
@@ -298,7 +296,6 @@ fn many_distinct_paragraph_ids_are_read_in_linear_time() {
         extraction.segments[149_999].locator,
         "word/document.xml#w:p[@w14:paraId=000249EF]"
     );
-    assert!(elapsed.as_secs() < 30, "the read took {elapsed:?}");
 }
 
 #[test]
