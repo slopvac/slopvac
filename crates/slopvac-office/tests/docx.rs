@@ -470,10 +470,7 @@ fn each_unread_part_that_may_hold_prose_is_named_and_the_rest_are_quiet() {
 
 #[test]
 fn an_unrecognised_part_of_generic_xml_is_named() {
-    let docx = Docx::new(&p("Body."))
-        .entry("extra/data.xml", None, b"<x>Prose?</x>")
-        .rel(&format!("{REL}customXml"), "../customXml/item1.xml", false)
-        .entry("customXml/item1.xml", None, b"<b:Sources/>");
+    let docx = Docx::new(&p("Body.")).entry("extra/data.xml", None, b"<x>Prose?</x>");
     let extraction = read(BinaryFormat::Docx, &docx.build());
     let skipped: Vec<(&str, Option<&str>)> = extraction
         .unsupported
@@ -481,6 +478,15 @@ fn an_unrecognised_part_of_generic_xml_is_named() {
         .map(|u| (u.part.as_str(), u.media_type.as_deref()))
         .collect();
     assert_eq!(skipped, [("extra/data.xml", Some("application/xml"))]);
+}
+
+#[test]
+fn custom_xml_data_that_the_main_part_relates_is_passed_over() {
+    let docx = Docx::new(&p("Body."))
+        .rel(&format!("{REL}customXml"), "../customXml/item1.xml", false)
+        .entry("customXml/item1.xml", None, b"<b:Sources/>");
+    let extraction = read(BinaryFormat::Docx, &docx.build());
+    assert_eq!(extraction.unsupported, []);
 }
 
 #[rstest]
