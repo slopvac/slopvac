@@ -288,7 +288,9 @@ impl RuleSet {
     /// nothing is serialized and parsed again, and the checks a file passes as it is read run
     /// on each rule: a judgement rule's constraints, a `contexts` or `applies_to` that sets
     /// neither key, an empty `placeholders` map, and a case or range that names nothing. Each
-    /// failure is a [`LoadErrorKind::Parse`] with the message the file loader gives.
+    /// failure is a [`LoadErrorKind::Parse`]. The validation is equivalent to the file loader's,
+    /// but the message text can differ where the file loader reports first through serde, such
+    /// as for an empty `want` range.
     ///
     /// # Errors
     /// As [`RuleSet::load_dir`], except that no file can fail to read or parse.
