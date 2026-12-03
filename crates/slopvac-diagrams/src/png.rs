@@ -343,7 +343,7 @@ impl From<DecodeError> for ExtractionStatus {
 ///
 /// The stream must fill the whole compressed field: bytes after its end, such as a second
 /// stream, make it malformed.
-fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, DecodeError> {
+pub(crate) fn inflate(stream: &[u8], inflated_left: &mut u64) -> Result<Vec<u8>, DecodeError> {
     let mut out = Vec::new();
     let mut decoder = ZlibDecoder::new(stream);
     (&mut decoder)
@@ -363,7 +363,7 @@ fn latin1(bytes: &[u8]) -> String {
 }
 
 /// Read UTF-8 text. The error keeps only the position of the bad byte, not the bytes.
-fn utf8(bytes: Vec<u8>) -> Result<String, DecodeError> {
+pub(crate) fn utf8(bytes: Vec<u8>) -> Result<String, DecodeError> {
     String::from_utf8(bytes).map_err(|e| DecodeError::NotUtf8(e.utf8_error()))
 }
 

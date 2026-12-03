@@ -492,6 +492,12 @@ diagram-reason-binary-needs-bytes text
 diagram-reason-block-outside-source text
 diagram-reason-budget-reached text
 diagram-reason-element-not-object text
+diagram-reason-excalidraw-png-byte-string text
+diagram-reason-excalidraw-png-compressed-not-bool text
+diagram-reason-excalidraw-png-encoded-not-string text
+diagram-reason-excalidraw-png-encoding text
+diagram-reason-excalidraw-png-not-json text
+diagram-reason-excalidraw-png-not-scene text
 diagram-reason-front-matter-open text
 diagram-reason-invalid-base64 text
 diagram-reason-invalid-compressed text
