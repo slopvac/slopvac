@@ -317,6 +317,7 @@ EVERY_RUST_LEG = {
     "macos-arm64": ("macos-latest", None),
     "macos-x64": ("macos-15-intel", None),
 }
+SPLIT_RUST_LEGS = {"linux-x64-musl", "macos-x64"}
 EVERY_PYTHON = ["3.11", "3.12", "3.13", "3.14"]
 
 
@@ -341,7 +342,12 @@ def test_rust_legs_per_event(context, expected):
     legs = matrix_axis("rust", "include", context)
     by_name = {leg["name"]: (leg["os"], leg.get("target")) for leg in legs}
     assert by_name == {n: EVERY_RUST_LEG[n] for n in expected}
-    assert len(legs) == len(expected)
+    # The slow legs run as two partitions; every other leg appears once.
+    assert len(legs) == len(expected) + len(expected & SPLIT_RUST_LEGS)
+    for name in SPLIT_RUST_LEGS & expected:
+        parts = [(leg["part"], leg["parts"]) for leg in legs if leg["name"] == name]
+        assert parts == [("1", "2"), ("2", "2")]
+    assert all("part" not in leg for leg in legs if leg["name"] not in SPLIT_RUST_LEGS)
     assert all(leg.get("musl", False) == ("target" in leg) for leg in legs)
     # Only macos-x64 gets the longer limit; every other leg falls back to 45 minutes.
     timeouts = {leg["name"]: leg.get("timeout") for leg in legs}

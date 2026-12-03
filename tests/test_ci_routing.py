@@ -732,6 +732,10 @@ def matrix_legs(job: str) -> dict[str, list[str]]:
 RUST_LEGS = matrix_legs("rust")
 # The expression gives a push the queue's list; test_merge_group_ci.py evaluates it.
 RUST_LEGS["push"] = RUST_LEGS["merge_group"]
+# Step conditions are evaluated per leg name, so a split leg counts once.
+RUST_LEGS_BY_NAME = {
+    event: list(dict.fromkeys(legs)) for event, legs in RUST_LEGS.items()
+}
 PUSH_LEGS = RUST_LEGS["push"]
 
 
@@ -743,22 +747,28 @@ def test_the_rust_matrix_has_the_legs_each_event_is_meant_to_test():
             "linux-x64",
             "linux-arm64",
             "linux-x64-musl",
+            "linux-x64-musl",
             "linux-arm64-musl",
+            "macos-x64",
             "macos-x64",
         ],
         "schedule": [
             "linux-x64",
             "linux-arm64",
             "linux-x64-musl",
+            "linux-x64-musl",
             "linux-arm64-musl",
             "macos-arm64",
+            "macos-x64",
             "macos-x64",
         ],
         "push": [
             "linux-x64",
             "linux-arm64",
             "linux-x64-musl",
+            "linux-x64-musl",
             "linux-arm64-musl",
+            "macos-x64",
             "macos-x64",
         ],
     }
@@ -798,7 +808,7 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None]]:
     return [
         (workflow, job_id, step["name"], leg)
         for workflow, job_id, step in discovered_suites()
-        for leg in (RUST_LEGS[event] if job_id == "rust" else [None])
+        for leg in (RUST_LEGS_BY_NAME[event] if job_id == "rust" else [None])
         if step_runs_on(step, event, leg)
     ]
 
@@ -826,7 +836,7 @@ def test_every_suite_step_runs_on_a_pull_request_the_queue_and_nightly(event):
     expected = {
         (workflow, job_id, name, leg)
         for workflow, job_id, name in REQUIRED_SUITES
-        for leg in (RUST_LEGS[event] if job_id == "rust" else [None])
+        for leg in (RUST_LEGS_BY_NAME[event] if job_id == "rust" else [None])
     }
     running = running_suites(event)
     assert len(running) == len(expected)
