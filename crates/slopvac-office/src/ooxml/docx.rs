@@ -15,9 +15,11 @@
 //! hex digits that no earlier segment of the part used, and `<part>#w:p[<n>]` otherwise,
 //! where `n` counts every `w:p` of the part in document order from 1.
 
+use std::collections::HashSet;
+
 use slopvac_extract::{BinaryFormat, DeclineReason, Failure};
 
-use super::opc::{Opc, Part, Relationship, Target, broken, elements};
+use super::opc::{Opc, Part, Target, broken, elements};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::xml::{Document, Element, Node, parse_xml};
@@ -75,52 +77,46 @@ pub(crate) fn read(
 ) -> Result<(), Failure> {
     let main_type = format.main_content_type().ok_or(Failure::Malformed)?;
     let mut opc = Opc::open(bytes, limits)?;
-    let root = opc.relationships("")?;
-    let Some(main) = root
-        .iter()
-        .find(|r| r.kind == format!("{REL}officeDocument"))
-    else {
-        if root.iter().any(|r| r.kind == STRICT_DOCUMENT) {
+    let office_document = format!("{REL}officeDocument");
+    let root = opc.relationships("", &[&office_document, STRICT_DOCUMENT])?;
+    let Some(main) = root.of(&office_document).next() else {
+        if root.of(STRICT_DOCUMENT).next().is_some() {
             return Err(Failure::Declined(DeclineReason::VariantUnsupported));
         }
         return Err(broken().into());
     };
-    let Target::Internal(main) = main.target.clone() else {
+    let Target::Internal(main) = root.target(main) else {
         return Err(broken().into());
     };
     let part = opc.part(&main, main_type)?;
-    let rels = opc.relationships(&main)?;
+    let kinds: Vec<String> = RELATED
+        .iter()
+        .map(|(kind, ..)| format!("{REL}{kind}"))
+        .collect();
+    let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+    let rels = opc.relationships(&main, &kinds)?;
     walk_part(&part, "document", "body", limits, out)?;
-    let mut done = vec![main.to_ascii_lowercase()];
-    for (kind, content_type, root, role) in RELATED {
-        for name in targets(&rels, kind)? {
-            if done.contains(&name.to_ascii_lowercase()) {
+    let mut done = HashSet::from([main.to_ascii_lowercase()]);
+    for ((_, content_type, root, role), kind) in RELATED.iter().zip(&kinds) {
+        for rel in rels.of(kind) {
+            // An external target is never followed, and an unsafe one is malformed,
+            // because the type is one this reader reads.
+            let name = match rels.target(rel) {
+                Target::Internal(name) => name,
+                Target::External => continue,
+                Target::Unsafe => return Err(broken().into()),
+            };
+            if !done.insert(name.to_ascii_lowercase()) {
                 continue;
             }
             let part = opc.part(&name, &part_type(content_type))?;
             walk_part(&part, root, role, limits, out)?;
-            done.push(name.to_ascii_lowercase());
         }
     }
     for entry in opc.unread(QUIET) {
         out.skip(entry)?;
     }
     Ok(())
-}
-
-/// The internal targets of the relationships of type `kind`. An external one is never
-/// followed, and an unsafe one is malformed, because the type is one this reader reads.
-fn targets(rels: &[Relationship], kind: &str) -> Result<Vec<String>, Failure> {
-    let kind = format!("{REL}{kind}");
-    let mut names = Vec::new();
-    for rel in rels.iter().filter(|r| r.kind == kind) {
-        match &rel.target {
-            Target::Internal(name) => names.push(name.clone()),
-            Target::External => {}
-            Target::Unsafe => return Err(broken().into()),
-        }
-    }
-    Ok(names)
 }
 
 /// Parse `part`, check that its root is `w:<root>`, and give its paragraphs to `out`.

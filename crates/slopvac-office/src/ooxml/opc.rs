@@ -65,13 +65,40 @@ pub(crate) enum Target {
     Unsafe,
 }
 
-/// One relationship of a source part.
+/// One relationship of a source part, of a type the format reads.
 #[derive(Debug, Clone)]
 pub(crate) struct Relationship {
     /// The relationship type URI.
     pub(crate) kind: String,
-    /// The resolved target.
-    pub(crate) target: Target,
+    /// The target as the relationships part states it, not yet resolved.
+    target: String,
+    /// Whether the target is outside the package (`TargetMode="External"`).
+    external: bool,
+}
+
+/// The relationships of one source part whose types a format reads, in document order.
+/// A target resolves only when it is asked for, one at a time.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Relationships {
+    /// The directory of the source part, against which internal targets resolve.
+    dir: String,
+    list: Vec<Relationship>,
+}
+
+impl Relationships {
+    /// The relationships of type `kind`, in document order.
+    pub(crate) fn of<'r>(&'r self, kind: &'r str) -> impl Iterator<Item = &'r Relationship> {
+        self.list.iter().filter(move |r| r.kind == kind)
+    }
+
+    /// Where `rel` points.
+    pub(crate) fn target(&self, rel: &Relationship) -> Target {
+        if rel.external {
+            Target::External
+        } else {
+            resolve(&self.dir, &rel.target).map_or(Target::Unsafe, Target::Internal)
+        }
+    }
 }
 
 /// One part a format read.
@@ -158,39 +185,45 @@ impl<'a> Opc<'a> {
         self.defaults.get(extension).map(String::as_str)
     }
 
-    /// The relationships of the part `source`, or of the package when `source` is empty.
-    /// A source with no relationships part has none.
-    pub(crate) fn relationships(&mut self, source: &str) -> Result<Vec<Relationship>> {
+    /// The relationships of the part `source`, or of the package when `source` is empty,
+    /// whose types are in `kinds`. Relationships of other types are checked for shape but
+    /// not kept. A source with no relationships part has none. A source that is not a part
+    /// name is malformed.
+    pub(crate) fn relationships(&mut self, source: &str, kinds: &[&str]) -> Result<Relationships> {
+        if !source.is_empty() && resolve("", source).as_deref() != Some(source) {
+            return Err(broken());
+        }
         let (dir, file) = source.rsplit_once('/').unwrap_or(("", source));
         let rels = if dir.is_empty() {
             format!("_rels/{file}.rels")
         } else {
             format!("{dir}/_rels/{file}.rels")
         };
+        let mut out = Relationships {
+            dir: dir.to_owned(),
+            list: Vec::new(),
+        };
         let Some(bytes) = self.raw(&rels)? else {
-            return Ok(Vec::new());
+            return Ok(out);
         };
         let doc = parse_xml(&bytes, &self.limits)?;
         let root = doc.root();
         if !root.has_name(Some(RELS_NS), "Relationships") {
             return Err(broken());
         }
-        elements(root)
-            .filter(|e| e.has_name(Some(RELS_NS), "Relationship"))
-            .map(|e| {
-                let kind = e.attribute(None, "Type").ok_or_else(broken)?;
-                let target = e.attribute(None, "Target").ok_or_else(broken)?;
-                let target = if e.attribute(None, "TargetMode") == Some("External") {
-                    Target::External
-                } else {
-                    resolve(dir, target).map_or(Target::Unsafe, Target::Internal)
-                };
-                Ok(Relationship {
-                    kind: kind.to_owned(),
-                    target,
-                })
-            })
-            .collect()
+        for e in elements(root).filter(|e| e.has_name(Some(RELS_NS), "Relationship")) {
+            let kind = e.attribute(None, "Type").ok_or_else(broken)?;
+            let target = e.attribute(None, "Target").ok_or_else(broken)?;
+            if !kinds.contains(&kind) {
+                continue;
+            }
+            out.list.push(Relationship {
+                kind: kind.to_owned(),
+                target: target.to_owned(),
+                external: e.attribute(None, "TargetMode") == Some("External"),
+            });
+        }
+        Ok(out)
     }
 
     /// Read the part `name`, which must exist and have the content type `content_type`,
