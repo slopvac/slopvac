@@ -164,3 +164,43 @@ fn the_jit_and_the_interpreter_agree_after_a_retry() {
         plain.find_all(subject).unwrap()
     );
 }
+
+/// Inside a variable-length lookbehind, PCRE2's JIT moves the subject end to the assertion
+/// point, so `$`, `\z` and possessive or atomic items see a shorter subject than the
+/// interpreter does (slopvac-8l4.3.99). The interpreter's answer is right: `$` does not
+/// hold at offset 0 of `" "`, and `\w?+` at offset 0 of `"a"` takes the `a` and cannot
+/// end at the assertion point. Each case was a proptest failure.
+#[rstest::rstest]
+#[case::end_of_subject(r"(?<=a?$)", " ", vec![1..1])]
+#[case::possessive(r"(?<=\w?+)", "a", vec![1..1])]
+#[case::absolute_end(r"(?<=a?\z)", " ", vec![1..1])]
+#[case::atomic_group(r"(?<=(?>a?))", "a", vec![1..1])]
+#[case::negative(r"(?<!a?$)", " ", vec![0..0])]
+#[case::word_boundary(r"(?<=a?\b)", "ab", vec![0..0, 2..2])]
+#[case::lookahead(r"(?<=a?(?=b))", "ab", vec![1..1])]
+fn a_variable_length_lookbehind_sees_the_whole_subject_with_the_jit_on(
+    #[case] pattern: &str,
+    #[case] subject: &str,
+    #[case] expected: Vec<std::ops::Range<usize>>,
+) {
+    let jit = Regex::new(pattern, Options::new().jit(true)).unwrap();
+    let plain = Regex::new(pattern, Options::new().jit(false)).unwrap();
+    assert_eq!(plain.find_all(subject).unwrap(), expected, "interpreter");
+    assert_eq!(jit.find_all(subject).unwrap(), expected, "jit requested");
+}
+
+#[rstest::rstest]
+#[case::optional(r"(?<=a?)b")]
+#[case::bounded_repeat(r"(?<=a{1,2})b")]
+#[case::non_atomic(r"(?<*a?)b")]
+fn a_variable_length_lookbehind_compiles_without_jit_code(#[case] pattern: &str) {
+    let re = Regex::new(pattern, Options::new().jit(true)).unwrap();
+    assert!(!re.is_jit(), "{pattern:?} must run on the interpreter");
+}
+
+/// Branches of different fixed lengths still count as fixed length, so they keep the JIT.
+#[test]
+fn a_fixed_length_lookbehind_keeps_the_jit() {
+    let _ = jit_regex(r"(?<=ab|c)d", Limits::POLICY);
+    let _ = jit_regex(r"(?<!a)b$", Limits::POLICY);
+}

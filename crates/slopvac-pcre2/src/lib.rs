@@ -25,7 +25,10 @@
 //!   quadratically without touching it), so it does not bound CPU time. When on, a JIT
 //!   attempt runs under [`Limits::JIT_MATCH`] and a [`Limits::JIT_STACK`] byte stack, uses
 //!   the JIT only if PCRE2 really produced JIT code (`PCRE2_INFO_JITSIZE > 0`), and redoes
-//!   the call on the interpreter when the JIT gives up.
+//!   the call on the interpreter when the JIT gives up. A pattern with a variable-length
+//!   lookbehind runs on the interpreter even with the JIT on: PCRE2's JIT cuts the subject
+//!   short at the assertion point there and disagrees with the interpreter
+//!   (slopvac-8l4.3.99).
 //! * [`Regex::find_all`] follows Python's `re.finditer`: an empty match may follow a
 //!   non-empty one, but not another empty match at the same position.
 
@@ -40,8 +43,9 @@ pub use version::{VersionError, ensure_supported_version, linked_version};
 use pcre2_sys::{
     PCRE2_CASELESS, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED, PCRE2_ERROR_DEPTHLIMIT,
     PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT, PCRE2_ERROR_JIT_STACKLIMIT,
-    PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
-    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_UCP, PCRE2_UTF,
+    PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED, PCRE2_ERROR_NOMATCH,
+    PCRE2_ERROR_NOMEMORY, PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C,
+    PCRE2_UCP, PCRE2_UTF,
 };
 
 use ffi::{Code, Contexts, Engine, ExecError, MatchData};
@@ -128,6 +132,7 @@ impl Options {
 
     /// Try to JIT-compile the pattern (off by default). The JIT is faster but does not
     /// bound CPU time (see the crate docs), so enable it only for patterns you wrote.
+    /// Patterns with a variable-length lookbehind stay on the interpreter.
     #[must_use]
     pub const fn jit(mut self, on: bool) -> Self {
         self.jit = on;
@@ -309,8 +314,9 @@ impl Regex {
             parens_nest_limit: PARENS_NEST_LIMIT,
             max_var_lookbehind: MAX_VAR_LOOKBEHIND,
         };
-        let code = Code::compile(pattern, options.bits(), bounds, options.jit)
-            .map_err(|f| compile_error(&f))?;
+        let jit = options.jit && !has_variable_lookbehind(pattern, options.bits(), bounds);
+        let code =
+            Code::compile(pattern, options.bits(), bounds, jit).map_err(|f| compile_error(&f))?;
         Ok(Self {
             code: Arc::new(code),
             limits,
@@ -467,6 +473,31 @@ fn span(
     } else {
         Err(MatchError::InvalidOffsets)
     }
+}
+
+/// Whether `pattern` has a variable-length lookbehind, by PCRE2's own count: compiling it
+/// with the variable-lookbehind cap at zero fails with
+/// `PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED` exactly when one exists. Any other result
+/// means no. The real compile reports a syntax error.
+///
+/// Such patterns run on the interpreter (slopvac-8l4.3.99). In PCRE2 10.46, and on PCRE2's
+/// development branch as of 2026-12, the JIT moves the subject end to the assertion point
+/// inside a lookbehind with a variable-length branch (`end_block_size` and
+/// `find_vreverse` in `pcre2_jit_compile.c`). The interpreter keeps the real end and checks
+/// that the branch ends at the assertion point. So `$`, `\z`, `\b`, lookaheads and
+/// possessive or atomic items inside the lookbehind give the JIT a different answer:
+/// `(?<=a?$)` on `" "` matches at offset 0 with the JIT only, although `$` does not hold
+/// there. Fixed-length lookbehinds compile to other code and keep the JIT.
+fn has_variable_lookbehind(pattern: &str, options: u32, bounds: ffi::CompileBounds) -> bool {
+    let probe = ffi::CompileBounds {
+        max_var_lookbehind: 0,
+        ..bounds
+    };
+    matches!(
+        Code::compile(pattern, options, probe, false),
+        Err(ffi::CompileFailure { code, .. })
+            if code == PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed()
+    )
 }
 
 /// Map a PCRE2 compile failure to a typed error.
