@@ -34,9 +34,16 @@ impl<T> Clone for Extensions<T> {
 
 impl<T> Copy for Extensions<T> {}
 
+impl<T> Extensions<T> {
+    /// The empty marker, usable in `const fn` constructors.
+    pub(crate) const fn new() -> Self {
+        Self(PhantomData)
+    }
+}
+
 impl<T> Default for Extensions<T> {
     fn default() -> Self {
-        Self(PhantomData)
+        Self::new()
     }
 }
 

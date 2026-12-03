@@ -520,7 +520,7 @@ impl SubstitutionMatch {
             substitutions,
             ignore_case,
             match_all_caps: false,
-            ext: Extensions::default(),
+            ext: Extensions::new(),
         }
     }
 }
@@ -822,7 +822,7 @@ impl Exception {
             name,
             detector,
             description: None,
-            ext: Extensions::default(),
+            ext: Extensions::new(),
         }
     }
 }
@@ -1014,7 +1014,7 @@ impl Example {
             bad,
             good,
             note: None,
-            ext: Extensions::default(),
+            ext: Extensions::new(),
         }
     }
 }
@@ -1074,7 +1074,7 @@ impl Citation {
             orwell_ref: None,
             url: None,
             note,
-            ext: Extensions::default(),
+            ext: Extensions::new(),
         }
     }
 }
@@ -1468,7 +1468,7 @@ impl Category {
             max_per_100_words: None,
             recommended_for: None,
             rules,
-            ext: Extensions::default(),
+            ext: Extensions::new(),
         }
     }
 }
