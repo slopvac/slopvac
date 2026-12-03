@@ -264,6 +264,12 @@ fn rule(spelling: &Spelling) -> Result<Rule, String> {
     // rule keeps them sorted by key.
     let mut entries: Vec<&(String, String)> = spelling.substitutions.iter().collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
+    if entries.is_empty() {
+        // Only `terms.allow` can empty the list, so say so rather than the type's bare reason.
+        return Err(crate::messages::EnginePhrase::LocaleNoSubstitutions
+            .as_static()
+            .to_owned());
+    }
     let substitutions = built(Substitutions::new(
         entries
             .into_iter()
