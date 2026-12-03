@@ -5,10 +5,12 @@
 //! the XML in another encoding. A fragment from them reports the span of the
 //! whole container and carries the converted text, so it is not fixable.
 //!
-//! Every XML parse refuses a DOCTYPE, so no entity is declared or expanded and no
-//! external DTD is read. A file, page or `content` attribute with a DOCTYPE is
-//! [`ExtractionStatus::Malformed`] (`invalid XML`). That includes the SVG 1.1 DOCTYPE
-//! that draw.io writes at the top of an SVG export.
+//! Every XML parse refuses a DTD, so the parser declares and expands no entity and reads
+//! no external DTD. A DOCTYPE without an internal subset, with an external identifier or
+//! none, declares nothing. The reader blanks it before the parse (`prolog.rs`) and never
+//! fetches it, so it reads an SVG export that starts with the SVG 1.1 DOCTYPE draw.io
+//! writes. A file, page or `content` attribute whose DOCTYPE has an internal subset is
+//! [`ExtractionStatus::Malformed`] (`invalid XML`).
 //!
 //! A `.drawio.png` goes through the PNG chunk walker first (`png.rs`). The walker checks
 //! the whole chunk stream, then the `mxfile` chunk is inflated when it is compressed and
@@ -18,6 +20,7 @@
 //! [`ExtractionStatus::BudgetExhausted`]. The PNG text chunk and the compressed pages
 //! inside it share one 32 MiB inflation budget.
 
+use std::borrow::Cow;
 use std::io::Read;
 use std::ops::Range;
 
@@ -28,6 +31,7 @@ use roxmltree::{Document, Node, ParsingOptions};
 
 use crate::messages::DiagramPhrase;
 use crate::png;
+use crate::prolog;
 use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, MAX_INFLATED, Sink, clip};
 use crate::{BudgetHit, Extraction, ExtractionStatus, Format, Fragment, Role};
 
@@ -78,7 +82,8 @@ pub(crate) fn extract_svg(src: &str, base: usize) -> Extraction {
 }
 
 fn extract_svg_with(src: &str, base: usize, budget: &mut Budget) -> Extraction {
-    let doc = match parse(src, budget) {
+    let xml = Xml::new(src);
+    let doc = match parse(&xml, budget) {
         Ok(doc) => doc,
         Err(status) => return Extraction::failed(status),
     };
@@ -130,10 +135,20 @@ fn done(out: Sink, result: Result<(), Failure>) -> Extraction {
     }
 }
 
+/// XML text ready to parse: the source with a DOCTYPE that has no internal subset
+/// blanked to spaces, so byte offsets match the source.
+struct Xml<'a>(Cow<'a, str>);
+
+impl<'a> Xml<'a> {
+    fn new(src: &'a str) -> Self {
+        Xml(prolog::blank_doctype(src))
+    }
+}
+
 /// Parse XML against the shared node budget.
-fn parse<'a>(src: &'a str, budget: &mut Budget) -> Result<Document<'a>, Failure> {
+fn parse<'a>(xml: &'a Xml<'_>, budget: &mut Budget) -> Result<Document<'a>, Failure> {
     let doc = Document::parse_with_options(
-        src,
+        &xml.0,
         ParsingOptions {
             allow_dtd: false,
             nodes_limit: budget.nodes,
@@ -158,7 +173,8 @@ fn document(
     budget: &mut Budget,
     out: &mut Sink,
 ) -> Result<(), Failure> {
-    let doc = parse(src, budget)?;
+    let xml = Xml::new(src);
+    let doc = parse(&xml, budget)?;
     let root = doc.root_element();
     match root.tag_name().name() {
         "mxfile" => {
@@ -213,7 +229,8 @@ fn inflated_model(
     budget: &mut Budget,
     out: &mut Sink,
 ) -> Result<(), Failure> {
-    let doc = parse(xml, budget)?;
+    let xml = Xml::new(xml);
+    let doc = parse(&xml, budget)?;
     let root = doc.root_element();
     if !root.has_tag_name("mxGraphModel") {
         return Err(ExtractionStatus::Malformed(
@@ -587,7 +604,7 @@ mod tests {
         assert_eq!(ex.fragments, [], "{name}");
     }
 
-    /// Assert that `ex`, extracted from `src`, read the one label `Kept`.
+    /// Assert that `ex` holds the one label `Kept`. `src` is the text that `ex` came from.
     fn kept(ex: &crate::Extraction, src: &str, name: &str) {
         assert_eq!(ex.status, ExtractionStatus::Ok, "{name}");
         let labels: Vec<_> = ex
@@ -627,12 +644,12 @@ mod tests {
         refused(&extract(Format::Drawio, src, 0), src);
     }
 
-    /// The DOCTYPE is blanked before the parse, so the label keeps its exact span.
+    /// The reader blanks the DOCTYPE before the parse, so the label keeps its exact span.
     #[test]
     fn a_plain_file_with_a_bare_doctype_is_read_with_exact_spans() {
-        let ex = extract(Format::Drawio, DOCTYPE_FILE, 3);
+        let ex = extract(Format::Drawio, DOCTYPE_FILE, 0);
         kept(&ex, DOCTYPE_FILE, "bare");
-        let start = DOCTYPE_FILE.find("Kept").unwrap() + 3;
+        let start = DOCTYPE_FILE.find("Kept").unwrap();
         assert_eq!(ex.fragments[0].span, start..start + "Kept".len());
         assert!(ex.fragments[0].fixable());
     }
@@ -654,7 +671,7 @@ mod tests {
     }
 
     /// draw.io writes the SVG 1.1 DOCTYPE at the top of every SVG export. It has only an
-    /// external identifier, so it is skipped and the export is read.
+    /// external identifier, so the reader skips it and reads the export.
     #[test]
     fn an_svg_export_with_the_svg_doctype_is_read() {
         let svg = svg_export(SVG_DOCTYPE, "Kept");
@@ -676,8 +693,8 @@ mod tests {
         );
     }
 
-    /// The external DTD exists and declares `e`, but nothing reads it: a literal label is
-    /// read and a reference to `e` stays undefined.
+    /// The external DTD exists and declares `e`, but the reader never opens it. It reads a
+    /// literal label, and a reference to `e` stays undefined.
     #[test]
     fn an_external_dtd_is_never_read() {
         let dtd = std::env::temp_dir().join(format!(

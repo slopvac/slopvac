@@ -53,7 +53,7 @@
 //! - [`ExtractionStatus::NoSource`]: a valid PNG with no source chunk for the format.
 //! - [`ExtractionStatus::Malformed`]: the PNG breaks its format, as [`sniff_png`] lists, or
 //!   the source does not decode: a corrupt zlib stream, invalid UTF-8 in `iTXt`, invalid
-//!   percent encoding, or XML that does not parse or holds a DOCTYPE.
+//!   percent encoding, or XML that does not parse or whose DOCTYPE has an internal subset.
 //! - [`ExtractionStatus::BudgetExhausted`]: a cap above, or a draw.io cap.
 //! - [`ExtractionStatus::Unsupported`]: an Excalidraw or `PlantUML` PNG. Their decoders are
 //!   not written yet.
@@ -77,6 +77,7 @@ mod mermaid;
 mod messages;
 mod plantuml;
 mod png;
+mod prolog;
 mod signals;
 mod sink;
 
