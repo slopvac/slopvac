@@ -284,7 +284,7 @@ impl<'e> Step<'e> {
     fn get(&mut self, ids: &mut IdSet, starts: &Starts) -> &str {
         let (kind, tag, key, e) = (self.kind, self.tag, self.key, self.element);
         self.built
-            .get_or_insert_with(|| Walk::step(ids, starts.list(kind), tag, key, e))
+            .get_or_insert_with(|| Walk::step(ids, kind, starts.list(kind), tag, key, e))
     }
 }
 
@@ -316,8 +316,21 @@ impl<'w> Walk<'w> {
     /// The locator step for `e`: `<tag>[@<key>=<id>]` when its attribute `key` is a plain
     /// decimal that no earlier step of the part used, else `<tag>[<n>]` by position among
     /// the `starts` of the part.
-    fn step(ids: &mut IdSet, starts: &[usize], tag: &str, key: &str, e: Element<'_>) -> String {
-        let id = decimal(e.attribute(None, key).or_else(|| cnvpr_id(e)));
+    fn step(
+        ids: &mut IdSet,
+        kind: Kind,
+        starts: &[usize],
+        tag: &str,
+        key: &str,
+        e: Element<'_>,
+    ) -> String {
+        // A shape or frame takes its id only from its `p:cNvPr`, never from an `id`
+        // attribute on the element itself; a comment uses its own attribute `key`.
+        let raw = match kind {
+            Kind::Shape | Kind::Frame => cnvpr_id(e),
+            _ => e.attribute(None, key),
+        };
+        let id = decimal(raw);
         if let Some(id) = id.filter(|id| ids.claim(&format!("{tag}:{id}"))) {
             format!("{tag}[@{key}={id}]")
         } else {
@@ -446,6 +459,7 @@ impl<'w> Walk<'w> {
             };
             let step = Self::step(
                 &mut self.ids,
+                Kind::Comment,
                 self.starts.list(Kind::Comment),
                 "p:cm",
                 "idx",

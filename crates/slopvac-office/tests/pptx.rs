@@ -330,6 +330,30 @@ fn a_shape_without_text_leaves_its_id_to_a_later_shape() {
 }
 
 #[test]
+fn a_direct_id_on_a_shape_is_ignored_for_its_non_visual_id() {
+    let both = r#"<p:sp id="99"><p:nvSpPr><p:cNvPr id="5" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>X</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let direct = r#"<p:sp id="99"><p:nvSpPr><p:cNvPr name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>X</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let at = |shapes: &str| locators(&read(&Pptx::with_slide(shapes).build())).join(",");
+    assert_eq!(at(both), "ppt/slides/slide1.xml#p:sp[@id=5]/a:p[1]");
+    assert_eq!(at(direct), "ppt/slides/slide1.xml#p:sp[1]/a:p[1]");
+}
+
+#[test]
+fn a_direct_id_on_a_frame_is_ignored_for_its_non_visual_id() {
+    let both = TABLE.replacen("<p:graphicFrame>", r#"<p:graphicFrame id="99">"#, 1);
+    let direct = both.replacen(r#"<p:cNvPr id="7""#, "<p:cNvPr", 1);
+    let first = |shapes: &str| locators(&read(&Pptx::with_slide(shapes).build()))[0].to_owned();
+    assert_eq!(
+        first(&both),
+        "ppt/slides/slide1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[1]/a:tc[1]/a:p[1]"
+    );
+    assert_eq!(
+        first(&direct),
+        "ppt/slides/slide1.xml#p:graphicFrame[1]/a:tbl/a:tr[1]/a:tc[1]/a:p[1]"
+    );
+}
+
+#[test]
 fn a_repeated_comment_idx_gets_its_position() {
     let inner = concat!(
         r#"<p:cm idx="1"><p:text>A.</p:text></p:cm><p:cm idx="1"><p:text>B.</p:text></p:cm>"#,
