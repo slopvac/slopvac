@@ -2635,6 +2635,7 @@ dependencies = [
  "slopvac-messages",
  "slopvac-model",
  "slopvac-parse",
+ "tempfile",
  "thiserror",
 ]
 

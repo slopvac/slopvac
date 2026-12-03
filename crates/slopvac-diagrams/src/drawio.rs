@@ -697,31 +697,16 @@ mod tests {
     /// literal label, and a reference to `e` stays undefined.
     #[test]
     fn an_external_dtd_is_never_read() {
-        let dtd = std::env::temp_dir().join(format!(
-            "slopvac-diagrams-external-dtd-{}.dtd",
-            std::process::id()
-        ));
+        let dir = tempfile::TempDir::new().unwrap();
+        let dtd = dir.path().join("mxfile.dtd");
         std::fs::write(&dtd, "<!ENTITY e \"Expanded\">").unwrap();
         let file_url = format!("file://{}", dtd.display());
-        let results: Vec<_> = [file_url.as_str(), "http://192.0.2.1/mxfile.dtd"]
-            .into_iter()
-            .map(|system| {
-                let doctype = format!("<!DOCTYPE mxfile SYSTEM \"{system}\">");
-                let literal = format!("{doctype}{KEPT_PAGE}");
-                let entity = format!("{doctype}{}", KEPT_PAGE.replace("Kept", "&e;"));
-                let read = extract(Format::Drawio, &literal, 0);
-                (
-                    system.to_string(),
-                    literal,
-                    read,
-                    extract(Format::Drawio, &entity, 0),
-                )
-            })
-            .collect();
-        std::fs::remove_file(&dtd).unwrap();
-        for (system, literal, read, entity) in &results {
-            kept(read, literal, system);
-            refused(entity, system);
+        for system in [file_url.as_str(), "http://192.0.2.1/mxfile.dtd"] {
+            let doctype = format!("<!DOCTYPE mxfile SYSTEM \"{system}\">");
+            let literal = format!("{doctype}{KEPT_PAGE}");
+            let entity = format!("{doctype}{}", KEPT_PAGE.replace("Kept", "&e;"));
+            kept(&extract(Format::Drawio, &literal, 0), &literal, system);
+            refused(&extract(Format::Drawio, &entity, 0), system);
         }
     }
 
