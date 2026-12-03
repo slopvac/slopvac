@@ -169,8 +169,10 @@ fn unknown(message: &str) -> Option<Unknown> {
 ///
 /// `toml` reports the span of the table it rejected, so the table is one that starts at
 /// `anchor` in the parser's spanned document, and the key is one of its members. The first such
-/// table, outer before inner, that has a member of the name gives the member's span. One walk
-/// visits each table, array and member of the document once, so the work is linear in the text.
+/// table, outer before inner, that has a member of the name gives the member's span. This runs
+/// only after `toml::from_str` has rejected the text, and it parses the same bytes once more with
+/// the same parser. So it costs one more parse of text already capped by `MAX_RULE_FILE_BYTES`,
+/// plus one walk that visits each table, array and member once.
 /// `None` when the text does not parse or no such table holds the key.
 fn find_toml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
     let Ok(root) = toml::de::DeTable::parse(text) else {
