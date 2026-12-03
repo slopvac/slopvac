@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use slopvac_model::{Document, Report};
 
 use crate::messages::{Label, Line};
-use crate::text::{score_text, severity_word, verdict_word};
+use crate::text::{notice_level_name, score_text, severity_word, verdict_word};
 
 fn cell(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -45,6 +45,7 @@ pub(crate) fn render(report: &Report) -> String {
                 out,
                 "{}",
                 Line::MarkdownNotice {
+                    level: notice_level_name(n.level).to_owned(),
                     code: n.code.to_string(),
                     message: cell(n.message.as_str()),
                 }

@@ -586,6 +586,9 @@ jobs:
       # tests/contract/test_policies_section4_rows.py runs `cargo nextest list` and checks each
       # marked test against it.
       SLOPVAC_REQUIRE_NEXTEST: "1"
+      # tests/contract/test_pattern_unicode_mode.py compiles every published schema pattern in
+      # Node. It fails here instead of skipping when node is missing.
+      SLOPVAC_REQUIRE_NODE: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -618,6 +621,14 @@ jobs:
         with:
           python-version: "3.14"
 
+      # Keep the version in step with mise.toml; tests/contract/test_pattern_unicode_mode.py
+      # checks that it is.
+      - name: Install Node
+        if: github.event_name != 'push'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+
       - name: Cache Vale download
         if: github.event_name != 'push'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -642,8 +653,11 @@ jobs:
 
       - name: Install package and test dependencies
         if: github.event_name != 'push'
-        # docutils is pinned for the RST sample of the golden suite (tests/golden/v3).
-        run: python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" "docutils==0.23"
+        # docutils is pinned for the RST sample of the golden suite (tests/golden/v3). The
+        # generator pin matches the root dev extra: the SDK models drift test runs it.
+        run: >-
+          python3 -m pip install --quiet -e "./packages/slopvac-lint[dev]" "docutils==0.23"
+          "datamodel-code-generator==0.106.0"
 
       - name: Install the hook runners
         if: github.event_name != 'push'
