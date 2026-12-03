@@ -28,7 +28,7 @@ use cap_std::fs::{Dir, DirBuilder, DirBuilderExt, MetadataExt, OpenOptions, Open
 use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 use slopvac_fs::{
-    InputKind, ReadOptions, WriteOptions, read_capped_regular_in_with, write_atomic,
+    InputKind, ReadOptions, WriteOptions, read_capped_regular_in_with, write_atomic_if,
 };
 use thiserror::Error;
 
@@ -147,6 +147,9 @@ pub struct IndexCache {
     /// A test hook that runs right before a read takes the lock to discard a stale file.
     #[cfg(feature = "test-support")]
     before_lock: Option<Hook>,
+    /// A test hook that runs right before a write replaces the file, after the record is staged.
+    #[cfg(feature = "test-support")]
+    before_replace: Option<Hook>,
 }
 
 /// A test hook, shared between clones of a cache.
@@ -170,6 +173,8 @@ impl IndexCache {
             cap: MAX_CACHE_BYTES,
             #[cfg(feature = "test-support")]
             before_lock: None,
+            #[cfg(feature = "test-support")]
+            before_replace: None,
         }
     }
 
@@ -192,6 +197,19 @@ impl IndexCache {
     #[must_use]
     pub fn with_before_lock_for_tests(mut self, hook: impl Fn() + Send + Sync + 'static) -> Self {
         self.before_lock = Some(Hook(std::sync::Arc::new(hook)));
+        self
+    }
+
+    /// Test seam: run `hook` right before a write replaces the cache file, once the record is
+    /// staged and verified, so a test can make the directory sync after the replace fail.
+    #[doc(hidden)]
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_before_replace_for_tests(
+        mut self,
+        hook: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        self.before_replace = Some(Hook(std::sync::Arc::new(hook)));
         self
     }
 
@@ -327,11 +345,18 @@ impl IndexCache {
                 limit: usize::try_from(self.cap).unwrap_or(usize::MAX),
             });
         }
-        write_atomic(
+        write_atomic_if(
             &dir,
             &rel,
             &bytes,
             WriteOptions::new().forced_mode(0o600),
+            |_, _| {
+                #[cfg(feature = "test-support")]
+                if let Some(hook) = &self.before_replace {
+                    (hook.0)();
+                }
+                Ok(true)
+            },
         )
         .map_err(IndexCacheError::Write)
     }

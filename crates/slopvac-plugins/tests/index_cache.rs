@@ -406,7 +406,11 @@ const SRC: &str = "https://a.example/i.json";
 
 /// The permission bits of `path`, read without following a link.
 fn mode(path: &Path) -> u32 {
-    std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+    std::fs::symlink_metadata(path)
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o7777
 }
 
 fn set_mode(path: &Path, bits: u32) {
@@ -487,4 +491,71 @@ fn a_lock_that_is_a_fifo_is_refused_without_blocking() {
     let refused = cache.write("acme", SRC, NOW, &doc(&one()), None);
     assert!(failed_at(&refused, "take its lock"), "{refused:?}");
     assert!(!cache.file("acme").unwrap().exists());
+}
+
+// ---- a write that replaced the file but could not sync the directory after it ----
+
+/// Close `dir` to reads while keeping writes and lookups. A rename in it still works, but the
+/// directory can no longer be opened for the sync that follows the rename.
+fn close_to_reads(dir: &Path) {
+    set_mode(dir, 0o300);
+}
+
+#[test]
+fn a_write_whose_directory_sync_fails_after_the_replace_is_committed() {
+    if rustix::process::geteuid().is_root() {
+        eprintln!("skipped: mode 0300 does not stop root from opening the directory");
+        return;
+    }
+    // The fault fails the directory sync of slopvac-fs after its replace, and nothing before it.
+    let probe = private_dir();
+    let root =
+        cap_std::fs::Dir::open_ambient_dir(probe.path(), cap_std::ambient_authority()).unwrap();
+    let probe_path = probe.path().to_owned();
+    let faulted = slopvac_fs::write_atomic_if(
+        &root,
+        Path::new("f"),
+        b"new",
+        slopvac_fs::WriteOptions::new(),
+        |_, _| {
+            close_to_reads(&probe_path);
+            Ok(true)
+        },
+    );
+    set_mode(probe.path(), 0o700);
+    assert!(
+        matches!(
+            faulted,
+            Err(slopvac_fs::Error::Io {
+                op: slopvac_fs::Op::SyncDirectory,
+                ..
+            })
+        ),
+        "{faulted:?}"
+    );
+    assert_eq!(std::fs::read(probe.path().join("f")).unwrap(), b"new");
+
+    let src = "oci://ghcr.io/slopvac/plugin-index";
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let old = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    cache
+        .write("slopvac", src, EARLIER, &doc(&Index::default()), Some(&old))
+        .unwrap();
+    let path = dir.path().to_owned();
+    let faulty = cache
+        .clone()
+        .with_before_replace_for_tests(move || close_to_reads(&path));
+    let newer = IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z");
+    let written = faulty.write("slopvac", src, NOW, &doc(&one()), Some(&newer));
+    set_mode(dir.path(), 0o700);
+    assert!(
+        written.is_ok(),
+        "the replaced record is the cache: {written:?}"
+    );
+    let back = cache.read("slopvac", src, true).unwrap();
+    assert_eq!(
+        (back.index(), back.floor(), back.fetched_at()),
+        (&one(), Some(&newer), NOW)
+    );
 }
