@@ -8,11 +8,11 @@
 //! refuses its reference.
 //!
 //! The scan fails closed. It blanks a DOCTYPE only when every token in it matches the
-//! XML 1.0 (Fifth Edition) grammar: the root name matches `Name` [5], a public
-//! identifier holds only `PubidChar` [13], every character is a `Char` [2] and the
-//! keywords are in upper case. A DOCTYPE with an internal subset, a second DOCTYPE, a
-//! DOCTYPE after the root element and anything the scan cannot read stay in the text,
-//! and the parse refuses them.
+//! XML 1.0 (Fifth Edition) grammar: the root name matches `Name` (production 5), a
+//! public identifier holds only `PubidChar` (production 13), every character is a
+//! `Char` (production 2) and the keywords are in upper case. A DOCTYPE with an
+//! internal subset, a second DOCTYPE, a DOCTYPE after the root element and anything the
+//! scan cannot read stay in the text, and the parse refuses them.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -64,7 +64,7 @@ fn skippable_doctype(src: &str) -> Option<Range<usize>> {
 /// The text after a DOCTYPE of the form `S Name (S ExternalID)? S? '>'`, read from just
 /// after the `<!DOCTYPE` keyword. `None` for an internal subset or any other form.
 ///
-/// `ExternalID` [75] is `'SYSTEM' S SystemLiteral | 'PUBLIC' S PubidLiteral S SystemLiteral`.
+/// `ExternalID` (production 75) is `'SYSTEM' S SystemLiteral | 'PUBLIC' S PubidLiteral S SystemLiteral`.
 /// Both keywords are case-sensitive.
 fn doctype_end(rest: &str) -> Option<&str> {
     let after_name = name(required_space(rest)?)?;
@@ -80,7 +80,7 @@ fn doctype_end(rest: &str) -> Option<&str> {
     rest.strip_prefix('>')
 }
 
-/// `S` [3]: `(#x20 | #x9 | #xD | #xA)+`.
+/// `S` (production 3): `(#x20 | #x9 | #xD | #xA)+`.
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n')
 }
@@ -96,7 +96,7 @@ fn required_space(rest: &str) -> Option<&str> {
     (after.len() < rest.len()).then_some(after)
 }
 
-/// The text after a `Name` [5], which is `NameStartChar (NameChar)*`. `None` when `rest`
+/// The text after a `Name` (production 5), which is `NameStartChar (NameChar)*`. `None` when `rest`
 /// does not start with a `NameStartChar`.
 fn name(rest: &str) -> Option<&str> {
     let after_first = rest.strip_prefix(is_name_start_char)?;
@@ -104,8 +104,8 @@ fn name(rest: &str) -> Option<&str> {
 }
 
 /// The text after a literal quoted with `"` or `'` whose content passes `allowed`.
-/// `SystemLiteral` [11] admits any `Char` but the quote, so it may hold `[` and `>`.
-/// `PubidLiteral` [12] admits only `PubidChar`.
+/// `SystemLiteral` (production 11) admits any `Char` but the quote, so it may hold `[` and `>`.
+/// `PubidLiteral` (production 12) admits only `PubidChar`.
 fn literal(rest: &str, allowed: fn(char) -> bool) -> Option<&str> {
     let quote = rest.chars().next().filter(|&c| c == '"' || c == '\'')?;
     let body = rest.get(quote.len_utf8()..)?;
@@ -113,13 +113,13 @@ fn literal(rest: &str, allowed: fn(char) -> bool) -> Option<&str> {
     content.chars().all(allowed).then_some(after)
 }
 
-/// `Char` [2]: `#x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`.
+/// `Char` (production 2): `#x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`.
 /// A Rust `char` is never a surrogate, so the gap at `#xD800-#xDFFF` needs no check.
 fn is_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{fffd}' | '\u{10000}'..)
 }
 
-/// `NameStartChar` [4].
+/// `NameStartChar` (production 4).
 fn is_name_start_char(c: char) -> bool {
     matches!(c,
         ':' | 'A'..='Z' | '_' | 'a'..='z'
@@ -129,7 +129,7 @@ fn is_name_start_char(c: char) -> bool {
         | '\u{f900}'..='\u{fdcf}' | '\u{fdf0}'..='\u{fffd}' | '\u{10000}'..='\u{effff}')
 }
 
-/// `NameChar` [4a]: `NameStartChar | "-" | "." | [0-9] | #xB7 | [#x0300-#x036F] |
+/// `NameChar` (production 4a): `NameStartChar | "-" | "." | [0-9] | #xB7 | [#x0300-#x036F] |
 /// [#x203F-#x2040]`.
 fn is_name_char(c: char) -> bool {
     is_name_start_char(c)
@@ -137,7 +137,7 @@ fn is_name_char(c: char) -> bool {
             '-' | '.' | '0'..='9' | '\u{b7}' | '\u{300}'..='\u{36f}' | '\u{203f}'..='\u{2040}')
 }
 
-/// `PubidChar` [13]: `#x20 | #xD | #xA | [a-zA-Z0-9] | [-'()+,./:=?;!*#@$_%]`.
+/// `PubidChar` (production 13): `#x20 | #xD | #xA | [a-zA-Z0-9] | [-'()+,./:=?;!*#@$_%]`.
 fn is_pubid_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, ' ' | '\r' | '\n') || "-'()+,./:=?;!*#@$_%".contains(c)
 }
@@ -151,7 +151,7 @@ fn after_marker<'a>(rest: &'a str, marker: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
 
-    /// Boundary values on either side of each range in the `Char` [2] production.
+    /// Boundary values on either side of each range in the `Char` production (2).
     #[test]
     fn char_matches_production_2_at_its_bounds() {
         for c in [
