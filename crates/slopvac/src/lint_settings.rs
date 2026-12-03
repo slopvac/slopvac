@@ -1875,6 +1875,129 @@ pub(crate) mod tests {
         assert_eq!(level(&s, "core:terms.casing"), Some(Level::Off));
     }
 
+    /// A config that gives `orwell` and `prose-craft` their own weights.
+    const WEIGHTED: &str = "schema_version = 3\n[categories.orwell]\nweight = 2.0\n\n[categories.prose-craft]\nweight = 3.0\n";
+
+    /// The settings that `config` and the command-line `cli` give to a file.
+    fn settings_under(config: &str, cli: &Overrides) -> Settings {
+        let rules = Catalog::load().expect("the rules load");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        std::fs::write(&path, config).expect("write config");
+        let loaded = load(&path, &NoPresets).expect("the config loads");
+        validate(&loaded, &rules).expect("the config validates");
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        build(&rules, &resolved, Vec::new(), cli).expect("settings")
+    }
+
+    /// The weight of each category in `settings`, by the name a report gives it.
+    fn weights(settings: &Settings) -> BTreeMap<String, Option<f64>> {
+        settings
+            .categories
+            .iter()
+            .map(|(name, dials)| (name.as_str().to_owned(), dials.weight))
+            .collect()
+    }
+
+    fn disabling(names: &[&str]) -> Overrides {
+        Overrides {
+            disable: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..Overrides::default()
+        }
+    }
+
+    fn selecting(names: &[&str]) -> Overrides {
+        Overrides {
+            only_categories: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..Overrides::default()
+        }
+    }
+
+    // `--disable <category>` turns the whole category off, so it counts for nothing in the
+    // score, as in 2.x (profiles.md, M7). It gets weight 0 and no category level, as a
+    // category that a config sets off does, and the other weights stay.
+    #[rstest]
+    #[case::bare("orwell")]
+    #[case::qualified("core:orwell")]
+    fn disabling_a_category_on_the_command_line_gives_it_weight_zero(#[case] name: &str) {
+        let mut expected = weights(&settings_under(WEIGHTED, &Overrides::default()));
+        assert_eq!(expected["orwell"], Some(2.0));
+        expected.insert("orwell".to_owned(), Some(0.0));
+        let s = settings_under(WEIGHTED, &disabling(&[name]));
+        assert_eq!(weights(&s), expected);
+        let dials = &s.categories[&CategoryName::new("orwell").unwrap()];
+        assert_eq!(dials.level, None, "the flag sets no category level");
+    }
+
+    // `--category` turns off every category that it neither names nor names a rule of, so
+    // those weigh 0. A named category, and the category of a named rule, keep their weight.
+    #[rstest]
+    #[case::a_category(&["orwell"], &["orwell"])]
+    #[case::two_categories(&["orwell", "core:prose-craft"], &["orwell", "prose-craft"])]
+    #[case::a_rule(&[NAMED_RULE], &["prose-craft"])]
+    #[case::a_bare_rule(&["prose-craft.sentence-length"], &["prose-craft"])]
+    #[case::a_rule_and_a_category(&[NAMED_RULE, "orwell"], &["orwell", "prose-craft"])]
+    fn selecting_on_the_command_line_gives_every_unselected_category_weight_zero(
+        #[case] names: &[&str],
+        #[case] kept: &[&str],
+    ) {
+        let base = weights(&settings_under(WEIGHTED, &Overrides::default()));
+        assert_eq!(
+            (base["orwell"], base["prose-craft"]),
+            (Some(2.0), Some(3.0))
+        );
+        let expected: BTreeMap<String, Option<f64>> = base
+            .iter()
+            .map(|(name, weight)| {
+                let weight = if kept.contains(&name.as_str()) {
+                    *weight
+                } else {
+                    Some(0.0)
+                };
+                (name.clone(), weight)
+            })
+            .collect();
+        assert_eq!(
+            weights(&settings_under(WEIGHTED, &selecting(names))),
+            expected
+        );
+    }
+
+    // `--disable <rule-id>` turns off one rule, never a whole category, so no weight moves.
+    #[rstest]
+    #[case::qualified(NAMED_RULE)]
+    #[case::bare("prose-craft.sentence-length")]
+    fn disabling_a_rule_on_the_command_line_changes_no_weight(#[case] name: &str) {
+        assert_eq!(
+            weights(&settings_under(WEIGHTED, &disabling(&[name]))),
+            weights(&settings_under(WEIGHTED, &Overrides::default()))
+        );
+    }
+
+    #[test]
+    fn a_qualified_command_line_category_zeroes_only_that_plugins_weight() {
+        let rules = two_plugins_with_one_category_id();
+        let weights_with = |cli: &Overrides| weights(&settings_with(&rules, cli).unwrap());
+        let pair = |alpha: Option<f64>, beta: Option<f64>| {
+            BTreeMap::from([
+                ("alpha:style".to_owned(), alpha),
+                ("beta:style".to_owned(), beta),
+            ])
+        };
+        assert_eq!(
+            weights_with(&disabling(&["alpha:style"])),
+            pair(Some(0.0), None)
+        );
+        assert_eq!(
+            weights_with(&selecting(&["alpha:style"])),
+            pair(None, Some(0.0))
+        );
+        assert_eq!(
+            weights_with(&selecting(&["alpha:style.hit"])),
+            pair(None, Some(0.0))
+        );
+    }
+
     #[test]
     fn the_category_floor_holds_after_the_severity_shift() {
         // `ste-punctuation` is a suggestion category. A shift of -1 cannot go lower, and the
