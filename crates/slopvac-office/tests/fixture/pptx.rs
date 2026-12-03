@@ -156,7 +156,8 @@ impl Pptx {
         self
     }
 
-    /// Mark slide `n` hidden.
+    /// Mark slide `n` hidden: `show="0"` on the `p:sld` root of its part (ECMA-376 part 1,
+    /// section 19.3.1.38).
     pub fn hidden(mut self, n: u32) -> Self {
         self.hidden.push(n);
         self
@@ -320,12 +321,7 @@ impl Pptx {
             .unwrap_or_else(|| self.slides.iter().map(|(n, _)| *n).collect());
         let mut list = String::new();
         for (i, n) in numbers.iter().enumerate() {
-            let show = if self.hidden.contains(n) {
-                r#" show="0""#
-            } else {
-                ""
-            };
-            write!(list, r#"<p:sldId id="{}" r:id="s{n}"{show}/>"#, 256 + i)
+            write!(list, r#"<p:sldId id="{}" r:id="s{n}"/>"#, 256 + i)
                 .expect("write to a String");
         }
         let presentation = self.presentation.clone().unwrap_or_else(|| {
@@ -346,6 +342,16 @@ impl Pptx {
             .iter()
             .map(|(n, _)| format!("ppt/slides/slide{n}.xml"))
             .collect();
+        let slide_xmls: Vec<String> = all_slides
+            .iter()
+            .map(|(n, xml)| {
+                if self.hidden.contains(n) {
+                    xml.replacen("<p:sld ", r#"<p:sld show="0" "#, 1)
+                } else {
+                    xml.clone()
+                }
+            })
+            .collect();
         let m = self.method;
         let mut all: Vec<(&str, &[u8], CompressionMethod)> = vec![
             ("[Content_Types].xml", types.as_bytes(), m),
@@ -357,7 +363,7 @@ impl Pptx {
                 m,
             ),
         ];
-        for (name, (_, xml)) in slide_names.iter().zip(&all_slides) {
+        for (name, xml) in slide_names.iter().zip(&slide_xmls) {
             all.push((name, xml.as_bytes(), m));
         }
         for (name, xml) in &slide_rels {
