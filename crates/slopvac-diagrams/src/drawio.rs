@@ -767,29 +767,14 @@ mod tests {
     #[case::a_name_that_starts_with_a_digit("<!DOCTYPE 1mxfile>", "")]
     #[case::a_name_that_starts_with_a_hyphen("<!DOCTYPE -mxfile SYSTEM \"m.dtd\">", "")]
     #[case::a_name_with_a_character_outside_name_chars("<!DOCTYPE mx%file>", "")]
-    #[case::a_bracket_in_a_public_literal(
-        "<!DOCTYPE mxfile PUBLIC \"-//X[//EN\" \"m.dtd\">",
-        ""
-    )]
+    #[case::a_bracket_in_a_public_literal("<!DOCTYPE mxfile PUBLIC \"-//X[//EN\" \"m.dtd\">", "")]
     #[case::a_brace_in_a_public_literal("<!DOCTYPE mxfile PUBLIC '-//X{//EN' 'm.dtd'>", "")]
     #[case::a_tab_in_a_public_literal("<!DOCTYPE mxfile PUBLIC \"-//X\t//EN\" \"m.dtd\">", "")]
-    #[case::a_non_ascii_public_literal(
-        "<!DOCTYPE mxfile PUBLIC \"-//X\u{e9}//EN\" \"m.dtd\">",
-        ""
-    )]
-    #[case::a_control_character_in_a_system_literal(
-        "<!DOCTYPE mxfile SYSTEM \"m\u{1}.dtd\">",
-        ""
-    )]
-    #[case::a_noncharacter_in_a_system_literal(
-        "<!DOCTYPE mxfile SYSTEM \"m\u{fffe}.dtd\">",
-        ""
-    )]
+    #[case::a_non_ascii_public_literal("<!DOCTYPE mxfile PUBLIC \"-//X\u{e9}//EN\" \"m.dtd\">", "")]
+    #[case::a_control_character_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"m\u{1}.dtd\">", "")]
+    #[case::a_noncharacter_in_a_system_literal("<!DOCTYPE mxfile SYSTEM \"m\u{fffe}.dtd\">", "")]
     #[case::a_lowercase_doctype_keyword("<!doctype mxfile>", "")]
-    #[case::a_mixed_case_public_keyword(
-        "<!DOCTYPE mxfile Public \"-//X//EN\" \"m.dtd\">",
-        ""
-    )]
+    #[case::a_mixed_case_public_keyword("<!DOCTYPE mxfile Public \"-//X//EN\" \"m.dtd\">", "")]
     #[case::a_lowercase_system_keyword("<!DOCTYPE mxfile system \"m.dtd\">", "")]
     fn a_doctype_the_prolog_scan_does_not_skip_is_refused(
         #[case] prolog: &str,
