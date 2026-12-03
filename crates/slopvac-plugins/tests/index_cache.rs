@@ -2,6 +2,9 @@
 //! sections 7 and 8, conformance I15 to I18 and I24).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
+
 use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
@@ -386,5 +389,94 @@ fn a_write_with_a_malformed_time_for_an_extra_index_is_refused() {
         matches!(refused, Err(IndexCacheError::Record)),
         "{refused:?}"
     );
+    assert!(!cache.file("acme").unwrap().exists());
+}
+
+// ---- the cache directory and its lock (threat model E9, CWE-59 and CWE-732) ----
+
+const SRC: &str = "https://a.example/i.json";
+
+/// The permission bits of `path`, read without following a link.
+fn mode(path: &Path) -> u32 {
+    std::fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+fn set_mode(path: &Path, bits: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(bits)).unwrap();
+}
+
+/// Whether `result` is a refusal at the step `step`.
+fn failed_at(result: &Result<(), IndexCacheError>, step: &str) -> bool {
+    matches!(result, Err(IndexCacheError::Io { what, .. }) if *what == step)
+}
+
+#[test]
+fn a_linked_cache_directory_is_neither_read_nor_written_nor_chmodded() {
+    let root = tempfile::tempdir().unwrap();
+    let real = root.path().join("real");
+    IndexCache::new(&real)
+        .write("acme", SRC, EARLIER, &doc(&one()), None)
+        .unwrap();
+    set_mode(&real, 0o755);
+    let link = root.path().join("link");
+    symlink(&real, &link).unwrap();
+    let cache = IndexCache::new(&link);
+    assert!(
+        cache.read("acme", SRC, false).is_none(),
+        "a record read through a link is no cache"
+    );
+    let before = std::fs::read(real.join("acme.json")).unwrap();
+    let refused = cache.write("acme", SRC, NOW, &doc(&Index::default()), None);
+    assert!(failed_at(&refused, "open its directory"), "{refused:?}");
+    assert_eq!(mode(&real), 0o755, "the linked directory keeps its mode");
+    assert_eq!(std::fs::read(real.join("acme.json")).unwrap(), before);
+}
+
+#[rstest]
+#[case::group_writable(0o770)]
+#[case::world_writable(0o777)]
+fn a_cache_directory_open_to_others_is_neither_read_nor_written(#[case] bits: u32) {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = IndexCache::new(dir.path());
+    cache
+        .write("acme", SRC, EARLIER, &doc(&one()), None)
+        .unwrap();
+    set_mode(dir.path(), bits);
+    assert!(
+        cache.read("acme", SRC, false).is_none(),
+        "a record that others could have written is no cache"
+    );
+    let before = std::fs::read(cache.file("acme").unwrap()).unwrap();
+    let refused = cache.write("acme", SRC, NOW, &doc(&Index::default()), None);
+    assert!(failed_at(&refused, "open its directory"), "{refused:?}");
+    assert_eq!(mode(dir.path()), bits, "the directory keeps its mode");
+    assert_eq!(std::fs::read(cache.file("acme").unwrap()).unwrap(), before);
+}
+
+#[test]
+fn a_linked_lock_file_is_refused_and_its_target_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("target");
+    std::fs::write(&target, b"kept").unwrap();
+    symlink(&target, dir.path().join(".lock")).unwrap();
+    let cache = IndexCache::new(dir.path());
+    let refused = cache.write("acme", SRC, NOW, &doc(&one()), None);
+    assert!(failed_at(&refused, "take its lock"), "{refused:?}");
+    assert!(!cache.file("acme").unwrap().exists());
+    assert_eq!(std::fs::read(&target).unwrap(), b"kept");
+}
+
+#[test]
+fn a_lock_that_is_a_fifo_is_refused_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(dir.path().join(".lock"))
+        .status()
+        .unwrap();
+    assert!(made.success(), "mkfifo");
+    let cache = IndexCache::new(dir.path());
+    let refused = cache.write("acme", SRC, NOW, &doc(&one()), None);
+    assert!(failed_at(&refused, "take its lock"), "{refused:?}");
     assert!(!cache.file("acme").unwrap().exists());
 }
