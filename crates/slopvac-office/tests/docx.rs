@@ -315,6 +315,57 @@ fn a_stored_part_gives_the_span_of_its_text() {
     assert_eq!(&bytes[start..end], b"Spanned text.");
 }
 
+#[test]
+fn tabs_and_breaks_fall_inside_the_span_of_their_paragraph() {
+    let run = "<w:tab/><w:t>Text</w:t><w:br/>";
+    let bytes = Docx::new(&format!("<w:p><w:r>{run}</w:r></w:p>"))
+        .stored()
+        .build();
+    let extraction = read(BinaryFormat::Docx, &bytes);
+    assert_eq!(extraction.segments[0].text, "\tText\n");
+    let span = extraction.segments[0].span;
+    let start = usize::try_from(span.start()).expect("small");
+    let end = usize::try_from(span.end()).expect("small");
+    assert_eq!(&bytes[start..end], run.as_bytes());
+}
+
+#[test]
+fn a_header_reference_names_its_header() {
+    let body = format!(
+        r#"{}<w:sectPr><w:headerReference w:type="default" r:id="rId1"/></w:sectPr>"#,
+        p("Body.")
+    );
+    let docx = Docx::new(&body).part("header", "header1.xml", "hdr", &p("Header."));
+    assert_eq!(plain(&docx.build()), ["Body.", "Header."]);
+}
+
+/// The main part with a body of one paragraph and a section whose properties hold `refs`,
+/// relating a footer as `rId1` and an external header as `rId2`.
+fn referencing(refs: &str) -> Docx {
+    Docx::new(&format!("{}<w:sectPr>{refs}</w:sectPr>", p("Body.")))
+        .part("footer", "footer1.xml", "ftr", &p("Footer."))
+        .rel(&format!("{REL}header"), "http://127.0.0.1:9/h.xml", true)
+}
+
+#[rstest]
+#[case::dangling(referencing(r#"<w:headerReference w:type="default" r:id="rId9"/>"#))]
+#[case::wrong_type(referencing(r#"<w:headerReference w:type="default" r:id="rId1"/>"#))]
+#[case::external(referencing(r#"<w:headerReference w:type="default" r:id="rId2"/>"#))]
+#[case::no_id(referencing(r#"<w:footerReference w:type="default"/>"#))]
+#[case::footer_to_header(referencing(r#"<w:footerReference w:type="default" r:id="rId2"/>"#))]
+#[case::no_body(Docx::new("").document(&format!("<w:document{NS}/>")))]
+#[case::two_bodies(Docx::new("").document(&format!(
+    "<w:document{NS}><w:body>{}</w:body><w:body>{}</w:body></w:document>",
+    p("One."),
+    p("Two.")
+)))]
+fn a_broken_main_document_is_malformed(#[case] docx: Docx) {
+    assert_eq!(
+        failed(BinaryFormat::Docx, &docx.build()),
+        Failure::Malformed
+    );
+}
+
 #[rstest]
 #[case::docm(
     BinaryFormat::Docm,

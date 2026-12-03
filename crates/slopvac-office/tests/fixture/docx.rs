@@ -23,6 +23,7 @@ pub const NS: &str = concat!(
     r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#,
     r#" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape""#,
     r#" xmlns:v="urn:schemas-microsoft-com:vml""#,
+    r#" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#,
 );
 
 /// The content type of a `WordprocessingML` part such as `header` or `comments`.
