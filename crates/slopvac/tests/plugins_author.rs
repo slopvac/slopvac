@@ -396,6 +396,32 @@ fn validate_exits_1_for_a_prime_snippet_that_does_not_load(
     );
 }
 
+/// Terms files count toward the plugin's byte budget like every file the load reads: each file
+/// here is under the 2 MiB cap of one file, and together they pass the 32 MiB of a plugin.
+#[test]
+fn validate_exits_1_for_terms_files_over_the_plugin_byte_budget() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "[provides]\n",
+        "[provides]\nterms = [\"terms/*.toml\"]\n",
+    );
+    fs::create_dir_all(plugin.join("terms")).unwrap();
+    let head = "schema_version = 3\n[[terms]]\nterm = \"xx\"\nvariants = [\"yy\"]\n# ";
+    let size = 2 * 1024 * 1024 - 1024;
+    let text = format!("{head}{}\n", "x".repeat(size - head.len() - 1));
+    for n in 0..17 {
+        fs::write(plugin.join(format!("terms/t{n:02}.toml")), &text).unwrap();
+    }
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+    assert!(
+        ran.out.starts_with("error[rules-budget-exceeded]: "),
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn validate_exits_1_for_a_rule_that_takes_the_id_of_a_core_rule() {
     let sandbox = Sandbox::new();
