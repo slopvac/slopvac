@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use slopvac_comments::Language;
 use slopvac_context::{
     DeclaredContextTagger, DeclaredGenre, GenreAssignment, GenreRegistry, ResolveOptions, TagIndex,
-    TagRegistry, Tagger,
+    TagRegistry,
 };
 use slopvac_diagrams::{
     Extraction, ExtractionStatus, Format as DiagramFormat, Signal, extract, extract_fenced,
@@ -48,7 +48,7 @@ use crate::score::{CategoryInfo, score_document};
 use crate::settings::{Level, Settings};
 use crate::skip::{self, SkipRanges};
 use crate::structure::{self, Check};
-use crate::tagging::{self, SegmentContextTagger};
+use crate::tagging;
 use crate::terms;
 
 mod casing;
@@ -1193,6 +1193,7 @@ impl Engine {
         // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
         let mut diagram_notices = Vec::new();
         let mut seen = tags.kinds_seen();
+        seen.extend(input.segment_context.map(ContextTag::as_str));
         if !matches!(input.kind, Kind::Comments(_)) {
             findings.extend(run.vocabulary()?);
             findings.extend(run.term_casing()?);
@@ -1254,14 +1255,6 @@ impl Engine {
         } else {
             &self.tagger
         };
-        let segment = input
-            .segment_context
-            .map(|c| SegmentContextTagger(c.as_str()));
-        let extra: Vec<&dyn Tagger> = declared
-            .iter()
-            .map(|d| d as &dyn Tagger)
-            .chain(segment.iter().map(|s| s as &dyn Tagger))
-            .collect();
         let tags = tagging::tag(
             registry,
             input.path,
@@ -1269,7 +1262,7 @@ impl Engine {
             parsed,
             prepared,
             front_matter,
-            &extra,
+            declared.as_ref(),
         )
         .map_err(EngineError::from_tag)?;
         Ok((genre, tags))
@@ -1951,9 +1944,14 @@ impl Run<'_> {
         };
         kinds.extend(extra.filter(|e| !kinds.contains(e)));
         if let Some(gate) = gate {
+            // The segment's own context gates rules here and nowhere else: it is not in the
+            // tag index, so an exception detector of the same name does not read it.
+            let segment = self.input.segment_context.map(ContextTag::as_str);
             let has = |tags: &Option<slopvac_rules::UniqueVec<ContextTag>>| {
-                tags.as_ref()
-                    .map(|t| t.iter().any(|t| kinds.contains(&t.as_str())))
+                tags.as_ref().map(|t| {
+                    t.iter()
+                        .any(|t| kinds.contains(&t.as_str()) || segment == Some(t.as_str()))
+                })
             };
             if has(&gate.skip) == Some(true) || has(&gate.only) == Some(false) {
                 return true;

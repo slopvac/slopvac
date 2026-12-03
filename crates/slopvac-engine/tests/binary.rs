@@ -552,6 +552,11 @@ fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
             "leverage",
             &json!({"contexts": {"only": ["security"]}}),
         ),
+        tokens(
+            "exc",
+            "leverage",
+            &json!({"exceptions": [{"name": "invented-tag", "detector": "invented-tag"}]}),
+        ),
     ];
     let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
         .unwrap()
@@ -578,6 +583,8 @@ fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
     assert_eq!(by_rule(".off"), ["p[2]"]);
     // The genre's own tag still holds in both segments.
     assert_eq!(by_rule(".genre"), ["p[1]", "p[2]"]);
+    // A rule that only names the tag as an exception detector is not exempted by it.
+    assert_eq!(by_rule(".exc"), ["p[1]", "p[2]"]);
 }
 
 // --- Extractor outcomes and the validator ---
