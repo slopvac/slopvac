@@ -337,7 +337,12 @@ while True:
             write_pids(pidfile, [os.getpid()])
         if mode == "stray-init":
             # A child outside the group, started before a reply the host refuses.
-            stray = subprocess.Popen(["sleep", "300"], start_new_session=True).pid
+            # It runs Python, not `sleep`: macOS `ps -E` shows no environment for
+            # a system binary, and the test finds the child by its environment.
+            stray = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(300)"],
+                start_new_session=True,
+            ).pid
             write_pids(pidfile, [stray])
         if init_sized:
             send_sized(

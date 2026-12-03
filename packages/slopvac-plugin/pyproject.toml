@@ -26,6 +26,9 @@ dependencies = []
 [project.optional-dependencies]
 # The conformance suite checks plugin replies against the JSON Schema.
 conformance = ["jsonschema>=4.18"]
+# slopvac_plugin.models: Pydantic models of every protocol message, generated from the schema.
+# 2.5 is the first release with the regex_engine setting that the models use.
+models = ["pydantic>=2.5,<3"]
 
 [project.scripts]
 slopvac-plugin-conformance = "slopvac_plugin.conformance.__main__:main"

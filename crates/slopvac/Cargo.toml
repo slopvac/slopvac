@@ -40,6 +40,7 @@ slopvac-config.workspace = true
 slopvac-context.workspace = true
 slopvac-diagrams.workspace = true
 slopvac-engine.workspace = true
+slopvac-extract.workspace = true
 slopvac-fs.workspace = true
 slopvac-lsp.workspace = true
 slopvac-messages.workspace = true

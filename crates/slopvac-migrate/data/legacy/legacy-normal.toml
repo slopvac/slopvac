@@ -138,6 +138,9 @@ severity = "warning"
 max_per_100_words = 1.5
 weight = 0.8
 
+[categories.terms]
+severity = "off"
+
 [rules]
 "ai-tells-structure.contrastive-appositive" = "suggestion"
 "ai-tells-structure.contrastive-inversion-remainder" = "suggestion"
