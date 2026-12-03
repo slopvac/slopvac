@@ -950,7 +950,9 @@ fn tm40_hooks_filters_and_attributes_in_the_repository_do_nothing() {
 /// A launcher that appends a line to `starts` for each start and then runs
 /// the package's launcher. The script finds both files from its own path, so
 /// no path is part of its text, and it sits in a directory whose name holds
-/// an apostrophe.
+/// an apostrophe. When the append fails, the script exits 125 and git never
+/// starts. Its first argument `probe` only appends `probe` and exits: the
+/// host's launcher arguments start with a flag, so no start takes that path.
 #[cfg(unix)]
 struct Recorder {
     _dir: support::Scratch,
@@ -969,8 +971,10 @@ impl Recorder {
         let program = home.join("launcher");
         fs::write(
             &program,
-            "#!/bin/sh\nhere=${0%/*}\necho start >> \"$here/starts\"\n\
-             IFS= read -r real < \"$here/real\"\nexec \"$real\" \"$@\"\n",
+            "#!/bin/sh\nhere=${0%/*}\n\
+             if [ \"${1-}\" = probe ]; then echo probe >> \"$here/starts\" || exit 125; exit 0; fi\n\
+             echo start >> \"$here/starts\" || exit 125\n\
+             IFS= read -r real < \"$here/real\" || exit 125\nexec \"$real\" \"$@\"\n",
         )
         .unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
@@ -983,6 +987,27 @@ impl Recorder {
 
     fn launcher(&self) -> Launcher {
         Launcher::Program(self.program.clone())
+    }
+
+    /// The log: empty when no line was ever appended. Any read error other
+    /// than a missing file fails the test, so an unreadable log never reads as
+    /// no start.
+    fn log(&self) -> String {
+        match fs::read_to_string(&self.starts) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => panic!("cannot read the start log: {e}"),
+        }
+    }
+
+    /// Run the script's `probe` path, so the case shows that the script can
+    /// append to its log. A failed append fails the test.
+    fn probe(&self) {
+        let status = std::process::Command::new(&self.program)
+            .arg("probe")
+            .status()
+            .unwrap();
+        assert!(status.success(), "the recorder cannot append: {status}");
     }
 }
 
@@ -1009,7 +1034,7 @@ fn the_recording_launcher_logs_git_on_an_allowed_transport() {
     .unwrap();
 
     // A missing file reads as no start, so a recorder that logs nothing fails the assertion.
-    let starts = fs::read_to_string(&recorder.starts).unwrap_or_default();
+    let starts = recorder.log();
     assert_ne!(starts, "", "no start logged");
     assert!(starts.lines().all(|l| l == "start"), "{starts:?}");
 }
@@ -1017,7 +1042,9 @@ fn the_recording_launcher_logs_git_on_an_allowed_transport() {
 /// Threat model N10 and TM-40: neither `ext::` nor `file::` reaches git. The
 /// `file::` case wraps the `file://` URL that the seam otherwise accepts.
 /// Every git command starts through the launcher, so a launcher that records
-/// each start shows that no git ran in either case.
+/// each start shows that no git ran in either case. The probe after the sync
+/// shows that the recorder could append in this case's own directory, so a
+/// failed append fails the case and never passes for "no start".
 #[cfg(unix)]
 #[rstest::rstest]
 #[case::ext("ext")]
@@ -1029,7 +1056,6 @@ fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: 
     let lock = remote.lock(&expected_digest(FILES));
     let marker = env.project.path().join("ran");
     let recorder = Recorder::new();
-    let starts = &recorder.starts;
     let store = env.store();
     let revocations = Revocations::new(
         env.data.path().join("state"),
@@ -1057,11 +1083,8 @@ fn a_transport_other_than_https_is_refused_before_git_starts(#[case] transport: 
     .sync(&lock)
     .unwrap_err();
 
-    assert!(
-        !starts.exists(),
-        "git started: {:?}",
-        fs::read_to_string(starts)
-    );
+    recorder.probe();
+    assert_eq!(recorder.log(), "probe\n", "git started");
     assert!(git_error(&err).contains("https"), "{err}");
     assert!(!marker.exists());
     env.assert_no_trees();
