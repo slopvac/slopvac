@@ -8,7 +8,7 @@ use std::path::Path;
 use rstest::rstest;
 use semver::Version;
 use slopvac_plugins::index::{
-    Index, IndexCache, IndexCacheError, IndexEntry, IndexFloor, MAX_DESCRIPTION_CHARS,
+    Index, IndexCache, IndexCacheError, IndexEntry, IndexError, IndexFloor, MAX_DESCRIPTION_CHARS,
     MAX_INDEX_BYTES, MAX_SOURCE_CHARS, PackKind, PublisherKey, merge_search,
 };
 
@@ -236,6 +236,17 @@ fn capped_entries(n: usize) -> Vec<IndexEntry> {
         .collect()
 }
 
+/// The size that `e` names when it refuses an index whose canonical form is over
+/// [`MAX_INDEX_BYTES`], or `None` for any other refusal.
+fn over_the_cap(e: &IndexError) -> Option<usize> {
+    let rest = e.message.strip_prefix("the index would be ")?;
+    let (size, limit) = rest.split_once(" bytes; the limit is ")?;
+    if !e.pointer.is_empty() || limit != MAX_INDEX_BYTES.to_string() {
+        return None;
+    }
+    size.parse().ok().filter(|size| *size > MAX_INDEX_BYTES)
+}
+
 #[test]
 fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     // The largest index the constructor accepts: its canonical form is under the cap, so the
@@ -243,14 +254,32 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     // given rather than re-encode.
     let per_entry =
         index(capped_entries(2)).to_json().len() - index(capped_entries(1)).to_json().len();
-    let mut n = MAX_INDEX_BYTES / per_entry;
-    while Index::new(capped_entries(n)).is_err() {
-        n -= 1;
-    }
-    let canonical = index(capped_entries(n));
+    let mut n = MAX_INDEX_BYTES / per_entry + 1;
+    let canonical = loop {
+        match Index::new(capped_entries(n)) {
+            Ok(index) => break index,
+            Err(e) => {
+                assert!(
+                    over_the_cap(&e).is_some(),
+                    "only the size cap stops it: {e:?}"
+                );
+                n -= 1;
+            }
+        }
+    };
+    // One more entry fails on the size cap, so the fixture is within one entry of it.
+    let one_more = Index::new(capped_entries(n + 1)).unwrap_err();
+    let over = over_the_cap(&one_more)
+        .unwrap_or_else(|| panic!("one more entry fails on the size cap: {one_more:?}"));
+    let size = canonical.to_json().len();
+    assert!(size <= MAX_INDEX_BYTES);
     assert!(
-        Index::new(capped_entries(n + 1)).is_err(),
-        "one more entry is over the cap"
+        over - size < 2 * per_entry,
+        "the refused index is one entry larger"
+    );
+    assert!(
+        MAX_INDEX_BYTES - size < over - size,
+        "the room left is less than one entry"
     );
     let pretty: serde_json::Value = serde_json::from_str(&canonical.to_json()).unwrap();
     let bytes = serde_json::to_vec(&pretty).unwrap();
@@ -263,8 +292,35 @@ fn a_compact_document_near_the_limit_round_trips_and_keeps_its_floor() {
     cache
         .write("slopvac", src, EARLIER, &bytes, Some(&floor))
         .unwrap();
+    let record = std::fs::read(cache.file("slopvac").unwrap()).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&record).unwrap();
+    assert!(
+        stored["document"].as_str().unwrap().as_bytes() == bytes.as_slice(),
+        "the cache stores the document byte for byte"
+    );
     let back = cache.read("slopvac", src, true).unwrap();
     assert_eq!((back.index(), back.floor()), (&canonical, Some(&floor)));
+    // The compact form with one more entry is under the byte cap of a document, but its
+    // canonical form is not: the cache refuses it on the size cap and keeps the record.
+    let mut grown = pretty;
+    let extra: serde_json::Value =
+        serde_json::from_str(&index(vec![capped_entries(n + 1).pop().unwrap()]).to_json()).unwrap();
+    grown["plugins"]
+        .as_array_mut()
+        .unwrap()
+        .push(extra["plugins"][0].clone());
+    let grown = serde_json::to_vec(&grown).unwrap();
+    assert!(grown.len() <= MAX_INDEX_BYTES);
+    let newer = IndexFloor::new("1.0.6", "2026-11-06T00:00:00Z");
+    let refused = cache.write("slopvac", src, NOW, &grown, Some(&newer));
+    assert!(
+        matches!(&refused, Err(IndexCacheError::Document(e)) if over_the_cap(e) == Some(over)),
+        "{refused:?}"
+    );
+    assert!(
+        std::fs::read(cache.file("slopvac").unwrap()).unwrap() == record,
+        "a refused write keeps the record"
+    );
     // An older index is still a rollback.
     let older = IndexFloor::new("1.0.4", "2026-11-05T00:00:00Z");
     let refused = cache.write("slopvac", src, NOW, &doc(&one()), Some(&older));
