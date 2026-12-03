@@ -110,7 +110,11 @@ fn lines(doc: &str) -> Vec<(String, Line)> {
                 if let Some((line, end, level, title)) = heading.take()
                     && let Some(kind) = kinds.get_mut(line)
                 {
-                    let raw = chunks.get(line).copied().filter(|_| line == end).map(content);
+                    let raw = chunks
+                        .get(line)
+                        .copied()
+                        .filter(|_| line == end)
+                        .map(content);
                     let title = (end <= line + 1).then(|| heading_title(&title, raw));
                     *kind = Line::Heading(level, title);
                 }
