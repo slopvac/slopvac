@@ -382,6 +382,22 @@ fn invalid_output_takes_the_code_of_its_extractor(
     assert_eq!(error.disposition(), Disposition::Incomplete(code));
 }
 
+#[test]
+fn a_65_character_role_selects_the_role_length_fault_code() {
+    let segment = Segment::new("a", "x", ByteSpan::new(0, 1), "t", "prose", chars('a', 65));
+    assert_eq!(segment_fault(segment).code(), "extract-fault-role-length");
+}
+
+#[test]
+fn a_1025_character_media_type_selects_the_media_type_length_fault_code() {
+    let entry = Unsupported::new("a").with_media_type(chars('a', 1025));
+    let fault = match invalid(read(ReadOutcome::Empty, vec![], vec![entry])) {
+        InvalidReason::Unsupported { ordinal: 1, fault } => fault,
+        other => panic!("expected a field fault, got {other:?}"),
+    };
+    assert_eq!(fault.code(), "extract-fault-media-type-length");
+}
+
 #[rstest]
 #[case::role_built_in(Extractor::BuiltIn, "extract-output-invalid", true)]
 #[case::role_plugin(Extractor::Plugin, "plugin-output-invalid", true)]
