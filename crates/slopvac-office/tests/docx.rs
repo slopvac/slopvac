@@ -513,6 +513,11 @@ fn custom_xml_data_that_the_main_part_relates_is_named() {
 )]
 #[case::missing_header(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "header9.xml", false))]
 #[case::header_outside(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "../../header1.xml", false))]
+#[case::header_on_main_part(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "document.xml", false))]
+#[case::header_on_footnotes(
+    Docx::new(&p("Body.")).part("footnotes", "footnotes.xml", "footnotes", FOOTNOTES)
+        .rel(&format!("{REL}header"), "footnotes.xml", false)
+)]
 #[case::no_main_part(Docx::new(&p("Body.")).office_document(&format!("{REL}other")))]
 fn a_text_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] docx: Docx) {
     assert_eq!(
