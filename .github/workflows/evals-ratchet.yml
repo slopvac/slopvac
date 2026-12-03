@@ -5,7 +5,7 @@ name: Eval ratchet
 # summary and never fails the run while the ratchet is in report mode. Set the
 # repository variable SLOPVAC_EVALS_GATE to `enforce` to make a regression fail it.
 # Called from test.yml when the evals path class matches (pull requests, merge
-# queue and pushes to main); .github/ci-paths.yml owns the paths and the Tests
+# queue and the nightly run); .github/ci-paths.yml owns the paths and the Tests
 # gate checks the run. It also runs by hand.
 
 on:

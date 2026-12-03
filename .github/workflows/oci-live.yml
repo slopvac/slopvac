@@ -4,17 +4,16 @@ name: OCI client live test
 # scratch artifact, a pull by tag and by digest, the tag-schema referrers fallback, the
 # tag listing and an anonymous pull. The package is ghcr.io/slopvac/oci-client-ci. It is
 # public, holds test artifacts only and serves no user. Only this workflow pushes to it,
-# from a weekly run and from pushes to main. Never add a pull_request trigger: a pull
-# request must not push to the registry.
+# from a nightly run on main and from a manual run. No release gates on it, so it does
+# not run on pushes to main. Never add a pull_request trigger: a pull request must not
+# push to the registry.
 #
 # Two jobs. `live` pushes and pulls. `cleanup` deletes versions older than 14 days and
-# runs on the weekly schedule only. Each holds `packages: write` and no other secret.
+# runs on the nightly schedule only. Each holds `packages: write` and no other secret.
 
 on:
   schedule:
-    - cron: "37 5 * * 1"
-  push:
-    branches: [main]
+    - cron: "37 5 * * *"
   workflow_dispatch:
     inputs:
       first_publication:
@@ -85,8 +84,8 @@ jobs:
   cleanup:
     name: Delete old package versions
     needs: live
-    # Weekly only. The job still runs when `live` failed, so a broken week does not let
-    # the package grow. It never deletes a version this run pushed.
+    # Scheduled runs only. The job still runs when `live` failed, so a broken run does not
+    # let the package grow. It never deletes a version this run pushed.
     if: >-
       ${{ !cancelled() && github.event_name == 'schedule'
       && github.repository == 'slopvac/slopvac' && github.ref == 'refs/heads/main' }}

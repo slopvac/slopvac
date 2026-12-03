@@ -4,9 +4,11 @@ name: CI
 # with job-level conditions so required checks never disappear because an entire
 # workflow was path-filtered.
 # Pushes to main run only what warms the caches that pull requests and the merge
-# queue restore (rust-cache and the docs-site build save on main only) and the
-# security scan of pushed commits. The commit already passed the full suite in its
-# merge-group run, so every other job and the gates skip on push.
+# queue restore: rust-cache and the docs-site build save on main only. Each of
+# those jobs builds and skips its checks, because the commit already passed the
+# full suite in its merge-group run. Every other job and the gates skip on push.
+# A nightly schedule, and a manual dispatch, run every suite on main, including
+# the full Rust matrix with macos-arm64 and the security scans of main itself.
 on:
   # Draft pull requests do no work: the root jobs below skip, and the gate fails
   # so no required check turns green. Marking the PR ready starts the real run.
@@ -21,6 +23,9 @@ on:
   # github.event.merge_group.base_sha, which dorny/paths-filter reads natively.
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +34,8 @@ permissions:
 # Pull requests key on their number, and a newer push cancels the older run.
 # Pushes to main key on the commit and queue entries on their ref, which embeds
 # the PR number and head SHA. Those runs therefore never share a group, and they
-# are never cancelled: a shared group would still drop a pending run.
+# are never cancelled: a shared group would still drop a pending run. Scheduled
+# and dispatched runs key on their ref, so two full runs on main never overlap.
 concurrency:
   group: >-
     ci-${{ github.event.pull_request.number ||
@@ -79,8 +85,11 @@ jobs:
 
       # This routing guard is intentionally outside .github/ci-paths.yml. A broken
       # edit to the central map therefore cannot make its own validation disappear.
+      # A scheduled or dispatched run has no diff to classify, so both filters skip
+      # and the step below forces every suite.
       - name: Protect CI routing changes
         id: bootstrap
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -88,8 +97,9 @@ jobs:
               - '.github/ci-paths.yml'
               - '.github/workflows/test.yml'
 
-      # The merge queue and pushes to main are the authoritative backstop, so they
-      # run every suite whatever the diff touched. Only pull requests route by diff.
+      # Every event but a pull request is an authoritative backstop: the merge queue,
+      # pushes to main, and the nightly or manual full run select every suite whatever
+      # the diff touched. Only pull requests route by diff.
       - name: Run every suite on the queue and main
         id: force
         env:
@@ -98,13 +108,14 @@ jobs:
         run: |
           set -euo pipefail
           force_all=false
-          if [ "$ROUTING_CHANGED" = "true" ] || [ "$EVENT_NAME" = "merge_group" ] || [ "$EVENT_NAME" = "push" ]; then
+          if [ "$ROUTING_CHANGED" = "true" ] || [ "$EVENT_NAME" != "pull_request" ]; then
             force_all=true
           fi
           echo "force_all=$force_all" >> "$GITHUB_OUTPUT"
 
       - name: Classify changed files
         id: filter
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: .github/ci-paths.yml
@@ -224,7 +235,10 @@ jobs:
 
       # RUST_MODIFIED is `--workspace` or a list of `-p NAME` pairs that rust_scope.py checked
       # against a plain-name pattern, so the unquoted word splitting below is intended.
+      # A push to main runs only the steps that compile into the saved cache: clippy, the
+      # schema generator and rustdoc. The merge-group run already ran the checks on this tree.
       - name: Check formatting
+        if: github.event_name != 'push'
         run: |
           set -euo pipefail
           if [ "$RUST_MODIFIED" = "--workspace" ]; then
@@ -296,6 +310,7 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
 
       - name: Message registry checks
+        if: github.event_name != 'push'
         run: |
           ast-grep test
           ast-grep scan
@@ -354,8 +369,9 @@ jobs:
         run: uv run --locked --extra dev python -m pytest -q tests/test_user_text_literal_files.py
 
       # The fuzz crate is outside the workspace (cargo-fuzz needs nightly), so build it
-      # here to keep the target compiling.
+      # here to keep the target compiling. Its target directory is outside the cache.
       - name: Check the fuzz targets
+        if: github.event_name != 'push'
         run: cargo check --manifest-path crates/slopvac-comments/fuzz/Cargo.toml --locked
 
   rust:
@@ -376,18 +392,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests test linux-x64 only. Pushes to main run every leg, so a
-        # platform break cannot go unseen. The merge queue runs every leg except
+        # Pull requests test linux-x64 only. The merge queue runs every leg except
         # macos-arm64: GitHub often cannot acquire a hosted arm64 macOS runner, which
         # ejects the merge group. See bead slopvac-8l4.14.36; revisit once arm64
-        # not-acquired cancellations on main are zero for 7 days. Each event gets a
+        # not-acquired cancellations on the nightly run are zero for 7 days. A push to
+        # main runs the queue's legs and only builds the tests, so each leg saves the
+        # cache the queue restores. The nightly schedule and a manual dispatch test
+        # every leg, so a platform break, Apple Silicon included, shows up within a
+        # day. Each event gets a
         # complete list: GitHub turns an `include` entry that matches no
         # combination into a new one, so legs cannot be filtered out of one list.
         # Native Windows CI returns with 3.x epic slopvac-8l4.18.8 (3.0 supports Windows via WSL).
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"name": "linux-x64", "os": "ubuntu-latest"}]'
-          || github.event_name == 'merge_group'
+          || (github.event_name == 'merge_group' || github.event_name == 'push')
           && '[{"name": "linux-x64", "os": "ubuntu-latest"},
           {"name": "linux-arm64", "os": "ubuntu-24.04-arm"},
           {"name": "linux-x64-musl", "os": "ubuntu-latest",
@@ -478,22 +497,20 @@ jobs:
       # RUST_AFFECTED is `--workspace` or a checked list of `-p NAME` pairs; see rust-static.
       # A push to main builds the test binaries to warm this leg's cache and to catch a
       # platform build break, but does not run them: the merge-group run already did.
-      # macos-arm64 is the exception: only the push matrix has that leg (the queue cannot
-      # always get a hosted arm64 macOS runner), so no earlier run tested Apple Silicon.
       - name: Build the tests
-        if: github.event_name == 'push' && matrix.name != 'macos-arm64'
+        if: github.event_name == 'push'
         run: |
           # shellcheck disable=SC2086
           cargo nextest run $RUST_AFFECTED --locked --profile ci --no-run
 
       - name: Test
-        if: github.event_name != 'push' || matrix.name == 'macos-arm64'
+        if: github.event_name != 'push'
         run: |
           # shellcheck disable=SC2086
           cargo nextest run $RUST_AFFECTED --locked --profile ci --no-tests=pass
 
       - name: Doctests
-        if: github.event_name != 'push' || matrix.name == 'macos-arm64'
+        if: github.event_name != 'push'
         run: |
           # shellcheck disable=SC2086
           cargo test $RUST_AFFECTED --doc --locked
@@ -739,7 +756,7 @@ jobs:
       fail-fast: false
       matrix:
         # Pull requests test the oldest and newest supported Python; the merge
-        # queue and pushes to main test every version.
+        # queue and the nightly run test every version.
         python: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '["3.11", "3.14"]'
@@ -892,15 +909,21 @@ jobs:
     permissions:
       contents: read
 
+  # A push to main skips the scans: the merge-group run scanned the same tree, and
+  # the nightly run scans main itself, which uploads the default-branch CodeQL and
+  # SARIF results that code scanning compares pull requests against.
   security:
     name: Relevant security suites
     needs: changes
     if: >-
-      needs.changes.outputs.force_all == 'true' ||
-      needs.changes.outputs.secrets == 'true' ||
-      needs.changes.outputs.code == 'true' ||
-      needs.changes.outputs.dependencies == 'true' ||
-      needs.changes.outputs.filesystem == 'true'
+      github.event_name != 'push' &&
+      (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs.secrets == 'true' ||
+        needs.changes.outputs.code == 'true' ||
+        needs.changes.outputs.dependencies == 'true' ||
+        needs.changes.outputs.filesystem == 'true'
+      )
     uses: ./.github/workflows/security.yml
     permissions:
       contents: read
