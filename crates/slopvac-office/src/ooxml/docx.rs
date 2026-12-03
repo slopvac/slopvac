@@ -112,10 +112,20 @@ pub(crate) fn read(
                 Target::External => continue,
                 Target::Unsafe => return Err(broken().into()),
             };
+            // The content type is checked for every relationship, also one whose target
+            // an earlier relationship read, so a part cannot be read under one type and
+            // named under another.
+            let expected = part_type(content_type);
+            if !opc
+                .content_type(&name)
+                .is_some_and(|t| t.eq_ignore_ascii_case(&expected))
+            {
+                return Err(broken().into());
+            }
             if !done.insert(name.to_ascii_lowercase()) {
                 continue;
             }
-            let part = opc.part(&name, &part_type(content_type))?;
+            let part = opc.part(&name, &expected)?;
             let doc = parse_part(&part, root, limits)?;
             walk(&part, &doc, doc.root(), role, out)?;
         }
