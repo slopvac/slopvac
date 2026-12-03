@@ -61,10 +61,153 @@ def test_compare_skips_unmeasured_scenarios():
 def test_budget_lists_only_exceeded_limits():
     budgets = {
         "binary_size_bytes": 500,
-        "scenario": {"s": {"median_ms": 50.0, "peak_rss_kb": 1000}},
+        "scenario": {"s": {"median_ms": 50.0, "p95_ms": 500.0, "peak_rss_kb": 1000}},
     }
     over = bb.check_budgets(result(60.0), budgets)
     assert over == ["binary size 1000 > 500 bytes", "s: median_ms 60.0 > 50.0"]
+
+
+FULL_LIMITS = {"median_ms": 500.0, "p95_ms": 500.0, "peak_rss_kb": 5000}
+
+
+def test_a_measured_scenario_without_a_budget_entry_is_a_violation():
+    over = bb.check_budgets(result(60.0), {"binary_size_bytes": 5000, "scenario": {}})
+    assert over == ["s: no budget entry"]
+
+
+def test_an_unbudgeted_scenario_that_failed_is_a_violation():
+    failed = result(0, status="error")
+    failed["scenarios"][0]["exit_code"] = 3
+    over = bb.check_budgets(failed, {"binary_size_bytes": 5000})
+    assert over == ["s: no budget entry", "s: no measurement (exit 3)"]
+
+
+def test_a_budgeted_scenario_that_failed_is_a_violation():
+    failed = result(0, status="error")
+    failed["scenarios"][0]["exit_code"] = 3
+    over = bb.check_budgets(
+        failed, {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+    )
+    assert over == ["s: no measurement (exit 3)"]
+
+
+def test_a_missing_measurement_value_is_a_violation():
+    partial = result(60.0)
+    del partial["scenarios"][0]["p95_ms"]
+    over = bb.check_budgets(
+        partial, {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+    )
+    assert over == ["s: p95_ms not measured"]
+
+
+def test_a_budget_for_a_scenario_that_was_not_selected_is_not_checked():
+    budgets = {
+        "binary_size_bytes": 5000,
+        "scenario": {"s": FULL_LIMITS, "other": FULL_LIMITS},
+    }
+    assert bb.check_budgets(result(60.0), budgets, full_run=False) == []
+
+
+def test_a_full_run_that_misses_a_budgeted_scenario_is_a_violation():
+    budgets = {
+        "binary_size_bytes": 5000,
+        "scenario": {"s": FULL_LIMITS, "other": FULL_LIMITS},
+    }
+    assert bb.check_budgets(result(60.0), budgets) == [
+        "other: budgeted but not measured"
+    ]
+
+
+def test_a_full_run_with_no_scenarios_is_a_violation():
+    empty = {"binary_size_bytes": 1000, "scenarios": []}
+    budgets = {"binary_size_bytes": 5000, "scenario": {"s": FULL_LIMITS}}
+    assert bb.check_budgets(empty, budgets) == [
+        "no scenario measured",
+        "s: budgeted but not measured",
+    ]
+
+
+def test_a_full_run_with_no_scenarios_and_no_budgets_is_a_violation():
+    empty = {"binary_size_bytes": 1000, "scenarios": []}
+    assert bb.check_budgets(empty, {"binary_size_bytes": 5000}) == [
+        "no scenario measured"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("limits", "error"),
+    [
+        ({**FULL_LIMITS, "mean_ms": 1.0}, "s: unknown budget key mean_ms"),
+        (
+            {"median_ms": 500.0, "p95_ms": 500.0},
+            "s: peak_rss_kb has no budget",
+        ),
+        (
+            {**FULL_LIMITS, "p95_ms": float("nan")},
+            "s: p95_ms nan is not a positive finite number",
+        ),
+        (
+            {**FULL_LIMITS, "p95_ms": float("inf")},
+            "s: p95_ms inf is not a positive finite number",
+        ),
+        ({**FULL_LIMITS, "p95_ms": 0}, "s: p95_ms 0 is not a positive finite number"),
+        (
+            {**FULL_LIMITS, "p95_ms": -1.0},
+            "s: p95_ms -1.0 is not a positive finite number",
+        ),
+        (
+            {**FULL_LIMITS, "p95_ms": True},
+            "s: p95_ms True is not a positive finite number",
+        ),
+        (
+            {**FULL_LIMITS, "p95_ms": "500"},
+            "s: p95_ms '500' is not a positive finite number",
+        ),
+    ],
+)
+def test_a_malformed_scenario_budget_is_an_error_and_nothing_is_compared(limits, error):
+    budgets = {"binary_size_bytes": 1, "scenario": {"s": limits}}
+    # The size budget of 1 byte would be exceeded, but no comparison runs on a bad schema.
+    assert bb.check_budgets(result(60.0), budgets) == [f"budgets: {error}"]
+
+
+@pytest.mark.parametrize(
+    ("budgets", "error"),
+    [
+        (
+            {
+                "binary_size_bytes": 5000,
+                "scenarios": {},
+                "scenario": {"s": FULL_LIMITS},
+            },
+            "unknown key scenarios",
+        ),
+        (
+            {"binary_size_bytes": float("nan"), "scenario": {"s": FULL_LIMITS}},
+            "binary_size_bytes nan is not a positive finite number",
+        ),
+        (
+            {"binary_size_bytes": 0, "scenario": {"s": FULL_LIMITS}},
+            "binary_size_bytes 0 is not a positive finite number",
+        ),
+        (
+            {"binary_size_bytes": 5000, "scenario": {"s": 5}},
+            "s: budget is not a table",
+        ),
+        (
+            {"binary_size_bytes": 5000, "scenario": [FULL_LIMITS]},
+            "scenario is not a table",
+        ),
+    ],
+)
+def test_a_malformed_budget_file_is_an_error(budgets, error):
+    assert bb.check_budgets(result(60.0), budgets) == [f"budgets: {error}"]
+
+
+def test_a_missing_binary_size_budget_is_a_violation():
+    assert bb.check_budgets(result(60.0), {"scenario": {"s": FULL_LIMITS}}) == [
+        "binary size: no budget entry"
+    ]
 
 
 def test_run_measures_a_real_command_and_records_failures(tmp_path, capsys):
@@ -259,6 +402,71 @@ def test_enforce_fails_when_over_budget(tmp_path):
     assert bb.main([*argv, "--enforce"]) == 1
 
 
+def test_enforce_fails_on_a_scenario_with_no_budget_entry(tmp_path, capsys):
+    budgets = tmp_path / "b.toml"
+    budgets.write_text(
+        "binary_size_bytes = 1000000000\n"
+        '[scenario."budgeted"]\n'
+        "median_ms = 100000\np95_ms = 100000\npeak_rss_kb = 100000000\n"
+    )
+    scenarios = tmp_path / "s.toml"
+    scenarios.write_text(
+        '[[scenario]]\nname = "budgeted"\nargs = ["-c", "pass"]\n'
+        '[[scenario]]\nname = "unbudgeted"\nargs = ["-c", "pass"]\n'
+    )
+    argv = [
+        "run",
+        "--binary",
+        sys.executable,
+        "--scenarios",
+        str(scenarios),
+        "--runs",
+        "1",
+        "--warmup",
+        "0",
+        "--output",
+        str(tmp_path / "o.json"),
+        "--budgets",
+        str(budgets),
+        "--enforce",
+    ]
+    assert bb.main(argv) == 1
+    assert "over budget: unbudgeted: no budget entry" in capsys.readouterr().err
+
+
+def test_only_an_explicit_scenario_run_skips_the_budgets_it_did_not_select(
+    tmp_path, capsys
+):
+    limits = "median_ms = 100000\np95_ms = 100000\npeak_rss_kb = 100000000\n"
+    budgets = tmp_path / "b.toml"
+    budgets.write_text(
+        "binary_size_bytes = 1000000000\n"
+        f'[scenario."chosen"]\n{limits}'
+        f'[scenario."gone"]\n{limits}'
+    )
+    scenarios = tmp_path / "s.toml"
+    scenarios.write_text('[[scenario]]\nname = "chosen"\nargs = ["-c", "pass"]\n')
+    argv = [
+        "run",
+        "--binary",
+        sys.executable,
+        "--scenarios",
+        str(scenarios),
+        "--runs",
+        "1",
+        "--warmup",
+        "0",
+        "--output",
+        str(tmp_path / "o.json"),
+        "--budgets",
+        str(budgets),
+        "--enforce",
+    ]
+    assert bb.main([*argv, "--scenario", "chosen"]) == 0
+    assert bb.main(argv) == 1
+    assert "over budget: gone: budgeted but not measured" in capsys.readouterr().err
+
+
 def test_shipped_scenarios_load_with_unique_names():
     assert len(bb.load_scenarios()) >= 5
 
@@ -281,6 +489,7 @@ def test_every_shipped_scenario_has_a_complete_budget():
     for name, limits in budgets["scenario"].items():
         assert set(limits) == BUDGET_KEYS, name
         assert all(value > 0 for value in limits.values()), name
+    assert bb.budget_errors(budgets) == []
 
 
 def built_binary() -> Path | None:
@@ -318,7 +527,11 @@ def test_fixture_config_is_a_3_0_config():
 
 
 def test_every_config_reading_scenario_uses_the_fixture_config_and_inputs():
-    reading = [s for s in bb.load_scenarios() if s["args"] != ["--version"]]
+    reading = [
+        s
+        for s in bb.load_scenarios()
+        if s["args"] != ["--version"] and "project" not in s
+    ]
     assert reading
     for scenario in reading:
         args = [a.replace("{root}", str(bb.ROOT)) for a in scenario["args"]]
@@ -326,3 +539,70 @@ def test_every_config_reading_scenario_uses_the_fixture_config_and_inputs():
         if args[0] == "lint":
             target = Path(args[-1])
             assert target.is_relative_to(FIXTURES), scenario["name"]
+
+
+HUGE = 10**309
+
+
+def test_a_huge_negative_integer_limit_is_a_budget_error_not_a_traceback():
+    budgets = {
+        "binary_size_bytes": 1,
+        "scenario": {"s": {**FULL_LIMITS, "p95_ms": -HUGE}},
+    }
+    assert bb.budget_errors(budgets) == [f"s: p95_ms {-HUGE!r} is not a positive finite number"]
+
+
+def test_a_huge_positive_integer_limit_is_a_valid_limit_not_a_traceback():
+    budgets = {
+        "binary_size_bytes": HUGE,
+        "scenario": {"s": {**FULL_LIMITS, "p95_ms": HUGE}},
+    }
+    assert bb.budget_errors(budgets) == []
+
+
+def test_a_project_scenario_runs_its_setup_once_in_a_copy_with_its_own_home(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SLOPVAC_TRUST", "sha256:" + "0" * 64)
+    project = tmp_path / "project"
+    project.mkdir()
+    check = (
+        "import os, sys\n"
+        "ok = open('setup').read() == 'x'\n"
+        "ok = ok and os.environ['HOME'].endswith('home')\n"
+        "ok = ok and 'SLOPVAC_TRUST' not in os.environ\n"
+        "sys.exit(0 if ok else 5)\n"
+    )
+    scenario = {
+        "name": "p",
+        "project": str(project),
+        "setup": [["-c", "open('setup', 'a').write('x')"]],
+        "args": ["-c", check],
+    }
+    result = bb.measure(Path(sys.executable), scenario, runs=2, warmup=1)
+    assert result["status"] == "ok", result
+    assert list(project.iterdir()) == []
+
+
+def test_a_failed_setup_step_records_the_scenario_as_an_error(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    scenario = {
+        "name": "p",
+        "project": str(project),
+        "setup": [["-c", "raise SystemExit(4)"]],
+        "args": ["-c", "open('ran', 'w')"],
+    }
+    result = bb.measure(Path(sys.executable), scenario, runs=1, warmup=0)
+    assert result == {"name": "p", "status": "error", "exit_code": 4}
+
+
+def test_every_project_scenario_reads_a_3_0_config_in_its_fixture():
+    projects = [s for s in bb.load_scenarios() if "project" in s]
+    assert projects
+    for scenario in projects:
+        project = bb.ROOT / scenario["project"]
+        assert project.is_relative_to(FIXTURES), scenario["name"]
+        assert "--config" not in scenario["args"], scenario["name"]
+        with (project / "slopvac.toml").open("rb") as handle:
+            assert tomllib.load(handle)["schema_version"] == 3, scenario["name"]

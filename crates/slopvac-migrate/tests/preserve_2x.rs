@@ -77,12 +77,18 @@ impl LegacyStyles {
             }
             let mut settings = Vec::new();
             for (name, dials) in table(&style, "categories", &file)? {
-                let cat = renames
-                    .category(name)
-                    .ok_or_else(|| format!("{file}: no rename for category {name}"))?;
                 let dials = dials
                     .as_table()
                     .ok_or_else(|| format!("{file}: category {name} is not a table"))?;
+                // A category that 3.0 added (`terms`) has no 2.x name. The style sets it off,
+                // and the core pack qualifies its bare key.
+                let added = dials.len() == 1
+                    && dials.get("severity").and_then(toml::Value::as_str) == Some("off");
+                let cat = match renames.category(name) {
+                    Some(cat) => cat,
+                    None if added => format!("core:{name}"),
+                    None => return Err(format!("{file}: no rename for category {name}").into()),
+                };
                 for (dial, v) in dials {
                     settings.push(Setting::bare(
                         ConfigLayer::Style,

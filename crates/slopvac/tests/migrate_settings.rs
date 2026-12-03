@@ -47,7 +47,7 @@ fn sides(
     let options = Options { preserve_behavior };
     let plan = plan(root, &RenameTable::bundled(), options, "")?;
     let linter = EngineLinter::new(
-        vec![rule_catalog::core()?],
+        vec![rule_catalog::core(rule_catalog::Purpose::Match)?],
         Box::new(MigrateConfigure::load()?),
     );
     let before = linter.lint(root, Phase::Before, &plan.before_overlay(root))?;

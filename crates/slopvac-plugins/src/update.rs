@@ -39,6 +39,17 @@
 //! write.
 //! Update does not extract anything; `plugins sync` installs the new lock. It caches the
 //! verified pack layer, as sync does, and reads its manifest from that copy.
+//!
+//! `plugins add` locks one new OCI entry through the same listing, checks, guard and lock
+//! write. With no lock entry to replace, it has no rollback floor, and it creates a missing
+//! `.slopvac` directory and lock file.
+//!
+//! The kind is the one that the verified artifact type names, so a new version may change it.
+//! `slopvac_api` and the `requires` ids come from the manifest of the new version, after its id,
+//! version and kind are checked against what was verified ([`SyncError::ManifestMismatch`]).
+//! A version whose `slopvac_api` this build does not implement is refused
+//! ([`SyncError::ApiUnsupported`]), and the old entry stays. The report names each change of
+//! `slopvac_api` or `requires` ([`PackUpdate::api_change`], [`PackUpdate::requires_change`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -67,6 +78,7 @@ use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
 use crate::messages::trust::SignPhrase;
 use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_tag};
+use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
 use crate::sync::{
@@ -127,6 +139,10 @@ pub enum UpdateError {
         #[source]
         source: std::io::Error,
     },
+    /// A lock entry is below the provenance floor of its id, or the provenance record cannot be
+    /// used (plugins.md, section 7).
+    #[error(transparent)]
+    Provenance(#[from] ProvenanceError),
 }
 
 impl UpdateError {
@@ -146,6 +162,8 @@ impl UpdateError {
             Self::Busy { .. } => "update-lock-busy",
             Self::UnsupportedOnWindows(_) => "unsupported-on-windows",
             Self::Revocation(e) => e.code(),
+            Self::Provenance(ProvenanceError::Downgrade { .. }) => "lock-provenance-downgrade",
+            Self::Provenance(_) => "plugins-store-failed",
             _ => "update-failed",
         }
     }
@@ -213,6 +231,9 @@ pub struct UpdateReport {
     pub notices: Vec<RevocationNotice>,
     /// Whether the lock file was rewritten.
     pub wrote_lock: bool,
+    /// The new lock entry of each plugin that update moved, whose signature it verified, in
+    /// the order of [`Self::packs`]. `plugins update` records their provenance floors.
+    pub moved: Vec<LockedPack>,
 }
 
 impl UpdateReport {
@@ -233,6 +254,44 @@ impl UpdateReport {
 
 type GuardWaitHook = Arc<dyn Fn() + Send + Sync>;
 
+/// Replace the lock in `dir`, shown as `shown`, with `canonical`, only while it still holds
+/// `text`, the bytes that update read.
+fn write_lock(dir: &Dir, shown: &str, text: &str, canonical: &str) -> Result<(), UpdateError> {
+    fs::replace_bounded(
+        dir,
+        OsStr::new(LOCK_NAME),
+        shown,
+        &Expect::Bytes(text.as_bytes()),
+        canonical.as_bytes(),
+        &mut |_| {},
+    )
+    .map_err(|e| UpdateError::Write {
+        path: shown.to_owned(),
+        source: std::io::Error::other(e.to_string()),
+    })
+    .map(|_| ())
+}
+
+/// The provenance record that update holds from its check to its lock write.
+struct HeldFloor {
+    held: HeldRecord,
+    /// `--allow-provenance-downgrade`: the floor comparison is waived.
+    allow: bool,
+    /// Each entry below a floor that marks a pending successor, and that successor's digest.
+    deferred: Vec<(LockedPack, String)>,
+}
+
+impl HeldFloor {
+    /// Refuse each deferred entry that `moved` does not move to exactly its pending successor.
+    fn confirm(&self, project_root: &Path, moved: &[LockedPack]) -> Result<(), ProvenanceError> {
+        for (locked, digest) in &self.deferred {
+            let to = moved.iter().find(|m| m.id == locked.id);
+            self.held.confirm(project_root, locked, to, digest)?;
+        }
+        Ok(())
+    }
+}
+
 /// Resolves newer pack versions and rewrites the lock.
 pub struct Updater<'a> {
     store: &'a Store,
@@ -243,6 +302,8 @@ pub struct Updater<'a> {
     listing_budget: u64,
     guard_wait_hook: Option<GuardWaitHook>,
     host_api: u64,
+    provenance: Option<(&'a ProvenanceStore, bool)>,
+    lock_write_fault: bool,
 }
 
 impl<'a> Updater<'a> {
@@ -265,7 +326,33 @@ impl<'a> Updater<'a> {
             listing_budget: LISTING_BUDGET_BYTES,
             guard_wait_hook: None,
             host_api: u64::from(ApiVersion::highest_supported().get()),
+            provenance: None,
+            lock_write_fault: false,
         }
+    }
+
+    /// Check the lock against the provenance floors in `store` before anything is fetched, and
+    /// record the floor of each entry that update moves before the lock is written, all under
+    /// the record's write guard (plugins.md, section 7). `allow_downgrade` waives the check only;
+    /// the record is still read and must be valid.
+    #[must_use]
+    pub fn with_provenance_floor(
+        mut self,
+        store: &'a ProvenanceStore,
+        allow_downgrade: bool,
+    ) -> Self {
+        self.provenance = Some((store, allow_downgrade));
+        self
+    }
+
+    /// Test seam: the lock write fails, as a full disk would make it, after everything before it
+    /// has run. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_lock_write_fault(mut self) -> Self {
+        self.lock_write_fault = true;
+        self
     }
 
     /// Test seam: take `api` as the highest extension API this build implements, so a test can
@@ -364,9 +451,13 @@ impl<'a> Updater<'a> {
         if let Some(missing) = only.iter().find(|id| lock.get(id).is_none()) {
             return Err(UpdateError::UnknownPlugin(missing.clone()));
         }
+        let in_scope = |pack: &&LockedPack| only.is_empty() || only.contains(&pack.id);
+        // The repository of each entry comes from the lock, so an entry that a lock edit moved
+        // to another origin is refused before anything is fetched, under the write guard that
+        // stays held until the new floors are recorded.
+        let mut held = self.hold_floor(project_root, lock.packs().iter().filter(in_scope))?;
         let current = self.revocations.refresh(client)?;
 
-        let in_scope = |pack: &&LockedPack| only.is_empty() || only.contains(&pack.id);
         let Listed {
             mut results,
             repos,
@@ -397,6 +488,7 @@ impl<'a> Updater<'a> {
                         api_change = (entry.slopvac_api != pack.slopvac_api)
                             .then_some((pack.slopvac_api, entry.slopvac_api));
                         requires_change = RequiresChange::between(&pack.requires, &entry.requires);
+                        report.moved.push(entry.clone());
                         if let Some(slot) = next.iter_mut().find(|p| p.id == pack.id) {
                             *slot = entry;
                         }
@@ -418,26 +510,175 @@ impl<'a> Updater<'a> {
         }
 
         let updated = Lockfile::new(next).map_err(|e| lock_error(e.to_string()))?;
+        // An entry below a floor that marks a pending successor passes only when this run
+        // moved it to exactly that successor.
+        if let Some(floor) = &held {
+            floor.confirm(project_root, &report.moved)?;
+        }
         let canonical = updated.to_toml();
         if canonical != text {
             if windows {
                 return Err(UpdateError::UnsupportedOnWindows(shown));
             }
-            fs::replace_bounded(
-                &dir,
-                OsStr::new(LOCK_NAME),
-                &shown,
-                &Expect::Bytes(text.as_bytes()),
-                canonical.as_bytes(),
-                &mut |_| {},
-            )
-            .map_err(|e| UpdateError::Write {
-                path: shown.clone(),
-                source: std::io::Error::other(e.to_string()),
-            })?;
+            // The floors go first, each marking its entry as the pending successor: a lock
+            // write that fails after it leaves a floor that a retry landing on that entry
+            // completes, never a moved lock with no floor.
+            if let Some(floor) = held.as_mut() {
+                floor
+                    .held
+                    .record(project_root, &report.moved, floor.allow, true)?;
+            }
+            if self.lock_write_fault {
+                return Err(UpdateError::Write {
+                    path: shown,
+                    source: std::io::Error::other("injected lock write fault"),
+                });
+            }
+            write_lock(&dir, &shown, &text, &canonical)?;
             report.wrote_lock = true;
+            if let Some(floor) = held.as_mut() {
+                floor.held.clear_pending(project_root, &report.moved)?;
+            }
         }
         Ok(report)
+    }
+
+    /// The provenance record under its write guard, checked against `packs`; `None` when this
+    /// updater keeps no floors.
+    fn hold_floor<'p>(
+        &self,
+        project_root: &Path,
+        packs: impl IntoIterator<Item = &'p LockedPack>,
+    ) -> Result<Option<HeldFloor>, UpdateError> {
+        let Some((store, allow)) = self.provenance else {
+            return Ok(None);
+        };
+        let held = store.hold()?;
+        let deferred = held
+            .check_update(project_root, packs, allow)?
+            .into_iter()
+            .map(|(pack, digest)| (pack.clone(), digest))
+            .collect();
+        Ok(Some(HeldFloor {
+            held,
+            allow,
+            deferred,
+        }))
+    }
+
+    /// `plugins add`: locks the highest version of the OCI repository `source` that `range`
+    /// allows, or the highest stable version when there is no range. The version is resolved and
+    /// verified as [`Updater::update`] does it, its layer is cached, and its entry joins the
+    /// lock, in place of an entry with the same id. That entry's signature is the rollback floor.
+    /// A missing `.slopvac` directory or lock file is created.
+    ///
+    /// With a provenance store, the verified entry is checked against the floor of its id under
+    /// the record's write guard, as update checks an entry, before `commit` runs; its floor is
+    /// recorded as the pending successor before the lock write and completed after it, all under
+    /// that guard (plugins.md, section 7).
+    ///
+    /// `commit` runs once the entry is verified, under the guard and before the lock is written.
+    /// When it fails, the lock stays as it was.
+    pub(crate) fn add<E>(
+        &self,
+        project_root: &Path,
+        id: &PackId,
+        source: &str,
+        range: Option<&VersionReq>,
+        commit: impl FnOnce(&LockedPack) -> Result<(), E>,
+    ) -> Result<Added, AddError<E>> {
+        let Network::Online(client) = self.network else {
+            return Err(UpdateError::Offline.into());
+        };
+        let shown = project_root.join(LOCK_PATH).display().to_string();
+        let lock_error = |message: String| UpdateError::Lock {
+            path: shown.clone(),
+            message,
+        };
+        let dir = open_lock_dir_creating(project_root).map_err(|e| lock_error(e.to_string()))?;
+        let (_guard, text) = self.guard_and_read(project_root, &dir, &shown)?;
+        let lock = match &text {
+            Some(text) => Lockfile::parse(text),
+            None => Lockfile::new(Vec::new()),
+        }
+        .map_err(|e: LockError| lock_error(e.to_string()))?;
+        let current = self
+            .revocations
+            .refresh(client)
+            .map_err(UpdateError::from)?;
+        let (reference, version) = self
+            .newest(client, id, source, range)?
+            .ok_or(AddError::NoVersion)?;
+        let prior = lock.get(id);
+        let entry = self.resolve(client, &current.list, id, prior, &reference, &version)?;
+        let mut next: Vec<LockedPack> = lock
+            .packs()
+            .iter()
+            .filter(|p| p.id != *id)
+            .cloned()
+            .collect();
+        next.push(entry.clone());
+        let canonical = Lockfile::new(next)
+            .map_err(|e| lock_error(e.to_string()))?
+            .to_toml();
+        if cfg!(windows) {
+            return Err(UpdateError::UnsupportedOnWindows(shown).into());
+        }
+        // The entry is checked against its id's floor before the config or the lock changes, and
+        // the record's guard stays held until the new floor is recorded.
+        let held = match self.provenance {
+            Some((store, allow)) => {
+                let held = store.hold().map_err(UpdateError::from)?;
+                held.check(project_root, [&entry], allow)
+                    .map_err(UpdateError::from)?;
+                Some((held, allow))
+            }
+            None => None,
+        };
+        commit(&entry).map_err(AddError::Commit)?;
+        // The floor goes first, marking the entry as the pending successor, as update does: a
+        // lock write that fails after it never leaves a signed lock entry with no floor. A lock
+        // write that returns an error puts the record back, so no floor is left for a plugin
+        // that was never locked; only an interruption leaves the pending mark.
+        let moved = std::slice::from_ref(&entry);
+        let mut held = held.map(|(held, allow)| (held.snapshot(), held, allow));
+        if let Some((_, held, allow)) = held.as_mut() {
+            held.record(project_root, moved, *allow, true)
+                .map_err(UpdateError::from)?;
+        }
+        let expect = match &text {
+            Some(text) => Expect::Bytes(text.as_bytes()),
+            None => Expect::Absent,
+        };
+        let written = fs::replace_bounded(
+            &dir,
+            OsStr::new(LOCK_NAME),
+            &shown,
+            &expect,
+            canonical.as_bytes(),
+            &mut |_| {},
+        );
+        if let Err(e) = written {
+            if let Some((before, held, _)) = held.as_mut() {
+                // A record that cannot be put back keeps the pending mark, as an interruption
+                // would; the lock write error is the one to report.
+                let _ = held.restore(std::mem::replace(before, held.snapshot()));
+            }
+            return Err(UpdateError::Write {
+                path: shown.clone(),
+                source: std::io::Error::other(e.to_string()),
+            }
+            .into());
+        }
+        // The config and the lock are written: a failure from here on undoes neither.
+        if let Some((_, held, _)) = held.as_mut() {
+            held.clear_pending(project_root, moved)
+                .map_err(|e| AddError::Committed(UpdateError::from(e)))?;
+        }
+        Ok(Added {
+            entry,
+            notices: current.notices,
+        })
     }
 
     /// Takes the guard lock in `dir`, the `.slopvac` directory under `project_root`, and reads
@@ -464,6 +705,76 @@ impl<'a> Updater<'a> {
             })?;
         let text = read_lock_if_any(dir, shown).map_err(lock_error)?;
         Ok((guard, text))
+    }
+
+    /// The repository that the `oci://` `source` names, pointed at its highest version that
+    /// `range` allows, or at its highest stable version with no range. `None` when no tag is
+    /// such a version. The config names a repository and the lock pins the version resolved
+    /// here, so a tag or digest in `source` is not used: the drift check ignores it too.
+    fn newest(
+        &self,
+        client: &Client,
+        id: &PackId,
+        source: &str,
+        range: Option<&VersionReq>,
+    ) -> Result<Option<(Reference, Version)>, SyncError> {
+        let fetch = |source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        };
+        let (registry, repository, _) =
+            Reference::parse_parts(source.strip_prefix("oci://").unwrap_or(source))
+                .map_err(fetch)?;
+        let listing = Reference {
+            registry,
+            repository,
+            target: Target::Tag(String::new()),
+        };
+        let tags = client
+            .list_tags_within(&listing, &AtomicU64::new(self.listing_budget))
+            .map_err(fetch)?;
+        let version = versions_of(&tags)
+            .into_iter()
+            .filter(|v| range.map_or(v.pre.is_empty(), |r| r.matches(v)))
+            .max();
+        Ok(version.map(|v| (listing.with_target(Target::Tag(v.to_string())), v)))
+    }
+}
+
+/// What `plugins add` locked.
+#[derive(Debug)]
+pub(crate) struct Added {
+    /// The new lock entry.
+    pub(crate) entry: LockedPack,
+    /// Revocation-list notices. They do not fail the run.
+    pub(crate) notices: Vec<RevocationNotice>,
+}
+
+/// Why `plugins add` locked nothing.
+#[derive(Debug)]
+pub(crate) enum AddError<E> {
+    /// The run could not start or finish, as for `update`.
+    Run(UpdateError),
+    /// The version failed a check, as a refusal of `update` does.
+    Refused(SyncError),
+    /// No tag of the repository is a version that the range allows.
+    NoVersion,
+    /// The step that runs before the lock write failed.
+    Commit(E),
+    /// The config and the lock are written, and a later step failed: the provenance record
+    /// still marks the new entry as the pending successor. Neither file is undone.
+    Committed(UpdateError),
+}
+
+impl<E> From<UpdateError> for AddError<E> {
+    fn from(e: UpdateError) -> Self {
+        Self::Run(e)
+    }
+}
+
+impl<E> From<SyncError> for AddError<E> {
+    fn from(e: SyncError) -> Self {
+        Self::Refused(e)
     }
 }
 
@@ -577,6 +888,19 @@ enum SyncErrorKind {
 fn open_lock_dir(project_root: &Path) -> Result<Dir, ApplyError> {
     let root = Dir::open_ambient_dir(project_root, ambient_authority())
         .map_err(|e| ApplyError::io(project_root.display(), &e))?;
+    root.open_dir_nofollow(LOCK_DIR)
+        .map_err(|e| ApplyError::PathRefused(messages::update_lock_dir(LOCK_DIR, &e)))
+}
+
+/// As [`open_lock_dir`], but creates `.slopvac` when it is missing.
+fn open_lock_dir_creating(project_root: &Path) -> Result<Dir, ApplyError> {
+    let root = Dir::open_ambient_dir(project_root, ambient_authority())
+        .map_err(|e| ApplyError::io(project_root.display(), &e))?;
+    match root.create_dir(LOCK_DIR) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(ApplyError::io(LOCK_DIR, &e)),
+    }
     root.open_dir_nofollow(LOCK_DIR)
         .map_err(|e| ApplyError::PathRefused(messages::update_lock_dir(LOCK_DIR, &e)))
 }
@@ -834,15 +1158,16 @@ impl Updater<'_> {
         kind: PackKind,
     ) -> Result<(u64, Vec<PackId>), SyncError> {
         let staged = {
-            let _lock = self.store.lock()?;
-            update_layer(self.store, id, by_digest, layer, client)?
+            let store_lock = self.store.lock()?;
+            update_layer(self.store, &store_lock, id, by_digest, layer, client)?
         };
-        let bytes = manifest_of_targz(staged.reader(), Limits::default()).map_err(|source| {
-            SyncError::Extract {
+        let file = staged.open()?;
+        let bytes =
+            manifest_of_targz(&file, Limits::default()).map_err(|source| SyncError::Extract {
                 id: id.clone(),
                 source,
-            }
-        })?;
+            })?;
+        drop(file);
         drop(staged);
         let head = ManifestHead::parse(id, bytes.as_deref())?;
         let differs = |field| SyncError::ManifestMismatch {

@@ -97,6 +97,9 @@ rust:
   - 'packages/slopvac-lint/tests/fixtures/regression/**'
   - 'packages/slopvac-plugin/**'
   - 'scripts/revocation_list.py'
+  # The workflow_stderr test runs the Action's relay to compare its bytes.
+  - 'scripts/action_v3.py'
+  - 'scripts/workflow_escape.py'
   - 'tests/fixtures/workflow-escape-vectors.json'
   - 'tests/golden/**'
   # The accuracy:: ratchet reads the manifest, corpus, defect bank, labels and baseline.

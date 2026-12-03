@@ -3,7 +3,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use slopvac_engine::discover::FileKind;
 use slopvac_engine::{Engine, Input, Settings};
@@ -80,20 +80,52 @@ pub trait Configure {
 /// [`crate::BACKUP_DIR`], at any depth, are never linted. A document the engine cannot
 /// read, or one it could not check in full, fails the lint.
 pub struct EngineLinter {
-    sets: Vec<Arc<RuleSet>>,
+    sets: OnceLock<Vec<Arc<RuleSet>>>,
+    loader: Option<RuleLoader>,
     configure: Box<dyn Configure>,
     limits: Limits,
 }
+
+/// Builds the rule sets of a deferred [`EngineLinter`].
+pub type RuleLoader = Box<dyn Fn() -> Result<Vec<RuleSet>, Error> + Send + Sync>;
 
 impl EngineLinter {
     /// An engine over `sets`, with settings from `configure`.
     #[must_use]
     pub fn new(sets: Vec<RuleSet>, configure: Box<dyn Configure>) -> Self {
+        let cell = OnceLock::new();
+        let _ = cell.set(sets.into_iter().map(Arc::new).collect());
         Self {
-            sets: sets.into_iter().map(Arc::new).collect(),
+            sets: cell,
+            loader: None,
             configure,
             limits: Limits::default(),
         }
+    }
+
+    /// An engine whose rule sets `loader` builds at the first lint of a document, and not
+    /// before. A run that never lints, such as `migrate --restore` or an empty plan, builds
+    /// none.
+    #[must_use]
+    pub fn deferred(loader: RuleLoader, configure: Box<dyn Configure>) -> Self {
+        Self {
+            sets: OnceLock::new(),
+            loader: Some(loader),
+            configure,
+            limits: Limits::default(),
+        }
+    }
+
+    /// The rule sets, built on first use when the linter is deferred.
+    fn sets(&self) -> Result<Vec<Arc<RuleSet>>, Error> {
+        if let Some(sets) = self.sets.get() {
+            return Ok(sets.clone());
+        }
+        let built = match &self.loader {
+            Some(load) => load()?.into_iter().map(Arc::new).collect(),
+            None => Vec::new(),
+        };
+        Ok(self.sets.get_or_init(|| built).clone())
     }
 
     /// The same linter under other per-run limits.
@@ -278,7 +310,7 @@ impl Linter for EngineLinter {
         }
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for (settings, indexes) in groups.into_values() {
-            let engine = Engine::new_shared(self.sets.clone(), settings)
+            let engine = Engine::new_shared(self.sets()?, settings)
                 .map_err(|e| Error::Lint(e.to_string()))?;
             let inputs: Vec<Input<'_>> = indexes.iter().map(|&i| docs[i].input()).collect();
             for (result, &i) in engine.lint_all(&inputs).into_iter().zip(&indexes) {

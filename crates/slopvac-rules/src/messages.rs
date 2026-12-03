@@ -45,6 +45,15 @@ pub(crate) enum RulesMessage {
     #[code("rules-parse-failed")]
     #[text("{reason}")]
     ParseFailed { reason: String },
+    /// A rule or category file has a key its table does not define, and no valid key is near it.
+    #[code("rules-unknown-key")]
+    #[text("unknown field `{key}`")]
+    UnknownKey { key: String },
+    /// A rule or category file has a key its table does not define. The text names the valid
+    /// key of that table nearest to it.
+    #[code("rules-unknown-key-nearest")]
+    #[text("unknown field `{key}`; the nearest valid key is `{nearest}`")]
+    UnknownKeyNearest { key: String, nearest: String },
     /// A rule file has an extension that names no supported format.
     #[code("rules-unsupported-format")]
     #[text("unsupported file type (expected json, yaml, yml or toml)")]
@@ -110,6 +119,18 @@ pub(crate) fn pattern_too_long(len: usize, limit: usize) -> RulesMessage {
 pub(crate) fn parse_failed(reason: &str) -> RulesMessage {
     RulesMessage::ParseFailed {
         reason: reason.to_owned(),
+    }
+}
+
+pub(crate) fn unknown_key(key: &str, nearest: Option<&str>) -> RulesMessage {
+    match nearest {
+        Some(nearest) => RulesMessage::UnknownKeyNearest {
+            key: key.to_owned(),
+            nearest: nearest.to_owned(),
+        },
+        None => RulesMessage::UnknownKey {
+            key: key.to_owned(),
+        },
     }
 }
 
@@ -187,6 +208,17 @@ mod tests {
         RulesMessage::ParseFailed { reason: "line 3: bad key".to_owned() },
         "line 3: bad key"
     )]
+    #[case::unknown_key(
+        RulesMessage::UnknownKey { key: "colour".to_owned() },
+        "unknown field `colour`"
+    )]
+    #[case::unknown_key_nearest(
+        RulesMessage::UnknownKeyNearest {
+            key: "severty".to_owned(),
+            nearest: "severity".to_owned(),
+        },
+        "unknown field `severty`; the nearest valid key is `severity`"
+    )]
     #[case::unsupported_format(
         RulesMessage::UnsupportedFormat,
         "unsupported file type (expected json, yaml, yml or toml)"
@@ -233,6 +265,8 @@ mod tests {
                 ("rules-budget-exceeded", Kind::Error),
                 ("rules-pattern-too-long", Kind::Error),
                 ("rules-parse-failed", Kind::Text),
+                ("rules-unknown-key", Kind::Text),
+                ("rules-unknown-key-nearest", Kind::Text),
                 ("rules-unsupported-format", Kind::Text),
                 ("rules-duplicate-category", Kind::Text),
                 ("rules-duplicate-rule", Kind::Text),

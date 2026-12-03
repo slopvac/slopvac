@@ -194,6 +194,38 @@ fn und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does() {
     );
 }
 
+/// A `terms.allow` that exempts every spelling leaves the rule no substitution. The rule file
+/// path refused that as a load error under the generated label; the typed path does the same.
+#[test]
+fn an_allow_list_that_exempts_every_spelling_is_a_load_error() {
+    let base = base();
+    for tag in ["en-US", "en-GB"] {
+        let every: Vec<String> = locale::spelling(Locale::parse(tag).unwrap(), &[])
+            .unwrap()
+            .substitutions
+            .into_iter()
+            .map(|(from, _)| from)
+            .collect();
+        let err = locale::spelling_rules(&pack(), &base, tag, &every, &CompileOptions::default())
+            .unwrap_err();
+        let LocaleError::Load(errors) = &err else {
+            panic!("{tag}: expected a load error, got {err:?}");
+        };
+        let [e] = errors.errors() else {
+            panic!("{tag}: expected one error, got {errors:?}");
+        };
+        assert_eq!(
+            e.file,
+            PathBuf::from(format!("<generated locale {tag}>.json"))
+        );
+        assert!(
+            matches!(&e.kind, slopvac_rules::LoadErrorKind::Parse(reason)
+                if reason == "The substitutions must name at least one entry, but terms.allow exempts every spelling."),
+            "{tag}: {e:?}"
+        );
+    }
+}
+
 type Row = (String, usize, usize, usize, String, String, String);
 
 fn rows_expected(findings: &Value) -> Vec<Row> {

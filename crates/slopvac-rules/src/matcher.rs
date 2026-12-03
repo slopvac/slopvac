@@ -13,11 +13,16 @@ use slopvac_text::{Pattern, TextError};
 
 use crate::model::{Match, MatchKind, PatternMatch, SubstitutionMatch, TokensMatch};
 
-/// Values the loader substitutes into patterns.
+/// Values the loader substitutes into patterns, and how it compiles them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompileOptions {
     /// The locale allow list behind the `allowed-words` placeholder source.
     pub allowed_words: Vec<String>,
+    /// Compile the patterns of the built-in core pack for the PCRE2 JIT, where the target has
+    /// one. A command that matches text sets it; a command that only lists or describes rules
+    /// leaves it off, because JIT code raises peak memory. Plugin patterns run on the
+    /// interpreter either way.
+    pub jit: bool,
 }
 
 /// A lexical rule's pattern did not compile.
@@ -55,6 +60,13 @@ impl LexicalMatcher {
     #[must_use]
     pub fn compiled_size(&self) -> usize {
         self.pattern.compiled_size()
+    }
+
+    /// Whether the pattern runs on the PCRE2 JIT. Only patterns of the built-in core pack
+    /// do, on a target that has a JIT; plugin patterns run on the interpreter.
+    #[must_use]
+    pub fn is_jit(&self) -> bool {
+        self.pattern.is_jit()
     }
 
     /// Whether matching ignores case.
@@ -100,15 +112,15 @@ impl Planned {
         self.source.len()
     }
 
-    /// Compile the pattern.
-    pub(crate) fn compile(self) -> Result<LexicalMatcher, CompileError> {
+    /// Compile the pattern, for the PCRE2 JIT when `jit` is set and the target has one.
+    pub(crate) fn compile(self, jit: bool) -> Result<LexicalMatcher, CompileError> {
         let Self {
             kind,
             source,
             ignore_case,
             match_all_caps,
         } = self;
-        let pattern = Pattern::new(&source, ignore_case).map_err(|e| CompileError {
+        let pattern = Pattern::with_jit(&source, ignore_case, jit).map_err(|e| CompileError {
             message: e.to_string(),
             source_text: source.clone(),
         })?;
@@ -128,7 +140,7 @@ pub(crate) fn compile(
     m: &Match,
     options: &CompileOptions,
 ) -> Result<Option<LexicalMatcher>, CompileError> {
-    plan(m, options).map(Planned::compile).transpose()
+    plan(m, options).map(|p| p.compile(false)).transpose()
 }
 
 /// Build the pattern text of the lexical kinds; every other kind has nothing to compile.
@@ -357,6 +369,7 @@ mod tests {
         let words = ["Zeta", "Alpha", "not a word", "Beta1", "beta"];
         let options = CompileOptions {
             allowed_words: words.map(String::from).to_vec(),
+            ..CompileOptions::default()
         };
         let c = compile(&m, &options).unwrap().unwrap();
         assert!(

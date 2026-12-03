@@ -17,7 +17,7 @@ mod common;
 
 use std::num::NonZeroUsize;
 
-use common::{corpus, instances, load, patch_layer, published_lint_report, schemas};
+use common::{corpus, instances, integers, load, patch_layer, published_lint_report, schemas};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use serde_json::{Value, json};
@@ -25,8 +25,8 @@ use slopvac_model::{
     AiRegister, AiRegisterSummary, AiSignal, ApiVersion, CategoryId, CategoryName, CategoryScore,
     CategorySummary, ConfigLayer, ConfigSource, ContextTag, Contexts, Density, Document, Edit,
     Extent, Finding, Fix, Gate, GenreId, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
-    NonEmptyString, Notice, NoticeLevel, PackId, Report, RuleId, RuleProvenance, RunSummary,
-    SchemaVersion, Score, Severity, Span,
+    NonEmptyString, Notice, NoticeLevel, NoticeMessage, PackId, Report, RuleId, RuleProvenance,
+    RunSummary, SchemaVersion, Score, Severity, Span,
 };
 
 /// Invalid report fixtures whose only defect is an unknown member. Consumers ignore unknown
@@ -145,9 +145,10 @@ fn every_valid_report_fixture_decodes_and_reserializes_schema_valid() {
             "{} re-serialized invalid",
             path.display()
         );
-        // `origin` must survive the round trip exactly, not just stay schema-valid.
+        // `origin` must survive the round trip exactly, not just stay schema-valid. A whole
+        // number the fixture writes as `6.0` comes back as `6`, the same number.
         assert_eq!(
-            origins(&value),
+            origins(&integers(&value)),
             origins(&out),
             "{} lost or changed an origin",
             path.display()
@@ -464,13 +465,13 @@ fn built_report(p: &Params) -> Report {
             per_100_words: density,
             score,
             gate,
-            unchecked: vec![Notice {
-                code: KebabName::new("vale-not-found").unwrap(),
-                level: NoticeLevel::Info,
-                message: NonEmptyString::new("n").unwrap(),
-                path: None,
-                data: serde_json::Map::new(),
-            }],
+            unchecked: vec![Notice::from_catalog(
+                NoticeLevel::Info,
+                NoticeMessage::new(
+                    KebabName::new("vale-not-found").unwrap(),
+                    NonEmptyString::new("n").unwrap(),
+                ),
+            )],
             ai_register: register,
             prose: summary(density, count),
         }],

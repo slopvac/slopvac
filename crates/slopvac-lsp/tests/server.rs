@@ -22,13 +22,24 @@ use slopvac_lsp::{
     Reloaded, Server, ServerError,
 };
 use slopvac_model::{
-    GenreRef, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel, PackId,
-    RuleId, Severity, Span,
+    GenreRef, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel,
+    NoticeMessage, PackId, RuleId, Severity, Span,
 };
 use slopvac_rules::{CompileOptions, RuleSet};
 
 const URI: &str = "file:///work/doc.md";
 const WAIT: Duration = Duration::from_secs(20);
+
+/// A notice with a raw `code` and `message`, and no path or data.
+fn notice(code: &str, level: NoticeLevel, message: &str) -> Notice {
+    Notice::from_catalog(
+        level,
+        NoticeMessage::new(
+            KebabName::new(code).unwrap(),
+            NonEmptyString::new(message).unwrap(),
+        ),
+    )
+}
 
 /// `utilize` becomes `use`; the rule lists one exception.
 fn engine_linter() -> EngineLinter {
@@ -216,13 +227,12 @@ fn range_of(diagnostic: &Value) -> [u64; 4] {
 
 #[test]
 fn a_startup_notice_reaches_the_client_as_one_warning_message_and_linting_goes_on() {
-    let notice = Notice {
-        code: KebabName::new("config-unknown-rule").unwrap(),
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new("project slopvac.toml:4:1: unknown rule a.b").unwrap(),
-        path: Some("slopvac.toml".to_owned()),
-        data: serde_json::Map::new(),
-    };
+    let notice = notice(
+        "config-unknown-rule",
+        NoticeLevel::Warning,
+        "project slopvac.toml:4:1: unknown rule a.b",
+    )
+    .with_path("slopvac.toml");
     let server = Server::new(Arc::new(engine_linter())).with_startup_notices(vec![notice]);
     let mut client = Client::start(server, None);
     let shown = client.next_notification();
@@ -776,13 +786,11 @@ impl Linter for Unchecked {
     fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
         Ok(Linted {
             findings: Vec::new(),
-            unchecked: vec![Notice {
-                code: KebabName::new("rst-unchecked").unwrap(),
-                level: NoticeLevel::Warning,
-                message: NonEmptyString::new("no RST converter found").unwrap(),
-                path: None,
-                data: serde_json::Map::new(),
-            }],
+            unchecked: vec![notice(
+                "rst-unchecked",
+                NoticeLevel::Warning,
+                "no RST converter found",
+            )],
             notices: Vec::new(),
         })
     }
@@ -848,13 +856,11 @@ impl Linter for OtherRootNotice {
         Ok(Linted {
             findings: Vec::new(),
             unchecked: Vec::new(),
-            notices: vec![Notice {
-                code: KebabName::new("some-other-notice").unwrap(),
-                level: NoticeLevel::Info,
-                message: NonEmptyString::new("something else").unwrap(),
-                path: None,
-                data: serde_json::Map::new(),
-            }],
+            notices: vec![notice(
+                "some-other-notice",
+                NoticeLevel::Info,
+                "something else",
+            )],
         })
     }
 
@@ -1579,13 +1585,12 @@ fn a_change_to_an_unrelated_file_does_not_reload() {
 
 #[test]
 fn a_reload_shows_the_config_notices_again() {
-    let notice = Notice {
-        code: KebabName::new("config-unknown-rule").unwrap(),
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new("slopvac.toml:4:1: unknown rule a.b").unwrap(),
-        path: Some("slopvac.toml".to_owned()),
-        data: serde_json::Map::new(),
-    };
+    let notice = notice(
+        "config-unknown-rule",
+        NoticeLevel::Warning,
+        "slopvac.toml:4:1: unknown rule a.b",
+    )
+    .with_path("slopvac.toml");
     let (linter, _) = Reloadable::new(vec![notice]);
     let mut client = Client::start(Server::new(Arc::new(linter)), None);
     save(&client, CONFIG_URI);
@@ -2048,13 +2053,12 @@ impl Linter for Warns {
 
 #[test]
 fn a_warning_found_while_linting_reaches_the_client_once() {
-    let notice = Notice {
-        code: KebabName::new("config-unknown-rule").unwrap(),
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new("sub/slopvac.toml:2:1: unknown rule a.b").unwrap(),
-        path: Some("sub/slopvac.toml".to_owned()),
-        data: serde_json::Map::new(),
-    };
+    let notice = notice(
+        "config-unknown-rule",
+        NoticeLevel::Warning,
+        "sub/slopvac.toml:2:1: unknown rule a.b",
+    )
+    .with_path("sub/slopvac.toml");
     let mut client = Client::start(Server::new(Arc::new(Warns(Mutex::new(vec![notice])))), None);
     client.open("Plain.\n");
     let shown = client.next_notification();
@@ -2219,13 +2223,7 @@ impl Linter for Overtaken {
 
     fn reload(&self, _open: &[String]) -> Reloaded {
         *self.state.lock().unwrap() = "new";
-        let notice = Notice {
-            code: KebabName::new("config-unknown-rule").unwrap(),
-            level: NoticeLevel::Warning,
-            message: NonEmptyString::new("reloaded").unwrap(),
-            path: None,
-            data: serde_json::Map::new(),
-        };
+        let notice = notice("config-unknown-rule", NoticeLevel::Warning, "reloaded");
         Reloaded::new(vec![notice], None)
     }
 }

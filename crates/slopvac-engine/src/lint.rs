@@ -228,8 +228,9 @@ impl<'a> Input<'a> {
     /// - An inline directive in a comment covers the comment block it starts or precedes. A
     ///   directive indented as a Markdown code example is an example and does nothing.
     ///
-    /// A Python docstring, the string that opens a module, class or function body, is read.
-    /// Other strings are code. See [`slopvac_comments`] for what a comment is, and
+    /// A docstring is read: a Python string that opens a module, class or function body, an
+    /// Elixir `@moduledoc`, `@doc` or `@typedoc` string, and a Julia string right before a
+    /// definition. Other strings are code. See [`slopvac_comments`] for what a comment is, and
     /// [`EngineError::Comments`] for the work limits.
     #[must_use]
     pub const fn comments(path: &'a str, source: &'a str, language: Language) -> Self {
@@ -454,6 +455,8 @@ const fn format_name(format: DiagramFormat) -> &'static str {
         DiagramFormat::Drawio => "drawio",
         DiagramFormat::DrawioSvg => "drawio-svg",
         DiagramFormat::DrawioPng => "drawio-png",
+        DiagramFormat::ExcalidrawPng => "excalidraw-png",
+        DiagramFormat::PlantUmlPng => "plantuml-png",
     }
 }
 
@@ -529,8 +532,13 @@ fn level_of(settings: &Settings, id: &RuleId, category: &CategoryName, shipped: 
         .get(id)
         .copied()
         .or_else(|| settings.categories.get(category).and_then(|d| d.level))
-        // The genre chain and the rule definition are the levels the profile shifts.
+        // The genre chain and the rule definition are the levels the profile shifts. A rule of
+        // a category that ships off stays off: only a rule or category level turns it on, and a
+        // genre level does not (slopvac-8l4.12.121 tracks genre opt-in).
         .unwrap_or_else(|| {
+            if settings.off_by_default.contains(category) {
+                return Level::Off;
+            }
             settings
                 .genre_levels
                 .get(id)

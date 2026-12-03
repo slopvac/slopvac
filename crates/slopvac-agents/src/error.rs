@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use slopvac_config::ConfigError;
 use slopvac_config::schema::{Shape, config_shape};
 use slopvac_messages::Catalog;
-use slopvac_model::{KebabName, NonEmptyString, Notice, NoticeLevel};
+use slopvac_model::{KebabName, NonEmptyString, Notice, NoticeLevel, NoticeMessage};
 
 use crate::messages::{self, AgentsMessage, AgentsText, codes};
 
@@ -345,11 +345,7 @@ pub(crate) fn notice(level: NoticeLevel, message: &AgentsMessage) -> Result<Noti
             reason: what,
         })
     };
-    Ok(Notice {
-        code: KebabName::new(code).map_err(|e| invalid(e.to_string()))?,
-        level,
-        message: NonEmptyString::new(message.to_string()).map_err(|e| invalid(e.to_string()))?,
-        path: None,
-        data: serde_json::Map::new(),
-    })
+    let kebab = KebabName::new(code).map_err(|e| invalid(e.to_string()))?;
+    let text = NonEmptyString::new(message.to_string()).map_err(|e| invalid(e.to_string()))?;
+    Ok(Notice::from_catalog(level, NoticeMessage::new(kebab, text)))
 }
