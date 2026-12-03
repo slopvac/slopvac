@@ -235,7 +235,7 @@ class BinaryUnsupported(BaseModel):
         )
         | None
     ) = None
-    media_type: constr(min_length=1, strict=True) | None = None
+    media_type: constr(min_length=1, max_length=1024, strict=True) | None = None
     part: constr(
         pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
         strict=True,
@@ -458,7 +458,7 @@ class BinaryDocument(BaseModel):
     )
     format: BinaryFormat
     id: constr(min_length=1, strict=True)
-    media_type: StrictStr | None = None
+    media_type: constr(max_length=1024, strict=True) | None = None
     path: (
         constr(
             pattern=r'^(?!/)(?![A-Za-z]:)(?!.*\\)(?!(.*/)?\.\.(/|(?![\s\S]))).+(?![\s\S])',
@@ -486,7 +486,7 @@ class BinarySegment(BaseModel):
         pattern=r'^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,1024}(?![\s\S])',
         strict=True,
     )
-    role: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True)
+    role: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', max_length=64, strict=True)
     span: BinarySpan
     text: constr(min_length=1, strict=True)
 
