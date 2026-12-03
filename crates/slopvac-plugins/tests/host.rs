@@ -359,38 +359,141 @@ fn tm4_children_in_the_group_after_setsid_and_by_double_fork_die_with_a_hung_plu
 }
 
 /// The unwind guard ends a fixture process that it holds when a check fails,
-/// even when the host's teardown left that process running.
+/// even when the host's teardown left that process running. The test's own
+/// cleanup goes through a marker owner, not the guard under test, and the
+/// exit is watched through a pidfd, so a zombie reads as ended.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_unwind_guard_ends_a_held_process_that_the_teardown_left_running() {
-    let dir = scratch("guard-unwind");
-    let pidfile = dir.join("pids");
-    let p = Plugin::start(
-        &spec_with("children", &json!({}), Some(&pidfile), decl()),
-        &blind_teardown(cfg()),
-        &Allow,
-    )
-    .unwrap();
+    if skip_without_pidfd("the_unwind_guard_ends_a_held_process_that_the_teardown_left_running") {
+        return;
+    }
+    let tmp = tempfile::Builder::new()
+        .prefix("slopvac-plugins-guard-unwind-")
+        .tempdir()
+        .unwrap();
+    let pidfile = tmp.path().join("pids");
+    let marker = Marker::new("guard-unwind");
+    let _owner = marker.owner();
+    let mut s = spec_with("children", &json!({}), Some(&pidfile), decl());
+    marker.mark(&mut s);
+    let p = Plugin::start(&s, &blind_teardown(cfg()), &Allow).unwrap();
     // pids[0] stays in the plugin's group; pids[1] left it with `setsid`.
     let pids = pids_from(&pidfile);
+    let watched = marker
+        .hold_within(pids[1], NO_HANG)
+        .expect("cannot bind the detached child")
+        .expect("the detached child carries the marker");
     let guard = EndBound::fixture(&pidfile, &pids);
     let bound = format!("{guard:?}");
     let held = guard.unexplained().is_empty();
-    // A second guard ends what the first one left, once the checks have run.
-    let fallback = EndBound::fixture(&pidfile, &pids);
     drop(p);
-    let left_running = alive(pids[1]);
+    let left_running = !watched.exited_within(Duration::ZERO);
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let _guard = guard;
         panic!("a failed check with the guard in scope");
     }));
-    let gone = wait_gone(&pids[1..]);
-    fallback.end();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let gone = watched.exited_within(Duration::from_secs(10));
     assert!(unwound.is_err(), "the closure did not unwind");
     assert!(held, "{bound}");
     assert!(left_running, "the teardown ended {} itself", pids[1]);
     assert!(gone, "the guard left {} running", pids[1]);
+}
+
+/// The owner ends the processes that carry its marker when it drops on
+/// unwind, and signals no process without the marker.
+#[test]
+fn the_owner_ends_its_marked_processes_on_unwind_and_no_other() {
+    if skip_without_pidfd("the_owner_ends_its_marked_processes_on_unwind_and_no_other") {
+        return;
+    }
+    let marker = Marker::new("owner-unwind");
+    let sleeper = ["-c", "import time; time.sleep(300)"];
+    let mut ours = OwnedChild::new(marker.command(python()).args(sleeper).spawn().unwrap());
+    let mut other = OwnedChild::new(
+        std::process::Command::new(python())
+            .args(sleeper)
+            .spawn()
+            .unwrap(),
+    );
+    let id = i32::try_from(ours.get_mut().id()).unwrap();
+    let end = Instant::now() + NO_HANG;
+    let mut found = marker.live();
+    while found != [id] && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+        found = marker.live();
+    }
+    let owner = marker.owner();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _owner = owner;
+        panic!("a failed check with the owner in scope");
+    }));
+    let mut ended = None;
+    while ended.is_none() && Instant::now() < end {
+        ended = ours.get_mut().try_wait().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let other_running = other.get_mut().try_wait().unwrap().is_none();
+    other.finish();
+    ours.finish();
+    assert!(unwound.is_err(), "the closure did not unwind");
+    assert_eq!(found, [id], "the marker names only the marked child");
+    assert!(ended.is_some(), "the owner left the marked child running");
+    assert!(
+        other_running,
+        "the owner signalled a process without its marker"
+    );
+}
+
+/// A missing pidfd fails a test in CI whatever the opt-out says. Outside CI
+/// it fails too, unless `SLOPVAC_ALLOW_NO_PIDFD=1` opts out, and then the
+/// skip line names the test, the reason and the variable.
+#[rstest]
+#[case::ci_without_opt_out(true, false, false)]
+#[case::ci_with_opt_out(true, true, false)]
+#[case::local_without_opt_out(false, false, false)]
+#[case::local_with_opt_out(false, true, true)]
+fn a_missing_pidfd_skips_only_outside_ci_with_the_opt_out(
+    #[case] ci: bool,
+    #[case] allowed: bool,
+    #[case] skips: bool,
+) {
+    let verdict = no_pidfd_verdict("probe_test", "Operation not permitted", ci, allowed);
+    assert_eq!(verdict.is_ok(), skips, "{verdict:?}");
+    let text = verdict.unwrap_or_else(|failure| failure);
+    assert!(text.contains("probe_test"), "{text}");
+    assert!(text.contains("Operation not permitted"), "{text}");
+    assert!(text.contains(NO_PIDFD_OPT_OUT), "{text}");
+}
+
+/// A killed child that nobody has reaped is a zombie: the id probe still
+/// finds it, and the pidfd shows that it exited.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_held_process_reads_as_exited_while_it_is_a_zombie() {
+    if skip_without_pidfd("a_held_process_reads_as_exited_while_it_is_a_zombie") {
+        return;
+    }
+    let marker = Marker::new("zombie");
+    let mut child = OwnedChild::new(
+        marker
+            .command(python())
+            .args(["-c", "import time; time.sleep(300)"])
+            .spawn()
+            .unwrap(),
+    );
+    let id = i32::try_from(child.get_mut().id()).unwrap();
+    let held = marker
+        .hold_within(id, NO_HANG)
+        .expect("cannot bind the child")
+        .expect("the child carries the marker");
+    let target = rustix::process::Pid::from_raw(id).unwrap();
+    rustix::process::kill_process(target, rustix::process::Signal::KILL).unwrap();
+    let exited = held.exited_within(Duration::from_secs(10));
+    let probed_gone = wait_gone_within(&[id], Duration::from_millis(300));
+    child.finish();
+    assert!(exited, "the pidfd showed no exit");
+    assert!(!probed_gone, "the unreaped child was reaped");
 }
 
 /// The unwind guard holds a process only below a parent that it holds, so
@@ -1220,34 +1323,39 @@ fn a_plugin_that_ended_before_shutdown_has_not_shut_down_cleanly_even_with_statu
 }
 
 /// A start that fails after the spawn still reports what its teardown left:
-/// a child outside the group dies on Linux and is reported elsewhere.
+/// a child outside the group dies on Linux and is reported elsewhere. The
+/// test reads liveness by process id and ends a survivor only through its
+/// marker owner, so it never signals a saved id, and signals nothing once the
+/// child is gone.
 #[test]
 fn a_failed_start_reports_what_its_teardown_left() {
-    let dir = scratch("start-stray");
-    let pidfile = dir.join("pids");
+    let tmp = tempfile::Builder::new()
+        .prefix("slopvac-plugins-start-stray-")
+        .tempdir()
+        .unwrap();
+    let pidfile = tmp.path().join("pids");
+    let marker = Marker::new("start-stray");
+    let _owner = marker.owner();
     // The host refuses a reply with `maxInFlight` 0.
     let o = json!({"limits": {"maxInFlight": 0}});
-    let err = Plugin::start(
-        &spec_with("stray-init", &o, Some(&pidfile), decl()),
-        &cfg(),
-        &Allow,
-    )
-    .unwrap_err();
+    let mut s = spec_with("stray-init", &o, Some(&pidfile), decl());
+    marker.mark(&mut s);
+    let err = Plugin::start(&s, &cfg(), &Allow).unwrap_err();
     let stray = pids_n(&pidfile, 1);
-    let guard = EndOnPanic(if cfg!(target_os = "linux") {
-        Vec::new()
-    } else {
-        stray.clone()
-    });
+    // The probe fails the test when it cannot read the process table, so an
+    // unreadable answer never passes for a dead child.
     let gone = if cfg!(target_os = "linux") {
         wait_gone(&stray)
     } else {
         !alive(stray[0])
     };
-    end(&stray);
-    guard.disarm();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let ended = marker.end_all(NO_HANG);
+    // A survivor that the owner could not see is still found here.
+    let cleaned = gone || wait_gone(&stray);
     assert_eq!(err.error.slopvac_code(), "plugin-output-invalid", "{err:?}");
+    let ended = ended.expect("the owner could not end the marked processes");
+    assert!(ended.is_empty(), "the owner could not end {ended:?}");
+    assert!(cleaned, "the child {stray:?} outlived the owner's cleanup");
     if cfg!(target_os = "linux") {
         assert!(gone, "the child {stray:?} survived");
         assert!(err.teardown.is_complete(), "{err:?}");

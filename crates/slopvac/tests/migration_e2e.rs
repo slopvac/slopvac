@@ -466,7 +466,11 @@ mod migration_e2e {
                 .ok_or_else(|| format!("{name}: no explain record for {file}"))?;
             let ids: BTreeSet<&String> = want.keys().chain(have.keys()).collect();
             for id in ids {
-                if want.get(id) != have.get(id) {
+                // A rule 2.x never had (such as core:terms.casing, which the legacy styles
+                // set off) is reported by neither side, so 3.0 listing it at off still matches.
+                let absent_in_2x_and_off =
+                    !want.contains_key(id) && have.get(id).map(String::as_str) == Some("off");
+                if want.get(id) != have.get(id) && !absent_in_2x_and_off {
                     found.push(Mismatch {
                         document: file.clone(),
                         rule: id.clone(),

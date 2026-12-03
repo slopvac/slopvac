@@ -35,6 +35,7 @@ Every file carries `schema_version = 3`. Unknown keys are errors, and keys with 
 - The `[plugin]` table embeds the [`PluginDeclaration`](../../schemas/v3/plugin-protocol.schema.json#/$defs/PluginDeclaration) fields `network`, `hooks` and `features` flat, next to `command`, `args` and `env`. The host reads the declaration from the same bytes that `slopvac plugins trust` hashes (plugin-protocol.md section 4.3). A change to any field in the table changes the hash. The manifest closes the hook entries and the `features` table, so they take only the declared keys and `x-` keys.
 - `runtime` in the `[plugin]` table says how to run `command`. `native`, the default, runs it as a program. For `native`, `command` names a file of the plugin. A plugin from an archive or OCI source gets the execute bit on that file only, and the manifest in the same archive names it. A git or directory plugin keeps the modes of its source, which its digest covers. A `command` with a `.` or an empty segment makes the manifest invalid. `python` runs it as a script of the plugin in a managed Python environment, and the table then needs `python`, the interpreter version request such as `3.12`. The script path is relative with no `..` segment, backslash or leading dash, and `args` follow it. `slopvac plugins sync` builds the environment from the plugin's `pylock.toml` and its wheels, offline when the sync is offline. The host then runs the plugin as `<env>/bin/python -I -B <command> <args>` (threat-model.md section 6.6). `python` is invalid without `runtime = "python"`. Both fields sit in the table, so they are part of the trust hash.
 - Rule ids take the plugin id as their prefix: `<plugin>:<category>.<rule>`. The id `core` belongs to the built-in plugin, and a manifest with the id `core` is invalid (section 9). A style or genre name qualifies the same way, as `<plugin>:<name>`. Config accepts the bare name too when no other active plugin claims it, as the `Ref` definition in [`config.schema.json`](../../schemas/v3/config.schema.json) states.
+- A built-in rule keeps its local id reserved when it ships off, as the experimental `diagram.*` rules do. A config can turn it on at any time. The host refuses a synced plugin that defines a rule with the local id of a built-in rule, with `plugin-rule-id-collision`.
 - A plugin and a category id together identify a category, so two plugins may ship the same bare category id. The lint report names a category of the `core` plugin by its bare id and a category of any other plugin as `<plugin>:<category>`. The `rules` and `explain` output name every category by its bare id, `core` included. A rule carries it in `category` and a category entry in `id`, and a separate `plugin` field names the plugin. Each keeps its own weight and budget in the score.
 
 ## 3. Styles
@@ -73,6 +74,16 @@ A tagger with `when` reads document structure. `when` takes these conditions, an
 `scope` sets how far the tag spreads: `sentence` (the default) tags each matching sentence, `paragraph` the matching block, `section` the enclosing heading section and `document` the whole document. `scope` needs `when`, and `when` excludes `unit`. The built-in structural taggers use this shape.
 
 A genre lists `contexts` to give every document of the genre a context tag for the whole document, at confidence 1. Genres that extend it inherit the tags. A context such as `security` comes only from a declaration like this one and never from vocabulary.
+
+A plugin adds taggers and tags, and none of them replaces one of the core's. A load refuses a plugin when one of its taggers does any of these:
+
+- It takes the id of a core or built-in tagger, or of another plugin tagger, in the same plugin or an earlier one.
+- It sets a context tag that a core or built-in tagger sets.
+- It sets a context tag that a built-in genre declares, or that the config declares for its genres.
+
+Only ids must be unique. Two plugin taggers may set the same context tag, in one plugin or in two.
+
+The run exits 2 with `plugin-tagger-collision`, and nothing from the plugin loads. The message names the plugin and the tagger id, and holds no pattern text (policies.md, section 1.7).
 
 ## 6. Terms and blocklists
 
@@ -263,6 +274,6 @@ The slopvac repository holds the source of each first-party plugin under `plugin
 | `<=3.12`, `<=3`, `<=3.12.4` | `<3.13`, `<4`, `<=3.12.4` |
 | `>=3.11,<3.13` | the comparators joined with commas |
 
-A bare version inside a list means `=`. A pre-release suffix such as `3.12-rc.1` has no PEP 440 interpreter form, so the host refuses the plugin and names the value.
+A bare version inside a list means `=`. A pre-release suffix such as `3.12-rc.1` has no PEP 440 interpreter form, so the host refuses the plugin and names the value. The refusal applies where the host needs the interpreter: sync, which builds the environment, and the start of the plugin. A trust answer and the plugin's data files need no interpreter. A trusted plugin's rules, styles and taggers therefore load while the request has no PEP 440 form.
 
 The host behaviors in sections 3 to 11 (conflict notices, genre ties, digest mismatch, the command surface and key handling) get tests in the engine and plugin loader, which cite this file.

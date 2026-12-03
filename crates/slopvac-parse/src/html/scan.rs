@@ -423,14 +423,22 @@ impl Feeder<'_> {
             self.after_markup();
             return Skip::Handled(state);
         }
-        // No template tag ever reaches the tree builder. A start tag with content skips to its
-        // end tag, in any context; the part skipped inherits the SVG or `MathML` around it. A
-        // self-closed `<template/>` and a stray end tag are dropped, and nothing is skipped.
+        // No template tag ever reaches the tree builder. A start tag skips to its end tag, in
+        // any context; the part skipped inherits the SVG or `MathML` around it. HTML ignores
+        // the slash of a self-closed `<template/>`, so its content follows and is skipped
+        // too. In SVG or `MathML` away from an integration point a self-closed template is an
+        // empty element: it is dropped and nothing is skipped, as is a stray end tag.
         if local == "template" {
             self.dom.charge(1);
-            if start && !self.self_closing {
-                self.template_depth = 1;
-                self.skip_ctx = self.enclosing_context();
+            if start {
+                let ctx = self.enclosing_context();
+                // A table that moves an SVG out of it hides the SVG from this walk, so a
+                // self-closed template there skips what follows (slopvac-8l4.3.100).
+                let empty = self.self_closing && matches!(ctx.last(), Some(Ctx::Foreign(_)));
+                if !empty {
+                    self.template_depth = 1;
+                    self.skip_ctx = ctx;
+                }
             }
             if start {
                 self.last_start.clone_from(&self.tag_name);
@@ -501,7 +509,9 @@ impl Feeder<'_> {
         self.ignore_lf = false;
         self.text.cursor = self.position;
         self.text.carry.clear();
-        self.text.in_cdata = false;
+        if std::mem::take(&mut self.text.in_cdata) {
+            close_cdata(&mut self.dom.cdata.borrow_mut(), self.position);
+        }
     }
 
     /// Feed a run of decoded characters with their source ranges.
@@ -589,6 +599,7 @@ impl Emitter for Feeder<'_> {
             self.text.raw,
             foreign,
             &mut self.text.in_cdata,
+            &mut self.dom.cdata.borrow_mut(),
         );
         let mut all = std::mem::take(&mut self.text.carry);
         all.extend_from_slice(c);
@@ -854,13 +865,15 @@ fn newline_len(source: &[u8], at: usize) -> usize {
 /// Step over markup that the tokenizer consumes without producing text, so it can sit
 /// between two chunks. In data text that is `</>`. In SVG and `MathML` it is also the
 /// delimiters of a CDATA section, whose content is text. In RCDATA and raw text `</>` is
-/// text.
+/// text. The content of each CDATA section goes into `cdata`, from the end of its opener to
+/// the start of its closer; one still open ends at [`usize::MAX`].
 fn skip_markup(
     source: &[u8],
     mut at: usize,
     raw: bool,
     foreign: bool,
     in_cdata: &mut bool,
+    cdata: &mut Vec<std::ops::Range<usize>>,
 ) -> usize {
     loop {
         let rest = &source[at.min(source.len())..];
@@ -869,12 +882,23 @@ fn skip_markup(
         } else if foreign && !*in_cdata && rest.starts_with(b"<![CDATA[") {
             at += 9;
             *in_cdata = true;
+            cdata.push(at..usize::MAX);
         } else if *in_cdata && rest.starts_with(b"]]>") {
+            close_cdata(cdata, at);
             at += 3;
             *in_cdata = false;
         } else {
             return at;
         }
+    }
+}
+
+/// End the CDATA section that is still open in `cdata` at `at`.
+fn close_cdata(cdata: &mut [std::ops::Range<usize>], at: usize) {
+    if let Some(open) = cdata.last_mut()
+        && open.end == usize::MAX
+    {
+        open.end = at.max(open.start);
     }
 }
 

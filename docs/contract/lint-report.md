@@ -19,7 +19,7 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 - An unknown diagram type in a recognized fence, such as `gitGraph` or `@startmindmap`, is
   unsupported. A broken diagram of a type slopvac reads, such as an unclosed `@startuml`
   block or Mermaid front matter that never closes, is `extract-malformed`.
-- A diagram that no diagram rule reads, such as a `mermaid` fence in a run with no diagram rule on, is an `unchecked` entry with the code `diagram-unchecked` at level `warning`. The run is incomplete and exits 2. A fence with the info string `drawio` is a code block, not a diagram.
+- A diagram that no diagram rule reads, such as a `mermaid` fence in a run with no diagram rule on, is an `unchecked` entry with the code `diagram-unchecked` at level `warning`. The run is incomplete and exits 2. A fence with the info string `drawio` is a code block, not a diagram. The diagram rules are experimental and ship off, so by default a diagram fence is `diagram-unchecked` as this item says. Only a `categories` or `rules` entry turns one on. A genre or style level does not turn on a rule that ships off. A fence that an active diagram rule reads adds no `diagram-unchecked`.
 - Content that slopvac skips counts toward no score and no gate. The report shows that it
   was skipped, through the `extract-unsupported` notice.
 - Three cases exit 2 although the input may be valid. A whole input that the user names in a

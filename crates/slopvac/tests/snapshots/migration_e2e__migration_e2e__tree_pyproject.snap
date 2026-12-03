@@ -66,6 +66,7 @@ profile = "strict"
 "core:ste-sentences" = { severity = "error", max_per_100_words = 0.5, weight = 1.5 }
 "core:ste-verbs" = { severity = "error", max_per_100_words = 0.4, weight = 1.2 }
 "core:ste-words" = { severity = "error", max_per_100_words = 0.5, weight = 1.2 }
+terms = "off"
 
 [overrides.rules]
 "core:ai-tells-agentic.formulaic-universal-heading" = "warning"
