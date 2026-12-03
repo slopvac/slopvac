@@ -4,6 +4,19 @@
 //! fixable. A compressed page, an SVG `content` attribute and a PNG chunk hold
 //! the XML in another encoding. A fragment from them reports the span of the
 //! whole container and carries the converted text, so it is not fixable.
+//!
+//! Every XML parse refuses a DOCTYPE, so no entity is declared or expanded and no
+//! external DTD is read. A file, page or `content` attribute with a DOCTYPE is
+//! [`ExtractionStatus::Malformed`] (`invalid XML`). That includes the SVG 1.1 DOCTYPE
+//! that draw.io writes at the top of an SVG export.
+//!
+//! A `.drawio.png` goes through the PNG chunk walker first (`png.rs`). The walker checks
+//! the whole chunk stream, then the `mxfile` chunk is inflated when it is compressed and
+//! percent-decoded. A valid PNG with no `mxfile` chunk, or with the source of another
+//! format, is [`ExtractionStatus::NoSource`]. A PNG that breaks its format, or a chunk that
+//! does not decode, is [`ExtractionStatus::Malformed`]. A PNG cap or the inflation cap is
+//! [`ExtractionStatus::BudgetExhausted`]. The PNG text chunk and the compressed pages
+//! inside it share one 32 MiB inflation budget.
 
 use std::io::Read;
 use std::ops::Range;
@@ -14,10 +27,10 @@ use flate2::read::DeflateDecoder;
 use roxmltree::{Document, Node, ParsingOptions};
 
 use crate::messages::DiagramPhrase;
-use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, Sink, clip};
-use crate::{BudgetHit, Extraction, ExtractionStatus, Fragment, Role};
+use crate::png;
+use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, MAX_INFLATED, Sink, clip};
+use crate::{BudgetHit, Extraction, ExtractionStatus, Format, Fragment, Role};
 
-const MAX_INFLATED: u64 = 32 * 1024 * 1024;
 const MAX_NODES: u32 = 1_000_000;
 
 /// Limits shared by every page and every nested document of one file, so a file
@@ -87,17 +100,21 @@ pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
 }
 
 fn extract_png_with(bytes: &[u8], base: usize, budget: &mut Budget) -> Extraction {
-    let Some((range, text)) = png_mxfile(bytes) else {
-        return Extraction::failed(ExtractionStatus::Malformed(
-            DiagramPhrase::NoDiagramSource.as_static(),
-        ));
+    let source = match png::walk(bytes) {
+        Ok(Some(source)) if source.format == Format::DrawioPng => source,
+        Ok(_) => return Extraction::failed(ExtractionStatus::NoSource),
+        Err(status) => return Extraction::failed(status),
     };
-    let Some(xml) = percent_decode(&text) else {
+    let text = match source.text(&mut budget.inflated) {
+        Ok(text) => text,
+        Err(error) => return Extraction::failed(error.into()),
+    };
+    let Some(xml) = percent_decode(text.as_bytes()) else {
         return Extraction::failed(ExtractionStatus::Malformed(
             DiagramPhrase::InvalidPercentEncoding.as_static(),
         ));
     };
-    let whole = Origin::Whole(base + range.start..base + range.end);
+    let whole = Origin::Whole(base + source.span.start..base + source.span.end);
     let mut out = Sink::default();
     let result = document(&xml, &whole, budget, &mut out);
     done(out, result)
@@ -118,7 +135,7 @@ fn parse<'a>(src: &'a str, budget: &mut Budget) -> Result<Document<'a>, Failure>
     let doc = Document::parse_with_options(
         src,
         ParsingOptions {
-            allow_dtd: true,
+            allow_dtd: false,
             nodes_limit: budget.nodes,
             ..ParsingOptions::default()
         },
@@ -404,42 +421,11 @@ fn percent_decode(bytes: &[u8]) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Find the `mxfile` text chunk of a PNG. Return its data range and bytes.
-fn png_mxfile(bytes: &[u8]) -> Option<(Range<usize>, Vec<u8>)> {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    if !bytes.starts_with(SIGNATURE) {
-        return None;
-    }
-    let mut at = SIGNATURE.len();
-    while at + 8 <= bytes.len() {
-        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().ok()?) as usize;
-        let kind = &bytes[at + 4..at + 8];
-        let data = at + 8..at.checked_add(8)?.checked_add(len)?;
-        if data.end.checked_add(4)? > bytes.len() {
-            return None;
-        }
-        if kind == b"tEXt" {
-            let chunk = &bytes[data.clone()];
-            if let Some(nul) = chunk.iter().position(|&b| b == 0)
-                && &chunk[..nul] == b"mxfile"
-            {
-                return Some((data, chunk[nul + 1..].to_vec()));
-            }
-        }
-        if kind == b"IEND" {
-            return None;
-        }
-        at = data.end + 4;
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use crate::{ExtractionStatus, Format, Role, extract, extract_bytes};
 
     const COMPRESSED: &str = "jU9bCgMhDDxN/tXcoPbx1UMIBlqIRqJb7O3r1oWWwkI/ApOZTJgB9KlfNJTbVSIx4AnQq0ibKHVPzODMPQIewTkzBtx5R7Vv1ZSglNs/BjcNj8ALTcZLKkq1Uhx8HpnmRW1P3i5UlhxpfWABD9sD0kZ9N4T9DjHAp+BYfvq/AA==";
-    const PNG_TEXT: &str = "%3Cmxfile%3E%3Cdiagram%20name%3D%22P%22%3E%3CmxGraphModel%3E%3Croot%3E%3CmxCell%20id%3D%222%22%20value%3D%22In%20a%20PNG%22%20vertex%3D%221%22%20parent%3D%221%22%2F%3E%3C%2Froot%3E%3C%2FmxGraphModel%3E%3C%2Fdiagram%3E%3C%2Fmxfile%3E";
 
     const PLAIN: &str = r#"<mxfile><diagram name="Main"><mxGraphModel><root>
 <mxCell id="0"/><mxCell id="1" parent="0"/>
@@ -515,21 +501,6 @@ mod tests {
     }
 
     #[test]
-    fn png_text_chunk_is_decoded() {
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut data = b"mxfile\0".to_vec();
-        data.extend_from_slice(PNG_TEXT.as_bytes());
-        png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
-        png.extend_from_slice(b"tEXt");
-        let start = png.len();
-        png.extend_from_slice(&data);
-        png.extend_from_slice(&[0; 4]);
-        let ex = extract_bytes(Format::DrawioPng, &png, 0);
-        assert_eq!(ex.fragments[0].text.as_deref(), Some("In a PNG"));
-        assert_eq!(ex.fragments[0].span, start..start + data.len());
-    }
-
-    #[test]
     fn broken_input_reports_why_it_failed() {
         for (bad, want) in [
             ("<mxfile", ExtractionStatus::Malformed("invalid XML")),
@@ -548,7 +519,7 @@ mod tests {
         }
         assert_eq!(
             extract_bytes(Format::DrawioPng, b"not a png", 0).status,
-            ExtractionStatus::Malformed("no diagram source")
+            ExtractionStatus::Malformed("not a PNG file")
         );
     }
 
@@ -589,6 +560,58 @@ mod tests {
             extract(Format::Drawio, xxe, 0).status,
             ExtractionStatus::Malformed("invalid XML")
         );
+    }
+
+    /// One page whose only label is the internal entity `&e;`, declared as `Expanded`.
+    const ENTITY_FILE: &str = "<!DOCTYPE mxfile [<!ENTITY e \"Expanded\">]><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"&e;\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+    /// A DOCTYPE that declares nothing, before a page whose one label is `Kept`.
+    const DOCTYPE_FILE: &str = "<!DOCTYPE mxfile><mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"2\" value=\"Kept\" vertex=\"1\"/></root></mxGraphModel></diagram></mxfile>";
+
+    /// Assert that `ex` was refused as invalid XML and kept no fragment.
+    fn refused(ex: &crate::Extraction, name: &str) {
+        assert_eq!(
+            ex.status,
+            ExtractionStatus::Malformed("invalid XML"),
+            "{name}"
+        );
+        assert_eq!(ex.fragments, [], "{name}");
+    }
+
+    #[test]
+    fn a_plain_file_with_a_doctype_or_an_internal_entity_is_refused() {
+        refused(&extract(Format::Drawio, ENTITY_FILE, 0), "entity");
+        refused(&extract(Format::Drawio, DOCTYPE_FILE, 0), "doctype");
+    }
+
+    #[test]
+    fn an_svg_content_attribute_with_a_doctype_is_refused() {
+        for (name, inner) in [("entity", ENTITY_FILE), ("doctype", DOCTYPE_FILE)] {
+            let escaped = inner
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;");
+            let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{escaped}\"/>");
+            refused(&extract(Format::DrawioSvg, &svg, 0), name);
+        }
+    }
+
+    /// draw.io writes this DOCTYPE at the top of every SVG export. It declares no entity,
+    /// but the reader refuses every DOCTYPE, so such a file is not read.
+    #[test]
+    fn an_svg_export_with_the_svg_doctype_is_refused() {
+        let inner = "&lt;mxfile&gt;&lt;diagram name=&quot;P&quot;&gt;&lt;mxGraphModel&gt;&lt;root&gt;&lt;mxCell id=&quot;2&quot; value=&quot;Kept&quot; vertex=&quot;1&quot;/&gt;&lt;/root&gt;&lt;/mxGraphModel&gt;&lt;/diagram&gt;&lt;/mxfile&gt;";
+        let svg = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">\n<svg xmlns=\"http://www.w3.org/2000/svg\" content=\"{inner}\"/>"
+        );
+        refused(&extract(Format::DrawioSvg, &svg, 0), "export");
+        let without = svg.replace(
+            "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\">",
+            "",
+        );
+        let ex = extract(Format::DrawioSvg, &without, 0);
+        assert_eq!(ex.status, ExtractionStatus::Ok);
+        assert_eq!(ex.fragments.len(), 1);
     }
 }
 
@@ -634,6 +657,15 @@ mod limit_tests {
             write!(body, "<diagram name=\"P{i}\">{p}</diagram>").unwrap();
         }
         format!("<mxfile>{body}</mxfile>")
+    }
+
+    #[test]
+    fn a_compressed_page_with_a_doctype_is_refused() {
+        let page =
+            format!("<!DOCTYPE m [<!ENTITY e \"Expanded\">]>{}", model(1)).replace("L0", "&e;");
+        let ex = extract_xml(&file(&[compressed_page(&page)]), 0);
+        assert_eq!(ex.status, ExtractionStatus::Malformed("invalid XML"));
+        assert_eq!(ex.fragments, []);
     }
 
     #[test]
@@ -732,42 +764,5 @@ mod limit_tests {
             html_to_text("a &amp; b &#65; &bogus; c"),
             "a & b A &bogus; c"
         );
-    }
-
-    fn png(chunks: &[(&[u8], &[u8])]) -> Vec<u8> {
-        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-        for (kind, data) in chunks {
-            out.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
-            out.extend_from_slice(kind);
-            out.extend_from_slice(data);
-            out.extend_from_slice(&[0; 4]);
-        }
-        out
-    }
-
-    #[test]
-    fn malformed_png_chunks_fail_without_panicking() {
-        let mut max_len = png(&[]);
-        max_len.extend_from_slice(&u32::MAX.to_be_bytes());
-        max_len.extend_from_slice(b"tEXt");
-        max_len.extend_from_slice(b"mxfile\0abc");
-        let mut cut_header = png(&[]);
-        cut_header.extend_from_slice(&[0, 0, 0, 5, b't', b'E']);
-        let mut cut_crc = png(&[(b"tEXt", b"mxfile\0abc")]);
-        cut_crc.truncate(cut_crc.len() - 2);
-        let no_nul = png(&[(b"tEXt", b"mxfile")]);
-        let other_key = png(&[(b"tEXt", b"Comment\0hello")]);
-        let bad_percent = png(&[(b"tEXt", b"mxfile\0%zz")]);
-        for (name, bytes) in [
-            ("max length", max_len),
-            ("cut header", cut_header),
-            ("cut crc", cut_crc),
-            ("no nul", no_nul),
-            ("other key", other_key),
-            ("bad percent", bad_percent),
-        ] {
-            assert!(extract_png(&bytes, 0).status.is_failure(), "{name}");
-            assert!(extract_png(&bytes, 0).fragments.is_empty(), "{name}");
-        }
     }
 }

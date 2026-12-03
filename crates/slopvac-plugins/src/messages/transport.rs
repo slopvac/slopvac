@@ -11,8 +11,9 @@ pub(crate) enum TransportMessage {
     #[message(
         "credential helper `{program}` was not found in a trusted directory; it exists only in {dir}. \
          Tighten the permissions of that directory so that only you or root can write it, \
-         or sign in with a static `auths` login in the Docker config, with SLOPVAC_OCI_USER \
-         and SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN for ghcr.io"
+         or sign in with a static `auths` login in the Docker config, with \
+         SLOPVAC_OCI_TOKEN_<key> for this registry, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, \
+         or with GITHUB_TOKEN for ghcr.io"
     )]
     HelperUntrusted {
         program: String,
@@ -1149,7 +1150,7 @@ mod tests {
                     program: s("docker-credential-test"),
                     dir: s("<external>/bin"),
                 },
-                "credential helper `docker-credential-test` was not found in a trusted directory; it exists only in <external>/bin. Tighten the permissions of that directory so that only you or root can write it, or sign in with a static `auths` login in the Docker config, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN for ghcr.io",
+                "credential helper `docker-credential-test` was not found in a trusted directory; it exists only in <external>/bin. Tighten the permissions of that directory so that only you or root can write it, or sign in with a static `auths` login in the Docker config, with SLOPVAC_OCI_TOKEN_<key> for this registry, with SLOPVAC_OCI_USER and SLOPVAC_OCI_TOKEN, or with GITHUB_TOKEN for ghcr.io",
             ),
             (
                 TransportMessage::HelperProjectUnknown {

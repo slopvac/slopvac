@@ -5,6 +5,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod stderr_mode;
 mod support;
 
 use assert_cmd::Command;
@@ -24,6 +25,9 @@ fn slopvac() -> Command {
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
     ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
     cmd
@@ -173,17 +177,6 @@ fn logging_emits_on_stderr_and_leaves_stdout_unchanged() {
 }
 
 #[test]
-fn unwired_commands_exit_2_without_naming_anyone() {
-    slopvac()
-        .arg("onboard")
-        .assert()
-        .code(2)
-        .stderr(predicate::str::contains(
-            "is not available in this build yet.",
-        ));
-}
-
-#[test]
 fn completions_cover_every_shell() {
     for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
         slopvac()
@@ -242,7 +235,6 @@ fn failures_carry_stable_bracketed_codes() {
             vec!["/nonexistent/x.md".into()],
             "error[input-unreadable]: ",
         ),
-        (vec!["onboard".into()], "error[command-not-wired]: "),
         (vec!["lint".into(), "--bogus".into()], "error[usage]: "),
     ];
     for (args, prefix) in cases {

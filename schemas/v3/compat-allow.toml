@@ -2517,3 +2517,45 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "list-reordered"
 reason = "The generator puts the new typed branch for `rules-budget-exceeded` beside `extract-budget`, so every later branch of the Notice allOf moves down one place. JSON Schema evaluates allOf without regard to order, so no document's validity changes. slopvac-1kw4 makes the check compare allOf as a set."
 approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/14/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/14/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/14/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/14/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "contract owner (8l4.2)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/14/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-content-not-applied, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "contract owner (8l4.2)"

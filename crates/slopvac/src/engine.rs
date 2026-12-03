@@ -20,7 +20,8 @@ use slopvac_engine::{
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, Report, SchemaVersion,
+    Document, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, Report,
+    SchemaVersion,
 };
 use slopvac_sanitize::line;
 
@@ -120,6 +121,9 @@ pub struct ExplainOutcome {
     pub inputs: Vec<crate::explain_config::ExplainInput>,
     /// Inputs that could not be read, or a failure that stopped the run.
     pub incomplete: Vec<CliError>,
+    /// The listed synced plugins whose files of some kinds the run does not apply, in the
+    /// order the root config lists them. They leave the explanation complete.
+    pub content_not_applied: Vec<slopvac_model::PluginContentNotAppliedNoticeData>,
     /// What `lint` would report when the run could not start, as when a config cannot be
     /// read. `--format json` prints it as `lint --format json` does.
     pub refusal: Option<RunOutcome>,
@@ -173,13 +177,11 @@ impl Run {
 
     /// The warning notice of a skipped input, with no data.
     fn skip_notice(code: &'static str, shown: &str, message: String) -> Notice {
-        Notice {
-            code: KebabName::new(code).expect("skip codes are kebab-case"),
-            level: NoticeLevel::Warning,
-            message: NonEmptyString::new(message).expect("messages are not empty"),
-            path: Some(shown.to_owned()),
-            data: serde_json::Map::new(),
-        }
+        let message = NoticeMessage::new(
+            KebabName::new(code).expect("skip codes are kebab-case"),
+            NonEmptyString::new(message).expect("messages are not empty"),
+        );
+        Notice::from_catalog(NoticeLevel::Warning, message).with_path(shown)
     }
 
     /// Record a document whose settings were refused: an exit-2 error and a report notice
@@ -189,13 +191,11 @@ impl Run {
             .report_message
             .clone()
             .unwrap_or_else(|| error.message.clone());
-        let notice = Notice {
-            code: KebabName::new(error.code).expect("error codes are kebab-case"),
-            level: NoticeLevel::Warning,
-            message: NonEmptyString::new(raw).expect("messages are not empty"),
-            path: Some(shown.to_owned()),
-            data: serde_json::Map::new(),
-        };
+        let message = NoticeMessage::new(
+            KebabName::new(error.code).expect("error codes are kebab-case"),
+            NonEmptyString::new(raw).expect("messages are not empty"),
+        );
+        let notice = Notice::from_catalog(NoticeLevel::Warning, message).with_path(shown);
         self.notices.push(error.notice_with_data(notice));
         self.incomplete.push(error);
     }
@@ -206,14 +206,27 @@ impl Run {
     /// text, which each report format escapes for itself.
     fn front_matter_errors(&mut self, item: &Item, blocks: &DocumentBlocks) {
         for e in block_errors(&item.shown, &item.text, blocks) {
-            self.notices.push(Notice {
-                code: KebabName::new(e.code).expect("diagnostic codes are kebab-case"),
-                level: NoticeLevel::Warning,
-                message: NonEmptyString::new(e.raw).expect("messages are not empty"),
-                path: Some(item.shown.clone()),
-                data: serde_json::Map::new(),
-            });
+            let message = NoticeMessage::new(
+                KebabName::new(e.code).expect("diagnostic codes are kebab-case"),
+                NonEmptyString::new(e.raw).expect("messages are not empty"),
+            );
+            self.notices.push(
+                Notice::from_catalog(NoticeLevel::Warning, message).with_path(item.shown.clone()),
+            );
             self.incomplete.push(CliError::new(e.code, e.escaped));
+        }
+    }
+
+    /// Report each listed synced plugin whose files of some kinds the run does not apply: a
+    /// warning notice at the root of the report, and an exit-2 error while such content makes
+    /// the run incomplete.
+    fn content_not_applied(&mut self, rules: &Catalog) {
+        for data in rules.content_not_applied() {
+            if crate::rule_catalog::MAKES_RUN_INCOMPLETE {
+                self.incomplete
+                    .push(crate::rule_catalog::content_error(data));
+            }
+            self.notices.push(crate::rule_catalog::content_notice(data));
         }
     }
 
@@ -510,7 +523,10 @@ impl Linter for EngineLinter {
         // a link cannot move a fix elsewhere.
         let root = request.fix.then(|| Root::open(&request.root));
         match prepare(request, &mut run) {
-            Ok((rules, items)) => lint_items(request, root.as_ref(), items, &rules, run),
+            Ok((rules, items)) => {
+                run.content_not_applied(&rules);
+                lint_items(request, root.as_ref(), items, &rules, run)
+            }
             Err(err) => failed(request, run, &err),
         }
     }
@@ -590,10 +606,19 @@ impl Linter for EngineLinter {
                 Err(err) => run.incomplete.push(err),
             }
         }
+        // One line per plugin, after the inputs, with the text of the lint notice.
+        for data in catalog.content_not_applied() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&crate::rule_catalog::content_message(data));
+            text.push('\n');
+        }
         ExplainOutcome {
             text,
             inputs,
             incomplete: run.incomplete,
+            content_not_applied: catalog.content_not_applied().to_vec(),
             refusal: None,
         }
     }
@@ -716,28 +741,24 @@ fn failure_notice(error: &CliError) -> Notice {
         detail: String::new(),
     }
     .code();
-    let notice = Notice {
-        code: KebabName::new(error.code).unwrap_or_else(|_| {
-            #[expect(
-                clippy::expect_used,
-                reason = "the registry rejects a code that is not kebab-case, so `lint-failed` is"
-            )]
-            let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
-            code
-        }),
-        level: NoticeLevel::Warning,
-        message: NonEmptyString::new(notice_message.to_owned()).unwrap_or_else(|_| {
-            #[expect(
-                clippy::expect_used,
-                reason = "a registered text template is never empty, so its text is not"
-            )]
-            let text = NonEmptyString::new(InputPhrase::FailureNoticeFallback.as_static())
-                .expect("the fallback phrase is not empty");
-            text
-        }),
-        path: None,
-        data: serde_json::Map::new(),
-    };
+    let code = KebabName::new(error.code).unwrap_or_else(|_| {
+        #[expect(
+            clippy::expect_used,
+            reason = "the registry rejects a code that is not kebab-case, so `lint-failed` is"
+        )]
+        let code = KebabName::new(fallback_code).expect("lint-failed is kebab-case");
+        code
+    });
+    let text = NonEmptyString::new(notice_message.to_owned()).unwrap_or_else(|_| {
+        #[expect(
+            clippy::expect_used,
+            reason = "a registered text template is never empty, so its text is not"
+        )]
+        let text = NonEmptyString::new(InputPhrase::FailureNoticeFallback.as_static())
+            .expect("the fallback phrase is not empty");
+        text
+    });
+    let notice = Notice::from_catalog(NoticeLevel::Warning, NoticeMessage::new(code, text));
     error.notice_with_data(notice)
 }
 
@@ -2066,10 +2087,7 @@ mod skip_tests {
         assert_eq!(data["limit"], limit);
         assert_eq!(data["path"], "docs/a.md");
         // The error the run returns carries the same detail as the notice.
-        let bare = Notice {
-            data: serde_json::Map::new(),
-            ..run.notices[0].clone()
-        };
+        let bare = run.notices[0].clone().with_data(serde_json::Map::new());
         let carried = run.incomplete[0].notice_with_data(bare).data;
         assert_eq!(
             serde_json::Value::Object(carried),

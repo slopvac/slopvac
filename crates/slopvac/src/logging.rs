@@ -5,7 +5,9 @@
 //! never log document text, matches, front matter values or terms.
 
 use crate::env::Env;
+use crate::workflow_stderr::EscapedStderr;
 use tracing::level_filters::LevelFilter;
+use tracing_subscriber::fmt::writer::BoxMakeWriter;
 
 /// Parse the `SLOPVAC_LOG` value. Unknown values leave logging off.
 #[must_use]
@@ -15,13 +17,19 @@ pub fn level_from(env: &dyn Env) -> Option<LevelFilter> {
     (level != LevelFilter::OFF).then_some(level)
 }
 
-/// Install the stderr subscriber when `SLOPVAC_LOG` asks for one.
-pub fn init(env: &dyn Env, ansi: bool) {
+/// Install the stderr subscriber when `SLOPVAC_LOG` asks for one. With `escape`, each log
+/// line is escaped for a GitHub Actions job log ([`crate::workflow_stderr`]).
+pub fn init(env: &dyn Env, ansi: bool, escape: bool) {
     if let Some(level) = level_from(env) {
+        let writer = if escape {
+            BoxMakeWriter::new(EscapedStderr)
+        } else {
+            BoxMakeWriter::new(std::io::stderr)
+        };
         // A second init in one process (tests) is harmless.
         let _ = tracing_subscriber::fmt()
             .with_max_level(level)
-            .with_writer(std::io::stderr)
+            .with_writer(writer)
             .with_ansi(ansi)
             .with_target(false)
             .try_init();

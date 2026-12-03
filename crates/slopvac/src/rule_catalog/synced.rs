@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use slopvac_config::LoadedConfig;
-use slopvac_model::PackId;
+use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
 use slopvac_packs::{Limits, Packs, SyncedError, TrustQueryError};
 use slopvac_plugins::lock::read_project_lock;
 use slopvac_plugins::sync::Store;
@@ -59,6 +59,12 @@ impl RunPlugins {
         })
     }
 
+    /// The plugins `ids`, pinned by the lock of the project at `root`, as a run whose root
+    /// config listed them would load them. Doctor checks each locked plugin this way.
+    pub(crate) const fn listed(root: PathBuf, ids: Vec<PackId>) -> Self {
+        Self { root, ids }
+    }
+
     /// The rule set of each listed plugin and of each plugin it requires, in dependency order.
     /// The core pack loads first under the same run budget, and a plugin tagger may not emit a
     /// tag in `reserved`, the context tags that the run's genres declare. The rules of
@@ -72,13 +78,29 @@ impl RunPlugins {
     /// plugin needs a trust answer and `SLOPVAC_TRUST` holds an entry that is not a content hash,
     /// and `plugin-not-loaded` for a refusal with no code of its own. Each makes the run
     /// incomplete.
+    ///
+    /// With the rule sets comes each listed plugin that provides files the run does not apply.
     pub(crate) fn load(
         &self,
         reserved: &[String],
         built_in: &[&RuleSet],
-    ) -> Result<Vec<RuleSet>, CliError> {
+    ) -> Result<(Vec<RuleSet>, Vec<PluginContentNotAppliedNoticeData>), CliError> {
+        self.load_typed(reserved, built_in).map_err(|r| r.error)
+    }
+
+    /// As [`RunPlugins::load`], and a refusal keeps its typed cause next to the error a run
+    /// reports, so doctor can tell an approval that `plugins trust` gives from every other
+    /// refusal without reading the text.
+    ///
+    /// # Errors
+    /// As [`RunPlugins::load`].
+    pub(crate) fn load_typed(
+        &self,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+    ) -> Result<(Vec<RuleSet>, Vec<PluginContentNotAppliedNoticeData>), Refused> {
         if self.ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         let lock = read_project_lock(&self.root, false)
             .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
@@ -104,9 +126,44 @@ impl RunPlugins {
             reserved,
             built_in,
         )
-        .map_err(|error| refusal(error, &trusted_env, &self.root))?;
+        .map_err(|error| {
+            // Only a plugin with no recorded approval waits for `plugins trust`. A launch that no
+            // trust covers has the same code and is a refusal like any other.
+            let awaiting_trust = match &error {
+                SyncedError::Untrusted { id } => Some(id.clone()),
+                _ => None,
+            };
+            Refused {
+                error: refusal(error, &trusted_env, &self.root),
+                awaiting_trust,
+            }
+        })?;
+        let not_applied = super::not_applied::of(&self.ids, packs.packs());
         // The core pack comes first. The binary's core rules come from the catalogue itself.
-        Ok(packs.into_rule_sets().into_iter().skip(1).collect())
+        Ok((
+            packs.into_rule_sets().into_iter().skip(1).collect(),
+            not_applied,
+        ))
+    }
+}
+
+/// A plugin load that did not succeed: the error a run reports, and the cause doctor reads.
+#[derive(Debug)]
+pub(crate) struct Refused {
+    /// The error a run reports, under the code of its cause.
+    pub(crate) error: CliError,
+    /// The id of the code plugin that has no recorded approval, when that is the cause: the
+    /// plugin that `plugins trust` clears, which may be a dependency of the plugin listed.
+    /// `None` for every other cause.
+    pub(crate) awaiting_trust: Option<String>,
+}
+
+impl From<CliError> for Refused {
+    fn from(error: CliError) -> Self {
+        Self {
+            error,
+            awaiting_trust: None,
+        }
     }
 }
 

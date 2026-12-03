@@ -10,7 +10,7 @@ The plugin index is a JSON document that lists data plugins and code plugins for
 
 The root holds `schema_version = 3` and `plugins`, an array with one entry per plugin. An entry lists `id`, `namespace`, `name`, `description`, `version`, `kind`, `slopvac_api`, `source` and `publisher_key`. The `id`, `kind`, `version` and `slopvac_api` fields have the meaning that they have in the plugin manifest, so `kind` is `data` or `code`. The `slopvac_api` field is the lowest extension API that the host must implement, so a host with a lower API shows the entry and cannot load the plugin.
 
-- Unknown keys are errors, and keys with the prefix `x-` are ignored. A repeated key is an error.
+- Unknown keys are errors, and keys with the prefix `x-` are ignored. A repeated key is an error, and that includes a repeated `x-` key.
 - `slopvac_api` is a whole number from 1 to 4294967295. Major, minor and patch of `version` are at most 999999999. A whole number written with a fraction, such as `2.0`, counts as an integer, as in JSON Schema.
 - Entries are sorted by `namespace` and then `id`. A pair of `namespace` and `id` appears once. The same `id` may appear under two namespaces.
 - `core` is reserved (plugins.md, section 9). An entry with the id `core` or the namespace `core` makes the document invalid, and a reader refuses the whole document.
@@ -20,6 +20,8 @@ The root holds `schema_version = 3` and `plugins`, an array with one entry per p
 ## 2. Build
 
 A scheduled job scans plugins that follow the naming convention, reads each manifest, and builds the document from the manifest fields, the source it found and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so every index that it returns is one that a reader accepts. The job and its workflow belong to the code-quality epic and are not part of this contract.
+
+The constructor of an index holds the same rules for every index, built or read. So a reader also refuses a document whose own bytes fit under 32 MiB if its canonical form does not.
 
 The manifest has no display name. A build without a name uses the plugin `id`.
 
@@ -50,9 +52,10 @@ A search reads one or more indexes. Each has a name, which results show as `list
 
 ### 5.1 The default index is signed
 
-The default index uses the plugin statement format of [threat-model.md](threat-model.md), section 5.1. Its statement holds the id `plugin-index`, the namespace `slopvac` and the version `1.0.<run_number>`, where `<run_number>` is the run number of the workflow that publishes it, so the version grows with each publication. It carries the artifact type of an index, not of a plugin. One content layer holds the canonical index document of section 1.
+The default index uses the plugin statement format of [threat-model.md](threat-model.md), section 5.1. Its statement holds the id `plugin-index`, the namespace `slopvac` and the version `1.0.<run_number>`, where `<run_number>` is the run number of the workflow that publishes it, so the version grows with each publication. Its `artifactType` is `application/vnd.slopvac.plugin-index.v1`, which no plugin has. One content layer, of the media type `application/vnd.slopvac.plugin-index.v1+json`, holds the canonical index document of section 1. Next to it are the statement layer and the signature layer and no other layer.
 
-- The reader verifies the artifact with `sign::verify` against the plugins key compiled into the binary (plugins.md, section 10). The compiled-in key is the only key source: a pin, a config value and a flag supply none.
+- The reader verifies the artifact with `sign::verify` against the plugins key compiled into the binary (plugins.md, section 10). The compiled-in key is the only key source: a pin, a config value and a flag supply none. The verifier builds a key policy that holds the plugins key alone, so a statement signed by the release key fails the key check.
+- The reader refuses a statement whose version does not have the form `1.0.<run_number>`, and a document whose bytes differ from the digest and size that the manifest gives for its layer.
 - A verifier that expects an index refuses an artifact of a plugin type, and a verifier that expects a plugin refuses an artifact of the index type. A plugin with the id `plugin-index` therefore cannot pass as the index.
 - A binary without a usable plugins key, or one whose plugins key the revocation list names, verifies no default index. The default index fails with `index-signature-invalid` and the search uses its cache (section 9). Policy for the key is the one of plugins.md, section 10.
 - Statement version and `notBefore` give the rollback floor of section 8.
@@ -159,4 +162,4 @@ Adding an index grants nothing. An entry in an index, in any index, is a claim.
 | I26 | A refused `source` that holds `user:SECRET@` or `?token=SECRET`, and a wrong `name` in the same file | No rendered output, message or log holds `SECRET`. The field, the reason, the line and the column survive. |
 | I27 | An extra index that stalls or trickles its body, next to a good one | The stalled one is a failed fetch with the cache, the reserved `index-fetch-failed` notice and exit 2. The good one answers. |
 
-The schema harness runs I1 and I2 in `tests/contract/test_schemas.py`. The Rust tests in `crates/slopvac-plugins/tests/index.rs` run I3 to I9 and repeat I1 and I2 against the reader. The config parts of I13, I23, I25 and I26 run in `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus). I10 to I12, I14 to I22, I24 and I27 wait for the index fetch code (`slopvac-8l4.9.62`), which adds their tests.
+The schema harness runs I1 and I2 in `tests/contract/test_schemas.py`. The Rust tests in `crates/slopvac-plugins/tests/index.rs` run I3 to I9 and repeat I1 and I2 against the reader. The config parts of I13, I23, I25 and I26 run in `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus). `crates/slopvac-plugins/tests/index_signed.rs` runs the verification parts of I10 to I12 with test keys in place of the compiled ones. The cache and search parts of I11 and I12, and I14 to I22, I24 and I27, wait for the index fetch code (`slopvac-8l4.9.62`), which adds their tests.

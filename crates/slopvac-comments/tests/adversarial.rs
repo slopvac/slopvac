@@ -43,6 +43,30 @@ fn many_docstring_candidates_scale_linearly() {
 }
 
 #[test]
+fn many_elixir_and_julia_docstrings_scale_linearly() {
+    assert_near_linear(Language::Elixir, |n| "@doc \"x\"\n".repeat(n));
+    assert_near_linear(Language::Julia, |n| "\"x\"\nf() = 1\n".repeat(n));
+}
+
+/// Each string sits inside many modules and one function, so a pass that rescans the
+/// open blocks for each string does about 10^10 checks here and does not finish in test
+/// time.
+#[test]
+fn julia_strings_inside_deeply_nested_blocks_extract() {
+    let n = 100_000;
+    let source = format!(
+        "{}function g()\n{}",
+        "module M\n".repeat(n),
+        "\"x\"\n".repeat(n)
+    );
+    let docs = fragments(Language::Julia, &source)
+        .iter()
+        .filter(|fragment| fragment.kind() == slopvac_comments::CommentKind::Doc)
+        .count();
+    assert_eq!(docs, 0);
+}
+
+#[test]
 fn a_huge_comment_extracts() {
     let source = format!("// {}\n", "word ".repeat(2_000_000));
     let fragments = fragments(Language::Rust, &source);
@@ -67,6 +91,12 @@ fn unterminated_comments_and_strings_do_not_panic() {
         "/*/",
         "/**/",
         "\"\"\"unterminated docstring\n",
+        "@doc \"\"\"\n",
+        "@doc ~S",
+        "@doc ~S\"",
+        "raw\"",
+        "@doc raw",
+        "\"x\"\r",
         "'''",
         "\"",
         "--[==[ open",

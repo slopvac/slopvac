@@ -29,7 +29,6 @@ files:
 # total config-leaf 24
 # total digest-input 6
 # total validator-fragment 2
-# total TEMPORARY(slopvac-8l4.3.85) 3
 ignores:
   - "**/tests/**" # exempt glob
   - "**/benches/**" # exempt glob
@@ -60,8 +59,6 @@ ignores:
   - crates/slopvac-plugins/src/trust.rs # allow digest-input 1
   # A schema fragment handed to a validator.
   - crates/slopvac/src/init/template.rs # allow validator-fragment 2
-  # TEMPORARY(slopvac-8l4.3.85): the locale category is built as rule-file JSON.
-  - crates/slopvac-engine/src/locale.rs # allow TEMPORARY(slopvac-8l4.3.85) 3
 rule:
   any:
     - all:
