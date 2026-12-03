@@ -525,6 +525,85 @@ fn two_extractors_for_one_format_are_refused() {
     assert!(builtin.is_err(), "the built-in extractor reads drawio-png");
 }
 
+/// A stub that reads `formats` and answers with one segment of `text`.
+fn stub_of(formats: &[BinaryFormat], text: &str) -> Box<dyn BinaryExtractor> {
+    Box::new(Stub {
+        formats: formats.to_vec(),
+        reply: extracted(vec![segment("replacement/label", text)]),
+    })
+}
+
+#[test]
+fn a_host_resolved_extractor_replaces_the_builtin_for_its_format() {
+    let rules = [tokens("greet", "hello", &json!({}))];
+    let (doc, _) = engine(&rules)
+        .with_resolved_binary_extractor(
+            BinaryFormat::DrawioPng,
+            stub_of(&[BinaryFormat::DrawioPng], "hello from the plugin"),
+        )
+        .lint_binary(&BinaryInput::new("flow.drawio.png", SYNTHETIC_DRAWIO))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(doc.findings.len(), 1);
+    let origin = doc.findings[0].origin.as_ref().unwrap();
+    assert_eq!(origin.locator().as_str(), "replacement/label");
+}
+
+#[test]
+fn two_unresolved_extractors_for_one_format_stay_refused_after_a_resolution() {
+    let engine = engine(&[dull()]).with_resolved_binary_extractor(
+        BinaryFormat::DrawioPng,
+        stub_of(&[BinaryFormat::DrawioPng], "x"),
+    );
+    let err = engine
+        .with_binary_extractors(vec![stub_of(&[BinaryFormat::DrawioPng], "y")])
+        .err()
+        .expect("an unresolved second reader is refused");
+    assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
+}
+
+#[test]
+fn a_resolved_extractor_does_not_take_over_its_other_formats() {
+    let engine = engine(&[dull()]).with_resolved_binary_extractor(
+        BinaryFormat::DrawioPng,
+        stub_of(&[BinaryFormat::DrawioPng, BinaryFormat::Docx], "leverage"),
+    );
+    let err = engine
+        .lint_binary(&BinaryInput::new("a.docx", &ooxml(DOCX_MAIN)))
+        .expect_err("docx was not resolved to the extractor");
+    assert!(matches!(err, EngineError::Unsupported { .. }), "{err:?}");
+    // A host extractor for docx still registers, since the resolved one did not claim it.
+    let engine = engine
+        .with_binary_extractors(vec![stub_of(&[BinaryFormat::Docx], "leverage")])
+        .unwrap();
+    let (doc, _) = engine
+        .lint_binary(&BinaryInput::new("a.docx", &ooxml(DOCX_MAIN)))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 1);
+}
+
+#[test]
+fn a_resolution_leaves_the_other_formats_of_the_old_reader() {
+    let engine = engine(&[dull()])
+        .with_binary_extractors(vec![stub_of(
+            &[BinaryFormat::Docx, BinaryFormat::Pptx],
+            "leverage",
+        )])
+        .unwrap()
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            stub_of(&[BinaryFormat::Docx], "plain"),
+        );
+    let (pptx, _) = engine
+        .lint_binary(&BinaryInput::new("a.pptx", &ooxml(PPTX_MAIN)))
+        .unwrap();
+    assert_eq!(pptx.findings.len(), 1, "pptx keeps its old reader");
+    let (docx, _) = engine
+        .lint_binary(&BinaryInput::new("a.docx", &ooxml(DOCX_MAIN)))
+        .unwrap();
+    assert_eq!(docx.findings.len(), 0, "docx reads the replacement");
+}
+
 // --- Detection ---
 
 fn detect(path: &str, bytes: &[u8]) -> Result<(Document, Vec<Notice>), EngineError> {
