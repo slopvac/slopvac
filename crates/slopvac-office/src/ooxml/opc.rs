@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use slopvac_extract::{ByteSpan, Unsupported};
+use slopvac_extract::{ByteSpan, DeclineReason, Failure, Unsupported};
 
 use crate::error::{Check, ReadError, Result};
 use crate::limits::Limits;
@@ -29,6 +29,11 @@ use crate::xml::{Element, Node, parse_xml};
 const TYPES_NS: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
 /// The namespace of a relationships part.
 const RELS_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+/// The prefix of every transitional relationship type.
+pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+/// The main document relationship of a Strict package, which the readers decline.
+const STRICT_DOCUMENT: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
 /// The content type of a relationships part.
 const RELS_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
@@ -289,6 +294,29 @@ impl<'a> Opc<'a> {
             data,
             stored: is_stored,
         })
+    }
+
+    /// Read the main part of the package: the target of its `officeDocument` relationship,
+    /// which must have the content type `main_type`. Returns the part name with the part.
+    /// A Strict package, which names its main part with the Strict relationship type, is
+    /// declined as a variant these readers do not read.
+    pub(crate) fn main_part(
+        &mut self,
+        main_type: &str,
+    ) -> std::result::Result<(String, Part), Failure> {
+        let office_document = format!("{REL}officeDocument");
+        let root = self.relationships("", &[&office_document, STRICT_DOCUMENT])?;
+        let Some(main) = root.of(&office_document).next() else {
+            if root.of(STRICT_DOCUMENT).next().is_some() {
+                return Err(Failure::Declined(DeclineReason::VariantUnsupported));
+            }
+            return Err(broken().into());
+        };
+        let Target::Internal(main) = root.target(main) else {
+            return Err(broken().into());
+        };
+        let part = self.part(&main, main_type)?;
+        Ok((main, part))
     }
 
     /// Every entry not read so far that may hold prose, in container order:

@@ -13,7 +13,7 @@ use slopvac_extract::{
 
 use crate::error::ReadError;
 use crate::limits::Limits;
-use crate::ooxml::docx;
+use crate::ooxml::{docx, pptx};
 
 /// The context tag of every segment: Office text is prose.
 const CONTEXT: &str = "prose";
@@ -36,7 +36,8 @@ impl From<ReadError> for Failure {
 
 /// Extract the prose of a container of `format` under the contract limits.
 ///
-/// This crate reads docx, docm, dotx and dotm. It declines every other format with
+/// This crate reads docx, docm, dotx and dotm, and pptx, pptm, ppsx, ppsm, potx and potm.
+/// It declines every other format with
 /// `unknown-format`.
 #[must_use]
 pub fn extract(format: BinaryFormat, bytes: &[u8]) -> Reply {
@@ -53,7 +54,7 @@ pub fn extract_with(format: BinaryFormat, bytes: &[u8], limits: &Limits) -> Repl
     }
 }
 
-fn run(
+pub(crate) fn run(
     format: BinaryFormat,
     bytes: &[u8],
     limits: &Limits,
@@ -64,6 +65,14 @@ fn run(
         BinaryFormat::Docx | BinaryFormat::Docm | BinaryFormat::Dotx | BinaryFormat::Dotm => {
             docx::read(format, bytes, limits, &mut out)?;
         }
+        BinaryFormat::Pptx
+        | BinaryFormat::Pptm
+        | BinaryFormat::Ppsx
+        | BinaryFormat::Ppsm
+        | BinaryFormat::Potx
+        | BinaryFormat::Potm => {
+            pptx::read(format, bytes, limits, &mut out)?;
+        }
         _ => return Err(Failure::Declined(DeclineReason::UnknownFormat)),
     }
     Ok(out.finish())
@@ -71,14 +80,14 @@ fn run(
 
 /// The output budgets one extraction runs under.
 #[derive(Debug, Clone, Copy)]
-struct OutputLimits {
-    segments: u64,
-    text_bytes: u64,
+pub(crate) struct OutputLimits {
+    pub(crate) segments: u64,
+    pub(crate) text_bytes: u64,
 }
 
 impl OutputLimits {
     /// The values of plugin-protocol.md section 5.5.5.
-    const CONTRACT: Self = Self {
+    pub(crate) const CONTRACT: Self = Self {
         segments: MAX_SEGMENTS,
         text_bytes: MAX_TEXT_BYTES,
     };
