@@ -1539,6 +1539,59 @@ fn a_damaged_store_names_no_absolute_path_and_quotes_no_file_bytes(
     assert_eq!(fs::read_to_string(state.join("trust.json")).unwrap(), raw);
 }
 
+/// A store that cannot be opened, read or created names its file or directory as
+/// `<external>/<file name>`. Neither its text nor any text or debug form in its `source()` chain
+/// holds the state directory (policies section 1.7).
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::opening("opening")]
+#[case::reading("reading")]
+#[case::creating("creating")]
+fn a_store_io_error_names_no_absolute_path(#[case] step: &str) {
+    let s = Scratch::new(&format!("store-io-{step}"));
+    let (err, shown) = match step {
+        "opening" => {
+            // The state directory is a regular file, so opening the store in it fails.
+            let state = s.dir("state");
+            fs::write(&state, b"").unwrap();
+            (
+                TrustStore::open(state).records().unwrap_err(),
+                "<external>/trust.json",
+            )
+        }
+        "reading" => {
+            // The store is a directory: it opens, and reading it fails.
+            let state = s.dir("state");
+            fs::create_dir_all(state.join("trust.json")).unwrap();
+            (
+                TrustStore::open(state).records().unwrap_err(),
+                "<external>/trust.json",
+            )
+        }
+        _ => {
+            // The state directory sits under a regular file, so creating it fails.
+            let parent = s.dir("parent");
+            fs::write(&parent, b"").unwrap();
+            let store = TrustStore::open(parent.join("state"));
+            (
+                store.forget(&Digest::of(b"x")).unwrap_err(),
+                "<external>/state",
+            )
+        }
+    };
+    assert!(matches!(err, TrustError::Io { .. }), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains(shown), "{text}");
+    let absolute = s.0.to_string_lossy().into_owned();
+    let mut next: Option<&dyn std::error::Error> = Some(&err);
+    while let Some(e) = next {
+        for form in [e.to_string(), format!("{e:?}")] {
+            assert!(!form.contains(&absolute), "{form}");
+        }
+        next = e.source();
+    }
+}
+
 #[rstest::rstest]
 #[case::core("core")]
 #[case::first_party("slopvac")]
