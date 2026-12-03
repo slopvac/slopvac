@@ -1,7 +1,11 @@
 //! The docx extractor: one fixture per part, the accepted view of tracked changes, the
 //! locator scheme, the variants, and the threat cases (threat model C2, C7, C11, TM-67 and
 //! TM-76). Every reply passes through the contract validator.
-#![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 
 mod fixture;
 
@@ -102,7 +106,11 @@ fn each_part_gives_its_paragraphs_in_reading_order(
     let extraction = read(BinaryFormat::Docx, &docx.build());
     assert_eq!(extraction.outcome, ReadOutcome::Extracted);
     assert_eq!(texts(&extraction), expected);
-    assert!(extraction.unsupported.is_empty(), "{:?}", extraction.unsupported);
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
 }
 
 #[test]
@@ -152,7 +160,10 @@ fn a_moved_sentence_appears_once() {
         r#"<w:p><w:moveTo w:id="5" w:author="A"><w:r><w:t>Moved paragraph.</w:t></w:r></w:moveTo></w:p>"#,
     );
     let segments = plain(&Docx::new(body).build());
-    assert_eq!(segments, ["Stays.", "Second. Moved sentence.", "Moved paragraph."]);
+    assert_eq!(
+        segments,
+        ["Stays.", "Second. Moved sentence.", "Moved paragraph."]
+    );
     let all = segments.concat();
     assert_eq!(all.matches("Moved sentence.").count(), 1);
     assert_eq!(all.matches("Moved paragraph.").count(), 1);
@@ -266,7 +277,10 @@ fn the_same_bytes_give_the_same_segments() {
     let bytes = Docx::new(&format!("{}{TEXT_BOX}", p("One.")))
         .part("header", "header1.xml", "hdr", &p("Two."))
         .build();
-    assert_eq!(extract(BinaryFormat::Docx, &bytes), extract(BinaryFormat::Docx, &bytes));
+    assert_eq!(
+        extract(BinaryFormat::Docx, &bytes),
+        extract(BinaryFormat::Docx, &bytes)
+    );
 }
 
 #[test]
@@ -280,7 +294,10 @@ fn a_stored_part_gives_the_span_of_its_text() {
 }
 
 #[rstest]
-#[case::docm(BinaryFormat::Docm, "application/vnd.ms-word.document.macroEnabled.main+xml")]
+#[case::docm(
+    BinaryFormat::Docm,
+    "application/vnd.ms-word.document.macroEnabled.main+xml"
+)]
 #[case::dotx(
     BinaryFormat::Dotx,
     "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
@@ -302,9 +319,18 @@ fn external_links_and_embedded_objects_are_not_followed() {
     let package = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     let docx = Docx::new(&p("Body."))
         .rel(&format!("{REL}hyperlink"), "http://127.0.0.1:9/x", true)
-        .rel(&format!("{REL}attachedTemplate"), "file:///etc/passwd", true)
+        .rel(
+            &format!("{REL}attachedTemplate"),
+            "file:///etc/passwd",
+            true,
+        )
         .rel(&format!("{REL}header"), "file:///etc/hosts", true)
-        .related("oleObject", "embeddings/oleObject1.bin", Some(ole), b"\xD0\xCF\x11\xE0")
+        .related(
+            "oleObject",
+            "embeddings/oleObject1.bin",
+            Some(ole),
+            b"\xD0\xCF\x11\xE0",
+        )
         .related("package", "embeddings/Doc1.docx", Some(package), &inner);
     let extraction = read(BinaryFormat::Docx, &docx.build());
     assert_eq!(texts(&extraction), [("Body.", "body")]);
@@ -327,7 +353,12 @@ fn each_unread_part_that_may_hold_prose_is_named_and_the_rest_are_quiet() {
     let glossary = part_type("document.glossary");
     let chart = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
     let docx = Docx::new(&p("Body."))
-        .related("styles", "styles.xml", Some(&part_type("styles")), b"<w:styles/>")
+        .related(
+            "styles",
+            "styles.xml",
+            Some(&part_type("styles")),
+            b"<w:styles/>",
+        )
         .related(
             "theme",
             "theme/theme1.xml",
@@ -340,11 +371,28 @@ fn each_unread_part_that_may_hold_prose_is_named_and_the_rest_are_quiet() {
             Some("application/vnd.openxmlformats-package.core-properties+xml"),
             b"<cp:coreProperties/>",
         )
-        .related("glossaryDocument", "glossary/document.xml", Some(&glossary), b"<w:glossaryDocument/>")
-        .related("chart", "charts/chart1.xml", Some(chart), b"<c:chartSpace/>");
+        .related(
+            "glossaryDocument",
+            "glossary/document.xml",
+            Some(&glossary),
+            b"<w:glossaryDocument/>",
+        )
+        .related(
+            "chart",
+            "charts/chart1.xml",
+            Some(chart),
+            b"<c:chartSpace/>",
+        );
     let extraction = read(BinaryFormat::Docx, &docx.build());
-    let skipped: Vec<&str> = extraction.unsupported.iter().map(|u| u.part.as_str()).collect();
-    assert_eq!(skipped, ["word/glossary/document.xml", "word/charts/chart1.xml"]);
+    let skipped: Vec<&str> = extraction
+        .unsupported
+        .iter()
+        .map(|u| u.part.as_str())
+        .collect();
+    assert_eq!(
+        skipped,
+        ["word/glossary/document.xml", "word/charts/chart1.xml"]
+    );
 }
 
 #[rstest]
@@ -361,7 +409,10 @@ fn each_unread_part_that_may_hold_prose_is_named_and_the_rest_are_quiet() {
 #[case::header_outside(Docx::new(&p("Body.")).rel(&format!("{REL}header"), "../../header1.xml", false))]
 #[case::no_main_part(Docx::new(&p("Body.")).office_document(&format!("{REL}other")))]
 fn a_text_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] docx: Docx) {
-    assert_eq!(failed(BinaryFormat::Docx, &docx.build()), Failure::Malformed);
+    assert_eq!(
+        failed(BinaryFormat::Docx, &docx.build()),
+        Failure::Malformed
+    );
 }
 
 #[test]
@@ -382,21 +433,30 @@ fn a_target_outside_the_package_on_a_part_that_is_not_read_is_skipped() {
     format!("<!DOCTYPE w:comments><w:comments{NS}/>").as_bytes(),
 ))]
 fn a_dtd_in_any_part_is_refused(#[case] docx: Docx) {
-    assert_eq!(failed(BinaryFormat::Docx, &docx.build()), Failure::Malformed);
+    assert_eq!(
+        failed(BinaryFormat::Docx, &docx.build()),
+        Failure::Malformed
+    );
 }
 
 #[test]
 fn an_encrypted_entry_gives_encrypted() {
     let mut item = Item::stored(b"word/document.xml", b"<w:document/>");
     item.flags = 1;
-    assert_eq!(failed(BinaryFormat::Docx, &build(&[item])), Failure::Encrypted);
+    assert_eq!(
+        failed(BinaryFormat::Docx, &build(&[item])),
+        Failure::Encrypted
+    );
 }
 
 #[test]
 fn a_document_with_no_text_is_empty() {
-    let extraction = read(BinaryFormat::Docx, &Docx::new("<w:p/><w:p><w:r><w:t> </w:t></w:r></w:p>").build());
+    let extraction = read(
+        BinaryFormat::Docx,
+        &Docx::new("<w:p/><w:p><w:r><w:t> </w:t></w:r></w:p>").build(),
+    );
     assert_eq!(extraction.outcome, ReadOutcome::Empty);
-    assert!(extraction.segments.is_empty());
+    assert_eq!(extraction.segments, []);
 }
 
 #[test]

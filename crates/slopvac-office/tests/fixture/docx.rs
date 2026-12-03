@@ -25,7 +25,7 @@ pub const NS: &str = concat!(
     r#" xmlns:v="urn:schemas-microsoft-com:vml""#,
 );
 
-/// The content type of a WordprocessingML part such as `header` or `comments`.
+/// The content type of a `WordprocessingML` part such as `header` or `comments`.
 pub fn part_type(kind: &str) -> String {
     format!("application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml")
 }
@@ -76,7 +76,7 @@ impl Docx {
         self
     }
 
-    /// A WordprocessingML part of `kind` at `word/<target>`, with the root element `root`
+    /// A `WordprocessingML` part of `kind` at `word/<target>`, with the root element `root`
     /// around `inner`, related from the main part.
     pub fn part(self, kind: &str, target: &str, root: &str, inner: &str) -> Self {
         let xml = format!("<w:{root}{NS}>{inner}</w:{root}>");
@@ -85,15 +85,28 @@ impl Docx {
 
     /// An entry at `word/<target>` with the content type `content_type`, related from the
     /// main part with the relationship type `REL` + `kind`.
-    pub fn related(self, kind: &str, target: &str, content_type: Option<&str>, bytes: &[u8]) -> Self {
-        self.rel(&format!("{REL}{kind}"), target, false)
-            .entry(&format!("word/{target}"), content_type, bytes)
+    pub fn related(
+        self,
+        kind: &str,
+        target: &str,
+        content_type: Option<&str>,
+        bytes: &[u8],
+    ) -> Self {
+        self.rel(&format!("{REL}{kind}"), target, false).entry(
+            &format!("word/{target}"),
+            content_type,
+            bytes,
+        )
     }
 
     /// A relationship of the main part, with no entry behind it.
     pub fn rel(mut self, kind: &str, target: &str, external: bool) -> Self {
         let n = self.rels.matches("<Relationship ").count() + 1;
-        let mode = if external { r#" TargetMode="External""# } else { "" };
+        let mode = if external {
+            r#" TargetMode="External""#
+        } else {
+            ""
+        };
         write!(
             self.rels,
             r#"<Relationship Id="rId{n}" Type="{kind}" Target="{target}"{mode}/>"#
@@ -104,8 +117,11 @@ impl Docx {
 
     /// An entry, with an `Override` for `content_type` when it is given.
     pub fn entry(mut self, name: &str, content_type: Option<&str>, bytes: &[u8]) -> Self {
-        self.entries
-            .push((name.to_owned(), content_type.map(str::to_owned), bytes.to_vec()));
+        self.entries.push((
+            name.to_owned(),
+            content_type.map(str::to_owned),
+            bytes.to_vec(),
+        ));
         self
     }
 
@@ -139,8 +155,7 @@ impl Docx {
             }
         }
         types.push_str("</Types>");
-        let rels_open =
-            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
+        let rels_open = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#;
         let root = format!(
             r#"{rels_open}<Relationship Id="rId1" Type="{}" Target="word/document.xml"/></Relationships>"#,
             self.office_document
@@ -150,7 +165,11 @@ impl Docx {
             ("[Content_Types].xml", types.as_bytes(), self.method),
             ("_rels/.rels", root.as_bytes(), self.method),
             ("word/document.xml", self.document.as_bytes(), self.method),
-            ("word/_rels/document.xml.rels", document_rels.as_bytes(), self.method),
+            (
+                "word/_rels/document.xml.rels",
+                document_rels.as_bytes(),
+                self.method,
+            ),
         ];
         for (name, _, bytes) in &self.entries {
             all.push((name, bytes, self.method));

@@ -22,7 +22,7 @@ use crate::extract::Output;
 use crate::limits::Limits;
 use crate::xml::{Document, Element, Node, parse_xml};
 
-/// The WordprocessingML namespace.
+/// The `WordprocessingML` namespace.
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 /// The Word 2010 namespace that holds `w14:paraId`.
 const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -34,7 +34,7 @@ const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relatio
 const STRICT_DOCUMENT: &str =
     "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
 
-/// The content types of WordprocessingML parts that hold no prose: styles, settings,
+/// The content types of `WordprocessingML` parts that hold no prose: styles, settings,
 /// numbering, fonts and comment metadata without text.
 const QUIET: &[&str] = &[
     "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml",
@@ -61,7 +61,7 @@ const RELATED: &[(&str, &str, &str, &str)] = &[
     ("footer", "footer", "ftr", "footer"),
 ];
 
-/// The content type of the WordprocessingML part `kind`.
+/// The content type of the `WordprocessingML` part `kind`.
 fn part_type(kind: &str) -> String {
     format!("application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml")
 }
@@ -76,7 +76,10 @@ pub(crate) fn read(
     let main_type = format.main_content_type().ok_or(Failure::Malformed)?;
     let mut opc = Opc::open(bytes, limits)?;
     let root = opc.relationships("")?;
-    let Some(main) = root.iter().find(|r| r.kind == format!("{REL}officeDocument")) else {
+    let Some(main) = root
+        .iter()
+        .find(|r| r.kind == format!("{REL}officeDocument"))
+    else {
         if root.iter().any(|r| r.kind == STRICT_DOCUMENT) {
             return Err(Failure::Declined(DeclineReason::VariantUnsupported));
         }
@@ -132,7 +135,7 @@ fn walk_part(
     if !doc.root().has_name(Some(W), root) {
         return Err(broken().into());
     }
-    out.check_part(&part.name)?;
+    Output::check_part(&part.name)?;
     let mut walk = Walk {
         part,
         out,
@@ -267,7 +270,11 @@ impl Walk<'_> {
                 }
                 "tab" | "br" | "cr" => {
                     self.out.room(text.text.len(), 1)?;
-                    text.text.push(if child.local_name() == "tab" { '\t' } else { '\n' });
+                    text.text.push(if child.local_name() == "tab" {
+                        '\t'
+                    } else {
+                        '\n'
+                    });
                 }
                 "txbxContent" => boxes.push(child),
                 "pPr" | "rPr" => {}
@@ -292,7 +299,10 @@ impl Walk<'_> {
             format!("#w:p[@w14:paraId={id}]")
         } else {
             let start = p.span().start;
-            let n = self.paragraphs.partition_point(|s| *s < start).saturating_add(1);
+            let n = self
+                .paragraphs
+                .partition_point(|s| *s < start)
+                .saturating_add(1);
             format!("#w:p[{n}]")
         };
         let span = self.part.span(text.bytes.unwrap_or_else(|| p.span()));
@@ -339,7 +349,8 @@ fn body_role(p: Element<'_>) -> &'static str {
     let style = properties(ppr, "pStyle").and_then(|s| s.attribute(Some(W), "val"));
     if style.is_some_and(|s| {
         s.eq_ignore_ascii_case("title")
-            || s.get(..7).is_some_and(|head| head.eq_ignore_ascii_case("heading"))
+            || s.get(..7)
+                .is_some_and(|head| head.eq_ignore_ascii_case("heading"))
     }) {
         "heading"
     } else if properties(ppr, "numPr").is_some() {

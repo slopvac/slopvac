@@ -225,7 +225,10 @@ impl<'a> Opc<'a> {
                 let silent = content_type.is_some_and(|t| {
                     let t = t.to_ascii_lowercase();
                     t.starts_with("image/")
-                        || QUIET_TYPES.iter().chain(quiet).any(|q| q.eq_ignore_ascii_case(&t))
+                        || QUIET_TYPES
+                            .iter()
+                            .chain(quiet)
+                            .any(|q| q.eq_ignore_ascii_case(&t))
                 });
                 if silent {
                     return None;
@@ -258,7 +261,7 @@ impl<'a> Opc<'a> {
 }
 
 /// The child elements of `element`.
-pub(crate) fn elements<'d>(element: Element<'d>) -> impl Iterator<Item = Element<'d>> {
+pub(crate) fn elements(element: Element<'_>) -> impl Iterator<Item = Element<'_>> {
     element.children().filter_map(|node| match node {
         Node::Element(e) => Some(e),
         Node::Text(_) => None,
@@ -301,11 +304,26 @@ mod tests {
 
     #[test]
     fn targets_resolve_against_the_source_directory() {
-        assert_eq!(resolve("word", "header1.xml").as_deref(), Some("word/header1.xml"));
-        assert_eq!(resolve("word", "./a/../b.xml").as_deref(), Some("word/b.xml"));
-        assert_eq!(resolve("word", "../customXml/item1.xml").as_deref(), Some("customXml/item1.xml"));
-        assert_eq!(resolve("word", "/word/x.xml").as_deref(), Some("word/x.xml"));
-        assert_eq!(resolve("", "word/document.xml").as_deref(), Some("word/document.xml"));
+        assert_eq!(
+            resolve("word", "header1.xml").as_deref(),
+            Some("word/header1.xml")
+        );
+        assert_eq!(
+            resolve("word", "./a/../b.xml").as_deref(),
+            Some("word/b.xml")
+        );
+        assert_eq!(
+            resolve("word", "../customXml/item1.xml").as_deref(),
+            Some("customXml/item1.xml")
+        );
+        assert_eq!(
+            resolve("word", "/word/x.xml").as_deref(),
+            Some("word/x.xml")
+        );
+        assert_eq!(
+            resolve("", "word/document.xml").as_deref(),
+            Some("word/document.xml")
+        );
     }
 
     #[test]

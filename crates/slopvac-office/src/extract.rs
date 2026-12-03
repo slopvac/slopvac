@@ -6,9 +6,9 @@
 //! budget failure, never a cut result.
 
 use slopvac_extract::{
-    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Failure, MAX_ESCAPED_LOCATOR_CHARS,
-    MAX_LOCATOR_CHARS, MAX_PART_CHARS, MAX_SEGMENTS, MAX_TEXT_BYTES, ReadOutcome, Reply, Segment,
-    Unsupported, escaped_len,
+    BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Failure,
+    MAX_ESCAPED_LOCATOR_CHARS, MAX_LOCATOR_CHARS, MAX_PART_CHARS, MAX_SEGMENTS, MAX_TEXT_BYTES,
+    ReadOutcome, Reply, Segment, Unsupported, escaped_len,
 };
 
 use crate::error::ReadError;
@@ -129,7 +129,11 @@ impl Output {
 
     /// Check that a segment text of `held` bytes may grow by `add` bytes.
     pub(crate) fn room(&self, held: usize, add: usize) -> Result<(), Failure> {
-        if self.text.saturating_add(wide(held)).saturating_add(wide(add)) > self.limits.text_bytes
+        if self
+            .text
+            .saturating_add(wide(held))
+            .saturating_add(wide(add))
+            > self.limits.text_bytes
         {
             return Err(Failure::Budget {
                 budget: BudgetName::Text,
@@ -140,7 +144,7 @@ impl Output {
     }
 
     /// Check a part name: its length budget, and no character section 5.5.3 forbids.
-    pub(crate) fn check_part(&self, part: &str) -> Result<(), Failure> {
+    pub(crate) fn check_part(part: &str) -> Result<(), Failure> {
         if wide(part.chars().count()) > MAX_PART_CHARS {
             return Err(Failure::Budget {
                 budget: BudgetName::Part,
@@ -185,7 +189,7 @@ impl Output {
     /// Add a skipped entry.
     pub(crate) fn skip(&mut self, entry: Unsupported) -> Result<(), Failure> {
         self.charge_entry()?;
-        self.check_part(&entry.part)?;
+        Self::check_part(&entry.part)?;
         self.unsupported.push(entry);
         Ok(())
     }
@@ -215,11 +219,14 @@ mod tests {
 
     /// A docx whose body holds the paragraphs `texts`.
     fn docx(texts: &[&str]) -> Vec<u8> {
-        let body: String = texts
-            .iter()
-            .map(|t| format!("<w:p><w:r><w:t>{t}</w:t></w:r></w:p>"))
-            .collect();
-        let main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+        let mut body = String::new();
+        for t in texts {
+            body.push_str("<w:p><w:r><w:t>");
+            body.push_str(t);
+            body.push_str("</w:t></w:r></w:p>");
+        }
+        let main =
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
         let entries = [
             (
                 "[Content_Types].xml",

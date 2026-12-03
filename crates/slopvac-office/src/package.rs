@@ -127,7 +127,8 @@ impl<'a> Package<'a> {
     /// Where the stored or compressed data of the entry whose raw name is `name` sits in
     /// the input, and whether it is stored.
     pub(crate) fn data_span(&self, name: &[u8]) -> Option<(Range<usize>, bool)> {
-        self.find(name).map(|e| (e.data.clone(), e.method == STORED))
+        self.find(name)
+            .map(|e| (e.data.clone(), e.method == STORED))
     }
 
     /// Read the entry whose raw name is `name`. `None` when no entry has that name.
