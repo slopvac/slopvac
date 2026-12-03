@@ -326,33 +326,52 @@ pub(crate) struct SourceLine<'a> {
 /// Split text into lines at LF, CRLF and a CR that does not precede LF
 /// (positions contract, section "Line terminators"). Offsets address the original bytes.
 pub(crate) fn lines(src: &str) -> Vec<SourceLine<'_>> {
-    let bytes = src.as_bytes();
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut pos = 0;
-    while pos < bytes.len() {
-        let terminator = match bytes[pos] {
-            b'\r' if bytes.get(pos + 1) == Some(&b'\n') => 2,
-            b'\n' | b'\r' => 1,
-            _ => {
-                pos += 1;
-                continue;
-            }
-        };
-        out.push(SourceLine {
+    line_iter(src).collect()
+}
+
+/// The lines of [`lines`], read one at a time without a table.
+pub(crate) fn line_iter(src: &str) -> LineIter<'_> {
+    LineIter { src, start: 0 }
+}
+
+/// The iterator of [`line_iter`].
+pub(crate) struct LineIter<'a> {
+    src: &'a str,
+    /// Byte offset of the next line start.
+    start: usize,
+}
+
+impl<'a> Iterator for LineIter<'a> {
+    type Item = SourceLine<'a>;
+
+    fn next(&mut self) -> Option<SourceLine<'a>> {
+        let bytes = self.src.as_bytes();
+        let start = self.start;
+        if start >= bytes.len() {
+            return None;
+        }
+        let mut pos = start;
+        while pos < bytes.len() {
+            let terminator = match bytes[pos] {
+                b'\r' if bytes.get(pos + 1) == Some(&b'\n') => 2,
+                b'\n' | b'\r' => 1,
+                _ => {
+                    pos += 1;
+                    continue;
+                }
+            };
+            self.start = pos + terminator;
+            return Some(SourceLine {
+                start,
+                text: &self.src[start..pos],
+            });
+        }
+        self.start = bytes.len();
+        Some(SourceLine {
             start,
-            text: &src[start..pos],
-        });
-        pos += terminator;
-        start = pos;
+            text: &self.src[start..],
+        })
     }
-    if start < bytes.len() {
-        out.push(SourceLine {
-            start,
-            text: &src[start..],
-        });
-    }
-    out
 }
 
 /// Extract the fragments of a text diagram source whose first byte sits at `base` in the host file.

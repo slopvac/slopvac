@@ -19,7 +19,7 @@
 use crate::messages::DiagramPhrase;
 use crate::png;
 use crate::sink::{MAX_INFLATED, Origin, Sink, clip};
-use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, lines};
+use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, line_iter, lines};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -345,24 +345,19 @@ pub(crate) fn extract_png(bytes: &[u8], base: usize) -> Extraction {
 }
 
 /// The text of a `PlantUML` PNG chunk up to the end of its last `@end` line after its first
-/// `@start` line, which drops the trailer `PlantUML` writes after the source. It reads the
-/// lines as [`Markers`] classifies them for `blocks`, in one pass that keeps no per-line
-/// state.
+/// `@start` line, which drops the trailer `PlantUML` writes after the source. It walks the
+/// lines that `blocks` reads and classifies them with [`Markers`], in one pass that keeps no
+/// per-line state.
 fn without_trailer(text: &str) -> Result<&str, DiagramPhrase> {
     let mut markers = Markers::default();
     let mut started = false;
     let mut cut = None;
-    let mut at = 0;
-    // Splitting after each CR and LF gives the lines of `lines()`, plus an empty line inside
-    // each CRLF. An empty line is no marker and leaves the comment state as it is.
-    for piece in text.split_inclusive(['\n', '\r']) {
-        let line = piece.trim_end_matches(['\n', '\r']);
-        match markers.classify(line.trim()) {
+    for line in line_iter(text) {
+        match markers.classify(line.text.trim()) {
             Marker::Start { .. } => started = true,
-            Marker::End { .. } if started => cut = Some(at + line.len()),
+            Marker::End { .. } if started => cut = Some(line.start + line.text.len()),
             _ => {}
         }
-        at += piece.len();
     }
     if !started {
         return Err(DiagramPhrase::PlantUmlPngNoStart);
@@ -774,9 +769,23 @@ fn parens(out: &mut Out, at: usize, t: &str, cond: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::extract_counted;
+    use rstest::rstest;
+
+    use super::{extract_counted, without_trailer};
     use crate::sink::Origin;
     use crate::{ExtractionStatus, Format, MAX_FRAGMENTS, Role, extract};
+
+    /// The cut ends right after the last `@end` line, before its line end, for each line end
+    /// the block splitter reads: LF, CRLF and a lone CR.
+    #[rstest]
+    #[case::lf("\n")]
+    #[case::crlf("\r\n")]
+    #[case::cr("\r")]
+    fn the_trailer_cut_ends_where_the_last_end_line_ends(#[case] end: &str) {
+        let source = ["@startuml", "A -> B : kept", "@enduml"].join(end);
+        let value = [source.as_str(), "", "@startuml", "A -> B : trailer", ""].join(end);
+        assert_eq!(without_trailer(&value), Ok(source.as_str()));
+    }
 
     #[test]
     fn reading_stops_at_the_fragment_cap_instead_of_scanning_the_tail() {
