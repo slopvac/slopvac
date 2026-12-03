@@ -455,6 +455,8 @@ const fn format_name(format: DiagramFormat) -> &'static str {
         DiagramFormat::Drawio => "drawio",
         DiagramFormat::DrawioSvg => "drawio-svg",
         DiagramFormat::DrawioPng => "drawio-png",
+        DiagramFormat::ExcalidrawPng => "excalidraw-png",
+        DiagramFormat::PlantUmlPng => "plantuml-png",
     }
 }
 
