@@ -138,8 +138,7 @@ fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> 
         let path = dir.join(rel);
         // The directory was empty when the command started, so a file that is there now was
         // put there by another process meanwhile, and it is kept.
-        match slopvac_fs::write_atomic_if(&handle, &leaf.join(rel), text.as_bytes(), opts, absent)
-        {
+        match slopvac_fs::write_atomic_if(&handle, &leaf.join(rel), text.as_bytes(), opts, absent) {
             Ok(()) => {}
             Err(slopvac_fs::Error::Precondition { .. }) => {
                 return Err(refusal(&AuthorText::DirExists {
