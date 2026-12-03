@@ -16,7 +16,7 @@
 //!   `unsupported` entry. An entry whose content type the format lists as free of prose
 //!   stays quiet.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use slopvac_extract::{ByteSpan, Unsupported};
 
@@ -159,15 +159,22 @@ impl<'a> Opc<'a> {
         }
         for child in elements(root) {
             let content_type = child.attribute(None, "ContentType").ok_or_else(broken)?;
-            if child.has_name(Some(TYPES_NS), "Default") {
+            // Two declarations for one extension or part name, compared ASCII
+            // case-insensitively, are ambiguous.
+            let (map, key) = if child.has_name(Some(TYPES_NS), "Default") {
                 let extension = child.attribute(None, "Extension").ok_or_else(broken)?;
-                opc.defaults
-                    .insert(extension.to_ascii_lowercase(), content_type.to_owned());
+                (&mut opc.defaults, extension)
             } else if child.has_name(Some(TYPES_NS), "Override") {
                 let name = child.attribute(None, "PartName").ok_or_else(broken)?;
-                let name = name.strip_prefix('/').unwrap_or(name);
-                opc.overrides
-                    .insert(name.to_ascii_lowercase(), content_type.to_owned());
+                (&mut opc.overrides, name.strip_prefix('/').unwrap_or(name))
+            } else {
+                continue;
+            };
+            if map
+                .insert(key.to_ascii_lowercase(), content_type.to_owned())
+                .is_some()
+            {
+                return Err(broken());
             }
         }
         Ok(opc)
@@ -187,7 +194,8 @@ impl<'a> Opc<'a> {
 
     /// The relationships of the part `source`, or of the package when `source` is empty,
     /// whose types are in `kinds`. Relationships of other types are checked for shape but
-    /// not kept. A source with no relationships part has none. A source that is not a part
+    /// not kept: every relationship needs a type, a target and an id that no other one of
+    /// the part uses, and a `TargetMode` of `Internal` or `External` when it has one. A source with no relationships part has none. A source that is not a part
     /// name is malformed.
     pub(crate) fn relationships(&mut self, source: &str, kinds: &[&str]) -> Result<Relationships> {
         if !source.is_empty() && resolve("", source).as_deref() != Some(source) {
@@ -211,16 +219,26 @@ impl<'a> Opc<'a> {
         if !root.has_name(Some(RELS_NS), "Relationships") {
             return Err(broken());
         }
+        let mut ids = HashSet::new();
         for e in elements(root).filter(|e| e.has_name(Some(RELS_NS), "Relationship")) {
+            let id = e.attribute(None, "Id").ok_or_else(broken)?;
             let kind = e.attribute(None, "Type").ok_or_else(broken)?;
             let target = e.attribute(None, "Target").ok_or_else(broken)?;
+            let external = match e.attribute(None, "TargetMode") {
+                None | Some("Internal") => false,
+                Some("External") => true,
+                Some(_) => return Err(broken()),
+            };
+            if !ids.insert(id) {
+                return Err(broken());
+            }
             if !kinds.contains(&kind) {
                 continue;
             }
             out.list.push(Relationship {
                 kind: kind.to_owned(),
                 target: target.to_owned(),
-                external: e.attribute(None, "TargetMode") == Some("External"),
+                external,
             });
         }
         Ok(out)
