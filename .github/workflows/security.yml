@@ -194,7 +194,9 @@ jobs:
 
   # The merge queue skips CodeQL: the pull request already ran it on the same code.
   codeql:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (inputs.code && github.event_name != 'merge_group') }}
+    if: >-
+      ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      || (inputs.code && github.event_name != 'merge_group') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
