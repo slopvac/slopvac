@@ -14,8 +14,7 @@
 //! - No entry is opened as an archive or an object. After a format has read its parts,
 //!   [`Opc::unread`] names every other entry that may hold prose, so each one becomes an
 //!   `unsupported` entry. An entry whose content type the format lists as free of prose
-//!   stays quiet, and so does one the format passes over because a relationship of a type
-//!   free of prose names it.
+//!   stays quiet.
 
 use std::collections::{HashMap, HashSet};
 
@@ -144,7 +143,7 @@ pub(crate) struct Opc<'a> {
     limits: Limits,
     defaults: HashMap<String, String>,
     overrides: HashMap<String, String>,
-    /// The entry names read or passed over so far, ASCII lower-cased.
+    /// The entry names read so far, ASCII lower-cased.
     read: HashSet<String>,
 }
 
@@ -272,13 +271,7 @@ impl<'a> Opc<'a> {
         })
     }
 
-    /// Pass over the entry `name` without reading it, because the format identifies it as
-    /// free of prose by the relationship that names it. [`Opc::unread`] leaves it out.
-    pub(crate) fn pass(&mut self, name: &str) {
-        self.read.insert(name.to_ascii_lowercase());
-    }
-
-    /// Every entry not read or passed over so far that may hold prose, in container order:
+    /// Every entry not read so far that may hold prose, in container order:
     /// each entry that is not a directory and whose content type is neither in
     /// [`QUIET_TYPES`], nor in `quiet`, nor an image. A part of the generic
     /// `application/xml` type is named, because nothing in its type says it holds no prose.

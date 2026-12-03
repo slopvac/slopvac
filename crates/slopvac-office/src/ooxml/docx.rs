@@ -93,12 +93,10 @@ pub(crate) fn read(
         return Err(broken().into());
     };
     let part = opc.part(&main, main_type)?;
-    let custom_xml = format!("{REL}customXml");
-    let mut kinds: Vec<String> = RELATED
+    let kinds: Vec<String> = RELATED
         .iter()
         .map(|(kind, ..)| format!("{REL}{kind}"))
         .collect();
-    kinds.push(custom_xml.clone());
     let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
     let rels = opc.relationships(&main, &kinds)?;
     let doc = parse_part(&part, "document", limits)?;
@@ -120,14 +118,6 @@ pub(crate) fn read(
             let part = opc.part(&name, &part_type(content_type))?;
             let doc = parse_part(&part, root, limits)?;
             walk(&part, &doc, doc.root(), role, out)?;
-        }
-    }
-    // A custom XML data part holds structured data, such as bibliography sources or the
-    // values content controls bind to. The text the document shows from it is cached in
-    // the document itself, so the part is passed over rather than named.
-    for rel in rels.of(&custom_xml) {
-        if let Target::Internal(name) = rels.target(rel) {
-            opc.pass(&name);
         }
     }
     for entry in opc.unread(QUIET) {
