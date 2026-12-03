@@ -611,6 +611,7 @@ engine-internal-error text
 engine-locale-category text
 engine-locale-citation text
 engine-locale-load text
+engine-locale-no-substitutions text
 engine-locale-rule-fix text
 engine-locale-rule-message text
 engine-locale-rule-name text
