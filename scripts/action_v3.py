@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -237,7 +238,8 @@ def _relay_stderr(raw: bytes) -> None:
     """Re-emit the binary's stderr line by line through ``escape_workflow_data``.
 
     The binary echoes PR-controlled text (a file name may hold a newline and
-    ``::error::``), so its stderr must never reach the job log raw.
+    ``::error::``), so its stderr must never reach the job log raw. This relay is
+    for a binary that does not escape its own stderr (see ``escapes_stderr``).
     """
     records = raw.decode("utf-8", errors="replace").split("\n")
     if records[-1] == "":  # the final newline ends a record, it does not start one
@@ -248,10 +250,70 @@ def _relay_stderr(raw: bytes) -> None:
         print(escape_workflow_data(text), file=sys.stderr)
 
 
-def _run(command: Sequence[str], env: Mapping[str, str]) -> int:
-    """Run the binary, relay its stderr escaped, and return its exit code."""
+# The first release whose binary escapes its own stderr when GITHUB_ACTIONS is set
+# (slopvac-8l4.12.62), as (major, minor, patch, rc). That release cannot be cut
+# without the change. A final release sorts after each of its release candidates.
+ESCAPING_RELEASE = (3, 0, 0, 3)
+_FINAL = sys.maxsize
+# Only the Rust CLI's own `--version` line, `slopvac X.Y.Z` or `slopvac X.Y.Z-rc.N`.
+# Any other output, another prerelease form included, keeps the Python relay.
+_RUST_VERSION = re.compile(r"slopvac (\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?")
+
+
+def escapes_stderr(binary: str, env: Mapping[str, str]) -> bool:
+    """Whether ``binary`` is a release that escapes its own stderr for the job log.
+
+    The ``version`` and ``binary`` inputs let a workflow run an older or
+    unreleased build, so the Action asks the binary. Every doubt, a failed run,
+    unreadable output or an older version, answers False, and the Action then
+    escapes the stderr itself. Escaping twice only shows `%25` as `%2525`;
+    escaping never would let the pull request write workflow commands.
+    """
+    try:
+        done = subprocess.run(
+            [binary, "--version"],
+            check=False,
+            capture_output=True,
+            env={**os.environ, **env},
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if done.returncode != OK:
+        return False
+    for line in done.stdout.decode("utf-8", errors="replace").splitlines():
+        match = _RUST_VERSION.fullmatch(line.removesuffix("\r"))
+        if match:
+            major, minor, patch, rc = match.groups()
+            found = (int(major), int(minor), int(patch), int(rc) if rc else _FINAL)
+            return found >= ESCAPING_RELEASE
+    return False
+
+
+# Tells the binary that this script escapes its stderr, so it writes the stderr raw
+# and the text is escaped once. Only the stderr escape depends on it.
+RELAYED = "SLOPVAC_STDERR_RELAYED"
+
+
+def _run(command: Sequence[str], env: Mapping[str, str], escapes: bool) -> int:
+    """Run the binary and return its exit code.
+
+    When the binary ``escapes`` its own stderr, the stderr goes straight to the
+    job log, with GITHUB_ACTIONS set and RELAYED unset so the binary does escape
+    it. Otherwise this script relays it escaped, and sets RELAYED so that a
+    binary that escapes anyway, such as a build from a checkout, writes it raw.
+    """
+    if escapes:
+        sys.stderr.flush()
+        child = {**os.environ, **env, "GITHUB_ACTIONS": "true"}
+        child.pop(RELAYED, None)
+        done = subprocess.run(command, check=False, env=child)
+        return done.returncode
     done = subprocess.run(
-        command, check=False, env={**os.environ, **env}, stderr=subprocess.PIPE
+        command,
+        check=False,
+        env={**os.environ, **env, RELAYED: "1"},
+        stderr=subprocess.PIPE,
     )
     _relay_stderr(done.stderr)
     return done.returncode
@@ -274,7 +336,8 @@ def sync(env: Mapping[str, str] = os.environ) -> int:
     if not lockfile.is_file():
         emit("notice", f"no {lockfile}; skipping plugins sync")
         return OK
-    code = _run([_binary(env), "plugins", "sync"], env)
+    escapes = escapes_stderr(_binary(env), env)
+    code = _run([_binary(env), "plugins", "sync"], env, escapes)
     if code != OK:
         emit("error", f"plugins sync failed (status {code})")
         return INCOMPLETE
@@ -313,9 +376,10 @@ def lint(env: Mapping[str, str] = os.environ) -> int:
 
     verdict = OK
     incomplete = False
+    escapes = escapes_stderr(_binary(env), env)
     for fmt, out in reports.items():
         out.parent.mkdir(parents=True, exist_ok=True)
-        code = _run(_command(env, fmt, out, targets), env)
+        code = _run(_command(env, fmt, out, targets), env, escapes)
         if fmt == "json":
             verdict = code
         # Renderers may exit 1 for findings; that is not a failure to render.

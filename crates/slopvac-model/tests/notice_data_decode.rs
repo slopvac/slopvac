@@ -35,6 +35,13 @@ fn decodes(code: &str, data: Option<Value>) -> bool {
 #[case::diagram_line_zero("diagram-unchecked", json!({"kind": "mermaid", "line": 0}))]
 #[case::diagram_line_negative("diagram-unchecked", json!({"kind": "mermaid", "line": -1}))]
 #[case::diagram_line_fraction("diagram-unchecked", json!({"kind": "mermaid", "line": 1.5}))]
+#[case::content_plugin_missing("plugin-content-not-applied", json!({"kinds": ["style"]}))]
+#[case::content_kinds_missing("plugin-content-not-applied", json!({"plugin": "acme"}))]
+#[case::content_kinds_empty("plugin-content-not-applied", json!({"plugin": "acme", "kinds": []}))]
+#[case::content_kind_twice("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["style", "style"]}))]
+#[case::content_kinds_out_of_order("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["genre", "style"]}))]
+#[case::content_kind_prime("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["prime"]}))]
+#[case::content_kind_categories("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["categories"]}))]
 #[case::rules_budget_limit_missing("rules-budget-exceeded", json!({"budget": "plugin-files", "path": "plugins/a"}))]
 #[case::rules_budget_name_missing("rules-budget-exceeded", json!({"limit": 256, "path": "plugins/a"}))]
 fn a_typed_code_with_data_off_its_shape_is_refused(#[case] code: &str, #[case] data: Value) {
@@ -49,6 +56,8 @@ fn a_typed_code_with_data_off_its_shape_is_refused(#[case] code: &str, #[case] d
 #[case::diagram_kind_only("diagram-unchecked", json!({"kind": "drawio"}))]
 #[case::diagram_with_line("diagram-unchecked", json!({"kind": "mermaid", "line": 5}))]
 #[case::diagram_with_an_extra_key("diagram-unchecked", json!({"kind": "plantuml", "line": 5, "extra": [1]}))]
+#[case::content_every_kind("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["style", "genre", "terms", "tagger", "blocklist"]}))]
+#[case::content_one_kind("plugin-content-not-applied", json!({"plugin": "acme", "kinds": ["blocklist"], "extra": 1}))]
 fn a_typed_code_with_its_shape_and_extra_keys_is_read(#[case] code: &str, #[case] data: Value) {
     assert!(decodes(code, Some(data)));
 }
@@ -71,4 +80,23 @@ fn a_code_without_a_shape_keeps_any_object() {
 #[case::untyped("lint-failed")]
 fn data_null_is_refused_not_read_as_absent(#[case] code: &str) {
     assert!(!decodes(code, Some(Value::Null)));
+}
+
+#[test]
+fn the_content_not_applied_data_lists_each_kind_once_in_order() {
+    use slopvac_model::{PluginContentKind as K, PluginContentNotAppliedNoticeData};
+
+    let data = PluginContentNotAppliedNoticeData::new(
+        "acme",
+        [K::Blocklist, K::Style, K::Terms, K::Style],
+    )
+    .expect("at least one kind");
+
+    assert_eq!(data.kinds(), [K::Style, K::Terms, K::Blocklist]);
+}
+
+#[test]
+fn content_not_applied_data_with_no_kind_is_refused() {
+    let none: [slopvac_model::PluginContentKind; 0] = [];
+    assert!(slopvac_model::PluginContentNotAppliedNoticeData::new("acme", none).is_none());
 }

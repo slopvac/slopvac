@@ -181,7 +181,8 @@ fn check_len(value: &str, min: usize, max: usize, at: &str, what: &str) -> Resul
 }
 
 impl IndexEntry {
-    fn validate(&self, at: &str) -> Result<(), IndexError> {
+    /// Checks one entry. `at` is the JSON Pointer of the entry, for the error.
+    pub(super) fn validate(&self, at: &str) -> Result<(), IndexError> {
         let p = |key: &str| format!("{at}/{key}");
         for (key, value) in [("id", &self.id), ("namespace", &self.namespace)] {
             check_len(value, 1, MAX_ID_CHARS, &p(key), key)?;
@@ -265,7 +266,13 @@ impl IndexEntry {
 impl Index {
     /// Validates every entry, rejects a repeated namespace and id pair, and
     /// sorts by namespace and then id. Error pointers use the positions in
-    /// `packs` as given.
+    /// `packs` as given. Also fails when the canonical document would exceed
+    /// [`MAX_INDEX_BYTES`], so every index this returns is one that the reader
+    /// accepts again from [`Index::to_json`].
+    ///
+    /// # Errors
+    /// The first invalid entry, a repeated pair, more than [`MAX_ENTRIES`]
+    /// entries, or a canonical document over [`MAX_INDEX_BYTES`].
     pub fn new(mut packs: Vec<IndexEntry>) -> Result<Self, IndexError> {
         if packs.len() > MAX_ENTRIES {
             return Err(IndexError::new(
@@ -288,7 +295,46 @@ impl Index {
             }
         }
         packs.sort_by(|a, b| (&a.namespace, &a.id).cmp(&(&b.namespace, &b.id)));
-        Ok(Self { packs })
+        let index = Self { packs };
+        let size = index.canonical_len();
+        if size > MAX_INDEX_BYTES {
+            return Err(IndexError::new(
+                "",
+                PyenvText::IndexTooBigToBuild {
+                    size,
+                    limit: MAX_INDEX_BYTES,
+                }
+                .to_string(),
+            ));
+        }
+        Ok(index)
+    }
+
+    /// The length in bytes of [`Index::to_json`], counted without building the text.
+    fn canonical_len(&self) -> usize {
+        struct Count(usize);
+        impl std::io::Write for Count {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0 = self.0.saturating_add(buf.len());
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut count = Count(0);
+        // Writing into a counter cannot fail, and the model serialises infallibly.
+        let written = serde_json::to_writer_pretty(&mut count, &self.out());
+        debug_assert!(written.is_ok());
+        // The final newline of `to_json`.
+        count.0.saturating_add(1)
+    }
+
+    fn out(&self) -> IndexOut<'_> {
+        IndexOut {
+            schema_version: 3,
+            plugins: self.packs.iter().map(EntryOut::from).collect(),
+        }
     }
 
     /// The entries, sorted by namespace and id.
@@ -308,11 +354,7 @@ impl Index {
     /// final newline. The same index always gives the same bytes.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let out = IndexOut {
-            schema_version: 3,
-            plugins: self.packs.iter().map(EntryOut::from).collect(),
-        };
-        let mut text = serde_json::to_string_pretty(&out).unwrap_or_default();
+        let mut text = serde_json::to_string_pretty(&self.out()).unwrap_or_default();
         text.push('\n');
         text
     }

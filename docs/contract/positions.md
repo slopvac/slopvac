@@ -231,6 +231,20 @@ after it is at column 2. An invalid offset is invalid against the segment text.
   goes in `location.properties["slopvac/local"]` as a `start` and `end` pair of
   `LineCol`, and `message.text` repeats the text form for people. GitHub code scanning may
   show no line annotation for these alerts, because the location has no region.
+- **rdjsonl and Checkstyle keep the container path.** The renderers of these two formats
+  do not implement this binary-host representation yet.
+  The file is the container path: `location.path` in rdjsonl, `<file name>` in Checkstyle. The position
+  fields hold a file-level anchor at line 1. In rdjsonl that is a `location.range` with
+  only a start, at line 1 and column 1. In Checkstyle it is `line="1"` with no `column`.
+  The anchor is not a position in the container bytes. The real position is the text form
+  `path!locator:line:col`, which ends the `message`. rdjsonl also puts the text form in
+  `original_output`. A binary-host finding has no `suggestions`, because it takes no fix.
+- **reviewdog compatibility is not guaranteed.** The same rule applies here. The diff filter modes `added`
+  and `diff_context` keep a finding only when line 1 of the container is in the diff, so
+  they can drop binary-host findings. Run reviewdog with `-filter-mode=file` or
+  `-filter-mode=nofilter` for binary hosts. An `efm` pattern that reads `path:line:col`
+  does not split the text form at the `!`, so slopvac does not support `efm` input for
+  binary-host findings.
 - **Binary hosts take no Edit and no fix.** The span addresses segment text, and an `Edit`
   addresses container bytes that the linter cannot rewrite. The linter MUST NOT emit an
   `Edit` for a binary-host finding, and an edit set aimed at one is invalid.

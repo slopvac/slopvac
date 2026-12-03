@@ -8,7 +8,7 @@ expression: "rendered(Format::Markdown)"
 
 ## Notices
 
-- `directory-entries-skipped`: Skipped 4 files under node\_modules.
+- info `directory-entries-skipped`: Skipped 4 files under node\_modules.
 
 ## docs/guide.md FAIL
 

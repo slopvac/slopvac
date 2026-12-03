@@ -1,0 +1,220 @@
+name: Publish the plugin SDK
+
+# Publishes the slopvac-plugin Python SDK (packages/slopvac-plugin) to PyPI
+# through Trusted Publishing (OIDC); no API token is stored anywhere. PyPI must
+# trust exactly this identity (bead slopvac-8l4.13.91):
+#
+#   PyPI project:        slopvac-plugin
+#   Owner:               slopvac
+#   Repository:          slopvac
+#   Workflow filename:   publish-plugin-sdk.yml
+#   Environment:         pypi
+#
+# A maintainer sets that up once as a pending publisher at
+# https://pypi.org/manage/account/publishing/ before the first release. The
+# `pypi` environment holds the required reviewer, so no upload happens without
+# an approval. Its deployment rules must allow `slopvac-plugin-v*` tags.
+#
+# TRIGGER. Release-please gives the SDK its own component, so merging its
+# release PR creates the tag `slopvac-plugin-vX.Y.Z` with the release App token,
+# and that push starts this workflow. `workflow_dispatch` is a dry run by
+# default: it builds and smoke-tests the named tag and publishes only when
+# dry-run is false and the run starts on that tag.
+
+on:
+  push:
+    tags:
+      - "slopvac-plugin-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "SDK tag to build, for example slopvac-plugin-v0.1.0"
+        required: true
+        type: string
+      dry-run:
+        description: "Build and test only; never publish"
+        required: true
+        type: boolean
+        default: true
+
+# Every job declares its own permissions; the default grants none.
+permissions: {}
+
+concurrency:
+  group: publish-plugin-sdk-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and smoke-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      # Check out the event commit, never a tag name: no ruleset pins
+      # slopvac-plugin-v* tags, so the name could move during the run. Only a dry
+      # run, which never publishes, checks out the named tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No cache on the publishing path: a poisoned cache entry would reach PyPI.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      # The tag must be exactly slopvac-plugin-vX.Y.Z and name the version in
+      # pyproject.toml, which release-please bumps in the same release PR.
+      - name: Resolve the version
+        id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^slopvac-plugin-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "not an SDK tag (expected slopvac-plugin-vX.Y.Z): $TAG" >&2
+            exit 1
+          fi
+          version="${TAG#slopvac-plugin-v}"
+          declared="$(python3 - <<'PY'
+          import tomllib
+
+          with open("packages/slopvac-plugin/pyproject.toml", "rb") as f:
+              print(tomllib.load(f)["project"]["version"])
+          PY
+          )"
+          if [[ "$declared" != "$version" ]]; then
+            echo "tag $TAG names $version, but pyproject.toml has $declared" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether this run may publish
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          publish=false
+          if [[ "$EVENT" == "push" ]]; then
+            publish=true
+          elif [[ "$DRY_RUN" == "false" ]]; then
+            # A real dispatch run must be started on the tag itself.
+            if [[ "$REF_TYPE" != "tag" || "$REF_NAME" != "$INPUT_TAG" ]]; then
+              echo "dry-run is off: run this workflow on the tag $INPUT_TAG, not on $REF_NAME" >&2
+              exit 1
+            fi
+            publish=true
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Require the commit to be on main
+        if: ${{ steps.mode.outputs.publish == 'true' }}
+        run: |
+          set -euo pipefail
+          if ! git branch -r --contains HEAD | grep -Eq '^\s*origin/main\s*$'; then
+            echo "the tagged commit is not on main" >&2
+            exit 1
+          fi
+
+      # Without --sdist or --wheel, uv builds the sdist and then the wheel from
+      # it, the way pip builds from source when no wheel fits.
+      - name: Build
+        run: uv build --out-dir dist packages/slopvac-plugin
+
+      - name: Check the distributions
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -f dist/.gitignore
+          python3 scripts/release_provenance.py check-dist dist \
+            --version "$VERSION" --project slopvac_plugin --sdist --wheels 1
+          uvx twine==7.0.0 check --strict dist/*
+
+      # Install the built wheel in a clean environment and run the conformance
+      # suite against the example plugin, copied out of the checkout so nothing
+      # but the wheel provides slopvac_plugin or its schemas.
+      - name: Smoke-test the built wheel
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          smoke="$RUNNER_TEMP/smoke"
+          uv venv "$smoke/venv"
+          VIRTUAL_ENV="$smoke/venv" uv pip install "dist/slopvac_plugin-$VERSION-py3-none-any.whl[conformance]"
+          cp -R packages/slopvac-plugin/examples/fence-tagger "$smoke/fence-tagger"
+          cd "$smoke/fence-tagger"
+          "$smoke/venv/bin/slopvac-plugin-conformance" \
+            --manifest slopvac-plugin.toml --inputs conformance-inputs.json \
+            -- "$smoke/venv/bin/python" plugin.py
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-sdk-dist
+          path: dist/
+          if-no-files-found: error
+
+  pypi:
+    name: Publish to PyPI
+    needs: build
+    if: ${{ needs.build.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/slopvac-plugin/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      # The script comes from the commit the build used, not from the tag name.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-sdk-dist
+          path: dist
+
+      # The build ran third-party backend code, so the upload trusts no file name.
+      - name: Check the distributions
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: >-
+          python3 scripts/release_provenance.py check-dist dist
+          --version "$VERSION" --project slopvac_plugin --sdist --wheels 1
+
+      # The approval can take hours. A tag moved meanwhile must not publish under
+      # its name what the build made from another commit.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          # Dispatching an already-published version again is a no-op instead of a 400.
+          # PyPI never overwrites a release, so this only skips, never replaces.
+          skip-existing: true

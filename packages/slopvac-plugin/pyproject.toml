@@ -26,6 +26,9 @@ dependencies = []
 [project.optional-dependencies]
 # The conformance suite checks plugin replies against the JSON Schema.
 conformance = ["jsonschema>=4.18"]
+# slopvac_plugin.models: Pydantic models of every protocol message, generated from the schema.
+# 2.5 is the first release with the regex_engine setting that the models use.
+models = ["pydantic>=2.5,<3"]
 
 [project.scripts]
 slopvac-plugin-conformance = "slopvac_plugin.conformance.__main__:main"
@@ -33,7 +36,10 @@ slopvac-plugin-conformance = "slopvac_plugin.conformance.__main__:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/slopvac_plugin"]
 
-# The schemas are the contract, so the wheel carries a copy of them.
-[tool.hatch.build.targets.wheel.force-include]
-"../../schemas/v3/plugin-protocol.schema.json" = "slopvac_plugin/schemas/plugin-protocol.schema.json"
-"../../schemas/v3/common.schema.json" = "slopvac_plugin/schemas/common.schema.json"
+# The schemas are the contract, so the wheel carries a copy of them. hatch_build.py
+# takes them from the sdist copy below, or from the repository in a checkout.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist.force-include]
+"../../schemas/v3/plugin-protocol.schema.json" = "schemas/plugin-protocol.schema.json"
+"../../schemas/v3/common.schema.json" = "schemas/common.schema.json"

@@ -880,6 +880,14 @@
       "retired": true
     },
     {
+      "catalog": "rule catalog notices",
+      "code": "plugin-content-not-applied",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "A synced plugin provides files that the run does not apply."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "plugin-declaration-mismatch",
       "kind": "error",
@@ -1033,6 +1041,14 @@
     },
     {
       "catalog": "slopvac-packs",
+      "code": "plugin-tagger-collision",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin tagger takes the id of a core, built-in or other plugin tagger, or sets a context tag that a core or built-in tagger sets or that a built-in genre or the config declares."
+    },
+    {
+      "catalog": "slopvac-packs",
       "code": "plugin-tampered",
       "kind": "error",
       "retired": false,
@@ -1078,6 +1094,46 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-inherited",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The `plugins` list of the project comes from a file that the project config extends, so an entry in the project config would replace the whole list."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-no-config",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` found no `slopvac.toml` for the project."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-no-version",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "No tag of the repository is a version that the requirement allows."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-add-source-unsupported",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`add` got a valid source that is not an `oci://` reference."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugins-config-write-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "The project config could not be read or written."
     },
     {
       "catalog": "slopvac-plugins",

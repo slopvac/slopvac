@@ -8,6 +8,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::net::TcpListener;
 
+mod stderr_mode;
 mod support;
 
 fn slopvac(dir: &std::path::Path) -> Command {
@@ -21,6 +22,9 @@ fn slopvac(dir: &std::path::Path) -> Command {
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
     ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
     cmd.env("NO_COLOR", "1");

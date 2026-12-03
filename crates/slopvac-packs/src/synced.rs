@@ -29,6 +29,7 @@ use slopvac_plugins::{PluginError, Reported, RunError};
 use slopvac_rules::RuleSet;
 
 use crate::messages::PackMessage;
+use crate::pack::LoadFor;
 use crate::source::MemorySource;
 use crate::source_cause::SourceCause;
 use crate::{Budget, Limits, LoadedPack, Manifest, PackError, PackKind, Packs, Source, to_lock_id};
@@ -138,6 +139,14 @@ pub enum SyncedError {
         /// The plugin id.
         id: String,
     },
+    /// A code plugin whose launch no trust can cover ([`Trust::NoTrustableLaunch`]), so none of
+    /// its files load. A run reports it with the text and the code of [`Self::Untrusted`], and
+    /// exits 2; only the cause differs, because `plugins trust` cannot clear it.
+    #[error("{}", PluginError::Untrusted(String::from(.id)))]
+    NoTrustableLaunch {
+        /// The plugin id.
+        id: String,
+    },
     /// A code plugin's tree differs from the one that was trusted, so none of its files load.
     /// The run exits 2.
     #[error("{}", PluginError::HashMismatch(String::from(.id)))]
@@ -171,6 +180,10 @@ pub enum Trust {
     Trusted,
     /// No trust is recorded for this plugin.
     Untrusted,
+    /// No trust can be recorded for this plugin: its launch cannot be hashed, such as when its
+    /// program is missing or breaks the code plugin contract. `plugins trust` refuses it too, so
+    /// unlike [`Self::Untrusted`] no approval clears it.
+    NoTrustableLaunch,
     /// Trust is recorded for this plugin at another tree hash: its files changed after trust.
     Changed,
     /// The revocation list names this plugin, so its trust records are inert. The refusal comes
@@ -300,7 +313,9 @@ impl SyncedError {
                     requirement
                 })
             }
-            Self::Untrusted { id } => return host_code(&PluginError::Untrusted(id.clone())),
+            Self::Untrusted { id } | Self::NoTrustableLaunch { id } => {
+                return host_code(&PluginError::Untrusted(id.clone()));
+            }
             Self::ChangedAfterTrust { id } => {
                 return host_code(&PluginError::HashMismatch(id.clone()));
             }
@@ -408,16 +423,26 @@ pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
 /// Refuse a code plugin unless `trust` trusts the installation `subject`. A data plugin needs
 /// no answer, and nor does a code plugin that provides no file this load reads, such as one
 /// with only hooks or `prime` snippets: the load uses nothing of it, and its hooks are checked
-/// for trust when they start (plugin-protocol.md, section 1). Run after [`check_manifest`], so
-/// the manifest kind agrees with the lock kind.
-fn check_trust(subject: &TrustSubject<'_>, trust: &dyn TrustQuery) -> Result<(), SyncedError> {
-    if subject.locked.kind == LockKind::Data || !subject.manifest.provides.needs_data_trust() {
+/// for trust when they start (plugin-protocol.md, section 1). The prime command's load
+/// ([`LoadFor::Prime`]) reads the `prime` snippets too, so there a code plugin whose `prime`
+/// list is not empty needs the answer as well (plugins.md, section 8). Run after
+/// [`check_manifest`], so the manifest kind agrees with the lock kind.
+fn check_trust(
+    subject: &TrustSubject<'_>,
+    trust: &dyn TrustQuery,
+    load_for: LoadFor,
+) -> Result<(), SyncedError> {
+    let provides = &subject.manifest.provides;
+    let reads_files =
+        provides.needs_data_trust() || (load_for == LoadFor::Prime && !provides.prime.is_empty());
+    if subject.locked.kind == LockKind::Data || !reads_files {
         return Ok(());
     }
     let id = subject.locked.id.to_string();
     match trust.trust(subject) {
         Ok(Trust::Trusted) => Ok(()),
         Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
+        Ok(Trust::NoTrustableLaunch) => Err(SyncedError::NoTrustableLaunch { id }),
         Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
         // The store confirmed the match and carries its refusal. The cache is not read again,
         // so a cache that changes afterwards cannot turn the refusal into another code (threat
@@ -538,6 +563,7 @@ pub fn load_synced_within(
         policy,
         revocations,
         budget,
+        LoadFor::Run,
         #[cfg(feature = "test-support")]
         None,
     )
@@ -575,6 +601,7 @@ pub fn load_synced_observed(
         policy,
         revocations,
         budget,
+        LoadFor::Run,
         Some(after_hash),
     )
 }
@@ -612,7 +639,7 @@ fn pinned_signer<'p>(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "a load takes its lock, root, store, trust, keys, revocations and budget apart"
+    reason = "a load takes its lock, root, store, trust, keys, revocations, budget and purpose apart"
 )]
 fn load_inner(
     requested: &[PackId],
@@ -623,6 +650,7 @@ fn load_inner(
     policy: &KeyPolicy,
     revocations: &Revocations,
     budget: &mut Budget,
+    load_for: LoadFor,
     #[cfg(feature = "test-support")] mut after_hash: Option<HashObserver<'_>>,
 ) -> Result<Vec<LoadedPack>, SyncedError> {
     let mut loaded: Vec<LoadedPack> = Vec::new();
@@ -705,11 +733,12 @@ fn load_inner(
         // `load_checked` reads the manifest before it calls the check, so the captured bytes
         // are there whenever the check runs.
         let manifest_bytes = source.bytes(crate::MANIFEST_FILE).unwrap_or_default();
-        let pack = LoadedPack::load_checked(&source, origin, budget, |m| {
+        let pack = LoadedPack::load_checked(&source, origin, budget, load_for, |m| {
             check_manifest(&locked, m)?;
             check_trust(
                 &TrustSubject::new(&locked, &tree.dir, &tree.hash, manifest_bytes, m, signer),
                 trust,
+                load_for,
             )
         })
         // Every budget refusal of this load, the manifest charge included, names the plugin
@@ -730,10 +759,10 @@ impl Packs {
     ///
     /// # Errors
     /// [`SyncedError`] as for [`load_synced`], and for the registries of [`Packs::new`]. That
-    /// includes [`PackError::Artifact`] with [`crate::ArtifactFault::Invalid`] for a plugin tagger that
-    /// emits a tag in `reserved`, the context tags the project's config declares, arriving as
-    /// `SyncedError::Pack(PackError::Artifact { .. })`. That refusal has no stable code:
-    /// [`PackError::code`] returns `None`. A caller with no such contexts passes `&[]`.
+    /// includes [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger
+    /// that emits a tag in `reserved`, the context tags the project's config declares, arriving
+    /// as `SyncedError::Pack(PackError::TaggerCollision { .. })`. A caller with no such contexts
+    /// passes `&[]`.
     #[expect(
         clippy::too_many_arguments,
         reason = "a load takes its lock, root, store, trust, keys, revocations and reserved tags apart"
@@ -786,13 +815,86 @@ impl Packs {
         reserved: &[String],
         built_in: &[&RuleSet],
     ) -> Result<Self, SyncedError> {
+        Self::assemble(
+            requested,
+            lock,
+            project_root,
+            store,
+            trust,
+            policy,
+            revocations,
+            limits,
+            reserved,
+            built_in,
+            LoadFor::Run,
+        )
+    }
+
+    /// Like [`Packs::with_synced`], for the prime command: the load also reads each plugin's
+    /// `prime` snippets, which [`Packs::prime_snippets`] then returns. It expands the `prime`
+    /// globs and counts the snippets toward the file and byte caps and budgets, as every other
+    /// file the load reads counts. A code plugin whose `prime` list is not empty needs trust like
+    /// one that provides data files (plugins.md, section 8). Everything else that
+    /// [`Packs::with_synced`] refuses is refused too.
+    ///
+    /// # Errors
+    /// As [`Packs::with_synced`]: a glob in `prime` that is too complex or does not parse, a
+    /// snippet that cannot be read or is not UTF-8, a plugin over a cap or budget once its
+    /// snippets count, and [`SyncedError::Untrusted`] for an untrusted code plugin with
+    /// snippets.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys, revocations and reserved tags apart"
+    )]
+    pub fn with_synced_for_prime(
+        requested: &[PackId],
+        lock: &Lockfile,
+        project_root: &Path,
+        store: &Store,
+        trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
+        revocations: &Revocations,
+        reserved: &[String],
+    ) -> Result<Self, SyncedError> {
+        Self::assemble(
+            requested,
+            lock,
+            project_root,
+            store,
+            trust,
+            policy,
+            revocations,
+            Limits::default(),
+            reserved,
+            &[],
+            LoadFor::Prime,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys, revocations, budget, built-in rules and purpose apart"
+    )]
+    fn assemble(
+        requested: &[PackId],
+        lock: &Lockfile,
+        project_root: &Path,
+        store: &Store,
+        trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
+        revocations: &Revocations,
+        limits: Limits,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+        load_for: LoadFor,
+    ) -> Result<Self, SyncedError> {
         let mut budget = Budget::new(limits);
         let mut packs = vec![LoadedPack::load_within(
             &crate::core_source(),
             Source::Core,
             &mut budget,
         )?];
-        packs.extend(load_synced_within(
+        packs.extend(load_inner(
             requested,
             lock,
             project_root,
@@ -801,6 +903,9 @@ impl Packs {
             policy,
             revocations,
             &mut budget,
+            load_for,
+            #[cfg(feature = "test-support")]
+            None,
         )?);
         Ok(Self::new_checked(packs, limits, reserved, built_in)?)
     }
