@@ -269,21 +269,22 @@ fn io_source(err: &ScanError) -> Result<&io::Error, Box<dyn Error>> {
         .ok_or_else(|| "the io error is not kept as the source".into())
 }
 
-#[cfg(target_os = "linux")]
-const ELOOP: i32 = 40;
-#[cfg(target_os = "macos")]
-const ELOOP: i32 = 62;
-
 /// A symlink loop is a failed lookup, not a missing file, and no permission check hides it, so
-/// this runs as root too.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// this runs as root too. The errno is whatever the platform reports for a direct probe of the
+/// same path, so no value is hard-coded.
+#[cfg(unix)]
 #[test]
 fn a_schema_symlink_loop_is_an_error_naming_the_entry() -> Result<(), Box<dyn Error>> {
     let root = tree(&[])?;
     let link = root.path().join(SCHEMA_DIR).join("a.schema.json");
     std::os::unix::fs::symlink(&link, &link)?;
+    let probe = fs::metadata(&link).err().and_then(|err| err.raw_os_error());
+    assert!(
+        probe.is_some(),
+        "the probe of the loop must fail with an os error"
+    );
     let err = scan_error(problems(root.path(), &[], &[]), &link)?;
-    assert_eq!(io_source(&err)?.raw_os_error(), Some(ELOOP));
+    assert_eq!(io_source(&err)?.raw_os_error(), probe);
     Ok(())
 }
 
