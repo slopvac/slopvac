@@ -43,9 +43,8 @@ pub use version::{VersionError, ensure_supported_version, linked_version};
 use pcre2_sys::{
     PCRE2_CASELESS, PCRE2_ERROR_BACKSLASH_C_CALLER_DISABLED, PCRE2_ERROR_DEPTHLIMIT,
     PCRE2_ERROR_HEAP_FAILED, PCRE2_ERROR_HEAPLIMIT, PCRE2_ERROR_JIT_STACKLIMIT,
-    PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED, PCRE2_ERROR_NOMATCH,
-    PCRE2_ERROR_NOMEMORY, PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C,
-    PCRE2_UCP, PCRE2_UTF,
+    PCRE2_ERROR_MATCHLIMIT, PCRE2_ERROR_NOMATCH, PCRE2_ERROR_NOMEMORY,
+    PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP, PCRE2_NEVER_BACKSLASH_C, PCRE2_UCP, PCRE2_UTF,
 };
 
 use ffi::{Code, Contexts, Engine, ExecError, MatchData};
@@ -314,9 +313,11 @@ impl Regex {
             parens_nest_limit: PARENS_NEST_LIMIT,
             max_var_lookbehind: MAX_VAR_LOOKBEHIND,
         };
-        let jit = options.jit && !has_variable_lookbehind(pattern, options.bits(), bounds);
-        let code =
-            Code::compile(pattern, options.bits(), bounds, jit).map_err(|f| compile_error(&f))?;
+        let bits = options.bits();
+        let code = compile_code(options.jit, bounds, |bounds, jit| {
+            Code::compile(pattern, bits, bounds, jit)
+        })
+        .map_err(|f| compile_error(&f))?;
         Ok(Self {
             code: Arc::new(code),
             limits,
@@ -475,29 +476,36 @@ fn span(
     }
 }
 
-/// Whether `pattern` has a variable-length lookbehind, by PCRE2's own count: compiling it
-/// with the variable-lookbehind cap at zero fails with
-/// `PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED` exactly when one exists. Any other result
-/// means no. The real compile reports a syntax error.
+/// Compile through `compile`, which takes the bounds and whether to JIT. Without the JIT this
+/// is one compile under `bounds`. With the JIT, the first compile sets the
+/// variable-lookbehind cap to zero. It succeeds only for a pattern with no variable-length
+/// lookbehind, and that bytecode gets the JIT. If it fails for any reason, such as a
+/// variable-length lookbehind, a syntax error or no memory, a second compile under `bounds`
+/// runs without the JIT and reports the real error, if any.
 ///
-/// Such patterns run on the interpreter (slopvac-8l4.3.99). In PCRE2 10.46, and on PCRE2's
-/// development branch as of 2026-12, the JIT moves the subject end to the assertion point
-/// inside a lookbehind with a variable-length branch (`end_block_size` and
-/// `find_vreverse` in `pcre2_jit_compile.c`). The interpreter keeps the real end and checks
-/// that the branch ends at the assertion point. So `$`, `\z`, `\b`, lookaheads and
-/// possessive or atomic items inside the lookbehind give the JIT a different answer:
-/// `(?<=a?$)` on `" "` matches at offset 0 with the JIT only, although `$` does not hold
-/// there. Fixed-length lookbehinds compile to other code and keep the JIT.
-fn has_variable_lookbehind(pattern: &str, options: u32, bounds: ffi::CompileBounds) -> bool {
-    let probe = ffi::CompileBounds {
-        max_var_lookbehind: 0,
-        ..bounds
-    };
-    matches!(
-        Code::compile(pattern, options, probe, false),
-        Err(ffi::CompileFailure { code, .. })
-            if code == PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed()
-    )
+/// Patterns with a variable-length lookbehind run on the interpreter (slopvac-8l4.3.99). In
+/// PCRE2 10.46, and on PCRE2's development branch as of 2026-12, the JIT moves the subject
+/// end to the assertion point inside a lookbehind with a variable-length branch
+/// (`end_block_size` and `find_vreverse` in `pcre2_jit_compile.c`). The interpreter keeps
+/// the real end and checks that the branch ends at the assertion point. So `$`, `\z`, `\b`,
+/// lookaheads and possessive or atomic items inside the lookbehind give the JIT a different
+/// answer: `(?<=a?$)` on `" "` matches at offset 0 with the JIT only, although `$` does not
+/// hold there. Fixed-length lookbehinds compile to other code and keep the JIT.
+fn compile_code<C, E>(
+    jit: bool,
+    bounds: ffi::CompileBounds,
+    mut compile: impl FnMut(ffi::CompileBounds, bool) -> Result<C, E>,
+) -> Result<C, E> {
+    if jit {
+        let probe = ffi::CompileBounds {
+            max_var_lookbehind: 0,
+            ..bounds
+        };
+        if let Ok(code) = compile(probe, true) {
+            return Ok(code);
+        }
+    }
+    compile(bounds, false)
 }
 
 /// Map a PCRE2 compile failure to a typed error.
@@ -525,6 +533,63 @@ fn compile_error(failure: &ffi::CompileFailure) -> CompileError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED;
+
+    const BOUNDS: ffi::CompileBounds = ffi::CompileBounds {
+        max_pattern_bytes: MAX_PATTERN_BYTES,
+        parens_nest_limit: PARENS_NEST_LIMIT,
+        max_var_lookbehind: MAX_VAR_LOOKBEHIND,
+    };
+
+    /// Run `compile_code` with a fake compiler that answers the zero-cap probe with
+    /// `probe` and the normal compile with `Ok`. Returns the result and every call as
+    /// `(max_var_lookbehind, jit)`.
+    fn decide(jit: bool, probe: Result<(), i32>) -> (Result<&'static str, i32>, Vec<(u32, bool)>) {
+        let mut calls = Vec::new();
+        let result = compile_code(jit, BOUNDS, |bounds, jit| {
+            calls.push((bounds.max_var_lookbehind, jit));
+            assert_eq!(bounds.max_pattern_bytes, BOUNDS.max_pattern_bytes);
+            assert_eq!(bounds.parens_nest_limit, BOUNDS.parens_nest_limit);
+            if bounds.max_var_lookbehind == 0 {
+                probe.map(|()| "probe")
+            } else {
+                Ok("normal")
+            }
+        });
+        (result, calls)
+    }
+
+    #[test]
+    fn a_successful_probe_is_the_jit_compile_and_the_only_one() {
+        let (result, calls) = decide(true, Ok(()));
+        assert_eq!(result, Ok("probe"));
+        assert_eq!(calls, [(0, true)]);
+    }
+
+    #[test]
+    fn any_probe_failure_falls_back_to_a_normal_compile_without_the_jit() {
+        for code in [
+            PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed(),
+            PCRE2_ERROR_NOMEMORY,
+            PCRE2_ERROR_HEAP_FAILED.cast_signed(),
+            PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed(),
+        ] {
+            let (result, calls) = decide(true, Err(code));
+            assert_eq!(result, Ok("normal"), "probe error {code}");
+            assert_eq!(
+                calls,
+                [(0, true), (MAX_VAR_LOOKBEHIND, false)],
+                "probe error {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_the_jit_there_is_no_probe() {
+        let (result, calls) = decide(false, Ok(()));
+        assert_eq!(result, Ok("normal"));
+        assert_eq!(calls, [(MAX_VAR_LOOKBEHIND, false)]);
+    }
 
     #[test]
     fn allocation_failures_are_out_of_memory_not_syntax_errors() {

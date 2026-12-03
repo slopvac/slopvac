@@ -204,3 +204,29 @@ fn a_fixed_length_lookbehind_keeps_the_jit() {
     let _ = jit_regex(r"(?<=ab|c)d", Limits::POLICY);
     let _ = jit_regex(r"(?<!a)b$", Limits::POLICY);
 }
+
+/// The JIT code comes from the zero-cap probe compile, so that compile must use the same
+/// option bits as the normal one. Caseless and UCP matching shows that they do, with and
+/// without the JIT.
+#[rstest::rstest]
+#[case::caseless_fixed(r"(?<=A)B", Options::new().caseless(true), "ab", true, vec![1..2])]
+#[case::caseless_variable(r"(?<=A?)B", Options::new().caseless(true), "ab", false, vec![1..2])]
+#[case::ucp_fixed(r"(?<=\w)x", Options::new().ucp(true), "éx", true, vec![2..3])]
+#[case::ascii_fixed(r"(?<=\w)x", Options::new(), "éx", true, vec![])]
+fn the_jit_compile_keeps_the_option_bits(
+    #[case] pattern: &str,
+    #[case] options: Options,
+    #[case] subject: &str,
+    #[case] keeps_jit: bool,
+    #[case] expected: Vec<std::ops::Range<usize>>,
+) {
+    let jit = Regex::new(pattern, options.jit(true)).unwrap();
+    let plain = Regex::new(pattern, options.jit(false)).unwrap();
+    assert_eq!(plain.find_all(subject).unwrap(), expected, "interpreter");
+    assert_eq!(jit.find_all(subject).unwrap(), expected, "jit requested");
+    if keeps_jit {
+        assert_eq!(jit.is_jit(), JIT_EXPECTED, "{pattern:?}");
+    } else {
+        assert!(!jit.is_jit(), "{pattern:?} must run on the interpreter");
+    }
+}
