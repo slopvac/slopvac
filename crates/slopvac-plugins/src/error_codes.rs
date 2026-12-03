@@ -415,6 +415,8 @@ mod tests {
     #[case::indented_once(" ## 11. Next")]
     #[case::indented_three("   ## 11. Next")]
     #[case::level_one("# Appendix")]
+    #[case::closing_hashes("## 11. Next ##")]
+    #[case::tab_after_the_opener("##\t11. Next")]
     fn a_heading_that_ends_section_10_hides_the_rows_after_it(#[case] heading: &str) {
         let doc = format!(
             "# P\n\n## 10. Error codes\n{GOOD_BLOCKS}{heading}\n| -32020 | `later` | Another table. |\n"
@@ -430,10 +432,38 @@ mod tests {
         assert!(refused(&doc), "{doc}");
     }
 
+    /// A line that only looks like a heading, in a CommonMark context that makes it text, code
+    /// or HTML, does not end section 10, so the row after it is still a stray row.
+    #[rstest]
+    #[case::no_space_after_the_hashes("##11. Next\n")]
+    #[case::in_a_fence("```text\n## 11. Next\n```\n")]
+    #[case::in_a_multi_line_comment("<!-- a note\n## 11. Next\n-->\n")]
+    #[case::in_an_html_block("<div>\n## 11. Next\n</div>\n\n")]
+    fn a_line_that_is_not_a_heading_does_not_end_section_10(#[case] text: &str) {
+        let doc = format!(
+            "# P\n\n## 10. Error codes\n{GOOD_BLOCKS}{text}| -32020 | `still` | In section 10. |\n"
+        );
+        assert!(refused(&doc), "{doc}");
+    }
+
+    #[rstest]
+    #[case::closing_hashes("## 10. Error codes ##")]
+    #[case::tab_after_the_opener("##\t10. Error codes")]
+    #[case::trailing_tab("## 10. Error codes\t")]
+    fn a_heading_with_the_exact_title_opens_section_10(#[case] heading: &str) {
+        let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
+        assert!(!refused(&doc), "{doc}");
+    }
+
     #[rstest]
     #[case::old("## 10. Error codes (old)")]
     #[case::suffix("## 10. Error codes and more")]
     #[case::other_level("### 10. Error codes")]
+    #[case::hash_kept_in_the_title("## 10. Error codes#")]
+    #[case::no_space_after_the_hashes("##10. Error codes")]
+    #[case::non_breaking_space("## 10. Error codes\u{a0}")]
+    #[case::in_a_fence("```text\n## 10. Error codes\n```")]
+    #[case::in_a_multi_line_comment("<!-- a note\n## 10. Error codes\n-->")]
     fn a_heading_that_only_keeps_the_prefix_is_not_section_10(#[case] heading: &str) {
         let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
         assert!(refused(&doc), "{doc}");
@@ -550,6 +580,14 @@ mod tests {
     #[test]
     fn a_marker_inside_a_fence_is_not_a_marker() {
         let doc = "# P\n\n## 10. Error codes\n```md\n<!-- generated:rpc-codes begin -->\n```\n";
+        assert_eq!(rows_outside_blocks(doc), Vec::<String>::new());
+    }
+
+    /// A comment ends at the first line that holds `-->`, so a marker line inside one is
+    /// part of the comment and opens no block.
+    #[test]
+    fn a_marker_inside_a_multi_line_comment_is_not_a_marker() {
+        let doc = "# P\n\n## 10. Error codes\n<!-- a note\n<!-- generated:rpc-codes begin -->\n";
         assert_eq!(rows_outside_blocks(doc), Vec::<String>::new());
     }
 
