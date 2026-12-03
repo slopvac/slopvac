@@ -1,5 +1,5 @@
 {
-  "description": "How the host reports each binary extraction outcome (plugin-protocol.md section 5.5.4). Each case in cases gives the document path, the wire result entry for that document, the run exit code (no finding fails a gate in these cases), the notices the host adds to the root notices of the lint report, and the codes it adds to that document's unchecked list. Content a document skips is an info notice and never unchecked. A no-source result depends on the name: .drawio.png, .excalidraw.png and .drawio.svg promise a source, and every other name does not. host_cases are inputs the host decides without a wire result: sent_to_extractor is false when no extractor gets the file. format is the detected format that input-unsupported names in data.format. validator_cases give the code the shared validator reports when output fails it, by the source of that output. Every listed notice code appears in every output format (host row H46). run_cases are runs of several documents where a finding fails a gate: an incomplete run still exits 2.",
+  "description": "How the host reports each binary extraction outcome (plugin-protocol.md section 5.5.4). Each case in cases gives the document path, the wire result entry for that document, the run exit code (no finding fails a gate in these cases), the notices the host adds to the root notices of the lint report, and the codes it adds to that document's unchecked list. Content a document skips is an info notice and never unchecked. A no-source result depends on the name: .drawio.png, .excalidraw.png and .drawio.svg promise a source, and every other name does not. host_cases are inputs the host decides without a wire result: sent_to_extractor is false when no extractor gets the file. format is the detected format that input-unsupported names in data.format. H39 also covers a name whose signature disagrees (signature-name-mismatch: a PNG under a .docx name is binary-format-mismatch) and a listed format that no enabled extractor lists (unclaimed-format: enabled_extractors is empty, so the host reports input-unsupported with data.format odt, although the file was not named). The engine's lint_binary will run host_cases; it is not on main yet, so no runner executes them today. validator_cases give the code the shared validator reports when output fails it, by the source of that output. Every listed notice code appears in every output format (host row H46). run_cases are runs of several documents where a finding fails a gate: an incomplete run still exits 2.",
   "cases": [
     {
       "id": "extracted-with-skipped-part",
@@ -238,6 +238,32 @@
       "unchecked": [
         "binary-no-source"
       ]
+    },
+    {
+      "id": "signature-name-mismatch",
+      "path": "docs/report.docx",
+      "signature": "png",
+      "named_explicitly": false,
+      "sent_to_extractor": false,
+      "exit": 2,
+      "notices": [],
+      "unchecked": [
+        "binary-format-mismatch"
+      ]
+    },
+    {
+      "id": "unclaimed-format",
+      "path": "docs/notes.odt",
+      "signature": "zip",
+      "named_explicitly": false,
+      "enabled_extractors": [],
+      "sent_to_extractor": false,
+      "exit": 2,
+      "notices": [],
+      "unchecked": [
+        "input-unsupported"
+      ],
+      "format": "odt"
     },
     {
       "id": "no-source-plain-svg",

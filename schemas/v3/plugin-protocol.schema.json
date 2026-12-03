@@ -38,6 +38,7 @@
           "type": "string"
         },
         "media_type": {
+          "maxLength": 255,
           "type": "string"
         },
         "path": {
@@ -371,6 +372,7 @@
           "type": "string"
         },
         "role": {
+          "maxLength": 64,
           "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])",
           "type": "string"
         },
@@ -420,6 +422,7 @@
           "type": "string"
         },
         "media_type": {
+          "maxLength": 255,
           "minLength": 1,
           "type": "string"
         },

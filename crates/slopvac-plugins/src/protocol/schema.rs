@@ -37,6 +37,12 @@ const PART: &str = r"^[^\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]{1,
 const FEATURE_NAME: &str = r"^[a-z][a-z0-9-]*(?![\s\S])|^x-[a-z0-9-]+(?![\s\S])";
 /// The largest integer a JSON number carries without loss.
 const MAX_SAFE: u64 = crate::host::MAX_REQUEST_ID;
+/// The longest `media_type`: RFC 6838 section 4.2 allows 127 characters in the type and 127 in
+/// the subtype, and the `/` between them makes 255.
+const MEDIA_TYPE_MAX: u32 = 255;
+/// The longest segment `role`: a slug such as `body` or `comment`, so 64 leaves room for a
+/// compound name.
+const ROLE_MAX: u32 = 64;
 
 // ---- transforms
 
@@ -631,7 +637,7 @@ struct BinaryDocument {
     #[schemars(length(min = 1))]
     id: String,
     format: BinaryFormat,
-    #[schemars(transform = absent)]
+    #[schemars(length(max = MEDIA_TYPE_MAX), transform = absent)]
     media_type: Option<String>,
     #[schemars(range(max = MAX_SAFE))]
     byte_length: u64,
@@ -674,7 +680,7 @@ struct BinarySegment {
     #[schemars(length(min = 1))]
     text: String,
     context: ContextTag,
-    #[schemars(extend("pattern" = SLUG))]
+    #[schemars(length(max = ROLE_MAX), extend("pattern" = SLUG))]
     role: String,
 }
 
@@ -694,7 +700,7 @@ struct BinaryUnsupported {
     part: String,
     #[schemars(transform = absent, extend("pattern" = PART))]
     locator: Option<String>,
-    #[schemars(length(min = 1), transform = absent)]
+    #[schemars(length(min = 1, max = MEDIA_TYPE_MAX), transform = absent)]
     media_type: Option<String>,
 }
 
