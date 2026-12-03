@@ -291,7 +291,9 @@ fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
             .to_owned()
     };
     for path in &provides.styles {
-        slopvac_styles::Style::parse_plugin(&stem(path), &read(path)?).map_err(|e| invalid(&e))?;
+        let file = slopvac_styles::StyleFile::new(id, path.as_str());
+        slopvac_styles::Style::parse_plugin(&stem(path), file, &read(path)?)
+            .map_err(|e| invalid(&e))?;
     }
     for (path, text) in pack.terms() {
         slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
