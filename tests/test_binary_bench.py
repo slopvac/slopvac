@@ -318,7 +318,11 @@ def test_fixture_config_is_a_3_0_config():
 
 
 def test_every_config_reading_scenario_uses_the_fixture_config_and_inputs():
-    reading = [s for s in bb.load_scenarios() if s["args"] != ["--version"]]
+    reading = [
+        s
+        for s in bb.load_scenarios()
+        if s["args"] != ["--version"] and "project" not in s
+    ]
     assert reading
     for scenario in reading:
         args = [a.replace("{root}", str(bb.ROOT)) for a in scenario["args"]]
@@ -326,3 +330,51 @@ def test_every_config_reading_scenario_uses_the_fixture_config_and_inputs():
         if args[0] == "lint":
             target = Path(args[-1])
             assert target.is_relative_to(FIXTURES), scenario["name"]
+
+
+def test_a_project_scenario_runs_its_setup_once_in_a_copy_with_its_own_home(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("SLOPVAC_TRUST", "sha256:" + "0" * 64)
+    project = tmp_path / "project"
+    project.mkdir()
+    check = (
+        "import os, sys\n"
+        "ok = open('setup').read() == 'x'\n"
+        "ok = ok and os.environ['HOME'].endswith('home')\n"
+        "ok = ok and 'SLOPVAC_TRUST' not in os.environ\n"
+        "sys.exit(0 if ok else 5)\n"
+    )
+    scenario = {
+        "name": "p",
+        "project": str(project),
+        "setup": [["-c", "open('setup', 'a').write('x')"]],
+        "args": ["-c", check],
+    }
+    result = bb.measure(Path(sys.executable), scenario, runs=2, warmup=1)
+    assert result["status"] == "ok", result
+    assert list(project.iterdir()) == []
+
+
+def test_a_failed_setup_step_records_the_scenario_as_an_error(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    scenario = {
+        "name": "p",
+        "project": str(project),
+        "setup": [["-c", "raise SystemExit(4)"]],
+        "args": ["-c", "open('ran', 'w')"],
+    }
+    result = bb.measure(Path(sys.executable), scenario, runs=1, warmup=0)
+    assert result == {"name": "p", "status": "error", "exit_code": 4}
+
+
+def test_every_project_scenario_reads_a_3_0_config_in_its_fixture():
+    projects = [s for s in bb.load_scenarios() if "project" in s]
+    assert projects
+    for scenario in projects:
+        project = bb.ROOT / scenario["project"]
+        assert project.is_relative_to(FIXTURES), scenario["name"]
+        assert "--config" not in scenario["args"], scenario["name"]
+        with (project / "slopvac.toml").open("rb") as handle:
+            assert tomllib.load(handle)["schema_version"] == 3, scenario["name"]

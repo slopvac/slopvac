@@ -26,7 +26,9 @@ pub use budget::{
     Budget, Limits, MAX_PACK_BYTES, MAX_PACK_FILES, MAX_RUN_BYTES, MAX_RUN_PATTERN_BYTES,
     MAX_RUN_RULES,
 };
-pub use code_plugin::{CodePluginContext, CodePluginError, load_code_plugin};
+pub use code_plugin::{
+    CodePluginContext, CodePluginError, ManifestRuntimes, load_code_plugin, python_runtime,
+};
 pub use core::core_source;
 pub use error::{PackError, TreePath};
 pub use expand::{GLOB_MAX_ALTERNATIVES, GLOB_MAX_BYTES, GLOB_MAX_DEPTH};

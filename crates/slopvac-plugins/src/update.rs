@@ -1001,15 +1001,16 @@ impl Updater<'_> {
         kind: PackKind,
     ) -> Result<(u64, Vec<PackId>), SyncError> {
         let staged = {
-            let _lock = self.store.lock()?;
-            update_layer(self.store, id, by_digest, layer, client)?
+            let store_lock = self.store.lock()?;
+            update_layer(self.store, &store_lock, id, by_digest, layer, client)?
         };
-        let bytes = manifest_of_targz(staged.reader(), Limits::default()).map_err(|source| {
-            SyncError::Extract {
+        let file = staged.open()?;
+        let bytes =
+            manifest_of_targz(&file, Limits::default()).map_err(|source| SyncError::Extract {
                 id: id.clone(),
                 source,
-            }
-        })?;
+            })?;
+        drop(file);
         drop(staged);
         let head = ManifestHead::parse(id, bytes.as_deref())?;
         let differs = |field| SyncError::ManifestMismatch {

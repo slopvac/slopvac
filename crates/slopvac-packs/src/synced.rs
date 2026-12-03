@@ -139,6 +139,14 @@ pub enum SyncedError {
         /// The plugin id.
         id: String,
     },
+    /// A code plugin whose launch no trust can cover ([`Trust::NoTrustableLaunch`]), so none of
+    /// its files load. A run reports it with the text and the code of [`Self::Untrusted`], and
+    /// exits 2; only the cause differs, because `plugins trust` cannot clear it.
+    #[error("{}", PluginError::Untrusted(String::from(.id)))]
+    NoTrustableLaunch {
+        /// The plugin id.
+        id: String,
+    },
     /// A code plugin's tree differs from the one that was trusted, so none of its files load.
     /// The run exits 2.
     #[error("{}", PluginError::HashMismatch(String::from(.id)))]
@@ -172,6 +180,10 @@ pub enum Trust {
     Trusted,
     /// No trust is recorded for this plugin.
     Untrusted,
+    /// No trust can be recorded for this plugin: its launch cannot be hashed, such as when its
+    /// program is missing or breaks the code plugin contract. `plugins trust` refuses it too, so
+    /// unlike [`Self::Untrusted`] no approval clears it.
+    NoTrustableLaunch,
     /// Trust is recorded for this plugin at another tree hash: its files changed after trust.
     Changed,
     /// The revocation list names this plugin, so its trust records are inert. The refusal comes
@@ -301,7 +313,9 @@ impl SyncedError {
                     requirement
                 })
             }
-            Self::Untrusted { id } => return host_code(&PluginError::Untrusted(id.clone())),
+            Self::Untrusted { id } | Self::NoTrustableLaunch { id } => {
+                return host_code(&PluginError::Untrusted(id.clone()));
+            }
             Self::ChangedAfterTrust { id } => {
                 return host_code(&PluginError::HashMismatch(id.clone()));
             }
@@ -426,6 +440,7 @@ fn check_trust(
     match trust.trust(subject) {
         Ok(Trust::Trusted) => Ok(()),
         Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
+        Ok(Trust::NoTrustableLaunch) => Err(SyncedError::NoTrustableLaunch { id }),
         Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
         // The store confirmed the match and carries its refusal. The cache is not read again,
         // so a cache that changes afterwards cannot turn the refusal into another code (threat
@@ -779,10 +794,10 @@ impl Packs {
     ///
     /// # Errors
     /// [`SyncedError`] as for [`load_synced`], and for the registries of [`Packs::new`]. That
-    /// includes [`PackError::Artifact`] with [`crate::ArtifactFault::Invalid`] for a plugin tagger that
-    /// emits a tag in `reserved`, the context tags the project's config declares, arriving as
-    /// `SyncedError::Pack(PackError::Artifact { .. })`. That refusal has no stable code:
-    /// [`PackError::code`] returns `None`. A caller with no such contexts passes `&[]`.
+    /// includes [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger
+    /// that emits a tag in `reserved`, the context tags the project's config declares, arriving
+    /// as `SyncedError::Pack(PackError::TaggerCollision { .. })`. A caller with no such contexts
+    /// passes `&[]`.
     #[expect(
         clippy::too_many_arguments,
         reason = "a load takes its lock, root, store, trust, keys, revocations and reserved tags apart"

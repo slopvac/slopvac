@@ -334,7 +334,7 @@ pub(crate) fn rpc_code_name(number: i64) -> &'static str {
 /// of the `slopvac` crate.
 #[cfg(test)]
 #[path = "../tests/doc_blocks/mod.rs"]
-mod doc_blocks;
+pub(crate) mod doc_blocks;
 
 #[cfg(test)]
 mod tests {

@@ -28,7 +28,7 @@ pub(crate) use not_applied::{
     MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
     notice as content_notice,
 };
-pub(crate) use synced::RunPlugins;
+pub(crate) use synced::{Refused, RunPlugins};
 
 const FILES: [(&str, &str); 26] = [
     (
@@ -267,11 +267,21 @@ impl Catalog {
         Ok(catalog)
     }
 
-    /// The rule sets of this catalogue, the core first. In a catalogue from
-    /// [`Catalog::load`] these are the built-in rules that a plugin rule may not share a local
-    /// id with.
     pub(crate) fn built_in(&self) -> Vec<&RuleSet> {
         self.sets.iter().map(AsRef::as_ref).collect()
+    }
+
+    /// Load the synced plugins in `plugins` against this catalogue's rules, as
+    /// [`Catalog::load_with`] does, and keep nothing.
+    ///
+    /// # Errors
+    /// The refusal of a plugin that does not load, under its own code, with its typed cause.
+    pub(crate) fn check_plugins(
+        &self,
+        plugins: &RunPlugins,
+        reserved: &[String],
+    ) -> Result<(), Refused> {
+        plugins.load_typed(reserved, &self.built_in()).map(drop)
     }
 
     /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule,
