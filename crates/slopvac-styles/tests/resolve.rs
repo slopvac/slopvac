@@ -176,8 +176,8 @@ fn history_records_each_style_in_order() {
     assert_eq!(
         history(&r, &["rules", "core:a"]),
         [
-            ("preset:one".to_owned(), json!("warning")),
-            ("preset:two".to_owned(), json!("off"))
+            ("plugin:core/styles/one.toml".to_owned(), json!("warning")),
+            ("plugin:core/styles/two.toml".to_owned(), json!("off"))
         ]
     );
 }

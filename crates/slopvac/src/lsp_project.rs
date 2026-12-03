@@ -45,7 +45,7 @@ use crate::engine::{
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentLayers, Located, Overrides};
 use crate::lint_terms;
-use crate::rule_catalog::{Catalog, RunPlugins};
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 /// How many directories the config cache holds.
 const MAX_CONFIGS: usize = 256;
@@ -370,8 +370,12 @@ impl Project {
         // The plugins of the project config, loaded through the lock, the store and the trust
         // answers that `slopvac lint` reads (config.md, section 1.3.1).
         let plugins = RunPlugins::of(config.as_deref()).map_err(fallback)?;
-        let catalog =
-            Catalog::load_with(&plugins, &lint_settings::declared_contexts()).map_err(fallback)?;
+        let catalog = Catalog::load_with(
+            &plugins,
+            &lint_settings::declared_contexts(),
+            Purpose::Match,
+        )
+        .map_err(fallback)?;
         let notices = match &config {
             Some(config) => lint_settings::validate_located(config, &catalog)
                 .map_err(|located| Box::new(self.located_failure(config, *located)))?,

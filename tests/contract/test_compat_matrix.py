@@ -329,11 +329,11 @@ def test_a_harness_free_target_does_not_affect_another_target(tmp_path):
     assert [m.counts for m in rust_markers.markers(tmp_path, COMPAT)] == [True]
 
 
-def test_a_conformance_marker_in_a_subdirectory_keeps_counting(tmp_path):
+def test_a_conformance_marker_in_a_subdirectory_does_not_count(tmp_path):
     source = "mod conformance {\n    /// Conformance: N1\n    #[test]\n    fn t() {}\n}\n"
     _write(tmp_path, {"crates/demo/tests/sub/a.rs": source})
     found = rust_markers.markers(tmp_path, rust_markers.CONFORMANCE)
-    assert [m.counts for m in found] == [True]
+    assert [(m.counts, m.why) for m in found] == [(False, _SUBDIR)]
 
 
 # --- a test without a tag ---------------------------------------------------------------------
@@ -526,11 +526,11 @@ _BOTH = (
 )
 
 
-def test_a_blank_line_after_a_tag_counts_for_conformance_and_not_for_compat(tmp_path):
+def test_a_blank_line_after_a_tag_counts_for_neither_tag(tmp_path):
     _write(tmp_path, {"crates/demo/tests/demo.rs": _BOTH})
     conformance = rust_markers.markers(tmp_path, rust_markers.CONFORMANCE)
     preserve = rust_markers.markers(tmp_path, COMPAT)
-    assert ([m.counts for m in conformance], [m.counts for m in preserve]) == ([True], [False])
+    assert ([m.counts for m in conformance], [m.counts for m in preserve]) == ([False], [False])
 
 
 def test_a_crate_that_turns_off_test_discovery_refuses_its_tags(tmp_path):

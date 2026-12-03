@@ -12,6 +12,7 @@
 //! plugin and id, rules by their qualified id, and the checked rules come before the judgement
 //! rules. Lines end in a line feed only.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
@@ -20,6 +21,7 @@ use serde::Serialize;
 use slopvac_engine::{disable_directive, enable_directive};
 use slopvac_fs::{InputKind, MAX_DOCUMENT_BYTES, ReadOptions, WriteOptions};
 use slopvac_messages::Catalog as _;
+use slopvac_model::CategoryName;
 use slopvac_rules::{LoadedCategory, LoadedRule, Match, MatchKind};
 
 use crate::cli_messages::{CliPhrase, IoMessage};
@@ -260,6 +262,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
     };
     let checked = part(false);
     let judgement = part(true);
+    let off = catalog.off_by_default();
     let checked_count: usize = checked.iter().map(|(_, _, r)| r.len()).sum();
     let judgement_count: usize = judgement.iter().map(|(_, _, r)| r.len()).sum();
 
@@ -305,7 +308,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
         enable_directive().into(),
         String::new(),
         "Weight is how much the findings of a category count in the score, before a config \
-         changes it."
+         changes it. A category that a config or style sets to off has weight 0."
             .into(),
         String::new(),
         "## Checked rules".into(),
@@ -313,7 +316,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
         format!("By kind: {}.", kind_counts(&checked)),
         String::new(),
     ]);
-    lines.extend(part_body(&checked));
+    lines.extend(part_body(&checked, off));
     lines.extend([
         "## Judgement rules".into(),
         String::new(),
@@ -322,7 +325,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
             .into(),
         String::new(),
     ]);
-    lines.extend(part_body(&judgement));
+    lines.extend(part_body(&judgement, off));
     let mut doc = lines.join("\n");
     let end = doc.trim_end_matches('\n').len();
     doc.truncate(end);
@@ -441,7 +444,8 @@ fn kind_blurb(kind: MatchKind) -> &'static str {
     }
 }
 
-fn part_body(part: &Part<'_>) -> Vec<String> {
+/// The sections of `part`. A rule of a category in `off` ships off.
+fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
     let mut lines = vec![disable_directive().to_owned(), String::new()];
     for (id, category, rules) in part {
         lines.extend([
@@ -456,7 +460,8 @@ fn part_body(part: &Part<'_>) -> Vec<String> {
         }
         lines.extend([meta, String::new()]);
         for rule in rules {
-            lines.extend(rule_section(rule));
+            let ships_off = off.contains(&CategoryName::of(&rule.id().pack_id(), rule.category()));
+            lines.extend(rule_section(rule, ships_off));
         }
     }
     lines.extend([enable_directive().to_owned(), String::new()]);
@@ -517,7 +522,19 @@ fn reference_line(rule: &LoadedRule) -> Option<String> {
         .map(|u| format!("<{u}>"))
 }
 
-fn rule_section(rule: &LoadedRule) -> Vec<String> {
+/// The level `rule` ships at: its definition's level, or `off` with that level as the one it
+/// reports at once a config turns it on.
+fn ships_as(rule: &LoadedRule, ships_off: bool) -> String {
+    let level = word(&rule.rule().severity);
+    if ships_off {
+        format!("off ({level} when enabled)")
+    } else {
+        level
+    }
+}
+
+/// The section of `rule`.
+fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
     let r = rule.rule();
     let mut lines = vec![
         format!("#### `{}`", rule.id()),
@@ -529,7 +546,7 @@ fn rule_section(rule: &LoadedRule) -> Vec<String> {
             kind_name(rule.kind()),
             kind_blurb(rule.kind())
         ),
-        format!("- **Ships as.** {}", word(&r.severity)),
+        format!("- **Ships as.** {}", ships_as(rule, ships_off)),
         format!("- **Scope.** {}", word(&r.scope)),
     ];
     if r.text_type != slopvac_text::TextType::Any {
@@ -650,5 +667,36 @@ mod tests {
     fn the_fixture_catalog_renders_as_the_hand_written_reference() {
         let want = include_str!("../tests/fixtures/reference/fixture.md");
         assert_eq!(render(&fixture()), want);
+    }
+
+    /// A rule of a category that ships off shows `off` with the level it reports at once
+    /// enabled. The rules of the other categories keep their shipped level.
+    #[test]
+    fn a_rule_that_ships_off_shows_off_and_its_enabled_level() {
+        let off = CategoryName::new("t:abc").expect("a category name");
+        let doc = render(&fixture().with_off_by_default([off].into()));
+        let section = |id: &str| {
+            let start = doc
+                .find(&format!("#### `{id}`"))
+                .expect("the rule has a section");
+            doc[start..]
+                .split("\n- **Scope.**")
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        };
+        assert!(
+            section("t:abc.solo").ends_with("- **Ships as.** off (warning when enabled)"),
+            "{doc}"
+        );
+        assert!(
+            section("t:cat.alpha").ends_with("- **Ships as.** error"),
+            "{doc}"
+        );
+        // The rendering without an off category is the hand-written reference.
+        assert_eq!(
+            render(&fixture()),
+            include_str!("../tests/fixtures/reference/fixture.md")
+        );
     }
 }

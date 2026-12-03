@@ -1164,6 +1164,35 @@ fn a_second_sync_waits_for_the_store_lock_and_then_sees_the_first_result() {
 }
 
 #[test]
+fn callers_that_race_to_create_the_lock_file_of_a_new_store_all_take_the_lock() {
+    // E9: every caller reaches the lock. On macOS, an `openat` with `O_CREAT` that races
+    // another one creating the same name can fail with ENOENT, so a fresh store must not
+    // depend on that call.
+    const ROUNDS: usize = 40;
+    const CALLERS: usize = 8;
+    let data = support::scratch();
+    for round in 0..ROUNDS {
+        let store = Store::new(data.path().join(format!("store-{round}")));
+        let start = std::sync::Barrier::new(CALLERS);
+        let errors: Vec<SyncError> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..CALLERS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        store.lock().err()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().unwrap())
+                .collect()
+        });
+        assert!(errors.is_empty(), "round {round}: {errors:?}");
+    }
+}
+
+#[test]
 fn concurrent_syncs_of_one_store_all_succeed_with_an_intact_tree() {
     let env = Env::new();
     let lock = lock_text(&[local_archive(&env, "style", FILES)]);
@@ -1759,6 +1788,7 @@ mod python {
                 envs: &self.envs,
                 uv: &self.uv,
                 python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &crate::common::FixtureManifests,
             }
         }
 
@@ -1825,6 +1855,7 @@ mod python {
             envs: &envs,
             uv: &uv,
             python_install_dir: Path::new("/nonexistent/uv-python"),
+            manifests: &crate::common::FixtureManifests,
         };
 
         let syncer = Syncer::new(&store, Network::Online(&c), &pol, env.project.path(), &revs);
@@ -2114,6 +2145,7 @@ mod python {
                 envs: &envs,
                 uv: &uv,
                 python_install_dir: Path::new("/nonexistent/uv-python"),
+                manifests: &crate::common::FixtureManifests,
             })
             .sync(&lock)
             .unwrap_err();
@@ -2145,8 +2177,14 @@ mod python {
             ("pylock.toml", EMPTY_LOCK),
         ]);
 
-        let err =
-            status_with_python(&t.env.store(), &t.envs, t.env.project.path(), &t.lock).unwrap_err();
+        let err = status_with_python(
+            &t.env.store(),
+            &t.envs,
+            &crate::common::FixtureManifests,
+            t.env.project.path(),
+            &t.lock,
+        )
+        .unwrap_err();
 
         assert!(
             matches!(
@@ -2166,12 +2204,17 @@ mod python {
         t.sync(Network::Offline, true).unwrap();
         let store = rewriting_store(&t);
 
-        let states: Vec<PythonState> =
-            status_with_python(&store, &t.envs, t.env.project.path(), &t.lock)
-                .unwrap()
-                .into_iter()
-                .map(|p| p.python)
-                .collect();
+        let states: Vec<PythonState> = status_with_python(
+            &store,
+            &t.envs,
+            &crate::common::FixtureManifests,
+            t.env.project.path(),
+            &t.lock,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|p| p.python)
+        .collect();
 
         assert_eq!(
             states,
@@ -2180,11 +2223,17 @@ mod python {
     }
 
     fn python_states(t: &Setup) -> Vec<PythonState> {
-        status_with_python(&t.env.store(), &t.envs, t.env.project.path(), &t.lock)
-            .unwrap()
-            .into_iter()
-            .map(|p| p.python)
-            .collect()
+        status_with_python(
+            &t.env.store(),
+            &t.envs,
+            &crate::common::FixtureManifests,
+            t.env.project.path(),
+            &t.lock,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|p| p.python)
+        .collect()
     }
 
     #[test]
@@ -2456,6 +2505,30 @@ mod cache_reads {
             "{err:?}"
         );
         assert!(c.layer.exists(), "a read-only lookup deleted the blob");
+    }
+
+    /// `blobs` is replaced with a link to a copy of itself. The store refuses the link, rather than
+    /// following it to blobs it never checked the place of (slopvac-8l4.9.111, item 3).
+    #[test]
+    fn a_blobs_directory_replaced_by_a_link_is_refused_not_followed() {
+        let c = cached();
+        let blobs = c.env.data.path().join("slopvac/blobs");
+        let elsewhere = c.env.data.path().join("elsewhere");
+        fs::rename(&blobs, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &blobs).unwrap();
+
+        let err = c.verified(Limits::default()).unwrap_err();
+
+        assert!(
+            matches!(
+                &err,
+                SyncError::CacheUnreadable {
+                    cause: CacheCause::NotRegular,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -3344,6 +3417,336 @@ mod cache_reads {
                 os_code: Some(29),
             }),
             "{err:?}"
+        );
+    }
+
+    /// Packs whose archives the store caches but whose trees are gone, so a sync copies each
+    /// archive to the staging area again, and the lock that names them.
+    fn cached_but_not_installed(env: &Env, count: usize) -> Lockfile {
+        let entries: Vec<String> = (0..count)
+            .map(|i| archive_entry(env, &format!("p{i}"), &[("a.txt", b"honest")]).0)
+            .collect();
+        let lock = lock_text(&entries);
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+        Syncer::new(
+            &env.store(),
+            Network::Offline,
+            &pol,
+            env.project.path(),
+            &revs,
+        )
+        .sync(&lock)
+        .unwrap();
+        slopvac_plugins::extract::evict(&env.data.path().join("slopvac/trees")).unwrap();
+        lock
+    }
+
+    /// `blobs/.tmp` is replaced with a link to a directory outside the store after the sync has
+    /// prepared the store. The copies after that are still made in the staging area the sync
+    /// opened, and none is created through the link (slopvac-8l4.9.111, item 4).
+    #[test]
+    fn a_staging_area_replaced_by_a_link_takes_no_copy_out_of_the_store() {
+        use std::sync::Mutex;
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, 3);
+        let blobs = env.data.path().join("slopvac/blobs");
+        let outside = env.project.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let seen: std::sync::Arc<Mutex<Vec<usize>>> = std::sync::Arc::default();
+        let store = env.store().with_read_observer({
+            let (blobs, outside, seen) =
+                (blobs.clone(), outside.clone(), std::sync::Arc::clone(&seen));
+            std::sync::Arc::new(move |path: &Path| {
+                if !path.starts_with(&blobs) {
+                    return;
+                }
+                let mut seen = seen.lock().unwrap();
+                if seen.is_empty() {
+                    fs::rename(blobs.join(".tmp"), blobs.join(".tmp-held")).unwrap();
+                    std::os::unix::fs::symlink(&outside, blobs.join(".tmp")).unwrap();
+                }
+                seen.push(fs::read_dir(&outside).unwrap().count());
+            })
+        });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+        let result =
+            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen, vec![0, 0, 0], "copies made outside the store");
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        result.unwrap();
+    }
+
+    /// A sync holds no open descriptor per staged archive until install: the number of open
+    /// descriptors is about the same after the last copy as after the first. A lock that names
+    /// hundreds of plugins would otherwise pass the default limit of 256 on macOS
+    /// (slopvac-8l4.9.111, item 5).
+    #[test]
+    fn staged_archives_hold_no_descriptor_until_install() {
+        use std::sync::Mutex;
+        const PACKS: usize = 48;
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, PACKS);
+        let blobs = env.data.path().join("slopvac/blobs");
+        let open: std::sync::Arc<Mutex<Vec<usize>>> = std::sync::Arc::default();
+        let store = env.store().with_read_observer({
+            let (blobs, open) = (blobs.clone(), std::sync::Arc::clone(&open));
+            std::sync::Arc::new(move |path: &Path| {
+                if path.starts_with(&blobs) {
+                    let count = fs::read_dir("/dev/fd").unwrap().count();
+                    open.lock().unwrap().push(count);
+                }
+            })
+        });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+        Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+            .sync(&lock)
+            .unwrap();
+        let open = open.lock().unwrap().clone();
+        assert_eq!(open.len(), PACKS, "{open:?}");
+        let (first, last) = (open[0], open[PACKS - 1]);
+        assert!(
+            last < first + PACKS / 2,
+            "{first} descriptors after the first copy, {last} after the last"
+        );
+    }
+
+    /// The staged copies in `staging`.
+    fn copies_in(staging: &Path) -> Vec<PathBuf> {
+        fs::read_dir(staging)
+            .map(|entries| {
+                entries
+                    .map(|e| e.unwrap().path())
+                    .filter(|p| {
+                        p.file_name()
+                            .unwrap()
+                            .to_string_lossy()
+                            .starts_with(".copy-")
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// A staged copy is replaced by a FIFO after it was made. The install reopens it without
+    /// blocking and refuses it as not a regular file, instead of hanging with the store lock
+    /// held (#924 review).
+    #[test]
+    fn a_fifo_in_place_of_a_staged_copy_is_refused_without_hanging() {
+        use std::sync::mpsc::channel;
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, 1);
+        let blobs = env.data.path().join("slopvac/blobs");
+        let store = env.store().with_read_observer({
+            let blobs = blobs.clone();
+            std::sync::Arc::new(move |path: &Path| {
+                if !path.starts_with(&blobs) {
+                    return;
+                }
+                for copy in copies_in(&blobs.join(".tmp")) {
+                    fs::remove_file(&copy).unwrap();
+                    let made = std::process::Command::new("mkfifo")
+                        .arg(&copy)
+                        .status()
+                        .unwrap();
+                    assert!(made.success());
+                }
+            })
+        });
+        let (done_tx, done_rx) = channel();
+        let project = env.project.path().to_owned();
+        let revs = env.revocations(NOW);
+        std::thread::spawn(move || {
+            let pol = KeyPolicy::default();
+            let result = Syncer::new(&store, Network::Offline, &pol, &project, &revs).sync(&lock);
+            let _ = done_tx.send(result.map(drop));
+        });
+
+        let result = done_rx
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the sync hung on a FIFO");
+
+        assert!(
+            matches!(
+                &result,
+                Err(SyncError::CacheUnreadable {
+                    cause: CacheCause::NotRegular,
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+    }
+
+    /// A staged copy whose bytes change after it was checked is refused at install.
+    #[test]
+    fn a_staged_copy_changed_after_its_check_is_refused() {
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, 1);
+        let blobs = env.data.path().join("slopvac/blobs");
+        let store = env.store().with_read_observer({
+            let blobs = blobs.clone();
+            std::sync::Arc::new(move |path: &Path| {
+                if path.starts_with(&blobs) {
+                    for copy in copies_in(&blobs.join(".tmp")) {
+                        fs::write(&copy, b"swapped").unwrap();
+                    }
+                }
+            })
+        });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+
+        let result =
+            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+
+        assert!(
+            matches!(&result, Err(SyncError::DigestMismatch { .. })),
+            "{result:?}"
+        );
+        assert_eq!(copies_in(&blobs.join(".tmp")), Vec::<PathBuf>::new());
+    }
+
+    /// Sync A has made its first copy when `blobs/.tmp` is moved aside and made again, and
+    /// sync B, on a clone of the same store, then prepares the store and is about to block on the
+    /// store lock. A's later copies still go into the staging directory that A opened under its
+    /// lock, never into the one B would open, and A removes every copy from where it made it. B
+    /// finishes once A releases the lock (#924 review).
+    #[test]
+    fn each_sync_stages_only_through_the_staging_handle_of_its_own_lock() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc::channel;
+        use std::sync::{Arc, Mutex};
+        type Joined = std::thread::JoinHandle<Result<(), String>>;
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, 3);
+        let blobs = env.data.path().join("slopvac/blobs");
+        let (aside, fresh) = (blobs.join(".tmp-a"), blobs.join(".tmp"));
+        let a_thread = std::thread::current().id();
+        let (asked_tx, asked_rx) = channel::<()>();
+        let asked_tx = Arc::new(Mutex::new(asked_tx));
+        let moved = Arc::new(AtomicBool::new(false));
+        let in_fresh: Arc<Mutex<Vec<usize>>> = Arc::default();
+        let b_thread: Arc<Mutex<Option<Joined>>> = Arc::default();
+        // Called after the store is prepared, right before the call that blocks on the lock.
+        let base = env.store().with_lock_hook({
+            let asked_tx = Arc::clone(&asked_tx);
+            Arc::new(move || {
+                if std::thread::current().id() != a_thread {
+                    let _ = asked_tx.lock().unwrap().send(());
+                }
+            })
+        });
+        // B is a clone of the same store, made before A's observer is added.
+        let b_slot = Mutex::new(Some(base.clone()));
+        let store = base.with_read_observer({
+            let (blobs, aside, fresh) = (blobs.clone(), aside.clone(), fresh.clone());
+            let (moved, in_fresh) = (Arc::clone(&moved), Arc::clone(&in_fresh));
+            let b_thread = Arc::clone(&b_thread);
+            let project = env.project.path().to_owned();
+            let revs = env.revocations(NOW);
+            let lock = lock.clone();
+            let asked_rx = Mutex::new(Some(asked_rx));
+            Arc::new(move |path: &Path| {
+                if std::thread::current().id() != a_thread || !path.starts_with(&blobs) {
+                    return;
+                }
+                if moved.swap(true, Ordering::SeqCst) {
+                    in_fresh.lock().unwrap().push(copies_in(&fresh).len());
+                    return;
+                }
+                fs::rename(&fresh, &aside).unwrap();
+                fs::create_dir(&fresh).unwrap();
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    fs::set_permissions(&fresh, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+                let b = b_slot.lock().unwrap().take().expect("sync B's store");
+                let (project, revs, lock) = (project.clone(), revs.clone(), lock.clone());
+                *b_thread.lock().unwrap() = Some(std::thread::spawn(move || {
+                    let pol = KeyPolicy::default();
+                    Syncer::new(&b, Network::Offline, &pol, &project, &revs)
+                        .sync(&lock)
+                        .map(drop)
+                        .map_err(|e| format!("{e:?}"))
+                }));
+                // B has prepared the store and is about to block on the lock A holds.
+                let rx = asked_rx.lock().unwrap().take().unwrap();
+                rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap();
+            })
+        });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+
+        Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs)
+            .sync(&lock)
+            .unwrap();
+        let b = b_thread.lock().unwrap().take().expect("sync B was started");
+        let b = b.join().unwrap();
+
+        assert_eq!(
+            *in_fresh.lock().unwrap(),
+            vec![0, 0],
+            "copies went into B's staging"
+        );
+        assert_eq!(
+            copies_in(&aside),
+            Vec::<PathBuf>::new(),
+            "A left copies behind"
+        );
+        assert_eq!(b, Ok(()), "sync B failed after A released the lock");
+    }
+
+    /// The store root is replaced by a copy of itself while the sync waits for the store lock.
+    /// The sync stages through the root it locked, never through the new one (#924 review).
+    #[test]
+    fn a_store_root_replaced_while_waiting_for_the_lock_takes_no_copy_into_the_new_root() {
+        use std::sync::{Arc, Mutex};
+        let env = Env::new();
+        let lock = cached_but_not_installed(&env, 3);
+        let root = env.data.path().join("slopvac");
+        let old = env.data.path().join("slopvac-old");
+        let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
+        let store = env
+            .store()
+            .with_lock_hook({
+                let (root, old) = (root.clone(), old.clone());
+                Arc::new(move || {
+                    fs::rename(&root, &old).unwrap();
+                    let copied = std::process::Command::new("cp")
+                        .arg("-Rp")
+                        .arg(&old)
+                        .arg(&root)
+                        .status()
+                        .unwrap();
+                    assert!(copied.success());
+                })
+            })
+            .with_read_observer({
+                let (root, old, seen) = (root.clone(), old.clone(), Arc::clone(&seen));
+                Arc::new(move |path: &Path| {
+                    if path.starts_with(root.join("blobs")) {
+                        seen.lock().unwrap().push((
+                            copies_in(&root.join("blobs/.tmp")).len(),
+                            copies_in(&old.join("blobs/.tmp")).len(),
+                        ));
+                    }
+                })
+            });
+        let revs = env.revocations(NOW);
+        let pol = KeyPolicy::default();
+
+        let result =
+            Syncer::new(&store, Network::Offline, &pol, env.project.path(), &revs).sync(&lock);
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![(0, 1), (0, 2), (0, 3)],
+            "(copies in the new root, copies in the locked root) at each blob read"
         );
     }
 }

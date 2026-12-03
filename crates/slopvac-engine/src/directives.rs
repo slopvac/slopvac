@@ -163,6 +163,14 @@ impl<'a> Lines<'a> {
         self.spans[line - 1].0
     }
 
+    /// The byte offset where `line` starts, or the length of the source for a line past the
+    /// last one, such as the empty line after a final terminator.
+    pub(crate) fn start_or_end(&self, line: usize) -> usize {
+        line.checked_sub(1)
+            .and_then(|i| self.spans.get(i))
+            .map_or(self.source.len(), |&(start, _)| start)
+    }
+
     /// The one-based line holding `offset`.
     pub(crate) fn line_of(&self, offset: usize) -> usize {
         self.spans

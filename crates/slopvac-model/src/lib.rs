@@ -20,6 +20,7 @@ mod schema;
 mod source;
 mod span;
 mod values;
+mod whole;
 
 pub use edit::{Edit, EditError, apply_edits};
 pub use ids::{

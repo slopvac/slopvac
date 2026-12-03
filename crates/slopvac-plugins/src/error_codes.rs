@@ -334,7 +334,7 @@ pub(crate) fn rpc_code_name(number: i64) -> &'static str {
 /// of the `slopvac` crate.
 #[cfg(test)]
 #[path = "../tests/doc_blocks/mod.rs"]
-mod doc_blocks;
+pub(crate) mod doc_blocks;
 
 #[cfg(test)]
 mod tests {
@@ -415,6 +415,8 @@ mod tests {
     #[case::indented_once(" ## 11. Next")]
     #[case::indented_three("   ## 11. Next")]
     #[case::level_one("# Appendix")]
+    #[case::closing_hashes("## 11. Next ##")]
+    #[case::tab_after_the_opener("##\t11. Next")]
     fn a_heading_that_ends_section_10_hides_the_rows_after_it(#[case] heading: &str) {
         let doc = format!(
             "# P\n\n## 10. Error codes\n{GOOD_BLOCKS}{heading}\n| -32020 | `later` | Another table. |\n"
@@ -430,10 +432,68 @@ mod tests {
         assert!(refused(&doc), "{doc}");
     }
 
+    /// A line that only looks like a heading, in a `CommonMark` context that makes it text, code
+    /// or HTML, does not end section 10, so the row after it is still a stray row.
+    #[rstest]
+    #[case::no_space_after_the_hashes("##11. Next\n")]
+    #[case::in_a_fence("```text\n## 11. Next\n```\n")]
+    #[case::in_a_multi_line_comment("<!-- a note\n## 11. Next\n-->\n")]
+    #[case::in_an_html_block("<div>\n## 11. Next\n</div>\n\n")]
+    fn a_line_that_is_not_a_heading_does_not_end_section_10(#[case] text: &str) {
+        let doc = format!(
+            "# P\n\n## 10. Error codes\n{GOOD_BLOCKS}{text}| -32020 | `still` | In section 10. |\n"
+        );
+        assert!(refused(&doc), "{doc}");
+    }
+
+    /// Only a heading at the top level of the document ends section 10. A heading inside a
+    /// block quote or a list item belongs to that container, so the row after the container
+    /// is still a stray row of section 10.
+    #[rstest]
+    #[case::in_a_block_quote("> ## 11. Example\n\n")]
+    #[case::in_a_list_item("- ## 11. Example\n\n")]
+    #[case::in_an_ordered_list_item("1. # Example\n\n")]
+    #[case::in_a_list_item_in_a_block_quote("> - ## 11. Example\n\n")]
+    fn a_heading_inside_a_container_does_not_end_section_10(#[case] text: &str) {
+        let doc = format!(
+            "# P\n\n## 10. Error codes\n{GOOD_BLOCKS}{text}| -32020 | `still` | In section 10. |\n## 11. Security\n"
+        );
+        assert_eq!(
+            rows_outside_blocks(&doc),
+            ["| -32020 | `still` | In section 10. |"]
+        );
+    }
+
+    #[rstest]
+    #[case::closing_hashes("## 10. Error codes ##")]
+    #[case::tab_after_the_opener("##\t10. Error codes")]
+    #[case::trailing_tab("## 10. Error codes\t")]
+    #[case::tab_before_the_closing_hashes("## 10. Error codes\t##")]
+    #[case::tab_after_the_closing_hashes("## 10. Error codes ##\t")]
+    #[case::setext_heading("10\\. Error codes\n---")]
+    fn a_heading_with_the_exact_title_opens_section_10(#[case] heading: &str) {
+        let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
+        assert!(!refused(&doc), "{doc}");
+    }
+
     #[rstest]
     #[case::old("## 10. Error codes (old)")]
     #[case::suffix("## 10. Error codes and more")]
     #[case::other_level("### 10. Error codes")]
+    #[case::hash_kept_in_the_title("## 10. Error codes#")]
+    #[case::escaped_closing_hashes("## 10. Error codes \\##")]
+    #[case::setext_heading_with_hashes("10\\. Error codes\t##\n---")]
+    #[case::setext_heading_split_by_a_soft_break("10\\. Error co\ndes\n---")]
+    #[case::setext_heading_split_by_a_hard_break("10\\. Error co\\\ndes\n---")]
+    #[case::setext_heading_split_by_a_bare_cr("10\\. Error co\rdes\n---")]
+    #[case::setext_heading_over_two_lines("10\\. Error\ncodes\n---")]
+    #[case::setext_heading_with_a_split_code_span("10\\. `Error\ncodes`\n---")]
+    #[case::no_space_after_the_hashes("##10. Error codes")]
+    #[case::non_breaking_space("## 10. Error codes\u{a0}")]
+    #[case::in_a_fence("```text\n## 10. Error codes\n```")]
+    #[case::in_a_multi_line_comment("<!-- a note\n## 10. Error codes\n-->")]
+    #[case::in_a_block_quote("> ## 10. Error codes")]
+    #[case::in_a_list_item("- ## 10. Error codes")]
     fn a_heading_that_only_keeps_the_prefix_is_not_section_10(#[case] heading: &str) {
         let doc = format!("# P\n\n{heading}\n{GOOD_BLOCKS}## 11. Security\n");
         assert!(refused(&doc), "{doc}");
@@ -460,6 +520,15 @@ mod tests {
     )]
     #[case::before_the_blocks(
         "## 10. Error codes\n| -2 | `b` | extra |\n<!-- generated:rpc-codes begin -->\n| -1 | `a` | m |\n<!-- generated:rpc-codes end -->\n## 11. Security\n"
+    )]
+    #[case::bare_cr_before_the_next_heading(
+        "## 10. Error codes\n<!-- generated:rpc-codes begin -->\n| -1 | `a` | m |\n<!-- generated:rpc-codes end -->\n| -2 | `b` | extra |\r## 11. Security\n"
+    )]
+    #[case::bare_cr_line_endings(
+        "## 10. Error codes\r<!-- generated:rpc-codes begin -->\r| -1 | `a` | m |\r<!-- generated:rpc-codes end -->\r| -2 | `b` | extra |\r## 11. Security\r"
+    )]
+    #[case::crlf_line_endings(
+        "## 10. Error codes\r\n<!-- generated:rpc-codes begin -->\r\n| -1 | `a` | m |\r\n<!-- generated:rpc-codes end -->\r\n| -2 | `b` | extra |\r\n## 11. Security\r\n"
     )]
     fn a_row_outside_the_blocks_is_reported(#[case] doc: &str) {
         let doc = format!("# P\n\n{doc}");
@@ -550,6 +619,14 @@ mod tests {
     #[test]
     fn a_marker_inside_a_fence_is_not_a_marker() {
         let doc = "# P\n\n## 10. Error codes\n```md\n<!-- generated:rpc-codes begin -->\n```\n";
+        assert_eq!(rows_outside_blocks(doc), Vec::<String>::new());
+    }
+
+    /// A comment ends at the first line that holds `-->`, so a marker line inside one is
+    /// part of the comment and opens no block.
+    #[test]
+    fn a_marker_inside_a_multi_line_comment_is_not_a_marker() {
+        let doc = "# P\n\n## 10. Error codes\n<!-- a note\n<!-- generated:rpc-codes begin -->\n";
         assert_eq!(rows_outside_blocks(doc), Vec::<String>::new());
     }
 

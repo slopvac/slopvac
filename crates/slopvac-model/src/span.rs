@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::schema::x_extensions;
+use crate::whole::whole;
 
 /// Half-open range `[start, end)` of byte offsets into the original file bytes.
 ///
@@ -26,7 +27,9 @@ pub struct Span {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "Span", transform = x_extensions)]
 struct SpanRepr {
+    #[serde(deserialize_with = "whole")]
     start: usize,
+    #[serde(deserialize_with = "whole")]
     end: usize,
 }
 
@@ -110,8 +113,10 @@ pub struct LineCol {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "LineCol", extend("additionalProperties" = false))]
 struct LineColRepr {
+    #[serde(deserialize_with = "whole")]
     #[schemars(range(min = 1))]
     line: usize,
+    #[serde(deserialize_with = "whole")]
     #[schemars(range(min = 1))]
     column: usize,
 }

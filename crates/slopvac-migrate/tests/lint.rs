@@ -5,6 +5,8 @@ mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use slopvac_migrate::{
@@ -326,4 +328,76 @@ fn the_lint_uses_the_genre_the_settings_declare(
         .find(|f| f.rule == "core:docs-discipline.history-internal-reference")
         .map_or(0, |f| f.count);
     assert_eq!(count, expected, "{findings:?}");
+}
+
+/// A deferred linter over the `orwell` category that counts how often its rule sets are built.
+fn counting_linter() -> (EngineLinter, Arc<AtomicUsize>) {
+    let built = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&built);
+    let category = json!({
+        "schema_version": 3, "id": "orwell", "title": "t", "description": "d",
+        "rules": [stale_figure()]
+    });
+    let linter = EngineLinter::deferred(
+        Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            RuleSet::from_sources(
+                &PackId::new("core").unwrap(),
+                [(PathBuf::from("orwell.json"), category.to_string())],
+                &CompileOptions::default(),
+            )
+            .map(|set| vec![set])
+            .map_err(|e| Error::Lint(e.to_string()))
+        }),
+        Box::new(support::NoConfig),
+    );
+    (linter, built)
+}
+
+fn migrate_with(linter: &EngineLinter, root: &Path, flags: &[&str]) -> i32 {
+    let cache = tempfile::tempdir().unwrap();
+    let mut args = vec!["migrate", root.to_str().unwrap()];
+    args.extend_from_slice(flags);
+    let m = command().get_matches_from(args);
+    run(
+        &m,
+        linter,
+        "",
+        cache.path(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+#[test]
+fn a_restore_builds_no_rule_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    let (linter, built) = counting_linter();
+
+    migrate_with(&linter, dir.path(), &["--restore"]);
+
+    assert_eq!(built.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn an_empty_plan_builds_no_rule_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", "Plain text.\n");
+    let (linter, built) = counting_linter();
+
+    assert_eq!(migrate_with(&linter, dir.path(), &[]), 0);
+
+    assert_eq!(built.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_plan_that_lints_builds_the_rule_sets_once() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "doc.md", BETWEEN_PARAGRAPHS);
+    let (linter, built) = counting_linter();
+
+    assert_eq!(migrate_with(&linter, dir.path(), &[]), 0);
+
+    // The before and after sides share one build.
+    assert_eq!(built.load(Ordering::SeqCst), 1);
 }

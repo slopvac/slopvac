@@ -110,6 +110,9 @@ severity = "off"
 [categories.ste-words]
 severity = "off"
 
+[categories.terms]
+severity = "off"
+
 [rules]
 "ai-tells-structure.contrastive-inversion-frames" = "suggestion"
 "ai-tells-structure.contrastive-appositive" = "off"

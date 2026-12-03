@@ -10,7 +10,14 @@ filter = "binary_id(slopvac-engine::accuracy) & test(=accuracy::no_rule_regresse
 threads-required = "num-cpus"
 
 # Timing-sensitive budget tests (module prefix `perf_budget::`) are noisy on the
-# shared matrix runners. They run only under the `perf` profile, serially.
+# shared matrix runners. The `ci` profile leaves them out. The `perf` profile and
+# the release gate's `perf-budgets` item (default profile) run them one at a time,
+# each with the whole machine.
+[[profile.default.overrides]]
+filter = "test(/^perf_budget::/)"
+test-group = "perf-serial"
+threads-required = "num-cpus"
+
 [test-groups]
 perf-serial = { max-threads = 1 }
 
@@ -34,9 +41,12 @@ path = "junit.xml"
 fail-fast = false
 retries = 0
 failure-output = "immediate-final"
+# Each test prints its measured ratios; keep them in the log of a passing run.
+success-output = "final"
 slow-timeout = { period = "120s", terminate-after = 5 }
 default-filter = "test(/^perf_budget::/)"
 
 [[profile.perf.overrides]]
 filter = "test(/^perf_budget::/)"
 test-group = "perf-serial"
+threads-required = "num-cpus"

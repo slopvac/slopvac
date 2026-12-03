@@ -2,7 +2,7 @@
 """Delete old versions of the OCI client CI package on GHCR.
 
 The `oci-live` workflow pushes scratch artifacts to ghcr.io/slopvac/oci-client-ci and
-this script, run weekly by the same workflow, removes the versions older than a cutoff
+this script, run nightly by the same workflow, removes the versions older than a cutoff
 (14 days by default). It never touches a version that carries a tag with the given keep
 prefix, which is how the running workflow names what it has just pushed.
 

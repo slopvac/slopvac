@@ -61,14 +61,19 @@ tar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 tracing.workspace = true
 unicode-normalization.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+# The line index of the shared `doc_blocks` scanner, which docs/engineering.md names.
+frontmatter-spans.workspace = true
 jsonschema.workspace = true
 minisign.workspace = true
+# Counts the tables that section 5.1 of plugin-protocol.md renders, in the method-table test.
+pulldown-cmark.workspace = true
 rstest.workspace = true
 rustls.workspace = true
 # Enables `test-support` for this package's own test and doc builds.

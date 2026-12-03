@@ -338,7 +338,7 @@ pub struct TokensMatch {
     pub match_all_caps: bool,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<TokensMatch>,
 }
 
 /// A PCRE2 regular expression.
@@ -369,7 +369,7 @@ pub struct PatternMatch {
     pub match_all_caps: bool,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<PatternMatch>,
 }
 
 #[allow(
@@ -380,10 +380,28 @@ fn non_empty_placeholders<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<BTreeMap<PlaceholderName, PlaceholderSource>>, D::Error> {
     let map = BTreeMap::deserialize(deserializer)?;
+    check_placeholders(&map).map_err(de::Error::custom)?;
+    Ok(Some(map))
+}
+
+#[allow(
+    clippy::zero_sized_map_values,
+    reason = "`PlaceholderSource` gains variants when a second source appears"
+)]
+fn check_placeholders(map: &BTreeMap<PlaceholderName, PlaceholderSource>) -> Result<(), String> {
     if map.is_empty() {
-        Err(de::Error::custom("placeholders must name at least one"))
+        Err("placeholders must name at least one".into())
     } else {
-        Ok(Some(map))
+        Ok(())
+    }
+}
+
+impl PatternMatch {
+    /// The check a file's `placeholders` map passes on read: it names at least one.
+    fn check(&self) -> Result<(), String> {
+        self.placeholders
+            .as_ref()
+            .map_or(Ok(()), check_placeholders)
     }
 }
 
@@ -393,6 +411,22 @@ fn non_empty_placeholders<'de, D: Deserializer<'de>>(
 pub struct Substitutions(Vec<(Pcre2Pattern, String)>);
 
 impl Substitutions {
+    /// Wrap entries built in code, under the rules a file's map obeys: at least one entry and
+    /// no key twice. The order is kept.
+    ///
+    /// # Errors
+    /// The list is empty, or a key appears twice.
+    pub fn new(entries: Vec<(Pcre2Pattern, String)>) -> Result<Self, ValueError> {
+        if entries.is_empty() {
+            return Err(ValueError::new("substitutions", "no entry"));
+        }
+        let mut seen: HashSet<&Pcre2Pattern> = HashSet::with_capacity(entries.len());
+        if let Some((key, _)) = entries.iter().find(|(k, _)| !seen.insert(k)) {
+            return Err(ValueError::new("substitution key", key.as_str()));
+        }
+        Ok(Self(entries))
+    }
+
     /// The entries in file order.
     #[must_use]
     pub fn entries(&self) -> &[(Pcre2Pattern, String)] {
@@ -474,7 +508,21 @@ pub struct SubstitutionMatch {
     pub match_all_caps: bool,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<SubstitutionMatch>,
+}
+
+impl SubstitutionMatch {
+    /// A substitution match built in code. It does not report a match written entirely in
+    /// capitals, the file default.
+    #[must_use]
+    pub const fn new(substitutions: Substitutions, ignore_case: bool) -> Self {
+        Self {
+            substitutions,
+            ignore_case,
+            match_all_caps: false,
+            ext: Extensions::new(),
+        }
+    }
 }
 
 /// A counted measurement compared with a threshold. The finding fires when `measured
@@ -492,7 +540,7 @@ pub struct MetricMatch {
     pub comparison: Comparison,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<MetricMatch>,
 }
 
 /// A block-level shape check implemented by the engine and selected by name.
@@ -504,7 +552,7 @@ pub struct StructureMatch {
     pub check: Slug,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<StructureMatch>,
 }
 
 /// Report text that is not written in the named capitalization style. New in 3.0: 2.x
@@ -524,7 +572,7 @@ pub struct CapitalizationMatch {
     pub allowed_words: Option<UniqueVec<NonEmptyString>>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<CapitalizationMatch>,
 }
 
 /// A part-of-speech keyed controlled-vocabulary lookup selected by name (STE rule 1.2).
@@ -536,7 +584,7 @@ pub struct VocabularyMatch {
     pub check: Slug,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<VocabularyMatch>,
 }
 
 /// A check no linter can run. Carried so writing and review guidance read one source. Never
@@ -549,7 +597,7 @@ pub struct JudgementMatch {
     pub question: NonEmptyString,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<JudgementMatch>,
 }
 
 /// The kind of a [`Match`], for filtering rules.
@@ -663,19 +711,28 @@ struct ContextGateFields {
     skip: Option<UniqueVec<ContextTag>>,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<ContextGateFields>,
 }
 
 impl TryFrom<ContextGateFields> for ContextGate {
     type Error = String;
     fn try_from(f: ContextGateFields) -> Result<Self, String> {
-        if f.only.is_none() && f.skip.is_none() {
-            return Err("contexts must set `only` or `skip`".into());
-        }
-        Ok(Self {
+        let gate = Self {
             only: f.only,
             skip: f.skip,
-        })
+        };
+        gate.check()?;
+        Ok(gate)
+    }
+}
+
+impl ContextGate {
+    /// The check a file's `contexts` passes on read: it sets `only` or `skip`.
+    fn check(&self) -> Result<(), String> {
+        if self.only.is_none() && self.skip.is_none() {
+            return Err("contexts must set `only` or `skip`".into());
+        }
+        Ok(())
     }
 }
 
@@ -704,19 +761,28 @@ struct AppliesToFields {
     genres: Option<UniqueVec<GenreId, 1>>,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<AppliesToFields>,
 }
 
 impl TryFrom<AppliesToFields> for AppliesTo {
     type Error = String;
     fn try_from(f: AppliesToFields) -> Result<Self, String> {
-        if f.modes.is_none() && f.genres.is_none() {
-            return Err("applies_to must set `modes` or `genres`".into());
-        }
-        Ok(Self {
+        let applies = Self {
             modes: f.modes,
             genres: f.genres,
-        })
+        };
+        applies.check()?;
+        Ok(applies)
+    }
+}
+
+impl AppliesTo {
+    /// The check a file's `applies_to` passes on read: it sets `modes` or `genres`.
+    fn check(&self) -> Result<(), String> {
+        if self.modes.is_none() && self.genres.is_none() {
+            return Err("applies_to must set `modes` or `genres`".into());
+        }
+        Ok(())
     }
 }
 
@@ -745,7 +811,20 @@ pub struct Exception {
     pub description: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Exception>,
+}
+
+impl Exception {
+    /// An exception built in code: a name, and the detector that drops the finding itself.
+    #[must_use]
+    pub const fn new(name: Slug, detector: Option<Slug>) -> Self {
+        Self {
+            name,
+            detector,
+            description: None,
+            ext: Extensions::new(),
+        }
+    }
 }
 
 /// Expected finding count, or an inclusive range.
@@ -787,13 +866,22 @@ struct WantRangeFields {
 impl TryFrom<WantRangeFields> for WantRange {
     type Error = String;
     fn try_from(f: WantRangeFields) -> Result<Self, String> {
-        if f.min.is_none() && f.max.is_none() {
-            return Err("a range needs `min` or `max`".into());
-        }
-        Ok(Self {
+        let range = Self {
             min: f.min,
             max: f.max,
-        })
+        };
+        range.check()?;
+        Ok(range)
+    }
+}
+
+impl WantRange {
+    /// The check a file's range passes on read: it sets `min` or `max`.
+    fn check(&self) -> Result<(), String> {
+        if self.min.is_none() && self.max.is_none() {
+            return Err("a range needs `min` or `max`".into());
+        }
+        Ok(())
     }
 }
 
@@ -850,26 +938,44 @@ struct CaseFields {
     note: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<CaseFields>,
 }
 
 impl TryFrom<CaseFields> for Case {
     type Error = String;
     fn try_from(f: CaseFields) -> Result<Self, String> {
-        let empty = |l: &Option<Vec<NonEmptyString>>| l.as_ref().is_some_and(Vec::is_empty);
-        if empty(&f.contains) || empty(&f.absent) {
-            return Err("`contains` and `absent` need at least one string".into());
-        }
-        if f.want.is_none() && f.contains.is_none() && f.absent.is_none() {
-            return Err("a case needs `want`, `contains` or `absent`".into());
-        }
-        Ok(Self {
+        let case = Self {
             input: f.input,
             want: f.want,
             contains: f.contains,
             absent: f.absent,
             note: f.note,
-        })
+        };
+        case.check_lists()?;
+        Ok(case)
+    }
+}
+
+impl Case {
+    /// The checks a file's case passes on read: `contains` and `absent` are not empty, and
+    /// one of `want`, `contains` and `absent` is set.
+    fn check_lists(&self) -> Result<(), String> {
+        let empty = |l: &Option<Vec<NonEmptyString>>| l.as_ref().is_some_and(Vec::is_empty);
+        if empty(&self.contains) || empty(&self.absent) {
+            return Err("`contains` and `absent` need at least one string".into());
+        }
+        if self.want.is_none() && self.contains.is_none() && self.absent.is_none() {
+            return Err("a case needs `want`, `contains` or `absent`".into());
+        }
+        Ok(())
+    }
+
+    /// [`Case::check_lists`] and the range check of `want`.
+    fn check(&self) -> Result<(), String> {
+        if let Some(Want::Range(range)) = &self.want {
+            range.check()?;
+        }
+        self.check_lists()
     }
 }
 
@@ -897,7 +1003,20 @@ pub struct Example {
     pub note: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Example>,
+}
+
+impl Example {
+    /// An example built in code: the text the rule flags and the fixed text.
+    #[must_use]
+    pub const fn new(bad: String, good: Option<String>) -> Self {
+        Self {
+            bad,
+            good,
+            note: None,
+            ext: Extensions::new(),
+        }
+    }
 }
 
 /// Where the rule's idea comes from, so a reader can argue with it. Not the runtime
@@ -938,7 +1057,26 @@ pub struct Citation {
     pub note: Option<String>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Citation>,
+}
+
+impl Citation {
+    /// A citation built in code, with no Orwell reference and no link.
+    #[must_use]
+    pub const fn new(
+        source: NonEmptyString,
+        ste_ref: Option<SteRef>,
+        note: Option<String>,
+    ) -> Self {
+        Self {
+            source,
+            ste_ref,
+            orwell_ref: None,
+            url: None,
+            note,
+            ext: Extensions::new(),
+        }
+    }
 }
 
 fn default_text_type() -> slopvac_text::TextType {
@@ -1076,6 +1214,51 @@ impl Rule {
     pub fn exceptions(&self) -> &[Exception] {
         self.exceptions.as_ref().map_or(&[], UniqueVec::as_slice)
     }
+
+    /// The checks a rule file passes on read that the Rust types do not enforce, so a rule
+    /// built in code obeys them too. Reading a file runs each one where its value is read, with
+    /// the same message; this runs them all on a built rule.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        check_judgement(
+            &self.match_,
+            Some(self.severity),
+            self.exceptions.as_ref(),
+            self.cases.as_deref(),
+        )?;
+        if let Match::Pattern(pattern) = &self.match_ {
+            pattern.check()?;
+        }
+        if let Some(contexts) = &self.contexts {
+            contexts.check()?;
+        }
+        if let Some(applies_to) = &self.applies_to {
+            applies_to.check()?;
+        }
+        self.cases().iter().try_for_each(Case::check)
+    }
+}
+
+/// A judgement rule is a suggestion and declares no exceptions or cases. A file may leave the
+/// severity out.
+fn check_judgement(
+    match_: &Match,
+    severity: Option<Severity>,
+    exceptions: Option<&UniqueVec<Exception>>,
+    cases: Option<&[Case]>,
+) -> Result<(), String> {
+    if !matches!(match_, Match::Judgement(_)) {
+        return Ok(());
+    }
+    if severity.is_some_and(|s| s != Severity::Suggestion) {
+        return Err("a judgement rule's severity must be `suggestion`".into());
+    }
+    if exceptions.is_some_and(|e| !e.is_empty()) {
+        return Err("a judgement rule declares no exceptions".into());
+    }
+    if cases.is_some_and(|c| !c.is_empty()) {
+        return Err("a judgement rule declares no cases".into());
+    }
+    Ok(())
 }
 
 /// A [`Rule`] as read: `severity` may be absent, and a judgement rule then gets `suggestion`.
@@ -1129,26 +1312,24 @@ struct RuleFields {
     citation: Citation,
     #[serde(flatten)]
     #[schemars(skip)]
-    _ext: Extensions,
+    _ext: Extensions<RuleFields>,
 }
 
 impl TryFrom<RuleFields> for Rule {
     type Error = String;
     fn try_from(f: RuleFields) -> Result<Self, String> {
+        check_judgement(
+            &f.match_,
+            f.severity,
+            f.exceptions.as_ref(),
+            f.cases.as_deref(),
+        )?;
         let judgement = matches!(f.match_, Match::Judgement(_));
-        let severity = match (judgement, f.severity) {
-            (true, None | Some(Severity::Suggestion)) => Severity::Suggestion,
-            (true, Some(_)) => {
-                return Err("a judgement rule's severity must be `suggestion`".into());
-            }
-            (false, s) => s.unwrap_or(Severity::Warning),
-        };
-        if judgement && f.exceptions.as_ref().is_some_and(|e| !e.is_empty()) {
-            return Err("a judgement rule declares no exceptions".into());
-        }
-        if judgement && f.cases.as_ref().is_some_and(|c| !c.is_empty()) {
-            return Err("a judgement rule declares no cases".into());
-        }
+        let severity = f.severity.unwrap_or(if judgement {
+            Severity::Suggestion
+        } else {
+            Severity::Warning
+        });
         Ok(Self {
             schema_version: f.schema_version,
             id: f.id,
@@ -1265,5 +1446,29 @@ pub struct Category {
     pub rules: Vec<Rule>,
     #[serde(flatten)]
     #[schemars(skip)]
-    ext: Extensions,
+    ext: Extensions<Category>,
+}
+
+impl Category {
+    /// A category built in code, at weight 1 with no budget and no genres. Set the public
+    /// `weight`, `max_per_100_words` and `recommended_for` fields to change those.
+    #[must_use]
+    pub const fn new(
+        id: CategoryId,
+        title: NonEmptyString,
+        description: NonEmptyString,
+        rules: Vec<Rule>,
+    ) -> Self {
+        Self {
+            schema_version: SchemaVersion,
+            id,
+            title,
+            description,
+            weight: Weight::ONE,
+            max_per_100_words: None,
+            recommended_for: None,
+            rules,
+            ext: Extensions::new(),
+        }
+    }
 }

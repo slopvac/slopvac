@@ -16,6 +16,7 @@ import math
 import os
 import platform
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -102,14 +103,21 @@ def build_launcher(directory: Path) -> Path | None:
 
 
 def run_once(
-    command: list[str], env: dict[str, str], launcher: Path | None = None
+    command: list[str],
+    env: dict[str, str],
+    launcher: Path | None = None,
+    cwd: Path | None = None,
 ) -> tuple[float, int, int]:
     """Run once; return wall milliseconds, exit code and peak RSS in KB."""
     if launcher is not None:
-        return run_launched(launcher, command, env)
+        return run_launched(launcher, command, env, cwd)
     start = time.perf_counter()
     process = subprocess.Popen(  # noqa: S603 - command is built from the scenario file
-        command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env
+        command,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        cwd=cwd,
     )
     _, status, usage = os.wait4(process.pid, 0)
     elapsed = (time.perf_counter() - start) * 1000
@@ -118,12 +126,16 @@ def run_once(
 
 
 def run_launched(
-    launcher: Path, command: list[str], env: dict[str, str]
+    launcher: Path, command: list[str], env: dict[str, str], cwd: Path | None = None
 ) -> tuple[float, int, int]:
     """Run once through the shim, which times the command from fork to wait4."""
     try:
         out = subprocess.run(  # noqa: S603 - command is built from the scenario file
-            [str(launcher), *command], capture_output=True, env=env, check=False
+            [str(launcher), *command],
+            capture_output=True,
+            env=env,
+            cwd=cwd,
+            check=False,
         )
     except OSError as error:
         raise LauncherError(f"cannot start the measuring shim: {error}") from error
@@ -136,9 +148,57 @@ def run_launched(
     return elapsed_ns / 1_000_000, os.waitstatus_to_exitcode(status), rss_kb(raw)
 
 
+# Variables that would let the user's own setup reach a project scenario.
+PROJECT_ENV_REMOVED = ("SLOPVAC_TRUST", "SLOPVAC_OFFLINE", "SLOPVAC_CACHE_DIR", "CI")
+
+
+def project_env(scratch: Path) -> dict[str, str]:
+    """The environment of a project scenario: per-user directories of its own.
+
+    The trust record that a setup step writes then lives in the scenario's
+    scratch directory, and no trust or plugin state of the user leaks in.
+    """
+    home = scratch / "home"
+    env = {k: v for k, v in os.environ.items() if k not in PROJECT_ENV_REMOVED}
+    env.update(
+        HOME=str(home),
+        XDG_CACHE_HOME=str(home / "cache"),
+        XDG_CONFIG_HOME=str(home / "config"),
+        XDG_DATA_HOME=str(home / "data"),
+        XDG_STATE_HOME=str(home / "state"),
+        SLOPVAC_NO_UPDATE_CHECK="1",
+    )
+    return env
+
+
+def run_setup(
+    binary: Path, steps: list[list[str]], env: dict[str, str], cwd: Path
+) -> int:
+    """Run each setup step once, unmeasured; return the first nonzero exit code, else 0."""
+    for step in steps:
+        code = subprocess.run(  # noqa: S603 - argv is built from the scenario file
+            [str(binary), *step],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            cwd=cwd,
+            check=False,
+        ).returncode
+        if code != 0:
+            return code
+    return 0
+
+
 def measure(
     binary: Path, scenario: dict[str, Any], runs: int, warmup: int
 ) -> dict[str, Any]:
+    """Measure one scenario.
+
+    A scenario with `project` runs in a copy of that directory (relative to
+    the repository root), with per-user directories of its own. Its `setup`
+    steps run once, unmeasured, before the warm-up runs. A setup step that
+    exits nonzero records the scenario as an error with that exit code.
+    """
     accepted = set(scenario.get("accept_exits", [0]))
     args = [str(a).replace("{root}", str(ROOT)) for a in scenario.get("args", [])]
     command = [str(binary), *args]
@@ -146,13 +206,22 @@ def measure(
     rss: list[int] = []
     with tempfile.TemporaryDirectory(prefix="slopvac-bench-") as scratch:
         launcher = build_launcher(Path(scratch))
+        cwd: Path | None = None
+        base_env = dict(os.environ)
+        if "project" in scenario:
+            cwd = Path(scratch) / "project"
+            shutil.copytree(ROOT / scenario["project"], cwd, symlinks=True)
+            base_env = project_env(Path(scratch))
+            code = run_setup(binary, scenario.get("setup", []), base_env, cwd)
+            if code != 0:
+                return {"name": scenario["name"], "status": "error", "exit_code": code}
         for index in range(warmup + runs):
-            env = dict(os.environ)
+            env = dict(base_env)
             if scenario.get("cold"):
                 cache = Path(scratch) / f"cache-{index}"
                 env["XDG_CACHE_HOME"] = str(cache)
                 env["SLOPVAC_CACHE_DIR"] = str(cache)
-            elapsed, code, peak = run_once(command, env, launcher)
+            elapsed, code, peak = run_once(command, env, launcher, cwd)
             if code not in accepted:
                 return {"name": scenario["name"], "status": "error", "exit_code": code}
             if index >= warmup:
@@ -175,20 +244,110 @@ def version_of(binary: Path) -> str:
     return out.stdout.strip() or "unknown"
 
 
-def check_budgets(result: dict[str, Any], budgets: dict[str, Any]) -> list[str]:
-    """Return one line per exceeded budget; budgets are upper bounds."""
+BUDGET_KEYS = ("median_ms", "p95_ms", "peak_rss_kb")
+BUDGET_FILE_KEYS = ("binary_size_bytes", "scenario")
+
+
+def _limit_error(label: str, value: Any) -> str | None:
+    """An error when `value` is not a finite number above zero; a bool is not a number."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return f"{label} {value!r} is not a positive finite number"
+    # An int is finite however large; math.isfinite would overflow converting it to a float.
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"{label} {value!r} is not a positive finite number"
+    if value <= 0:
+        return f"{label} {value!r} is not a positive finite number"
+    return None
+
+
+def budget_errors(budgets: dict[str, Any]) -> list[str]:
+    """Return one line per schema error of a budget file.
+
+    The file holds `binary_size_bytes` and a `scenario` table, and nothing else. Each
+    scenario entry holds exactly the keys of BUDGET_KEYS. Every limit is a finite number
+    above zero. A missing `binary_size_bytes` is not a schema error: `check_budgets`
+    reports it as a missing budget.
+    """
+    errors = [f"unknown key {key}" for key in budgets if key not in BUDGET_FILE_KEYS]
+    if "binary_size_bytes" in budgets:
+        error = _limit_error("binary_size_bytes", budgets["binary_size_bytes"])
+        if error:
+            errors.append(error)
+    scenarios = budgets.get("scenario", {})
+    if not isinstance(scenarios, dict):
+        return [*errors, "scenario is not a table"]
+    for name, limits in scenarios.items():
+        if not isinstance(limits, dict):
+            errors.append(f"{name}: budget is not a table")
+            continue
+        errors.extend(
+            f"{name}: unknown budget key {key}"
+            for key in limits
+            if key not in BUDGET_KEYS
+        )
+        for key in BUDGET_KEYS:
+            if key not in limits:
+                errors.append(f"{name}: {key} has no budget")
+                continue
+            error = _limit_error(f"{name}: {key}", limits[key])
+            if error:
+                errors.append(error)
+    return errors
+
+
+def check_budgets(
+    result: dict[str, Any], budgets: dict[str, Any], *, full_run: bool = True
+) -> list[str]:
+    """Return one line per budget violation; budgets are upper bounds.
+
+    A budget file that breaks the schema (`budget_errors`) is reported and nothing is
+    compared. Otherwise the check walks the scenarios that the run measured, so nothing it
+    measured or failed to measure goes unchecked. A scenario with no budget entry, a
+    scenario that was not measured, and a budgeted value that the result lacks are each a
+    violation. So is a missing binary size budget. A full run (`full_run`, every scenario of
+    the scenario file) must measure at least one scenario and every budgeted one. Only a run
+    of chosen scenarios (`--scenario`) skips the budgets it did not choose.
+    """
+    errors = budget_errors(budgets)
+    if errors:
+        return [f"budgets: {error}" for error in errors]
     over: list[str] = []
     size_limit = budgets.get("binary_size_bytes")
-    if size_limit is not None and result["binary_size_bytes"] > size_limit:
+    if size_limit is None:
+        over.append("binary size: no budget entry")
+    elif result["binary_size_bytes"] > size_limit:
         over.append(f"binary size {result['binary_size_bytes']} > {size_limit} bytes")
-    for name, limits in budgets.get("scenario", {}).items():
-        found = next((s for s in result["scenarios"] if s["name"] == name), None)
-        if found is None or found["status"] != "ok":
-            over.append(f"{name}: no measurement")
-            continue
-        for key in ("median_ms", "p95_ms", "peak_rss_kb"):
-            if key in limits and found[key] > limits[key]:
-                over.append(f"{name}: {key} {found[key]} > {limits[key]}")
+    limits_by_name = budgets.get("scenario", {})
+    if full_run and not result["scenarios"]:
+        over.append("no scenario measured")
+    for found in result["scenarios"]:
+        over.extend(_scenario_violations(found, limits_by_name.get(found["name"])))
+    if full_run:
+        measured = {found["name"] for found in result["scenarios"]}
+        over.extend(
+            f"{name}: budgeted but not measured"
+            for name in limits_by_name
+            if name not in measured
+        )
+    return over
+
+
+def _scenario_violations(
+    found: dict[str, Any], limits: dict[str, Any] | None
+) -> list[str]:
+    """The violations of one measured scenario against its schema-checked `limits`."""
+    name = found["name"]
+    over = [] if limits is not None else [f"{name}: no budget entry"]
+    if found.get("status") != "ok":
+        return [*over, f"{name}: no measurement (exit {found.get('exit_code')})"]
+    if limits is None:
+        return over
+    for key in BUDGET_KEYS:
+        value = found.get(key)
+        if value is None:
+            over.append(f"{name}: {key} not measured")
+        elif value > limits[key]:
+            over.append(f"{name}: {key} {value} > {limits[key]}")
     return over
 
 
@@ -271,7 +430,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             )
     if args.budgets:
         with open(args.budgets, "rb") as handle:
-            over = check_budgets(result, tomllib.load(handle))
+            over = check_budgets(
+                result, tomllib.load(handle), full_run=not args.scenario
+            )
         for line in over:
             print(f"over budget: {line}", file=sys.stderr)
         if over and args.enforce:

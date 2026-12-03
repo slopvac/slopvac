@@ -63,6 +63,7 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 - `core` is reserved for the built-in plugin, which the binary compiles in. An entry with the id `core` is an error.
 - A listed code plugin loads only after its content hash is trusted: `slopvac plugins trust` records trust, and in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6 applies. Until then neither its process nor its data files load. A command that would call one of its hooks or read one of its data files exits 2. It reports the refusal with its code, such as `plugin-untrusted`, or `plugin-hash-mismatch` for files changed after trust.
 - A separate `[[packs]]` array is an unknown key.
+- `slopvac plugins add` appends an entry to the project's `slopvac.toml` and checks it by these rules. It also writes the entry's lock entry and installs the plugin (plugins.md, section 8). It grants no trust.
 - A front matter field, an inline directive or a `[[genres]]` block may name a genre that a listed plugin supplies, as `<plugin>:<genre>`. A bare name also works when no other pack of the run, `core` included, has a genre of that name. A bare name that two packs have names no genre. The run refuses it with `pack-name-ambiguous`, which names each qualified genre, and does not lint the document. The lint report and `--explain-config` name a built-in genre by its bare id and a plugin genre as `<plugin>:<genre>`.
 - The genre chain (layer 3, section 1.1) does not take the `profile` and `categories` of a plugin genre's file yet. So `lint` still reports a plugin that provides a genre with `plugin-content-not-applied`.
 
@@ -105,6 +106,10 @@ Both forms keep these guarantees:
 - Each input resolves as a lint run of the same input resolves it: with its own `slopvac:` block, its inline directives and its genre. The record holds the settings that lint applies to that input.
 - The config root is `.` for the working directory, the path relative to the working directory for a directory below it, and `<external>/<name>` for any other directory (policies.md, section 1.7). The root and the path metadata (the input path, the config files and the origins) never carry an absolute path.
 - Values are printed as configured, except that a value that is a URL is printed without its user-info, query and fragment. This includes the values that the `slopvac:` block and inline directives set.
+- Both forms must also apply these redactions to values. Slopvac does not apply them yet:
+  - A setting whose value is a file path, such as an entry of `terms.files`, shows relative to the config root when the file is under it. Any other path shows as `<external>/<file name>` (policies.md, section 1.7).
+  - A URL inside a longer value keeps its scheme, host and port, and drops its user-info, path, query and fragment. It shows as `<scheme>://<host>/...`, or `<scheme>://<host>:<port>/...` when the URL names a port.
+  - The warning notice of a refused `slopvac lint --format json` run carries the error message. That message follows the same two rules: it quotes no absolute path, and a URL in it keeps only its scheme, host and port.
 - Each resolved key comes with its final value and origin, and the values it replaced follow, highest layer first. The keys appear in the order of their key paths, compared segment by segment, and the order does not depend on the input. A key that names a rule or a category is grouped under the catalogue entry it names, so the spellings of one rule are one key.
 - The origin of a `core` value has no file. The origin of a value from the `slopvac:` block or an inline directive names the input as the record's heading does, with the line and column of the key in the document.
 

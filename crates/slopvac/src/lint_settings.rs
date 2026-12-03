@@ -449,7 +449,7 @@ pub fn presets() -> &'static (dyn Presets + Send + Sync) {
 }
 
 /// The genres a document can take: the registry that the engine chooses genres from.
-fn genre_registry() -> &'static slopvac_context::GenreRegistry {
+pub(crate) fn genre_registry() -> &'static slopvac_context::GenreRegistry {
     static GENRES: OnceLock<slopvac_context::GenreRegistry> = OnceLock::new();
     GENRES.get_or_init(|| {
         #[expect(
@@ -953,6 +953,9 @@ pub(crate) struct CategoryKey<'a> {
     pub(crate) qualified: &'a str,
     /// The category id, when a bare key may name it.
     pub(crate) bare: Option<&'a str>,
+    /// The rules of the category ship off. Only a config `rules` or `categories` entry turns
+    /// one on. A style or genre level does not.
+    pub(crate) off_by_default: bool,
 }
 
 /// The level that a layer gives one rule, as lint applies it.
@@ -1012,6 +1015,9 @@ pub(crate) fn layered_level(
     let keys = by_rank(keys);
     let named = resolved.level_by_any_unfloored(&keys, &categories)?;
     let inherited = is_inherited(named.source.layer);
+    if inherited && category.off_by_default {
+        return None;
+    }
     let by_category = named.from == LevelFrom::Category;
     let floor_of = |l: Level| if by_category { floored(l, floor) } else { l };
     let outcome = engine_level(named.level).map(|base| {
@@ -1038,6 +1044,32 @@ pub(crate) fn layered_level(
         named,
         decided: outcome.map_or(Decided::Entry, |(_, decided)| decided),
     })
+}
+
+/// Whether the layers set the category's own `severity` entry to off. It reads the category
+/// keys as [`layered_level`] reads them. The profile's `severity_shift` and the category's
+/// `minimum_severity` never move `off`, so neither one enters here.
+fn category_is_off(resolved: &Resolved, category: &CategoryKey<'_>) -> bool {
+    let mut keys = vec![(category.qualified, category.qualified)];
+    if let Some(bare) = category.bare {
+        keys.push((bare, bare));
+    }
+    resolved
+        .level_by_any_unfloored(&[], &by_rank(keys))
+        .is_some_and(|named| engine_level(named.level) == Some(Level::Off))
+}
+
+/// The score weight of a category: 0 when the layers set the category to off, otherwise the
+/// weight at `paths`, or `None` to keep the weight of the rule data.
+fn category_weight<'a>(
+    resolved: &'a Resolved,
+    category: &CategoryKey<'_>,
+    paths: &[Vec<&'a str>],
+) -> Option<f64> {
+    if category_is_off(resolved, category) {
+        return Some(0.0);
+    }
+    resolved.get_by_any(paths).and_then(Json::as_f64)
 }
 
 /// What the layers say about the level of one rule.
@@ -1155,6 +1187,7 @@ fn build_keyed(
     key: GenreKey,
 ) -> Result<(Settings, Vec<RuleOrigin>), CliError> {
     let mut settings = base_settings(rules, resolved, detected, sources, cli, key)?;
+    settings.off_by_default.clone_from(rules.off_by_default());
     let mut origins = Vec::new();
 
     let shift = severity_shift(resolved);
@@ -1184,18 +1217,26 @@ fn build_keyed(
         // `"none"` clears the budget; it is stored as null and must not fall back to the
         // budget in the rule data.
         let budget = resolved.get_by_any(&field("max_per_100_words"));
-        settings.categories.insert(
-            reported.clone(),
-            CategoryDials::default()
-                .with_weight(resolved.get_by_any(&field("weight")).and_then(Json::as_f64))
-                .with_max_per_100_words(budget.and_then(Json::as_f64))
-                .with_budget_cleared(budget.is_some_and(Json::is_null)),
-        );
         let key = CategoryKey {
             qualified: &qualified,
             bare: bare_category.then_some(name),
+            off_by_default: settings.off_by_default.contains(&reported),
         };
         let floor = category_floor(resolved, &key);
+        // An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
+        // M7), so it weighs 0 whatever weight a layer gives it. Its dials get the weight and
+        // no level: the engine takes a category level as the level of each rule without one,
+        // so `off` there would also turn off the category's judgement rules, and a category
+        // entry never sets a judgement rule's level (see `layered_level`). The other rules of
+        // the category are off through `rule_levels` below.
+        let weight = category_weight(resolved, &key, &field("weight"));
+        settings.categories.insert(
+            reported.clone(),
+            CategoryDials::default()
+                .with_weight(weight)
+                .with_max_per_100_words(budget.and_then(Json::as_f64))
+                .with_budget_cleared(budget.is_some_and(Json::is_null)),
+        );
         for rule in category.rules() {
             let id = rule.id();
             let RuleLevel {
@@ -1793,6 +1834,80 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(set.categories[&id].max_per_100_words, Some(2.5));
         assert!(!set.categories[&id].budget_cleared);
+    }
+
+    /// The weight and level of the dials that `config` gives the core category `name`.
+    fn dials_of(config: &str, name: &str) -> (Option<f64>, Option<Level>) {
+        let s = settings(config).unwrap();
+        let dials = &s.categories[&CategoryName::new(name).unwrap()];
+        (dials.weight, dials.level)
+    }
+
+    // An off category counts for nothing in the score, as in 2.x (profiles.md, M7). It gets
+    // weight 0 and no level, so its judgement rules keep the level of their definition.
+    #[test]
+    fn an_off_category_has_weight_zero() {
+        let config = format!("{HEAD}\n[categories]\norwell = \"off\"\n");
+        assert_eq!(dials_of(&config, "orwell"), (Some(0.0), None));
+        // An authored weight does not outlast the off level.
+        let weighted = format!("{HEAD}\n[categories.orwell]\nseverity = \"off\"\nweight = 2.0\n");
+        assert_eq!(dials_of(&weighted, "orwell"), (Some(0.0), None));
+        // A category that is on keeps the weight that a layer gives it.
+        let on = format!("{HEAD}\n[categories.orwell]\nseverity = \"warning\"\nweight = 2.0\n");
+        assert_eq!(dials_of(&on, "orwell"), (Some(2.0), None));
+    }
+
+    // This test pins the choice of a zero weight over `CategoryDials::with_level(Level::Off)`.
+    // The engine takes a category level as the level of each rule without one, so an off
+    // category level would turn off `core:orwell.concrete-floor`, a judgement rule that a
+    // category entry never sets (docs/contract/profiles.md). The rule keeps the level of its
+    // definition, or the level of its own `rules` entry.
+    #[test]
+    fn an_off_category_leaves_its_judgement_rules_at_their_own_level() {
+        const JUDGEMENT: &str = "core:orwell.concrete-floor";
+        let config = format!("{HEAD}\n[categories]\norwell = \"off\"\n");
+        let rules = Catalog::load().expect("the rules load");
+        let rule = rules
+            .rules_named(JUDGEMENT)
+            .into_iter()
+            .next()
+            .expect("orwell ships the judgement rule");
+        assert_eq!(rule.kind(), MatchKind::Judgement);
+        let s = settings(&config).unwrap();
+        let dials = &s.categories[&CategoryName::new("orwell").unwrap()];
+        assert_eq!(dials.level, None, "the off category sets no category level");
+        assert_eq!(level(&s, JUDGEMENT), None, "the definition level stands");
+        let named = format!("{config}\n[rules]\n\"{JUDGEMENT}\" = \"error\"\n");
+        assert_eq!(level(&settings(&named).unwrap(), JUDGEMENT), Some(ERROR));
+    }
+
+    // `core:legacy-relaxed` sets `ai-tells-agentic` to off. A config entry above the style
+    // turns it back on, and the category keeps its weight.
+    #[test]
+    fn a_style_that_sets_a_category_off_gives_it_weight_zero_until_a_config_revives_it() {
+        let relaxed = "schema_version = 3\nstyles = [\"core:legacy-relaxed\"]\n";
+        assert_eq!(dials_of(relaxed, "ai-tells-agentic"), (Some(0.0), None));
+        let revived = format!("{relaxed}\n[categories]\nai-tells-agentic = \"warning\"\n");
+        assert_eq!(dials_of(&revived, "ai-tells-agentic"), (None, None));
+        // The shift and the floor never move `off`.
+        let shifted = format!(
+            "{relaxed}\n[profile]\nname = \"relaxed\"\nseverity_shift = 1\n\n\
+             [categories.ai-tells-agentic]\nminimum_severity = \"error\"\n"
+        );
+        assert_eq!(dials_of(&shifted, "ai-tells-agentic"), (Some(0.0), None));
+    }
+
+    // 2.x had no terms category, so each `core:legacy-*` style sets `terms` off. A run under a
+    // legacy style reports no `terms.casing` finding, and the category counts for nothing.
+    #[rstest]
+    #[case::strict("core:legacy-strict")]
+    #[case::normal("core:legacy-normal")]
+    #[case::relaxed("core:legacy-relaxed")]
+    fn a_legacy_style_turns_the_terms_category_off(#[case] style: &str) {
+        let config = format!("{HEAD}styles = [\"{style}\"]\n");
+        assert_eq!(dials_of(&config, "terms"), (Some(0.0), None));
+        let s = settings(&config).unwrap();
+        assert_eq!(level(&s, "core:terms.casing"), Some(Level::Off));
     }
 
     #[test]

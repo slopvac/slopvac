@@ -40,7 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -48,12 +48,13 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::error::PluginError;
+use crate::error::scrub_io as scrubbed;
 use crate::extract::{ExtractError, TreeHash, tree_snapshot, verify_tree};
 use crate::host::{Launch, PluginSpec, SpawnGate};
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::PluginDeclaration;
-use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime};
+use crate::pyenv::{EnvStore, ManagedEnv, PYTHON_FLAGS, PyEnvError, PythonRuntime, RuntimeResult};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
 use crate::sign::{
@@ -301,7 +302,10 @@ fn read_named(path: &Path, cap: u64) -> Result<String, FileCause> {
 
 fn io_err(what: impl Into<String>) -> impl FnOnce(io::Error) -> TrustError {
     let what = what.into();
-    move |source| TrustError::Io { what, source }
+    move |source| TrustError::Io {
+        what,
+        source: scrubbed(&source),
+    }
 }
 
 /// Everything that goes into the trust hash.
@@ -739,12 +743,18 @@ impl TrustStore {
                     ..StoreFile::default()
                 });
             }
-            Err(e) => return Err(io_err(messages::opening(&path.display().to_string()))(e)),
+            Err(e) => {
+                return Err(io_err(messages::opening(&slopvac_fs::display_external(
+                    &path,
+                )))(e));
+            }
         };
         let mut raw = Vec::new();
         file.take(MAX_STORE_BYTES + 1)
             .read_to_end(&mut raw)
-            .map_err(io_err(messages::reading(&path.display().to_string())))?;
+            .map_err(io_err(messages::reading(&slopvac_fs::display_external(
+                &path,
+            ))))?;
         if raw.len() as u64 > MAX_STORE_BYTES {
             return Err(TrustError::Corrupt {
                 path,
@@ -808,14 +818,14 @@ impl TrustStore {
             .tempfile_in(&self.dir)
             .map_err(io_err(TrustPhrase::TempStore.as_static()))?;
         set_private_file(tmp.path())?;
-        tmp.write_all(&bytes)
+        crate::error::write_temp(&mut tmp, &bytes)
             .map_err(io_err(TrustPhrase::WriteStore.as_static()))?;
         tmp.as_file()
             .sync_all()
             .map_err(io_err(TrustPhrase::SyncStore.as_static()))?;
         tmp.persist(self.path()).map_err(|e| TrustError::Io {
             what: TrustPhrase::ReplaceStore.as_static().into(),
-            source: e.error,
+            source: scrubbed(&e.error),
         })?;
         Ok(out)
     }
@@ -1119,14 +1129,18 @@ fn create_private_dir(dir: &Path) -> Result<(), TrustError> {
         .recursive(true)
         .mode(0o700)
         .create(dir)
-        .map_err(io_err(messages::creating(&dir.display().to_string())))?;
+        .map_err(io_err(messages::creating(&slopvac_fs::display_external(
+            dir,
+        ))))?;
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
         .map_err(io_err(TrustPhrase::SecureDir.as_static()))
 }
 
 #[cfg(not(unix))]
 fn create_private_dir(dir: &Path) -> Result<(), TrustError> {
-    fs::create_dir_all(dir).map_err(io_err(messages::creating(&dir.display().to_string())))
+    fs::create_dir_all(dir).map_err(io_err(messages::creating(&slopvac_fs::display_external(
+        dir,
+    ))))
 }
 
 #[cfg(unix)]
@@ -1232,10 +1246,14 @@ pub struct VerifiedPlugin {
     /// Key id of the key that signed it, which the revocation list names.
     pub key_id: Option<String>,
     /// Content of `slopvac-plugin.toml` as the pass that hashed the tree read it. Every verified
-    /// plugin is a code plugin, and a code plugin has a manifest, so the field is not optional:
-    /// no path can skip a runtime for a missing manifest. The gate selects a managed runtime
-    /// from these bytes and never opens the file again.
+    /// plugin is a code plugin, and a code plugin has a manifest, so the field is not optional.
     pub manifest: Vec<u8>,
+    /// The managed Python runtime that the manifest selects, `Ok(None)` for a native plugin, or
+    /// the reason a valid request has no Python form. The pack loader reads it from
+    /// [`Self::manifest`] when it builds the plugin, so the gate parses nothing and never opens
+    /// the file again. Only the selection of a managed launch enforces the reason: a trust answer
+    /// and the plugin's data files need no Python.
+    pub runtime: RuntimeResult<Option<PythonRuntime>>,
 }
 
 /// Whether `name` may not be passed to a plugin: it loads code into the child
@@ -1548,8 +1566,7 @@ impl TrustGate {
     }
 
     /// Wire every Python plugin among the gate's verified plugins to its
-    /// environment in `envs`. A plugin whose manifest selects
-    /// `runtime = "python"` ([`PythonRuntime::read`]) goes through
+    /// environment in `envs`. A plugin with a [`VerifiedPlugin::runtime`] goes through
     /// [`Self::with_managed_python`] with the environment that `sync` built
     /// for its tree and interpreter request; [`Self::python_launch`] then
     /// gives the program and arguments for its spec.
@@ -1558,17 +1575,20 @@ impl TrustGate {
     /// quick check before every spawn.
     ///
     /// # Errors
-    /// [`PyEnvError::Manifest`] for a manifest that cannot select an
-    /// environment, [`PyEnvError::EnvMissing`] for a plugin that `sync` has
-    /// not built one for, and the load failures of [`EnvStore::load`]. The
-    /// gate is dropped: a Python plugin never runs half-wired.
+    /// [`PyEnvError::EnvMissing`] for a plugin that `sync` has not built one
+    /// for, and the load failures of [`EnvStore::load`]. The gate is dropped:
+    /// a Python plugin never runs half-wired.
     pub fn with_python_plugins(mut self, envs: &EnvStore) -> Result<Self, PyEnvError> {
         let mut names: Vec<String> = self.plugins.keys().cloned().collect();
         names.sort();
         for name in names {
             let vp = &self.plugins[&name];
-            // The bytes the hash pass read, never the file on disk.
-            let Some(runtime) = PythonRuntime::from_manifest(&vp.root, &vp.manifest)? else {
+            // The launch of a managed environment is where a request with no Python form fails.
+            let runtime = vp.runtime.clone().map_err(|source| PyEnvError::Manifest {
+                path: vp.root.join(crate::pyenv::MANIFEST_FILE),
+                source,
+            })?;
+            let Some(runtime) = runtime else {
                 continue;
             };
             let env =
@@ -1835,6 +1855,7 @@ mod launch_tests {
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
+            runtime: Ok(None),
         };
         let spec = PluginSpec {
             name: "fake".into(),
@@ -1878,6 +1899,7 @@ mod launch_tests {
             key_fingerprint: None,
             key_id: None,
             manifest: Vec::new(),
+            runtime: Ok(None),
         };
         let spec = PluginSpec {
             name: "fake".into(),
