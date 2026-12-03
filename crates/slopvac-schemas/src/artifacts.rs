@@ -23,7 +23,8 @@ pub struct Artifact {
     pub imports: &'static [&'static str],
     /// Local definitions written in place instead of under `$defs`, because another file
     /// publishes a definition of the same name. A `$defs` name means one thing across
-    /// `schemas/v3`.
+    /// `schemas/v3`. Each copy must equal the definition the other file publishes, and
+    /// generation fails when it does not. A boolean definition cannot be inlined.
     pub inline: &'static [&'static str],
     /// Local definitions that stay under `$defs` although nothing in the file refers to them,
     /// because another file's schema does. The build must generate each one.
@@ -319,7 +320,7 @@ pub const ARTIFACTS: &[Artifact] = &[
              text beyond the setting values that the front matter and inline directives set. \
              Semantics are specified in docs/contract/config.md, section 1.4.1.",
         ),
-        imports: &["common.schema.json"],
+        imports: &["common.schema.json", "lint-report.schema.json"],
         inline: &[],
         keep: &[],
         build: explain_config,
@@ -357,7 +358,7 @@ pub const ARTIFACTS: &[Artifact] = &[
         // and importing both would inline `Genre` here too.
         imports: &["common.schema.json", "rule.schema.json"],
         // Written in place: lint-report.schema.json publishes `CategoryId`, which a definition
-        // name allows one file to do. `tests/shared_category_id.rs` holds the two equal.
+        // name allows one file to do. The generator holds the two copies equal.
         inline: &["CategoryId"],
         keep: &["ExplainOutput"],
         build: rules_output,

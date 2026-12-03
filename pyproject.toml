@@ -3,10 +3,12 @@ name = "slopvac-workspace"
 version = "0.0.0"
 description = "Repository workspace configuration for Slopvac"
 requires-python = ">=3.11"
-dependencies = ["slopvac", "slopvac-plugin[conformance]"]
+dependencies = ["slopvac", "slopvac-plugin[conformance,models]"]
 
 [project.optional-dependencies]
 dev = [
+  # scripts/gen_sdk_models.py pins the same version; the SDK models test checks that.
+  "datamodel-code-generator==0.106.0",
   "docutils>=0.21",
   "pre-commit==4.7.0",
   "prek==0.5.11",

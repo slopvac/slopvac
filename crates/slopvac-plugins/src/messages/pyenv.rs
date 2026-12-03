@@ -239,6 +239,15 @@ pub(crate) enum PyenvText {
         actual: String,
         pinned: String,
     },
+    /// The lock pins one wheel path to two different hashes.
+    #[code("plugins-pyenv-wheel-pin-conflict")]
+    #[text("`{path}` is pinned to two hashes: {first} and {second}")]
+    WheelPinConflict {
+        #[display_path]
+        path: String,
+        first: String,
+        second: String,
+    },
     /// A wheel holds an entry that may not be installed.
     #[code("plugins-pyenv-wheel-holds")]
     #[text("`{path}` holds `{name}`, {why}")]
@@ -291,28 +300,6 @@ pub(crate) enum PyenvText {
     BadSha256 {
         #[display_path]
         path: String,
-    },
-    /// `runtime = "python"` without a required field.
-    #[code("plugins-pyenv-missing-field")]
-    #[text("`runtime = \"python\"` needs `{field}`")]
-    MissingField { field: String },
-    /// The manifest is not valid TOML.
-    #[code("plugins-pyenv-toml-at")]
-    #[text("it is not valid TOML (line {line}, column {column})")]
-    TomlAt {
-        #[count]
-        line: usize,
-        #[count]
-        column: usize,
-    },
-    /// Where a manifest failed to parse.
-    #[code("plugins-pyenv-toml-syntax")]
-    #[text("TOML syntax error at line {line}, column {column}")]
-    TomlSyntax {
-        #[count]
-        line: usize,
-        #[count]
-        column: usize,
     },
     /// The built index would pass the size limit.
     #[code("plugins-index-too-big-to-build")]
@@ -411,6 +398,18 @@ pub(crate) enum PyenvText {
     #[code("plugins-index-error-line")]
     #[text("{pointer}: {message}")]
     IndexErrorLine { pointer: String, message: String },
+    /// The default index artifact does not have the shape of an index artifact.
+    #[code("plugins-index-signed-layout")]
+    #[text("the default index artifact is malformed: {why}")]
+    SignedLayout { why: String },
+    /// The signature of the default index is refused.
+    #[code("plugins-index-signed-refused")]
+    #[text("the default index signature is refused: {why}")]
+    SignedRefused { why: String },
+    /// The default index is older than the floor that the cache holds.
+    #[code("plugins-index-signed-rollback")]
+    #[text("the default index is older than the one already accepted: {why}")]
+    SignedRollback { why: String },
     /// The first line of a search hit.
     #[code("plugins-index-search-head")]
     #[text("{namespace}/{id} {version} ({kind}, needs slopvac API {api})")]
@@ -733,22 +732,10 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-pyenv-zip-name-not-utf8")]
     #[text("an entry name that is not UTF-8")]
     ZipNameNotUtf8,
-    /// The manifest is not a regular file.
-    #[code("plugins-pyenv-manifest-not-regular")]
-    #[text("it is not a regular file")]
-    ManifestNotRegular,
-    /// The manifest is larger than 1 MiB.
-    #[code("plugins-pyenv-manifest-too-large")]
-    #[text("it is larger than 1 MiB")]
-    ManifestTooLarge,
-    /// `python` is set without `runtime = "python"`.
-    #[code("plugins-pyenv-python-without-runtime")]
-    #[text("`python` needs `runtime = \"python\"`")]
-    PythonWithoutRuntime,
-    /// `runtime` is set in a pack that is not a code pack.
-    #[code("plugins-pyenv-runtime-needs-code-kind")]
-    #[text("`runtime` belongs to a `kind = \"code\"` plugin")]
-    RuntimeNeedsCodeKind,
+    /// The manifest breaks the plugin manifest contract.
+    #[code("plugins-pyenv-manifest-invalid")]
+    #[text("it does not meet the plugin manifest contract; `slopvac lint` names the problem")]
+    ManifestInvalid,
     /// `python` is not a version request.
     #[code("plugins-pyenv-python-not-a-request")]
     #[text("`python` is not a Python version request")]
@@ -757,10 +744,6 @@ pub(crate) enum PyenvPhrase {
     #[code("plugins-pyenv-command-not-a-script")]
     #[text("`command` is not a relative script path inside the plugin")]
     CommandNotAScript,
-    /// `runtime` is neither `native` nor `python`.
-    #[code("plugins-pyenv-unknown-runtime")]
-    #[text("`runtime` is not a runtime; use `native` or `python`")]
-    UnknownRuntime,
     /// The request has a pre-release suffix.
     #[code("plugins-pyenv-pre-release")]
     #[text(
@@ -861,6 +844,44 @@ pub(crate) enum PyenvPhrase {
         "unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`"
     )]
     SearchUnverified,
+    /// No usable plugins key is compiled in, so no default index verifies.
+    #[code("plugins-index-signed-no-key")]
+    #[text("this build has no usable plugins key, so it cannot verify the default index")]
+    SignedNoKey,
+    /// The default index is signed by a key other than the compiled plugins key.
+    #[code("plugins-index-signed-not-plugins-key")]
+    #[text("the index is not signed by the plugins key compiled into slopvac")]
+    SignedNotPluginsKey,
+    /// The default index artifact does not have the index artifact type.
+    #[code("plugins-index-signed-artifact-type")]
+    #[text("its artifact type is not the plugin index type")]
+    SignedArtifactType,
+    /// The default index artifact does not hold exactly one document layer.
+    #[code("plugins-index-signed-layers")]
+    #[text("it does not hold exactly one plugin index document layer")]
+    SignedLayers,
+    /// The document does not match the digest or size of its layer.
+    #[code("plugins-index-signed-content")]
+    #[text("the index document does not match its layer digest and size")]
+    SignedContent,
+    /// The signed version is not of the form `1.0.<number>`.
+    #[code("plugins-index-signed-version-form")]
+    #[text("its signed version is not of the form 1.0.<number>")]
+    SignedVersionForm,
+    /// The revocation list names the compiled plugins key.
+    #[code("plugins-index-signed-key-revoked")]
+    #[text("the revocation list names the plugins key compiled into slopvac")]
+    SignedKeyRevoked,
+    /// The `.minisig` layer is over 4 KiB.
+    #[code("plugins-index-signed-signature-too-large")]
+    #[text("its signature layer is over 4 KiB")]
+    SignedSignatureTooLarge,
+    /// No revocation list verified against the compiled release root is cached.
+    #[code("plugins-index-signed-revocations-unavailable")]
+    #[text(
+        "no revocation list signed by the slopvac release key is cached; run `slopvac plugins sync` online"
+    )]
+    SignedRevocationsUnavailable,
 }
 
 /// Names a path in the `what` of an I/O failure as policies section 1.7 shows it: relative to
@@ -925,17 +946,33 @@ pub(crate) fn securing(path: &Path, root: &Path) -> String {
     .to_string()
 }
 
-/// `TomlSyntax` for a manifest failure at `line` and `column`.
-pub(crate) fn toml_syntax(line: usize, column: usize) -> String {
-    PyenvText::TomlSyntax { line, column }.to_string()
-}
-
 /// `IndexErrorLine` for a JSON Pointer and an already escaped message. An empty pointer is the
 /// whole document and prints as `/`.
 pub(crate) fn index_error(pointer: &str, message: &str) -> String {
     PyenvText::IndexErrorLine {
         pointer: if pointer.is_empty() { "/" } else { pointer }.to_owned(),
         message: message.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_layout(why: &str) -> String {
+    PyenvText::SignedLayout {
+        why: why.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_refused(why: &str) -> String {
+    PyenvText::SignedRefused {
+        why: why.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn signed_index_rollback(why: &str) -> String {
+    PyenvText::SignedRollback {
+        why: why.to_owned(),
     }
     .to_string()
 }
@@ -1158,6 +1195,14 @@ mod tests {
                 "`path-36` has sha256 actual-36; the lock pins pinned-36",
             ),
             (
+                PyenvText::WheelPinConflict {
+                    path: s("path-p"),
+                    first: s("first-p"),
+                    second: s("second-p"),
+                },
+                "`path-p` is pinned to two hashes: first-p and second-p",
+            ),
+            (
                 PyenvText::WheelHolds {
                     path: s("path-37"),
                     name: s("name-37"),
@@ -1192,26 +1237,6 @@ mod tests {
             (
                 PyenvText::BadSha256 { path: s("path-42") },
                 "`path-42` has a malformed sha256",
-            ),
-            (
-                PyenvText::MissingField {
-                    field: s("field-43"),
-                },
-                "`runtime = \"python\"` needs `field-43`",
-            ),
-            (
-                PyenvText::TomlAt {
-                    line: 51,
-                    column: 51,
-                },
-                "it is not valid TOML (line 51, column 51)",
-            ),
-            (
-                PyenvText::TomlSyntax {
-                    line: 52,
-                    column: 52,
-                },
-                "TOML syntax error at line 52, column 52",
             ),
             (
                 PyenvText::IndexTooBigToBuild {
@@ -1341,6 +1366,18 @@ mod tests {
                 },
                 "warning: claims first-party namespace `namespace-67`; not verified",
             ),
+            (
+                PyenvText::SignedLayout { why: s("why-68") },
+                "the default index artifact is malformed: why-68",
+            ),
+            (
+                PyenvText::SignedRefused { why: s("why-69") },
+                "the default index signature is refused: why-69",
+            ),
+            (
+                PyenvText::SignedRollback { why: s("why-70") },
+                "the default index is older than the one already accepted: why-70",
+            ),
         ];
         let registered = PyenvText::entries();
         for (message, text) in &texts {
@@ -1356,7 +1393,7 @@ mod tests {
         reason = "one table pins every published text; splitting it would only move rows"
     )]
     fn every_phrase_keeps_its_published_wording_and_is_registered() {
-        let phrases: [(PyenvPhrase, &str); 103] = [
+        let phrases: [(PyenvPhrase, &str); 108] = [
             (
                 PyenvPhrase::UnsupportedPlatform,
                 "managed Python environments are not supported on Windows yet; slopvac refuses to build or run them",
@@ -1498,15 +1535,9 @@ mod tests {
                 PyenvPhrase::ZipNameNotUtf8,
                 "an entry name that is not UTF-8",
             ),
-            (PyenvPhrase::ManifestNotRegular, "it is not a regular file"),
-            (PyenvPhrase::ManifestTooLarge, "it is larger than 1 MiB"),
             (
-                PyenvPhrase::PythonWithoutRuntime,
-                "`python` needs `runtime = \"python\"`",
-            ),
-            (
-                PyenvPhrase::RuntimeNeedsCodeKind,
-                "`runtime` belongs to a `kind = \"code\"` plugin",
+                PyenvPhrase::ManifestInvalid,
+                "it does not meet the plugin manifest contract; `slopvac lint` names the problem",
             ),
             (
                 PyenvPhrase::PythonNotARequest,
@@ -1515,10 +1546,6 @@ mod tests {
             (
                 PyenvPhrase::CommandNotAScript,
                 "`command` is not a relative script path inside the plugin",
-            ),
-            (
-                PyenvPhrase::UnknownRuntime,
-                "`runtime` is not a runtime; use `native` or `python`",
             ),
             (
                 PyenvPhrase::PreRelease,
@@ -1586,6 +1613,42 @@ mod tests {
                 PyenvPhrase::SearchUnverified,
                 "unverified: the namespace, source and key come from the index; pin a key with `slopvac plugins pin <namespace> <fingerprint> --key <file>`",
             ),
+            (
+                PyenvPhrase::SignedNoKey,
+                "this build has no usable plugins key, so it cannot verify the default index",
+            ),
+            (
+                PyenvPhrase::SignedNotPluginsKey,
+                "the index is not signed by the plugins key compiled into slopvac",
+            ),
+            (
+                PyenvPhrase::SignedArtifactType,
+                "its artifact type is not the plugin index type",
+            ),
+            (
+                PyenvPhrase::SignedLayers,
+                "it does not hold exactly one plugin index document layer",
+            ),
+            (
+                PyenvPhrase::SignedContent,
+                "the index document does not match its layer digest and size",
+            ),
+            (
+                PyenvPhrase::SignedVersionForm,
+                "its signed version is not of the form 1.0.<number>",
+            ),
+            (
+                PyenvPhrase::SignedKeyRevoked,
+                "the revocation list names the plugins key compiled into slopvac",
+            ),
+            (
+                PyenvPhrase::SignedSignatureTooLarge,
+                "its signature layer is over 4 KiB",
+            ),
+            (
+                PyenvPhrase::SignedRevocationsUnavailable,
+                "no revocation list signed by the slopvac release key is cached; run `slopvac plugins sync` online",
+            ),
         ];
         let registered = PyenvPhrase::entries();
         for (phrase, expected) in phrases {
@@ -1605,7 +1668,6 @@ mod tests {
 
     #[test]
     fn helpers_print_the_wording_of_the_errors_they_replace() {
-        assert_eq!(toml_syntax(3, 9), "TOML syntax error at line 3, column 9");
         assert_eq!(index_error("", "boom"), "/: boom");
         assert_eq!(index_error("/plugins/0", "boom"), "/plugins/0: boom");
     }

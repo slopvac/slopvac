@@ -12,7 +12,9 @@
 //! # Wiring
 //!
 //! The pack manifest selects an environment with `runtime = "python"` and a
-//! `python` request in its `[plugin]` table ([`PythonRuntime::read`]).
+//! `python` request in its `[plugin]` table. The pack loader reads it: it sets
+//! [`crate::trust::VerifiedPlugin::runtime`] and implements [`ManifestReader`]
+//! for sync and status, and [`PythonRuntime::from_parts`] builds the runtime.
 //! [`crate::sync::Syncer::with_python`] builds the environment after it
 //! extracts the pack (offline when the sync is offline),
 //! [`crate::sync::status_with_python`] runs [`ManagedEnv::verify_full`] for
@@ -80,13 +82,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use slopvac_sanitize::{line as esc, terminal};
 
+use lock::MAX_LOCK_BYTES;
 pub use lock::{LockedPackage, LockedWheel, PyLock};
 pub use runtime::{
-    MANIFEST_FILE, PythonRuntime, RuntimeError, RuntimeResult, TomlCause, pep440_specifier,
+    MANIFEST_FILE, ManifestReader, PythonRuntime, RuntimeError, RuntimeResult, pep440_specifier,
 };
 
 use crate::error::scrub_io;
-use crate::extract::{Evicted, ExtractError, TreeHash, evict, verify_tree};
+use crate::extract::{Evicted, ExtractError, FileDigests, TreeHash, evict, verify_tree_recording};
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 use crate::sign::canonical_json;
@@ -703,6 +706,20 @@ pub struct EnvStore {
     canonical_project: ProjectRoot,
     fail_record_writes: bool,
     limits: Limits,
+    #[cfg(feature = "test-support")]
+    after_verify: Option<AfterVerify>,
+}
+
+/// A test hook that runs right after a build verified the plugin tree.
+#[cfg(feature = "test-support")]
+#[derive(Clone)]
+struct AfterVerify(std::sync::Arc<dyn Fn(&Path) + Send + Sync>);
+
+#[cfg(feature = "test-support")]
+impl std::fmt::Debug for AfterVerify {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AfterVerify")
+    }
 }
 
 /// The walk bounds and the per-run deadline of a build.
@@ -731,7 +748,19 @@ impl EnvStore {
                 walk: WalkBounds::default(),
                 step: STEP_DEADLINE,
             },
+            #[cfg(feature = "test-support")]
+            after_verify: None,
         }
+    }
+
+    /// Test seam: call `hook` with the plugin root right after a build has verified the tree,
+    /// the one moment at which a second read of the tree would see other bytes.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_after_verify(mut self, hook: std::sync::Arc<dyn Fn(&Path) + Send + Sync>) -> Self {
+        self.after_verify = Some(AfterVerify(hook));
+        self
     }
 
     /// Test seam: make every record write fail, as a full disk would.
@@ -822,6 +851,37 @@ impl EnvStore {
         self.build(installer, plugin_root, tree)
     }
 
+    /// Verify the plugin tree at `plugin_root` against `tree`, and parse its lock from the bytes
+    /// that the verifying pass hashed. The build then installs only private copies of the
+    /// wheels, each checked against this lock, so nothing the build uses is read from the tree
+    /// again (slopvac-8l4.9.111).
+    fn verified_lock(
+        &self,
+        plugin_root: &Path,
+        tree: &TreeHash,
+    ) -> Result<(PyLock, FileDigests), PyEnvError> {
+        let (kept, digests) =
+            verify_tree_recording(plugin_root, tree, Some((LOCK_FILE, MAX_LOCK_BYTES))).map_err(
+                |e| match e {
+                    ExtractError::CaptureLimit { .. } => {
+                        PyEnvError::Lock(PyenvPhrase::LockTooLarge.as_static().into())
+                    }
+                    e => e.into(),
+                },
+            )?;
+        #[cfg(feature = "test-support")]
+        if let Some(AfterVerify(hook)) = &self.after_verify {
+            hook(plugin_root);
+        }
+        let bytes = kept.ok_or_else(|| {
+            PyEnvError::io(messages::reading(
+                &plugin_root.join(LOCK_FILE),
+                &self.project,
+            ))(io::Error::from(io::ErrorKind::NotFound))
+        })?;
+        PyLock::from_bytes(bytes).map(|lock| (lock, digests))
+    }
+
     /// Build the environment for the verified plugin tree at `plugin_root`,
     /// replacing any earlier one for the same tree and interpreter request.
     ///
@@ -838,9 +898,8 @@ impl EnvStore {
     ) -> Result<ManagedEnv, PyEnvError> {
         supported_platform()?;
         installer.check()?;
-        verify_tree(plugin_root, tree)?;
         let project = self.project.as_path();
-        let lock = PyLock::read(&plugin_root.join(LOCK_FILE), project)?;
+        let (lock, digests) = self.verified_lock(plugin_root, tree)?;
         lock.verify_wheels(plugin_root)?;
 
         create_private_dir(&self.root, project)?;
@@ -865,11 +924,14 @@ impl EnvStore {
             true,
         );
         let env = staging.0.join("env");
+        let wheels = staging.0.join("wheels");
+        lock.stage_wheels(plugin_root, &wheels, &digests)?;
+        lock.verify_wheels(&wheels)?;
 
         let final_root = self.root.join(&key);
         let (python, pin) = install(
             installer,
-            plugin_root,
+            &wheels,
             &lock,
             &BuildDirs {
                 scratch: &staging.0,
@@ -990,10 +1052,11 @@ struct BuildDirs<'a> {
 /// Create the environment at `env` and install the lock into it: the uv runs
 /// and the bytecode compilation of [`EnvStore::build`]. Bytecode is hash-checked
 /// and names the files at `final_root`, so a rebuild of the same content
-/// writes the same bytes. Returns the environment's interpreter.
+/// writes the same bytes. The installer finds the wheels only under `wheels`, the private copies
+/// of [`PyLock::stage_wheels`]. Returns the environment's interpreter.
 fn install(
     installer: &Installer,
-    plugin_root: &Path,
+    wheels: &Path,
     lock: &PyLock,
     dirs: &BuildDirs<'_>,
     limits: Limits,
@@ -1044,7 +1107,7 @@ fn install(
             .args(["--link-mode", "copy", "--quiet"])
             .arg("--python")
             .arg(&python);
-        for dir in lock.wheel_dirs(plugin_root) {
+        for dir in lock.wheel_dirs(wheels) {
             pip.arg("--find-links").arg(dir);
         }
         pip.arg("-r").arg(&req);

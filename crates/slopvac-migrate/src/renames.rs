@@ -133,7 +133,7 @@ fn read_map(doc: &DocumentMut, key: &str) -> Result<BTreeMap<String, String>, Er
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy::{Legacy, PROFILES, category_of};
+    use crate::legacy::{Legacy, PROFILES, Scalar, category_of};
 
     #[test]
     fn bundled_table_parses() {
@@ -191,10 +191,22 @@ mod tests {
             assert!(t.rule(qid).is_some() || t.is_removed(qid), "rule {qid}");
             assert!(t.category(category_of(qid)).is_some(), "category of {qid}");
         }
+        let with_rules: BTreeSet<&str> = legacy.rules.keys().map(|q| category_of(q)).collect();
         for p in PROFILES {
             let style = legacy.style(p);
-            for name in style.categories.keys() {
-                assert!(t.category(name).is_some(), "{p}: category {name}");
+            for (name, dials) in &style.categories {
+                if with_rules.contains(name.as_str()) {
+                    assert!(t.category(name).is_some(), "{p}: category {name}");
+                } else {
+                    // No 2.x rule belongs to it, so 3.0 added it (`terms`): it has no 2.x name,
+                    // and the style sets it off as 2.x never reported in it.
+                    assert_eq!(t.category(name), None, "{p}: category {name}");
+                    assert_eq!(
+                        dials.get("severity").and_then(Scalar::as_str),
+                        Some("off"),
+                        "{p}: category {name}"
+                    );
+                }
             }
             for qid in style.rules.keys() {
                 assert!(

@@ -118,6 +118,7 @@ fn install_in(store: &std::path::Path, version: &str, extra: &str) -> VerifiedPl
         manifest_digest: Some(Digest::of(version.as_bytes()).to_string()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some("ABCDEF0123456789".into()),
+        runtime: Ok(None),
     }
 }
 
@@ -2051,28 +2052,6 @@ mod unix_only {
         assert!(matches!(err, PluginError::HashMismatch(_)), "{err:?}");
     }
 
-    /// The `(major, minor)` version of `py`. A probe that fails panics: only a
-    /// version the probe reads may skip the SDK test.
-    fn python_version(py: &Path) -> (u32, u32) {
-        let out = std::process::Command::new(py)
-            .env_clear()
-            .args(["-c", "import sys; print(*sys.version_info[:2])"])
-            .output()
-            .unwrap_or_else(|e| panic!("running {}: {e}", py.display()));
-        let text = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            out.status.success(),
-            "{} -c failed: {}",
-            py.display(),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let mut parts = text.split_whitespace().map(str::parse::<u32>);
-        match (parts.next(), parts.next(), parts.next()) {
-            (Some(Ok(major)), Some(Ok(minor)), None) => (major, minor),
-            _ => panic!("{} printed an unreadable version: {text:?}", py.display()),
-        }
-    }
-
     /// The fence-tagger example from the Python SDK, with the SDK vendored
     /// beside it as a plugin tree would carry it, extracted like a synced plugin.
     fn install_sdk_example(s: &Scratch) -> VerifiedPlugin {
@@ -2090,6 +2069,11 @@ mod unix_only {
                 files.push((format!("slopvac_plugin/{name}"), data));
             }
         }
+        // A wheel vendors these, and an installed SDK without them refuses to import.
+        for name in ["plugin-protocol.schema.json", "common.schema.json"] {
+            let data = fs::read(pkg.join("../../schemas/v3").join(name)).unwrap();
+            files.push((format!("slopvac_plugin/schemas/{name}"), data));
+        }
         let refs: Vec<(&str, &[u8])> = files
             .iter()
             .map(|(n, d)| (n.as_str(), d.as_slice()))
@@ -2106,22 +2090,15 @@ mod unix_only {
             manifest_digest: Some(Digest::of(b"fence-tagger").to_string()),
             key_fingerprint: Some("e".repeat(64)),
             key_id: None,
+            runtime: Ok(None),
         }
     }
 
     #[test]
     fn the_python_sdk_example_tags_through_the_host_behind_the_trust_gate() {
-        let py = python();
-        let version = python_version(&py);
-        if version < (3, 11) {
-            eprintln!(
-                "skipped: {} is Python {}.{}; the SDK needs 3.11 or later",
-                py.display(),
-                version.0,
-                version.1
-            );
+        let Some(py) = crate::common::sdk_python() else {
             return;
-        }
+        };
         let s = Scratch::new("u-sdk");
         let vp = install_sdk_example(&s);
         let spec = PluginSpec {
@@ -2465,6 +2442,7 @@ mod unix_only {
             manifest_digest: None,
             key_fingerprint: None,
             key_id: None,
+            runtime: Ok(None),
         }
     }
 

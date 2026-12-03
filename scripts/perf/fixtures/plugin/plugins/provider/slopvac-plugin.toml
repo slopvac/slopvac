@@ -1,0 +1,11 @@
+schema_version = 3
+id = "provider"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+[provides]
+[plugin]
+command = "bin/provider"
+network = false
+hooks = [{ kind = "provider", id = "review" }]
+features = { required = [], optional = [] }

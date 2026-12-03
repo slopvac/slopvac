@@ -4,25 +4,31 @@
 //! converted to v3 category files (the `slopvac-rules` test fixtures). The swap
 //! bead replaces this module with the real pack loader.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use slopvac_engine::CORE_PACK;
 use slopvac_engine::locale::spelling_rules;
-use slopvac_model::PackId;
+use slopvac_engine::{CORE_PACK, diagram_rule_set};
+use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
+use slopvac_model::{CategoryName, PackId};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
 use crate::spelling::Spelling;
 
 mod messages;
+mod not_applied;
 mod synced;
 
 use messages::RuleCatalogError;
-pub use messages::message_entries;
-pub(crate) use synced::RunPlugins;
+pub use messages::{message_entries, notice_entries};
+pub(crate) use not_applied::{
+    MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
+    notice as content_notice,
+};
+pub(crate) use synced::{Refused, RunPlugins};
 
 const FILES: [(&str, &str); 26] = [
     (
@@ -148,6 +154,20 @@ pub fn core() -> Result<RuleSet, CliError> {
     })
 }
 
+/// The experimental diagram rules, as the core category `diagram`. They ship off
+/// ([`Catalog::off_by_default`]).
+///
+/// # Errors
+/// `rules-unavailable` when the shipped pack fails to load.
+fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
+    diagram_rule_set(core).map_err(|err| {
+        RuleCatalogError::RulesUnavailable {
+            detail: err.to_string(),
+        }
+        .into()
+    })
+}
+
 /// The generated spelling rule of `choice`, built over `core`, or `None` for `und`.
 fn spelling_set(core: &RuleSet, choice: &Spelling) -> Result<Option<RuleSet>, CliError> {
     spelling_rules(
@@ -174,8 +194,9 @@ struct SpellingSlot {
     built: Mutex<HashMap<Spelling, Arc<RuleSet>>>,
 }
 
-/// Every rule set a run knows: the core rules, the term-casing rules, the spelling rule of
-/// the default locale and the rules of the synced plugins the run's config lists. Config
+/// Every rule set a run knows: the core rules, the term-casing rules, the experimental
+/// diagram rules, the spelling rule of the default locale and the rules of the synced plugins
+/// the run's config lists. Config
 /// validation, the effective-severity commands and the engine all read the same catalogue,
 /// and every engine of a run shares its sets. An engine whose documents use another locale or
 /// other `terms.allow` words gets that spelling rule in place of the default one
@@ -183,24 +204,36 @@ struct SpellingSlot {
 #[derive(Debug)]
 pub struct Catalog {
     sets: Vec<Arc<RuleSet>>,
+    /// The listed synced plugins whose files of some kinds the run does not apply, in the
+    /// order the root config lists them.
+    content_not_applied: Vec<PluginContentNotAppliedNoticeData>,
     spelling: Option<Box<SpellingSlot>>,
+    off_by_default: BTreeSet<CategoryName>,
 }
 
 impl Catalog {
-    /// Load the core and term-casing rules and the spelling rule of the default locale.
+    /// Load the core and term-casing rules, the experimental diagram rules and the spelling
+    /// rule of the default locale. The diagram rules ship off.
     ///
     /// # Errors
-    /// `rules-unavailable` when an embedded file or the spelling rule fails to load, and
-    /// `engine-unavailable` when the term-casing pack does not.
+    /// `rules-unavailable` when an embedded file, the diagram pack or the spelling rule fails
+    /// to load, and `engine-unavailable` when the term-casing pack does not.
     pub fn load() -> Result<Self, CliError> {
         #[cfg(test)]
         loads::count();
         let core = core()?;
         let choice = Spelling::default();
         let spelling = spelling_set(&core, &choice)?;
+        let diagrams = diagrams(core.pack())?;
+        let off_by_default = diagrams
+            .categories()
+            .iter()
+            .map(|c| CategoryName::of(diagrams.pack(), c.id()))
+            .collect();
         let mut sets = vec![
             Arc::new(core),
             Arc::new(crate::lint_terms::casing_rule_set()?),
+            Arc::new(diagrams),
         ];
         let spelling = spelling.map(|set| {
             sets.push(Arc::new(set));
@@ -210,7 +243,12 @@ impl Catalog {
                 built: Mutex::new(HashMap::new()),
             })
         });
-        Ok(Self { sets, spelling })
+        Ok(Self {
+            sets,
+            spelling,
+            off_by_default,
+            content_not_applied: Vec::new(),
+        })
     }
 
     /// Load the core and term-casing rules, then the rules of the synced plugins in `plugins`.
@@ -224,18 +262,51 @@ impl Catalog {
     pub(crate) fn load_with(plugins: &RunPlugins, reserved: &[String]) -> Result<Self, CliError> {
         let mut catalog = Self::load()?;
         let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
-        let synced = plugins.load(reserved, &built_in)?;
+        let (synced, not_applied) = plugins.load(reserved, &built_in)?;
         catalog.sets.extend(synced.into_iter().map(Arc::new));
+        catalog.content_not_applied = not_applied;
         Ok(catalog)
     }
 
-    /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule.
+    /// Load the synced plugins in `plugins` against this catalogue's rules, as
+    /// [`Catalog::load_with`] does, and keep nothing.
+    ///
+    /// # Errors
+    /// The refusal of a plugin that does not load, under its own code, with its typed cause.
+    pub(crate) fn check_plugins(
+        &self,
+        plugins: &RunPlugins,
+        reserved: &[String],
+    ) -> Result<(), Refused> {
+        let built_in: Vec<&RuleSet> = self.sets.iter().map(AsRef::as_ref).collect();
+        plugins.load_typed(reserved, &built_in).map(drop)
+    }
+
+    /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule,
+    /// and every rule ships at the level of its definition.
     #[must_use]
     pub fn from_sets<S: Into<Arc<RuleSet>>>(sets: Vec<S>) -> Self {
         Self {
             sets: sets.into_iter().map(Into::into).collect(),
             spelling: None,
+            off_by_default: BTreeSet::new(),
+            content_not_applied: Vec::new(),
         }
+    }
+
+    /// This catalogue with `off` as the categories whose rules ship off.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn with_off_by_default(mut self, off: BTreeSet<CategoryName>) -> Self {
+        self.off_by_default = off;
+        self
+    }
+
+    /// The categories whose rules ship off: the experimental diagram rules. Only a config
+    /// `categories` or `rules` entry turns one on.
+    #[must_use]
+    pub fn off_by_default(&self) -> &BTreeSet<CategoryName> {
+        &self.off_by_default
     }
 
     /// The rule sets for an engine whose documents use `choice`: the shared sets, with the
@@ -281,6 +352,13 @@ impl Catalog {
             slot.choice = choice.clone();
         }
         Ok(self)
+    }
+
+    /// The listed synced plugins whose files of some kinds the run does not apply, in the
+    /// order the root config lists them.
+    #[must_use]
+    pub(crate) fn content_not_applied(&self) -> &[PluginContentNotAppliedNoticeData] {
+        &self.content_not_applied
     }
 
     /// The rule sets, core first.

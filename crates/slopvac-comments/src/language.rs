@@ -202,6 +202,25 @@ impl Language {
         }
     }
 
+    /// Whether a fix may edit the comments of this language in this build: the reader knows
+    /// every literal form of the language, so no code or string text reads as a comment, and
+    /// the toolchain reads no comment as code.
+    ///
+    /// Only Proto, read by its tree-sitter grammar, qualifies. Each other language misses a
+    /// form or treats some comments as code:
+    ///
+    /// - Rust: `#! [` reads as a shebang.
+    /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
+    /// - C and C++: a backslash-newline splice can join lines.
+    /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
+    /// - Python: nested f-string quotes. Shell and Perl: here-documents. JavaScript and
+    ///   TypeScript: template literals and regular expressions.
+    /// - The rest are not checked form by form.
+    #[must_use]
+    pub fn fix_safe(self) -> bool {
+        self == Self::Proto && self.backend() == Backend::TreeSitter
+    }
+
     /// The tree-sitter grammar, when the build links one.
     #[cfg(any(
         feature = "lang-c",
@@ -287,6 +306,18 @@ pub(crate) struct Quote {
     pub(crate) char_literal: bool,
 }
 
+/// Which strings a language reads as documentation. Every other string is code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Docstrings {
+    None,
+    /// The string statement that opens a module, class or function body.
+    Python,
+    /// The string value of `@moduledoc`, `@doc` or `@typedoc`.
+    Elixir,
+    /// A string right before a definition, or after `@doc`.
+    Julia,
+}
+
 /// The comment and string delimiters of one language.
 #[expect(
     clippy::struct_excessive_bools,
@@ -311,9 +342,16 @@ pub(crate) struct Syntax {
     pub(crate) backslash_char: bool,
     /// Strings may use Lua long brackets, `[[ ... ]]` and `[==[ ... ]==]`.
     pub(crate) long_strings: bool,
-    /// A string that is the first statement of a module, class or function body is
-    /// documentation (Python).
-    pub(crate) docstrings: bool,
+    /// Strings may be Rust raw strings, `r"..."` and `r#"..."#` with an optional `b` or `c`
+    /// prefix. A backslash in one escapes nothing.
+    pub(crate) raw_strings: bool,
+    /// Elixir sigils, such as `~S|...|` and `~r/.../`, are strings.
+    pub(crate) sigils: bool,
+    /// A `'` right after a name, a number or a closing bracket is an operator, not the
+    /// start of a char literal (Julia's adjoint, `x'`).
+    pub(crate) adjoint: bool,
+    /// Which strings are documentation, such as a Python string that opens a body.
+    pub(crate) docstrings: Docstrings,
     /// Block forms, checked in order, before line forms.
     pub(crate) blocks: &'static [Block],
     /// String forms, checked in order. List a longer delimiter before its prefix.
@@ -377,7 +415,10 @@ const fn syntax(
         leaders: &[],
         continuation: false,
         long_strings: false,
-        docstrings: false,
+        raw_strings: false,
+        sigils: false,
+        adjoint: false,
+        docstrings: Docstrings::None,
         backslash_char: false,
         blocks,
         strings,
@@ -402,6 +443,7 @@ const JAVA: Syntax = c_like(&[star(false)], &[TDQ, DQ, CHAR]);
 const GO: Syntax = c_like(&[star(false)], &[BT, DQ, CHAR]);
 const RUST: Syntax = Syntax {
     shebang: SHEBANG,
+    raw_strings: true,
     ..c_like(&[star(true)], &[MDQ, CHAR])
 };
 const SWIFT: Syntax = Syntax {
@@ -438,12 +480,16 @@ const fn hash(blocks: &'static [Block], strings: &'static [Quote]) -> Syntax {
 }
 
 const PYTHON: Syntax = Syntax {
-    docstrings: true,
+    docstrings: Docstrings::Python,
     ..hash(&[], &[TDQ, TSQ, DQ, SQ])
 };
 const SHELL: Syntax = hash(&[], &[MDQ, MSQ, BT]);
 const PERL: Syntax = hash(&[], &[MDQ, MSQ]);
-const ELIXIR: Syntax = hash(&[], &[TDQ, TSQ, MDQ, MSQ]);
+const ELIXIR: Syntax = Syntax {
+    docstrings: Docstrings::Elixir,
+    sigils: true,
+    ..hash(&[], &[TDQ, TSQ, MDQ, MSQ])
+};
 const TOML: Syntax = hash(&[], &[TDQ, TSQ, DQ, SQ]);
 const RUBY: Syntax = hash(
     &[Block::Fixed {
@@ -460,7 +506,11 @@ const R: Syntax = Syntax {
     line_doc: &["#'"],
     ..syntax(&["#"], &[], &[MDQ, MSQ])
 };
-const JULIA: Syntax = hash(&[plain("#=", "=#", true)], &[TDQ, DQ, CHAR]);
+const JULIA: Syntax = Syntax {
+    docstrings: Docstrings::Julia,
+    adjoint: true,
+    ..hash(&[plain("#=", "=#", true)], &[TDQ, DQ, CHAR])
+};
 const POWERSHELL: Syntax = hash(&[plain("<#", "#>", false)], &[MDQ, MSQ]);
 const LUA: Syntax = Syntax {
     long_strings: true,

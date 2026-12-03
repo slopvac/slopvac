@@ -1096,16 +1096,6 @@ fn a_config_below_a_glob_target_is_checked_even_when_it_excludes_every_match() {
         .stdout(predicate::str::contains("notice[config-unknown-rule]"));
 }
 
-#[test]
-fn an_unwired_command_says_so_without_any_internal_id() {
-    let out = slopvac().arg("onboard").output().expect("run");
-    assert_eq!(out.status.code(), Some(2));
-    assert_eq!(
-        String::from_utf8_lossy(&out.stderr),
-        "error[command-not-wired]: `slopvac onboard` is not available in this build yet.\n"
-    );
-}
-
 /// Three dead-opener warnings in a long document: 1.70 severity-weighted findings per 100
 /// words, between the `strict` budget (1.5) and the `normal` budget (3.0).
 fn three_warnings_in_a_long_document() -> String {
