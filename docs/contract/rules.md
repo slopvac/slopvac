@@ -222,6 +222,8 @@ A judgement rule has examples and no cases.
 
 A category is the unit users enable, disable and score by.
 `weight` sets its share of the score.
+A category with weight 0 counts for nothing.
+When no category has a positive weight, every finding counts ([lint-report.md](lint-report.md#read-a-report)).
 `max_per_100_words` is a density budget keyed by profile name.
 The profile mapping (slopvac-8l4.2.10) owns what those keys mean.
 Rule ids are unique within a category; the loader checks that.
