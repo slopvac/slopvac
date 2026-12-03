@@ -790,10 +790,12 @@ jobs:
       fail-fast: false
       matrix:
         # Pull requests test the oldest and newest supported Python; the merge
-        # queue and the nightly run test every version.
+        # queue tests the newest only, and the nightly run tests every version.
         python: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '["3.11", "3.14"]'
+          || github.event_name == 'merge_group'
+          && '["3.14"]'
           || '["3.11", "3.12", "3.13", "3.14"]') }}
     steps:
       - name: Checkout
