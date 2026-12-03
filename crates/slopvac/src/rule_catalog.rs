@@ -686,8 +686,8 @@ mod tests {
         let (jit, mut interpreted, mut skipped) =
             jit_split(&Catalog::load_for(Purpose::Match).expect("the rules load"));
         assert!(
-            !skipped.is_empty(),
-            "the core rules have variable lookbehinds"
+            !skipped.is_empty() && skipped.len() < jit.len() + interpreted.len(),
+            "some, not all, core rules have a variable-length lookbehind: {skipped:?}"
         );
         assert!(
             !jit.iter().any(|id| skipped.contains(id)),
