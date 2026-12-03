@@ -23,8 +23,8 @@ Lint prose and source comments. Bare paths run this command.
 | `--language` | Name the parser for standard input. |
 | `--mode` | Input surface. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
-| `--category` | Run only these categories. Repeatable. |
-| `--disable` | Disable a category or a qualified rule ID. Repeatable. |
+| `--category` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
+| `--disable` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
 | `--format` | Report format. |
 | `--out` | Write the report here instead of standard output. |
 | `--open` | Open the HTML report in a browser. |

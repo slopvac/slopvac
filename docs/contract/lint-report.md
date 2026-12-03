@@ -49,6 +49,11 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
   Their byte ranges address the original text and never overlap.
 - `gate` is the verdict for one document under its profile. Exit codes still come from
   the run: 0 passes, 1 means that a gate failed, 2 means that the run was incomplete.
+- The document `score` and the `max_total_per_100_words`, `max_errors` and
+  `max_warnings` gates count the findings of the categories that have a positive weight.
+  The findings of a category with weight 0 stay in the report and count toward none of
+  them. When no category has a positive weight, every finding counts, as in 2.x, so the
+  gates fail closed.
 - `summary.passed` is the verdict for the run. It is true only when the run is complete
   and every document passed its gate, so it is true exactly when `lint` exits 0. An
   incomplete run, which exits 2, reports `false`, also when it linted no document.

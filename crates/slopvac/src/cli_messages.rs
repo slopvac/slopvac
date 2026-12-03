@@ -385,7 +385,9 @@ pub(crate) enum CliPhrase {
     HelpLintAbout,
     /// Help for `lint --category`.
     #[code("cli-help-lint-category")]
-    #[text("Run only these categories. Repeatable.")]
+    #[text(
+        "Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score."
+    )]
     HelpLintCategory,
     /// Help for `lint --diff-base`.
     #[code("cli-help-lint-diff-base")]
@@ -397,7 +399,9 @@ pub(crate) enum CliPhrase {
     HelpLintDiffWorkingTree,
     /// Help for `lint --disable`.
     #[code("cli-help-lint-disable")]
-    #[text("Disable a category or a qualified rule ID. Repeatable.")]
+    #[text(
+        "Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score."
+    )]
     HelpLintDisable,
     /// Help for `lint --explain-config`.
     #[code("cli-help-lint-explain-config")]
