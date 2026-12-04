@@ -1747,6 +1747,38 @@ mod tests {
             assert_eq!(t.keys().copied().collect::<Vec<_>>(), [1]);
         }
 
+        /// procps reads a row's state before its ids, so a zombie that its
+        /// parent reaps in between shows state `Z` with the released ids,
+        /// parent 0 and group -1, as seen under load on Linux arm64:
+        /// `61993 0 4294967295 Z+ ...`. The table leaves it out too.
+        #[test]
+        fn a_zombie_reaped_while_its_row_is_read_is_left_out_of_the_table() {
+            for state in ["Z+", "Z", "Zs"] {
+                let text = format!("1 0 1 Ss {ROW}\n61993       0 4294967295 {state}  {ROW}\n");
+                let t = parse_table(text.as_bytes()).unwrap_or_else(|| panic!("{state}"));
+                assert_eq!(t.keys().copied().collect::<Vec<_>>(), [1], "{state}");
+            }
+        }
+
+        /// A zombie counts as reaped only with the exact released pair, and
+        /// a live state never does.
+        #[test]
+        fn a_released_group_outside_a_reaped_zombie_is_still_refused() {
+            let good = format!("1 0 1 Ss {ROW}");
+            for bad in [
+                format!("5 1 4294967295 Z+ {ROW}"),
+                format!("5 4294967295 4294967295 Z {ROW}"),
+                format!("5 0 4294967294 Z {ROW}"),
+                format!("0 0 4294967295 Z {ROW}"),
+                format!("5 0 4294967295 S {ROW}"),
+                format!("5 0 4294967295 R+ {ROW}"),
+                "5 0 4294967295 Z+ Sat Nov 14 23:00:07".to_owned(),
+            ] {
+                let text = format!("{good}\n{bad}\n");
+                assert!(parse_table(text.as_bytes()).is_none(), "{bad:?}");
+            }
+        }
+
         #[test]
         fn a_malformed_row_mid_exit_is_still_refused() {
             let good = format!("1 0 1 Ss {ROW}");
