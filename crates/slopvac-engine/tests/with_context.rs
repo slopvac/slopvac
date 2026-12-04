@@ -15,7 +15,7 @@ use slopvac_context::{
     builtin_registry, parse_genres,
 };
 use slopvac_engine::{Engine, EngineError, Input, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 
 /// A genre that only a plugin supplies.
 const PLUGIN_GENRE: &str = "- schema_version: 3
@@ -34,7 +34,7 @@ fn run_genre(genre: &str) -> Settings {
     Settings::new(
         NonEmptyString::new("normal").unwrap(),
         GenreResult {
-            id: GenreId::new(genre).unwrap(),
+            id: GenreRef::new(genre).unwrap(),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

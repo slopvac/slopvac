@@ -12,6 +12,7 @@ use slopvac_text::TextError;
 use crate::error::{LoadError, LoadErrorKind, LoadErrors, PackBudget};
 use crate::matcher::{CompileOptions, LexicalMatcher, Planned, plan};
 use crate::model::{Category, LocalRuleId, Match, MatchKind, ProfileName, Rule, Scope, Weight};
+use crate::parse_error;
 
 /// The most bytes of one rule or category file. The largest shipped file is about 130 KiB, so
 /// 2 MiB leaves more than a tenfold margin for a pack.
@@ -231,6 +232,7 @@ impl RuleSet {
             let read_error = |message: String| LoadError {
                 file: p.clone(),
                 line: None,
+                column: None,
                 rule: None,
                 kind: LoadErrorKind::Read(message),
             };
@@ -247,6 +249,7 @@ impl RuleSet {
                 Some(slopvac_fs::InputKind::TooLarge) => LoadError {
                     file: p.clone(),
                     line: None,
+                    column: None,
                     rule: None,
                     kind: LoadErrorKind::TooLarge(MAX_RULE_FILE_BYTES),
                 },
@@ -357,6 +360,7 @@ impl RuleSet {
                 errors.push(LoadError {
                     file,
                     line: None,
+                    column: None,
                     rule: None,
                     kind: LoadErrorKind::DuplicateCategory(category.id.to_string()),
                 });
@@ -459,6 +463,7 @@ fn pack_files(dir: &Path) -> Result<Vec<PathBuf>, LoadError> {
     let read_error = |path: &Path, e: &std::io::Error| LoadError {
         file: path.to_path_buf(),
         line: None,
+        column: None,
         rule: None,
         kind: LoadErrorKind::Read(e.to_string()),
     };
@@ -503,6 +508,7 @@ fn over_budget(dir: &Path, budget: PackBudget, limit: u64) -> LoadError {
     LoadError {
         file: PathBuf::from(&path),
         line: None,
+        column: None,
         rule: None,
         kind: LoadErrorKind::BudgetExceeded {
             budget,
@@ -542,6 +548,7 @@ fn load_rules(
         let error = |kind| LoadError {
             file: file.to_path_buf(),
             line,
+            column: None,
             rule: Some(format!("{category}.{local}")),
             kind,
         };
@@ -686,36 +693,26 @@ impl Format {
     }
 }
 
-fn line_of_offset(text: &str, offset: usize) -> u32 {
-    let end = offset.min(text.len());
-    let lines = text.as_bytes()[..end].split(|b| *b == b'\n').count();
-    u32::try_from(lines).unwrap_or(u32::MAX)
-}
-
 /// Parse a file in the format its extension names.
 pub(crate) fn parse<T: DeserializeOwned>(file: &Path, text: &str) -> Result<T, LoadError> {
-    let fail = |line: Option<u32>, kind: LoadErrorKind| LoadError {
+    let fail = |at: parse_error::Located| LoadError {
         file: file.to_path_buf(),
-        line,
+        line: at.line,
+        column: at.column,
         rule: None,
-        kind,
+        kind: at.kind,
     };
     let Some(format) = Format::of(file) else {
-        return Err(fail(None, LoadErrorKind::UnsupportedFormat));
+        return Err(fail(parse_error::Located {
+            line: None,
+            column: None,
+            kind: LoadErrorKind::UnsupportedFormat,
+        }));
     };
     match format {
-        Format::Json => serde_json::from_str(text).map_err(|e| {
-            let line = u32::try_from(e.line()).ok().filter(|l| *l > 0);
-            fail(line, LoadErrorKind::Parse(e.to_string()))
-        }),
-        Format::Toml => toml::from_str(text).map_err(|e| {
-            let line = e.span().map(|s| line_of_offset(text, s.start));
-            fail(line, LoadErrorKind::Parse(e.message().to_owned()))
-        }),
-        Format::Yaml => serde_saphyr::from_str(text).map_err(|e| {
-            let line = e.location().and_then(|l| u32::try_from(l.line()).ok());
-            fail(line, LoadErrorKind::Parse(e.to_string()))
-        }),
+        Format::Json => serde_json::from_str(text).map_err(|e| fail(parse_error::json(text, &e))),
+        Format::Toml => toml::from_str(text).map_err(|e| fail(parse_error::toml(text, &e))),
+        Format::Yaml => serde_saphyr::from_str(text).map_err(|e| fail(parse_error::yaml(text, &e))),
     }
 }
 

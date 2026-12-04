@@ -2482,11 +2482,13 @@ dependencies = [
  "clap_mangen",
  "crossbeam-channel",
  "flate2",
+ "frontmatter-spans",
  "insta",
  "jsonschema",
  "minisign",
  "predicates",
  "proptest",
+ "pulldown-cmark",
  "roxmltree",
  "rstest",
  "rustix",
@@ -2591,7 +2593,6 @@ dependencies = [
  "slopvac-messages",
  "slopvac-model",
  "slopvac-sanitize",
- "strsim",
  "tempfile",
  "thiserror",
  "toml_edit",
@@ -2665,9 +2666,11 @@ dependencies = [
  "slopvac-context",
  "slopvac-diagrams",
  "slopvac-engine",
+ "slopvac-extract",
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",
+ "slopvac-office",
  "slopvac-parse",
  "slopvac-pos",
  "slopvac-report",
@@ -2678,6 +2681,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "toml",
+ "zip",
 ]
 
 [[package]]
@@ -2736,6 +2740,7 @@ version = "0.0.0"
 dependencies = [
  "rstest",
  "slopvac-messages-derive",
+ "strsim",
  "trybuild",
 ]
 
@@ -2877,6 +2882,7 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "flate2",
+ "frontmatter-spans",
  "getrandom 0.4.3",
  "hmac",
  "jsonschema",
@@ -2940,6 +2946,7 @@ dependencies = [
 name = "slopvac-rules"
 version = "0.0.0"
 dependencies = [
+ "frontmatter-spans",
  "jsonschema",
  "rstest",
  "schemars",

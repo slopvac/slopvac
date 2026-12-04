@@ -364,12 +364,18 @@ impl Catalog {
         purpose: Purpose,
     ) -> Result<Self, CliError> {
         let mut catalog = Self::load_for(purpose)?;
-        let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
-        let synced = plugins.load(reserved, &built_in)?;
+        let synced = plugins.load(reserved, &catalog.built_in())?;
         catalog.sets.extend(synced.sets.into_iter().map(Arc::new));
         catalog.content_not_applied = synced.not_applied;
         catalog.context = synced.context;
         Ok(catalog)
+    }
+
+    /// The rule sets of this catalogue, the core first. In a catalogue from
+    /// [`Catalog::load`] these are the built-in rules that a plugin rule may not share a local
+    /// id with.
+    pub(crate) fn built_in(&self) -> Vec<&RuleSet> {
+        self.sets.iter().map(AsRef::as_ref).collect()
     }
 
     /// Load the synced plugins in `plugins` against this catalogue's rules, as
@@ -382,8 +388,7 @@ impl Catalog {
         plugins: &RunPlugins,
         reserved: &[String],
     ) -> Result<(), Refused> {
-        let built_in: Vec<&RuleSet> = self.sets.iter().map(AsRef::as_ref).collect();
-        plugins.load_typed(reserved, &built_in).map(drop)
+        plugins.load_typed(reserved, &self.built_in()).map(drop)
     }
 
     /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule,

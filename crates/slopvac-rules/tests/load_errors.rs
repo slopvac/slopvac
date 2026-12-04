@@ -189,11 +189,11 @@ fn a_toml_error_names_its_line() {
 
 #[test]
 fn a_yaml_error_names_its_line() {
-    let text = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    colour: red\n";
+    let text = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    colour: red\n    name: n\n    message: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
     let e = errors(&[("cat.yaml", text.into())]);
     let e = &e.errors()[0];
-    assert!(e.to_string().contains("colour"), "{e}");
-    assert_eq!(e.line, Some(7));
+    assert!(e.to_string().contains("unknown field `colour`"), "{e}");
+    assert_eq!((e.line, e.column), (Some(7), Some(5)));
 }
 
 #[test]
@@ -202,6 +202,149 @@ fn an_unknown_key_is_a_parse_error_with_the_key_in_the_message() {
         .replace("\"rules\"", "\"colour\": 1, \"rules\"");
     let e = errors(&[("cat.json", text)]);
     assert!(e.errors()[0].to_string().contains("unknown field `colour`"));
+}
+
+/// The one-based line and column of the first line that starts with `key`, after its indent.
+fn key_position(text: &str, key: &str) -> (u32, u32) {
+    let (index, line) = text
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.trim_start().starts_with(key))
+        .unwrap();
+    let indent = line.len() - line.trim_start().len();
+    (
+        u32::try_from(index + 1).unwrap(),
+        u32::try_from(indent + 1).unwrap(),
+    )
+}
+
+const TOML_MISSPELLED: &str = "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = \"m\"\n  severty = \"warning\"\nmatch = { kind = \"tokens\", tokens = [\"x\"] }\ncitation = { source = \"s\" }\n";
+
+const JSON_MISSPELLED: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"}\n    }\n  ]\n}\n";
+
+const YAML_MISSPELLED: &str = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    message: m\n    severty: warning\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
+
+#[rstest::rstest]
+#[case::toml("rules/cat.toml", TOML_MISSPELLED, "severty")]
+#[case::json("rules/cat.json", JSON_MISSPELLED, "\"severty\"")]
+#[case::yaml("rules/cat.yaml", YAML_MISSPELLED, "severty")]
+fn a_misspelled_rule_key_names_its_file_line_column_and_the_nearest_valid_key(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] written: &str,
+) {
+    let (line, column) = key_position(text, written);
+    let e = errors(&[(file, text.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert_eq!(
+        e.to_string(),
+        format!(
+            "{file}:{line}:{column}: unknown field `severty`; the nearest valid key is `severity`"
+        )
+    );
+}
+
+/// A rule that misspells `severity` and holds the same misspelling as a key of a later `x-`
+/// extension object, which the loader ignores.
+const JSON_MISSPELLED_WITH_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\n        \"severty\": \"kept\"\n      }\n    }\n  ]\n}\n";
+
+/// The rejected key is the rule's own `severty` on line 11, column 7, and not the key of the
+/// same name inside the rule's later `x-notes` object on line 15.
+#[test]
+fn a_json_unknown_key_is_located_in_its_own_object_not_in_a_later_extension() {
+    let e = errors(&[("cat.json", JSON_MISSPELLED_WITH_EXTENSION.to_owned())]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, .. } if key == "severty"),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
+}
+
+/// As [`JSON_MISSPELLED_WITH_EXTENSION`], with the `x-notes` object closed right before the
+/// rule's own brace, so the two closing braces are adjacent.
+const JSON_MISSPELLED_WITH_ADJACENT_EXTENSION: &str = "{\n  \"schema_version\": 3,\n  \"id\": \"cat\",\n  \"title\": \"t\",\n  \"description\": \"d\",\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"name\": \"n\",\n      \"message\": \"m\",\n      \"severty\": \"warning\",\n      \"match\": {\"kind\": \"tokens\", \"tokens\": [\"x\"]},\n      \"citation\": {\"source\": \"s\"},\n      \"x-notes\": {\"severty\": \"kept\"}}\n  ]\n}\n";
+
+/// The rejected key is still the rule's own `severty` on line 11, column 7, when the `x-notes`
+/// object that holds the same name closes right before the rule does.
+#[test]
+fn a_json_unknown_key_is_located_in_its_own_object_when_an_extension_closes_beside_it() {
+    let e = errors(&[(
+        "cat.json",
+        JSON_MISSPELLED_WITH_ADJACENT_EXTENSION.to_owned(),
+    )]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, .. } if key == "severty"),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(11), Some(7)), "{e}");
+}
+
+/// A TOML rule file whose rule holds `body` as its `message`, before the rule's own misspelled
+/// `severty` key on line 12, column 3.
+fn toml_with_message(body: &str) -> String {
+    format!(
+        "schema_version = 3\nid = \"cat\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = {body}\n  severty = \"warning\"\nmatch = {{ kind = \"tokens\", tokens = [\"x\"] }}\ncitation = {{ source = \"s\" }}\n"
+    )
+}
+
+/// A YAML rule file whose rule holds `body` as its `message`, before the rule's own misspelled
+/// `severty` key on line 10, column 5.
+fn yaml_with_message(body: &str) -> String {
+    format!(
+        "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    message: {body}\n    severty: warning\n    match: {{kind: tokens, tokens: [x]}}\n    citation: {{source: s}}\n"
+    )
+}
+
+/// Text inside a multiline string or block scalar that reads like the misspelled key never
+/// stands for it: the error names where the rule writes the key.
+#[rstest::rstest]
+#[case::toml_literal("cat.toml", toml_with_message("'''\nseverty = \"inside\"\n'''"), 12, 3)]
+#[case::toml_basic(
+    "cat.toml",
+    toml_with_message("\"\"\"\nseverty = \"inside\"\n\"\"\""),
+    12,
+    3
+)]
+#[case::yaml_literal("cat.yaml", yaml_with_message("|\n      severty: inside"), 10, 5)]
+#[case::yaml_folded("cat.yaml", yaml_with_message(">\n      severty: inside"), 10, 5)]
+#[case::yaml_quoted("cat.yaml", yaml_with_message("\"m\n      severty: inside\""), 10, 5)]
+fn an_unknown_key_is_located_where_it_is_written_not_inside_a_multiline_value(
+    #[case] file: &str,
+    #[case] text: String,
+    #[case] line: u32,
+    #[case] column: u32,
+) {
+    let e = errors(&[(file, text)]);
+    assert_eq!(e.errors().len(), 1, "{e}");
+    let e = &e.errors()[0];
+    assert!(
+        matches!(&e.kind, LoadErrorKind::UnknownKey { key, nearest } if key == "severty" && nearest.as_deref() == Some("severity")),
+        "{e}"
+    );
+    assert_eq!((e.line, e.column), (Some(line), Some(column)), "{e}");
+}
+
+#[rstest::rstest]
+#[case::toml(
+    "cat.toml",
+    "schema_version = 3\nid = \"cat\"\n  title = = 1\n",
+    "cat.toml:3:11: "
+)]
+#[case::json("cat.json", "{\n  \"id\": \"cat\",\n  oops\n}", "cat.json:3:3: ")]
+#[case::yaml("cat.yaml", "schema_version: 3\nid: [cat\n", "cat.yaml:2:5: ")]
+fn a_parse_error_names_its_line_and_column(
+    #[case] file: &str,
+    #[case] text: &str,
+    #[case] prefix: &str,
+) {
+    let e = errors(&[(file, text.to_owned())]);
+    let shown = e.errors()[0].to_string();
+    assert!(shown.starts_with(prefix), "{shown}");
 }
 
 #[test]

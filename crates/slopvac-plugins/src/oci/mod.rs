@@ -148,6 +148,55 @@ pub(crate) fn redact_url(url: &str) -> String {
     }
 }
 
+/// Show a request URL in a message. A URL that the client built from the reference shows as
+/// [`redact_url`] gives it. A URL whose path a registry chose (a token realm, a redirect target,
+/// an upload location or the next page of a list) shows only its scheme and authority, with the
+/// path as `/...`, because a message carries no text that a registry controls (policies section
+/// 1.7). A URL that does not parse shows as a fixed phrase.
+pub(crate) fn shown_url(url: &str, from_registry: bool) -> String {
+    if !from_registry {
+        return redact_url(url);
+    }
+    match http::host_of(url) {
+        Some((scheme, authority)) => format!("{scheme}://{authority}/..."),
+        None => messages::TransportPhrase::OciUrlWithheld
+            .as_static()
+            .to_owned(),
+    }
+}
+
+/// The media types a message may name. Each is a fixed string, so naming it quotes nothing a
+/// registry chose; any other `Content-Type` or `mediaType` shows as `unknown`.
+const SHOWN_MEDIA_TYPES: &[&str] = &[
+    MEDIA_MANIFEST,
+    MEDIA_INDEX,
+    MEDIA_EMPTY,
+    "application/vnd.docker.distribution.manifest.v2+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v1+prettyjws",
+    "application/json",
+    "application/octet-stream",
+    "text/html",
+    "text/plain",
+];
+
+impl OciError {
+    /// [`OciError::UnsupportedMediaType`] for `media_type`, `None` when the response named no
+    /// type. A type outside [`SHOWN_MEDIA_TYPES`] is not quoted.
+    pub(crate) fn media_type(media_type: Option<&str>) -> Self {
+        let shown = match media_type {
+            None => messages::TransportPhrase::OciMediaNone.as_static(),
+            Some(t) => SHOWN_MEDIA_TYPES
+                .iter()
+                .copied()
+                .find(|known| *known == t)
+                .unwrap_or(messages::TransportPhrase::OciMediaUnknown.as_static()),
+        };
+        Self::UnsupportedMediaType(shown.to_owned())
+    }
+}
+
 impl OciError {
     /// The stable error code of the contract (policies.md, section 3.5), where
     /// one exists.
@@ -174,7 +223,41 @@ impl OciError {
 
 #[cfg(test)]
 mod tests {
-    use super::redact_url;
+    use super::{OciError, redact_url, shown_url};
+
+    #[test]
+    fn a_url_the_registry_chose_shows_only_its_origin() {
+        assert_eq!(
+            shown_url(
+                "https://u:p@Cdn.Example:8443/LEAKME/blob?sig=LEAKME#LEAKME",
+                true
+            ),
+            "https://cdn.example:8443/..."
+        );
+        assert_eq!(
+            shown_url("https://ghcr.io/v2/a/b/blobs/x", false),
+            "https://ghcr.io/v2/a/b/blobs/x"
+        );
+        assert_eq!(
+            shown_url("not a url LEAKME", true),
+            "a URL that does not parse"
+        );
+    }
+
+    #[test]
+    fn only_a_listed_media_type_is_named() {
+        for (given, shown) in [
+            (Some("text/html"), "text/html"),
+            (Some(super::MEDIA_MANIFEST), super::MEDIA_MANIFEST),
+            (Some("application/LEAKME"), "unknown"),
+            (None, "none"),
+        ] {
+            assert_eq!(
+                OciError::media_type(given),
+                OciError::UnsupportedMediaType(shown.to_owned())
+            );
+        }
+    }
 
     #[test]
     fn redaction_strips_userinfo_query_and_fragment() {

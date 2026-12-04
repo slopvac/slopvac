@@ -15,14 +15,14 @@ use std::process::ExitCode;
 
 use slopvac_context::take_materialised_tags;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 use slopvac_rules::RuleSet;
 
 fn main() -> ExitCode {
     let settings = Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
-            id: GenreId::new("reference").expect("genre id"),
+            id: GenreRef::new("reference").expect("genre id"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

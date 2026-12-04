@@ -400,9 +400,7 @@ fn check_manifest(locked: &LockedPack, manifest: &Manifest) -> Result<(), Synced
         return Err(differs("kind"));
     }
     let api = u64::from(manifest.slopvac_api.get());
-    if api > u64::from(ApiVersion::highest_supported().get()) {
-        return Err(SyncedError::ApiUnsupported { id, api });
-    }
+    check_api(manifest)?;
     if api != locked.slopvac_api {
         return Err(differs("slopvac_api"));
     }
@@ -454,6 +452,18 @@ fn check_trust(
     }
 }
 
+/// Refuse a manifest whose `slopvac_api` is above the highest that this build implements.
+pub(crate) fn check_api(manifest: &Manifest) -> Result<(), SyncedError> {
+    let api = u64::from(manifest.slopvac_api.get());
+    if api > u64::from(ApiVersion::highest_supported().get()) {
+        return Err(SyncedError::ApiUnsupported {
+            id: manifest.id.to_string(),
+            api,
+        });
+    }
+    Ok(())
+}
+
 /// Refuse `locked` when the cached revocation list names its artifact or signing key, or when
 /// the cached list cannot be used. The check reads the cache only and never fetches, so with
 /// no list cached the plugin loads (threat model R3).
@@ -465,22 +475,47 @@ fn refuse_revoked(locked: &LockedPack, revocations: &Revocations) -> Result<(), 
 fn check_requirements(pack: &LoadedPack, loaded: &[LoadedPack]) -> Result<(), SyncedError> {
     let manifest = pack.manifest();
     for requirement in &manifest.requires {
-        let version: Option<Version> = if requirement.id.as_str() == RESERVED_ID {
-            Version::parse(env!("CARGO_PKG_VERSION")).ok()
-        } else {
-            loaded
-                .iter()
-                .map(LoadedPack::manifest)
-                .find(|m| m.id == requirement.id)
-                .map(|m| m.version.clone())
-        };
-        if !version.is_some_and(|v| requirement.version.matches(&v)) {
-            return Err(SyncedError::RequirementUnmet {
-                id: manifest.id.to_string(),
-                needs: requirement.id.to_string(),
-                requirement: requirement.version.to_string(),
-            });
-        }
+        check_requirement(manifest, requirement, loaded)?;
+    }
+    Ok(())
+}
+
+/// Check the requirements of `pack` on `core` against the version of this build. A plugin
+/// checked on its own, with no lock, has no other plugin to meet its other requirements.
+pub(crate) fn check_core_requirements(pack: &LoadedPack) -> Result<(), SyncedError> {
+    let manifest = pack.manifest();
+    for requirement in manifest
+        .requires
+        .iter()
+        .filter(|r| r.id.as_str() == RESERVED_ID)
+    {
+        check_requirement(manifest, requirement, &[])?;
+    }
+    Ok(())
+}
+
+/// Check that the plugin that `requirement` names is in `loaded`, or is `core`, at a version
+/// that meets it.
+fn check_requirement(
+    manifest: &Manifest,
+    requirement: &crate::Requirement,
+    loaded: &[LoadedPack],
+) -> Result<(), SyncedError> {
+    let version: Option<Version> = if requirement.id.as_str() == RESERVED_ID {
+        Version::parse(env!("CARGO_PKG_VERSION")).ok()
+    } else {
+        loaded
+            .iter()
+            .map(LoadedPack::manifest)
+            .find(|m| m.id == requirement.id)
+            .map(|m| m.version.clone())
+    };
+    if !version.is_some_and(|v| requirement.version.matches(&v)) {
+        return Err(SyncedError::RequirementUnmet {
+            id: manifest.id.to_string(),
+            needs: requirement.id.to_string(),
+            requirement: requirement.version.to_string(),
+        });
     }
     Ok(())
 }

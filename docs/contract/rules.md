@@ -142,6 +142,7 @@ The tags are registered by taggers and are defined with the data plugins (slopva
 
 `applies_to` narrows the rule by lint `modes` and by `genres`.
 An absent key means no restriction.
+`genres` lists bare genre ids, so it names core genres only. It cannot name a genre that a plugin supplies yet: a document of a plugin genre has the qualified id `<plugin>:<genre>`, which no `genres` entry matches.
 
 ## Exceptions
 
@@ -222,6 +223,8 @@ A judgement rule has examples and no cases.
 
 A category is the unit users enable, disable and score by.
 `weight` sets its share of the score.
+A category with weight 0 counts for nothing.
+When no category has a positive weight, every finding counts ([lint-report.md](lint-report.md#read-a-report)).
 `max_per_100_words` is a density budget keyed by profile name.
 The profile mapping (slopvac-8l4.2.10) owns what those keys mean.
 Rule ids are unique within a category; the loader checks that.

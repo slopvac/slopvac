@@ -450,6 +450,47 @@ fn the_profile_severity_shift_moves_rules_that_no_entry_names() {
     );
 }
 
+/// An inherited style level moves with the profile `severity_shift`, and `explain` shows the
+/// level that `lint` reports (slopvac-8l4.3.81). The `ste` style puts `ste-punctuation` at
+/// `suggestion` (the lowest shifted level, so -1 clamps there); no config entry names the semicolon rule, so the shift applies to the style level.
+#[test]
+fn a_style_level_is_shifted_by_the_profile_in_explain_and_lint() {
+    const SEMICOLON: &str = "core:ste-punctuation.semicolon-used";
+    for (shift, level) in [
+        (0, "suggestion"),
+        (1, "warning"),
+        (2, "error"),
+        (-1, "suggestion"),
+    ] {
+        let (_dir, file) = config(&format!(
+            "schema_version = 3\nstyles = [\"ste\"]\n\n[profile]\nname = \"normal\"\nseverity_shift = {shift}\n"
+        ));
+        let doc = file.with_file_name("doc.md");
+        std::fs::write(
+            &doc,
+            "# Title\n\nThe team ships on Friday; the docs follow.\n",
+        )
+        .unwrap();
+        let v = rule_json(&["explain", SEMICOLON], &file);
+        assert_eq!(v["effective_severity"], level, "explain, shift {shift}");
+        let out = slopvac()
+            .args(["lint", "--format", "json", "--config"])
+            .arg(&file)
+            .arg(&doc)
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+        let seen: Vec<&str> = report["documents"][0]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule_id"] == SEMICOLON)
+            .map(|f| f["severity"].as_str().unwrap())
+            .collect();
+        assert_eq!(seen, [level], "lint, shift {shift}");
+    }
+}
+
 #[test]
 fn text_and_markdown_show_the_configured_severity() {
     let (_dir, file) =

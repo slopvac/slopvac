@@ -18,9 +18,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use slopvac_extract::{ByteSpan, Unsupported};
+use slopvac_extract::{ByteSpan, DeclineReason, Failure};
 
 use crate::error::{Check, ReadError, Result};
+use crate::extract::Output;
 use crate::limits::Limits;
 use crate::package::Package;
 use crate::xml::{Element, Node, parse_xml};
@@ -29,6 +30,11 @@ use crate::xml::{Element, Node, parse_xml};
 const TYPES_NS: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
 /// The namespace of a relationships part.
 const RELS_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+/// The prefix of every transitional relationship type.
+pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+/// The main document relationship of a Strict package, which the readers decline.
+const STRICT_DOCUMENT: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument";
 /// The content type of a relationships part.
 const RELS_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
@@ -163,19 +169,31 @@ pub(crate) struct Opc<'a> {
     limits: Limits,
     defaults: HashMap<String, String>,
     overrides: HashMap<String, String>,
-    /// The entry names read so far, ASCII lower-cased.
-    read: HashSet<String>,
+    /// The index of each entry by its raw name, ASCII lower-cased: one copy of each name,
+    /// which [`Limits::zip_directory_bytes`] and [`Limits::zip_entries`] bound. A lookup
+    /// is one probe, so reading a part per slide costs no scan of the entries each.
+    index: HashMap<Vec<u8>, usize>,
+    /// The indices of the entries read so far.
+    read: HashSet<usize>,
 }
 
 impl<'a> Opc<'a> {
     /// Open the package in `bytes` and read its content types.
     pub(crate) fn open(bytes: &'a [u8], limits: &Limits) -> Result<Self> {
         let package = Package::open(bytes, limits)?;
+        let mut index = HashMap::with_capacity(package.len());
+        for (i, raw) in package.names().enumerate() {
+            // The package refuses two names that differ only in ASCII case.
+            if index.insert(raw.to_ascii_lowercase(), i).is_some() {
+                return Err(broken());
+            }
+        }
         let mut opc = Self {
             package,
             limits: *limits,
             defaults: HashMap::new(),
             overrides: HashMap::new(),
+            index,
             read: HashSet::new(),
         };
         let types = opc.raw("[Content_Types].xml")?.ok_or_else(broken)?;
@@ -280,8 +298,9 @@ impl<'a> Opc<'a> {
         if !declared.eq_ignore_ascii_case(content_type) {
             return Err(broken());
         }
-        let stored = self.entry(name).ok_or_else(broken)?;
-        let (data, is_stored) = self.package.data_span(stored).ok_or_else(broken)?;
+        let at = self.entry(name).ok_or_else(broken)?;
+        let stored = self.package.name(at).ok_or_else(broken)?;
+        let (data, is_stored) = self.package.data_span(at).ok_or_else(broken)?;
         let bytes = self.raw(name)?.ok_or_else(broken)?;
         Ok(Part {
             name: String::from_utf8_lossy(stored).into_owned(),
@@ -291,53 +310,82 @@ impl<'a> Opc<'a> {
         })
     }
 
-    /// Every entry not read so far that may hold prose, in container order:
-    /// each entry that is not a directory and whose content type is neither in
-    /// [`QUIET_TYPES`], nor in `quiet`, nor an image. A part of the generic
-    /// `application/xml` type is named, because nothing in its type says it holds no prose.
-    pub(crate) fn unread(&self, quiet: &[&str]) -> Vec<Unsupported> {
-        self.package
-            .names()
-            .filter(|raw| !raw.ends_with(b"/"))
-            .map(String::from_utf8_lossy)
-            .filter(|name| !self.read.contains(&name.to_ascii_lowercase()))
-            .filter_map(|name| {
-                let content_type = self.content_type(&name);
-                let silent = content_type.is_some_and(|t| {
-                    let t = t.to_ascii_lowercase();
-                    t.starts_with("image/")
-                        || QUIET_TYPES
-                            .iter()
-                            .chain(quiet)
-                            .any(|q| q.eq_ignore_ascii_case(&t))
-                });
-                if silent {
-                    return None;
-                }
-                let entry = Unsupported::new(name.as_ref());
-                Some(match content_type {
-                    Some(t) if !t.is_empty() => entry.with_media_type(t),
-                    _ => entry,
-                })
-            })
-            .collect()
+    /// Read the main part of the package: the target of its `officeDocument` relationship,
+    /// which must have the content type `main_type`. Returns the part name with the part.
+    /// A Strict package, which names its main part with the Strict relationship type, is
+    /// declined as a variant these readers do not read.
+    pub(crate) fn main_part(
+        &mut self,
+        main_type: &str,
+    ) -> std::result::Result<(String, Part), Failure> {
+        let office_document = format!("{REL}officeDocument");
+        let root = self.relationships("", &[&office_document, STRICT_DOCUMENT])?;
+        let Some(main) = root.of(&office_document).next() else {
+            if root.of(STRICT_DOCUMENT).next().is_some() {
+                return Err(Failure::Declined(DeclineReason::VariantUnsupported));
+            }
+            return Err(broken().into());
+        };
+        let Target::Internal(main) = root.target(main) else {
+            return Err(broken().into());
+        };
+        let part = self.part(&main, main_type)?;
+        Ok((main, part))
     }
 
-    /// The stored name of the entry `name`, compared ASCII case-insensitively as part names
-    /// are. The package refuses two names that differ only in case.
-    fn entry(&self, name: &str) -> Option<&'a [u8]> {
-        self.package
-            .names()
-            .find(|raw| raw.eq_ignore_ascii_case(name.as_bytes()))
+    /// Report every entry not read so far that may hold prose to `out`, in container
+    /// order: each entry that is not a directory and whose content type is neither in
+    /// [`QUIET_TYPES`], nor in `quiet`, nor an image. A part of the generic
+    /// `application/xml` type is named, because nothing in its type says it holds no prose.
+    /// Each entry is charged as it is reported, and its content type is not copied to
+    /// compare it, so a long `Default` type that many entries share costs no copy each.
+    pub(crate) fn unread(
+        &self,
+        quiet: &[&str],
+        out: &mut Output,
+    ) -> std::result::Result<(), Failure> {
+        for (i, raw) in self.package.names().enumerate() {
+            if raw.ends_with(b"/") || self.read.contains(&i) {
+                continue;
+            }
+            let name = String::from_utf8_lossy(raw);
+            let content_type = self.content_type(&name);
+            let silent = content_type.is_some_and(|t| {
+                t.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("image/"))
+                    || QUIET_TYPES
+                        .iter()
+                        .chain(quiet)
+                        .any(|q| q.eq_ignore_ascii_case(t))
+            });
+            if !silent {
+                out.skip(&name, content_type)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the package has an entry `name`, compared ASCII case-insensitively. The entry
+    /// is not read.
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.entry(name).is_some()
+    }
+
+    /// The index of the entry `name`, compared ASCII case-insensitively as part names are:
+    /// one probe of the name index.
+    fn entry(&self, name: &str) -> Option<usize> {
+        crate::package::looked();
+        self.index
+            .get(name.as_bytes().to_ascii_lowercase().as_slice())
+            .copied()
     }
 
     /// Read the entry `name` under the package limits and mark it read.
     fn raw(&mut self, name: &str) -> Result<Option<Vec<u8>>> {
-        let Some(stored) = self.entry(name) else {
+        let Some(at) = self.entry(name) else {
             return Ok(None);
         };
-        self.read.insert(name.to_ascii_lowercase());
-        self.package.read(stored)
+        self.read.insert(at);
+        self.package.read_at(at).map(Some)
     }
 }
 

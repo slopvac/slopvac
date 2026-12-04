@@ -126,6 +126,16 @@ pub(crate) enum PackMessage {
     #[code("plugin-file-not-loaded")]
     #[text("`{path}` does not load: {reason}")]
     FileNotLoaded { path: String, reason: String },
+    /// A rule or category file has a key that its schema does not define. The key as written
+    /// is file text, so the sentence leaves it out.
+    #[code("plugin-rule-key-unknown")]
+    #[text("a key is not one the schema defines")]
+    RuleKeyUnknown,
+    /// A rule or category file has a key that its schema does not define, and a valid key of
+    /// that table is close to it. `nearest` is a schema name, never file text.
+    #[code("plugin-rule-key-unknown-nearest")]
+    #[text("a key is not one the schema defines; the nearest valid key is `{nearest}`")]
+    RuleKeyUnknownNearest { nearest: String },
     /// A plugin directory holds a link, which a plugin may not contain.
     #[code("plugin-file-link")]
     #[message("the plugin holds a link at `{path}`, which is not allowed")]
@@ -193,6 +203,17 @@ pub(crate) fn name_ambiguous(
         claims: claims_text(claims),
     }
     .to_string()
+}
+
+/// The sentence for a key that a rule file's schema does not define, with the valid key
+/// nearest to it when there is one.
+pub(crate) fn rule_key_unknown(nearest: Option<&str>) -> PackMessage {
+    match nearest {
+        Some(nearest) => PackMessage::RuleKeyUnknownNearest {
+            nearest: nearest.to_owned(),
+        },
+        None => PackMessage::RuleKeyUnknown,
+    }
 }
 
 /// The entries of the packs catalog.

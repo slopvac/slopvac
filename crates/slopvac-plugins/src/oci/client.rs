@@ -22,7 +22,7 @@ use super::types::{
     Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_INDEX, MEDIA_MANIFEST,
     Manifest,
 };
-use super::{OciError, redact_url};
+use super::{OciError, redact_url, shown_url};
 
 const MANIFEST_ACCEPT: &str =
     "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json";
@@ -77,7 +77,7 @@ impl Fetched {
     /// [`OciError::UnsupportedMediaType`] for an index, [`OciError::Invalid`] for bad JSON.
     pub fn manifest(&self) -> Result<Manifest, OciError> {
         if self.media_type != MEDIA_MANIFEST {
-            return Err(OciError::UnsupportedMediaType(self.media_type.clone()));
+            return Err(OciError::media_type(Some(&self.media_type)));
         }
         serde_json::from_slice(&self.body).map_err(|e| {
             OciError::Invalid(
@@ -95,7 +95,7 @@ impl Fetched {
     /// [`OciError::UnsupportedMediaType`] for a manifest, [`OciError::Invalid`] for bad JSON.
     pub fn index(&self) -> Result<Index, OciError> {
         if self.media_type != MEDIA_INDEX {
-            return Err(OciError::UnsupportedMediaType(self.media_type.clone()));
+            return Err(OciError::media_type(Some(&self.media_type)));
         }
         serde_json::from_slice(&self.body).map_err(|e| {
             OciError::Invalid(
@@ -136,13 +136,7 @@ fn manifest_media_type(header_type: Option<&str>, body: &[u8]) -> Result<String,
                 {
                     Ok(t.to_owned())
                 }
-                _ => Err(OciError::UnsupportedMediaType(
-                    other
-                        .unwrap_or(
-                            crate::messages::transport::TransportPhrase::OciMediaNone.as_static(),
-                        )
-                        .to_owned(),
-                )),
+                _ => Err(OciError::media_type(other)),
             }
         }
     }
@@ -334,7 +328,7 @@ impl Client {
             )
         })?;
         if !self.realm_allowed(r, realm) {
-            return Err(OciError::RealmRejected(redact_url(realm)));
+            return Err(OciError::RealmRejected(shown_url(realm, true)));
         }
         let mut url = realm.to_owned();
         url.push(if realm.contains('?') { '&' } else { '?' });
@@ -350,17 +344,18 @@ impl Client {
             headers: vec![("Accept", "application/json".into())],
             authorization: cred.map(|c| c.basic_header()),
             body: None,
+            from_registry: true,
         })?;
         let status = resp.status().as_u16();
         if status != 200 {
             return Err(if matches!(status, 401 | 403) {
                 refused
                     .take()
-                    .unwrap_or_else(|| OciError::Denied(redact_url(&url)))
+                    .unwrap_or_else(|| OciError::Denied(shown_url(&url, true)))
             } else {
                 OciError::Status {
                     status,
-                    url: redact_url(&url),
+                    url: shown_url(&url, true),
                 }
             });
         }
@@ -380,7 +375,7 @@ impl Client {
             .token
             .or(t.access_token)
             .filter(|v| !v.is_empty())
-            .ok_or_else(|| OciError::Denied(redact_url(&url)))?;
+            .ok_or_else(|| OciError::Denied(shown_url(&url, true)))?;
         let ttl = Duration::from_secs(t.expires_in.unwrap_or(60).clamp(15, 3600) - 10);
         self.tokens
             .lock()
@@ -418,6 +413,7 @@ impl Client {
                 headers: headers.to_vec(),
                 authorization: None,
                 body,
+                from_registry: false,
             },
         )
     }
@@ -481,14 +477,13 @@ impl Client {
         }
     }
 
-    fn deny_or_status(url: &str, status: u16) -> OciError {
+    /// The refusal for a `status` answer to `url`. `from_registry` as in [`Req`].
+    fn deny_or_status(url: &str, from_registry: bool, status: u16) -> OciError {
+        let shown = shown_url(url, from_registry);
         match status {
-            401 | 403 => OciError::Denied(redact_url(url)),
-            404 => OciError::NotFound(redact_url(url)),
-            _ => OciError::Status {
-                status,
-                url: redact_url(url),
-            },
+            401 | 403 => OciError::Denied(shown),
+            404 => OciError::NotFound(shown),
+            _ => OciError::Status { status, url: shown },
         }
     }
 
@@ -513,7 +508,7 @@ impl Client {
         )?;
         let status = resp.status().as_u16();
         if status != 200 {
-            return Err(Self::deny_or_status(&url, status));
+            return Err(Self::deny_or_status(&url, false, status));
         }
         let header_type = content_type(&resp);
         check_declared_length(
@@ -576,10 +571,11 @@ impl Client {
             headers: vec![],
             authorization: None,
             body: None,
+            from_registry: false,
         })?;
         let status = resp.status().as_u16();
         if status != 200 {
-            return Err(Self::deny_or_status(url, status));
+            return Err(Self::deny_or_status(url, false, status));
         }
         let shown = redact_url(url);
         let mut reader = resp.body_mut().with_config().limit(max + 1).reader();
@@ -629,11 +625,12 @@ impl Client {
                 headers: vec![],
                 authorization: None,
                 body: None,
+                from_registry: false,
             },
         )?;
         let status = resp.status().as_u16();
         if status != 200 {
-            return Err(Self::deny_or_status(&url, status));
+            return Err(Self::deny_or_status(&url, false, status));
         }
         check_declared_length(
             &resp,
@@ -720,13 +717,21 @@ impl Client {
         let mut url = format!("{}/v2/{}/referrers/{subject}", self.base(r), r.repository);
         let mut found: Vec<Descriptor> = Vec::new();
         for page in 0..MAX_TAG_PAGES {
-            let mut resp = self.call(
+            // Every page after the first is a link the registry sent.
+            let paged = page > 0;
+            let mut resp = self.call_capped(
                 r,
                 "pull",
-                "GET",
-                &url,
-                &[("Accept", MEDIA_INDEX.into())],
-                None,
+                MAX_MANIFEST_BYTES as u64,
+                &Req {
+                    method: "GET",
+                    url: url.clone(),
+                    max_body: 0,
+                    headers: vec![("Accept", MEDIA_INDEX.into())],
+                    authorization: None,
+                    body: None,
+                    from_registry: paged,
+                },
             )?;
             let status = resp.status().as_u16();
             if status == 404 && page == 0 {
@@ -741,7 +746,7 @@ impl Client {
                 break;
             }
             if status != 200 {
-                return Err(Self::deny_or_status(&url, status));
+                return Err(Self::deny_or_status(&url, paged, status));
             }
             let next = next_link(&resp, &url);
             let header_type = content_type(&resp);
@@ -811,6 +816,8 @@ impl Client {
         }
         let mut url = format!("{}/v2/{}/tags/list?n=1000", self.base(r), r.repository);
         let mut all: Vec<String> = Vec::new();
+        // Every page after the first is a link the registry sent.
+        let mut paged = false;
         for _ in 0..MAX_TAG_PAGES {
             if allowance.load(Ordering::Relaxed) == 0 {
                 return Err(OciError::TooLarge {
@@ -834,6 +841,7 @@ impl Client {
                     headers: vec![],
                     authorization: None,
                     body: None,
+                    from_registry: paged,
                 },
             );
             // A refused redirect has no response to read the meter from.
@@ -844,7 +852,7 @@ impl Client {
             let status = resp.status().as_u16();
             if status != 200 {
                 charge(allowance, wire_bytes_used(&resp));
-                return Err(Self::deny_or_status(&url, status));
+                return Err(Self::deny_or_status(&url, paged, status));
             }
             let next = next_link(&resp, &url);
             let limit = usize::try_from(page_max).unwrap_or(MAX_MANIFEST_BYTES);
@@ -874,6 +882,7 @@ impl Client {
             }
             let Some(next) = next else { break };
             url = next;
+            paged = true;
         }
         Ok(all)
     }
@@ -903,7 +912,7 @@ impl Client {
         match exists.status().as_u16() {
             200 => return Ok(desc),
             404 => {}
-            status => return Err(Self::deny_or_status(&head, status)),
+            status => return Err(Self::deny_or_status(&head, false, status)),
         }
         let start = format!("{base}/v2/{}/blobs/uploads/", r.repository);
         let resp = self.call(
@@ -916,7 +925,7 @@ impl Client {
         )?;
         let status = resp.status().as_u16();
         if status != 202 {
-            return Err(Self::deny_or_status(&start, status));
+            return Err(Self::deny_or_status(&start, false, status));
         }
         let location = resp
             .headers()
@@ -944,17 +953,24 @@ impl Client {
             if location.contains('?') { '&' } else { '?' },
             desc.digest
         );
-        let resp = self.call(
+        // The registry chose the upload location, so messages show only its origin.
+        let resp = self.call_capped(
             r,
             "pull,push",
-            "PUT",
-            &put,
-            &[("Content-Type", "application/octet-stream".into())],
-            Some(bytes),
+            MAX_MANIFEST_BYTES as u64,
+            &Req {
+                method: "PUT",
+                url: put.clone(),
+                max_body: 0,
+                headers: vec![("Content-Type", "application/octet-stream".into())],
+                authorization: None,
+                body: Some(bytes),
+                from_registry: true,
+            },
         )?;
         let status = resp.status().as_u16();
         if status != 201 {
-            return Err(Self::deny_or_status(&put, status));
+            return Err(Self::deny_or_status(&put, true, status));
         }
         if stored_digest(&resp, &desc.digest)? == Confirmed::Absent {
             // The spec does not require the header. A content-addressed registry answers 200 for
@@ -962,7 +978,7 @@ impl Client {
             let seen = self.call(r, "pull,push", "HEAD", &head, &[], None)?;
             let status = seen.status().as_u16();
             if status != 200 {
-                return Err(Self::deny_or_status(&head, status));
+                return Err(Self::deny_or_status(&head, false, status));
             }
         }
         Ok(desc)
@@ -1002,7 +1018,7 @@ impl Client {
         )?;
         let status = resp.status().as_u16();
         if status != 201 && status != 200 {
-            return Err(Self::deny_or_status(&url, status));
+            return Err(Self::deny_or_status(&url, false, status));
         }
         let digest = Digest::of(body);
         if stored_digest(&resp, &digest)? == Confirmed::Absent {
@@ -1018,7 +1034,7 @@ impl Client {
             )?;
             let status = seen.status().as_u16();
             if status != 200 {
-                return Err(Self::deny_or_status(&url, status));
+                return Err(Self::deny_or_status(&url, false, status));
             }
             check_declared_length(
                 &seen,

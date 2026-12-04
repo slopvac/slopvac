@@ -48,7 +48,7 @@ fn a_symlink_on_the_way_to_a_pack_file_is_refused(
     let err = load(&pack).expect_err("the pack must not reach outside itself");
 
     assert!(
-        matches!(err, PackError::Source(SourceError::Read(_))),
+        matches!(err, PackError::Source(SourceError::Link { .. })),
         "{err}"
     );
     drop(base);
@@ -63,7 +63,7 @@ fn a_symlink_below_a_real_directory_is_refused() {
     let err = load(&pack).expect_err("the pack must not reach outside itself");
 
     assert!(
-        matches!(err, PackError::Source(SourceError::Read(_))),
+        matches!(err, PackError::Source(SourceError::Link { .. })),
         "{err}"
     );
     drop(base);

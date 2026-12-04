@@ -2468,3 +2468,124 @@ fn a_malformed_manifest_or_index_reports_a_safe_reason_and_never_the_body(
         format!("invalid OCI input: {what}: {WRONG_SHAPE}")
     );
 }
+
+/// Text a hostile registry places in a field that the client then names in an error.
+const REGISTRY_MARKER: &str = "LEAKME";
+
+/// `err` names nothing the registry chose: not in its text, its debug form or its `source()`
+/// chain (policies section 1.7).
+fn assert_no_registry_text(err: &OciError) {
+    let shown = format!("{}\n{err:?}", chain(err));
+    assert!(
+        !shown.contains(REGISTRY_MARKER),
+        "registry text leaked: {shown}"
+    );
+}
+
+#[test]
+fn a_rejected_token_realm_names_only_its_origin() {
+    let server = Server::start(|_| {
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!(
+                "Bearer realm=\"https://evil.example/{REGISTRY_MARKER}/token\",service=\"reg\""
+            ),
+        )
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(matches!(err, OciError::RealmRejected(_)), "{err:?}");
+    assert!(
+        err.to_string().contains("https://evil.example/..."),
+        "{err}"
+    );
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_token_request_names_only_the_realm_origin() {
+    let server = Server::start(|req| {
+        if req.path.starts_with(&format!("/{REGISTRY_MARKER}")) {
+            return Response::new(403);
+        }
+        Response::new(401).header(
+            "WWW-Authenticate",
+            &format!(
+                "Bearer realm=\"http://{}/{REGISTRY_MARKER}/token\",service=\"reg\"",
+                host(req)
+            ),
+        )
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(matches!(err, OciError::Denied(_)), "{err:?}");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn an_unlisted_content_type_is_not_quoted() {
+    let server = Server::start(|_| {
+        Response::new(200)
+            .header("Content-Type", &format!("application/{REGISTRY_MARKER}"))
+            .body("{}")
+    });
+    let err = anonymous_client()
+        .fetch_manifest(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert_eq!(err, OciError::UnsupportedMediaType("unknown".into()));
+    assert_eq!(err.to_string(), "unsupported media type `unknown`");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_refused_redirect_names_only_the_origin_of_a_path_the_registry_chose() {
+    let server = Server::start(|req| {
+        if req.path.starts_with("/v2/a/b/blobs/") {
+            return Response::new(302).header("Location", &format!("/{REGISTRY_MARKER}/hop"));
+        }
+        Response::new(302).header("Location", "http://example.com/blob")
+    });
+    let desc = Descriptor::for_bytes("x", b"x");
+    let err = anonymous_client()
+        .pull_blob(&reference(&server, "a/b:1"), &desc, &mut Vec::new())
+        .unwrap_err();
+    assert!(matches!(err, OciError::BadRedirect { .. }), "{err:?}");
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_failed_next_page_names_only_its_origin() {
+    let server = Server::start(|req| {
+        if req.path.starts_with(&format!("/{REGISTRY_MARKER}")) {
+            return Response::new(500);
+        }
+        tags_page(1).header("Link", &format!("</{REGISTRY_MARKER}/next>; rel=\"next\""))
+    });
+    let err = anonymous_client()
+        .list_tags(&reference(&server, "a/b:1"))
+        .unwrap_err();
+    assert!(
+        matches!(err, OciError::Status { status: 500, .. }),
+        "{err:?}"
+    );
+    assert_no_registry_text(&err);
+}
+
+#[test]
+fn a_failed_upload_names_only_the_origin_of_its_location() {
+    let server = Server::start(|req| match req.method.as_str() {
+        "HEAD" => Response::new(404),
+        "POST" => Response::new(202).header("Location", &format!("/{REGISTRY_MARKER}/upload")),
+        _ => Response::new(500),
+    });
+    let err = anonymous_client()
+        .push_blob(&reference(&server, "a/b:1"), "x", b"x")
+        .unwrap_err();
+    assert!(
+        matches!(err, OciError::Status { status: 500, .. }),
+        "{err:?}"
+    );
+    assert_no_registry_text(&err);
+}

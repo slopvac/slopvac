@@ -60,9 +60,9 @@ fn too_complex(glob: &str) -> bool {
 const META: [char; 4] = ['*', '?', '[', '{'];
 
 /// Replace every glob in `provides` with the files it matches, in sorted order, once each.
-/// The `prime` list is expanded only `with_prime`, for the prime command's load. Any other load
-/// reads no snippet, so it leaves that list as the manifest wrote it, and an entry there cannot
-/// stop the load.
+/// The `prime` list is expanded only `with_prime`, for the prime command's and the authoring
+/// load. Any other load reads no snippet, so it leaves that list as the manifest wrote it, and an
+/// entry there cannot stop the load.
 ///
 /// `*` and `?` stay inside one path segment and `**` crosses segments. A glob that matches
 /// nothing adds nothing. A path without a glob stays as written, so a missing file still fails

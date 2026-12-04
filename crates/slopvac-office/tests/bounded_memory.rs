@@ -286,6 +286,38 @@ fn a_deflate_bomb_is_refused_within_a_small_allocation() {
     assert!(bytes < 16 << 20, "the read allocated {bytes} bytes");
 }
 
+/// C6: 2,000 unread entries share one `Default` content type of 32 KiB. Copying the type
+/// into each entry's report would allocate 64 MiB, which no output budget counts. A media
+/// type past its bound is left out of the report, and each entry is charged before it is
+/// built, so the read allocates far less.
+#[test]
+fn unread_entries_sharing_a_long_default_type_do_not_copy_it_each() {
+    let _serial = serial();
+    let long = format!("application/{}", "x".repeat(32 * 1024));
+    let mut pptx = fixture::pptx::Pptx::with_slide(&fixture::pptx::sp("5", "", &["Text."]))
+        .raw_type(&format!(
+            r#"<Default Extension="bin" ContentType="{long}"/>"#
+        ))
+        .stored();
+    for i in 0..2_000 {
+        pptx = pptx.entry(&format!("ppt/e/{i}.bin"), None, b"x");
+    }
+    let bytes = pptx.build();
+    let (allocated, reply) =
+        allocated_by(|| slopvac_office::extract(slopvac_extract::BinaryFormat::Pptx, &bytes));
+    assert!(
+        allocated < 8 << 20,
+        "the read allocated {allocated} bytes for a package of {} bytes",
+        bytes.len()
+    );
+    let unsupported = match &reply {
+        slopvac_extract::Reply::Read(extraction) => extraction.unsupported.as_slice(),
+        _ => &[],
+    };
+    assert_eq!(unsupported.len(), 2_000);
+    assert!(unsupported.iter().all(|u| u.media_type.is_none()));
+}
+
 /// Relationships of a type the reader does not read cost no resolved part names. Each of
 /// 20,000 such relationships of a main part deep in the package names a sibling: resolving
 /// them all would copy the 900-character directory 20,000 times, 18 MB, for a relationships

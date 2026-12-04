@@ -68,6 +68,8 @@ ureq.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+# The line index of the shared `doc_blocks` scanner, which docs/engineering.md names.
+frontmatter-spans.workspace = true
 jsonschema.workspace = true
 minisign.workspace = true
 # Counts the tables that section 5.1 of plugin-protocol.md renders, in the method-table test.

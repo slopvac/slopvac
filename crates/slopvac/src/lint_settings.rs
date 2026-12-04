@@ -27,8 +27,9 @@ use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    CategoryName, ConfigLayer, ConfigSource, GenreId, GenreResult, GenreSource, KebabName,
-    NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
+    CategoryName, ConfigLayer, ConfigSource, GenreId, GenreRef, GenreResult, GenreSource,
+    KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId,
+    Severity,
 };
 use slopvac_packs::Packs;
 use slopvac_rules::MatchKind;
@@ -845,8 +846,11 @@ fn base_settings(
     let genre = match (named, detected) {
         (Some(name), _) => {
             check_genre(resolved)?;
+            // A genre that config or a document names is a bare genre id: the run takes no
+            // pack prefix from either.
+            GenreId::new(name).map_err(|e| internal("genre", e))?;
             GenreResult {
-                id: GenreId::new(name).map_err(|e| internal("genre", e))?,
+                id: GenreRef::new(name).map_err(|e| internal("genre", e))?,
                 source: GenreSource::Explicit,
                 reasons: Vec::new(),
             }
@@ -857,7 +861,7 @@ fn base_settings(
             reasons: Vec::new(),
         },
         (None, None) => GenreResult {
-            id: GenreId::new(DEFAULT_GENRE).map_err(|e| internal("genre", e))?,
+            id: GenreRef::new(DEFAULT_GENRE).map_err(|e| internal("genre", e))?,
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
@@ -1024,17 +1028,56 @@ fn category_is_off(resolved: &Resolved, category: &CategoryKey<'_>) -> bool {
         .is_some_and(|named| engine_level(named.level) == Some(Level::Off))
 }
 
-/// The score weight of a category: 0 when the layers set the category to off, otherwise the
-/// weight at `paths`, or `None` to keep the weight of the rule data.
+/// The score weight of a category: 0 when the command line or the layers turn the category
+/// off, otherwise the weight at `paths`, or `None` to keep the weight of the rule data.
 fn category_weight<'a>(
     resolved: &'a Resolved,
     category: &CategoryKey<'_>,
     paths: &[Vec<&'a str>],
+    off_on_the_command_line: bool,
 ) -> Option<f64> {
-    if category_is_off(resolved, category) {
+    if off_on_the_command_line || category_is_off(resolved, category) {
         return Some(0.0);
     }
     resolved.get_by_any(paths).and_then(Json::as_f64)
+}
+
+/// The categories that `--disable` or `--category` turns off as a whole, by the name a report
+/// gives each: `--disable` names the category, or a `--category` list names neither the
+/// category nor a rule in it. A rule set may carry its own copy of a category that another set
+/// also carries (the spelling set's `ste-words`), so the decision reads every copy: a rule
+/// that `--category` names in any copy keeps the whole category on. A rule that either flag
+/// names turns off at most that rule or the rest of its category, never the whole category.
+fn turned_off_on_the_command_line(
+    rules: &Catalog,
+    disabled: &[Selected],
+    only: &[Selected],
+) -> HashSet<CategoryName> {
+    let copies = || {
+        rules.sets().iter().flat_map(|set| {
+            set.categories()
+                .iter()
+                .map(move |c| (CategoryName::of(set.pack(), c.id()), c))
+        })
+    };
+    let kept: HashSet<CategoryName> = copies()
+        .filter(|(name, category)| {
+            only.iter().any(|n| match n {
+                Selected::Category(c) => c == name,
+                Selected::Rule(r) => category.rules().iter().any(|rule| rule.id() == r),
+            })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    copies()
+        .map(|(name, _)| name)
+        .filter(|name| {
+            let disabled_whole = disabled
+                .iter()
+                .any(|n| matches!(n, Selected::Category(c) if c == name));
+            disabled_whole || (!only.is_empty() && !kept.contains(name))
+        })
+        .collect()
 }
 
 /// What the layers say about the level of one rule.
@@ -1158,6 +1201,7 @@ fn build_keyed(
     let shift = severity_shift(resolved);
     let disabled = selected(rules, &cli.disable)?;
     let only = selected(rules, &cli.only_categories)?;
+    let off_on_the_command_line = turned_off_on_the_command_line(rules, &disabled, &only);
     let categories = rules
         .sets()
         .iter()
@@ -1189,19 +1233,25 @@ fn build_keyed(
         };
         let floor = category_floor(resolved, &key);
         // An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
-        // M7), so it weighs 0 whatever weight a layer gives it. Its dials get the weight and
-        // no level: the engine takes a category level as the level of each rule without one,
-        // so `off` there would also turn off the category's judgement rules, and a category
-        // entry never sets a judgement rule's level (see `layered_level`). The other rules of
-        // the category are off through `rule_levels` below.
-        let weight = category_weight(resolved, &key, &field("weight"));
-        settings.categories.insert(
-            reported.clone(),
-            CategoryDials::default()
-                .with_weight(weight)
-                .with_max_per_100_words(budget.and_then(Json::as_f64))
-                .with_budget_cleared(budget.is_some_and(Json::is_null)),
-        );
+        // M7), so it weighs 0 whatever weight a layer gives it. That holds for a category that
+        // the layers set off and for one that `--disable` or `--category` turns off. Its dials
+        // get the weight and no level: the engine takes a category level as the level of each
+        // rule without one, so `off` there would also turn off the category's judgement rules,
+        // and a category entry never sets a judgement rule's level (see `layered_level`). The
+        // other rules of the category are off through `rule_levels` below. Every copy of a
+        // category reads the same layers and flags under the same name, so the first copy sets
+        // its dials for all of them.
+        let off = off_on_the_command_line.contains(&reported);
+        let weight = category_weight(resolved, &key, &field("weight"), off);
+        settings
+            .categories
+            .entry(reported.clone())
+            .or_insert_with(|| {
+                CategoryDials::default()
+                    .with_weight(weight)
+                    .with_max_per_100_words(budget.and_then(Json::as_f64))
+                    .with_budget_cleared(budget.is_some_and(Json::is_null))
+            });
         for rule in category.rules() {
             let id = rule.id();
             let RuleLevel {
@@ -1873,6 +1923,136 @@ pub(crate) mod tests {
         assert_eq!(dials_of(&config, "terms"), (Some(0.0), None));
         let s = settings(&config).unwrap();
         assert_eq!(level(&s, "core:terms.casing"), Some(Level::Off));
+    }
+
+    /// A config that gives `orwell` and `prose-craft` their own weights.
+    const WEIGHTED: &str = "schema_version = 3\n[categories.orwell]\nweight = 2.0\n\n[categories.prose-craft]\nweight = 3.0\n";
+
+    /// The settings that `config` and the command-line `cli` give to a file.
+    fn settings_under(config: &str, cli: &Overrides) -> Settings {
+        let rules = Catalog::load().expect("the rules load");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        std::fs::write(&path, config).expect("write config");
+        let loaded = load(&path, &NoPresets).expect("the config loads");
+        validate(&loaded, &rules).expect("the config validates");
+        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        build(&rules, &resolved, Vec::new(), cli).expect("settings")
+    }
+
+    /// The weight of each category in `settings`, by the name a report gives it.
+    fn weights(settings: &Settings) -> BTreeMap<String, Option<f64>> {
+        settings
+            .categories
+            .iter()
+            .map(|(name, dials)| (name.as_str().to_owned(), dials.weight))
+            .collect()
+    }
+
+    fn disabling(names: &[&str]) -> Overrides {
+        Overrides {
+            disable: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..Overrides::default()
+        }
+    }
+
+    fn selecting(names: &[&str]) -> Overrides {
+        Overrides {
+            only_categories: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..Overrides::default()
+        }
+    }
+
+    // `--disable <category>` turns the whole category off, so it counts for nothing in the
+    // score, as in 2.x (profiles.md, M7). It gets weight 0 and no category level, as a
+    // category that a config sets off does, and the other weights stay.
+    #[rstest]
+    #[case::bare("orwell")]
+    #[case::qualified("core:orwell")]
+    fn disabling_a_category_on_the_command_line_gives_it_weight_zero(#[case] name: &str) {
+        let mut expected = weights(&settings_under(WEIGHTED, &Overrides::default()));
+        assert_eq!(expected["orwell"], Some(2.0));
+        expected.insert("orwell".to_owned(), Some(0.0));
+        let s = settings_under(WEIGHTED, &disabling(&[name]));
+        assert_eq!(weights(&s), expected);
+        let dials = &s.categories[&CategoryName::new("orwell").unwrap()];
+        assert_eq!(dials.level, None, "the flag sets no category level");
+    }
+
+    // `--category` turns off every category that it neither names nor names a rule of, so
+    // those weigh 0. A named category, and the category of a named rule, keep their weight.
+    #[rstest]
+    #[case::a_category(&["orwell"], &["orwell"])]
+    #[case::two_categories(&["orwell", "core:prose-craft"], &["orwell", "prose-craft"])]
+    #[case::a_rule(&[NAMED_RULE], &["prose-craft"])]
+    #[case::a_bare_rule(&["prose-craft.sentence-length"], &["prose-craft"])]
+    #[case::a_rule_and_a_category(&[NAMED_RULE, "orwell"], &["orwell", "prose-craft"])]
+    // The spelling rule set carries its own copy of `ste-words`: a rule in either copy keeps
+    // the whole category weighted.
+    #[case::a_core_rule_in_a_split_category(
+        &["core:ste-words.approved-word-substitution", "orwell"],
+        &["orwell", "ste-words"]
+    )]
+    #[case::the_spelling_rule(&["core:ste-words.spelling"], &["ste-words"])]
+    fn selecting_on_the_command_line_gives_every_unselected_category_weight_zero(
+        #[case] names: &[&str],
+        #[case] kept: &[&str],
+    ) {
+        let base = weights(&settings_under(WEIGHTED, &Overrides::default()));
+        assert_eq!(
+            (base["orwell"], base["prose-craft"]),
+            (Some(2.0), Some(3.0))
+        );
+        let expected: BTreeMap<String, Option<f64>> = base
+            .iter()
+            .map(|(name, weight)| {
+                let weight = if kept.contains(&name.as_str()) {
+                    *weight
+                } else {
+                    Some(0.0)
+                };
+                (name.clone(), weight)
+            })
+            .collect();
+        assert_eq!(
+            weights(&settings_under(WEIGHTED, &selecting(names))),
+            expected
+        );
+    }
+
+    // `--disable <rule-id>` turns off one rule, never a whole category, so no weight moves.
+    #[rstest]
+    #[case::qualified(NAMED_RULE)]
+    #[case::bare("prose-craft.sentence-length")]
+    fn disabling_a_rule_on_the_command_line_changes_no_weight(#[case] name: &str) {
+        assert_eq!(
+            weights(&settings_under(WEIGHTED, &disabling(&[name]))),
+            weights(&settings_under(WEIGHTED, &Overrides::default()))
+        );
+    }
+
+    #[test]
+    fn a_qualified_command_line_category_zeroes_only_that_plugins_weight() {
+        let rules = two_plugins_with_one_category_id();
+        let weights_with = |cli: &Overrides| weights(&settings_with(&rules, cli).unwrap());
+        let pair = |alpha: Option<f64>, beta: Option<f64>| {
+            BTreeMap::from([
+                ("alpha:style".to_owned(), alpha),
+                ("beta:style".to_owned(), beta),
+            ])
+        };
+        assert_eq!(
+            weights_with(&disabling(&["alpha:style"])),
+            pair(Some(0.0), None)
+        );
+        assert_eq!(
+            weights_with(&selecting(&["alpha:style"])),
+            pair(None, Some(0.0))
+        );
+        assert_eq!(
+            weights_with(&selecting(&["alpha:style.hit"])),
+            pair(None, Some(0.0))
+        );
     }
 
     #[test]

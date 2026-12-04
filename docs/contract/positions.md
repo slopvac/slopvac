@@ -248,6 +248,19 @@ after it is at column 2. An invalid offset is invalid against the segment text.
 - **Binary hosts take no Edit and no fix.** The span addresses segment text, and an `Edit`
   addresses container bytes that the linter cannot rewrite. The linter MUST NOT emit an
   `Edit` for a binary-host finding, and an edit set aimed at one is invalid.
+- **Each segment is linted as its own text run.** Inline directives, exclusions and
+  context tags hold only inside the segment that holds them, so a `slopvac-disable` in one
+  segment does not hide a finding in another. Segment ids are the ordinals `s1` to `sN` in
+  reading order.
+- **One genre holds for the whole container.** A genre that the document declares wins.
+  Otherwise the linter detects the genre once, over the segment texts joined in reading
+  order, within the size limit of a text document, and applies it to every segment.
+- **A container is one document in the report.** Its findings are sorted by segment, then
+  by position, then by rule id. Its word count is the sum over its segments, and the
+  linter scores it once over all its findings and words. Its `unchecked` entries and its
+  notices are the union of those of its segments, in order. A container with no segments,
+  such as an empty file or a file with no source, is a document with no words and no
+  findings, plus the notice of its outcome.
 
 The origin contract (bead slopvac-8l4.2.29) defines the locator grammar and the
 `Finding.origin` field that carries it. Neither is defined here.

@@ -17,6 +17,13 @@ const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// `encodeURIComponent` of a one-page file whose one cell reads `In a PNG`.
 const MXFILE: &[u8] = b"%3Cmxfile%3E%3Cdiagram%20name%3D%22P%22%3E%3CmxGraphModel%3E%3Croot%3E%3CmxCell%20id%3D%222%22%20value%3D%22In%20a%20PNG%22%20vertex%3D%221%22%20parent%3D%221%22%2F%3E%3C%2Froot%3E%3C%2FmxGraphModel%3E%3C%2Fdiagram%3E%3C%2Fmxfile%3E";
 
+/// The keyword of an Excalidraw scene chunk, with its NUL.
+const EXCALIDRAW: &[u8] = b"application/vnd.excalidraw+json\0";
+/// A bare scene whose one text element reads `x`.
+const SCENE: &[u8] = br#"{"type":"excalidraw","elements":[{"type":"text","id":"t","text":"x"}]}"#;
+/// The same scene in an uncompressed version 2 wrapper.
+const WRAPPED_SCENE: &[u8] = br#"{"version":"1","encoding":"bstring","compressed":false,"encoded":"{\"type\":\"excalidraw\",\"elements\":[{\"type\":\"text\",\"id\":\"t\",\"text\":\"x\"}]}"}"#;
+
 fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
     let mut crc = Crc::new();
     crc.update(&kind);
@@ -34,16 +41,18 @@ fn zlib(bytes: &[u8]) -> Vec<u8> {
     enc.finish().unwrap()
 }
 
-/// The source chunk of a valid PNG: none, or `mxfile` or `plantuml` in one of the text
-/// chunk types.
+/// The source chunk of a valid PNG: none, `mxfile` in one of the text chunk types,
+/// `plantuml`, or an Excalidraw scene, bare or in an uncompressed wrapper.
 fn source(choice: u8) -> Option<Vec<u8>> {
     let with = |head: &[u8], tail: &[u8]| [head, tail].concat();
-    match choice % 6 {
+    match choice % 8 {
         0 => None,
         1 => Some(chunk(*b"tEXt", &with(b"mxfile\0", MXFILE))),
         2 => Some(chunk(*b"zTXt", &with(b"mxfile\0\0", &zlib(MXFILE)))),
         3 => Some(chunk(*b"iTXt", &with(b"mxfile\0\0\0en\0\0", MXFILE))),
         4 => Some(chunk(*b"iTXt", &with(b"mxfile\0\x01\0\0\0", &zlib(MXFILE)))),
+        5 => Some(chunk(*b"tEXt", &with(EXCALIDRAW, SCENE))),
+        6 => Some(chunk(*b"tEXt", &with(EXCALIDRAW, WRAPPED_SCENE))),
         _ => Some(chunk(*b"tEXt", b"plantuml\0@startuml\n@enduml")),
     }
 }
@@ -126,25 +135,28 @@ fn repair_crcs(bytes: &mut [u8]) {
     }
 }
 
-/// `extract_bytes` for draw.io reports what `sniff_png` found about the structure.
+/// `extract_bytes` for draw.io and Excalidraw reports what `sniff_png` found about the
+/// structure.
 fn agrees(bytes: &[u8]) -> Result<(), TestCaseError> {
     let sniffed = sniff_png(bytes);
-    let ex = extract_bytes(Format::DrawioPng, bytes, 0);
-    match sniffed {
-        Err(status) => {
-            prop_assert_eq!(ex.status, status);
-            prop_assert!(ex.fragments.is_empty());
-        }
-        Ok(Some(Format::DrawioPng)) => prop_assert_ne!(ex.status, ExtractionStatus::NoSource),
-        Ok(_) => {
-            prop_assert_eq!(ex.status, ExtractionStatus::NoSource);
-            prop_assert!(ex.fragments.is_empty());
+    for format in [Format::DrawioPng, Format::ExcalidrawPng] {
+        let ex = extract_bytes(format, bytes, 0);
+        match sniffed {
+            Err(status) => {
+                prop_assert_eq!(ex.status, status);
+                prop_assert!(ex.fragments.is_empty());
+            }
+            Ok(Some(found)) if found == format => {
+                prop_assert_ne!(ex.status, ExtractionStatus::NoSource);
+            }
+            Ok(_) => {
+                prop_assert_eq!(ex.status, ExtractionStatus::NoSource);
+                prop_assert!(ex.fragments.is_empty());
+            }
         }
     }
-    for other in [Format::ExcalidrawPng, Format::PlantUmlPng] {
-        // Only the absence of a panic matters here: these formats have no decoder yet.
-        let _ = extract_bytes(other, bytes, 0);
-    }
+    // Only the absence of a panic matters here: PlantUML has no decoder yet.
+    let _ = extract_bytes(Format::PlantUmlPng, bytes, 0);
     Ok(())
 }
 

@@ -396,6 +396,47 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
     );
 }
 
+/// A rule gated on `acme-note`, a context tag that only the plugin's tagger emits, at [`WORD`].
+fn gated_category() -> String {
+    let rule = format!(
+        r#"{{"id":"gated","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"contexts":{{"only":["acme-note"]}},"citation":{{"source":"s"}}}}"#
+    );
+    category_with_rules("c", &rule)
+}
+
+/// A synced plugin's tagger takes part in the run: its tag turns on the plugin rule that the
+/// tag gates, and the run reports no plugin content that it does not apply. Without the tagger,
+/// the gated rule stays silent.
+#[rstest]
+#[case::with_the_tagger(true)]
+#[case::without_it(false)]
+fn a_synced_tagger_tag_turns_on_the_plugin_rule_it_gates(#[case] with_tagger: bool) {
+    let sandbox = Sandbox::new();
+    let mut files = vec![("categories/c.json", gated_category())];
+    let mut provides = "categories = [\"categories/c.json\"]".to_owned();
+    if with_tagger {
+        provides.push_str("\ntaggers = [\"taggers/t.yaml\"]");
+        files.push((
+            "taggers/t.yaml",
+            format!(
+                "schema_version: 3\nid: acme-t\ntag: acme-note\nmatch:\n  - pattern: '{WORD}'\n"
+            ),
+        ));
+    }
+    sandbox.install("data", &provides, &files);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.gated"),
+        with_tagger,
+        "{report}\n{stderr}"
+    );
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    // Nothing of the plugin goes unapplied, so the run is complete.
+    assert_ne!(code, Some(2), "{stderr}");
+}
+
 /// A code plugin that `plugins trust` has not trusted loads none of its data files: its rule
 /// file adds no rule, and the run exits 2 with `plugin-untrusted` (config.md, section 1.3.1).
 #[test]
@@ -721,6 +762,33 @@ fn a_plugin_style_that_does_not_load_exits_2_with_its_code() {
         "{stderr}"
     );
     assert!(!stderr.contains("zqsecretkey"), "{stderr}");
+}
+
+/// A plugin rule file with a misspelled optional key refuses the plugin, and the message names
+/// the file, the line and column of the key, and the valid key nearest to it. The key as
+/// written is file text, so the message leaves it out.
+#[test]
+fn a_plugin_rule_file_with_a_misspelled_key_names_its_position_and_the_nearest_key() {
+    let sandbox = Sandbox::new();
+    let rules = format!(
+        "{{\n  \"schema_version\": 3,\n  \"id\": \"c\",\n  \"title\": \"T\",\n  \"description\": \"D\",\n  \"rules\": [\n    {{\n      \"id\": \"hit\",\n      \"name\": \"N\",\n      \"message\": \"Found {{match}}.\",\n      \"severty\": \"warning\",\n      \"match\": {{\"kind\": \"tokens\", \"tokens\": [\"{WORD}\"]}},\n      \"citation\": {{\"source\": \"s\"}}\n    }}\n  ]\n}}\n"
+    );
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", rules)],
+    );
+
+    let (code, _, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(
+        stderr.contains(
+            "categories/c.json:11:7: a key is not one the schema defines; the nearest valid key is `severity`"
+        ),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("severty"), "{stderr}");
 }
 
 /// A directory plugin that `plugins sync` uses in place loads from that directory: its rule

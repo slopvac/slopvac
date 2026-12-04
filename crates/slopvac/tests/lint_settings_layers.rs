@@ -73,6 +73,52 @@ fn the_front_matter_block_sets_terms_allow_for_its_document() {
     assert_eq!(rule_ids(&path), Vec::<String>::new());
 }
 
+const SEMICOLON: &str = "ste-punctuation.semicolon-used";
+const SEMICOLON_BODY: &str = "# Title\n\nThe team ships on Friday; the docs follow.\n";
+/// The config that lets a document's block set `categories` and `rules` (the default list does not).
+const LEVELS_CONFIG: &str =
+    "schema_version = 3\n\n[frontmatter]\nallow = [\"categories\", \"rules\"]\n";
+
+/// The severities that lint reports for the semicolon rule in `doc.md`.
+fn semicolon_levels(config: &str, block: &str) -> Vec<String> {
+    let doc = format!("{block}{SEMICOLON_BODY}");
+    let (_dir, path) = project(config, &doc);
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&path)
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+    report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == format!("core:{SEMICOLON}"))
+        .map(|f| f["severity"].as_str().expect("severity").to_owned())
+        .collect()
+}
+
+/// A front-matter `categories` or `rules` level reaches lint for its document, and a `rules`
+/// entry beats a `categories` entry (slopvac-8l4.3.78; `docs/contract/config.md`, section 3).
+#[test]
+fn front_matter_category_and_rule_levels_reach_lint() {
+    let plain = semicolon_levels(LEVELS_CONFIG, "");
+    assert_eq!(plain, ["warning"], "the level without a block");
+    let by_category =
+        "---\nslopvac:\n  v: 3\n  categories:\n    ste-punctuation:\n      severity: error\n---\n";
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, by_category), ["error"]);
+    let by_rule = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: warning\n---\n");
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &by_rule), ["warning"]);
+    let both = format!(
+        "---\nslopvac:\n  v: 3\n  categories:\n    ste-punctuation:\n      severity: error\n  rules:\n    {SEMICOLON}: warning\n---\n"
+    );
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &both), ["warning"]);
+    let lower = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: suggestion\n---\n");
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &lower), ["suggestion"]);
+    let off = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: \"off\"\n---\n");
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &off), Vec::<String>::new());
+}
+
 #[test]
 fn an_inline_directive_sets_terms_allow_for_its_document() {
     let doc = format!("<!-- slopvac: terms.allow=zorblax -->\n{BODY}");

@@ -1,0 +1,658 @@
+//! The pptx extractor: one fixture per part, slide order, the locator scheme, the variants,
+//! and the threat cases (threat model C2, C7, C11, TM-67 and TM-76). Every reply passes
+//! through the contract validator.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+
+mod fixture;
+
+use fixture::pptx::{COMMENTS_TYPE, NS, PPTX_MAIN, Pptx, REL, part_type, slide_xml, sp};
+use fixture::{Item, build};
+use rstest::rstest;
+use slopvac_extract::{
+    BinaryFormat, DeclineReason, Extraction, Extractor, Failure, Outcome, ReadOutcome, Reply,
+    validate,
+};
+use slopvac_office::{Limits, extract, extract_with};
+
+/// Extract `bytes` as `format` and require the validator to accept a read result.
+fn read_as(format: BinaryFormat, bytes: &[u8]) -> Extraction {
+    let reply = extract(format, bytes);
+    let Reply::Read(extraction) = reply.clone() else {
+        panic!("expected a read result, got {reply:?}");
+    };
+    let outcome = validate(bytes.len() as u64, reply, Extractor::BuiltIn).expect("valid output");
+    assert!(matches!(outcome, Outcome::Read(_)), "{outcome:?}");
+    extraction
+}
+
+fn read(bytes: &[u8]) -> Extraction {
+    read_as(BinaryFormat::Pptx, bytes)
+}
+
+/// Extract `bytes` as `format` and require a failure that the validator accepts.
+fn failed_as(format: BinaryFormat, bytes: &[u8]) -> Failure {
+    let reply = extract(format, bytes);
+    let Reply::Failed(failure) = reply.clone() else {
+        panic!("expected a failure, got {reply:?}");
+    };
+    let outcome = validate(bytes.len() as u64, reply, Extractor::BuiltIn).expect("valid output");
+    assert!(matches!(outcome, Outcome::Failed(_)), "{outcome:?}");
+    failure
+}
+
+fn failed(bytes: &[u8]) -> Failure {
+    failed_as(BinaryFormat::Pptx, bytes)
+}
+
+/// The text and role of each segment, in order.
+fn texts(extraction: &Extraction) -> Vec<(&str, &str)> {
+    extraction
+        .segments
+        .iter()
+        .map(|s| (s.text.as_str(), s.role.as_str()))
+        .collect()
+}
+
+fn locators(extraction: &Extraction) -> Vec<&str> {
+    extraction
+        .segments
+        .iter()
+        .map(|s| s.locator.as_str())
+        .collect()
+}
+
+const TABLE: &str = concat!(
+    r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="T"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>"#,
+    r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl>"#,
+    r#"<a:tr><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>A1</a:t></a:r></a:p></a:txBody></a:tc>"#,
+    r#"<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>B1</a:t></a:r></a:p></a:txBody></a:tc></a:tr>"#,
+    r#"<a:tr><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>A2</a:t></a:r></a:p></a:txBody></a:tc>"#,
+    r#"<a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody></a:tc></a:tr>"#,
+    r#"</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+);
+
+fn group(inner: &str) -> String {
+    format!(
+        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="20" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{inner}</p:grpSp>"#
+    )
+}
+
+const LEGACY: &str = concat!(
+    r#"<p:cm authorId="0" dt="2024-01-01T00:00:00Z" idx="3"><p:pos x="1" y="1"/>"#,
+    r#"<p:text>Legacy remark.</p:text></p:cm>"#,
+);
+const MODERN: &str = concat!(
+    r#"<p188:cm id="{6F1B0C52-0000-4000-8000-000000000001}" authorId="{A}">"#,
+    r#"<p188:replyLst><p188:reply id="{6F1B0C52-0000-4000-8000-000000000002}" authorId="{A}">"#,
+    r#"<p188:txBody><a:bodyPr/><a:p><a:r><a:t>A reply.</a:t></a:r></a:p></p188:txBody></p188:reply></p188:replyLst>"#,
+    r#"<p188:txBody><a:bodyPr/><a:p><a:r><a:t>Modern remark.</a:t></a:r></a:p></p188:txBody></p188:cm>"#,
+);
+
+// STUB(slopvac-8l4.20.office-document-extractors.implement.2): engine registration lands with slopvac-8l4.20.2; this test asserts extraction only
+#[rstest]
+#[case::shape(Pptx::with_slide(&sp("5", "", &["Hello."])), &[("Hello.", "body")])]
+#[case::title(
+    Pptx::with_slide(&format!("{}{}", sp("2", "ctrTitle", &["Big."]), sp("3", "title", &["Also."]))),
+    &[("Big.", "heading"), ("Also.", "heading")],
+)]
+#[case::group(
+    Pptx::with_slide(&group(&format!("{}{}", sp("21", "", &["In group."]), group(&sp("22", "", &["Deeper."]))))),
+    &[("In group.", "body"), ("Deeper.", "body")],
+)]
+#[case::table(
+    Pptx::with_slide(TABLE),
+    &[("A1", "table-cell"), ("B1", "table-cell"), ("A2", "table-cell")],
+)]
+#[case::notes(
+    Pptx::with_slide(&sp("5", "", &["Slide."])).notes(1, &format!("{}{}{}{}{}{}",
+        sp("2", "sldImg", &["image"]), sp("3", "body", &["A note."]),
+        sp("4", "sldNum", &["9"]), sp("5", "dt", &["date"]),
+        sp("6", "hdr", &["head"]), sp("8", "ftr", &["foot"]))),
+    &[("Slide.", "body"), ("A note.", "notes")],
+)]
+#[case::legacy_comment(
+    Pptx::with_slide(&sp("5", "", &["Slide."])).comments(1, LEGACY),
+    &[("Slide.", "body"), ("Legacy remark.", "comment")],
+)]
+#[case::modern_comment(
+    Pptx::with_slide(&sp("5", "", &["Slide."])).modern_comments(1, MODERN),
+    &[("Slide.", "body"), ("Modern remark.", "comment"), ("A reply.", "comment")],
+)]
+fn each_part_gives_its_text_in_reading_order(
+    #[case] pptx: Pptx,
+    #[case] expected: &[(&str, &str)],
+) {
+    let extraction = read(&pptx.build());
+    assert_eq!(extraction.outcome, ReadOutcome::Extracted);
+    assert_eq!(texts(&extraction), expected);
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
+}
+
+#[test]
+fn slides_follow_the_slide_list_and_a_hidden_slide_is_read() {
+    let pptx = Pptx::new()
+        .slide(1, &sp("5", "", &["First file."]))
+        .slide(2, &sp("5", "", &["Second file."]))
+        .slide(3, &sp("5", "", &["Hidden."]))
+        .order(&[2, 3, 1])
+        .hidden(3);
+    let extraction = read(&pptx.build());
+    let order: Vec<&str> = extraction
+        .segments
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect();
+    assert_eq!(order, ["Second file.", "Hidden.", "First file."]);
+}
+
+#[test]
+fn a_slide_the_list_does_not_name_is_unsupported() {
+    let pptx = Pptx::new()
+        .slide(1, &sp("5", "", &["Listed."]))
+        .unlisted_slide(2, &sp("5", "", &["Unlisted."]));
+    let extraction = read(&pptx.build());
+    assert_eq!(texts(&extraction), [("Listed.", "body")]);
+    let skipped: Vec<&str> = extraction
+        .unsupported
+        .iter()
+        .map(|u| u.part.as_str())
+        .collect();
+    assert_eq!(skipped, ["ppt/slides/slide2.xml"]);
+}
+
+#[test]
+fn each_slide_gives_shapes_then_notes_then_comments() {
+    let pptx = Pptx::new()
+        .slide(1, &sp("5", "", &["One."]))
+        .slide(2, &sp("5", "", &["Two."]))
+        .comments(1, LEGACY)
+        .modern_comments(1, MODERN)
+        .notes(1, &sp("3", "body", &["Note one."]))
+        .notes(2, &sp("3", "body", &["Note two."]));
+    let got: Vec<(String, String)> = read(&pptx.build())
+        .segments
+        .into_iter()
+        .map(|s| (s.text, s.role))
+        .collect();
+    let got: Vec<(&str, &str)> = got.iter().map(|(t, r)| (t.as_str(), r.as_str())).collect();
+    assert_eq!(
+        got,
+        [
+            ("One.", "body"),
+            ("Note one.", "notes"),
+            ("Legacy remark.", "comment"),
+            ("Modern remark.", "comment"),
+            ("A reply.", "comment"),
+            ("Two.", "body"),
+            ("Note two.", "notes"),
+        ]
+    );
+}
+
+#[test]
+fn alternate_content_reads_the_choice_and_drops_the_fallback() {
+    let shapes = format!(
+        r#"<mc:AlternateContent><mc:Choice Requires="p14">{}</mc:Choice><mc:Fallback>{}</mc:Fallback></mc:AlternateContent>"#,
+        sp("5", "", &["New form."]),
+        sp("6", "", &["Old form."]),
+    );
+    let extraction = read(&Pptx::with_slide(&shapes).build());
+    assert_eq!(texts(&extraction), [("New form.", "body")]);
+}
+
+#[test]
+fn fields_and_breaks_are_text() {
+    let shapes = concat!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="5" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/>"#,
+        r#"<a:p><a:pPr/><a:r><a:t>Page </a:t></a:r><a:fld id="{1}" type="slidenum"><a:t>7</a:t></a:fld>"#,
+        r#"<a:br/><a:r><a:t>next</a:t></a:r><a:endParaRPr/></a:p></p:txBody></p:sp>"#,
+    );
+    let extraction = read(&Pptx::with_slide(shapes).build());
+    assert_eq!(texts(&extraction), [("Page 7\nnext", "body")]);
+}
+
+#[test]
+fn locators_name_the_shape_and_the_paragraph_with_the_part() {
+    let pptx = Pptx::new()
+        .slide(
+            1,
+            &format!("{}{TABLE}", sp("5", "", &["One.", "", "Three."])),
+        )
+        .notes(1, &sp("3", "body", &["Note."]))
+        .comments(1, LEGACY)
+        .modern_comments(1, MODERN);
+    let extraction = read(&pptx.build());
+    assert_eq!(
+        locators(&extraction),
+        [
+            "ppt/slides/slide1.xml#p:sp[@id=5]/a:p[1]",
+            "ppt/slides/slide1.xml#p:sp[@id=5]/a:p[3]",
+            "ppt/slides/slide1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[1]/a:tc[1]/a:p[1]",
+            "ppt/slides/slide1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[1]/a:tc[2]/a:p[1]",
+            "ppt/slides/slide1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[2]/a:tc[1]/a:p[1]",
+            "ppt/notesSlides/notesSlide1.xml#p:sp[@id=3]/a:p[1]",
+            "ppt/comments/comment1.xml#p:cm[@idx=3]",
+            "ppt/comments/modernComment_1.xml#p188:cm[1]/a:p[1]",
+            "ppt/comments/modernComment_1.xml#p188:cm[1]/p188:reply[1]/a:p[1]",
+        ]
+    );
+}
+
+#[test]
+fn a_decimal_comment_id_names_the_comment() {
+    let inner = concat!(
+        r#"<p188:cm id="12"><p188:replyLst><p188:reply id="13"><p188:txBody><a:bodyPr/>"#,
+        r#"<a:p><a:r><a:t>R.</a:t></a:r></a:p></p188:txBody></p188:reply></p188:replyLst>"#,
+        r#"<p188:txBody><a:bodyPr/><a:p><a:r><a:t>C.</a:t></a:r></a:p></p188:txBody></p188:cm>"#,
+    );
+    let extraction = read(
+        &Pptx::with_slide(&sp("5", "", &["S."]))
+            .modern_comments(1, inner)
+            .build(),
+    );
+    assert_eq!(
+        &locators(&extraction)[1..],
+        [
+            "ppt/comments/modernComment_1.xml#p188:cm[@id=12]/a:p[1]",
+            "ppt/comments/modernComment_1.xml#p188:cm[@id=12]/p188:reply[@id=13]/a:p[1]",
+        ]
+    );
+}
+
+#[test]
+fn the_same_bytes_give_the_same_segments() {
+    let bytes = Pptx::new()
+        .slide(1, &format!("{}{TABLE}", sp("5", "", &["One."])))
+        .notes(1, &sp("3", "body", &["Note."]))
+        .comments(1, LEGACY)
+        .modern_comments(1, MODERN)
+        .build();
+    assert_eq!(
+        extract(BinaryFormat::Pptx, &bytes),
+        extract(BinaryFormat::Pptx, &bytes)
+    );
+}
+
+#[test]
+fn two_slides_may_reuse_a_shape_id() {
+    let pptx = Pptx::new()
+        .slide(1, &sp("5", "", &["One."]))
+        .slide(2, &sp("5", "", &["Two."]));
+    let extraction = read(&pptx.build());
+    assert_eq!(
+        locators(&extraction),
+        [
+            "ppt/slides/slide1.xml#p:sp[@id=5]/a:p[1]",
+            "ppt/slides/slide2.xml#p:sp[@id=5]/a:p[1]",
+        ]
+    );
+}
+
+#[test]
+fn a_missing_or_repeated_shape_id_gets_its_position() {
+    let shapes = format!(
+        "{}{}{}{}{}",
+        sp("", "", &["No id."]),
+        sp("9", "", &["First."]),
+        sp("9", "", &["Repeat."]),
+        sp("x1", "", &["Not decimal."]),
+        sp("-4", "", &["Signed."]),
+    );
+    let extraction = read(&Pptx::with_slide(&shapes).build());
+    assert_eq!(
+        locators(&extraction),
+        [
+            "ppt/slides/slide1.xml#p:sp[1]/a:p[1]",
+            "ppt/slides/slide1.xml#p:sp[@id=9]/a:p[1]",
+            "ppt/slides/slide1.xml#p:sp[3]/a:p[1]",
+            "ppt/slides/slide1.xml#p:sp[4]/a:p[1]",
+            "ppt/slides/slide1.xml#p:sp[5]/a:p[1]",
+        ]
+    );
+}
+
+#[test]
+fn a_shape_without_text_leaves_its_id_to_a_later_shape() {
+    let shapes = format!("{}{}", sp("9", "", &[]), sp("9", "", &["Text."]));
+    let extraction = read(&Pptx::with_slide(&shapes).build());
+    assert_eq!(
+        locators(&extraction),
+        ["ppt/slides/slide1.xml#p:sp[@id=9]/a:p[1]"]
+    );
+}
+
+#[test]
+fn a_direct_id_on_a_shape_is_ignored_for_its_non_visual_id() {
+    let both = r#"<p:sp id="99"><p:nvSpPr><p:cNvPr id="5" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>X</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let direct = r#"<p:sp id="99"><p:nvSpPr><p:cNvPr name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>X</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let at = |shapes: &str| locators(&read(&Pptx::with_slide(shapes).build())).join(",");
+    assert_eq!(at(both), "ppt/slides/slide1.xml#p:sp[@id=5]/a:p[1]");
+    assert_eq!(at(direct), "ppt/slides/slide1.xml#p:sp[1]/a:p[1]");
+}
+
+#[test]
+fn a_direct_id_on_a_frame_is_ignored_for_its_non_visual_id() {
+    let both = TABLE.replacen("<p:graphicFrame>", r#"<p:graphicFrame id="99">"#, 1);
+    let direct = both.replacen(r#"<p:cNvPr id="7""#, "<p:cNvPr", 1);
+    let first = |shapes: &str| locators(&read(&Pptx::with_slide(shapes).build()))[0].to_owned();
+    assert_eq!(
+        first(&both),
+        "ppt/slides/slide1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[1]/a:tc[1]/a:p[1]"
+    );
+    assert_eq!(
+        first(&direct),
+        "ppt/slides/slide1.xml#p:graphicFrame[1]/a:tbl/a:tr[1]/a:tc[1]/a:p[1]"
+    );
+}
+
+#[test]
+fn a_repeated_comment_idx_gets_its_position() {
+    let inner = concat!(
+        r#"<p:cm idx="1"><p:text>A.</p:text></p:cm><p:cm idx="1"><p:text>B.</p:text></p:cm>"#,
+        r#"<p:cm><p:text>C.</p:text></p:cm>"#,
+    );
+    let extraction = read(
+        &Pptx::with_slide(&sp("5", "", &["S."]))
+            .comments(1, inner)
+            .build(),
+    );
+    assert_eq!(
+        &locators(&extraction)[1..],
+        [
+            "ppt/comments/comment1.xml#p:cm[@idx=1]",
+            "ppt/comments/comment1.xml#p:cm[2]",
+            "ppt/comments/comment1.xml#p:cm[3]",
+        ]
+    );
+}
+
+#[test]
+fn many_repeated_ids_are_all_positional_and_unique() {
+    let mut shapes = String::new();
+    for _ in 0..3_000 {
+        shapes.push_str(&sp("4", "", &["x"]));
+    }
+    let extraction = read(&Pptx::with_slide(&shapes).stored().build());
+    let all = locators(&extraction);
+    assert_eq!(all.len(), 3_000);
+    assert_eq!(all[0], "ppt/slides/slide1.xml#p:sp[@id=4]/a:p[1]");
+    assert_eq!(all[2_999], "ppt/slides/slide1.xml#p:sp[3000]/a:p[1]");
+    let unique: std::collections::HashSet<&&str> = all.iter().collect();
+    assert_eq!(unique.len(), 3_000);
+}
+
+#[test]
+fn a_stored_part_gives_the_span_of_its_text() {
+    let bytes = Pptx::with_slide(&sp("5", "", &["Spanned text."]))
+        .stored()
+        .build();
+    let span = read(&bytes).segments[0].span;
+    let start = usize::try_from(span.start()).expect("small");
+    let end = usize::try_from(span.end()).expect("small");
+    assert_eq!(&bytes[start..end], b"Spanned text.");
+}
+
+#[rstest]
+#[case::pptm(
+    BinaryFormat::Pptm,
+    "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"
+)]
+#[case::ppsx(
+    BinaryFormat::Ppsx,
+    "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml"
+)]
+#[case::ppsm(
+    BinaryFormat::Ppsm,
+    "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml"
+)]
+#[case::potx(
+    BinaryFormat::Potx,
+    "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml"
+)]
+#[case::potm(
+    BinaryFormat::Potm,
+    "application/vnd.ms-powerpoint.template.macroEnabled.main+xml"
+)]
+fn each_variant_reads_like_pptx(#[case] format: BinaryFormat, #[case] main_type: &str) {
+    let bytes = Pptx::with_slide(&sp("5", "", &["Variant."]))
+        .main_type(main_type)
+        .build();
+    assert_eq!(texts(&read_as(format, &bytes)), [("Variant.", "body")]);
+    assert_eq!(failed(&bytes), Failure::Malformed);
+}
+
+#[test]
+fn a_strict_presentation_is_declined_as_a_variant() {
+    let pptx = Pptx::with_slide(&sp("5", "", &["S."]))
+        .office_document("http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument");
+    assert_eq!(
+        failed(&pptx.build()),
+        Failure::Declined(DeclineReason::VariantUnsupported)
+    );
+}
+
+#[test]
+fn external_links_and_embedded_objects_are_not_followed() {
+    let ole = "application/vnd.openxmlformats-officedocument.oleObject";
+    let pptx = Pptx::with_slide(&sp("5", "", &["Slide."]))
+        .slide_rel(1, &format!("{REL}hyperlink"), "http://127.0.0.1:9/x", true)
+        .slide_rel(1, &format!("{REL}oleObject"), "file:///etc/passwd", true)
+        .slide_rel(
+            1,
+            &format!("{REL}notesSlide"),
+            "http://127.0.0.1:9/n.xml",
+            true,
+        )
+        .slide_part(
+            1,
+            &format!("{REL}oleObject"),
+            "ppt/embeddings/oleObject1.bin",
+            Some(ole),
+            b"\xD0\xCF\x11\xE0",
+        );
+    let extraction = read(&pptx.build());
+    assert_eq!(texts(&extraction), [("Slide.", "body")]);
+    let skipped: Vec<(&str, Option<&str>)> = extraction
+        .unsupported
+        .iter()
+        .map(|u| (u.part.as_str(), u.media_type.as_deref()))
+        .collect();
+    assert_eq!(skipped, [("ppt/embeddings/oleObject1.bin", Some(ole))]);
+}
+
+#[test]
+fn masters_and_layouts_are_unsupported_and_metadata_parts_are_quiet() {
+    let master = part_type("slideMaster");
+    let layout = part_type("slideLayout");
+    let notes_master = part_type("notesMaster");
+    let pptx = Pptx::with_slide(&sp("5", "", &["Slide."]))
+        .related(
+            "slideMaster",
+            "ppt/slideMasters/slideMaster1.xml",
+            Some(&master),
+            b"<p:sldMaster/>",
+        )
+        .related(
+            "slideLayout",
+            "ppt/slideLayouts/slideLayout1.xml",
+            Some(&layout),
+            b"<p:sldLayout/>",
+        )
+        .related(
+            "notesMaster",
+            "ppt/notesMasters/notesMaster1.xml",
+            Some(&notes_master),
+            b"<p:notesMaster/>",
+        )
+        .related(
+            "presProps",
+            "ppt/presProps.xml",
+            Some(&part_type("presProps")),
+            b"<p:presentationPr/>",
+        )
+        .related(
+            "viewProps",
+            "ppt/viewProps.xml",
+            Some(&part_type("viewProps")),
+            b"<p:viewPr/>",
+        )
+        .related(
+            "tableStyles",
+            "ppt/tableStyles.xml",
+            Some(&part_type("tableStyles")),
+            b"<a:tblStyleLst/>",
+        )
+        .related(
+            "commentAuthors",
+            "ppt/commentAuthors.xml",
+            Some(&part_type("commentAuthors")),
+            b"<p:cmAuthorLst/>",
+        )
+        .related(
+            "authors",
+            "ppt/authors.xml",
+            Some("application/vnd.ms-powerpoint.authors+xml"),
+            b"<p188:authorLst/>",
+        )
+        .related(
+            "printerSettings",
+            "ppt/printerSettings/printerSettings1.bin",
+            Some("application/vnd.openxmlformats-officedocument.presentationml.printerSettings"),
+            b"\x00",
+        )
+        .related(
+            "theme",
+            "ppt/theme/theme1.xml",
+            Some("application/vnd.openxmlformats-officedocument.theme+xml"),
+            b"<a:theme/>",
+        )
+        .related(
+            "image",
+            "ppt/media/image1.png",
+            Some("image/png"),
+            b"\x89PNG",
+        );
+    let extraction = read(&pptx.build());
+    let skipped: Vec<&str> = extraction
+        .unsupported
+        .iter()
+        .map(|u| u.part.as_str())
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            "ppt/slideMasters/slideMaster1.xml",
+            "ppt/slideLayouts/slideLayout1.xml",
+            "ppt/notesMasters/notesMaster1.xml",
+        ]
+    );
+}
+
+#[rstest]
+#[case::slide_type(Pptx::new().slide(1, &sp("5", "", &["S."])).raw_type(
+    r#"<Override PartName="/ppt/slides/slide1.xml" ContentType="application/xml"/>"#))]
+#[case::slide_root(Pptx::new().slide_xml(1, &slide_xml("notes", &sp("5", "", &["S."]))))]
+#[case::no_tree(Pptx::new().slide_xml(1, &format!("<p:sld{NS}/>")))]
+#[case::notes_type(Pptx::with_slide(&sp("5", "", &["S."])).slide_part(
+    1, &format!("{REL}notesSlide"), "ppt/notesSlides/notesSlide1.xml", Some("application/xml"),
+    slide_xml("notes", &sp("3", "", &["Hidden."])).as_bytes()))]
+#[case::notes_root(Pptx::with_slide(&sp("5", "", &["S."])).slide_part(
+    1, &format!("{REL}notesSlide"), "ppt/notesSlides/notesSlide1.xml", Some(&part_type("notesSlide")),
+    slide_xml("sld", &sp("3", "", &["Hidden."])).as_bytes()))]
+#[case::comments_type(Pptx::with_slide(&sp("5", "", &["S."])).slide_part(
+    1, &format!("{REL}comments"), "ppt/comments/comment1.xml", Some("application/xml"),
+    format!("<p:cmLst{NS}/>").as_bytes()))]
+#[case::missing_notes(Pptx::with_slide(&sp("5", "", &["S."]))
+    .slide_rel(1, &format!("{REL}notesSlide"), "/ppt/notesSlides/none.xml", false))]
+#[case::outside(Pptx::with_slide(&sp("5", "", &["S."]))
+    .slide_rel(1, &format!("{REL}notesSlide"), "../../../x.xml", false))]
+#[case::dangling_slide_id(Pptx::new().presentation(&format!(
+    r#"<p:presentation{NS}><p:sldIdLst><p:sldId id="256" r:id="nope"/></p:sldIdLst></p:presentation>"#)))]
+#[case::slide_id_wrong_type(Pptx::with_slide(&sp("5", "", &["S."])).presentation(&format!(
+    r#"<p:presentation{NS}><p:sldIdLst><p:sldId id="256" r:id="x1"/></p:sldIdLst></p:presentation>"#))
+    .related("notesMaster", "ppt/nm.xml", Some(&part_type("notesMaster")), b"<p:notesMaster/>"))]
+#[case::presentation_root(Pptx::new().presentation(&format!("<p:sld{NS}/>")))]
+#[case::unlisted_external_slide(Pptx::with_slide(&sp("5", "", &["S."])).raw_rel(&format!(
+    r#"<Relationship Id="x9" Type="{REL}slide" Target="http://example.com/s.xml" TargetMode="External"/>"#)))]
+#[case::unlisted_missing_slide(Pptx::with_slide(&sp("5", "", &["S."])).raw_rel(&format!(
+    r#"<Relationship Id="x9" Type="{REL}slide" Target="slides/slide9.xml"/>"#)).raw_type(&format!(
+    r#"<Override PartName="/ppt/slides/slide9.xml" ContentType="{}"/>"#, part_type("slide"))))]
+#[case::no_main(Pptx::with_slide(&sp("5", "", &["S."])).office_document(&format!("{REL}other")))]
+fn a_part_that_fails_its_type_or_relationship_check_is_malformed(#[case] pptx: Pptx) {
+    assert_eq!(failed(&pptx.build()), Failure::Malformed);
+}
+
+#[rstest]
+#[case::slide(Pptx::new().slide_xml(1, &format!(
+    r#"<!DOCTYPE p:sld [<!ENTITY a "x">]><p:sld{NS}><p:cSld><p:spTree/></p:cSld></p:sld>"#)))]
+#[case::notes(Pptx::with_slide(&sp("5", "", &["S."])).slide_part(
+    1, &format!("{REL}notesSlide"), "ppt/notesSlides/notesSlide1.xml", Some(&part_type("notesSlide")),
+    format!("<!DOCTYPE p:notes><p:notes{NS}/>").as_bytes()))]
+#[case::comments(Pptx::with_slide(&sp("5", "", &["S."])).slide_part(
+    1, &format!("{REL}comments"), "ppt/comments/comment1.xml", Some(COMMENTS_TYPE),
+    format!("<!DOCTYPE p:cmLst><p:cmLst{NS}/>").as_bytes()))]
+fn a_dtd_in_any_part_is_refused(#[case] pptx: Pptx) {
+    assert_eq!(failed(&pptx.build()), Failure::Malformed);
+}
+
+#[test]
+fn an_encrypted_entry_gives_encrypted() {
+    let mut item = Item::stored(b"ppt/presentation.xml", b"<p:presentation/>");
+    item.flags = 1;
+    assert_eq!(failed(&build(&[item])), Failure::Encrypted);
+}
+
+#[test]
+fn a_deck_with_no_text_is_empty() {
+    let shapes = format!("{}{}", sp("5", "", &[" "]), sp("6", "", &[]));
+    let extraction = read(
+        &Pptx::with_slide(&shapes)
+            .notes(1, &sp("3", "sldNum", &["4"]))
+            .build(),
+    );
+    assert_eq!(extraction.outcome, ReadOutcome::Empty);
+    assert_eq!(extraction.segments, []);
+}
+
+#[test]
+fn a_deck_with_no_slides_is_empty() {
+    let extraction = read(&Pptx::new().build());
+    assert_eq!(extraction.outcome, ReadOutcome::Empty);
+}
+
+#[test]
+fn a_reader_limit_is_a_budget_failure_with_its_name() {
+    let bytes = Pptx::with_slide(&sp("5", "", &["S."])).build();
+    let limits = Limits {
+        xml_nodes: 3,
+        ..Limits::default()
+    };
+    let reply = extract_with(BinaryFormat::Pptx, &bytes, &limits);
+    let Reply::Failed(Failure::Budget { budget, limit }) = reply.clone() else {
+        panic!("expected a budget failure, got {reply:?}");
+    };
+    assert_eq!((budget.as_str(), limit), ("xml-nodes", 3));
+    validate(bytes.len() as u64, reply, Extractor::BuiltIn).expect("valid output");
+}
+
+#[rstest]
+#[case::xlsx(BinaryFormat::Xlsx)]
+#[case::odt(BinaryFormat::Odt)]
+#[case::drawio_png(BinaryFormat::DrawioPng)]
+fn a_format_this_crate_does_not_read_yet_is_declined(#[case] format: BinaryFormat) {
+    let bytes = Pptx::with_slide(&sp("5", "", &["S."]))
+        .main_type(PPTX_MAIN)
+        .build();
+    assert_eq!(
+        failed_as(format, &bytes),
+        Failure::Declined(DeclineReason::UnknownFormat)
+    );
+}

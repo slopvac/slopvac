@@ -7,7 +7,9 @@ chunk. Every file is under 16 KiB. The SHA-256 section at the end gives the dige
 |---|---|---|
 | `ochre-chunk.drawio.png` | derived from a real export | `tEXt mxfile`, one compressed page |
 | `synthetic.drawio.png` | synthetic | `tEXt mxfile`, one uncompressed page |
-| `excalidraw-smiley_embedded_v2.png` | real | `tEXt application/vnd.excalidraw+json` |
+| `excalidraw-smiley_embedded_v2.png` | real | `tEXt application/vnd.excalidraw+json`, compressed wrapper |
+| `excalidraw-smiley_embedded_v2-uncompressed-derived.png` | derived from a real export | `tEXt application/vnd.excalidraw+json`, uncompressed wrapper |
+| `excalidraw-test_embedded_v1.png` | real | `tEXt application/vnd.excalidraw+json`, bare legacy scene |
 | `plantuml-1.2026.10-itxt-hello.png` | real, self-generated | compressed `iTXt plantuml` |
 | `plantuml-1.2018.8-ztxt-hello.png` | real, self-generated | `zTXt plantuml` |
 
@@ -40,6 +42,23 @@ chunk. Every file is under 16 KiB. The SHA-256 section at the end gives the dige
 - License: MIT, Copyright (c) 2020 Excalidraw. `NOTICES.md` attributes the source, and
   `licenses/excalidraw_excalidraw.txt` is the upstream `LICENSE` file, unchanged.
 
+## `excalidraw-smiley_embedded_v2-uncompressed-derived.png`
+
+- Source: derived from `excalidraw-smiley_embedded_v2.png`. The image chunks are unchanged.
+  The `tEXt` chunk was rebuilt with `compressed` `false`: `encoded` holds the UTF-8 bytes
+  of the same scene, one character per byte. Excalidraw itself writes the compressed
+  wrapper, so no real export of this form was found.
+- License: MIT, Copyright (c) 2020 Excalidraw, as a derivative of the file above.
+
+## `excalidraw-test_embedded_v1.png`
+
+- Source: <https://raw.githubusercontent.com/excalidraw/excalidraw/30a4c631a5e4ffc1c1f9dab6a54b6dca495bc676/packages/excalidraw/tests/fixtures/test_embedded_v1.png>,
+  repository `excalidraw/excalidraw` at commit `30a4c631a5e4ffc1c1f9dab6a54b6dca495bc676`.
+  Not modified.
+- The chunk value is the legacy export: a bare scene with no wrapper.
+- License: MIT, Copyright (c) 2020 Excalidraw. `NOTICES.md` attributes the source, and
+  `licenses/excalidraw_excalidraw.txt` is the upstream `LICENSE` file, unchanged.
+
 ## `plantuml-1.2026.10-itxt-hello.png` and `plantuml-1.2018.8-ztxt-hello.png`
 
 - Source: rendered for slopvac from this input with the `PlantUML` jars from Maven Central.
@@ -68,6 +87,8 @@ chunk. Every file is under 16 KiB. The SHA-256 section at the end gives the dige
 194fdee49a106e898ab943e31623b2adeb9726dd06cc81208612f4df5de35469  ochre-chunk.drawio.png
 9be1fb549d8503ac06b9aabddeda1c75d526eb970e1c4be037418d6d1f83d4f0  synthetic.drawio.png
 d62147db2f66d839881034f8a1c3d82d1fda95d2a1383749d316c5c9db920abc  excalidraw-smiley_embedded_v2.png
+6871524a92bac1fe03e26e6a8a69b10fbf8ff0f90125d6c1688fd6d2657e8de8  excalidraw-smiley_embedded_v2-uncompressed-derived.png
+8dc62bebeb3b2d0267fd3427620a7da0f3e3809b1cbe83478e2eace295eca258  excalidraw-test_embedded_v1.png
 8fbee50e131ce6bd5f4324d3a91cbed20c74016efbbb8c582f940aa0486687ae  plantuml-1.2026.10-itxt-hello.png
 692c304558137f5f3de88000247e03190441babb3fafaaccab3e092855adb3f2  plantuml-1.2018.8-ztxt-hello.png
 1352d204fdb90d5e482c13139d848bc2c9300a9a7de358a0a558a23e72d0d8be  licenses/excalidraw_excalidraw.txt

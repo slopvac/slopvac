@@ -644,7 +644,6 @@ fn a_strict_document_is_declined_as_a_variant() {
 }
 
 #[rstest]
-#[case::pptx(BinaryFormat::Pptx)]
 #[case::xlsx(BinaryFormat::Xlsx)]
 #[case::odt(BinaryFormat::Odt)]
 #[case::drawio_png(BinaryFormat::DrawioPng)]

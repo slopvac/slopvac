@@ -39,6 +39,9 @@ pub struct LoadedPack {
     styles: Vec<(PackPath, String)>,
     configs: Vec<(PackPath, String)>,
     prime: Vec<(PackPath, String)>,
+    /// The terms and blocklist files, read by the authoring load only.
+    terms: Vec<(PackPath, String)>,
+    blocklists: Vec<(PackPath, String)>,
     pub(crate) bytes: u64,
     pub(crate) pattern_bytes: u64,
 }
@@ -246,6 +249,7 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors) -> PackError {
                     e.line,
                     RuleFault::from(&e.kind),
                 )
+                .with_column(e.column)
             })
             .collect(),
     }
@@ -355,7 +359,7 @@ impl LoadedPack {
         manifest_bytes: u64,
         load_for: LoadFor,
     ) -> Result<Self, PackError> {
-        let with_prime = load_for == LoadFor::Prime;
+        let with_prime = load_for != LoadFor::Run;
         manifest.provides = expand(source, &manifest.provides, with_prime)?;
         let provides = &manifest.provides;
         if file_count(provides, with_prime) > budget.limits().pack_files {
@@ -426,12 +430,22 @@ impl LoadedPack {
         let pattern_bytes = reader.budget.pattern_used().saturating_sub(patterns_before);
         let styles = reader.read_files(&provides.styles, FileCap::Style)?;
         let configs = reader.read_all(&provides.configs)?;
-        // Only the prime command's load reads snippets. They count toward the file and byte
-        // caps and budgets like every other file the load reads.
+        // Only the prime command's and the authoring load read snippets. They count toward the
+        // file and byte caps and budgets like every other file the load reads.
         let prime = if with_prime {
             reader.read_all(&provides.prime)?
         } else {
             Vec::new()
+        };
+        // A run reads terms and blocklists when it needs them, after the load. The authoring
+        // load reads them here, so they count toward the byte budgets like every other file.
+        let (terms, blocklists) = if load_for == LoadFor::Author {
+            (
+                reader.read_all(&provides.terms)?,
+                reader.read_all(&provides.blocklists)?,
+            )
+        } else {
+            (Vec::new(), Vec::new())
         };
         let bytes = reader.bytes;
         Ok(Self {
@@ -444,6 +458,8 @@ impl LoadedPack {
             styles,
             configs,
             prime,
+            terms,
+            blocklists,
             bytes,
             pattern_bytes,
         })
@@ -476,6 +492,20 @@ impl LoadedPack {
         &self.taggers
     }
 
+    /// The plugin's terms files and their text, in `provides` order. Only the authoring load of
+    /// [`Packs::with_dir_within`] reads them. For any other load this is empty.
+    #[must_use]
+    pub fn terms(&self) -> &[(PackPath, String)] {
+        &self.terms
+    }
+
+    /// The plugin's blocklist files and their text, in `provides` order. Only the authoring load
+    /// of [`Packs::with_dir_within`] reads them. For any other load this is empty.
+    #[must_use]
+    pub fn blocklists(&self) -> &[(PackPath, String)] {
+        &self.blocklists
+    }
+
     fn provenance(&self, file: &PackPath) -> Provenance {
         Provenance::new(
             self.manifest.id.clone(),
@@ -493,6 +523,10 @@ pub(crate) enum LoadFor {
     Run,
     /// Every kind, `prime` included, for the prime command.
     Prime,
+    /// Every kind, `prime` included, for the authoring commands, which check every file that
+    /// `provides` lists. The load also reads the terms and blocklist files, which a run reads
+    /// after the load, so they count toward the byte budgets.
+    Author,
 }
 
 /// One `prime` snippet of a loaded plugin, read by [`Packs::with_synced_for_prime`].
@@ -508,7 +542,7 @@ pub struct PrimeSnippet<'a> {
 }
 
 /// The number of files a `provides` table lists for a load: every kind but `prime`, which only
-/// the prime command's load (`with_prime`) reads and counts.
+/// the prime command's and the authoring load (`with_prime`) read and count.
 fn file_count(p: &Provides, with_prime: bool) -> usize {
     let prime = if with_prime { p.prime.len() } else { 0 };
     prime
@@ -526,7 +560,10 @@ fn file_count(p: &Provides, with_prime: bool) -> usize {
         .sum::<usize>()
 }
 
-fn stem(path: &PackPath) -> &str {
+/// The name that lint gives a file a pack provides: its file name without the last dotted
+/// suffix. A dotfile such as `.first` gives the empty name.
+#[must_use]
+pub fn stem(path: &PackPath) -> &str {
     let file = path.as_str().rsplit('/').next().unwrap_or_default();
     file.rsplit_once('.').map_or(file, |(stem, _)| stem)
 }
@@ -739,6 +776,44 @@ impl Packs {
             genres,
             styles,
         })
+    }
+
+    /// The core pack followed by the plugin whose files are in the directory `dir`, checked as
+    /// a lint run checks a synced plugin: the same `slopvac_api` check before anything past the
+    /// manifest is read, the same budgets under `limits`, the same tagger rule for `reserved`,
+    /// the same rule id check, with the rules of `built_in` counted as the core's, and the same
+    /// check of what the plugin requires of `core`. Unlike a lint run, the load also reads the
+    /// plugin's `prime` snippets, so it checks every file that `provides` lists. The plugin is
+    /// read in place, with no lock,
+    /// store, signature or trust check, so its author can check it before it is published. Its
+    /// requirements on other plugins are not checked, because no lock names them.
+    ///
+    /// # Errors
+    /// [`crate::SyncedError::ApiUnsupported`] and [`crate::SyncedError::RequirementUnmet`], and
+    /// [`crate::SyncedError::Pack`] as [`LoadedPack::load_within`] for either pack and as
+    /// [`Packs::new_within`].
+    pub fn with_dir_within(
+        dir: &std::path::Path,
+        limits: Limits,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+    ) -> Result<Self, crate::SyncedError> {
+        let mut budget = Budget::new(limits);
+        let core = LoadedPack::load_within(&crate::core_source(), Source::Core, &mut budget)?;
+        let plugin = LoadedPack::load_checked(
+            &crate::DirSource::new(dir),
+            Source::Pack,
+            &mut budget,
+            LoadFor::Author,
+            crate::synced::check_api,
+        )?;
+        crate::synced::check_core_requirements(&plugin)?;
+        Ok(Self::new_checked(
+            vec![core, plugin],
+            limits,
+            reserved,
+            built_in,
+        )?)
     }
 
     /// The core pack from the copy inside the binary.

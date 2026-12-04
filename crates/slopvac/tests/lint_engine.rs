@@ -307,6 +307,32 @@ fn a_config_that_names_an_unknown_category_is_rejected() {
         .stderr(predicate::str::contains("slopvac.toml"));
 }
 
+/// A symlinked file takes the config of the directory it resolves to, so that config is
+/// checked against the catalogue too.
+#[cfg(unix)]
+#[test]
+fn a_config_behind_a_symlinked_file_is_validated() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let top = fs::canonicalize(dir.path()).expect("canonical tempdir");
+    let real = top.join("real");
+    let lexical = top.join("lexical");
+    fs::create_dir_all(&real).expect("real dir");
+    fs::create_dir_all(&lexical).expect("lexical dir");
+    fs::write(real.join("a.md"), CLEAN).expect("doc");
+    fs::write(
+        real.join("slopvac.toml"),
+        "schema_version = 3\n\n[categories]\nno-such-category = \"off\"\n",
+    )
+    .expect("config");
+    std::os::unix::fs::symlink(real.join("a.md"), lexical.join("a.md")).expect("symlink");
+    slopvac()
+        .arg("lint")
+        .arg(lexical.join("a.md"))
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[config-unknown-category]"));
+}
+
 const NO_SUCH_RULE: &str = "core:orwell.no-such-rule";
 
 /// The root notices of a JSON report that carry `code`.

@@ -22,7 +22,6 @@
 
 use std::borrow::Cow;
 use std::io::Read;
-use std::ops::Range;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
@@ -32,7 +31,7 @@ use roxmltree::{Document, Node, ParsingOptions};
 use crate::messages::DiagramPhrase;
 use crate::png;
 use crate::prolog;
-use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, MAX_INFLATED, Sink, clip};
+use crate::sink::{CAP_INFLATED_BYTES, CAP_XML_NODES, MAX_INFLATED, Origin, Sink, clip};
 use crate::{BudgetHit, Extraction, ExtractionStatus, Format, Fragment, Role};
 
 const MAX_NODES: u32 = 1_000_000;
@@ -53,15 +52,6 @@ impl Budget {
             nodes: MAX_NODES,
         }
     }
-}
-
-/// Where a parsed XML text sits in the host file.
-#[derive(Clone)]
-enum Origin {
-    /// The XML is the host text at `base`; spans are exact.
-    Direct(usize),
-    /// The XML was decoded from `span`; every fragment reports that range.
-    Whole(Range<usize>),
 }
 
 /// Why a read stopped. The fragments read before it stay in the output.

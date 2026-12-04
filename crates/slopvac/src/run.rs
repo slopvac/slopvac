@@ -472,6 +472,10 @@ fn plugins(
 ) -> Result<u8, CliError> {
     // Refusals that need no store come first, so a damaged store cannot hide them.
     slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    // Authoring reads a plugin in place and needs no store, config or network.
+    if crate::plugin_author::handles(m) {
+        return crate::plugin_author::run(m, out);
+    }
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)

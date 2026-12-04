@@ -6,6 +6,7 @@
 //! memory of one extraction grows linearly with its input.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use crate::{BudgetHit, ExtractionStatus, Fragment};
 
@@ -48,6 +49,15 @@ pub(crate) fn clip(ident: &str) -> Cow<'_, str> {
 /// The status for a sink that did or did not drop fragments.
 pub(crate) fn status(hit: Option<BudgetHit>) -> ExtractionStatus {
     hit.map_or(ExtractionStatus::Ok, ExtractionStatus::BudgetExhausted)
+}
+
+/// Where a parsed source text sits in the host file.
+#[derive(Clone)]
+pub(crate) enum Origin {
+    /// The text is the host text at `base`; spans are exact.
+    Direct(usize),
+    /// The text was decoded from `span`; every fragment reports that range.
+    Whole(Range<usize>),
 }
 
 /// Collects fragments up to the caps. Once a cap is hit it drops every later fragment.
