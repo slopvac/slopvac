@@ -343,7 +343,9 @@ fn a_parse_error_names_its_line_and_column(
     #[case] prefix: &str,
 ) {
     let e = errors(&[(file, text.to_owned())]);
-    let shown = e.errors()[0].to_string();
+    let e = &e.errors()[0];
+    assert!(matches!(&e.kind, LoadErrorKind::Parse(_)), "{e}");
+    let shown = e.to_string();
     assert!(shown.starts_with(prefix), "{shown}");
 }
 

@@ -49,21 +49,42 @@ impl Unknown {
 pub(crate) fn json(text: &str, e: &serde_json::Error) -> Located {
     let reason = e.to_string();
     let anchor = json_offset(text, e.line(), e.column());
-    locate(text, anchor, None, find_json_key, unknown(&reason), reason)
+    let find = |key: &str, at: usize| find_json_key(text, key, at);
+    locate(text, anchor, None, &find, unknown(&reason), reason)
 }
 
-/// Locate a `toml` error. The parser's position is the start of the table.
-pub(crate) fn toml(text: &str, e: &toml::de::Error) -> Located {
+/// Read a TOML rule file into `T`, locating the error of a rejected one.
+///
+/// The text is parsed once. `T` is read from a copy of that parse (a linear copy, no second
+/// parse), and a rejected file's key spans come from the original. The parser's position is the
+/// start of the table it rejected.
+pub(crate) fn toml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Located> {
+    step(text.len());
+    let root = match parse_toml(text) {
+        Ok(root) => root,
+        Err(e) => return Err(locate_toml(text, None, &e)),
+    };
+    T::deserialize(toml::de::Deserializer::from(root.clone()))
+        .map_err(|e| locate_toml(text, Some(&root), &e))
+}
+
+/// The one place a TOML rule file is parsed. A test counts the calls, so a second parse of the
+/// same text fails it.
+fn parse_toml(text: &str) -> Result<toml::Spanned<toml::de::DeTable<'_>>, toml::de::Error> {
+    #[cfg(test)]
+    tests::PARSES.with(|p| p.set(p.get() + 1));
+    toml::de::DeTable::parse(text)
+}
+
+fn locate_toml(
+    text: &str,
+    root: Option<&toml::Spanned<toml::de::DeTable<'_>>>,
+    e: &toml::de::Error,
+) -> Located {
     let anchor = e.span().map(|s| s.start);
     let unknown = unknown(e.message());
-    locate(
-        text,
-        anchor,
-        None,
-        find_toml_key,
-        unknown,
-        e.message().to_owned(),
-    )
+    let find = |key: &str, at: usize| root.and_then(|root| find_toml_key(root, key, at));
+    locate(text, anchor, None, &find, unknown, e.message().to_owned())
 }
 
 /// Locate a `serde-saphyr` error. The reason leaves out the snippet the parser can render,
@@ -92,25 +113,25 @@ pub(crate) fn yaml(text: &str, e: &serde_saphyr::Error) -> Located {
         text,
         anchor,
         fallback,
-        find_yaml_key,
+        &|key, at| find_yaml_key(text, key, at),
         unknown,
         bare.to_string(),
     )
 }
 
 /// Finds where the file writes an unknown key, from the parser's position.
-type FindKey = fn(&str, &str, usize) -> Option<usize>;
+type FindKey<'a> = &'a dyn Fn(&str, usize) -> Option<usize>;
 
 fn locate(
     text: &str,
     anchor: Option<usize>,
     fallback: Option<(u32, Option<u32>)>,
-    find: FindKey,
+    find: FindKey<'_>,
     unknown: Option<Unknown>,
     reason: String,
 ) -> Located {
     let offset = match (&unknown, anchor) {
-        (Some(u), Some(at)) => find(text, &u.key, at).or(anchor),
+        (Some(u), Some(at)) => find(&u.key, at).or(anchor),
         _ => anchor,
     };
     let (line, column) = match offset {
@@ -170,14 +191,14 @@ fn unknown(message: &str) -> Option<Unknown> {
 /// `toml` reports the span of the table it rejected, so the table is one that starts at
 /// `anchor` in the parser's spanned document, and the key is one of its members. The first such
 /// table, outer before inner, that has a member of the name gives the member's span. This runs
-/// only after `toml::from_str` has rejected the text, and it parses the same bytes once more with
-/// the same parser. So it costs one more parse of text already capped by `MAX_RULE_FILE_BYTES`,
-/// plus one walk that visits each table, array and member once.
-/// `None` when the text does not parse or no such table holds the key.
-fn find_toml_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
-    let Ok(root) = toml::de::DeTable::parse(text) else {
-        return None;
-    };
+/// only after [`toml()`] has rejected the text, and it reads the parse that call made, so the text
+/// is not parsed again. It costs one walk that visits each table, array and member once.
+/// `None` when no such table holds the key.
+fn find_toml_key(
+    root: &toml::Spanned<toml::de::DeTable<'_>>,
+    key: &str,
+    anchor: usize,
+) -> Option<usize> {
     let mut tables: Vec<(usize, &toml::de::DeTable<'_>)> =
         vec![(root.span().start, root.get_ref())];
     let mut arrays = Vec::new();
@@ -378,7 +399,7 @@ fn find_json_key(text: &str, key: &str, anchor: usize) -> Option<usize> {
     just_before
 }
 
-/// Counts the bytes, nodes and events a key search reads, so a test can bound its work.
+/// Counts the bytes, nodes and events a parse and key search read, so a test can bound its work.
 #[cfg(test)]
 fn step(n: usize) {
     tests::STEPS.with(|s| s.set(s.get().saturating_add(n)));
@@ -435,25 +456,36 @@ mod tests {
         );
     }
 
+    /// The TOML search of `text`, parsed here, for the cases that start from a text.
+    fn find_toml_key_in_text(text: &str, key: &str, anchor: usize) -> Option<usize> {
+        let root = parse_toml(text).expect("the case text is valid TOML");
+        find_toml_key(&root, key, anchor)
+    }
+
     /// The anchor is the start of the table the parser rejected, and the key is one of its
     /// members as the parser read them, never text inside a value or a member of another table.
     #[rstest]
-    #[case::toml_line(find_toml_key, "a = 1\n  sev = 2\n", "sev", 0, Some(8))]
-    #[case::toml_inline(find_toml_key, "m = { a = 1, sev = 2 }\n", "sev", 4, Some(13))]
-    #[case::toml_inline_is_not_outer(find_toml_key, "m = { a = 1, sev = 2 }\n", "sev", 0, None)]
-    #[case::toml_quoted(find_toml_key, "\"sev\" = 2\n", "sev", 0, Some(0))]
-    #[case::toml_dotted(find_toml_key, "sev.x = 2\n", "sev", 0, Some(0))]
-    #[case::toml_after_anchor(find_toml_key, "sev = 1\n[t]\nsev = 2\n", "sev", 8, Some(12))]
-    #[case::toml_value_not_key(find_toml_key, "a = \"sev\"\n", "sev", 0, None)]
-    #[case::toml_longer_key(find_toml_key, "seven = 1\n", "sev", 0, None)]
+    #[case::toml_line(find_toml_key_in_text, "a = 1\n  sev = 2\n", "sev", 0, Some(8))]
+    #[case::toml_inline(find_toml_key_in_text, "m = { a = 1, sev = 2 }\n", "sev", 4, Some(13))]
+    #[case::toml_inline_is_not_outer(
+        find_toml_key_in_text,
+        "m = { a = 1, sev = 2 }\n",
+        "sev",
+        0,
+        None
+    )]
+    #[case::toml_quoted(find_toml_key_in_text, "\"sev\" = 2\n", "sev", 0, Some(0))]
+    #[case::toml_dotted(find_toml_key_in_text, "sev.x = 2\n", "sev", 0, Some(0))]
+    #[case::toml_after_anchor(find_toml_key_in_text, "sev = 1\n[t]\nsev = 2\n", "sev", 8, Some(12))]
+    #[case::toml_value_not_key(find_toml_key_in_text, "a = \"sev\"\n", "sev", 0, None)]
+    #[case::toml_longer_key(find_toml_key_in_text, "seven = 1\n", "sev", 0, None)]
     #[case::toml_multiline_string(
-        find_toml_key,
+        find_toml_key_in_text,
         "a = '''\nsev = 1\n'''\nsev = 2\n",
         "sev",
         0,
         Some(20)
     )]
-    #[case::toml_not_parsed(find_toml_key, "sev = = 1\n", "sev", 0, None)]
     #[case::yaml_dash(find_yaml_key, "- sev: 1\n", "sev", 2, Some(2))]
     #[case::yaml_spaced_key(find_yaml_key, "long name: 1\n", "long name", 0, Some(0))]
     #[case::yaml_quoted(find_yaml_key, "a: 1\n\"sev\": 2\n", "sev", 0, Some(5))]
@@ -463,7 +495,7 @@ mod tests {
     #[case::yaml_block_scalar(find_yaml_key, "a: |\n  sev: 1\nsev: 2\n", "sev", 0, Some(14))]
     #[case::yaml_not_parsed(find_yaml_key, "a: [1\nsev: 2\n", "sev", 0, None)]
     fn a_key_is_found_only_where_it_is_written_as_a_key(
-        #[case] find: FindKey,
+        #[case] find: fn(&str, &str, usize) -> Option<usize>,
         #[case] text: &str,
         #[case] key: &str,
         #[case] anchor: usize,
@@ -499,6 +531,8 @@ mod tests {
     }
 
     thread_local! {
+        /// The TOML parses this thread ran, through [`parse_toml`].
+        pub(super) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         /// The bytes and candidates a key search on this thread examined, through [`step`].
         pub(super) static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
@@ -543,10 +577,7 @@ mod tests {
                 &text,
                 &serde_json::from_str::<crate::Citation>(&text).unwrap_err(),
             ),
-            _ => toml(
-                &text,
-                &toml::from_str::<crate::Citation>(&text).unwrap_err(),
-            ),
+            _ => toml::<crate::Citation>(&text).unwrap_err(),
         };
         let steps = STEPS.with(std::cell::Cell::get);
         assert!(
@@ -560,6 +591,18 @@ mod tests {
             "{steps} steps for {} bytes",
             text.len()
         );
+    }
+
+    /// A TOML rule file is parsed once, whether `T` accepts it, rejects one of its keys or the
+    /// parser rejects its syntax.
+    #[rstest]
+    #[case::accepted("source = \"s\"\n", true)]
+    #[case::unknown_key("source = \"s\"\nsev = 1\n", false)]
+    #[case::malformed("source = = 1\n", false)]
+    fn a_toml_rule_file_is_parsed_once(#[case] text: &str, #[case] accepted: bool) {
+        PARSES.with(|p| p.set(0));
+        assert_eq!(toml::<crate::Citation>(text).is_ok(), accepted);
+        assert_eq!(PARSES.with(std::cell::Cell::get), 1, "parses of {text:?}");
     }
 
     /// The YAML key search reads each event once. `serde-saphyr` gives no position for a key
