@@ -50,8 +50,15 @@ def sized_frame(obj, size):
     return b"Content-Length: %d\r\n\r\n" % len(body) + body
 
 
+# A parked fixture ends on its own after this many seconds. No test waits for that: it only
+# stops a host that never kills the plugin from leaving an orphan process behind.
+PARK_SAFETY_EXIT = 60
+
+
 def park():
     """Read nothing more and wait for the host's kill, the event that ends a blocked write."""
+    # SIGALRM's default action ends the process, so a missed kill cannot leave it running.
+    signal.alarm(PARK_SAFETY_EXIT)
     while True:
         signal.pause()
 
