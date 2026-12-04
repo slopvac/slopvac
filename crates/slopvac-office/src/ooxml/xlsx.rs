@@ -396,25 +396,27 @@ fn code_unit(s: &str) -> Option<u16> {
     u16::from_str_radix(digits, 16).ok()
 }
 
+/// The character that the escape at the start of `s` stands for, with the escape's length
+/// in bytes: one escape, or two for a surrogate pair.
+fn escape(s: &str) -> Option<(char, usize)> {
+    let unit = code_unit(s)?;
+    if let Some(c) = char::from_u32(u32::from(unit)) {
+        return Some((c, 7));
+    }
+    let low = code_unit(s.get(7..)?)?;
+    let c = char::decode_utf16([unit, low]).next()?.ok()?;
+    Some((c, 14))
+}
+
 impl Iterator for Unescaped<'_> {
     type Item = char;
 
     fn next(&mut self) -> Option<char> {
-        let (c, used) = match code_unit(self.rest) {
-            Some(unit) => match char::from_u32(u32::from(unit)) {
-                Some(c) => (c, 7),
-                None => {
-                    let low = self.rest.get(7..).and_then(code_unit);
-                    match low.and_then(|low| char::decode_utf16([unit, low]).next()) {
-                        Some(Ok(c)) => (c, 14),
-                        _ => ('_', 1),
-                    }
-                }
-            },
-            None => {
-                let c = self.rest.chars().next()?;
-                (c, c.len_utf8())
-            }
+        let (c, used) = if let Some(found) = escape(self.rest) {
+            found
+        } else {
+            let c = self.rest.chars().next()?;
+            (c, c.len_utf8())
         };
         self.rest = self.rest.get(used..).unwrap_or_default();
         Some(c)
@@ -845,7 +847,7 @@ fn comments(
 /// Whether every shape of the VML drawing `doc` is a comment note: a `v:shape` whose
 /// `x:ClientData` has `ObjectType="Note"` and whose `v:textbox` holds no text. Excel writes
 /// the textbox of a note empty, as `<div style='text-align:left'></div>`, because the note
-/// text sits in the comments part (ECMA-376 part 4, "VML - SpreadsheetML Drawing", the
+/// text sits in the comments part (ECMA-376 part 4, "VML - `SpreadsheetML` Drawing", the
 /// example comment shape); text in a textbox is content that no reader reads. Shape types
 /// are templates and hold no content; any other VML element at the top level, such as a
 /// group, an image or a form control shape, holds content that no reader reads.
