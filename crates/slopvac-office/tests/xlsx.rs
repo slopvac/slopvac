@@ -372,6 +372,62 @@ fn a_note_shape_with_a_blank_textbox_counts_as_read() {
     );
 }
 
+/// A note shape with an empty textbox, the shape attributes `attributes` and the markup
+/// `inner` beside its textbox.
+fn note_shape(attributes: &str, inner: &str) -> String {
+    format!(
+        r##"<v:shape id="_x0000_s1025" type="#_x0000_t202"{attributes}><v:textbox><div style="text-align:left"></div></v:textbox>{inner}<x:ClientData ObjectType="Note"><x:Row>0</x:Row><x:Column>0</x:Column></x:ClientData></v:shape>"##
+    )
+}
+
+/// Only the markup a note is known to carry counts as read: text anywhere else in a note
+/// drawing, such as a text path, an alternate text or an element no note carries, is
+/// content that no reader reads, so the drawing is reported (threat model C11).
+#[rstest]
+#[case::text_path_string(note_shape("", r#"<v:textpath on="t" string="Prose only the path holds."/>"#))]
+#[case::text_path_content(note_shape("", "<v:textpath>Prose only the path holds.</v:textpath>"))]
+#[case::alternate_text(note_shape(r#" alt="Prose only the shape holds.""#, ""))]
+#[case::unknown_element(format!("{}<o:extra>Prose only the drawing holds.</o:extra>", vml_shape("Note")))]
+fn text_outside_the_known_note_markup_leaves_the_vml_drawing_unsupported(#[case] shapes: String) {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .comments(1, &note("A1", "A note."))
+        .vml(1, &shapes);
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("A note.", "comment")]
+    );
+    assert_eq!(skipped(&extraction), ["xl/drawings/vmlDrawing1.vml"]);
+}
+
+/// The note drawing as Excel writes it, with its shape layout, the text box shape type and
+/// the fill, shadow, path and client data of the note, counts as read.
+#[test]
+fn a_note_drawing_as_excel_writes_it_counts_as_read() {
+    let drawing = concat!(
+        r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">"#,
+        r#"<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>"#,
+        r#"<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe">"#,
+        r#"<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>"#,
+        r##"<v:shape id="_x0000_s1025" type="#_x0000_t202" style="position:absolute;margin-left:59.25pt;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">"##,
+        r##"<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/>"##,
+        r#"<v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>"#,
+        r#"<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/>"#,
+        r#"<x:Anchor>1, 15, 0, 2, 3, 15, 3, 16</x:Anchor><x:AutoFill>False</x:AutoFill>"#,
+        r#"<x:Row>0</x:Row><x:Column>0</x:Column></x:ClientData></v:shape></xml>"#,
+    );
+    let extraction = read(&commented_with_vml(drawing).build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("A note.", "comment")]
+    );
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
+}
+
 #[test]
 fn a_note_on_a_cell_whose_thread_is_blank_is_read() {
     let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
