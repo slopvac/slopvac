@@ -294,6 +294,33 @@ fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
     assert!(started.elapsed() < NO_HANG);
 }
 
+/// Section 6.3: the hook timer governs the whole request, its write included. A plugin that
+/// answers from the head of a request and then stops reading leaves the host's write blocked
+/// on a full pipe: the answer does not end the call, the missed write is a timeout that tears
+/// the connection down, and the reservation comes back with the call.
+#[test]
+fn an_answer_before_the_request_is_written_waits_for_the_write_under_the_hook_timer() {
+    let budget = Arc::new(InFlightBudget::new(16 << 20));
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let script = json!({"early_reply": {"outcome": "empty"}});
+    let o = overrides(&hooks, 4 << 20, &script);
+    let config = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        ..tight()
+    };
+    let run = start_with("binary-early", "ok", declaration(hooks, &[]), &o, &config);
+    // Far more than a pipe holds, so the write cannot finish while the plugin does not read.
+    let reply = extract(&run, &vec![7_u8; 2 << 20]);
+    let held = budget.held();
+    assert_eq!(code(&reply), "plugin-timeout", "{reply:?}");
+    assert_eq!(held, 0, "the reservation came back with the call");
+    assert_eq!(
+        run.plugin.failure().map(|e| e.slopvac_code()),
+        Some("plugin-timeout"),
+        "the connection is torn down"
+    );
+}
+
 fn error_script(code: i64, name: &str, data: &Value) -> Value {
     let mut data = data.clone();
     data["slopvac_code"] = json!(name);
@@ -357,6 +384,24 @@ fn a_malformed_outcome_is_invalid_plugin_output(#[case] script: Value) {
     let run = start_scripted("binary-malformed", &script);
     let reply = extract(&run, b"PK");
     assert_eq!(code(&reply), "plugin-output-invalid");
+}
+
+/// Section 5.5.4: `extract-unsupported` is a host notice, never a per-document error. An error
+/// labelled with it is invalid output under every number, before the number is mapped.
+#[rstest]
+#[case::declined_number(-32008, json!({"reason": "unknown-format"}))]
+#[case::malformed_number(-32009, json!({}))]
+#[case::budget_number(-32010, json!({"budget": "segments", "limit": 1_000_000}))]
+#[case::encrypted_number(-32011, json!({}))]
+#[case::internal_number(-32603, json!({}))]
+fn an_error_labelled_extract_unsupported_is_invalid_plugin_output(
+    #[case] number: i64,
+    #[case] data: Value,
+) {
+    let script = error_script(number, "extract-unsupported", &data);
+    let run = start_scripted(&format!("binary-notice{number}"), &script);
+    let reply = extract(&run, b"PK");
+    assert_eq!(code(&reply), "plugin-output-invalid", "{reply:?}");
 }
 
 /// A read of the two-byte file `PK` with one segment and the skipped content `unsupported`.

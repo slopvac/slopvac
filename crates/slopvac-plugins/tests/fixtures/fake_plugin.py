@@ -63,6 +63,15 @@ def read_msg():
         name, _, value = line.partition(b":")
         if name.lower() == b"content-length":
             length = int(value)
+    early = overrides.get("x-binary", {}).get("early_reply")
+    if early is not None and (length or 0) > 65536:
+        # x-binary "early_reply": answer a large request from its head, which starts with
+        # the id, and then stop reading, so the host's write of the rest blocks on the pipe.
+        head = inp.read(64)
+        id_ = int(head.split(b",")[0].split(b":")[1])
+        send({"jsonrpc": "2.0", "id": id_,
+              "result": {"results": [dict(early, document="d1")]}})
+        time.sleep(300)
     body = inp.read(length)
     if wire and pidfile:
         with open(pidfile + ".wire", "ab") as f:
