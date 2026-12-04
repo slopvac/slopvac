@@ -346,6 +346,7 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
     text.push_str(rest);
     let text = decode_entities(&text, work);
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    crate::note_line_table::<&str>(lines.capacity());
     lines.join("\n").trim().to_string()
 }
 

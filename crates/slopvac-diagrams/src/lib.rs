@@ -326,8 +326,37 @@ pub(crate) struct SourceLine<'a> {
 /// Split text into lines at LF, CRLF and a CR that does not precede LF
 /// (positions contract, section "Line terminators"). Offsets address the original bytes.
 pub(crate) fn lines(src: &str) -> Vec<SourceLine<'_>> {
-    line_iter(src).collect()
+    let table: Vec<_> = line_iter(src).collect();
+    note_line_table::<SourceLine<'_>>(table.capacity());
+    table
 }
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// The largest per-line table built on this thread since the last read, in bytes.
+    static LINE_TABLE_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The largest table with an entry per source line that an extraction on this thread built
+/// since the last call, in bytes of its allocation, and reset the count. A test that
+/// extracts a line-dense source and compares this with the input length shows whether the
+/// memory an extractor holds per input byte stays a small constant.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn take_line_table_bytes() -> usize {
+    LINE_TABLE_PEAK.with(|peak| peak.replace(0))
+}
+
+/// Record a table of `capacity` entries of `T` built from the lines of a source.
+#[cfg(feature = "test-counters")]
+pub(crate) fn note_line_table<T>(capacity: usize) {
+    let bytes = capacity.saturating_mul(std::mem::size_of::<T>());
+    LINE_TABLE_PEAK.with(|peak| peak.set(peak.get().max(bytes)));
+}
+
+#[cfg(not(feature = "test-counters"))]
+pub(crate) fn note_line_table<T>(_capacity: usize) {}
 
 /// The lines of [`lines`], read one at a time without a table.
 pub(crate) fn line_iter(src: &str) -> LineIter<'_> {

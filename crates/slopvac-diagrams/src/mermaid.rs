@@ -113,6 +113,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
             text: l.text,
         })
         .collect();
+    crate::note_line_table::<Line<'_>>(lines.capacity());
     let mut iter = lines.iter().peekable();
     let mut front = Vec::new();
     if iter.peek().is_some_and(|l| l.text.trim_end() == "---") {
@@ -130,6 +131,7 @@ fn extract_counted(src: &str, base: usize) -> (Extraction, Work) {
                 DiagramPhrase::FrontMatterOpen.as_static(),
             ));
         }
+        crate::note_line_table::<&Line<'_>>(front.capacity());
     }
     let mut header = None;
     for l in iter.by_ref() {

@@ -488,6 +488,9 @@ fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
                     DiagramPhrase::MismatchedTerminator.as_static(),
                 ));
             }
+            if let Some(body) = current.as_ref() {
+                crate::note_line_table::<(usize, &str)>(body.capacity());
+            }
             done.extend(current.take());
             continue;
         }
@@ -497,6 +500,9 @@ fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
         return Err(ExtractionStatus::Malformed(
             DiagramPhrase::MissingEnduml.as_static(),
         ));
+    }
+    if let Some(body) = current.as_ref() {
+        crate::note_line_table::<(usize, &str)>(body.capacity());
     }
     done.extend(current);
     Ok(Blocks {
