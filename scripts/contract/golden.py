@@ -440,11 +440,15 @@ def incomplete(entry: str | dict) -> bool:
     """Whether an unchecked entry makes its document incomplete.
 
     A 2.x entry is a plain string, and 2.x exits 2 on any of them. A 3.x entry is a
-    notice with a level: a warning makes the run incomplete, and an info notice such as
-    ``comment-rules-not-run`` or ``vocabulary-no-blocklist`` leaves it complete
-    (docs/contract/policies.md, section 3.5).
+    notice with a level, and it leaves the document complete only when the level is
+    exactly ``"info"``, as for ``comment-rules-not-run`` or ``vocabulary-no-blocklist``
+    (docs/contract/policies.md, section 3.5). A warning, a missing or null level, an
+    unknown string and a non-string all make it incomplete: an entry this harness
+    cannot read must not pass as complete.
     """
-    return isinstance(entry, str) or entry["level"] == "warning"
+    if isinstance(entry, str):
+        return True
+    return entry.get("level") != "info"
 
 
 def exit_for(doc: dict) -> int:
@@ -566,18 +570,33 @@ def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict
     return result
 
 
+def _ascii_upper(text: str) -> str:
+    """Upper-case the ASCII letters of ``text`` and leave every other character."""
+    return "".join(c.upper() if "a" <= c <= "z" else c for c in text)
+
+
 def recased(matched: str, replacement: str) -> str:
     """The replacement in the case of its match, as 2.x cased it when it applied a fix.
 
-    A match with an upper-case letter and no lower-case one gives an upper-case
-    replacement, a match that starts with an upper-case letter a capitalised one, and
-    any other match the replacement as it is. ``recase_replacements`` in
+    A match with an ASCII upper-case letter and no ASCII lower-case one gives the
+    replacement with its ASCII letters upper-cased, a match that starts with an ASCII
+    upper-case letter gives one whose first character is ASCII upper-cased, and any
+    other match gives the replacement as it is. ``recase_replacements`` in
     crates/slopvac-engine/tests/golden.rs applies the same rule.
+
+    The rule is ASCII-only on purpose. Python 3.14 ships Unicode 16 case data and the
+    pinned Rust ships Unicode 17, so Unicode-aware casing would make the two harnesses
+    disagree. The recorded goldens hold no non-ASCII match or replacement, so the
+    rule loses nothing today. A future golden with a non-ASCII match would make the
+    harness differ from the engine's own ``preserve_case``: a loud false fail, not a
+    false pass.
     """
-    if any(c.isupper() for c in matched) and not any(c.islower() for c in matched):
-        return replacement.upper()
-    if matched[:1].isupper():
-        return replacement[:1].upper() + replacement[1:]
+    ascii_upper = any("A" <= c <= "Z" for c in matched)
+    ascii_lower = any("a" <= c <= "z" for c in matched)
+    if ascii_upper and not ascii_lower:
+        return _ascii_upper(replacement)
+    if matched[:1] and "A" <= matched[0] <= "Z":
+        return _ascii_upper(replacement[:1]) + replacement[1:]
     return replacement
 
 

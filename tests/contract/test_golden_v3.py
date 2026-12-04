@@ -584,9 +584,7 @@ def test_only_a_warning_level_3x_entry_makes_a_document_incomplete(
         pytest.param(1, id="non-string"),
     ],
 )
-def test_a_3x_entry_without_the_info_level_makes_a_document_incomplete(
-    tmp_path, level
-):
+def test_a_3x_entry_without_the_info_level_makes_a_document_incomplete(tmp_path, level):
     entry = {"code": "x", "message": "note"}
     if level != "<missing>":
         entry["level"] = level

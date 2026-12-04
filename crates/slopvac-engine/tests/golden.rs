@@ -563,6 +563,14 @@ fn divergence_path() -> PathBuf {
 /// the recorded one is cased the same way before the comparison. The golden data stays as
 /// recorded.
 ///
+/// The rule is ASCII-only, like `recased` in `scripts/contract/golden.py`: a match with an
+/// ASCII upper-case letter and no ASCII lower-case one upper-cases the ASCII letters of the
+/// replacement, and a match that starts with an ASCII upper-case letter upper-cases the first
+/// character of the replacement if it is ASCII. The goldens hold only ASCII replacement
+/// matches, and Python and Rust ship different Unicode versions, so Unicode-aware casing would
+/// make the two harnesses disagree. A future golden with a non-ASCII match would differ from
+/// the engine's `preserve_case`: a loud false fail, not a false pass.
+///
 /// A run without a `document` is left as it is. A `document` whose `findings` is not an
 /// array is a broken golden file, and the panic names `run`.
 fn recase_replacements(run: &str, want: &mut Value) {
@@ -579,14 +587,18 @@ fn recase_replacements(run: &str, want: &mut Value) {
         ) else {
             continue;
         };
-        let cased = if matched.chars().any(char::is_uppercase)
-            && !matched.chars().any(char::is_lowercase)
+        let cased = if matched.chars().any(|c| c.is_ascii_uppercase())
+            && !matched.chars().any(|c| c.is_ascii_lowercase())
         {
-            replacement.to_uppercase()
-        } else if matched.chars().next().is_some_and(char::is_uppercase) {
+            replacement.to_ascii_uppercase()
+        } else if matched
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase())
+        {
             let mut chars = replacement.chars();
             chars.next().map_or_else(String::new, |first| {
-                first.to_uppercase().chain(chars).collect()
+                first.to_ascii_uppercase().to_string() + chars.as_str()
             })
         } else {
             replacement
@@ -897,6 +909,25 @@ fn the_recorded_replacement_is_cased_like_the_match(
     set_first(&mut got, "replacement", json!(reported));
     recase_replacements("test", &mut want);
     assert_eq!(differences(&want, &got).is_empty(), agrees);
+}
+
+/// Only ASCII letters decide the case: Python and Rust ship different Unicode versions, and
+/// U+16EA0 is upper-case in Unicode 17 but not in 16. The expected cases are written out.
+#[rstest]
+#[case::unicode_17_letter("\u{16EA0}", "begin", "begin")]
+#[case::non_ascii_capital("Ünder", "begin", "begin")]
+#[case::ascii_caps_beside_non_ascii("ÜNDER", "begin", "BEGIN")]
+#[case::non_ascii_replacement_head("Start", "élan", "élan")]
+#[case::non_ascii_replacement_caps("START", "ünder", "üNDER")]
+fn recasing_looks_at_ascii_letters_only(
+    #[case] matched: &str,
+    #[case] replacement: &str,
+    #[case] cased: &str,
+) {
+    let mut want =
+        json!({"document": {"findings": [{"matched_text": matched, "replacement": replacement}]}});
+    recase_replacements("test", &mut want);
+    assert_eq!(want["document"]["findings"][0]["replacement"], json!(cased));
 }
 
 /// A run without a document is left alone, and a normal one is recased.
