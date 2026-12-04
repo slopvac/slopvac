@@ -360,9 +360,6 @@ pub(crate) fn note_line_table<T>(capacity: usize) {
     LINE_TABLE_PEAK.with(|peak| peak.set(peak.get().max(bytes)));
 }
 
-#[cfg(not(feature = "test-counters"))]
-pub(crate) fn note_line_table<T>(_capacity: usize) {}
-
 /// The iterator of [`line_iter`].
 pub(crate) struct LineIter<'a> {
     src: &'a str,

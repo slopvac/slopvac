@@ -519,6 +519,7 @@ fn blocks(src: &str) -> Result<Blocks, ExtractionStatus> {
         ));
     }
     done.extend(current.map(|start| start..src.len()));
+    #[cfg(feature = "test-counters")]
     crate::note_line_table::<Range<usize>>(done.capacity());
     Ok(Blocks {
         bodies: done,
