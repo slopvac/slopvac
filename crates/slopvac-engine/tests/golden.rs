@@ -160,6 +160,26 @@ fn lint(engine: &Engine, entry: &Entry) -> Option<Value> {
     ))
 }
 
+/// The byte offset of a 1-based `line` and `column` (counted in characters). A leading BOM
+/// keeps its three bytes in offsets but is not a column, so line 1 starts after it.
+fn point_offset(text: &str, line: usize, column: usize) -> usize {
+    let line_start: usize = if line == 1 {
+        text.strip_prefix('\u{feff}')
+            .map_or(0, |_| '\u{feff}'.len_utf8())
+    } else {
+        text.split_inclusive('\n')
+            .take(line - 1)
+            .map(str::len)
+            .sum()
+    };
+    line_start
+        + text[line_start..]
+            .chars()
+            .take(column - 1)
+            .map(char::len_utf8)
+            .sum::<usize>()
+}
+
 /// Reduce a document to the golden projection (`project_document`).
 fn project(doc: &Document, text: &str) -> Value {
     let mut value = serde_json::to_value(doc).unwrap();
@@ -172,17 +192,7 @@ fn project(doc: &Document, text: &str) -> Value {
                 usize::try_from(object["line"].as_u64().unwrap()).unwrap(),
                 usize::try_from(object["column"].as_u64().unwrap()).unwrap(),
             );
-            let line_start: usize = text
-                .split_inclusive('\n')
-                .take(line - 1)
-                .map(str::len)
-                .sum();
-            let offset = line_start
-                + text[line_start..]
-                    .chars()
-                    .take(column - 1)
-                    .map(char::len_utf8)
-                    .sum::<usize>();
+            let offset = point_offset(text, line, column);
             object.insert("span".into(), json!({"start": offset, "end": offset}));
             object.insert("end_line".into(), object["line"].clone());
             object.insert("end_column".into(), object["column"].clone());
@@ -702,6 +712,16 @@ mod golden {
     #[test]
     fn corpus_documents_agree_with_the_golden() {
         check_tier("corpus");
+    }
+
+    /// The `bom` vector of `schemas/v3/conformance/positions/vectors.json`: the BOM keeps its
+    /// three bytes but is not a column, so line 1 column 2 is byte 4 (`H` is at 3, `i` at 4).
+    #[test]
+    fn a_leading_bom_is_not_a_column() {
+        let text = "\u{feff}Hi\nyo";
+        assert_eq!(point_offset(text, 1, 1), 3);
+        assert_eq!(point_offset(text, 1, 2), 4);
+        assert_eq!(point_offset(text, 2, 1), 6);
     }
 
     /// Every recorded difference belongs to a run of the suite and has a reason; every reason
