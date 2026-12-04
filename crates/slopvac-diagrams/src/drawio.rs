@@ -345,8 +345,17 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
     *work += rest.len();
     text.push_str(rest);
     let text = decode_entities(&text, work);
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    lines.join("\n").trim().to_string()
+    // Trim each line and the whole text, building the result in place of a line table. The
+    // result is a fresh copy of exactly the trimmed text, so a fragment keeps no capacity
+    // that the retained-bytes cap does not charge.
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push_str(line.trim());
+    }
+    out.trim().to_string()
 }
 
 fn decode_entities(s: &str, work: &mut usize) -> String {

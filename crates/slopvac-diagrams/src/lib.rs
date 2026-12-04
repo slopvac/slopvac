@@ -324,14 +324,40 @@ pub(crate) struct SourceLine<'a> {
 }
 
 /// Split text into lines at LF, CRLF and a CR that does not precede LF
-/// (positions contract, section "Line terminators"). Offsets address the original bytes.
-pub(crate) fn lines(src: &str) -> Vec<SourceLine<'_>> {
-    line_iter(src).collect()
+/// (positions contract, section "Line terminators"), one at a time without a table.
+/// Offsets address the original bytes.
+pub(crate) fn line_iter(src: &str) -> LineIter<'_> {
+    line_iter_from(src, 0)
 }
 
-/// The lines of [`lines`], read one at a time without a table.
-pub(crate) fn line_iter(src: &str) -> LineIter<'_> {
-    LineIter { src, start: 0 }
+/// The lines of [`line_iter`] from the line that starts at byte `start` of `src`. Offsets
+/// still address `src`.
+pub(crate) fn line_iter_from(src: &str, start: usize) -> LineIter<'_> {
+    LineIter { src, start }
+}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// The largest per-line table built on this thread since the last read, in bytes.
+    static LINE_TABLE_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The largest table with an entry per source line that an extraction on this thread built
+/// since the last call, in bytes of its allocation, and reset the count. A test that
+/// extracts a line-dense source and compares this with the input length shows whether the
+/// memory an extractor holds per input byte stays a small constant.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn take_line_table_bytes() -> usize {
+    LINE_TABLE_PEAK.with(|peak| peak.replace(0))
+}
+
+/// Record a table of `capacity` entries of `T` built from the lines of a source.
+#[cfg(feature = "test-counters")]
+pub(crate) fn note_line_table<T>(capacity: usize) {
+    let bytes = capacity.saturating_mul(std::mem::size_of::<T>());
+    LINE_TABLE_PEAK.with(|peak| peak.set(peak.get().max(bytes)));
 }
 
 /// The iterator of [`line_iter`].
@@ -339,6 +365,13 @@ pub(crate) struct LineIter<'a> {
     src: &'a str,
     /// Byte offset of the next line start.
     start: usize,
+}
+
+impl LineIter<'_> {
+    /// Byte offset where the next line starts: the source length after the last line.
+    pub(crate) fn next_start(&self) -> usize {
+        self.start
+    }
 }
 
 impl<'a> Iterator for LineIter<'a> {
@@ -498,12 +531,11 @@ mod tests {
 
     #[test]
     fn lines_split_on_lf_crlf_and_lone_cr() {
-        let got: Vec<_> = lines("a\nb\r\nc\rd")
-            .iter()
+        let got: Vec<_> = line_iter("a\nb\r\nc\rd")
             .map(|l| (l.start, l.text))
             .collect();
         assert_eq!(got, [(0, "a"), (2, "b"), (5, "c"), (7, "d")]);
-        assert_eq!(lines("").len(), 0);
-        assert_eq!(lines("a\n").len(), 1);
+        assert_eq!(line_iter("").count(), 0);
+        assert_eq!(line_iter("a\n").count(), 1);
     }
 }

@@ -16,10 +16,12 @@
 //! [`ExtractionStatus::NoSource`]. A compressed chunk inflates against the 32 MiB
 //! `png-inflated` cap.
 
+use std::ops::Range;
+
 use crate::messages::DiagramPhrase;
 use crate::png;
 use crate::sink::{MAX_INFLATED, Origin, Sink, clip};
-use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, line_iter, lines};
+use crate::{Extraction, ExtractionStatus, Format, Fragment, Role, line_iter, line_iter_from};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -135,13 +137,13 @@ fn skipped(skip: &mut Skip, l: &str) -> bool {
     true
 }
 
-fn detect(lines: &[(usize, &str)]) -> Kind {
+fn detect<'a>(lines: impl Iterator<Item = &'a str>) -> Kind {
     let mut state = false;
     let mut class = false;
     let mut activity = false;
     let mut component = false;
     let mut skip = Skip::None;
-    for (_, l) in lines {
+    for l in lines {
         if skipped(&mut skip, l) {
             continue;
         }
@@ -195,7 +197,7 @@ fn detect(lines: &[(usize, &str)]) -> Kind {
         if BODY_DECLS.contains(&w.as_str()) && l.ends_with('{') {
             skip = Skip::Body;
         }
-        let head = colon_outside_quotes(l).map_or(*l, |k| &l[..k]);
+        let head = colon_outside_quotes(l).map_or(l, |k| &l[..k]);
         if head.contains("[*]") {
             state = true;
         }
@@ -418,14 +420,36 @@ fn starts_with_ignore_case(t: &str, prefix: &str) -> bool {
         .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
-/// A diagram body: each line with its offset in the host file.
-type Body<'a> = Vec<(usize, &'a str)>;
-
 /// The diagram bodies of a source, and whether blocks of other types were left out.
-struct Blocks<'a> {
-    bodies: Vec<Body<'a>>,
+///
+/// Each body is the range of the source holding the starts of its lines, so the table
+/// grows with the number of blocks, never with the number of lines.
+struct Blocks {
+    bodies: Vec<Range<usize>>,
+    /// The start of the one `@startuml` line inside a body: the marker after lines that had
+    /// no marker before them, which is not a body line.
+    opener: Option<usize>,
     /// A block of an unsupported `@start` type was skipped.
     skipped: bool,
+}
+
+impl Blocks {
+    /// The lines of `body`, each trimmed, with the host-file offset of its first byte.
+    fn lines<'a>(
+        &self,
+        src: &'a str,
+        base: usize,
+        body: &Range<usize>,
+    ) -> impl Iterator<Item = (usize, &'a str)> + use<'a> {
+        let (end, opener) = (body.end, self.opener);
+        line_iter_from(src, body.start)
+            .take_while(move |l| l.start < end)
+            .filter(move |l| Some(l.start) != opener)
+            .map(move |l| {
+                let lead = l.text.len() - l.text.trim_start().len();
+                (base + l.start + lead, l.text.trim())
+            })
+    }
 }
 
 /// Split the source into diagram bodies, one per `@startuml` to `@enduml` block.
@@ -437,22 +461,18 @@ struct Blocks<'a> {
 /// and so on) runs to its own `@end` marker and is skipped, so it does not hide the
 /// supported blocks around it. [`Markers`] finds the markers: ASCII case-insensitively, and
 /// a marker inside a `/' … '/` comment starts nothing.
-fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
+fn blocks(src: &str) -> Result<Blocks, ExtractionStatus> {
     let mut done = Vec::new();
-    let mut current: Option<Body<'_>> = Some(Vec::new());
+    // The start of the open body. Its end is the start of the line that closes it.
+    let mut current = Some(0);
+    let mut opener = None;
     let mut explicit = false;
     let mut skipped = false;
     let mut markers = Markers::default();
-    for source_line in lines(src) {
-        let text = source_line.text;
-        let lead = text.len() - text.trim_start().len();
-        let t = text.trim();
-        let at = base + source_line.start + lead;
-        let marker = markers.classify(t);
+    let mut iter = line_iter(src);
+    while let Some(source_line) = iter.next() {
+        let marker = markers.classify(source_line.text.trim());
         if marker == Marker::Comment {
-            if let Some(body) = current.as_mut() {
-                body.push((at, t));
-            }
             continue;
         }
         let opens = matches!(marker, Marker::Start { .. });
@@ -467,14 +487,15 @@ fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
             current = None;
             continue;
         }
-        let Some(body) = current.as_mut() else {
+        let Some(start) = current else {
             if opens {
-                current = Some(Vec::new());
+                current = Some(iter.next_start());
             }
             continue;
         };
         if opens && !explicit {
             explicit = true;
+            opener = Some(source_line.start);
             continue;
         }
         if opens {
@@ -488,19 +509,21 @@ fn blocks(src: &str, base: usize) -> Result<Blocks<'_>, ExtractionStatus> {
                     DiagramPhrase::MismatchedTerminator.as_static(),
                 ));
             }
-            done.extend(current.take());
-            continue;
+            done.push(start..source_line.start);
+            current = None;
         }
-        body.push((at, t));
     }
     if explicit && current.is_some() {
         return Err(ExtractionStatus::Malformed(
             DiagramPhrase::MissingEnduml.as_static(),
         ));
     }
-    done.extend(current);
+    done.extend(current.map(|start| start..src.len()));
+    #[cfg(feature = "test-counters")]
+    crate::note_line_table::<Range<usize>>(done.capacity());
     Ok(Blocks {
         bodies: done,
+        opener,
         skipped,
     })
 }
@@ -512,11 +535,11 @@ fn extract_counted(src: &str, origin: &Origin) -> (Extraction, usize) {
         Origin::Direct(base) => *base,
         Origin::Whole(_) => 0,
     };
-    let Blocks { bodies, skipped } = match blocks(src, base) {
+    let blocks = match blocks(src) {
         Ok(found) => found,
         Err(status) => return (Extraction::failed(status), 0),
     };
-    if bodies.is_empty() {
+    if blocks.bodies.is_empty() {
         return (Extraction::failed(unsupported()), 0);
     }
     let mut out = Out {
@@ -526,15 +549,15 @@ fn extract_counted(src: &str, origin: &Origin) -> (Extraction, usize) {
         work: 0,
     };
     let mut first = None;
-    for body in bodies {
+    for body in &blocks.bodies {
         if out.frags.is_full() {
             break;
         }
         out.work += 1;
-        out.kind = detect(&body);
+        out.kind = detect(blocks.lines(src, base, body).map(|(_, t)| t));
         first.get_or_insert(out.kind);
         let mut block = Block::None;
-        for (at, t) in body {
+        for (at, t) in blocks.lines(src, base, body) {
             if out.frags.is_full() {
                 break;
             }
@@ -545,7 +568,7 @@ fn extract_counted(src: &str, origin: &Origin) -> (Extraction, usize) {
     let (fragments, hit) = out.frags.finish();
     let status = match hit {
         Some(_) => crate::sink::status(hit),
-        None if skipped => unsupported(),
+        None if blocks.skipped => unsupported(),
         None => ExtractionStatus::Ok,
     };
     (
