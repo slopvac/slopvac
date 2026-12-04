@@ -165,10 +165,10 @@ fn an_ambiguous_bare_name_has_a_stable_code_names_both_ids_and_points_at_the_ref
 ) {
     let at = Reference::new("docs/config.toml", 7, 12);
     let err = r.resolve_at(bare, &at).unwrap_err();
-    assert_eq!(err.code(), Some("pack-name-ambiguous"));
+    assert_eq!(err.code(), Some("plugin-name-ambiguous"));
     let shown = err.to_string();
     assert!(
-        shown.starts_with("pack-name-ambiguous at docs/config.toml:7:12: "),
+        shown.starts_with("plugin-name-ambiguous at docs/config.toml:7:12: "),
         "{shown}"
     );
     for id in ids {

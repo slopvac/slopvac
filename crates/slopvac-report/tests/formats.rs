@@ -26,9 +26,10 @@ fn report_for(span: Option<(u64, u64)>, coords: [u64; 4], message: &str) -> Repo
     let mut doc = base["documents"][0].clone();
     doc["path"] = json!("t.txt");
     let mut finding = json!({
-        "rule_id": "core:test.rule", "pack": "core", "category": "orwell",
+        "rule_id": "core:test.rule", "plugin": "core", "category": "orwell",
         "severity": "warning", "message": message, "line": coords[0], "column": coords[1],
         "contexts": ["prose"], "ai_signal": "none", "matched_text": "x",
+        "provenance": {"plugin": "core", "version": "3.0.0"},
     });
     if let Some((start, end)) = span {
         finding["span"] = json!({"start": start, "end": end});
@@ -269,6 +270,24 @@ fn sarif_validator() -> jsonschema::Validator {
     let schema: Value =
         serde_json::from_str(include_str!("fixtures/sarif-schema-2.1.0.json")).unwrap();
     jsonschema::draft4::new(&schema).expect("official SARIF schema compiles")
+}
+
+/// A finding and its provenance name their plugin under the key `plugin`, in json and in the
+/// SARIF rule properties. No output carries the retired key `pack`.
+#[test]
+fn json_and_sarif_name_the_plugin_under_the_key_plugin() {
+    let report = report_for(Some((0, 1)), [1, 1, 1, 2], "msg");
+    let json: Value = serde_json::from_str(&out(Format::Json, &report, "x")).unwrap();
+    let finding = &json["documents"][0]["findings"][0];
+    assert_eq!(finding["plugin"], "core", "{finding}");
+    assert_eq!(finding["provenance"]["plugin"], "core", "{finding}");
+    assert!(finding.get("pack").is_none(), "{finding}");
+    assert!(finding["provenance"].get("pack").is_none(), "{finding}");
+
+    let sarif: Value = serde_json::from_str(&out(Format::Sarif, &report, "x")).unwrap();
+    let properties = &sarif["runs"][0]["tool"]["driver"]["rules"][0]["properties"];
+    assert_eq!(properties["plugin"], "core", "{properties}");
+    assert!(properties.get("pack").is_none(), "{properties}");
 }
 
 #[test]

@@ -2757,7 +2757,7 @@ fn a_plugin_genre_that_a_document_names_is_reported_qualified(#[case] named: &st
 }
 
 /// A bare genre name that both the core and a synced plugin define names no genre: the document
-/// is not linted and the run exits 2 with `pack-name-ambiguous`, which names both genres.
+/// is not linted and the run exits 2 with `plugin-name-ambiguous`, which names both genres.
 #[test]
 fn a_bare_genre_name_that_two_packs_define_is_refused_as_ambiguous() {
     let sandbox = genre_sandbox("reference", Some("reference"));
@@ -2766,7 +2766,7 @@ fn a_bare_genre_name_that_two_packs_define_is_refused_as_ambiguous() {
 
     assert_eq!(code, Some(2), "{stderr}\n{report}");
     let text = format!("{stderr}{report}");
-    assert!(text.contains("error[pack-name-ambiguous]"), "{text}");
+    assert!(text.contains("error[plugin-name-ambiguous]"), "{text}");
     assert!(report["documents"][0]["genre"].is_null(), "{report}");
     assert!(text.contains("acme:reference"), "{text}");
     assert!(text.contains("core:reference"), "{text}");
@@ -2775,7 +2775,7 @@ fn a_bare_genre_name_that_two_packs_define_is_refused_as_ambiguous() {
 /// A `[[genres]]` block whose bare genre name both the core and a synced plugin define names
 /// no genre, also when the document's front matter picks another genre: the block's contexts
 /// still apply to the document, so the run refuses the block's name with
-/// `pack-name-ambiguous` at the block, does not lint the document and exits 2 (config.md,
+/// `plugin-name-ambiguous` at the block, does not lint the document and exits 2 (config.md,
 /// section 1.3.1).
 #[test]
 fn an_ambiguous_bare_genre_in_a_genres_block_is_refused_under_another_declared_genre() {
@@ -2789,10 +2789,10 @@ fn an_ambiguous_bare_genre_in_a_genres_block_is_refused_under_another_declared_g
 
     assert_eq!(code, Some(2), "{stderr}\n{report}");
     let text = format!("{stderr}{report}");
-    assert!(text.contains("error[pack-name-ambiguous]"), "{text}");
+    assert!(text.contains("error[plugin-name-ambiguous]"), "{text}");
     // Line 9 of the config is the block's `genre` key, not the front matter's.
     assert!(
-        text.contains("pack-name-ambiguous at slopvac.toml:9:1:"),
+        text.contains("plugin-name-ambiguous at slopvac.toml:9:1:"),
         "{text}"
     );
     assert!(report["documents"][0]["genre"].is_null(), "{report}");
