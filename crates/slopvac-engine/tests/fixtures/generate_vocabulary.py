@@ -119,15 +119,27 @@ def vocabulary_findings(
         return findings, unchecked
 
 
+# The only notes Vale's runner ties to one document (slopvac/vale.py:261 and :288). Every
+# other note covers the whole run, even a failure whose stderr quotes a document
+# (vale.py:239). A form that drifts from vale.py reads as run-wide, so it over-reports.
+PER_DOCUMENT = (
+    "Vale returned invalid alerts for {}.",
+    "Vale returned a malformed alert for {}.",
+)
+
+
 def incomplete(names: list[str], unchecked: list[str]) -> str:
     """The refusal for a Vale run that left documents unchecked.
 
-    A note that names documents covers those; a note that names none covers the run.
+    A note in a ``PER_DOCUMENT`` form covers that document. Any other note covers the
+    run, so it leaves every document unchecked. Every note is kept as a cause.
     """
-    named = [n for n in names if any(n in note for note in unchecked)]
+    per_document = {form.format(n): n for n in names for form in PER_DOCUMENT}
+    covered = {per_document.get(note) for note in unchecked}
+    named = names if None in covered else [n for n in names if n in covered]
     return (
         "SLOPVAC_REQUIRE_VALE=1, but Vale left these documents of"
-        f" vocabulary-parity.json unchecked: {', '.join(named or names)}."
+        f" vocabulary-parity.json unchecked: {', '.join(named)}."
         f" Cause: {' '.join(unchecked)}"
     )
 
