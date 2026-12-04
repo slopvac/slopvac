@@ -177,6 +177,7 @@ impl DrainHook {
     }
 
     /// Run the hook.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn call(&self) {
         (self.0)();
     }
@@ -263,7 +264,8 @@ pub struct HostConfig {
     #[doc(hidden)]
     pub release_hook: Option<DrainHook>,
     /// Test seam: called by [`Plugin::binary_extract`] while it holds its in-flight
-    /// reservation, before it encodes the file; production code never sets it.
+    /// reservation, before it encodes the file. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub binary_reserved_hook: Option<DrainHook>,
 }
@@ -293,6 +295,7 @@ impl Default for HostConfig {
             drain_hook: None,
             shutdown_request_hook: None,
             release_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
             binary_reserved_hook: None,
         }
     }
@@ -899,7 +902,7 @@ impl Conn {
     /// Encode `msg`, capped at the negotiated limit, and queue it for the writer.
     fn send_frame<T: Serialize>(&self, msg: &T, deadline: Instant) -> Result<(), PluginError> {
         let body = self.encode_body(msg)?;
-        self.send_body(Outgoing::new(body, None), deadline)
+        self.send_body(Outgoing::new(body), deadline)
     }
 
     /// Serialize `msg` into a buffer that stops at the negotiated limit (section 5.5.6).
@@ -967,9 +970,9 @@ impl Conn {
     ) -> Reply {
         let id = self.allocate_id()?;
         let deadline = Instant::now() + timeout;
-        self.send_request(id, method, deadline, escalate, || {
+        self.send_request(id, method, deadline, escalate, None, || {
             let body = self.encode_body(&Request::new(id, method, params))?;
-            Ok(Outgoing::new(body, None))
+            Ok(Outgoing::new(body))
         })
     }
 
@@ -982,13 +985,15 @@ impl Conn {
     }
 
     /// Register request `id`, send the frame that `build` makes for it, and wait for the reply
-    /// until `deadline`.
+    /// until `deadline`. With a `receipt`, the reply counts only once the frame is written by
+    /// the same deadline: a missed write tears the connection down (section 6.3).
     fn send_request(
         &self,
         id: RequestId,
         method: &str,
         deadline: Instant,
         escalate: bool,
+        receipt: Option<WriteReceipt>,
         build: impl FnOnce() -> Result<Outgoing, PluginError>,
     ) -> Reply {
         let (reply_tx, reply_rx) = bounded::<Stamped>(1);
@@ -1013,7 +1018,7 @@ impl Conn {
             lock(&self.shared.pending).remove(&id.get());
             return Err(e);
         }
-        match wait_for(&reply_rx, &cancel_rx, deadline) {
+        let reply = match wait_for(&reply_rx, &cancel_rx, deadline) {
             Wake::Reply(r) => {
                 r.unwrap_or_else(|| Err(self.dead().unwrap_or(PluginError::Cancelled)))
             }
@@ -1030,6 +1035,30 @@ impl Conn {
                     .to_string(),
                 ))
             }
+        };
+        match receipt {
+            Some(receipt) => self.confirm_written(&receipt, deadline, reply),
+            None => reply,
+        }
+    }
+
+    /// `reply`, once the writer has finished the frame of `receipt` by `deadline`. A plugin can
+    /// answer from the head of a request while the rest of its write blocks; the write stays
+    /// under the hook timer. A missed write tears the connection down, and a write that failed
+    /// leaves the closed connection's error. Either way the reservation goes back when the
+    /// caller drops `receipt`.
+    fn confirm_written(&self, receipt: &WriteReceipt, deadline: Instant, reply: Reply) -> Reply {
+        match receipt.done.recv_deadline(deadline) {
+            Ok(()) => reply,
+            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                let failed = self
+                    .shared
+                    .fail(self.timeout(HostPhrase::WriteBlocked.as_static()));
+                reply.and(Err(failed))
+            }
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => reply.and(Err(self
+                .dead()
+                .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())))),
         }
     }
 
@@ -1119,6 +1148,7 @@ pub struct Plugin {
     inflight_rx: Receiver<()>,
     timeouts: Timeouts,
     pub(crate) binary_budget: Arc<InFlightBudget>,
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) binary_reserved_hook: Option<DrainHook>,
 }
 
@@ -1383,6 +1413,7 @@ impl Plugin {
             inflight_rx,
             timeouts: cfg.timeouts,
             binary_budget,
+            #[cfg(any(test, feature = "test-support"))]
             binary_reserved_hook: cfg.binary_reserved_hook.clone(),
         })
     }
@@ -1458,7 +1489,9 @@ impl Plugin {
 
     /// [`call_with`](Self::call_with) for a request that the caller sized and built itself:
     /// `frame` is request `id`, from [`request_id`](Self::request_id), and `deadline` is the
-    /// one the caller took from [`hook_deadline`](Self::hook_deadline) before it started.
+    /// one the caller took from [`hook_deadline`](Self::hook_deadline) before it started. The
+    /// reply counts only once the writer has finished `frame`, which `receipt` reports, by the
+    /// same deadline.
     ///
     /// # Errors
     /// Any [`PluginError`]. A timeout or protocol failure kills the plugin.
@@ -1467,13 +1500,15 @@ impl Plugin {
         kind: HookKind,
         hook: &str,
         id: RequestId,
-        frame: Outgoing,
+        (frame, receipt): (Outgoing, WriteReceipt),
         deadline: Instant,
     ) -> Result<Value, PluginError> {
         self.require_offered(kind, hook)?;
         let _slot = self.slot(deadline)?;
         self.conn
-            .send_request(id, kind.method(), deadline, true, || Ok(frame))
+            .send_request(id, kind.method(), deadline, true, Some(receipt), || {
+                Ok(frame)
+            })
     }
 
     /// Refuse a hook that the plugin did not offer.
@@ -1673,22 +1708,71 @@ impl Shutdown {
 struct Slot<'a>(&'a Receiver<()>);
 
 /// One frame for the writer: the header and the body apart, so the body is never copied, and
-/// the in-flight reservation of a binary request, which the writer gives back once the frame
-/// is written (plugin-protocol.md section 5.5.6, step 2).
+/// for a binary request the [`Written`] half of its [`WriteReceipt`]: the writer gives the
+/// in-flight reservation back and signals the caller once the frame is written
+/// (plugin-protocol.md section 5.5.6, step 2).
 pub(crate) struct Outgoing {
     header: Vec<u8>,
     body: Vec<u8>,
-    _held: Option<Reservation>,
+    written: Option<Written>,
 }
 
 impl Outgoing {
-    /// The frame for `body`, holding `held` until it is written.
-    pub(crate) fn new(body: Vec<u8>, held: Option<Reservation>) -> Self {
+    /// The frame for `body`, with no reservation and no caller that waits for its write.
+    pub(crate) fn new(body: Vec<u8>) -> Self {
         Self {
             header: frame_header(body.len()),
             body,
-            _held: held,
+            written: None,
         }
+    }
+
+    /// The frame for `body`, holding `held` until it is written, and the receipt the caller
+    /// waits on for the write (section 6.3: the hook timer governs the write too).
+    pub(crate) fn held(body: Vec<u8>, held: Reservation) -> (Self, WriteReceipt) {
+        let held = Arc::new(Mutex::new(Some(held)));
+        let (done_tx, done_rx) = bounded(1);
+        let frame = Self {
+            written: Some(Written {
+                held: Arc::clone(&held),
+                done: done_tx,
+            }),
+            ..Self::new(body)
+        };
+        (
+            frame,
+            WriteReceipt {
+                held,
+                done: done_rx,
+            },
+        )
+    }
+}
+
+/// The writer's half of a [`WriteReceipt`].
+struct Written {
+    held: Arc<Mutex<Option<Reservation>>>,
+    done: Sender<()>,
+}
+
+impl Written {
+    /// The frame is written: give the reservation back and tell the caller.
+    fn finish(self) {
+        lock(&self.held).take();
+        let _ = self.done.try_send(());
+    }
+}
+
+/// The caller's half of a binary frame: it learns when the writer finished the frame. Its drop
+/// gives the reservation back if the writer has not, so every return of the call releases it.
+pub(crate) struct WriteReceipt {
+    held: Arc<Mutex<Option<Reservation>>>,
+    done: Receiver<()>,
+}
+
+impl Drop for WriteReceipt {
+    fn drop(&mut self) {
+        lock(&self.held).take();
     }
 }
 
@@ -1889,7 +1973,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     );
     thread::spawn(move || {
         let mut stdin = stdin;
-        // Each frame, and the in-flight reservation it carries, goes once it is written.
+        // Each frame goes once it is written; a binary frame gives its reservation back and
+        // tells its caller first.
         for frame in &frames_rx {
             if stdin
                 .write_all(&frame.header)
@@ -1898,6 +1983,9 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
                 .is_err()
             {
                 break;
+            }
+            if let Some(written) = frame.written {
+                written.finish();
             }
         }
         // After a failed write nothing more is sent: give back what is queued now. A later

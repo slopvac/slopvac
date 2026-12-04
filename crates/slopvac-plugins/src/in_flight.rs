@@ -4,7 +4,8 @@
 //! bytes, the base64 text and the JSON frame from one budget of 64 MiB that every plugin of the
 //! host shares. A reservation waits until it fits, and one larger than the whole budget fails at
 //! once. The host gives the bytes back when the frame is written or the request fails: the
-//! [`Reservation`] travels with the frame to the writer, which drops it after the write.
+//! writer drops the [`Reservation`] after the write, and the call drops it when it returns
+//! first, after a write that missed the hook timer has torn the connection down.
 //!
 //! The host is synchronous, with threads and crossbeam channels and no async runtime, so the
 //! budget is a byte count under a [`Mutex`] with a [`Condvar`] from the standard library. An

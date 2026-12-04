@@ -781,6 +781,11 @@ pub(crate) enum HostPhrase {
     #[code("plugins-api-binary-entry-mixed")]
     #[text("a binary result entry holds an error and a result")]
     BinaryEntryMixed,
+    /// A binary result entry sends the host notice `extract-unsupported` as an error, which
+    /// section 5.5.4 forbids.
+    #[code("plugins-api-binary-error-notice")]
+    #[text("a binary result entry sends the extract-unsupported notice as an error")]
+    BinaryErrorNotice,
     /// A `binary-extractor` hook declaration lacks a nonempty list of distinct formats
     /// (section 5.5.1).
     #[code("plugins-api-binary-formats-shape")]
@@ -1794,6 +1799,10 @@ mod tests {
             (
                 HostPhrase::BinaryEntryMixed,
                 "a binary result entry holds an error and a result",
+            ),
+            (
+                HostPhrase::BinaryErrorNotice,
+                "a binary result entry sends the extract-unsupported notice as an error",
             ),
             (
                 HostPhrase::BinaryFormatsShape,

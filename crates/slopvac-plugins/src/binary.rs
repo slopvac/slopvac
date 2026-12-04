@@ -18,7 +18,7 @@ use slopvac_extract::{
 
 use crate::error::{PluginError, RpcError};
 use crate::error_codes::{
-    BINARY_ENCRYPTED, BINARY_INPUT_DECLINED, EXTRACT_BUDGET, EXTRACT_MALFORMED,
+    BINARY_ENCRYPTED, BINARY_INPUT_DECLINED, EXTRACT_BUDGET, EXTRACT_MALFORMED, EXTRACT_UNSUPPORTED,
 };
 use crate::hooks::{from, match_entries, parse_error_object};
 use crate::host::{Outgoing, Plugin};
@@ -233,6 +233,13 @@ fn decode_entry(entry: &Value) -> Result<Reply, PluginError> {
         ));
     }
     let error = parse_error_object(error)?;
+    // Section 5.5.4: `extract-unsupported` is a host notice, never a per-document error. The
+    // label is refused before the number is mapped, whatever the number is.
+    if error.plugin_code == EXTRACT_UNSUPPORTED {
+        return Err(PluginError::OutputInvalid(
+            HostPhrase::BinaryErrorNotice.as_static().to_owned(),
+        ));
+    }
     match failure_of(&error) {
         Some(failure) => failure.map(Reply::Failed),
         None => Err(PluginError::Rpc(error)),
@@ -322,6 +329,7 @@ impl Plugin {
             }));
         };
         let deadline = self.hook_deadline(kind);
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(seam) = &self.binary_reserved_hook {
             seam.call();
         }
@@ -336,7 +344,7 @@ impl Plugin {
         let request = usize::try_from(sizes.request).unwrap_or(limit);
         let body = encode_capped(&Request::new(id, method, Some(&params)), limit, request)?;
         drop(encoded);
-        let frame = Outgoing::new(body, Some(held));
+        let frame = Outgoing::held(body, held);
         let result = self.call_frame(kind, hook, id, frame, deadline)?;
         let entries = match_entries(&result, "document", &[DOCUMENT_ID])?;
         let reply = entries
