@@ -1,12 +1,15 @@
 """The vocabulary generator replays stored Vale results only where replay is allowed.
 
 CI sets ``SLOPVAC_REQUIRE_VALE=1`` on the one step that regenerates the vocabulary fixture
-from Vale. There, a missing or old Vale must fail the check instead of replaying the stored
-findings, which would pass a stale fixture.
+from Vale. There, a missing, old or unusable Vale must fail the check instead of replaying
+the stored findings, which would pass a stale fixture. So must a Vale run that left
+documents unchecked, whose empty findings would otherwise read as a clean fixture.
 """
 
 from __future__ import annotations
 
+import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -20,11 +23,23 @@ GENERATOR = (
 )
 
 
-def _old_vale(tmp_path: Path) -> Path:
+def _stub(tmp_path: Path, body: str) -> Path:
     stub = tmp_path / "vale"
-    stub.write_text('#!/bin/sh\necho "vale version 3.24.0"\n', encoding="utf-8")
+    stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
     stub.chmod(0o755)
     return stub
+
+
+def _old_vale(tmp_path: Path) -> Path:
+    return _stub(tmp_path, 'echo "vale version 3.24.0"')
+
+
+# Vale 3.27 that loads every compiled rule but fails the lint run itself, so the run
+# returns no findings and an unchecked note, as a timeout does.
+_FAILING_RUN = """case "$*" in
+--version) echo "vale version 3.27.0" ;;
+*--output=JSON*) echo "stub vale: simulated crash" >&2; exit 3 ;;
+esac"""
 
 
 def _check(vale: Path, *, require: bool) -> subprocess.CompletedProcess[str]:
@@ -48,6 +63,53 @@ def test_required_vale_refuses_to_replay(tmp_path: Path, kind: str) -> None:
     assert result.returncode != 0, result.stdout
     assert "SLOPVAC_REQUIRE_VALE" in result.stderr
     assert "3.27" in result.stderr
+    assert "unusable" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["exit 2", 'echo "vale version unknown"'],
+    ids=["version-fails", "version-unparseable"],
+)
+def test_required_vale_refuses_an_unusable_vale(tmp_path: Path, body: str) -> None:
+    vale = _stub(tmp_path, body)
+    result = _check(vale, require=True)
+    assert result.returncode != 0, result.stdout
+    assert "SLOPVAC_REQUIRE_VALE" in result.stderr
+    assert "unusable" in result.stderr
+    assert str(vale) in result.stderr
+    assert "--version" in result.stderr
+    assert "missing or older" not in result.stderr
+
+
+def test_required_vale_refuses_an_incomplete_run(tmp_path: Path) -> None:
+    result = _check(_stub(tmp_path, _FAILING_RUN), require=True)
+    assert result.returncode != 0, result.stdout
+    assert "unchecked" in result.stderr
+    assert "simulated crash" in result.stderr
+    assert "stale" not in result.stderr
+
+
+def test_an_incomplete_run_cannot_pass_a_fixture_without_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reviewer's case: no stored findings, so an empty Vale run matches the fixture."""
+    spec = importlib.util.spec_from_file_location("generate_vocabulary", GENERATOR)
+    assert spec is not None and spec.loader is not None
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    fixture = tmp_path / "vocabulary-parity.json"
+    docs = [{"name": "clean", "text": "The cat sat on the mat.\n", "findings": []}]
+    fixture.write_text(generator.render(docs), encoding="utf-8")
+    monkeypatch.setattr(generator, "FIXTURE", fixture)
+    monkeypatch.setattr(generator, "VALE", str(_stub(tmp_path, _FAILING_RUN)))
+    monkeypatch.setattr(generator, "REQUIRE_VALE", True)
+    monkeypatch.setattr(sys, "argv", [str(GENERATOR), "--check"])
+    with pytest.raises(SystemExit) as refused:
+        generator.main()
+    assert "unchecked" in str(refused.value)
+    assert "clean" in str(refused.value)
+    assert json.loads(fixture.read_text(encoding="utf-8"))["documents"] == docs
 
 
 def test_without_the_requirement_the_check_replays(tmp_path: Path) -> None:
