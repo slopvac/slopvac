@@ -242,6 +242,35 @@ impl Output {
         Ok(())
     }
 
+    /// Add a skipped entry for the place `locator` inside `part`. The entry is charged and
+    /// the part checked before the locator is built; the locator must then fit its
+    /// budgets.
+    pub(crate) fn skip_at(
+        &mut self,
+        part: &str,
+        locator: std::fmt::Arguments<'_>,
+    ) -> Result<(), Failure> {
+        self.charge_entry()?;
+        Self::check_part(part)?;
+        let locator = locator.to_string();
+        let locator_budget = |limit| Failure::Budget {
+            budget: BudgetName::Locator,
+            limit,
+        };
+        if wide(locator.chars().count()) > MAX_LOCATOR_CHARS {
+            return Err(locator_budget(MAX_LOCATOR_CHARS));
+        }
+        if wide(escaped_len(&locator)) > MAX_ESCAPED_LOCATOR_CHARS {
+            return Err(locator_budget(MAX_ESCAPED_LOCATOR_CHARS));
+        }
+        if locator.is_empty() || locator.chars().any(forbidden) {
+            return Err(Failure::Malformed);
+        }
+        self.unsupported
+            .push(Unsupported::new(part).with_locator(locator));
+        Ok(())
+    }
+
     /// The result: `extracted` with segments, else `empty`.
     fn finish(self) -> Extraction {
         let outcome = if self.segments.is_empty() {

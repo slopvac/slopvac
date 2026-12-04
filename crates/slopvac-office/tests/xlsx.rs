@@ -466,7 +466,15 @@ fn spreadsheetml_escapes_are_decoded() {
         shared("A2", 1),
         inline("A3", "_xD83D__xDE00_ _xD83D_ _x00zz_")
     );
-    let xlsx = Xlsx::with_rows(&row(1, &cells))
+    let xlsx = Xlsx::new()
+        .sheet(
+            1,
+            "Sheet1",
+            &sheet_xml(
+                &row(1, &cells),
+                "<headerFooter><oddHeader>&amp;CHead_x0009_er</oddHeader></headerFooter>",
+            ),
+        )
         .strings(&["Line_x000D_break", "_x005F_x000D_"])
         .comments(1, &note("B1", "Tab_x0009_here"));
     let extraction = read(&xlsx.build());
@@ -476,6 +484,7 @@ fn spreadsheetml_escapes_are_decoded() {
             ("Line\rbreak", "cell"),
             ("_x000D_", "cell"),
             ("\u{1F600} _xD83D_ _x00zz_", "cell"),
+            ("Head\ter", "header"),
             ("Tab\there", "comment"),
         ]
     );
