@@ -1135,12 +1135,7 @@ impl<'w> Notes<'w> {
         if !doc.root().has_name(Some(S), "comments") {
             return Err(broken().into());
         }
-        let authors: Vec<Element<'_>> = elements(doc.root())
-            .find(|e| e.has_name(Some(S), "authors"))
-            .into_iter()
-            .flat_map(elements)
-            .filter(|e| e.has_name(Some(S), "author"))
-            .collect();
+        let mirrors = thread_authors(doc, threads);
         let list = elements(doc.root()).find(|e| e.has_name(Some(S), "commentList"));
         let comments = list
             .into_iter()
@@ -1157,7 +1152,7 @@ impl<'w> Notes<'w> {
             let cell = comment.attribute(None, "ref").and_then(cell_ref);
             let by_text = rich.starts_with(MIRROR_MARK)
                 && cell.is_some_and(|cell| threads.cells.contains(&cell));
-            if by_text || thread_author(&authors, comment, threads) {
+            if by_text || by_thread_author(&mirrors, comment) {
                 continue;
             }
             let at = cell
@@ -1176,25 +1171,43 @@ impl<'w> Notes<'w> {
 /// The text Excel starts the legacy placeholder of a threaded comment with.
 const MIRROR_MARK: &str = "[Threaded comment]";
 
-/// Whether the author of the legacy `comment`, by its `authorId` into `authors`, is
+/// For each author of the legacy comments part `doc`, by its index, whether it is
 /// `tc={uid}` with the id of a thread of `threads`, the author MS-XLSX requires of a
-/// threaded comment placeholder. The work is bounded by the length of that author.
-fn thread_author(authors: &[Element<'_>], comment: Element<'_>, threads: &Threads) -> bool {
+/// threaded comment placeholder. Each author is decoded once, so the work is bounded by
+/// the authors and not by the comments that name them. A sheet without threads has no
+/// placeholder to prove, so no author is decoded and the list is empty.
+fn thread_authors(doc: &Document<'_>, threads: &Threads) -> Vec<bool> {
     const LEN: usize = "tc={00000000-0000-0000-0000-000000000000}".len();
-    let author = comment
+    if threads.ids.is_empty() {
+        return Vec::new();
+    }
+    elements(doc.root())
+        .find(|e| e.has_name(Some(S), "authors"))
+        .into_iter()
+        .flat_map(elements)
+        .filter(|e| e.has_name(Some(S), "author"))
+        .map(|author| {
+            let runs = author
+                .children()
+                .inspect(|_| author_visit())
+                .filter_map(run_text);
+            let name: String = unescaped(runs).take(LEN.saturating_add(1)).collect();
+            name.len() == LEN
+                && guid(name.strip_prefix("tc="))
+                    .is_some_and(|id| threads.ids.contains(&id.to_ascii_lowercase()))
+        })
+        .collect()
+}
+
+/// Whether the author of the legacy `comment`, by its `authorId`, is one that `mirrors`
+/// ([`thread_authors`]) marks as naming a thread.
+fn by_thread_author(mirrors: &[bool], comment: Element<'_>) -> bool {
+    comment
         .attribute(None, "authorId")
         .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|id| id.parse::<usize>().ok())
-        .and_then(|id| authors.get(id));
-    let Some(author) = author else {
-        return false;
-    };
-    let name: String = unescaped(author.children().inspect(|_| author_visit()).filter_map(run_text))
-        .take(LEN.saturating_add(1))
-        .collect();
-    name.len() == LEN
-        && guid(name.strip_prefix("tc="))
-            .is_some_and(|id| threads.ids.contains(&id.to_ascii_lowercase()))
+        .and_then(|id| mirrors.get(id).copied())
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
