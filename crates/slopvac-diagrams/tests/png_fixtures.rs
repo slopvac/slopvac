@@ -30,7 +30,8 @@ fn each_fixture_names_its_format(#[case] bytes: &[u8], #[case] want: Format) {
     assert_eq!(sniff_png(bytes), Ok(Some(want)));
 }
 
-// STUB(slopvac-8l4.20.diagram-png-extractors.implement.1): asserts extraction only; the engine-level Finding.origin check lands when Engine::lint_binary exists.
+// Extraction only: `a_drawio_png_lints_each_label_with_its_origin` in the engine's
+// tests/binary.rs lints this file and checks each finding's origin.
 #[test]
 fn the_synthetic_drawio_png_extracts_its_three_labels() {
     let base = 7;
@@ -57,7 +58,8 @@ fn the_synthetic_drawio_png_extracts_its_three_labels() {
     }
 }
 
-// STUB(slopvac-8l4.20.diagram-png-extractors.implement.1): asserts extraction only; the engine-level Finding.origin check lands when Engine::lint_binary exists.
+// Extraction only: `a_drawio_png_lints_each_label_with_its_origin` in the engine's
+// tests/binary.rs checks the origin of a draw.io PNG finding through `Engine::lint_binary`.
 #[test]
 fn the_real_drawio_chunk_extracts_its_compressed_page() {
     let ex = extract_bytes(Format::DrawioPng, OCHRE, 0);
