@@ -103,8 +103,8 @@ rules:
         table rows or list items, all legitimate. A duration naming a timeout,
         budget, or deadline is configuration the reader acts on, and a figure inside
         an HTML `<dd>` stat tile is a deliverable; both are excluded by lookbehind.
-        Excluded at relaxed. A project excludes its specs and ADRs in its own config,
-        and a product whose value IS its latency should turn it off rather than fight it.
+        Excluded at relaxed and by glob for specs/ADR paths, and a product whose
+        value IS its latency should turn it off rather than fight it.
         GO->PYTHON REGEX NOTE: this pattern uses seven variable-position negative
         LOOKBEHINDS. Go RE2 has no lookbehind at all, so Vale must be running these
         through a non-RE2 path or dropping them silently -- verify that the Vale
