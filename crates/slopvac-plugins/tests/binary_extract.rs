@@ -274,7 +274,13 @@ fn a_reply_over_the_negotiated_limit_is_a_protocol_violation(
 ) {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let o = overrides(&hooks, FLOOR, &json!({"reply_size": size}));
-    let run = start_with("binary-reply", "ok", declaration(hooks, &[]), &o, &cfg());
+    let run = start_with(
+        &format!("binary-reply-{size}"),
+        "ok",
+        declaration(hooks, &[]),
+        &o,
+        &cfg(),
+    );
     let reply = extract(&run, b"PK");
     if read {
         assert!(matches!(reply, Ok(Reply::Read(_))), "{reply:?}");
@@ -381,7 +387,14 @@ fn each_binary_error_code_fails_the_document_under_its_name(
      "context": "prose", "role": "body"}
 ], "unsupported": []}}))]
 fn a_malformed_outcome_is_invalid_plugin_output(#[case] script: Value) {
-    let run = start_scripted("binary-malformed", &script);
+    // Each case gets its own scratch directory: cases that run at once must not share pidfiles.
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(&script.to_string(), &mut hasher);
+    let name = format!(
+        "binary-malformed-{:016x}",
+        std::hash::Hasher::finish(&hasher)
+    );
+    let run = start_scripted(&name, &script);
     let reply = extract(&run, b"PK");
     assert_eq!(code(&reply), "plugin-output-invalid");
 }
