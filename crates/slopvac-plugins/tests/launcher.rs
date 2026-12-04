@@ -57,6 +57,66 @@ fn the_launcher_never_raises_a_hard_limit_already_in_place() {
     assert_eq!(stdout.trim(), "(32, 32) (50, 50)", "{out:?}");
 }
 
+/// The descriptor above the lowered open-file limit in the P12 tests.
+const HIGH_FD: u32 = 1100;
+
+/// The launcher's open-file limit in the P12 tests: descriptors 3 to 15 fill
+/// the range below it.
+const NOFILE: u32 = 16;
+
+/// Run the launcher, under the open-file limit [`NOFILE`], from a Python
+/// process that holds descriptors 3 to 15 and [`HIGH_FD`], all without
+/// close-on-exec, so that each one would reach `program`.
+fn run_launcher_holding(program: &[&str]) -> Output {
+    const SETUP: &str = r#"
+import os, resource, sys
+high, nofile = int(sys.argv[1]), int(sys.argv[2])
+soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+if soft != resource.RLIM_INFINITY and soft <= high:
+    resource.setrlimit(resource.RLIMIT_NOFILE, (high + 1, hard))
+src = os.open("/dev/null", os.O_RDONLY)
+# os.dup2 makes the new descriptor inheritable and replaces any in its place.
+os.dup2(src, high)
+os.close(src)
+for fd in range(3, nofile):
+    os.dup2(high, fd)
+os.execv(sys.argv[3], sys.argv[3:])
+"#;
+    Command::new(common::python())
+        .arg("-c")
+        .arg(SETUP)
+        .arg(HIGH_FD.to_string())
+        .arg(NOFILE.to_string())
+        .arg(launcher())
+        .arg(FLAG)
+        .arg("cpu=10")
+        .arg(format!("nofile={NOFILE}"))
+        .args(["fsize=1048576", "data=536870912", "sweep=2000", "--"])
+        .args(program)
+        .env_clear()
+        .output()
+        .unwrap()
+}
+
+/// Threat model P12: the plugin never gets a descriptor numbered above the
+/// open-file limit that the launcher sets, while every descriptor below that
+/// limit is taken, so no descriptor is free under it to list the others.
+#[test]
+fn p12_a_descriptor_above_the_lowered_open_file_limit_never_reaches_the_plugin() {
+    let out = run_launcher_holding(&["/bin/ls", "/dev/fd/"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{out:?}");
+    let fds: Vec<&str> = stdout.split_whitespace().collect();
+    assert!(
+        fds.contains(&"0"),
+        "the plugin listed its descriptors: {out:?}"
+    );
+    assert!(
+        !fds.contains(&HIGH_FD.to_string().as_str()),
+        "the plugin holds descriptor {HIGH_FD}: {fds:?}"
+    );
+}
+
 #[test]
 fn a_malformed_launcher_invocation_runs_nothing_and_exits_127() {
     let dir = common::scratch("launcher-malformed");
