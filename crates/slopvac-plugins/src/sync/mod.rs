@@ -121,8 +121,8 @@ pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
         _ => None,
     }
 }
-/// Media type of the layer that holds the pack as a `.tar.gz`.
-pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.pack.layer.v1.tar+gzip";
+/// Media type of the layer that holds the plugin as a `.tar.gz`.
+pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
 const MAX_MINISIG_BYTES: u64 = 4 * 1024;
 /// Longest the git commands of one pack may take together.
 const GIT_TIMEOUT: Duration = Duration::from_secs(300);

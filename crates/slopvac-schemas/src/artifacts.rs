@@ -2,7 +2,7 @@ use schemars::generate::Contract;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value};
 use slopvac_model::{
-    ApiVersion, ConfigSource, ContextTag, Edit, LineCol, PackId, PluginId, Report, RuleId,
+    ApiVersion, ConfigSource, ContextTag, Edit, ExternalPluginId, LineCol, PackId, Report, RuleId,
     RuleProvenance, SchemaVersion, Severity, Span, schema_settings,
 };
 use slopvac_rules::{Category, RuleFile, schema_generator};
@@ -470,7 +470,7 @@ fn common() -> Value {
         define::<LineCol>,
         define::<Edit>,
         define::<PackId>,
-        define::<PluginId>,
+        define::<ExternalPluginId>,
         define::<Semver>,
         define::<RuleId>,
         define::<Severity>,
@@ -498,7 +498,7 @@ fn define<T: JsonSchema>(generator: &mut SchemaGenerator) {
 /// Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no
 /// leading zeros.
 #[derive(JsonSchema)]
-// Schema only, like `PluginId`. The plugin manifest and lock readers check the value
+// Schema only, like `ExternalPluginId`. The plugin manifest and lock readers check the value
 // themselves. The definition lives here, not in the manifest schema, because the lock and
 // the index are read and written by slopvac, and a definition they share must sit in a file
 // that follows the output rule.

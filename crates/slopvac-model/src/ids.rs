@@ -52,12 +52,13 @@ impl IdError {
     }
 }
 
-/// Pack identifier: the namespace of a rule. Built-in rules live in the reserved pack core.
+/// Identifier of a plugin: the namespace of its rules. `core` names the built-in plugin that is
+/// compiled into the binary. An installed or published plugin has an `ExternalPluginId`.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "String", into = "String")]
-#[schemars(with = "String", extend("pattern" = schema::SLUG))]
+#[schemars(rename = "PluginId", with = "String", extend("pattern" = schema::SLUG))]
 pub struct PackId(String);
 
 impl PackId {

@@ -114,15 +114,15 @@ impl PackPath {
             .get(..2)
             .is_some_and(|b| b[0].is_ascii_alphabetic() && b[1] == b':');
         let reason = if s.is_empty() {
-            "a pack path must not be empty"
+            "a plugin path must not be empty"
         } else if s.starts_with('/') {
-            "a pack path must be relative"
+            "a plugin path must be relative"
         } else if drive {
-            "a pack path must not start with a drive letter"
+            "a plugin path must not start with a drive letter"
         } else if s.contains('\\') {
-            "a pack path must use forward slashes"
+            "a plugin path must use forward slashes"
         } else if s.split('/').any(|segment| segment == "..") {
-            "a pack path must not leave the pack with a `..` segment"
+            "a plugin path must not leave the plugin with a `..` segment"
         } else {
             return Ok(Self(s.to_owned()));
         };
@@ -166,7 +166,7 @@ fn point_at(schema: &mut Schema, target: &str) {
 }
 
 fn plugin_id(schema: &mut Schema) {
-    point_at(schema, "common.schema.json#/$defs/PluginId");
+    point_at(schema, "common.schema.json#/$defs/ExternalPluginId");
 }
 
 fn semver(schema: &mut Schema) {
@@ -724,10 +724,10 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
         .transpose()?;
     match (kind, &plugin) {
         (PackKind::Code, None) => {
-            return Err(err("", "a plugin pack needs a `[plugin]` table"));
+            return Err(err("", "a code plugin needs a `[plugin]` table"));
         }
         (PackKind::Data, Some(_)) => {
-            return Err(err("", "a data pack must not have a `[plugin]` table"));
+            return Err(err("", "a data plugin must not have a `[plugin]` table"));
         }
         _ => {}
     }
@@ -747,14 +747,14 @@ fn parse_root(value: &Value, allow_core: bool) -> Result<Manifest> {
 
 fn pack_id(s: &str) -> std::result::Result<PackId, String> {
     PackId::new(s).map_err(|_| {
-        "not a pack id (lowercase letters, digits and `-`, starting with a letter)".to_owned()
+        "not a plugin id (lowercase letters, digits and `-`, starting with a letter)".to_owned()
     })
 }
 
 /// Semantic version 2.0.0 without build metadata.
 fn parse_version(s: &str) -> std::result::Result<Version, String> {
     if s.contains('+') {
-        return Err("a pack version must not carry build metadata".to_owned());
+        return Err("a plugin version must not carry build metadata".to_owned());
     }
     Version::parse(s).map_err(|_| "not a semantic version".to_owned())
 }

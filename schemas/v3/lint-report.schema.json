@@ -447,9 +447,9 @@
           "$ref": "#/$defs/Origin",
           "description": "Segment of a container document that holds the match."
         },
-        "pack": {
-          "$ref": "common.schema.json#/$defs/PackId",
-          "description": "Owning pack."
+        "plugin": {
+          "$ref": "common.schema.json#/$defs/PluginId",
+          "description": "Owning plugin."
         },
         "provenance": {
           "$ref": "common.schema.json#/$defs/RuleProvenance",
@@ -470,7 +470,7 @@
       },
       "required": [
         "rule_id",
-        "pack",
+        "plugin",
         "category",
         "severity",
         "message",

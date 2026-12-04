@@ -655,7 +655,7 @@ impl GenreRegistry {
     /// then, and no qualified reference resolves in it.
     pub fn in_pack(mut self, pack: &str) -> Result<Self, Error> {
         if !is_slug(pack) {
-            return Err(Error::Parse(format!("`{pack}` is not a pack id")));
+            return Err(Error::Parse(format!("`{pack}` is not a plugin id")));
         }
         self.label = Some(pack.to_string());
         Ok(self)
@@ -756,7 +756,7 @@ impl GenreRegistry {
             let pack = genre.pack.clone().unwrap_or_default();
             if !seen.insert((pack.clone(), genre.spec.id.clone())) {
                 return Err(Error::Parse(format!(
-                    "genre `{}` is defined twice in pack `{pack}`",
+                    "genre `{}` is defined twice in plugin `{pack}`",
                     genre.spec.id
                 )));
             }
@@ -1230,7 +1230,7 @@ fn compile_checked(
 ) -> Result<CompiledGenre, Error> {
     spec.validate()?;
     if !is_slug(&pack) {
-        return Err(Error::Parse(format!("`{pack}` is not a pack id")));
+        return Err(Error::Parse(format!("`{pack}` is not a plugin id")));
     }
     compile_in(Some(pack), spec, budget).map(CompiledGenre)
 }

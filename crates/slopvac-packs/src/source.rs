@@ -20,13 +20,13 @@ const MAX_FILE_BYTES: u64 = slopvac_rules::MAX_RULE_FILE_BYTES;
 #[non_exhaustive]
 pub enum SourceError {
     /// The pack has no such file.
-    #[error("the pack has no file `{}`", slopvac_sanitize::line(.path))]
+    #[error("the plugin has no file `{}`", slopvac_sanitize::line(.path))]
     Missing {
         /// The pack-relative path.
         path: String,
     },
     /// The file exists but could not be read.
-    #[error("cannot read a pack file")]
+    #[error("cannot read a plugin file")]
     Read(#[from] slopvac_fs::Error),
     /// A plugin file is over the file cap. The code and the text are those of `slopvac-rules`.
     #[error("{}", slopvac_rules::LoadErrorKind::TooLarge(*.cap))]

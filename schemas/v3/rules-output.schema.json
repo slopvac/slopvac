@@ -17,7 +17,7 @@
           "type": "string"
         },
         "plugin": {
-          "$ref": "common.schema.json#/$defs/PackId",
+          "$ref": "common.schema.json#/$defs/PluginId",
           "description": "The plugin that ships the category."
         },
         "recommended_for": {
@@ -192,7 +192,7 @@
           "type": "string"
         },
         "plugin": {
-          "$ref": "common.schema.json#/$defs/PackId",
+          "$ref": "common.schema.json#/$defs/PluginId",
           "description": "The plugin that supplies the rule. It is the part of `id` before the colon."
         },
         "schema_version": {
@@ -390,7 +390,7 @@
           "type": "string"
         },
         "plugin": {
-          "$ref": "common.schema.json#/$defs/PackId",
+          "$ref": "common.schema.json#/$defs/PluginId",
           "description": "The plugin that supplies the rule. It is the part of `id` before the colon."
         },
         "scope": {
@@ -449,13 +449,13 @@
       "type": "array"
     },
     "plugin": {
-      "$ref": "common.schema.json#/$defs/PackId",
+      "$ref": "common.schema.json#/$defs/PluginId",
       "description": "The first plugin in `plugins`, or `core` when the list is empty."
     },
     "plugins": {
       "description": "The plugins that own the listed rules, in catalogue order, each once.",
       "items": {
-        "$ref": "common.schema.json#/$defs/PackId"
+        "$ref": "common.schema.json#/$defs/PluginId"
       },
       "type": "array",
       "uniqueItems": true

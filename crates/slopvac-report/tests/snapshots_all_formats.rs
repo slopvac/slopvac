@@ -27,7 +27,7 @@ fn report() -> Report {
     extra["path"] = json!("dossiers/ça & <é>.md");
     extra["findings"] = json!([{
         "rule_id": "core:prose-inflation.slop-lexicon",
-        "pack": "core",
+        "plugin": "core",
         "category": "prose-inflation",
         "severity": "warning",
         "message": "Replace \"wörld\" <b>& `x` | y\u{1}",

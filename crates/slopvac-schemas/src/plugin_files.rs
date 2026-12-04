@@ -9,7 +9,9 @@
 
 use schemars::{JsonSchema, Schema};
 use serde_json::json;
-use slopvac_model::{ApiVersion, PackId, PluginId, SchemaVersion, absent_not_null, x_extensions};
+use slopvac_model::{
+    ApiVersion, ExternalPluginId, PackId, SchemaVersion, absent_not_null, x_extensions,
+};
 
 use crate::artifacts::Semver;
 
@@ -182,12 +184,12 @@ struct PublisherKey {
 struct PackIndexEntry {
     /// Plugin id from the plugin manifest. `core` is reserved and never listed.
     #[schemars(extend("maxLength" = INDEX_ID_CHARS))]
-    id: PluginId,
+    id: ExternalPluginId,
     /// Publisher namespace that the key and the source are bound to. Same character set as a
     /// plugin id. `core` is reserved and never listed. An entry may claim `slopvac`, but only the
     /// compiled plugins key verifies that namespace.
     #[schemars(extend("maxLength" = INDEX_ID_CHARS))]
-    namespace: PluginId,
+    namespace: ExternalPluginId,
     /// Display name. Text from the index: a reader escapes control characters before it prints.
     #[schemars(length(min = 1, max = 128))]
     name: String,
@@ -262,7 +264,7 @@ struct Signature {
     reason = "schema only: the derive reads the fields and no code reads a value"
 )]
 struct Locked {
-    id: PluginId,
+    id: ExternalPluginId,
     /// `data` for a data plugin, `code` for a code plugin. The same values as the manifest kind.
     kind: Kind,
     version: Semver,

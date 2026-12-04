@@ -12,7 +12,8 @@ use schemars::transform::{RecursiveTransform, Transform};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Value, json};
 use slopvac_model::{
-    NonEmptyString, PackId, PluginId, SchemaVersion, absent_not_null, schema_settings, x_extensions,
+    ExternalPluginId, NonEmptyString, PackId, SchemaVersion, absent_not_null, schema_settings,
+    x_extensions,
 };
 
 use crate::MAX_INDEX_EXTRA;
@@ -315,7 +316,7 @@ pub(crate) struct Settings {
     reason = "schema only: the derive reads the fields and no code reads a value"
 )]
 pub(crate) struct PluginSource {
-    id: PluginId,
+    id: ExternalPluginId,
     /// An `oci://` reference, a `git+https://` URL with a commit, or a path relative to the
     /// config file.
     #[schemars(extend("minLength" = MIN_STRING))]

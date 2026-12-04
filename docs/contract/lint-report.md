@@ -80,7 +80,7 @@ These keys have no 2.x counterpart.
 - Root: `notices`, replacing `notes`.
 - Document: `genre` with its `reasons`, `contexts_seen`, `config_sources`
   ([`ConfigSource`](../../schemas/v3/common.schema.json#/$defs/ConfigSource)) and `gate`.
-- Finding: `pack`, `span`, `end_line`, `contexts`, `fix` and `provenance`
+- Finding: `plugin`, `span`, `end_line`, `contexts`, `fix` and `provenance`
   ([`RuleProvenance`](../../schemas/v3/common.schema.json#/$defs/RuleProvenance)) and
   the optional `origin` (see [Finding origin](#finding-origin)).
 

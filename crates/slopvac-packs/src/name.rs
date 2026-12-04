@@ -8,8 +8,8 @@ use slopvac_model::PackId;
 /// A name that is not valid. The text is raw; `Display` escapes it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NameError {
-    /// The pack part is not a pack id.
-    #[error("`{}` is not a pack id", slopvac_sanitize::line(.0))]
+    /// The pack part is not a plugin id.
+    #[error("`{}` is not a plugin id", slopvac_sanitize::line(.0))]
     Pack(String),
     /// The local part is empty, too long, starts with something other than a letter or digit,
     /// or holds a character outside `[A-Za-z0-9._-]`.

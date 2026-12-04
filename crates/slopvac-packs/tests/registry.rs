@@ -89,7 +89,7 @@ fn a_bare_name_claimed_by_two_packs_is_ambiguous_and_names_both() {
     let names: Vec<String> = claims.iter().map(|(n, _)| n.to_string()).collect();
     assert_eq!(names, ["acme:howto", "core:howto"]);
     let shown = err.to_string();
-    assert!(shown.contains("acme@1.2.0 (pack) g/howto.toml"), "{shown}");
+    assert!(shown.contains("acme@1.2.0 (data) g/howto.toml"), "{shown}");
     assert!(
         shown.contains("core@3.0.0 (core) genres/howto.toml"),
         "{shown}"

@@ -21,7 +21,7 @@ pub enum RegistryError {
         /// The supplier that tried to register it again.
         second: Box<Provenance>,
     },
-    /// A bare name is claimed by more than one pack. The stable code is `pack-name-ambiguous`.
+    /// A bare name is claimed by more than one pack. The stable code is `plugin-name-ambiguous`.
     #[error("{}", crate::messages::name_ambiguous(.name, .claims, .at.as_ref()))]
     Ambiguous {
         /// The bare name.

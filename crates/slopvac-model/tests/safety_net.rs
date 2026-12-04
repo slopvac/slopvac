@@ -38,8 +38,9 @@ const IGNORED_MEMBER_ONLY: &[&str] = &[
     "finding-origin-range-extension-key.json",
 ];
 
-/// The common fixtures that have a Rust type. `PluginId` has none in this crate: the plugin
-/// lock and index readers and the config validator enforce it, and their own tests cover it.
+/// The common fixtures that have a Rust type. `ExternalPluginId` has none in this crate: the
+/// plugin lock and index readers and the config validator enforce it, and their own tests
+/// cover it.
 fn typed_common_instances(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     instances(dir)
         .into_iter()
@@ -47,7 +48,7 @@ fn typed_common_instances(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
             !p.file_name()
                 .unwrap()
                 .to_string_lossy()
-                .starts_with("PluginId--")
+                .starts_with("ExternalPluginId--")
         })
         .collect()
 }
@@ -59,7 +60,7 @@ fn decodes_as(name: &str, value: &Value) -> bool {
         "Span" => serde_json::from_value::<Span>(v).is_ok(),
         "LineCol" => serde_json::from_value::<LineCol>(v).is_ok(),
         "Edit" => serde_json::from_value::<Edit>(v).is_ok(),
-        "PackId" => serde_json::from_value::<PackId>(v).is_ok(),
+        "PluginId" => serde_json::from_value::<PackId>(v).is_ok(),
         "RuleId" => serde_json::from_value::<RuleId>(v).is_ok(),
         "Severity" => serde_json::from_value::<Severity>(v).is_ok(),
         "RuleProvenance" => serde_json::from_value::<RuleProvenance>(v).is_ok(),

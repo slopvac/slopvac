@@ -13,7 +13,7 @@ pub enum RuleFault {
     #[error("the file is over the size limit")]
     TooLarge,
     /// The pack is over a budget.
-    #[error("the pack is over a budget")]
+    #[error("the plugin is over a budget")]
     Budget,
     /// The file does not parse as a category file.
     #[error("the file does not parse")]

@@ -46,7 +46,7 @@ pub struct TermInputs {
 /// # Errors
 /// `engine-unavailable` when the shipped term pack does not load.
 pub fn casing_rule_set() -> Result<RuleSet, CliError> {
-    terms_rule_set(&PackId::new(CORE_PACK).expect("the core pack id is valid"))
+    terms_rule_set(&PackId::new(CORE_PACK).expect("the core plugin id is valid"))
         .map_err(|e| engine_unavailable(e.to_string()))
 }
 

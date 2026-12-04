@@ -169,7 +169,7 @@
       },
       "properties": {
         "id": {
-          "$ref": "common.schema.json#/$defs/PackId",
+          "$ref": "common.schema.json#/$defs/PluginId",
           "description": "The required pack."
         },
         "version": {
@@ -231,7 +231,7 @@
       "type": "string"
     },
     "id": {
-      "$ref": "common.schema.json#/$defs/PluginId",
+      "$ref": "common.schema.json#/$defs/ExternalPluginId",
       "description": "Plugin id. It prefixes every rule id the plugin provides. `core` is reserved for the built-in plugin."
     },
     "kind": {
