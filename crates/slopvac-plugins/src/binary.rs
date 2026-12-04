@@ -22,7 +22,6 @@ use crate::error_codes::{
 };
 use crate::hooks::{from, match_entries, parse_error_object};
 use crate::host::{Outgoing, Plugin};
-use crate::in_flight::Refused;
 use crate::messages::host::{HostPhrase, HostText};
 use crate::protocol::{
     BinaryDocument, BinaryExtractParams, HookKind, Request, encode_capped, request_len_as,
@@ -314,19 +313,15 @@ impl Plugin {
                 .to_string(),
             ));
         };
-        let deadline = self.hook_deadline(kind);
-        let held = match self.binary_budget.reserve(sizes.reservation, deadline) {
-            Ok(held) => held,
-            Err(Refused::OverCapacity) => {
-                return Ok(Reply::Failed(Failure::Budget {
-                    budget: BudgetName::InFlight,
-                    limit: self.binary_budget.capacity(),
-                }));
-            }
-            Err(Refused::Deadline) => {
-                return Err(self.timed_out(HostPhrase::NoBinaryRoom.as_static()));
-            }
+        // Admission waits until the reservation fits (section 5.5.6, step 2); the hook timer of
+        // section 6.3 starts once the request is admitted.
+        let Ok(held) = self.binary_budget.reserve(sizes.reservation) else {
+            return Ok(Reply::Failed(Failure::Budget {
+                budget: BudgetName::InFlight,
+                limit: self.binary_budget.capacity(),
+            }));
         };
+        let deadline = self.hook_deadline(kind);
         if let Some(seam) = &self.binary_reserved_hook {
             seam.call();
         }

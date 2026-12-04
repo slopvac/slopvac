@@ -1508,11 +1508,6 @@ impl Plugin {
         self.conn.allocate_id()
     }
 
-    /// A `plugin-timeout` of this plugin for the timer `what`.
-    pub(crate) fn timed_out(&self, what: &str) -> PluginError {
-        self.conn.timeout(what)
-    }
-
     /// Ask every pending request to stop, for example after a user interrupt.
     ///
     /// Each waiting caller sends `$/cancelRequest`, discards the answer and

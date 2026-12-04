@@ -23,8 +23,9 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -39,6 +40,7 @@ use slopvac_model::SegmentRange;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
 use slopvac_plugins::{
     DrainHook, HookKind, HostConfig, InFlightBudget, Plugin, PluginDeclaration, PluginError,
+    Timeouts,
 };
 
 /// A hook id of nine characters. With it and the document id `d1`, a request for a file of
@@ -646,5 +648,86 @@ fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
     );
     assert_eq!(budget.held(), 0, "both reservations came back");
     assert_eq!(first.requests().len(), 1);
+    assert_eq!(second.requests().len(), 1);
+}
+
+/// The hook timer of the waiting request in
+/// [`a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back`].
+const SHORT_HOOK: Duration = Duration::from_secs(1);
+
+#[test]
+fn a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back() {
+    // Room for one reservation, not for two (section 5.5.6, step 2: a request waits until its
+    // reservation fits). The hook timer of section 6.3 starts once the request is admitted.
+    let budget = Arc::new(InFlightBudget::new(RESERVED + RESERVED / 2));
+    let (held_tx, held_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Mutex::new(release_rx);
+    let hook = DrainHook::new(move || {
+        held_tx.send(()).unwrap();
+        let release = release_rx.lock().unwrap().recv_timeout(NO_HANG);
+        release.expect("the test releases the first request");
+    });
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, 1 << 20, &json!({}));
+    let holding = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        binary_reserved_hook: Some(hook),
+        ..cfg()
+    };
+    let base = cfg();
+    let waiting = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        timeouts: Timeouts {
+            hook: SHORT_HOOK,
+            ..base.timeouts
+        },
+        ..base
+    };
+    let first = start_with(
+        "binary-admit-a",
+        "ok",
+        declaration(hooks.clone(), &[]),
+        &o,
+        &holding,
+    );
+    let second = start_with(
+        "binary-admit-b",
+        "ok",
+        declaration(hooks, &[]),
+        &o,
+        &waiting,
+    );
+    let file = vec![7_u8; SHARED_FILE];
+
+    let (a, b) = thread::scope(|s| {
+        let a = s.spawn(|| extract(&first, &file));
+        held_rx
+            .recv_timeout(NO_HANG)
+            .expect("the first request holds its reservation");
+        let b = s.spawn(|| extract(&second, &file));
+        assert!(
+            budget.wait_for_waiters(1, NO_HANG),
+            "the second request waits for room"
+        );
+        // The only wall-clock step: the hold outlasts the waiting request's hook timer, so a
+        // timer that counted the wait would have fired by now. No event marks a timer that
+        // does not run, so the test waits out twice its length.
+        thread::sleep(2 * SHORT_HOOK);
+        let still_waits = budget.wait_for_waiters(1, Duration::ZERO);
+        let unsent = second.requests().is_empty();
+        release_tx.send(()).unwrap();
+        assert!(
+            still_waits,
+            "the second request still waits past its hook timer"
+        );
+        assert!(unsent, "nothing is sent before admission");
+        (a.join().unwrap(), b.join().unwrap())
+    });
+
+    assert!(matches!(a, Ok(Reply::Read(_))), "{a:?}");
+    assert!(matches!(b, Ok(Reply::Read(_))), "{b:?}");
+    assert_eq!(budget.waited(), 1);
+    assert_eq!(budget.held(), 0, "both reservations came back");
     assert_eq!(second.requests().len(), 1);
 }

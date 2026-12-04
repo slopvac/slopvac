@@ -786,10 +786,6 @@ pub(crate) enum HostPhrase {
     #[code("plugins-api-binary-formats-shape")]
     #[text("a binary-extractor hook must list its formats, at least one and each once")]
     BinaryFormatsShape,
-    /// The in-flight budget for binary requests stayed full until the deadline (section 5.5.6).
-    #[code("plugins-host-no-binary-room")]
-    #[text("no room in the in-flight budget for binary requests became free")]
-    NoBinaryRoom,
     /// The plugin handle was dropped.
     #[code("plugins-host-dropped")]
     #[text("plugin dropped")]
@@ -1802,10 +1798,6 @@ mod tests {
             (
                 HostPhrase::BinaryFormatsShape,
                 "a binary-extractor hook must list its formats, at least one and each once",
-            ),
-            (
-                HostPhrase::NoBinaryRoom,
-                "no room in the in-flight budget for binary requests became free",
             ),
             (HostPhrase::NoSlot, "no request slot became free"),
             (HostPhrase::Unknown, "unknown"),

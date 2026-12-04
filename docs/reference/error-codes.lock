@@ -1360,7 +1360,6 @@ plugins-host-method-passed-deadline text
 plugins-host-missing-pipes text
 plugins-host-named text
 plugins-host-network-differs text
-plugins-host-no-binary-room text
 plugins-host-no-method-or-id text
 plugins-host-no-slot text
 plugins-host-not-object text

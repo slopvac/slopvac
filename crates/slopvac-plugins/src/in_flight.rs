@@ -12,7 +12,7 @@
 //! no other part of the host uses.
 
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use slopvac_extract::MAX_IN_FLIGHT_BYTES;
 
@@ -38,14 +38,9 @@ struct State {
     waited: u64,
 }
 
-/// Why a reservation was not made.
+/// Why a reservation was not made: it is larger than the whole budget, so it never fits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Refused {
-    /// The reservation is larger than the whole budget, so it never fits.
-    OverCapacity,
-    /// The deadline passed before the reservation fitted.
-    Deadline,
-}
+pub(crate) struct OverCapacity;
 
 impl InFlightBudget {
     /// A budget of `capacity` bytes. Production uses [`InFlightBudget::host`]; a smaller
@@ -102,18 +97,19 @@ impl InFlightBudget {
         state.waiting >= n
     }
 
-    /// Reserve `bytes`, waiting until they fit or `deadline` passes.
+    /// Reserve `bytes`, waiting without a bound until they fit (section 5.5.6, step 2). The
+    /// hook timer of section 6.3 starts after this returns, so the wait is not counted. A
+    /// holder gives its bytes back once its frame is written or its request fails, and that
+    /// request runs under its own hook timer, so every wait ends.
+    ///
+    /// The check and the wait happen under one lock, and a [`Reservation`] gives its bytes
+    /// back under the same lock before it wakes every waiter, so no wakeup is lost.
     ///
     /// # Errors
-    /// [`Refused::OverCapacity`] at once when `bytes` is larger than the whole budget, and
-    /// [`Refused::Deadline`] when the deadline passes first.
-    pub(crate) fn reserve(
-        self: &Arc<Self>,
-        bytes: u64,
-        deadline: Instant,
-    ) -> Result<Reservation, Refused> {
+    /// [`OverCapacity`] at once when `bytes` is larger than the whole budget.
+    pub(crate) fn reserve(self: &Arc<Self>, bytes: u64) -> Result<Reservation, OverCapacity> {
         if bytes > self.capacity {
-            return Err(Refused::OverCapacity);
+            return Err(OverCapacity);
         }
         let fits = |s: &State| s.held.saturating_add(bytes) <= self.capacity;
         let mut state = self.lock();
@@ -121,18 +117,10 @@ impl InFlightBudget {
             state.waiting += 1;
             state.waited += 1;
             self.changed.notify_all();
-            while !fits(&state) {
-                let left = deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    state.waiting -= 1;
-                    return Err(Refused::Deadline);
-                }
-                state = self
-                    .changed
-                    .wait_timeout(state, left)
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0;
-            }
+            state = self
+                .changed
+                .wait_while(state, |s| !fits(s))
+                .unwrap_or_else(PoisonError::into_inner);
             state.waiting -= 1;
         }
         state.held += bytes;
@@ -180,17 +168,10 @@ mod tests {
 
     const LONG: Duration = Duration::from_secs(20);
 
-    fn later() -> Instant {
-        Instant::now() + LONG
-    }
-
     #[test]
     fn a_reservation_over_the_whole_budget_fails_at_once() {
         let budget = Arc::new(InFlightBudget::new(10));
-        assert_eq!(
-            budget.reserve(11, later()).unwrap_err(),
-            Refused::OverCapacity
-        );
+        assert_eq!(budget.reserve(11).unwrap_err(), OverCapacity);
         assert_eq!(budget.held(), 0);
         assert_eq!(budget.waited(), 0);
     }
@@ -198,9 +179,9 @@ mod tests {
     #[test]
     fn a_reservation_that_does_not_fit_waits_for_the_bytes_to_come_back() {
         let budget = Arc::new(InFlightBudget::new(10));
-        let first = budget.reserve(6, later()).unwrap();
+        let first = budget.reserve(6).unwrap();
         thread::scope(|s| {
-            let second = s.spawn(|| budget.reserve(6, later()).map(|r| r.bytes));
+            let second = s.spawn(|| budget.reserve(6).map(|r| r.bytes));
             assert!(budget.wait_for_waiters(1, LONG), "the second request waits");
             assert_eq!(budget.held(), 6);
             drop(first);
@@ -212,20 +193,30 @@ mod tests {
     }
 
     #[test]
-    fn a_reservation_that_never_fits_in_time_gives_up_at_the_deadline() {
-        let budget = Arc::new(InFlightBudget::new(10));
-        let _held = budget.reserve(10, later()).unwrap();
-        let refused = budget.reserve(1, Instant::now()).unwrap_err();
-        assert_eq!(refused, Refused::Deadline);
-        assert_eq!(budget.held(), 10);
-        assert!(!budget.wait_for_waiters(1, Duration::ZERO), "nobody waits");
+    fn one_release_wakes_every_waiter_that_now_fits() {
+        // A wakeup that reached one waiter only would leave the others asleep with room free.
+        let budget = Arc::new(InFlightBudget::new(9));
+        let full = budget.reserve(9).unwrap();
+        thread::scope(|s| {
+            let waiters: Vec<_> = (0..3)
+                .map(|_| s.spawn(|| budget.reserve(3).map(|r| r.bytes)))
+                .collect();
+            assert!(budget.wait_for_waiters(3, LONG), "all three wait");
+            drop(full);
+            for waiter in waiters {
+                assert_eq!(waiter.join().unwrap(), Ok(3));
+            }
+        });
+        assert_eq!(budget.held(), 0);
+        assert_eq!(budget.peak(), 9);
+        assert_eq!(budget.waited(), 3);
     }
 
     #[test]
     fn reservations_that_fit_together_do_not_wait() {
         let budget = Arc::new(InFlightBudget::new(10));
-        let a = budget.reserve(4, later()).unwrap();
-        let b = budget.reserve(6, later()).unwrap();
+        let a = budget.reserve(4).unwrap();
+        let b = budget.reserve(6).unwrap();
         assert_eq!(budget.held(), 10);
         drop((a, b));
         assert_eq!(budget.held(), 0);
