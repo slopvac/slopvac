@@ -101,6 +101,12 @@ os.execv(sys.argv[3], sys.argv[3:])
 /// Threat model P12: the plugin never gets a descriptor numbered above the
 /// open-file limit that the launcher sets, while every descriptor below that
 /// limit is taken, so no descriptor is free under it to list the others.
+///
+/// This guards the listing sweep that macOS relies on, and the order that
+/// seals the descriptors before the limit drops. On Linux, `close_range`
+/// marks the descriptors without the listing fallback of `close_fds`, so this
+/// test does not reach that fallback there; the unit tests in `launch` cover
+/// the Linux fdinfo check.
 #[test]
 fn p12_a_descriptor_above_the_lowered_open_file_limit_never_reaches_the_plugin() {
     let out = run_launcher_holding(&["/bin/ls", "/dev/fd/"]);

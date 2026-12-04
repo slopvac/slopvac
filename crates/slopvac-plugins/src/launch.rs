@@ -305,7 +305,8 @@ fn run(plan: &Plan) -> ! {
 /// one, `close_fds` marks only the descriptors up to a fixed bound, and one
 /// numbered above it would reach the plugin.
 ///
-/// On Linux, `/proc/self/fdinfo` gives the flags of each listed descriptor.
+/// On Linux, `/proc/self/fdinfo` gives the flags of each listed descriptor,
+/// and a listed descriptor without a readable entry fails the check.
 /// macOS has no such file, and reading the flags there needs `fcntl` on a raw
 /// descriptor, which is `unsafe`, so on macOS the check only confirms that
 /// the listing that `close_fds` reads can be made.
@@ -475,7 +476,7 @@ mod linux {
     //! id until the launcher reaps it, and the launcher signals such a
     //! process by id only between the scan and its next `wait`.
 
-    use std::os::fd::OwnedFd;
+    use std::os::fd::{AsRawFd, OwnedFd};
     use std::path::Path;
     use std::time::{Duration, Instant};
 
@@ -496,37 +497,33 @@ mod linux {
     }
 
     /// Confirm from `fdinfo` that every descriptor above 2 that the open
-    /// directory `listing` names closes at the exec.
+    /// directory `listing` names closes at the exec. `listing` stays open
+    /// until the check ends, so no file that the check opens takes its
+    /// number, and the check skips it by that number. Every other listed
+    /// descriptor needs a readable fdinfo entry with the close-on-exec flag.
     pub(super) fn confirm_sealed(listing: OwnedFd, fdinfo: &Path) -> Result<(), String> {
+        let own = u64::try_from(listing.as_raw_fd()).map_err(|e| list_failed(&e))?;
+        let mut dir = Dir::new(listing).map_err(|e| list_failed(&e))?;
         let mut listed = Vec::new();
-        for entry in Dir::new(listing).map_err(|e| list_failed(&e))? {
+        for entry in &mut dir {
             let entry = entry.map_err(|e| list_failed(&e))?;
             // Every name but `.` and `..` is a descriptor number.
             if let Some(fd) = entry.file_name().to_str().ok().and_then(|n| n.parse().ok()) {
                 listed.push(fd);
             }
         }
-        for fd in listed.into_iter().filter(|&fd| fd > 2) {
+        for fd in listed.into_iter().filter(|&fd| fd > 2 && fd != own) {
             confirm_close_on_exec(fdinfo, fd)?;
         }
+        drop(dir);
         Ok(())
     }
 
-    /// Confirm from `fdinfo` that `fd` closes at the exec. A descriptor that
-    /// is gone by now was the listing's own. Every file this reads opens with
-    /// close-on-exec, so one that takes the number of the closed listing
-    /// passes too.
+    /// Confirm from `fdinfo` that `fd` closes at the exec. An entry that
+    /// cannot be read or holds no flags fails the check.
     fn confirm_close_on_exec(fdinfo: &Path, fd: u64) -> Result<(), String> {
-        let info = match std::fs::read_to_string(fdinfo.join(fd.to_string())) {
-            Ok(info) => info,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => {
-                return Err(HostText::ListDescriptors {
-                    error: e.to_string(),
-                }
-                .to_string());
-            }
-        };
+        let info =
+            std::fs::read_to_string(fdinfo.join(fd.to_string())).map_err(|e| list_failed(&e))?;
         // The kernel prints the open flags in octal, with `O_CLOEXEC` set for
         // a descriptor that closes at exec.
         let flags = info
