@@ -5,6 +5,12 @@
 //!
 //! The fake plugin answers from the `x-binary` key of its overrides (see the fixture).
 #![cfg(unix)]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 
 #[expect(
     clippy::expect_used,
@@ -230,7 +236,7 @@ fn a_reservation_over_the_in_flight_budget_fails_the_document_unsent() {
         limit: 67_108_864,
     };
     assert_eq!(reply, Reply::Failed(budget));
-    assert!(run.requests().is_empty(), "nothing was sent");
+    assert_eq!(run.requests(), Vec::<Value>::new(), "nothing was sent");
 }
 
 #[rstest]
@@ -418,7 +424,7 @@ fn a_format_the_hook_does_not_read_is_not_sent() {
         .plugin
         .binary_extract(HOOK, BinaryFormat::Pptx, b"PK", None);
     assert_eq!(code(&reply), "plugin-usage");
-    assert!(run.requests().is_empty());
+    assert_eq!(run.requests(), Vec::<Value>::new(), "nothing was sent");
 }
 
 #[rstest]
@@ -433,15 +439,14 @@ fn a_reply_may_list_fewer_formats_than_the_manifest_but_no_other(
     let o = overrides(&[binary_hook(HOOK, offered)], 1 << 20, &json!({}));
     let decl = declaration(vec![binary_hook(HOOK, declared)], &[]);
     let started = Plugin::start(&spec_with("ok", &o, None, decl), &cfg(), &Allow);
-    match refused {
-        Some(expected) => assert_eq!(code(&started), expected),
-        None => {
-            let plugin = started.unwrap();
-            let formats = &plugin.negotiated().hooks[0].formats;
-            assert_eq!(
-                formats,
-                &offered.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>()
-            );
-        }
+    if let Some(expected) = refused {
+        assert_eq!(code(&started), expected);
+    } else {
+        let plugin = started.unwrap();
+        let formats = &plugin.negotiated().hooks[0].formats;
+        assert_eq!(
+            formats,
+            &offered.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>()
+        );
     }
 }
