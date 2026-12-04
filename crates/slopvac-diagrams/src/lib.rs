@@ -324,11 +324,16 @@ pub(crate) struct SourceLine<'a> {
 }
 
 /// Split text into lines at LF, CRLF and a CR that does not precede LF
-/// (positions contract, section "Line terminators"). Offsets address the original bytes.
-pub(crate) fn lines(src: &str) -> Vec<SourceLine<'_>> {
-    let table: Vec<_> = line_iter(src).collect();
-    note_line_table::<SourceLine<'_>>(table.capacity());
-    table
+/// (positions contract, section "Line terminators"), one at a time without a table.
+/// Offsets address the original bytes.
+pub(crate) fn line_iter(src: &str) -> LineIter<'_> {
+    line_iter_from(src, 0)
+}
+
+/// The lines of [`line_iter`] from the line that starts at byte `start` of `src`. Offsets
+/// still address `src`.
+pub(crate) fn line_iter_from(src: &str, start: usize) -> LineIter<'_> {
+    LineIter { src, start }
 }
 
 #[cfg(feature = "test-counters")]
@@ -358,16 +363,18 @@ pub(crate) fn note_line_table<T>(capacity: usize) {
 #[cfg(not(feature = "test-counters"))]
 pub(crate) fn note_line_table<T>(_capacity: usize) {}
 
-/// The lines of [`lines`], read one at a time without a table.
-pub(crate) fn line_iter(src: &str) -> LineIter<'_> {
-    LineIter { src, start: 0 }
-}
-
 /// The iterator of [`line_iter`].
 pub(crate) struct LineIter<'a> {
     src: &'a str,
     /// Byte offset of the next line start.
     start: usize,
+}
+
+impl LineIter<'_> {
+    /// Byte offset where the next line starts: the source length once every line is read.
+    pub(crate) fn next_start(&self) -> usize {
+        self.start
+    }
 }
 
 impl<'a> Iterator for LineIter<'a> {
@@ -527,12 +534,11 @@ mod tests {
 
     #[test]
     fn lines_split_on_lf_crlf_and_lone_cr() {
-        let got: Vec<_> = lines("a\nb\r\nc\rd")
-            .iter()
+        let got: Vec<_> = line_iter("a\nb\r\nc\rd")
             .map(|l| (l.start, l.text))
             .collect();
         assert_eq!(got, [(0, "a"), (2, "b"), (5, "c"), (7, "d")]);
-        assert_eq!(lines("").len(), 0);
-        assert_eq!(lines("a\n").len(), 1);
+        assert_eq!(line_iter("").count(), 0);
+        assert_eq!(line_iter("a\n").count(), 1);
     }
 }

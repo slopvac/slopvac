@@ -345,9 +345,18 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
     *work += rest.len();
     text.push_str(rest);
     let text = decode_entities(&text, work);
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    crate::note_line_table::<&str>(lines.capacity());
-    lines.join("\n").trim().to_string()
+    // Trim each line and the whole text, building the result in place of a line table.
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push_str(line.trim());
+    }
+    out.truncate(out.trim_end().len());
+    let lead = out.len() - out.trim_start().len();
+    out.drain(..lead);
+    out
 }
 
 fn decode_entities(s: &str, work: &mut usize) -> String {
