@@ -319,10 +319,36 @@ fn each_binary_error_code_fails_the_document_under_its_name(
     {"part": "p", "locator": "l", "span": {"start": 0, "end": 3}, "text": "t",
      "context": "prose", "role": "body"}
 ]}}))]
+#[case::unsupported_locator_null(with_unsupported(&json!({"part": "word/media/a.emf", "locator": null})))]
+#[case::unsupported_media_type_null(
+    with_unsupported(&json!({"part": "word/media/a.emf", "media_type": null}))
+)]
 fn a_malformed_outcome_is_invalid_plugin_output(#[case] script: Value) {
     let run = start_scripted("binary-malformed", &script);
     let reply = extract(&run, b"PK");
     assert_eq!(code(&reply), "plugin-output-invalid");
+}
+
+/// A read of the two-byte file `PK` with one segment and the skipped content `unsupported`.
+fn with_unsupported(unsupported: &Value) -> Value {
+    json!({"entry": {"outcome": "extracted", "segments": [
+        {"part": "word/document.xml", "locator": "p1", "span": {"start": 0, "end": 2},
+         "text": "Hello.", "context": "prose", "role": "body"}
+    ], "unsupported": [unsupported]}})
+}
+
+#[test]
+fn skipped_content_may_leave_out_its_locator_and_media_type() {
+    let run = start_scripted(
+        "binary-unsupported",
+        &with_unsupported(&json!({"part": "word/media/a.emf"})),
+    );
+    let reply = extract(&run, b"PK").unwrap();
+    let Reply::Read(extraction) = reply else {
+        panic!("a read: {reply:?}");
+    };
+    assert_eq!(extraction.unsupported[0].locator, None);
+    assert_eq!(extraction.unsupported[0].media_type, None);
 }
 
 #[test]

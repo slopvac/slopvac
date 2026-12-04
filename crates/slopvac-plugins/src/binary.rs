@@ -83,12 +83,21 @@ struct WireSpan {
     end: u64,
 }
 
-/// Skipped content as the wire carries it (`BinaryUnsupported`).
+/// Skipped content as the wire carries it (`BinaryUnsupported`). `locator` and `media_type` may
+/// be left out, but a present key must hold a string: `null` is malformed output.
 #[derive(Deserialize)]
 struct WireUnsupported {
     part: String,
+    #[serde(default, deserialize_with = "present_string")]
     locator: Option<String>,
+    #[serde(default, deserialize_with = "present_string")]
     media_type: Option<String>,
+}
+
+/// A key that is present holds a string. Only a missing key, through `#[serde(default)]`,
+/// gives `None`.
+fn present_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }
 
 /// The outcome of a document the extractor read.
@@ -603,6 +612,12 @@ mod tests {
     #[case::span_not_numbers(json!({"outcome": "extracted", "segments": [
         {"part": "p", "locator": "l", "span": {"start": "0", "end": 1}, "text": "t",
          "context": "prose", "role": "body"}
+    ]}))]
+    #[case::unsupported_locator_null(json!({"outcome": "empty", "unsupported": [
+        {"part": "p", "locator": null}
+    ]}))]
+    #[case::unsupported_media_type_null(json!({"outcome": "empty", "unsupported": [
+        {"part": "p", "media_type": null}
     ]}))]
     fn a_malformed_result_entry_is_invalid_output(#[case] body: Value) {
         let mut entry = body;
