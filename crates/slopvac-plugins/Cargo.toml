@@ -27,7 +27,9 @@ test-support = []
 rustix = { workspace = true, features = ["event", "stdio"] }
 
 # O_NONBLOCK for opens in `apply`, so a swapped-in FIFO cannot block them.
+# `close_fds` marks the launcher's inherited descriptors close-on-exec.
 [target.'cfg(unix)'.dependencies]
+close_fds.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
 # Windows has no stable safe call for a file's hard-link count.

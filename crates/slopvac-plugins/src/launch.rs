@@ -40,6 +40,9 @@
 //! it under a prefix and it passes them on without the prefix, so a variable
 //! such as `LD_PRELOAD` that a manifest names applies to the plugin and never
 //! runs code in the launcher before the limits are set.
+//!
+//! Before it starts the plugin, the launcher marks every descriptor above 2
+//! close-on-exec, so the plugin holds only its standard streams.
 
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
@@ -283,6 +286,10 @@ fn run(plan: &Plan) -> ! {
             cmd.env(name, v);
         }
     }
+    // Threat model P12: the plugin gets only descriptors 0 to 2. One that
+    // the host's parent passed in without close-on-exec ends at the exec.
+    // The exec-error pipe of `Command` opens later, with its own flag.
+    close_fds::set_fds_cloexec_threadsafe(3, &[]);
     start(cmd, plan.sweep)
 }
 
