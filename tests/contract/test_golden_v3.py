@@ -513,12 +513,20 @@ def test_categories_that_only_3x_reports_are_outside_the_projection():
     two = golden.project_report(
         _report(1, {**_doc_2x(), "categories": shared}), 0, {"a.md": SOURCE}
     )
-    v3 = _doc_3(categories=shared + only_3x, unchecked=[{"level": "info", "message": "note"}])
+    v3 = _doc_3(
+        categories=shared + only_3x, unchecked=[{"level": "info", "message": "note"}]
+    )
     assert golden.project_report(_report(3, v3), 0, {"a.md": SOURCE}) == two
 
 
 def test_the_run_record_of_a_3x_binary_drops_the_3x_only_categories(tmp_path):
-    doc = _doc_3(categories=[_category("ste-sentences"), _category("terms"), _category("diagram")])
+    doc = _doc_3(
+        categories=[
+            _category("ste-sentences"),
+            _category("terms"),
+            _category("diagram"),
+        ]
+    )
     results, runs = golden.run_binary(
         _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
     )
@@ -532,10 +540,12 @@ def test_the_run_record_of_a_3x_binary_drops_the_3x_only_categories(tmp_path):
 
 def test_no_recorded_golden_holds_a_3x_only_category():
     """Dropping the 3.x-only categories leaves the recorded parity golden as it is."""
-    assert golden.V3_ONLY_CATEGORIES == {"terms", "diagram"}
+    assert sorted(golden.V3_ONLY_CATEGORIES) == ["diagram", "terms"]
     for path in (golden.GOLDEN / "parity").rglob("*.json"):
         doc = json.loads(path.read_text(encoding="utf-8"))["document"]
-        assert not {c["category"] for c in doc["categories"]} & golden.V3_ONLY_CATEGORIES
+        assert (
+            not {c["category"] for c in doc["categories"]} & golden.V3_ONLY_CATEGORIES
+        )
     for path in (golden.GOLDEN / "runs").glob("*.json"):
         for run in json.loads(path.read_text(encoding="utf-8")).values():
             names = {c["category"] for c in run["summary"]["categories"]}
@@ -800,10 +810,17 @@ def _parity_binary(monkeypatch, deltas):
         **deltas,
     }
     monkeypatch.setattr(golden, "load_deltas", lambda: [delta])
+    # A 3.x binary reports each replacement in the case of its match.
+    cased = json.loads(json.dumps(parity))
+    for value in cased.values():
+        golden.recase_replacements(value)
     monkeypatch.setattr(
         golden,
         "run_binary",
-        lambda command, mode, prof, ins, flavor="3x": (parity, runs),
+        lambda command, mode, prof, ins, flavor="3x": (
+            cased if flavor == "3x" else parity,
+            runs,
+        ),
     )
 
 

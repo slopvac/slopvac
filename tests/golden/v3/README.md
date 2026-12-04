@@ -23,9 +23,26 @@ A 3.0 binary takes its profile from the config, because `--profile` is removed i
 
 ## Projection
 
-The 2.x reference and a 3.0 binary both reduce their lint JSON to one projection (`project_report` in `scripts/contract/golden.py`). It holds the exit code and, for each document, the counts, score, gate, category scores, unchecked notes and findings. A document exits 2 when a check did not run, and otherwise 0 or 1 by its gate. A finding holds the rule id (`core:<category>.<id>`), category, severity, line, column, end position, byte span, matched text, message, AI signal and the replacement.
+The 2.x reference and a 3.0 binary both reduce their lint JSON to one projection (`project_report` in `scripts/contract/golden.py`). It holds the exit code and, for each document, the counts, score, gate, category scores, unchecked notes and findings. A finding holds the rule id (`core:<category>.<id>`), category, severity, line, column, end position, byte span, matched text, message, AI signal and the replacement.
+
+A document exits 2 when a check did not run, and otherwise 0 or 1 by its gate. The unchecked notes decide whether a check did not run:
+
+- A 2.x note is a plain string. Any 2.x note makes the document exit 2.
+- A 3.x note is a notice with a level. Only a `warning` notice makes the document exit 2. An `info` notice, such as `comment-rules-not-run` or `vocabulary-no-blocklist`, leaves the exit status to the gate (`docs/contract/policies.md`, section 3.5).
+
+The projection keeps only the message of each note, so a 3.x notice and a recorded 2.x note compare equal. The runner reads the level from the report before it projects the document.
 
 Keys that only 3.0 produces are outside the projection, because the reference cannot ground them: genre, contexts, config sources, provenance and pack. Their tests belong to the beads that add them.
+
+The categories that only 3.0 reports are outside the projection too: `terms` and `diagram`. The projection drops them from the category scores of each document and of the run summary. `V3_ONLY_CATEGORIES` in `scripts/contract/golden.py` lists them. They need goldens of their own, which this suite does not hold yet.
+
+2.x recorded the replacement of a substitution as the rule gives it, and cased it only when it applied the fix. A 3.0 binary reports the replacement in its final case. When the runner checks a 3.0 binary, it cases each recorded replacement like its matched text before it compares:
+
+- If the match has an upper-case letter and no lower-case letter, the replacement becomes upper case. The match `START` changes `begin` to `BEGIN`.
+- Otherwise, if the match starts with an upper-case letter, the first character of the replacement becomes upper case. The match `Start` changes `begin` to `Begin`.
+- Otherwise the replacement stays as recorded. The match `start` keeps `begin`.
+
+`recase_replacements` in `crates/slopvac-engine/tests/golden.rs` applies the same rule. The golden files stay as recorded, and a check of the 2.x reference compares them uncased.
 
 2.x masks code spans and folds whitespace in `matched_text`. For those findings the end position cannot be proved from the source, so the golden keeps line and column and sets `end_line`, `end_column` and `span` to `null`. The check ignores the end position of such a finding in the candidate.
 

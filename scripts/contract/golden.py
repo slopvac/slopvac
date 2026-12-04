@@ -339,6 +339,16 @@ def _unchecked(items: list) -> list[str]:
     return [i if isinstance(i, str) else i["message"] for i in items]
 
 
+# Categories that only a 3.x report holds. The 2.x reference cannot ground them, so the
+# projection drops them from the document and summary category lists. Their goldens are
+# separate work (tests/golden/v3/README.md).
+V3_ONLY_CATEGORIES = frozenset({"terms", "diagram"})
+
+
+def _shared_categories(categories: list[dict]) -> list[dict]:
+    return [c for c in categories if c["category"] not in V3_ONLY_CATEGORIES]
+
+
 def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
     if schema_version == 3:
         findings = [_finding_3(f, data) for f in doc["findings"]]
@@ -363,7 +373,9 @@ def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
         "per_100_words": doc["per_100_words"],
         "score": doc["score"],
         "gate": gate,
-        "categories": sorted(doc["categories"], key=lambda c: c["category"]),
+        "categories": sorted(
+            _shared_categories(doc["categories"]), key=lambda c: c["category"]
+        ),
         "unchecked": _unchecked(doc["unchecked"]),
         "ai_register": doc["ai_register"],
         "prose": doc["prose"],
@@ -375,16 +387,20 @@ def project_report(report: dict, exit_code: int, files: dict[str, bytes]) -> dic
     """Reduce a 2.x or v3 report to the fields both can state.
 
     Keys that only 3.0 produces (genre, contexts, config sources, provenance, pack)
-    are outside the projection: the 2.x reference cannot ground them.
+    are outside the projection: the 2.x reference cannot ground them. So are the
+    categories in ``V3_ONLY_CATEGORIES``, in the documents and in the summary.
     """
     version = report["schema_version"]
     documents = sorted(
         (project_document(d, files[d["path"]], version) for d in report["documents"]),
         key=lambda d: d["path"],
     )
+    summary = report["summary"]
+    if "categories" in summary:
+        summary = {**summary, "categories": _shared_categories(summary["categories"])}
     return {
         "exit_code": exit_code,
-        "summary": report["summary"],
+        "summary": summary,
         "documents": documents,
     }
 
@@ -420,9 +436,20 @@ def config_for(mode: str, profile: str, flavor: str, scratch: Path) -> Path:
     return path
 
 
+def incomplete(entry: str | dict) -> bool:
+    """Whether an unchecked entry makes its document incomplete.
+
+    A 2.x entry is a plain string, and 2.x exits 2 on any of them. A 3.x entry is a
+    notice with a level: a warning makes the run incomplete, and an info notice such as
+    ``comment-rules-not-run`` or ``vocabulary-no-blocklist`` leaves it complete
+    (docs/contract/policies.md, section 3.5).
+    """
+    return isinstance(entry, str) or entry["level"] == "warning"
+
+
 def exit_for(doc: dict) -> int:
     """Exit status of a document alone: 2 when a check did not run, else its gate."""
-    if doc["unchecked"]:
+    if any(incomplete(entry) for entry in doc["unchecked"]):
         return 2
     return 0 if doc["gate"]["passed"] else 1
 
@@ -480,12 +507,18 @@ def run_binary(
                 raise SystemExit(f"{command}: exit {proc.returncode}\n{proc.stderr}")
             report = json.loads(proc.stdout)
             projected = project_report(report, proc.returncode, files)
+            # The projection keeps only the message of an unchecked entry, so the exit
+            # status reads the report's own entries, where a 3.x notice has its level.
+            unchecked = {d["path"]: d["unchecked"] for d in report["documents"]}
             for doc in projected["documents"]:
                 results[names[doc["path"]]] = {
-                    "exit_code": exit_for(doc),
+                    "exit_code": exit_for({**doc, "unchecked": unchecked[doc["path"]]}),
                     "document": doc,
                 }
-            runs[key] = {"exit_code": proc.returncode, "summary": report["summary"]}
+            runs[key] = {
+                "exit_code": proc.returncode,
+                "summary": projected["summary"],
+            }
     return results, runs
 
 
@@ -522,14 +555,41 @@ def deltas_for(mode: str, flavor: str) -> list[dict]:
     """
     if flavor == "2x":
         return []
-    return [
-        d for d in load_deltas() if mode in d.get("modes", DEFAULT_DELTA_MODES)
-    ]
+    return [d for d in load_deltas() if mode in d.get("modes", DEFAULT_DELTA_MODES)]
 
 
 def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict:
     base = json.loads(golden_path(profile, input_id).read_text(encoding="utf-8"))
-    return apply_deltas(base, profile, input_id, deltas_for(mode, flavor))
+    result = apply_deltas(base, profile, input_id, deltas_for(mode, flavor))
+    if flavor == "3x":
+        recase_replacements(result)
+    return result
+
+
+def recased(matched: str, replacement: str) -> str:
+    """The replacement in the case of its match, as 2.x cased it when it applied a fix.
+
+    A match with an upper-case letter and no lower-case one gives an upper-case
+    replacement, a match that starts with an upper-case letter a capitalised one, and
+    any other match the replacement as it is. ``recase_replacements`` in
+    crates/slopvac-engine/tests/golden.rs applies the same rule.
+    """
+    if any(c.isupper() for c in matched) and not any(c.islower() for c in matched):
+        return replacement.upper()
+    if matched[:1].isupper():
+        return replacement[:1].upper() + replacement[1:]
+    return replacement
+
+
+def recase_replacements(result: dict) -> None:
+    """Case each recorded replacement like its match, for a 3.x candidate.
+
+    2.x recorded a substitution's replacement as the rule gives it, and a 3.x binary
+    reports it in its final case. The golden file stays as recorded.
+    """
+    for f in result["document"]["findings"]:
+        if f.get("replacement") is not None:
+            f["replacement"] = recased(f["matched_text"], f["replacement"])
 
 
 def expected_runs(mode: str, profile: str, flavor: str = "3x") -> dict:
