@@ -322,6 +322,12 @@ pub(crate) struct RecipeParams<'a> {
 
 /// One document of `binary-extractor/extract`, the `BinaryDocument` def. The file travels inline
 /// as standard base64 (section 5.5.2).
+///
+/// This and [`BinaryExtractParams`] are written by hand, not generated from the schema. The
+/// schema is generated from Rust (`slopvac-schemas` reads the schema-only twins in
+/// `protocol/schema.rs`), so no generated Rust type exists to use. These borrow the base64 text
+/// and the hook id, so building a request copies no file bytes. A test checks their output
+/// against the published `BinaryExtractParams` def.
 #[derive(Debug, Serialize)]
 pub(crate) struct BinaryDocument<'a> {
     /// The decoded length of the file.
@@ -682,6 +688,30 @@ mod tests {
                 HookKind::Tagger.method(),
             ),
         ]
+    }
+
+    #[rstest]
+    #[case::without_path(None)]
+    #[case::with_path(Some("docs/a.docx"))]
+    fn a_binary_request_satisfies_the_published_def_and_root(#[case] path: Option<&str>) {
+        let documents = [BinaryDocument {
+            byte_length: 2,
+            bytes: "UEs=",
+            format: "docx",
+            id: "d1",
+            path,
+        }];
+        let params = BinaryExtractParams {
+            documents: &documents,
+            extractor: "office",
+        };
+        let value = serde_json::to_value(&params).unwrap();
+        let def = published("#/$defs/BinaryExtractParams");
+        assert!(def.is_valid(&value), "the def rejects {value}");
+        let method = HookKind::BinaryExtractor.method();
+        let request = Request::new(RequestId::new(10).unwrap(), method, Some(&params));
+        let message = serde_json::to_value(&request).unwrap();
+        assert!(published("").is_valid(&message), "the root rejects {message}");
     }
 
     #[test]

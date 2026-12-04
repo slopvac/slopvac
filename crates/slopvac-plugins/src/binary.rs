@@ -68,6 +68,12 @@ fn wide(n: usize) -> u64 {
 }
 
 /// A segment as the wire carries it (`BinarySegment`).
+///
+/// The `Wire*` types are written by hand, not generated from the schema. The schema is generated
+/// from Rust (`slopvac-schemas` reads the schema-only twins in `protocol/schema.rs`), so no
+/// generated Rust type exists to use. They only decode: the rules beyond the shape, such as span
+/// bounds and the caps, belong to the shared validator of `slopvac-extract`, which the native
+/// adapter runs too.
 #[derive(Deserialize)]
 struct WireSegment {
     part: String,
