@@ -686,3 +686,37 @@ fn a_fence_in_a_raw_html_block_is_code_with_every_line_ending() {
         assert_eq!((doc.words, doc.sentences), (3, 1), "{eol:?}");
     }
 }
+
+/// The repro of slopvac-8l4.3.87: a table of measured results, then a paragraph.
+const LATENCY_TABLE: &str = "# Parser notes\n\n\
+| Experiment | Result | Decision |\n\
+|---|---|---|\n\
+| Config spike | Both resolve 10,000 files in under 9 µs. | Keep the layer stack. |\n\
+| Size check | The index file is 4 MiB and 120 lines. | Cap it. |\n\
+| Parser spike | The parser reads one file in 4 ms. | Keep it. |\n\
+\n\
+The loader resolves each file in under 9 µs.\n";
+
+#[test]
+fn a_paragraph_rule_skips_table_cells() {
+    let e = engine(&[tokens("dull", "leverage", &json!({"scope": "paragraph"}))]);
+    let doc = lint(
+        &e,
+        "| Tool | Use |\n|---|---|\n| a | We leverage it. |\n\nWe leverage it.\n",
+    );
+    assert_eq!(places(&doc), [("core:cat.dull".to_owned(), 5, 4)]);
+}
+
+#[test]
+fn implementation_leak_is_silent_in_table_rows_and_reports_the_paragraph() {
+    let doc = common::legacy_engine("normal")
+        .lint(&Input::markdown("docs/design/spec.md", LATENCY_TABLE))
+        .unwrap();
+    let leaks: Vec<(usize, usize)> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id == id("core:prose-scope.implementation-leak"))
+        .map(|f| (f.start.line(), f.start.column()))
+        .collect();
+    assert_eq!(leaks, [(9, 40)]);
+}

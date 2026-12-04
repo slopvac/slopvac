@@ -12,15 +12,15 @@
 //! whose decoder `slopvac-diagrams` has, and [`Engine::with_binary_extractors`] registers
 //! the others.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use slopvac_diagrams::{ExtractionStatus, Format as DiagramFormat, Fragment};
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, DeclineReason, Detection, Evidence, Extraction, Extractor,
-    Failure, MainContentType, NameClass, Outcome, ReadOutcome, Reply, Segment, Signature,
-    ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
+    Failure, MAX_LOCATOR_CHARS, MainContentType, NameClass, Outcome, ReadOutcome, Reply, Segment,
+    Signature, ValidSegment, ValidationError, ZipProbe, classify_name, resolve, validate,
 };
 use slopvac_model::{
     BomMode, ContextTag, Contexts, Finding, KebabName, NonEmptyString, Notice, NoticeData,
@@ -203,6 +203,10 @@ impl BinaryExtractor for OnlyFormat {
 /// The built-in extractor for the PNG formats that `slopvac-diagrams` decodes. Each label
 /// is one segment: the locator is the fragment's logical name, such as
 /// `drawio/Page-1/node[2]`, and the part names the text chunk, such as `tEXt:mxfile`.
+/// A locator is unique in the file (plugin-protocol.md section 5.5.3): the first label of a
+/// name keeps it, and each later one, in reading order, adds the first free occurrence
+/// suffix from `[2]` on, such as `drawio/Page-1/node[2][2]`. The extractor reserves every name
+/// first, so a generated suffix never takes the name of a later label.
 struct DiagramPng;
 
 /// The PNG formats with a decoder, and their diagram format and chunk keyword.
@@ -242,11 +246,18 @@ impl BinaryExtractor for DiagramPng {
         let extraction = slopvac_diagrams::extract_bytes(diagram, bytes, 0);
         match extraction.status {
             ExtractionStatus::Ok => {
-                let segments: Vec<Segment> = extraction
+                let mut segments: Vec<Segment> = extraction
                     .fragments
                     .iter()
                     .filter_map(|f| label_segment(bytes, keyword, f))
                     .collect();
+                let names: Vec<String> = segments
+                    .iter_mut()
+                    .map(|s| std::mem::take(&mut s.locator))
+                    .collect();
+                for (segment, locator) in segments.iter_mut().zip(unique_locators(&names)) {
+                    segment.locator = locator;
+                }
                 let outcome = if segments.is_empty() {
                     ReadOutcome::Empty
                 } else {
@@ -272,7 +283,8 @@ impl BinaryExtractor for DiagramPng {
     }
 }
 
-/// The segment of one diagram label, or `None` for a label with no text.
+/// The segment of one diagram label, or `None` for a label with no text. Its locator is the
+/// fragment's logical name, which [`unique_locators`] then makes unique.
 fn label_segment(bytes: &[u8], keyword: &str, fragment: &Fragment) -> Option<Segment> {
     let text = match &fragment.text {
         Some(text) => text.clone(),
@@ -292,17 +304,97 @@ fn label_segment(bytes: &[u8], keyword: &str, fragment: &Fragment) -> Option<Seg
         .filter(|t| t.iter().all(u8::is_ascii_alphabetic))
         .and_then(|t| std::str::from_utf8(t).ok());
     let part = chunk.map_or_else(|| keyword.to_owned(), |t| format!("{t}:{keyword}"));
+    let span = ByteSpan::new(
+        u64::try_from(fragment.span.start).ok()?,
+        u64::try_from(fragment.span.end).ok()?,
+    );
     Some(Segment::new(
         part,
         fragment.logical.clone(),
-        ByteSpan::new(
-            u64::try_from(fragment.span.start).ok()?,
-            u64::try_from(fragment.span.end).ok()?,
-        ),
+        span,
         text,
         slopvac_diagrams::CONTEXT,
         LABEL_ROLE,
     ))
+}
+
+/// The most characters in a locator (plugin-protocol.md section 5.5.5).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the limit is 1024, which every usize holds"
+)]
+const LOCATOR_CHARS: usize = MAX_LOCATOR_CHARS as usize;
+
+/// The locators of the labels named `names`, in reading order, each unique among them.
+///
+/// The function reserves every name first, so the first label of each name keeps it, and a
+/// generated suffix never takes a name that a later label holds. Each later label of a name
+/// then takes, in reading order, the first free suffix `[n]` from `[2]` on. When the name
+/// and its suffix pass the locator limit, the function cuts the name at a character
+/// boundary to make room.
+fn unique_locators(names: &[String]) -> Vec<String> {
+    let mut locators = Locators {
+        taken: names.iter().cloned().collect(),
+        next: HashMap::new(),
+    };
+    let mut firsts: HashSet<&str> = HashSet::new();
+    names
+        .iter()
+        .map(|name| {
+            if firsts.insert(name) {
+                name.clone()
+            } else {
+                locators.repeat(name)
+            }
+        })
+        .collect()
+}
+
+/// The locators taken in one diagram, and where the search for a free suffix resumes.
+struct Locators {
+    /// Every name and every locator given so far.
+    taken: HashSet<String>,
+    /// The next ordinal to try for each cut stem and suffix width in digits. A suffix of
+    /// another width can need a shorter stem, so each width keeps its own cursor. The
+    /// ordinals below a cursor are all taken, so no try repeats, and the work stays linear
+    /// in the number of labels.
+    next: HashMap<(String, usize), u64>,
+}
+
+impl Locators {
+    /// The locator of a later label named `name`: the name with the first free suffix `[n]`
+    /// from `[2]` on, cut to fit the locator limit.
+    fn repeat(&mut self, name: &str) -> String {
+        // The ordinals of `digits` digits run from `low` (at least 2) to `10 * low - 1`.
+        // The search ends, because there are fewer labels than ordinals.
+        let mut digits: usize = 1;
+        let mut low: u64 = 1;
+        loop {
+            let high = low.saturating_mul(10).saturating_sub(1);
+            let stem = cut(name, LOCATOR_CHARS.saturating_sub(digits + 2));
+            let next = self
+                .next
+                .entry((stem.to_owned(), digits))
+                .or_insert(low.max(2));
+            while *next <= high {
+                work::tried();
+                let locator = format!("{stem}[{next}]");
+                *next += 1;
+                if self.taken.insert(locator.clone()) {
+                    return locator;
+                }
+            }
+            digits += 1;
+            low = low.saturating_mul(10);
+        }
+    }
+}
+
+/// The first `chars` characters of `name`.
+fn cut(name: &str, chars: usize) -> &str {
+    name.char_indices()
+        .nth(chars)
+        .map_or(name, |(end, _)| name.split_at(end).0)
 }
 
 /// What detection decided before any extractor runs.
@@ -834,6 +926,23 @@ mod work {
     thread_local! {
         static NOTICE_COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         static OFFSET_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        static LOCATOR_TRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Record one try at a locator for a repeated diagram label name.
+    #[cfg(any(test, feature = "test-counters"))]
+    pub(super) fn tried() {
+        LOCATOR_TRIES.set(LOCATOR_TRIES.get() + 1);
+    }
+
+    /// Record one try at a locator for a repeated diagram label name.
+    #[cfg(not(any(test, feature = "test-counters")))]
+    pub(super) const fn tried() {}
+
+    /// The tries at a locator for a repeated label name made so far on this thread.
+    #[cfg(test)]
+    pub(super) fn locator_tries() -> usize {
+        LOCATOR_TRIES.get()
     }
 
     /// Record one equality check between two notices.
@@ -899,5 +1008,126 @@ mod tests {
             compared <= 2 * DISTINCT,
             "{compared} comparisons for {DISTINCT} notices added twice"
         );
+    }
+
+    /// The locators [`unique_locators`] gives `names`, in order.
+    fn give_all(names: &[String]) -> Vec<String> {
+        unique_locators(names)
+    }
+
+    #[test]
+    fn a_repeat_of_a_long_name_is_cut_at_a_character_boundary_to_fit_its_suffix() {
+        // 1023 characters, so a repeat with `[2]` needs a cut to fit in 1024.
+        let name = format!("{}ééé", "a".repeat(1020));
+        let stem = format!("{}é", "a".repeat(1020));
+        let got = give_all(&[name.clone(), name.clone(), name.clone()]);
+        assert_eq!(got, [name, format!("{stem}[2]"), format!("{stem}[3]")]);
+        assert!(got.iter().all(|l| l.chars().count() <= 1024));
+    }
+
+    #[test]
+    fn a_generated_suffix_never_takes_a_later_label_s_own_name() {
+        let names = ["X", "X", "X[2]"].map(str::to_owned);
+        assert_eq!(give_all(&names), ["X", "X[3]", "X[2]"]);
+    }
+
+    #[test]
+    fn a_shorter_cut_for_a_wider_suffix_skips_no_free_ordinal_of_a_name() {
+        // `long` repeats ten times: `[2]` to `[9]` follow its first 1021 characters, and
+        // `[10]` follows its first 1020, which spell `stem`.
+        let stem = "a".repeat(1020);
+        let long = format!("{stem}bb");
+        let mut names = vec![long.clone(); 10];
+        names.extend([stem.clone(), stem.clone()]);
+        let mut want = vec![long.clone()];
+        want.extend((2..10).map(|n| format!("{stem}b[{n}]")));
+        want.extend([format!("{stem}[10]"), stem.clone(), format!("{stem}[2]")]);
+        assert_eq!(give_all(&names), want);
+    }
+
+    /// The `(locator, text)` of each segment the built-in extractor reads from `bytes`, and
+    /// none when it fails.
+    fn diagram_png_segments(format: BinaryFormat, bytes: &[u8]) -> Vec<(String, String)> {
+        let Reply::Read(extraction) = DiagramPng.extract(format, bytes) else {
+            return Vec::new();
+        };
+        extraction
+            .segments
+            .into_iter()
+            .map(|s| (s.locator, s.text))
+            .collect()
+    }
+
+    #[rstest::rstest]
+    #[case::itxt(include_bytes!(
+        "../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png"
+    ))]
+    #[case::ztxt(include_bytes!(
+        "../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2018.8-ztxt-hello.png"
+    ))]
+    fn a_plantuml_png_segment_holds_exactly_its_label_text(#[case] bytes: &[u8]) {
+        let want = [
+            ("plantuml.sequence/message[Alice -> Bob]", "Hello there"),
+            ("plantuml.sequence/note[note]", "A note"),
+        ]
+        .map(|(l, t)| (l.to_owned(), t.to_owned()));
+        assert_eq!(diagram_png_segments(BinaryFormat::PlantumlPng, bytes), want);
+    }
+
+    /// Distinct names of 1024 characters that share all but their last three, each given
+    /// twice, so every repeat competes for the same cut stem.
+    fn long_names_given_twice() -> Vec<String> {
+        let names: Vec<String> = (0..900)
+            .map(|i| format!("{}{i:03}", "a".repeat(1021)))
+            .collect();
+        names.iter().chain(&names).cloned().collect()
+    }
+
+    /// Names that spell `x[2]` up to `x[901]`, then 900 repeats of `x`.
+    fn suffixes_taken_before_the_repeats() -> Vec<String> {
+        (2..902)
+            .map(|i| format!("x[{i}]"))
+            .chain(std::iter::repeat_n("x".to_owned(), 900))
+            .collect()
+    }
+
+    #[rstest::rstest]
+    #[case::long_names_share_a_stem(long_names_given_twice())]
+    #[case::suffixes_taken_first(suffixes_taken_before_the_repeats())]
+    fn repeated_names_get_unique_locators_in_linear_tries(#[case] names: Vec<String>) {
+        let before = work::locator_tries();
+        let got = give_all(&names);
+        let tries = work::locator_tries() - before;
+        assert_eq!(got.iter().collect::<HashSet<_>>().len(), names.len());
+        assert!(got.iter().all(|l| l.chars().count() <= LOCATOR_CHARS));
+        assert!(
+            tries <= 4 * names.len(),
+            "{tries} tries for {} names",
+            names.len()
+        );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn each_locator_is_unique_and_each_first_name_is_kept(
+            names in proptest::collection::vec("x(\\[[1-3]\\]){0,2}", 0..40),
+        ) {
+            let got = give_all(&names);
+            proptest::prop_assert_eq!(&got, &give_all(&names));
+            let originals: HashSet<&String> = names.iter().collect();
+            let mut firsts = HashSet::new();
+            let mut given = HashSet::new();
+            for (name, locator) in names.iter().zip(&got) {
+                if firsts.insert(name) {
+                    proptest::prop_assert_eq!(locator, name);
+                } else {
+                    proptest::prop_assert!(
+                        !originals.contains(locator),
+                        "a repeat of {} takes the name {}", name, locator
+                    );
+                }
+                proptest::prop_assert!(given.insert(locator), "{} given twice", locator);
+            }
+        }
     }
 }
