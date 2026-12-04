@@ -660,6 +660,26 @@ pub(crate) enum HostText {
         /// The OS error.
         error: String,
     },
+    /// The launcher cannot list its open descriptors, so it cannot confirm
+    /// that the plugin inherits none above 2.
+    #[code("plugins-launch-list-descriptors")]
+    #[text("cannot list the open descriptors: {error}")]
+    ListDescriptors {
+        /// The OS error.
+        error: String,
+    },
+    /// A descriptor above 2 would stay open for the plugin.
+    #[code("plugins-launch-descriptor-inheritable")]
+    #[text("descriptor {fd} would stay open for the plugin")]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "only the Linux launcher reads descriptor flags")
+    )]
+    DescriptorInheritable {
+        /// The descriptor number.
+        #[count]
+        fd: u64,
+    },
     /// The launcher cannot become a child subreaper.
     #[code("plugins-launch-subreaper")]
     #[text("cannot become a child subreaper: {error}")]
@@ -1634,6 +1654,14 @@ mod tests {
             (
                 HostText::RunFailed { error: s("e") },
                 "cannot run the plugin: e",
+            ),
+            (
+                HostText::ListDescriptors { error: s("e") },
+                "cannot list the open descriptors: e",
+            ),
+            (
+                HostText::DescriptorInheritable { fd: 7 },
+                "descriptor 7 would stay open for the plugin",
             ),
             (
                 HostText::Subreaper { error: s("e") },

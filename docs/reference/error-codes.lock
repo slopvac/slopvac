@@ -1438,12 +1438,14 @@ plugins-index-unknown-key text
 plugins-index-version-invalid text
 plugins-index-version-number-too-large text
 plugins-launch-current-exe text
+plugins-launch-descriptor-inheritable text
 plugins-launch-failure text
 plugins-launch-limit-core text
 plugins-launch-limit-cpu text
 plugins-launch-limit-file-size text
 plugins-launch-limit-memory text
 plugins-launch-limit-open-file text
+plugins-launch-list-descriptors text
 plugins-launch-lost-plugin text
 plugins-launch-malformed-arg text
 plugins-launch-malformed-args text

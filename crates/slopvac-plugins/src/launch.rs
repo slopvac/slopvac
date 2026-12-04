@@ -41,8 +41,10 @@
 //! such as `LD_PRELOAD` that a manifest names applies to the plugin and never
 //! runs code in the launcher before the limits are set.
 //!
-//! Before it starts the plugin, the launcher marks every descriptor above 2
-//! close-on-exec, so the plugin holds only its standard streams.
+//! Before it starts the plugin, and before it lowers the open-file limit, the
+//! launcher marks every descriptor above 2 close-on-exec, so the plugin holds
+//! only its standard streams. It then lists its open descriptors, and on Linux
+//! reads the flags of each one; when it cannot, it starts no plugin.
 
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
@@ -276,6 +278,9 @@ fn run(_plan: &Plan) -> ! {
 
 #[cfg(unix)]
 fn run(plan: &Plan) -> ! {
+    if let Err(m) = seal_descriptors() {
+        fail(&m);
+    }
     if let Err(m) = apply(&plan.limits) {
         fail(&m);
     }
@@ -286,11 +291,60 @@ fn run(plan: &Plan) -> ! {
             cmd.env(name, v);
         }
     }
-    // Threat model P12: the plugin gets only descriptors 0 to 2. One that
-    // the host's parent passed in without close-on-exec ends at the exec.
-    // The exec-error pipe of `Command` opens later, with its own flag.
-    close_fds::set_fds_cloexec_threadsafe(3, &[]);
     start(cmd, plan.sweep)
+}
+
+/// Threat model P12: the plugin gets only descriptors 0 to 2. Mark every
+/// other one close-on-exec, so one that the host's parent passed in without
+/// the flag ends at the exec, then confirm it from a listing of the open
+/// descriptors. The exec-error pipe of `Command` opens later, with its own
+/// flag.
+///
+/// This runs before the open-file limit drops. Lowering the limit closes no
+/// descriptor, and a listing needs a free descriptor below the limit: without
+/// one, `close_fds` marks only the descriptors up to a fixed bound, and one
+/// numbered above it would reach the plugin.
+///
+/// On Linux, `/proc/self/fdinfo` gives the flags of each listed descriptor.
+/// macOS has no such file, and reading the flags there needs `fcntl` on a raw
+/// descriptor, which is `unsafe`, so on macOS the check only confirms that
+/// the listing that `close_fds` reads can be made.
+#[cfg(unix)]
+fn seal_descriptors() -> Result<(), String> {
+    close_fds::set_fds_cloexec_threadsafe(3, &[]);
+    let listed = open_descriptors().map_err(|e| {
+        HostText::ListDescriptors {
+            error: e.to_string(),
+        }
+        .to_string()
+    })?;
+    #[cfg(target_os = "linux")]
+    for fd in listed.into_iter().filter(|&fd| fd > 2) {
+        linux::confirm_close_on_exec(fd)?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = listed;
+    Ok(())
+}
+
+/// The open descriptors of this process, from the directory that lists them.
+/// The listing's own descriptor is among them, closed by the time this
+/// returns.
+#[cfg(unix)]
+fn open_descriptors() -> std::io::Result<Vec<u64>> {
+    let dir = if cfg!(target_os = "linux") {
+        "/proc/self/fd"
+    } else {
+        "/dev/fd"
+    };
+    let mut fds = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        // Every name in the directory is a descriptor number.
+        if let Some(fd) = entry?.file_name().to_str().and_then(|n| n.parse().ok()) {
+            fds.push(fd);
+        }
+    }
+    Ok(fds)
 }
 
 /// Set the limits on this process, soft and hard, never above a hard limit
@@ -426,6 +480,33 @@ mod linux {
     use rustix::process::{Pid, Signal, WaitOptions, WaitStatus, getpid, kill_process, wait};
 
     use super::fail;
+
+    /// Confirm from `/proc/self/fdinfo` that `fd` closes at the exec. A
+    /// descriptor that is gone by now was the listing's own. Every file this
+    /// reads opens with close-on-exec, so one that takes the number of the
+    /// closed listing passes too.
+    pub(super) fn confirm_close_on_exec(fd: u64) -> Result<(), String> {
+        let info = match std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")) {
+            Ok(info) => info,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => {
+                return Err(HostText::ListDescriptors {
+                    error: e.to_string(),
+                }
+                .to_string());
+            }
+        };
+        // The kernel prints the open flags in octal, with `O_CLOEXEC` set for
+        // a descriptor that closes at exec.
+        let flags = info
+            .lines()
+            .find_map(|l| l.strip_prefix("flags:"))
+            .and_then(|v| u32::from_str_radix(v.trim(), 8).ok());
+        match flags {
+            Some(f) if f & rustix::fs::OFlags::CLOEXEC.bits() != 0 => Ok(()),
+            _ => Err(HostText::DescriptorInheritable { fd }.to_string()),
+        }
+    }
 
     /// Point the launcher's own standard streams at `/dev/null`, so that
     /// only the plugin and its descendants hold the host's pipes.
