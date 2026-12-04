@@ -853,9 +853,11 @@ migrate-io-holding-replaced text
 migrate-io-no-free-backup-name text
 migrate-io-no-free-name text
 migrate-io-nonblock text
+migrate-lint-config-symlink text
 migrate-lint-document-failed text
 migrate-lint-failed error
 migrate-lint-not-fully-checked text
+migrate-lint-plugins-not-loaded text
 migrate-nesting-too-deep text
 migrate-not-checked-irregular text
 migrate-not-checked-kind text
