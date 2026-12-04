@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -417,19 +417,21 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
 
 /// [`an_answer_before_the_request_is_written_waits_for_the_write`] with the host's own hook
 /// deadline: an answer that arrives while the write is blocked does not lift the deadline. The
-/// host has the binary request's answer (the reply seam, by its id), and at the deadline it
-/// kills the plugin as a write timeout; the reservation comes back with the call. The cancel
-/// grace is far longer than the wait for the call, and the test never kills the plugin.
+/// host has queued the binary request's answer (the reply seam, by its id), and at the deadline
+/// it kills the plugin as a write timeout; the reservation comes back with the call. The cancel
+/// grace is far longer than the wait for the call, and the test never kills the plugin: it keeps
+/// the plugin handle, so only the host's kill can end the child before the test looks.
 #[test]
 fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     let budget = Arc::new(InFlightBudget::new(16 << 20));
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let script = json!({"early_reply": {"outcome": "empty"}});
     let o = overrides(&hooks, 4 << 20, &script);
-    let (replied_tx, replied_rx) = mpsc::channel();
+    let (replied_tx, replied_rx) = crossbeam_channel::unbounded();
     let config = HostConfig {
         binary_budget: Arc::clone(&budget),
         reply_hook: Some(ReadHook::new(move |id| {
+            // The receiver lives to the end of the test; a later reply has nobody to tell.
             let _ = replied_tx.send(id);
         })),
         timeouts: Timeouts {
@@ -438,36 +440,46 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
         },
         ..tight()
     };
+    let hook = config.timeouts.hook;
     let decl = declaration(hooks, &[]);
-    let run = start_with("binary-early-deadline", "ok", decl, &o, &config);
-    let pidfile = run.pidfile.clone();
+    let run = Arc::new(start_with("binary-early-deadline", "ok", decl, &o, &config));
     let at_start: Vec<u64> = replied_rx.try_iter().collect();
     assert!(!at_start.is_empty(), "the initialize reply came first");
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let caller = Arc::clone(&run);
     thread::spawn(move || {
-        let reply = extract(&run, &vec![7_u8; 2 << 20]);
-        let _ = tx.send((reply, budget.held(), run.plugin.failure()));
+        let started = Instant::now();
+        let reply = extract(&caller, &vec![7_u8; 2 << 20]);
+        let took = started.elapsed();
+        // The test waits on `rx` far longer than the call can take; a send after a failed
+        // wait has nobody to tell.
+        let _ = tx.send((reply, took, budget.held(), caller.plugin.failure()));
     });
     let answered = replied_rx
         .recv_timeout(NO_HANG)
-        .expect("the host received an answer during the call");
-    let file = fs::read_to_string(&pidfile).unwrap();
-    let [_, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
-    let id: u64 = id.parse().unwrap();
+        .expect("the host queued an answer during the call");
+    let file = fs::read_to_string(&run.pidfile).unwrap();
+    let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
+    let (pid, id): (i32, u64) = (pid.parse().unwrap(), id.parse().unwrap());
     assert_eq!(answered, id, "the binary request's own");
-    let (reply, held, failure) = rx
-        .recv_timeout(NO_HANG)
-        .expect("the host kills the plugin at the hook deadline");
+    let (reply, took, held, failure) = rx.recv_timeout(NO_HANG).expect("the call ends, not hangs");
     assert!(
         matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
         "{reply:?}"
     );
+    // The kill lands at the configured deadline, not at a later or restarted one. Half the
+    // deadline of slack covers encoding the file, the kill and a busy runner; a deadline
+    // pushed back by a second, or restarted at its end, misses the bound.
+    assert!(took < hook + hook / 2, "{took:?} for a {hook:?} deadline");
     assert_eq!(held, 0, "the reservation came back with the call");
     assert_eq!(
         failure.map(|e| e.slopvac_code()),
         Some("plugin-timeout"),
         "the connection is torn down"
     );
+    // The test still holds the plugin, so the drop guard has not run: the host's kill did this.
+    assert!(wait_gone(&[pid]), "the deadline killed the plugin");
+    drop(run);
 }
 
 /// [`a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace`] for an

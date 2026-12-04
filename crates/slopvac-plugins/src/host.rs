@@ -270,8 +270,8 @@ pub struct HostConfig {
     #[doc(hidden)]
     pub binary_reserved_hook: Option<DrainHook>,
     /// Test seam: called by the reader with the id of a request once it has matched the reply
-    /// to that waiting request, just before it hands the reply over. A production build has no
-    /// such field.
+    /// to that waiting request, just after it has stamped and queued the reply for the caller.
+    /// A production build has no such field.
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub reply_hook: Option<ReadHook>,
@@ -641,11 +641,13 @@ impl Shared {
         };
         match lock(&self.pending).remove(&id) {
             Some(p) => {
+                let _ = p.reply.try_send((Instant::now(), reply));
+                // After the queue: a test that sees the id knows the stamped reply waits for the
+                // caller.
                 #[cfg(any(test, feature = "test-support"))]
                 if let Some(hook) = &self.reply_hook {
                     (hook.0)(id);
                 }
-                let _ = p.reply.try_send((Instant::now(), reply));
                 Ok(true)
             }
             None => unmatched(unsolicited),
