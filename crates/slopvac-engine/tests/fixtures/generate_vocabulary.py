@@ -121,7 +121,7 @@ def vocabulary_findings(
 
 # The only notes Vale's runner ties to one document (slopvac/vale.py:261 and :288). Every
 # other note covers the whole run, even a failure whose stderr quotes a document
-# (vale.py:239). A form that drifts from vale.py reads as run-wide, so it over-reports.
+# (vale.py:230). A form that drifts from vale.py reads as run-wide, so it over-reports.
 PER_DOCUMENT = (
     "Vale returned invalid alerts for {}.",
     "Vale returned a malformed alert for {}.",
