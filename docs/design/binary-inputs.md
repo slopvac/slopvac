@@ -131,8 +131,10 @@ The design also fixes these cases for xlsx:
 
 - `sharedStrings.xml` is never linted as standalone prose. A shared string is linted once per cell that references it.
 - The number of occurrences is budgeted before allocation, because one shared string can fan out to millions of cells.
-- A sheet with threaded comments gives each threaded comment and reply once. Excel also writes a legacy copy of each one, which starts with `[Threaded comment]`. The reader skips that copy, but it still reads a legacy note on any cell that has no threaded comment.
-- A VML drawing whose shapes are all comment notes counts as read, because the note text comes from the comments part. The reader reports any other VML drawing as unsupported.
+- A sheet with threaded comments gives each threaded comment and reply once. Excel also writes a legacy copy of each one: its author is `tc={id}`, with the id of the thread, and its text starts with `[Threaded comment]`. The reader skips a legacy comment that carries either mark. It reads every other legacy note, including one on a cell that has a threaded comment.
+- A VML drawing counts as read when every shape in it is a comment note with an empty text box. The note text comes from the comments part. The reader reports any other VML drawing as unsupported.
+- The reader reports a defined name as unsupported when its `comment` or another text attribute holds text. The entry has the locator `definedName[<n>]`.
+- The reader decodes text in the `_xHHHH_` escape form, so `_x000D_` becomes a carriage return.
 - Header and footer text drops its format codes. For example, `&P` stands for the page number and `&"Arial,Bold"` sets the font. `&&` stands for a literal `&`. The left, center and right sections of one header or footer become one segment, with a line break between sections.
 
 ### PNG
