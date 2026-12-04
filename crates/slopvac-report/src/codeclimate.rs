@@ -94,7 +94,7 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
                     let matched = normalized(&f.matched_text);
                     (
                         Lines { begin: 1, end: 1 },
-                        single_line(&with_form(f.message.as_str(), &form)),
+                        single_line(&with_form(&single_line(f.message.as_str()), &form)),
                         fingerprint(&[
                             path,
                             f.rule_id.as_str(),

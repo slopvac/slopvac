@@ -37,10 +37,11 @@ pub(crate) fn text_form(path: &str, finding: &Finding) -> Option<String> {
     )
 }
 
-/// `message` followed by the text form `form`.
+/// `message` followed by the text form `form`, after one space. Line breaks at the end of
+/// `message` go, so the form does not start a line or follow two spaces.
 pub(crate) fn with_form(message: &str, form: &str) -> String {
     Line::BinaryMessage {
-        message: message.to_owned(),
+        message: message.trim_end_matches(['\r', '\n']).to_owned(),
         location: form.to_owned(),
     }
     .to_string()

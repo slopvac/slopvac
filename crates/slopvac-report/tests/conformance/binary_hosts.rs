@@ -216,6 +216,12 @@ fn rdjsonl_anchors_at_line_1_column_1_of_the_container() {
     assert_eq!(lines[3]["location"], anchor);
 }
 
+/// The check is structural: the XML parses, and the elements and attributes that the
+/// renderer writes hold the expected values. It does not validate against a schema. Checkstyle
+/// has no canonical schema (its DTD is not an authoritative, versioned specification that
+/// consumers share), and this repository pins no XML validator. A hand-made XSD would only
+/// restate the renderer, so a pass would prove nothing, and a new validator dependency is out
+/// of scope.
 #[test]
 fn checkstyle_anchors_at_line_1_with_no_column() {
     let xml = out(Format::Checkstyle);
@@ -291,6 +297,9 @@ fn codeclimate_fingerprint_ignores_the_physical_span() {
     assert_eq!(prints(&before), prints(&after));
 }
 
+/// The check is structural, for the reason given on the Checkstyle test: `JUnit` XML has no
+/// canonical schema, because the Ant, Jenkins and Maven dialects differ, and this repository
+/// pins no XML validator.
 #[test]
 fn junit_names_cases_by_the_text_form_and_passes_the_notice() {
     let xml = out(Format::Junit);
@@ -375,7 +384,7 @@ fn html_rows_show_the_text_form_and_the_notice() {
 fn github_anchors_at_line_1_and_ends_with_the_text_form() {
     let gh = out(Format::Github);
     let lines: Vec<&str> = gh.lines().collect();
-    assert_eq!(lines.len(), 3, "{gh}");
+    assert_eq!(lines.len(), 4, "{gh}");
     let [a, b, c] = forms().map(|f| f.replace('%', "%25"));
     let container = "decks/q!1 %25.docx";
     assert_eq!(
@@ -390,7 +399,38 @@ fn github_anchors_at_line_1_and_ends_with_the_text_form() {
             format!(
                 "::notice file={container},line=1,title=core%3Aprose-inflation.slop-lexicon::Consider it. {c}"
             ),
+            format!("::notice file={container},line=1,title=extract-unsupported::{NOTICE}"),
         ]
+    );
+}
+
+/// A message that ends in a line break gets one space before the text form, in every format
+/// that appends the form to the message, and the form does not start a line.
+#[test]
+fn a_trailing_line_break_does_not_double_the_separator() {
+    let mut value = serde_json::to_value(report()).unwrap();
+    value["documents"][0]["findings"][0]["message"] = json!("Replace it.\n");
+    let r: Report = serde_json::from_value(value).unwrap();
+    let form = &forms()[0];
+    let want = format!("Replace it. {form}");
+    let render = |format| render(format, &r, &NoSources).unwrap();
+
+    let issues: Vec<Value> = serde_json::from_str(&render(Format::CodeClimate)).unwrap();
+    assert_eq!(issues[0]["description"], want);
+    let line = render(Format::Rdjsonl).lines().next().unwrap().to_owned();
+    let rdjsonl: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(rdjsonl["message"], want);
+    let sarif: Value = serde_json::from_str(&render(Format::Sarif)).unwrap();
+    assert_eq!(sarif["runs"][0]["results"][0]["message"]["text"], want);
+    let xml = render(Format::Checkstyle);
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let first = doc.descendants().find(|n| n.has_tag_name("error")).unwrap();
+    assert_eq!(first.attribute("message"), Some(want.as_str()));
+    let gh = render(Format::Github);
+    let first = gh.lines().next().unwrap();
+    assert!(
+        first.ends_with(&format!("::{}", want.replace('%', "%25"))),
+        "{gh}"
     );
 }
 

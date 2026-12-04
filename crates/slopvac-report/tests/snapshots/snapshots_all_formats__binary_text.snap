@@ -17,4 +17,4 @@ decks/q%211 %25.docx!word/comments.xml#w:comment[@w:id=7]%21x%2525:2:3 suggestio
 decks/q!1 %.docx: PASS score 100.0
 notice[directory-entries-skipped]: Skipped 4 files under node_modules.
 notice[extract-unsupported]: the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped
-3 documents, 4 findings (1 errors, 2 warnings, 1 suggestions), score 93.0: FAIL
+4 documents, 7 findings (1 errors, 4 warnings, 2 suggestions), score 93.0: FAIL

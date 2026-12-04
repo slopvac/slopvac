@@ -197,7 +197,7 @@ A notice that names a file appears in every format below. A notice that names no
 | checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
 | markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
 
-The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints findings only.
+The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for an `info` notice, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
 
 ## Finding origin
 
@@ -281,7 +281,8 @@ result for a finding with an origin gets:
   only for an XML element.
 - `locations[0].properties["slopvac/local"]` holding the local start and end as a pair
   of `LineCol` values under `start` and `end`, plus `"unit": "code-point"` and
-  `"base": 1`. Lines and columns are 1-based, and the column counts Unicode code points
+  `"base": 1`. SARIF omits `end` when the finding has no extent, as in
+  [positions](positions.md#binary-hosts). Lines and columns are 1-based, and the column counts Unicode code points
   from the segment line start, as in [positions](positions.md#binary-hosts). They are not
   UTF-16 code units, whatever `columnKind` a SARIF region would use.
 - `message.text` repeating the text form `path!locator:line:col`. The renderer encodes
@@ -300,7 +301,7 @@ end. The fingerprint leaves out `span` and every position in
 the container. Moving a segment inside the container, or recompressing it, keeps the
 fingerprint, and editing the segment text before the match changes `range` and the
 fingerprint, as it does for plain text. A finding without an origin keeps its own inputs:
-the document path, the rule id, the start line and column, and the message. The renderers and fingerprints are slopvac-8l4.20.12.
+the document path, the rule id, the start line and column, and the message.
 
 `contexts` names the text context a match sits in. Comment text in a source file carries
 the tag `code-comment`, singular like `prose` and `code-span`. The input mode

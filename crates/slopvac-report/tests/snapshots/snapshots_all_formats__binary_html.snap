@@ -14,7 +14,7 @@ expression: "binary_rendered(Format::Html)"
 <a class="skip" href="#findings">Skip to findings</a>
 <main>
 <h1>slopvac report</h1>
-<p class="fail"><strong>FAIL</strong> &mdash; 3 documents, 4 findings (1 errors, 2 warnings, 1 suggestions), score 93.0. slopvac 3.0.0.</p>
+<p class="fail"><strong>FAIL</strong> &mdash; 4 documents, 7 findings (1 errors, 4 warnings, 2 suggestions), score 93.0. slopvac 3.0.0.</p>
 <section class="panel"><h2>Notices</h2>
 <ul>
 <li>info <code>directory-entries-skipped</code>: Skipped 4 files under node_modules.</li>

@@ -9,3 +9,4 @@ expression: "binary_rendered(Format::Github)"
 ::warning file=decks/q!1 %25.docx,line=1,title=core%3Aorwell.not-un::Replace it. decks/q%25211 %2525.docx!word/document.xml#w:p[@w14:paraId=1A2B3C4D]:1:7
 ::warning file=decks/q!1 %25.docx,line=1,title=core%3Aorwell.not-un::Replace it. decks/q%25211 %2525.docx!word/comments.xml#w:comment[@w:id=7]%2521x%252525:1:7
 ::notice file=decks/q!1 %25.docx,line=1,title=core%3Aprose-inflation.slop-lexicon::Consider it. decks/q%25211 %2525.docx!word/comments.xml#w:comment[@w:id=7]%2521x%252525:2:3
+::notice file=decks/q!1 %25.docx,line=1,title=extract-unsupported::the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped

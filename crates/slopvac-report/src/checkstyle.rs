@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use slopvac_model::{Report, Severity};
 
+use crate::buffer::put;
 use crate::escape::xml_attr as xml;
 use crate::origin::{text_form, with_form};
 use crate::text::notice_level_name;
@@ -27,10 +28,12 @@ pub(crate) fn render(report: &Report) -> String {
                 // form ends the message (positions.md, Binary hosts).
                 Some(form) => {
                     // ast-grep-ignore: user-text-literal
-                    let _ = writeln!(
-                        out,
-                        "    <error line=\"1\" severity=\"{severity}\" message=\"{}\" source=\"{rule}\"/>",
-                        xml(&with_form(f.message.as_str(), &form)),
+                    put(
+                        &mut out,
+                        format_args!(
+                            "    <error line=\"1\" severity=\"{severity}\" message=\"{}\" source=\"{rule}\"/>\n",
+                            xml(&with_form(f.message.as_str(), &form)),
+                        ),
                     );
                 }
                 None => {
