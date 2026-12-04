@@ -387,14 +387,14 @@ fn a_malformed_outcome_is_invalid_plugin_output(#[case] script: Value) {
 }
 
 /// Section 5.5.4: `extract-unsupported` is a host notice, never a per-document error. An error
-/// labelled with it is invalid output under every number, before the number is mapped.
+/// labeled with it is invalid output under every number, before the number is mapped.
 #[rstest]
 #[case::declined_number(-32008, json!({"reason": "unknown-format"}))]
 #[case::malformed_number(-32009, json!({}))]
 #[case::budget_number(-32010, json!({"budget": "segments", "limit": 1_000_000}))]
 #[case::encrypted_number(-32011, json!({}))]
 #[case::internal_number(-32603, json!({}))]
-fn an_error_labelled_extract_unsupported_is_invalid_plugin_output(
+fn an_error_labeled_extract_unsupported_is_invalid_plugin_output(
     #[case] number: i64,
     #[case] data: Value,
 ) {

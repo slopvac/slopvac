@@ -1043,7 +1043,7 @@ impl Conn {
     }
 
     /// `reply`, once the writer has finished the frame of `receipt` by `deadline`. A plugin can
-    /// answer from the head of a request while the rest of its write blocks; the write stays
+    /// answer from the head of a request while the rest of its write blocks. The write stays
     /// under the hook timer. A missed write tears the connection down, and a write that failed
     /// leaves the closed connection's error. Either way the reservation goes back when the
     /// caller drops `receipt`.
@@ -1973,8 +1973,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     );
     thread::spawn(move || {
         let mut stdin = stdin;
-        // Each frame goes once it is written; a binary frame gives its reservation back and
-        // tells its caller first.
+        // Each frame goes once the writer writes it. A binary frame first gives its reservation
+        // back and tells its caller.
         for frame in &frames_rx {
             if stdin
                 .write_all(&frame.header)
