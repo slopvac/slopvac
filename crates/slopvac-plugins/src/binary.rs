@@ -13,8 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, DeclineReason, Extraction, Extractor, Failure,
-    InvalidReason, MAX_IN_FLIGHT_BYTES, ReadOutcome, Reply, Segment, Unsupported, ValidationError,
-    validate,
+    InvalidReason, ReadOutcome, Reply, Segment, Unsupported, ValidationError, validate,
 };
 
 use crate::error::{PluginError, RpcError};
@@ -22,9 +21,12 @@ use crate::error_codes::{
     BINARY_ENCRYPTED, BINARY_INPUT_DECLINED, EXTRACT_BUDGET, EXTRACT_MALFORMED,
 };
 use crate::hooks::{from, match_entries, parse_error_object};
-use crate::host::Plugin;
+use crate::host::{Outgoing, Plugin};
+use crate::in_flight::Refused;
 use crate::messages::host::{HostPhrase, HostText};
-use crate::protocol::{BinaryDocument, BinaryExtractParams, HookKind, request_len_at_least};
+use crate::protocol::{
+    BinaryDocument, BinaryExtractParams, HookKind, Request, encode_capped, request_len_as,
+};
 
 /// The id of the one document of each request.
 const DOCUMENT_ID: &str = "d1";
@@ -259,6 +261,7 @@ impl Plugin {
     ) -> Result<Reply, PluginError> {
         let kind = HookKind::BinaryExtractor;
         self.check_format(hook, format)?;
+        self.require_offered(kind, hook)?;
         let negotiated = self.negotiated();
         let path = path.filter(|_| negotiated.document_path);
         let length = wide(bytes.len());
@@ -269,14 +272,19 @@ impl Plugin {
             id: DOCUMENT_ID,
             path,
         };
-        let envelope = request_len_at_least(
-            kind.method(),
+        // The id comes first, so the envelope counts the digits that the frame carries.
+        let id = self.request_id()?;
+        let method = kind.method();
+        let envelope = request_len_as(
+            id,
+            method,
             &BinaryExtractParams {
                 documents: &[document("")],
                 extractor: hook,
             },
         )?;
-        let max = wide(negotiated.max_message_bytes);
+        let limit = negotiated.max_message_bytes;
+        let max = wide(limit);
         let sizes = Preflight::new(length, wide(envelope));
         let Some(sizes) = sizes.filter(|s| s.request <= max) else {
             return Err(PluginError::MessageTooLarge(
@@ -288,23 +296,35 @@ impl Plugin {
                 .to_string(),
             ));
         };
-        if sizes.reservation > MAX_IN_FLIGHT_BYTES {
-            return Ok(Reply::Failed(Failure::Budget {
-                budget: BudgetName::InFlight,
-                limit: MAX_IN_FLIGHT_BYTES,
-            }));
+        let deadline = self.hook_deadline(kind);
+        let held = match self.binary_budget.reserve(sizes.reservation, deadline) {
+            Ok(held) => held,
+            Err(Refused::OverCapacity) => {
+                return Ok(Reply::Failed(Failure::Budget {
+                    budget: BudgetName::InFlight,
+                    limit: self.binary_budget.capacity(),
+                }));
+            }
+            Err(Refused::Deadline) => {
+                return Err(self.timed_out(HostPhrase::NoBinaryRoom.as_static()));
+            }
+        };
+        if let Some(seam) = &self.binary_reserved_hook {
+            seam.call();
         }
-        let mut encoded = String::with_capacity(usize::try_from(sizes.base64).unwrap_or(0));
+        // Both sizes are at most the negotiated limit, so they fit a `usize`.
+        let base64 = usize::try_from(sizes.base64).unwrap_or(limit);
+        let mut encoded = String::with_capacity(base64);
         STANDARD.encode_string(bytes, &mut encoded);
-        let result = self.call_with(
-            kind,
-            hook,
-            &BinaryExtractParams {
-                documents: &[document(&encoded)],
-                extractor: hook,
-            },
-        )?;
+        let params = BinaryExtractParams {
+            documents: &[document(&encoded)],
+            extractor: hook,
+        };
+        let request = usize::try_from(sizes.request).unwrap_or(limit);
+        let body = encode_capped(&Request::new(id, method, Some(&params)), limit, request)?;
         drop(encoded);
+        let frame = Outgoing::new(body, Some(held));
+        let result = self.call_frame(kind, hook, id, frame, deadline)?;
         let entries = match_entries(&result, "document", &[DOCUMENT_ID])?;
         let reply = entries
             .first()
@@ -356,10 +376,15 @@ mod tests {
 
     use rstest::rstest;
     use serde_json::json;
-    use slopvac_extract::{Disposition, MAX_ESCAPED_LOCATOR_CHARS};
+    use slopvac_extract::{Disposition, MAX_ESCAPED_LOCATOR_CHARS, MAX_IN_FLIGHT_BYTES};
 
     use super::*;
-    use crate::protocol::{Request, RequestId, encode};
+    use crate::protocol::RequestId;
+
+    /// The message as serialized, with no limit.
+    fn encode<T: serde::Serialize>(msg: &T) -> Result<Vec<u8>, PluginError> {
+        encode_capped(msg, usize::MAX, 0)
+    }
 
     const FRAMES: &str =
         include_str!("../../../schemas/v3/conformance/plugin-protocol/binary-frames.json");
@@ -381,6 +406,11 @@ mod tests {
             .to_owned()
     }
 
+    /// The id of the vector template's request.
+    fn template_id(file: &Value) -> RequestId {
+        RequestId::new(file["request"]["id"].as_u64().unwrap()).unwrap()
+    }
+
     /// The envelope of the vector template for `case`: the request with an empty `bytes`.
     fn envelope(file: &Value, case: &Value) -> u64 {
         let extractor = template_extractor(file);
@@ -395,7 +425,8 @@ mod tests {
             documents: &[document],
             extractor: &extractor,
         };
-        wide(request_len_at_least(HookKind::BinaryExtractor.method(), &params).unwrap())
+        let method = HookKind::BinaryExtractor.method();
+        wide(request_len_as(template_id(file), method, &params).unwrap())
     }
 
     #[test]
@@ -457,7 +488,7 @@ mod tests {
                 extractor: &extractor,
             };
             let request = Request::new(
-                RequestId::new(1).unwrap(),
+                template_id(&file),
                 HookKind::BinaryExtractor.method(),
                 Some(&params),
             );
@@ -468,6 +499,55 @@ mod tests {
             let sizes = Preflight::new(wide(n), envelope(&file, case)).unwrap();
             assert_eq!(sizes.request, size, "{id}: the preflight equals the frame");
         }
+    }
+
+    #[rstest]
+    #[case::one_digit(9)]
+    #[case::two_digits(10)]
+    #[case::two_digits_at_most(99)]
+    #[case::three_digits(100)]
+    fn the_preflight_equals_the_frame_at_every_id_width(#[case] id: u64) {
+        let id = RequestId::new(id).unwrap();
+        let method = HookKind::BinaryExtractor.method();
+        let n = 49_026_usize;
+        let document = |bytes| BinaryDocument {
+            byte_length: wide(n),
+            bytes,
+            format: "docx",
+            id: DOCUMENT_ID,
+            path: Some("docs/a \"b\".docx"),
+        };
+        let envelope = request_len_as(
+            id,
+            method,
+            &BinaryExtractParams {
+                documents: &[document("")],
+                extractor: "office123",
+            },
+        )
+        .unwrap();
+        let sizes = Preflight::new(wide(n), wide(envelope)).unwrap();
+        let encoded = STANDARD.encode(vec![0_u8; n]);
+        let params = BinaryExtractParams {
+            documents: &[document(&encoded)],
+            extractor: "office123",
+        };
+        let frame = encode(&Request::new(id, method, Some(&params))).unwrap();
+        assert_eq!(sizes.request, wide(frame.len()));
+    }
+
+    #[test]
+    fn the_capped_serializer_stops_at_the_limit_and_reports_the_exact_size() {
+        let method = HookKind::BinaryExtractor.method();
+        let text = "x".repeat(100);
+        let request = Request::new(RequestId::new(10).unwrap(), method, Some(&text));
+        let size = encode(&request).unwrap().len();
+        assert_eq!(encode_capped(&request, size, 0).unwrap().len(), size);
+        let error = encode_capped(&request, size - 1, 0).unwrap_err();
+        assert_eq!(error.slopvac_code(), "message-too-large");
+        let shown = error.to_string();
+        let want = format!("{size} bytes exceed the limit of {}", size - 1);
+        assert!(shown.contains(&want), "{shown}");
     }
 
     #[test]

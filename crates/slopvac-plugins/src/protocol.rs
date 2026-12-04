@@ -18,8 +18,8 @@ use schema::{
 pub(crate) use requests::{
     BinaryDocument, BinaryExtractParams, CancelParams, CompleteParams, ExtractParams, FixParams,
     HostCapabilities, HostInfo, HostLimits, InitializeParams, InitializedParams, Notification,
-    RecipeParams, RenderParams, Request, RequestId, ScoreParams, TagParams, encode, request_len,
-    request_len_at_least,
+    RecipeParams, RenderParams, Request, RequestId, ScoreParams, TagParams, encode_capped,
+    request_len, request_len_as,
 };
 
 /// Highest protocol version the host speaks.

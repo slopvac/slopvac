@@ -22,6 +22,9 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::thread;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -34,7 +37,9 @@ use slopvac_extract::{
 };
 use slopvac_model::SegmentRange;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
-use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginDeclaration, PluginError};
+use slopvac_plugins::{
+    DrainHook, HookKind, HostConfig, InFlightBudget, Plugin, PluginDeclaration, PluginError,
+};
 
 /// A hook id of nine characters. With it and the document id `d1`, a request for a file of
 /// 49026 bytes is exactly 65536 bytes: an envelope of 168 bytes and 65368 of base64.
@@ -505,4 +510,89 @@ fn a_binary_extractor_reply_without_a_nonempty_list_of_distinct_formats_is_refus
     let decl = declaration(vec![binary_hook(HOOK, &["docx"])], &[]);
     let started = Plugin::start(&spec_with("ok", &o, None, decl), &cfg(), &Allow);
     assert_eq!(code(&started), "plugin-output-invalid");
+}
+
+#[test]
+fn the_preflight_counts_the_digits_of_the_id_the_request_is_sent_with() {
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, FLOOR, &json!({}));
+    let run = start_with("binary-id-width", "wire", declaration(hooks, &[]), &o, &cfg());
+    // `initialize` took id 1, so these take ids 2 to 8.
+    for _ in 2..=8 {
+        extract(&run, b"PK").unwrap();
+    }
+    let full = vec![7_u8; FULL];
+    // Id 9 has one digit, as the envelope of `FULL` counts: the frame is exactly the limit.
+    let at_nine = extract(&run, &full);
+    assert!(matches!(at_nine, Ok(Reply::Read(_))), "{at_nine:?}");
+    // Id 10 has two, so the same file needs one byte more, and the preflight refuses it
+    // before anything is encoded: the error is the preflight's, not the final gate's.
+    let at_ten = extract(&run, &full).unwrap_err();
+    assert_eq!(at_ten.slopvac_code(), "message-too-large");
+    let text = at_ten.to_string();
+    assert!(
+        text.contains("a binary document of 49026 bytes needs 65537 bytes"),
+        "{text}"
+    );
+    let ids: Vec<_> = run.requests().iter().map(|r| r["id"].clone()).collect();
+    assert_eq!(ids, (2..=9).map(|n| json!(n)).collect::<Vec<_>>());
+    let frames = frame_lengths(&run.pidfile);
+    assert_eq!(frames.iter().filter(|&&n| n == 65536).count(), 1, "{frames:?}");
+}
+
+/// A file of this many bytes for [`HOOK`] reserves [`RESERVED`] bytes: the raw bytes, 40000
+/// of base64 and a request of 40168 (section 5.5.6, step 2).
+const SHARED_FILE: usize = 30_000;
+const RESERVED: u64 = 110_168;
+
+#[test]
+fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
+    // Room for one reservation, not for two.
+    let budget = Arc::new(InFlightBudget::new(RESERVED + RESERVED / 2));
+    let (held_tx, held_rx) = mpsc::channel();
+    let saw_waiter = Arc::new(AtomicBool::new(false));
+    let hook = {
+        let budget = Arc::clone(&budget);
+        let saw_waiter = Arc::clone(&saw_waiter);
+        DrainHook::new(move || {
+            held_tx.send(()).unwrap();
+            let waited = budget.wait_for_waiters(1, NO_HANG);
+            saw_waiter.store(waited, Ordering::SeqCst);
+        })
+    };
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, 1 << 20, &json!({}));
+    let holding = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        binary_reserved_hook: Some(hook),
+        ..cfg()
+    };
+    let waiting = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        ..cfg()
+    };
+    let first = start_with("binary-share-a", "ok", declaration(hooks.clone(), &[]), &o, &holding);
+    let second = start_with("binary-share-b", "ok", declaration(hooks, &[]), &o, &waiting);
+    let file = vec![7_u8; SHARED_FILE];
+
+    let (a, b) = thread::scope(|s| {
+        let a = s.spawn(|| extract(&first, &file));
+        held_rx
+            .recv_timeout(NO_HANG)
+            .expect("the first request holds its reservation");
+        let b = s.spawn(|| extract(&second, &file));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+
+    assert!(matches!(a, Ok(Reply::Read(_))), "{a:?}");
+    assert!(matches!(b, Ok(Reply::Read(_))), "{b:?}");
+    assert!(
+        saw_waiter.load(Ordering::SeqCst),
+        "the second request waited while the first held its bytes"
+    );
+    assert_eq!(budget.waited(), 1);
+    assert_eq!(budget.peak(), RESERVED, "the two never held their bytes at once");
+    assert_eq!(budget.held(), 0, "both reservations came back");
+    assert_eq!(first.requests().len(), 1);
+    assert_eq!(second.requests().len(), 1);
 }

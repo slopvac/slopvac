@@ -22,6 +22,7 @@ use super::text;
 use crate::error::{EncodeCause, PluginError};
 use crate::hooks::{CompleteItem, Document, ProviderTask};
 use crate::host::MAX_REQUEST_ID;
+use crate::messages::host::HostText;
 use crate::protocol::NameVersion;
 
 /// The JSON-RPC version member: always the string `"2.0"`.
@@ -365,17 +366,88 @@ pub(crate) fn request_len<P: Serialize>(method: &str, params: &P) -> Result<usiz
     encode(&Request::new(RequestId::MAX, method, Some(params))).map(|bytes| bytes.len())
 }
 
-/// The size of the request for `method` with the smallest id, 1. The binary preflight takes it
-/// as the envelope: no real request is smaller, and the final gate measures the frame as sent
+/// The size of the request for `method` with the id `id`, the one it is sent with. The binary
+/// preflight takes it as the envelope, so the preflight equals the frame byte for byte
 /// (section 5.5.6).
 ///
 /// # Errors
 /// [`PluginError::Encode`] when the request cannot be encoded.
-pub(crate) fn request_len_at_least<P: Serialize>(
+pub(crate) fn request_len_as<P: Serialize>(
+    id: RequestId,
     method: &str,
     params: &P,
 ) -> Result<usize, PluginError> {
-    encode(&Request::new(RequestId(1), method, Some(params))).map(|bytes| bytes.len())
+    encode(&Request::new(id, method, Some(params))).map(|bytes| bytes.len())
+}
+
+/// A writer that refuses to grow its buffer past `max` bytes.
+struct Capped {
+    buf: Vec<u8>,
+    max: usize,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.max - self.buf.len() {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        self.buf.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A writer that only counts.
+struct Counted(usize);
+
+impl std::io::Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Serialize one message into a buffer that stops at `max` bytes (section 5.5.6, step 4), so
+/// escaping cannot grow a frame past the negotiated limit. `capacity` is the size the caller
+/// expects, reserved up front so the buffer does not double past it.
+///
+/// # Errors
+/// [`PluginError::MessageTooLarge`] with the exact size of a message larger than `max`, which
+/// a counting pass measures without a buffer, and [`PluginError::Encode`] when the message
+/// cannot be encoded.
+pub(crate) fn encode_capped<T: Serialize>(
+    msg: &T,
+    max: usize,
+    capacity: usize,
+) -> Result<Vec<u8>, PluginError> {
+    let encode_error = |e: &serde_json::Error| PluginError::Encode(EncodeCause::from(e));
+    let mut out = Capped {
+        buf: Vec::with_capacity(capacity.min(max)),
+        max,
+    };
+    match serde_json::to_writer(&mut out, msg) {
+        Ok(()) => Ok(out.buf),
+        Err(e) if e.is_io() => {
+            drop(out);
+            let mut counted = Counted(0);
+            serde_json::to_writer(&mut counted, msg).map_err(|e| encode_error(&e))?;
+            Err(PluginError::MessageTooLarge(
+                HostText::BytesExceed {
+                    bytes: counted.0,
+                    max,
+                }
+                .to_string(),
+            ))
+        }
+        Err(e) => Err(encode_error(&e)),
+    }
 }
 #[cfg(test)]
 mod tests {

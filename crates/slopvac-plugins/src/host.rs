@@ -33,8 +33,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::budget::RunBudget;
+use crate::in_flight::{InFlightBudget, Reservation};
 use crate::error::{PluginError, StartError};
-use crate::frame::{FrameError, encode_frame, read_frame_with};
+use crate::frame::{FrameError, frame_header, read_frame_with};
 use crate::hooks::parse_error_object;
 use crate::launch::Launcher;
 use crate::messages::host::{self as messages, HostPhrase, HostText};
@@ -42,7 +43,8 @@ use crate::process::{Group, Leader, TableSource, Teardown};
 use crate::protocol::{
     CancelParams, FEATURE_DOCUMENT_PATH, HookDecl, HookKind, HostCapabilities, HostInfo,
     HostLimits, InitializeParams, InitializeResult, InitializedParams, MIN_PROTOCOL_VERSION,
-    NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId, encode,
+    NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId,
+    encode_capped,
     method,
 };
 use crate::run_copy::RunCopy;
@@ -174,6 +176,11 @@ impl DrainHook {
     pub fn new(f: impl Fn() + Send + Sync + 'static) -> Self {
         Self(Arc::new(f))
     }
+
+    /// Run the hook.
+    pub(crate) fn call(&self) {
+        (self.0)();
+    }
 }
 
 impl std::fmt::Debug for DrainHook {
@@ -220,6 +227,10 @@ pub struct HostConfig {
     /// Whole-run budget. Clones of one config share it, so every plugin
     /// started from them draws on the same counters.
     pub budget: Arc<RunBudget>,
+    /// The in-flight budget for binary requests (plugin-protocol.md section 5.5.6). The
+    /// default is the one budget of the process, [`InFlightBudget::host`], so every plugin of
+    /// the host draws on it.
+    pub binary_budget: Arc<InFlightBudget>,
     /// The program that starts each plugin on Unix.
     pub launcher: Launcher,
     /// What the debug log keeps of the plugin's standard error.
@@ -250,6 +261,10 @@ pub struct HostConfig {
     /// shutdown has failed the waiting requests; production code never sets it.
     #[doc(hidden)]
     pub release_hook: Option<DrainHook>,
+    /// Test seam: called by [`Plugin::binary_extract`] while it holds its in-flight
+    /// reservation, before it encodes the file; production code never sets it.
+    #[doc(hidden)]
+    pub binary_reserved_hook: Option<DrainHook>,
 }
 
 impl Default for HostConfig {
@@ -266,6 +281,7 @@ impl Default for HostConfig {
             timeouts: Timeouts::default(),
             caps: RunCaps::default(),
             budget: Arc::default(),
+            binary_budget: InFlightBudget::host(),
             launcher: Launcher::CurrentExe,
             stderr_log: StderrLog::default(),
             process_table: None,
@@ -275,6 +291,7 @@ impl Default for HostConfig {
             drain_hook: None,
             shutdown_request_hook: None,
             release_hook: None,
+            binary_reserved_hook: None,
         }
     }
 }
@@ -411,7 +428,7 @@ struct Shared {
     dead: Mutex<Option<PluginError>>,
     max_body: AtomicUsize,
     shutting_down: AtomicBool,
-    frames: Mutex<Option<Sender<Vec<u8>>>>,
+    frames: Mutex<Option<Sender<Outgoing>>>,
     stderr: Mutex<VecDeque<u8>>,
     stderr_done: Receiver<()>,
     /// Disconnects when the standard output reader has ended.
@@ -877,13 +894,26 @@ impl Conn {
         lock(&self.shared.dead).clone()
     }
 
+    /// Encode `msg`, capped at the negotiated limit, and queue it for the writer.
     fn send_frame<T: Serialize>(&self, msg: &T, deadline: Instant) -> Result<(), PluginError> {
-        let bytes = encode(msg)?;
+        let body = self.encode_body(msg)?;
+        self.send_body(Outgoing::new(body, None), deadline)
+    }
+
+    /// Serialize `msg` into a buffer that stops at the negotiated limit (section 5.5.6).
+    fn encode_body<T: Serialize>(&self, msg: &T) -> Result<Vec<u8>, PluginError> {
         let max = self.shared.max_body.load(Ordering::SeqCst);
-        if bytes.len() > max {
+        encode_capped(msg, max, 0)
+    }
+
+    /// Queue one frame for the writer, only when its body as serialized fits the negotiated
+    /// limit: the final gate of section 5.5.6.
+    fn send_body(&self, frame: Outgoing, deadline: Instant) -> Result<(), PluginError> {
+        let max = self.shared.max_body.load(Ordering::SeqCst);
+        if frame.body.len() > max {
             return Err(PluginError::MessageTooLarge(
                 HostText::BytesExceed {
-                    bytes: bytes.len(),
+                    bytes: frame.body.len(),
                     max,
                 }
                 .to_string(),
@@ -894,7 +924,7 @@ impl Conn {
                 .dead()
                 .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())));
         };
-        match tx.send_deadline(encode_frame(&bytes), deadline) {
+        match tx.send_deadline(frame, deadline) {
             Ok(()) => Ok(()),
             Err(crossbeam_channel::SendTimeoutError::Timeout(_)) => Err(self
                 .shared
@@ -933,15 +963,32 @@ impl Conn {
         timeout: Duration,
         escalate: bool,
     ) -> Reply {
-        let id = match self
-            .ids
+        let id = self.allocate_id()?;
+        let deadline = Instant::now() + timeout;
+        self.send_request(id, method, deadline, escalate, || {
+            let body = self.encode_body(&Request::new(id, method, params))?;
+            Ok(Outgoing::new(body, None))
+        })
+    }
+
+    /// The next request id. Running out is a fatal host error (section 6.1).
+    fn allocate_id(&self) -> Result<RequestId, PluginError> {
+        self.ids
             .next_id()
             .and_then(|n| RequestId::new(n).ok_or(PluginError::RequestIdExhausted))
-        {
-            Ok(id) => id,
-            Err(e) => return Err(self.shared.fail(e)),
-        };
-        let deadline = Instant::now() + timeout;
+            .map_err(|e| self.shared.fail(e))
+    }
+
+    /// Register request `id`, send the frame that `build` makes for it, and wait for the reply
+    /// until `deadline`.
+    fn send_request(
+        &self,
+        id: RequestId,
+        method: &str,
+        deadline: Instant,
+        escalate: bool,
+        build: impl FnOnce() -> Result<Outgoing, PluginError>,
+    ) -> Reply {
         let (reply_tx, reply_rx) = bounded::<Stamped>(1);
         let (cancel_tx, cancel_rx) = bounded::<()>(1);
         {
@@ -960,8 +1007,7 @@ impl Conn {
                 },
             );
         }
-        let msg = Request::new(id, method, params);
-        if let Err(e) = self.send_frame(&msg, deadline) {
+        if let Err(e) = build().and_then(|frame| self.send_body(frame, deadline)) {
             lock(&self.shared.pending).remove(&id.get());
             return Err(e);
         }
@@ -1070,6 +1116,8 @@ pub struct Plugin {
     inflight_tx: Sender<()>,
     inflight_rx: Receiver<()>,
     timeouts: Timeouts,
+    pub(crate) binary_budget: Arc<InFlightBudget>,
+    pub(crate) binary_reserved_hook: Option<DrainHook>,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -1326,6 +1374,8 @@ impl Plugin {
             inflight_tx,
             inflight_rx,
             timeouts: cfg.timeouts,
+            binary_budget: Arc::clone(&cfg.binary_budget),
+            binary_reserved_hook: cfg.binary_reserved_hook.clone(),
         })
     }
 
@@ -1375,33 +1425,81 @@ impl Plugin {
         id: &str,
         params: &P,
     ) -> Result<Value, PluginError> {
-        if !self.offers(kind, id) {
-            return Err(PluginError::Usage(
-                HostText::HookNotOffered {
-                    name: self.name().to_owned(),
-                    kind: kind.as_str().to_owned(),
-                    id: id.to_owned(),
-                }
-                .to_string(),
-            ));
+        self.require_offered(kind, id)?;
+        let deadline = self.hook_deadline(kind);
+        let _slot = self.slot(deadline)?;
+        self.conn.request(
+            kind.method(),
+            Some(params),
+            deadline.saturating_duration_since(Instant::now()),
+            true,
+        )
+    }
+
+    /// [`call_with`](Self::call_with) for a request that the caller sized and built itself:
+    /// `frame` is request `id`, from [`request_id`](Self::request_id), and `deadline` is the
+    /// one the caller took from [`hook_deadline`](Self::hook_deadline) before it started.
+    ///
+    /// # Errors
+    /// Any [`PluginError`]. A timeout or protocol failure kills the plugin.
+    pub(crate) fn call_frame(
+        &self,
+        kind: HookKind,
+        hook: &str,
+        id: RequestId,
+        frame: Outgoing,
+        deadline: Instant,
+    ) -> Result<Value, PluginError> {
+        self.require_offered(kind, hook)?;
+        let _slot = self.slot(deadline)?;
+        self.conn
+            .send_request(id, kind.method(), deadline, true, || Ok(frame))
+    }
+
+    /// Refuse a hook that the plugin did not offer.
+    pub(crate) fn require_offered(&self, kind: HookKind, id: &str) -> Result<(), PluginError> {
+        if self.offers(kind, id) {
+            return Ok(());
         }
+        Err(PluginError::Usage(
+            HostText::HookNotOffered {
+                name: self.name().to_owned(),
+                kind: kind.as_str().to_owned(),
+                id: id.to_owned(),
+            }
+            .to_string(),
+        ))
+    }
+
+    /// When a request of `kind` that starts now runs out of time (section 6.3).
+    pub(crate) fn hook_deadline(&self, kind: HookKind) -> Instant {
         let timeout = if kind == HookKind::Provider {
             self.timeouts.provider
         } else {
             self.timeouts.hook
         };
-        let start = Instant::now();
-        match self.inflight_tx.send_timeout((), timeout) {
-            Ok(()) => {}
-            Err(_) => return Err(self.conn.timeout(HostPhrase::NoSlot.as_static())),
+        Instant::now() + timeout
+    }
+
+    /// Wait until `deadline` for one of the `maxInFlight` request slots.
+    fn slot(&self, deadline: Instant) -> Result<Slot<'_>, PluginError> {
+        match self.inflight_tx.send_deadline((), deadline) {
+            Ok(()) => Ok(Slot(&self.inflight_rx)),
+            Err(_) => Err(self.conn.timeout(HostPhrase::NoSlot.as_static())),
         }
-        let _slot = Slot(&self.inflight_rx);
-        self.conn.request(
-            kind.method(),
-            Some(params),
-            timeout.saturating_sub(start.elapsed()),
-            true,
-        )
+    }
+
+    /// The id of the next request, for a request sized before it is built (section 5.5.6).
+    ///
+    /// # Errors
+    /// [`PluginError::RequestIdExhausted`] after the last id, which also shuts the plugin down.
+    pub(crate) fn request_id(&self) -> Result<RequestId, PluginError> {
+        self.conn.allocate_id()
+    }
+
+    /// A `plugin-timeout` of this plugin for the timer `what`.
+    pub(crate) fn timed_out(&self, what: &str) -> PluginError {
+        self.conn.timeout(what)
     }
 
     /// Ask every pending request to stop, for example after a user interrupt.
@@ -1559,6 +1657,26 @@ impl Shutdown {
 
 struct Slot<'a>(&'a Receiver<()>);
 
+/// One frame for the writer: the header and the body apart, so the body is never copied, and
+/// the in-flight reservation of a binary request, which the writer gives back once the frame
+/// is written (plugin-protocol.md section 5.5.6, step 2).
+pub(crate) struct Outgoing {
+    header: Vec<u8>,
+    body: Vec<u8>,
+    _held: Option<Reservation>,
+}
+
+impl Outgoing {
+    /// The frame for `body`, holding `held` until it is written.
+    pub(crate) fn new(body: Vec<u8>, held: Option<Reservation>) -> Self {
+        Self {
+            header: frame_header(body.len()),
+            body,
+            _held: held,
+        }
+    }
+}
+
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
         let _ = self.0.try_recv();
@@ -1710,7 +1828,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
             teardown: group.teardown(),
         });
     };
-    let (frames_tx, frames_rx) = bounded::<Vec<u8>>(2 * cfg.max_in_flight + 4);
+    let (frames_tx, frames_rx) = bounded::<Outgoing>(2 * cfg.max_in_flight + 4);
     let (stderr_done_tx, stderr_done) = bounded::<()>(0);
     let (reader_done_tx, reader_done) = bounded::<()>(0);
     let (limits_ready, limits_rx) = bounded::<()>(1);
@@ -1756,15 +1874,20 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
     );
     thread::spawn(move || {
         let mut stdin = stdin;
-        for frame in frames_rx {
+        // Each frame, and the in-flight reservation it carries, goes once it is written.
+        for frame in &frames_rx {
             if stdin
-                .write_all(&frame)
+                .write_all(&frame.header)
+                .and_then(|()| stdin.write_all(&frame.body))
                 .and_then(|()| stdin.flush())
                 .is_err()
             {
                 break;
             }
         }
+        // After a failed write nothing more is sent: give back what is queued now. A later
+        // send finds the channel closed and its frame goes with the error.
+        frames_rx.try_iter().for_each(std::mem::drop);
     });
     {
         let shared = Arc::clone(&shared);
