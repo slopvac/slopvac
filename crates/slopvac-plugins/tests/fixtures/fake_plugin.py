@@ -138,6 +138,8 @@ def tags_for(params):
             evidence = str(current_id)
         if mode == "rlimits":
             evidence = limits_evidence()
+        if mode == "fds":
+            evidence = json.dumps(open_fds())
         results.append(
             {
                 "document": doc["id"],
@@ -152,6 +154,22 @@ def tags_for(params):
             }
         )
     return {"results": results}
+
+
+def open_fds():
+    """The descriptors above 2 that this process holds, each with its file's device and inode."""
+    fds = []
+    for name in os.listdir("/dev/fd"):
+        fd = int(name)
+        if fd <= 2:
+            continue
+        try:
+            st = os.fstat(fd)
+        except OSError:
+            # The descriptor that listed the directory, closed by now.
+            continue
+        fds.append({"fd": fd, "dev": st.st_dev, "ino": st.st_ino})
+    return fds
 
 
 def write_pids(path, pids):

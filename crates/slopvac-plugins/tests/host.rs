@@ -896,6 +896,29 @@ fn tm8_the_plugin_environment_holds_only_the_allowlist() {
     assert_eq!(env["PATH"], "/usr/bin:/bin");
 }
 
+/// Threat model P12 (TM-8): a descriptor that the host holds without
+/// close-on-exec, as one its own parent passed in, never reaches the plugin.
+#[test]
+fn tm8_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugin() {
+    use std::os::unix::fs::MetadataExt;
+    let file = tempfile::tempfile().unwrap();
+    rustix::io::fcntl_setfd(&file, rustix::io::FdFlags::empty()).unwrap();
+    let meta = file.metadata().unwrap();
+    let p = start("fds");
+    let out = p.tag("main", &docs(1)).unwrap();
+    drop(p);
+    let fds: Vec<Value> =
+        serde_json::from_str(&out[0].outcome.as_ref().unwrap()[0].evidence).unwrap();
+    let leaked = fds
+        .iter()
+        .any(|f| f["dev"].as_u64() == Some(meta.dev()) && f["ino"].as_u64() == Some(meta.ino()));
+    assert!(
+        !leaked,
+        "the plugin holds the host's descriptor {}: {fds:?}",
+        std::os::fd::AsRawFd::as_raw_fd(&file)
+    );
+}
+
 const TM20_KEYS: [(&str, &str); 2] = [
     ("OPENAI_API_KEY", "sk-tm20-openai-secret"),
     ("ANTHROPIC_API_KEY", "sk-tm20-anthropic-secret"),
