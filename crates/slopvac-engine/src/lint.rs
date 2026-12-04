@@ -29,7 +29,7 @@ use slopvac_model::{
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
 use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
 use slopvac_terms::{Blocklist, TermSet};
-use slopvac_text::{TextError, TextType};
+use slopvac_text::{Sentence, TextError, TextType};
 
 use crate::capitalization::{self, SentenceCase};
 use crate::comments;
@@ -42,7 +42,7 @@ use crate::matching::{
 };
 use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
-use crate::prepare::{Prepared, Unit, html_file, with_html_prose};
+use crate::prepare::{Prepared, ProseBlock, Unit, html_file, with_html_prose};
 use crate::rst::{RstAdapter, RstError, RstOptions};
 use crate::score::{CategoryInfo, score_document};
 use crate::settings::{Level, Settings};
@@ -1638,6 +1638,78 @@ struct NearbyProse<'a> {
     analysis: &'a slopvac_diagrams::ProseAnalysis<'a>,
 }
 
+/// Whether the sentence at `at` is of the `wanted` text type. `any` limits nothing; any
+/// other type needs a sentence there, and the same type. Lexical and structure rules share it.
+fn has_text_type(wanted: TextType, sentences: Option<&[Sentence]>, at: usize) -> bool {
+    wanted == TextType::Any
+        || sentences
+            .and_then(|all| all.iter().find(|s| s.start <= at && at < s.end))
+            .is_some_and(|s| s.text_type == wanted)
+}
+
+/// The sentence that opens a heading: where it starts in the source, the heading's sentences,
+/// and where it starts in them.
+type HeadingOpening<'p> = (usize, &'p [Sentence], usize);
+
+/// The opening sentence of every heading in `blocks`, in source order.
+fn heading_openings<'p>(blocks: &'p [ProseBlock<'_>]) -> Vec<HeadingOpening<'p>> {
+    let mut openings: Vec<HeadingOpening<'p>> = blocks
+        .iter()
+        .filter(|b| matches!(b.kind, BlockKind::Heading { .. }))
+        .inspect(|_| count_heading_visit())
+        .filter_map(|b| {
+            let first = b.sentences.first()?;
+            let start = b.projection.span_for_bytes(first.start, first.end).start();
+            Some((start, b.sentences.as_slice(), first.start))
+        })
+        .collect();
+    // Block order is source order for headings; the stable sort keeps that true regardless.
+    openings.sort_by_key(|&(start, _, _)| start);
+    openings
+}
+
+/// The heading openings `rule` reads, built into `cache` the first time a typed rule asks. An
+/// `any` rule needs none, and a raw rule gets none: raw units carry no sentences.
+fn rule_openings<'c, 'p>(
+    rule: &slopvac_rules::Rule,
+    cache: &'c mut Option<Vec<HeadingOpening<'p>>>,
+    blocks: &'p [ProseBlock<'_>],
+) -> &'c [HeadingOpening<'p>] {
+    if rule.text_type == TextType::Any || rule.scope == Scope::Raw {
+        return &[];
+    }
+    cache.get_or_insert_with(|| heading_openings(blocks))
+}
+
+/// Whether the heading on `line` is of `wanted` text type, read from the sentence that opens
+/// the heading, as a lexical match reads the sentence it starts in. A heading with no sentence
+/// has no type, so a rule limited to one type skips it.
+///
+/// `next` is the first opening not yet passed. The lines come in source order, so one rule
+/// passes each opening once and the lookup is linear in the headings and the lines.
+fn heading_has_text_type(
+    wanted: TextType,
+    openings: &[HeadingOpening<'_>],
+    next: &mut usize,
+    line: &Range<usize>,
+) -> bool {
+    while openings
+        .get(*next)
+        .is_some_and(|&(start, _, _)| start < line.start)
+    {
+        count_heading_visit();
+        *next += 1;
+    }
+    let opening = openings
+        .get(*next)
+        .filter(|&&(start, _, _)| line.contains(&start));
+    has_text_type(
+        wanted,
+        opening.map(|&(_, sentences, _)| sentences),
+        opening.map_or(line.start, |&(_, _, at)| at),
+    )
+}
+
 /// A parsed paragraph that has prose, with its analysis. Built once per paragraph, so every
 /// [`NearbyProse`] for the paragraph shares the same text and analysis.
 struct Paragraph<'a> {
@@ -1711,6 +1783,30 @@ fn count_block_visit() {
 
 #[cfg(not(feature = "test-counters"))]
 fn count_block_visit() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Heading blocks read on this thread to find the text type of flagged headings.
+    static HEADING_TYPE_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The heading blocks read so far on this thread to find the text type of the headings a
+/// structure rule flags. A test that lints many flagged headings and reads the difference
+/// shows whether the lookup does work proportional to the headings or to their square.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn heading_type_visits() -> usize {
+    HEADING_TYPE_VISITS.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_heading_visit() {
+    HEADING_TYPE_VISITS.set(HEADING_TYPE_VISITS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_heading_visit() {}
 
 /// Bytes of matched text built for diagram findings on a paragraph in this process.
 #[cfg(feature = "test-counters")]
@@ -2082,6 +2178,8 @@ impl Run<'_> {
         let skips = structure::heading_skips(source);
         let (comments, _) = structure::html_comments(source);
         let mut out = Vec::new();
+        // Built the first time a typed rule needs it, then shared by every rule of the run.
+        let mut openings: Option<Vec<HeadingOpening<'_>>> = None;
         for (active, check) in &engine.structure {
             let Check::HeadingHierarchy = check;
             let set = &engine.sets[active.set];
@@ -2103,6 +2201,10 @@ impl Run<'_> {
             });
             // Front matter and comments hide a finding only from rules that are not `raw`.
             let hides_automatically = rule.scope != Scope::Raw;
+            // A raw rule reads no sentences, as a raw lexical rule reads none, so it gets no
+            // openings and a typed raw rule reports no heading.
+            let openings = rule_openings(rule, &mut openings, self.prepared.blocks());
+            let mut next_opening = 0;
             let mut next_comment = 0;
             for line in &skips.lines {
                 // The lines come in order, so the comments before this one are done with.
@@ -2123,6 +2225,9 @@ impl Run<'_> {
                 let span = Span::new(line.start, line.end)
                     .map_err(|e| EngineError::Internal(e.to_string()))?;
                 let text = &source[line.clone()];
+                if !heading_has_text_type(rule.text_type, openings, &mut next_opening, line) {
+                    continue;
+                }
                 if exclusions.as_ref().is_some_and(|skip| skip.hides(span))
                     || self.guarded(rule, &detectors, text, &(0..text.len()), None, span, &[])
                     || self.suppressed(loaded.id().as_str(), &exceptions, span)
@@ -2166,14 +2271,8 @@ impl Run<'_> {
         detectors: &[&str],
     ) -> Result<Option<Candidate<'s>>, EngineError> {
         let rule = loaded.rule();
-        if rule.text_type != TextType::Any {
-            let at = unit.base() + range.start;
-            let typed = unit
-                .sentences
-                .and_then(|s| s.iter().find(|s| s.start <= at && at < s.end));
-            if typed.is_none_or(|s| s.text_type != rule.text_type) {
-                return Ok(None);
-            }
+        if !has_text_type(rule.text_type, unit.sentences, unit.base() + range.start) {
+            return Ok(None);
         }
         if allowlisted(loaded, unit.text, range) {
             return Ok(None);
