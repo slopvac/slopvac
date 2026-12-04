@@ -305,50 +305,72 @@ fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
     assert!(started.elapsed() < NO_HANG);
 }
 
-/// Section 6.3: the hook timer governs the whole request, its write included. A plugin that
-/// answers from the head of a request and then stops reading leaves the host's write blocked
-/// on a full pipe: the answer does not end the call, the missed write is a timeout that tears
-/// the connection down, and the reservation comes back with the call. The reader's reply seam
-/// shows that the host did receive the answer before the call ended.
+/// Section 6.3: the hook timer governs the whole request, its write included, so an answer
+/// that arrives before the request is written does not end the call. A plugin that answers
+/// from the head of a request and then stops reading leaves the host's write blocked on a full
+/// pipe. The reader's reply seam sees every reply, `initialize` included, so the test waits
+/// for the binary request's own id there: the host has the answer while the call still waits
+/// for the write. The test then kills the plugin, which ends the write, and the call ends with
+/// the plugin's exit, not with the answer. The hook timer is far longer than any of this.
 #[test]
-fn an_answer_before_the_request_is_written_waits_for_the_write_under_the_hook_timer() {
+fn an_answer_before_the_request_is_written_waits_for_the_write() {
     let budget = Arc::new(InFlightBudget::new(16 << 20));
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let script = json!({"early_reply": {"outcome": "empty"}});
     let o = overrides(&hooks, 4 << 20, &script);
-    let (received_tx, received_rx) = mpsc::channel();
-    let received_tx = Mutex::new(received_tx);
+    let (replied_tx, replied_rx) = mpsc::channel();
     let config = HostConfig {
         binary_budget: Arc::clone(&budget),
-        reply_hook: Some(DrainHook::new(move || {
-            let _ = received_tx.lock().unwrap().send(());
+        reply_hook: Some(ReadHook::new(move |id| {
+            let _ = replied_tx.send(id);
         })),
+        timeouts: Timeouts {
+            hook: LONG,
+            cancel_grace: LONG,
+            ..tight().timeouts
+        },
         ..tight()
     };
-    let run = start_with("binary-early", "ok", declaration(hooks, &[]), &o, &config);
-    // Red for review round 5: the seam fires for every reply, so a receipt after the call
-    // proves nothing unless it is the binary request's own reply.
-    assert_eq!(
-        received_rx.try_recv(),
-        Err(mpsc::TryRecvError::Empty),
-        "no reply reached the seam before the binary call"
-    );
-    // Far more than a pipe holds, so the write cannot finish while the plugin does not read.
-    let reply = extract(&run, &vec![7_u8; 2 << 20]);
-    let held = budget.held();
-    assert_eq!(
-        received_rx.try_recv(),
-        Ok(()),
-        "the host received the early answer"
-    );
+    let decl = declaration(hooks, &[]);
+    let run = Arc::new(start_with("binary-early", "ok", decl, &o, &config));
+    let at_start: Vec<u64> = replied_rx.try_iter().collect();
     assert!(
-        matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
+        !at_start.is_empty(),
+        "the initialize reply reached the seam"
+    );
+    let (tx, rx) = mpsc::channel();
+    let caller = Arc::clone(&run);
+    thread::spawn(move || {
+        // Far more than a pipe holds, so the write cannot finish while the plugin does not read.
+        let reply = extract(&caller, &vec![7_u8; 2 << 20]);
+        let _ = tx.send((reply, budget.held()));
+    });
+    let answered = replied_rx
+        .recv_timeout(NO_HANG)
+        .expect("the host received an answer during the call");
+    // The plugin writes its process id and the request id before it answers.
+    let file = fs::read_to_string(&run.pidfile).unwrap();
+    let [pid, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
+    let id: u64 = id.parse().unwrap();
+    assert_eq!(answered, id, "the answer is the binary request's own");
+    assert!(!at_start.contains(&id), "{at_start:?}");
+    assert_eq!(
+        rx.try_recv().err(),
+        Some(mpsc::TryRecvError::Empty),
+        "the answer does not end the call while the write is blocked"
+    );
+    end(&[pid.parse().unwrap()]);
+    let (reply, held) = rx
+        .recv_timeout(NO_HANG)
+        .expect("the kill ends the write and the call");
+    assert!(
+        matches!(&reply, Err(PluginError::Exited { .. })),
         "{reply:?}"
     );
     assert_eq!(held, 0, "the reservation came back with the call");
     assert_eq!(
-        run.plugin.failure().map(|e| e.slopvac_code()),
-        Some("plugin-timeout"),
+        run.plugin.failure(),
+        reply.err(),
         "the connection is torn down"
     );
 }

@@ -145,8 +145,9 @@ impl Default for RunCaps {
     }
 }
 
-/// Test seam: called by the standard error reader with the plugin's running
-/// byte count, after each read and before the read is charged.
+/// Test seam: called with a number. The standard error reader passes the plugin's running
+/// byte count, after each read and before the read is charged; the reply seam passes a
+/// request id.
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct ReadHook(Arc<dyn Fn(u64) + Send + Sync>);
@@ -268,11 +269,12 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub binary_reserved_hook: Option<DrainHook>,
-    /// Test seam: called by the reader once it has matched a reply to its waiting request,
-    /// just before it hands the reply over. A production build has no such field.
+    /// Test seam: called by the reader with the id of a request once it has matched the reply
+    /// to that waiting request, just before it hands the reply over. A production build has no
+    /// such field.
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
-    pub reply_hook: Option<DrainHook>,
+    pub reply_hook: Option<ReadHook>,
 }
 
 impl Default for HostConfig {
@@ -452,7 +454,7 @@ struct Shared {
     shutdown_request_hook: Option<DrainHook>,
     release_hook: Option<DrainHook>,
     #[cfg(any(test, feature = "test-support"))]
-    reply_hook: Option<DrainHook>,
+    reply_hook: Option<ReadHook>,
     /// The end that failed the waiting requests during shutdown. Set and read under the
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
@@ -590,6 +592,15 @@ impl Shared {
         self.tear_down_after_exit();
     }
 
+    /// A write to standard input failed: the plugin closed it, or the pipe broke. Outside
+    /// shutdown that ends the connection as the end of standard output does, kill included,
+    /// and an end already recorded stays. During shutdown `Plugin::shutdown` owns the end.
+    fn on_write_failed(&self) {
+        if !self.shutting_down.load(Ordering::SeqCst) {
+            self.on_stream_end();
+        }
+    }
+
     /// A frame has started, stopped short and stayed silent for `limit`,
     /// with no request in flight (plugin-protocol.md section 6.3). Inside a
     /// request the request's deadline covers the silence.
@@ -632,7 +643,7 @@ impl Shared {
             Some(p) => {
                 #[cfg(any(test, feature = "test-support"))]
                 if let Some(hook) = &self.reply_hook {
-                    hook.call();
+                    (hook.0)(id);
                 }
                 let _ = p.reply.try_send((Instant::now(), reply));
                 Ok(true)
@@ -1032,14 +1043,12 @@ impl Conn {
             return Err(e);
         }
         let wake = wait_for(&reply_rx, &cancel_rx, deadline);
-        // At the deadline the write comes first (section 6.3). A write still blocked ends with
-        // a kill now: a cancel frame would only queue behind it, and the cancel grace would
-        // keep the connection and the reservation past the hook timer.
-        let at_deadline = match (&wake, &receipt) {
-            (Wake::Deadline, Some(receipt)) => Some(receipt.written_by(deadline)),
-            _ => None,
-        };
-        if let Some(e) = at_deadline.and_then(|state| self.write_failure(state)) {
+        // At the deadline and at an explicit cancel the write comes first (section 6.3). A write
+        // still blocked then ends with a kill now: a cancel frame would only queue behind it,
+        // and the cancel grace would keep the connection and the reservation past the hook
+        // timer.
+        let checked = receipt.as_ref().and_then(|r| r.at_wake(&wake, deadline));
+        if let Some(e) = checked.and_then(|state| self.write_failure(state)) {
             lock(&self.shared.pending).remove(&id.get());
             return Err(e);
         }
@@ -1063,7 +1072,7 @@ impl Conn {
         };
         match receipt {
             Some(receipt) => {
-                let state = at_deadline.unwrap_or_else(|| receipt.written_by(deadline));
+                let state = checked.unwrap_or_else(|| receipt.written_by(deadline));
                 self.confirm_written(state, reply)
             }
             None => reply,
@@ -1792,10 +1801,12 @@ struct Written {
 }
 
 impl Written {
-    /// The frame is written: give the reservation back and tell the caller when.
+    /// The frame is written: stamp the time, tell the caller, then give the reservation back.
+    /// The release takes the budget's lock, which every binary request shares, so a stamp
+    /// taken after it could make a write that finished in time look late.
     fn finish(self) {
-        lock(&self.held).take();
         let _ = self.done.try_send(Instant::now());
+        lock(&self.held).take();
     }
 }
 
@@ -1826,6 +1837,17 @@ impl WriteReceipt {
             Ok(at) if at <= deadline => WriteState::InTime,
             Ok(_) | Err(RecvTimeoutError::Timeout) => WriteState::Missed,
             Err(RecvTimeoutError::Disconnected) => WriteState::Failed,
+        }
+    }
+
+    /// Whether the frame was written when `wake` ended the caller's wait, for the wakes that
+    /// the write decides: the deadline, and an explicit cancel, which finds the write as it
+    /// stands then. A reply leaves the write to [`written_by`](Self::written_by).
+    fn at_wake(&self, wake: &Wake, deadline: Instant) -> Option<WriteState> {
+        match wake {
+            Wake::Deadline => Some(self.written_by(deadline)),
+            Wake::Cancel => Some(self.written_by(Instant::now().min(deadline))),
+            Wake::Reply(_) | Wake::Late(_) => None,
         }
     }
 }
@@ -2033,6 +2055,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         cfg.caps.wall_clock,
         cfg.timeouts.stalled_frame,
     );
+    let writer = Arc::clone(&shared);
     thread::spawn(move || {
         let mut stdin = stdin;
         // Each frame goes once the writer writes it. A binary frame first gives its reservation
@@ -2044,6 +2067,9 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
                 .and_then(|()| stdin.flush())
                 .is_err()
             {
+                // The end is latched while the frame and its receipt still exist, so a caller
+                // that waits on the write finds that end, not a closed connection.
+                writer.on_write_failed();
                 break;
             }
             if let Some(written) = frame.written {
