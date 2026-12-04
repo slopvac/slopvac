@@ -1769,7 +1769,7 @@ mod tests {
         /// `61993 0 4294967295 Z+ ...`. The table leaves it out too.
         #[test]
         fn a_zombie_reaped_while_its_row_is_read_is_left_out_of_the_table() {
-            for state in ["Z+", "Z", "Zs"] {
+            for state in ["Z+", "Z", "Zs", "Z<", "ZNLsl+", "X+"] {
                 let text = format!("1 0 1 Ss {ROW}\n61993       0 4294967295 {state}  {ROW}\n");
                 let t = parse_table(text.as_bytes()).unwrap_or_else(|| panic!("{state}"));
                 assert_eq!(t.keys().copied().collect::<Vec<_>>(), [1], "{state}");
@@ -1788,6 +1788,10 @@ mod tests {
                 format!("0 0 4294967295 Z {ROW}"),
                 format!("5 0 4294967295 S {ROW}"),
                 format!("5 0 4294967295 R+ {ROW}"),
+                format!("5 0 4294967295 Z? {ROW}"),
+                format!("5 0 4294967295 Zx {ROW}"),
+                format!("5 0 4294967295 Z+x {ROW}"),
+                format!("5 0 4294967295 X? {ROW}"),
                 "5 0 4294967295 Z+ Sat Nov 14 23:00:07".to_owned(),
             ] {
                 let text = format!("{good}\n{bad}\n");
