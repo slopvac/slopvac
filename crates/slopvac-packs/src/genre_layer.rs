@@ -1,9 +1,11 @@
 //! A genre as a layer of the config stack.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 use slopvac_config::tree::{LineIndex, Node};
 use slopvac_config::{ConfigLayer, Setting, located_source};
-use slopvac_context::{Budget, CategorySettings, GenreSpec};
+use slopvac_context::{Budget, CategorySettings, GenreSpec, RuleLevel};
 use slopvac_model::PackId;
 
 /// The file name shown in provenance for a pack file: `plugin:<id>/<path>`.
@@ -64,6 +66,30 @@ pub(crate) fn foreign_keys(pack: &PackId, genre: &GenreFile) -> Vec<String> {
     qualified_settings(pack, "", genre)
         .iter()
         .filter_map(|s| ignored_key(pack, s))
+        .collect()
+}
+
+/// The rule levels of a genre that `pack` supplies, each key qualified to its pack, without the
+/// keys that [`settings`] leaves out. The compiled genre carries these, so the levels the engine
+/// gives a document of the genre are the ones the genre may set (threat-model.md, X6).
+pub(crate) fn owned_rules(
+    pack: &PackId,
+    rules: &BTreeMap<String, RuleLevel>,
+) -> BTreeMap<String, RuleLevel> {
+    rules
+        .iter()
+        .filter_map(|(rule, level)| {
+            let mut setting = Setting::bare(
+                ConfigLayer::Genre,
+                &["rules", rule.as_str()],
+                json!(level.as_str()),
+            );
+            setting.qualify_to(pack.as_str());
+            if ignored_key(pack, &setting).is_some() {
+                return None;
+            }
+            setting.path.pop().map(|key| (key, *level))
+        })
         .collect()
 }
 

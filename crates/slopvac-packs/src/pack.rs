@@ -438,7 +438,11 @@ impl LoadedPack {
             }
             if origin != Source::Core {
                 let id = manifest.id.as_str();
-                let built = compile_genre(&spec, id, &mut *reader.budget, (&path, &text))?;
+                // The engine reads a genre's rule levels from the compiled genre, so it carries
+                // only the levels its plugin may set.
+                let mut owned = spec.clone();
+                owned.rules = crate::genre_layer::owned_rules(&manifest.id, &spec.rules);
+                let built = compile_genre(&owned, id, &mut *reader.budget, (&path, &text))?;
                 compiled_genres.push(built);
             }
             let root =
