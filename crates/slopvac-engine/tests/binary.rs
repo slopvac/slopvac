@@ -810,18 +810,170 @@ fn a_drawio_png_finding_matches_the_text_path_for_its_label() {
     assert_eq!(key(&binary), key(&plain));
 }
 
-#[test]
-fn excalidraw_and_plantuml_pngs_have_no_extractor_yet() {
-    let excalidraw: &[u8] = include_bytes!(
-        "../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png"
-    );
-    let err = detect("board.excalidraw.png", excalidraw).unwrap_err();
-    assert_eq!(
-        err,
-        EngineError::Unsupported {
-            format: Some("excalidraw-png")
+const EXCALIDRAW_SMILEY: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png");
+const PLANTUML_ITXT: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png");
+const PLANTUML_ZTXT: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2018.8-ztxt-hello.png");
+const EXCALIDRAW_KEYWORD: &str = "application/vnd.excalidraw+json";
+
+/// The `(label, segment, start, end)` of each finding of a diagram PNG.
+fn labelled(doc: &Document) -> Vec<(String, String, usize, usize)> {
+    doc.findings
+        .iter()
+        .map(|f| {
+            let o = f.origin.as_ref().expect("a diagram finding has an origin");
+            (
+                o.label().as_str().to_owned(),
+                o.segment().as_str().to_owned(),
+                o.range().start(),
+                o.range().end(),
+            )
+        })
+        .collect()
+}
+
+/// The CRC-32 of a PNG chunk.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
+    }
+    !crc
+}
+
+fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let mut checked = kind.to_vec();
+    checked.extend_from_slice(data);
+    out.extend_from_slice(&crc32(&checked).to_be_bytes());
+    out
+}
+
+/// A PNG with one `tEXt` chunk of `keyword` and `value`.
+fn png_with_text(keyword: &str, value: &str) -> Vec<u8> {
+    let mut text = keyword.as_bytes().to_vec();
+    text.push(0);
+    text.extend_from_slice(value.as_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    out.extend(png_chunk(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]));
+    out.extend(png_chunk(b"tEXt", &text));
+    out.extend(png_chunk(b"IDAT", b"pixels"));
+    out.extend(png_chunk(b"IEND", &[]));
+    out
+}
+
+#[test]
+fn an_excalidraw_png_lints_its_text_element_with_its_origin() {
+    let rules = [tokens("smile", "\u{1f600}", &json!({}))];
+    let (doc, _) = engine(&rules)
+        .lint_binary(&BinaryInput::new("board.excalidraw.png", EXCALIDRAW_SMILEY))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(doc.findings.len(), 1);
+    let origin = doc.findings[0].origin.as_ref().unwrap();
+    assert_eq!(
+        origin.label().as_str(),
+        "excalidraw/text[cNkxk0RfgJPpJRdvC2LDL]"
     );
+    assert_eq!(
+        origin.locator().as_str(),
+        "excalidraw/text[cNkxk0RfgJPpJRdvC2LDL]"
+    );
+    assert_eq!((origin.range().start(), origin.range().end()), (0, 4));
+}
+
+#[test]
+fn a_plantuml_png_lints_its_message_and_note_whatever_its_chunk_type() {
+    let rules = [
+        tokens("greet", "Hello", &json!({})),
+        tokens("note", "note", &json!({})),
+    ];
+    for (name, bytes) in [("itxt", PLANTUML_ITXT), ("ztxt", PLANTUML_ZTXT)] {
+        let (doc, _) = engine(&rules)
+            .lint_binary(&BinaryInput::new("figure.png", bytes))
+            .unwrap();
+        assert_eq!(doc.unchecked.len(), 0, "{name}: {:?}", doc.unchecked);
+        assert_eq!(
+            labelled(&doc),
+            [
+                (
+                    "plantuml.sequence/message[Alice -> Bob]".to_owned(),
+                    "s1".to_owned(),
+                    0,
+                    5
+                ),
+                (
+                    "plantuml.sequence/note[note]".to_owned(),
+                    "s2".to_owned(),
+                    2,
+                    6
+                ),
+            ],
+            "{name}"
+        );
+        assert_eq!(doc.words, 4, "{name}: Hello there, A note");
+    }
+}
+
+#[test]
+fn detection_names_each_diagram_png_by_suffix_or_by_sniffing() {
+    // A resolved stub takes the format over, so a finding from it proves the format.
+    let cases: [(&str, &[u8], BinaryFormat); 4] = [
+        (
+            "board.excalidraw.png",
+            EXCALIDRAW_SMILEY,
+            BinaryFormat::ExcalidrawPng,
+        ),
+        ("figure.png", EXCALIDRAW_SMILEY, BinaryFormat::ExcalidrawPng),
+        ("figure.png", PLANTUML_ITXT, BinaryFormat::PlantumlPng),
+        ("figure.png", PLANTUML_ZTXT, BinaryFormat::PlantumlPng),
+    ];
+    for (path, bytes, format) in cases {
+        let engine = engine(&[dull()])
+            .with_resolved_binary_extractor(
+                format,
+                Box::new(Stub {
+                    formats: vec![format],
+                    reply: extracted(vec![segment("p[1]", "We leverage.")]),
+                }),
+            )
+            .unwrap();
+        let (doc, _) = engine.lint_binary(&BinaryInput::new(path, bytes)).unwrap();
+        assert_eq!(
+            origins(&doc),
+            [("s1".to_owned(), 3, 11)],
+            "{path} {format:?}"
+        );
+    }
+}
+
+#[test]
+fn two_plantuml_labels_of_one_logical_name_are_pinned_as_today() {
+    let source = "@startuml\nA -> B : hi\nA -> B : hi\n@enduml\n";
+    let bytes = png_with_text("plantuml", source);
+    let result = engine(&[dull()]).lint_binary(&BinaryInput::new("twice.png", &bytes));
+    let (doc, _) = result.unwrap();
+    assert_eq!(codes(&doc.unchecked), []);
+}
+
+#[test]
+fn two_excalidraw_elements_of_one_logical_name_are_pinned_as_today() {
+    let scene = r#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"x"},{"id":"a","type":"text","text":"y"}]}"#;
+    let bytes = png_with_text(EXCALIDRAW_KEYWORD, scene);
+    let result = engine(&[dull()]).lint_binary(&BinaryInput::new("dup.excalidraw.png", &bytes));
+    let (doc, _) = result.unwrap();
+    assert_eq!(codes(&doc.unchecked), []);
 }
 
 // --- Fix ---
