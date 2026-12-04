@@ -1132,7 +1132,9 @@ mod unix {
         Live(Entry),
         /// State `X`: the process has exited and the kernel is releasing it,
         /// so it can no longer fork, reap or be signalled. procps shows its
-        /// parent as 0 and its group as -1, printed as 4294967295.
+        /// parent as 0 and its group as -1, printed as 4294967295. procps
+        /// reads the state before the ids, so a zombie that its parent reaps
+        /// in between shows state `Z` with exactly those released ids.
         Exiting,
     }
 
@@ -1165,9 +1167,8 @@ mod unix {
             return None;
         }
         let pid = id(own).filter(|&p| p > 0)?;
-        if state.starts_with('X') {
-            let released = |s: &str| id(s).is_some() || s == "4294967295";
-            return (released(parent) && released(group)).then_some(Row::Exiting);
+        if let Some(gone) = released(state, parent, group) {
+            return gone.then_some(Row::Exiting);
         }
         Some(Row::Live(Entry {
             pid,
@@ -1176,6 +1177,20 @@ mod unix {
             stat: (*state).to_owned(),
             start: lstart.join(" "),
         }))
+    }
+
+    /// Whether a row shows a process being released, for a state `X` row and
+    /// a state `Z` row with the released ids; `None` for any other row.
+    fn released(state: &str, parent: &str, group: &str) -> Option<bool> {
+        const GONE: &str = "4294967295";
+        if state.starts_with('X') {
+            let ok = |s: &str| id(s).is_some() || s == GONE;
+            Some(ok(parent) && ok(group))
+        } else if state.starts_with('Z') && parent == "0" && group == GONE {
+            Some(true)
+        } else {
+            None
+        }
     }
 
     /// A process id in decimal digits only, within the range of `pid_t`.
