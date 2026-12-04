@@ -328,6 +328,10 @@ fn each_binary_error_code_fails_the_document_under_its_name(
 #[case::unsupported_media_type_null(
     with_unsupported(&json!({"part": "word/media/a.emf", "media_type": null}))
 )]
+#[case::unsupported_present_but_empty(json!({"entry": {"outcome": "extracted", "segments": [
+    {"part": "p", "locator": "l", "span": {"start": 0, "end": 2}, "text": "t",
+     "context": "prose", "role": "body"}
+], "unsupported": []}}))]
 fn a_malformed_outcome_is_invalid_plugin_output(#[case] script: Value) {
     let run = start_scripted("binary-malformed", &script);
     let reply = extract(&run, b"PK");

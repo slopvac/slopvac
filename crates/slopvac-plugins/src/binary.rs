@@ -123,8 +123,20 @@ struct WireRead {
     outcome: WireOutcome,
     #[serde(default)]
     segments: Vec<WireSegment>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_nonempty")]
     unsupported: Vec<WireUnsupported>,
+}
+
+/// A present `unsupported` key holds at least one entry (`minItems: 1` in the published
+/// `BinaryExtractResult`). Only a missing key, through `#[serde(default)]`, gives an empty list.
+fn present_nonempty<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<WireUnsupported>, D::Error> {
+    let entries = Vec::<WireUnsupported>::deserialize(d)?;
+    if entries.is_empty() {
+        return Err(serde::de::Error::invalid_length(0, &"at least one entry"));
+    }
+    Ok(entries)
 }
 
 impl From<WireRead> for Extraction {
