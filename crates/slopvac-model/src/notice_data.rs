@@ -14,6 +14,7 @@ use crate::NoticeError;
 use crate::report::Count;
 use crate::schema::{absent_not_null, if_then};
 use crate::values::present;
+use crate::whole::{present_whole, whole};
 
 const RULE_KIND_NOT_IMPLEMENTED: &str = "rule-kind-not-implemented";
 const RULE_STYLE_NOT_IMPLEMENTED: &str = "rule-style-not-implemented";
@@ -107,7 +108,7 @@ pub struct DiagramUncheckedNoticeData {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub line: Option<NonZeroUsize>,
@@ -120,6 +121,7 @@ pub struct BudgetNoticeData {
     /// Name of the cap that was reached.
     pub budget: String,
     /// Value of the cap: a count, or a number of bytes, as the cap name says.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub limit: u64,
 }
@@ -134,6 +136,7 @@ pub struct PathBudgetNoticeData {
     /// Name of the budget that was passed. The list of names grows in 3.x.
     pub budget: String,
     /// Limit of the budget, in the unit that policies.md, section 1.9, gives for it.
+    #[serde(deserialize_with = "whole")]
     #[schemars(with = "Count")]
     pub limit: u64,
     /// The document or config file at which the budget tripped, as the report shows it:
@@ -151,7 +154,7 @@ pub struct UnknownRuleNoticeData {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub line: Option<NonZeroUsize>,
@@ -159,7 +162,7 @@ pub struct UnknownRuleNoticeData {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present"
+        deserialize_with = "present_whole"
     )]
     #[schemars(transform = absent_not_null)]
     pub column: Option<NonZeroUsize>,
@@ -393,6 +396,7 @@ pub struct ItemLocation {
 #[derive(Deserialize)]
 struct ItemLocationFields {
     role: ItemRole,
+    #[serde(deserialize_with = "whole")]
     line: NonZeroUsize,
 }
 

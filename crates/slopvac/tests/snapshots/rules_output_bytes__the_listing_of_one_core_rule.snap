@@ -336,6 +336,16 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
       ],
       "title": "Project terms",
       "weight": 1.0
+    },
+    {
+      "description": "Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on Mermaid, PlantUML, Excalidraw and draw.io sources and on fenced Mermaid and PlantUML blocks.",
+      "id": "diagram",
+      "plugin": "core",
+      "recommended_for": [
+        "consumer"
+      ],
+      "title": "Diagram labels",
+      "weight": 1.0
     }
   ],
   "plugin": "core",

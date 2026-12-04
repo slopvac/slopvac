@@ -32,6 +32,7 @@ pub mod offline;
 mod onboard;
 pub mod output;
 pub mod owners;
+mod plugin_author;
 mod plugin_loader;
 mod preflight;
 pub mod redact;
@@ -47,6 +48,7 @@ pub mod stdin;
 pub mod summary;
 mod update_notice;
 pub mod versions;
+pub mod workflow_stderr;
 
 pub use env::{Env, SystemEnv};
 pub use migrate_lint::MigrateConfigure;

@@ -4,17 +4,17 @@
 //! converted to v3 category files (the `slopvac-rules` test fixtures). The swap
 //! bead replaces this module with the real pack loader.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_config::Presets;
 use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::locale::spelling_rules;
-use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings};
-use slopvac_model::PackId;
+use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings, diagram_rule_set};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
+use slopvac_model::{CategoryName, PackId};
 use slopvac_packs::{Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
@@ -32,7 +32,7 @@ pub(crate) use not_applied::{
     MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
     notice as content_notice,
 };
-pub(crate) use synced::RunPlugins;
+pub(crate) use synced::{Refused, RunPlugins};
 
 const FILES: [(&str, &str); 26] = [
     (
@@ -141,16 +141,38 @@ const FILES: [(&str, &str); 26] = [
     ),
 ];
 
-/// Load the core rules.
+/// What a command does with the rules. It decides how the core patterns compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// The command runs the engine over documents (`lint`, `fix`, `lsp`, `migrate`): core
+    /// patterns compile for the PCRE2 JIT, which matches several times faster.
+    Match,
+    /// The command lists or describes rules and matches no text (`rules`, `explain`, `inspect`,
+    /// `reference`, `lint --explain-config`): patterns compile for the interpreter alone,
+    /// because JIT code adds about 6 MB to peak memory.
+    Describe,
+}
+
+impl Purpose {
+    /// The compile options of this purpose.
+    fn options(self) -> CompileOptions {
+        CompileOptions {
+            jit: self == Self::Match,
+            ..CompileOptions::default()
+        }
+    }
+}
+
+/// Load the core rules for `purpose`.
 ///
 /// # Errors
 /// `rules-unavailable` when an embedded file fails to load.
-pub fn core() -> Result<RuleSet, CliError> {
+pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
     let pack = PackId::new(CORE_PACK).expect("core is a valid plugin id");
     let sources = FILES
         .iter()
         .map(|(name, text)| (PathBuf::from(name), (*text).to_owned()));
-    RuleSet::from_sources(&pack, sources, &CompileOptions::default()).map_err(|err| {
+    RuleSet::from_sources(&pack, sources, &purpose.options()).map_err(|err| {
         RuleCatalogError::RulesUnavailable {
             detail: err.to_string(),
         }
@@ -158,14 +180,33 @@ pub fn core() -> Result<RuleSet, CliError> {
     })
 }
 
-/// The generated spelling rule of `choice`, built over `core`, or `None` for `und`.
-fn spelling_set(core: &RuleSet, choice: &Spelling) -> Result<Option<RuleSet>, CliError> {
+/// The experimental diagram rules, as the core category `diagram`. They ship off
+/// ([`Catalog::off_by_default`]).
+///
+/// # Errors
+/// `rules-unavailable` when the shipped pack fails to load.
+fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
+    diagram_rule_set(core).map_err(|err| {
+        RuleCatalogError::RulesUnavailable {
+            detail: err.to_string(),
+        }
+        .into()
+    })
+}
+
+/// The generated spelling rule of `choice`, built over `core` for `purpose`, or `None` for
+/// `und`.
+fn spelling_set(
+    core: &RuleSet,
+    choice: &Spelling,
+    purpose: Purpose,
+) -> Result<Option<RuleSet>, CliError> {
     spelling_rules(
         core.pack(),
         core,
         choice.tag(),
         choice.allow(),
-        &CompileOptions::default(),
+        &purpose.options(),
     )
     .map_err(|err| {
         RuleCatalogError::RulesUnavailable {
@@ -181,11 +222,13 @@ fn spelling_set(core: &RuleSet, choice: &Spelling) -> Result<Option<RuleSet>, Cl
 struct SpellingSlot {
     at: usize,
     choice: Spelling,
+    purpose: Purpose,
     built: Mutex<HashMap<Spelling, Arc<RuleSet>>>,
 }
 
-/// Every rule set a run knows: the core rules, the term-casing rules, the spelling rule of
-/// the default locale and the rules of the synced plugins the run's config lists. Config
+/// Every rule set a run knows: the core rules, the term-casing rules, the experimental
+/// diagram rules, the spelling rule of the default locale and the rules of the synced plugins
+/// the run's config lists. Config
 /// validation, the effective-severity commands and the engine all read the same catalogue,
 /// and every engine of a run shares its sets. An engine whose documents use another locale or
 /// other `terms.allow` words gets that spelling rule in place of the default one
@@ -203,6 +246,7 @@ pub struct Catalog {
     /// loaded, so the engines use their built-in ones.
     context: Option<RunContext>,
     spelling: Option<Box<SpellingSlot>>,
+    off_by_default: BTreeSet<CategoryName>,
 }
 
 /// The genres and taggers of a run with synced plugins. Every engine of the run shares them.
@@ -281,39 +325,60 @@ pub(crate) fn engine(
 }
 
 impl Catalog {
-    /// Load the core and term-casing rules and the spelling rule of the default locale.
+    /// Load the core and term-casing rules, the experimental diagram rules and the spelling
+    /// rule of the default locale, for a command that describes rules
+    /// ([`Purpose::Describe`]). The diagram rules ship off.
     ///
     /// # Errors
-    /// `rules-unavailable` when an embedded file or the spelling rule fails to load, and
-    /// `engine-unavailable` when the term-casing pack does not.
+    /// `rules-unavailable` when an embedded file, the diagram pack or the spelling rule fails
+    /// to load, and `engine-unavailable` when the term-casing pack does not.
     pub fn load() -> Result<Self, CliError> {
+        Self::load_for(Purpose::Describe)
+    }
+
+    /// Load the core and term-casing rules and the spelling rule of the default locale, for
+    /// `purpose`.
+    ///
+    /// # Errors
+    /// As [`Catalog::load`].
+    pub fn load_for(purpose: Purpose) -> Result<Self, CliError> {
         #[cfg(test)]
         loads::count();
-        let core = core()?;
+        let core = core(purpose)?;
         let choice = Spelling::default();
-        let spelling = spelling_set(&core, &choice)?;
+        let spelling = spelling_set(&core, &choice, purpose)?;
+        let diagrams = diagrams(core.pack())?;
+        let off_by_default = diagrams
+            .categories()
+            .iter()
+            .map(|c| CategoryName::of(diagrams.pack(), c.id()))
+            .collect();
         let mut sets = vec![
             Arc::new(core),
             Arc::new(crate::lint_terms::casing_rule_set()?),
+            Arc::new(diagrams),
         ];
         let spelling = spelling.map(|set| {
             sets.push(Arc::new(set));
             Box::new(SpellingSlot {
                 at: sets.len() - 1,
                 choice,
+                purpose,
                 built: Mutex::new(HashMap::new()),
             })
         });
         Ok(Self {
             sets,
             spelling,
+            off_by_default,
             content_not_applied: Vec::new(),
             settings_ignored: Vec::new(),
             context: None,
         })
     }
 
-    /// Load the core and term-casing rules, then the rules of the synced plugins in `plugins`.
+    /// Load the core and term-casing rules for `purpose`, then the rules of the synced plugins
+    /// in `plugins`.
     /// A plugin tagger may not emit a tag in `reserved`, the context tags that the run's
     /// genres declare, and a plugin rule may not take the local id of a built-in rule, the
     /// term-casing rules included.
@@ -321,10 +386,13 @@ impl Catalog {
     /// # Errors
     /// As [`Catalog::load`], and the refusal of a plugin that does not load, under its own
     /// code.
-    pub(crate) fn load_with(plugins: &RunPlugins, reserved: &[String]) -> Result<Self, CliError> {
-        let mut catalog = Self::load()?;
-        let built_in: Vec<&RuleSet> = catalog.sets.iter().map(AsRef::as_ref).collect();
-        let synced = plugins.load(reserved, &built_in)?;
+    pub(crate) fn load_with(
+        plugins: &RunPlugins,
+        reserved: &[String],
+        purpose: Purpose,
+    ) -> Result<Self, CliError> {
+        let mut catalog = Self::load_for(purpose)?;
+        let synced = plugins.load(reserved, &catalog.built_in())?;
         catalog.sets.extend(synced.sets);
         catalog.content_not_applied = synced.not_applied;
         catalog.settings_ignored = synced.ignored;
@@ -332,16 +400,53 @@ impl Catalog {
         Ok(catalog)
     }
 
-    /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule.
+    /// The rule sets of this catalogue, the core first. In a catalogue from
+    /// [`Catalog::load`] these are the built-in rules that a plugin rule may not share a local
+    /// id with.
+    pub(crate) fn built_in(&self) -> Vec<&RuleSet> {
+        self.sets.iter().map(AsRef::as_ref).collect()
+    }
+
+    /// Load the synced plugins in `plugins` against this catalogue's rules, as
+    /// [`Catalog::load_with`] does, and keep nothing.
+    ///
+    /// # Errors
+    /// The refusal of a plugin that does not load, under its own code, with its typed cause.
+    pub(crate) fn check_plugins(
+        &self,
+        plugins: &RunPlugins,
+        reserved: &[String],
+    ) -> Result<(), Refused> {
+        plugins.load_typed(reserved, &self.built_in()).map(drop)
+    }
+
+    /// A catalogue over `sets`, the first being the core rules. It holds no spelling rule,
+    /// and every rule ships at the level of its definition.
     #[must_use]
     pub fn from_sets<S: Into<Arc<RuleSet>>>(sets: Vec<S>) -> Self {
         Self {
             sets: sets.into_iter().map(Into::into).collect(),
             spelling: None,
+            off_by_default: BTreeSet::new(),
             content_not_applied: Vec::new(),
             settings_ignored: Vec::new(),
             context: None,
         }
+    }
+
+    /// This catalogue with `off` as the categories whose rules ship off.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn with_off_by_default(mut self, off: BTreeSet<CategoryName>) -> Self {
+        self.off_by_default = off;
+        self
+    }
+
+    /// The categories whose rules ship off: the experimental diagram rules. Only a config
+    /// `categories` or `rules` entry turns one on.
+    #[must_use]
+    pub fn off_by_default(&self) -> &BTreeSet<CategoryName> {
+        &self.off_by_default
     }
 
     /// The rule sets for an engine whose documents use `choice`: the shared sets, with the
@@ -363,7 +468,7 @@ impl Catalog {
         let set = if let Some(set) = built.get(choice) {
             Arc::clone(set)
         } else {
-            let Some(set) = spelling_set(&self.sets[0], choice)? else {
+            let Some(set) = spelling_set(&self.sets[0], choice, slot.purpose)? else {
                 return Ok(sets);
             };
             let set = Arc::new(set);
@@ -574,5 +679,82 @@ pub(crate) mod loads {
     /// The loads since the last call.
     pub(crate) fn take() -> usize {
         LOADS.with(|n| n.replace(0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Catalog, Purpose};
+
+    /// The ids of the lexical rules of `catalog` on the JIT, then those on the interpreter,
+    /// then those whose JIT was skipped for a variable-length lookbehind.
+    fn jit_split(catalog: &Catalog) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let mut jit = Vec::new();
+        let mut interpreted = Vec::new();
+        let mut skipped = Vec::new();
+        for set in catalog.sets() {
+            for rule in set
+                .categories()
+                .iter()
+                .flat_map(super::LoadedCategory::rules)
+            {
+                if let Some(m) = rule.matcher() {
+                    let id = rule.id().to_string();
+                    if m.jit_skipped_for_lookbehind() {
+                        skipped.push(id.clone());
+                    }
+                    if m.is_jit() {
+                        jit.push(id);
+                    } else {
+                        interpreted.push(id);
+                    }
+                }
+            }
+        }
+        (jit, interpreted, skipped)
+    }
+
+    /// `rules`, `explain`, `inspect` and `reference` load through `Catalog::load`: their rules
+    /// carry no JIT code, so they keep the memory budget they had before the JIT.
+    #[test]
+    fn the_catalogue_of_a_listing_command_has_no_jit_code() {
+        let (jit, interpreted, skipped) = jit_split(&Catalog::load().expect("the rules load"));
+        assert!(!interpreted.is_empty(), "the core rules have lexical rules");
+        assert!(jit.is_empty(), "listing rules on the JIT: {jit:?}");
+        assert!(
+            skipped.is_empty(),
+            "no JIT asked for, none skipped: {skipped:?}"
+        );
+    }
+
+    /// `lint`, `fix`, `lsp` and `migrate` load for matching: every core pattern runs on the
+    /// JIT where the target has one, except those with a variable-length lookbehind, which
+    /// `slopvac-pcre2` keeps on the interpreter because PCRE2's JIT disagrees with it there
+    /// (slopvac-8l4.3.99). PCRE2's own probe decides the set, so it is derived, not listed.
+    #[test]
+    fn the_catalogue_of_a_matching_command_runs_the_core_patterns_on_the_jit() {
+        let has_jit = slopvac_text::Pattern::with_jit("a", false, true)
+            .expect("a trivial pattern compiles")
+            .is_jit();
+        let (jit, mut interpreted, mut skipped) =
+            jit_split(&Catalog::load_for(Purpose::Match).expect("the rules load"));
+        assert!(
+            !skipped.is_empty() && skipped.len() < jit.len() + interpreted.len(),
+            "some, not all, core rules have a variable-length lookbehind: {skipped:?}"
+        );
+        assert!(
+            !jit.iter().any(|id| skipped.contains(id)),
+            "a skipped rule has JIT code: {skipped:?}"
+        );
+        if has_jit {
+            interpreted.sort();
+            skipped.sort();
+            assert_eq!(
+                interpreted, skipped,
+                "core rules off the JIT must be exactly the skipped ones"
+            );
+        } else {
+            assert!(jit.is_empty(), "JIT code on a target without one: {jit:?}");
+        }
     }
 }

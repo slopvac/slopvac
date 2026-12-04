@@ -355,6 +355,36 @@ fn tm44_limits_stop_bombs() {
 }
 
 #[test]
+fn a_raised_expanded_limit_stops_at_the_verification_ceiling_with_a_size_error() {
+    // One file of 257 MiB: past the 256 MiB a stored tree may hold. Each MiB is a gzip member
+    // of its own, so the archive stays small and is built once.
+    const MIB: usize = 1 << 20;
+    let store = Store::new("ceiling");
+    let mut a = gz(&header(b"big", b'0', 257 * MIB, 0o644, b""));
+    let chunk = gz(&vec![0u8; MIB]);
+    for _ in 0..257 {
+        a.extend_from_slice(&chunk);
+    }
+    a.extend(gz(&[0u8; 1024]));
+    let raised = Limits {
+        expanded_bytes: 1 << 30,
+        max_ratio: u64::MAX,
+        ..Limits::default()
+    };
+
+    let err = extract_targz(a.as_slice(), store.path(), raised).unwrap_err();
+
+    assert!(!matches!(err, ExtractError::Tampered { .. }), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains(&format!("expanded size exceeds {} bytes", 256 * MIB)),
+        "{err}"
+    );
+    assert_eq!(store.trees(), Vec::<String>::new());
+    assert_eq!(store.staging_entries(), 0);
+}
+
+#[test]
 fn tm45_a_truncated_archive_leaves_no_entry_and_old_staging_is_cleaned() {
     let store = Store::new("interrupt");
     let a = archive(&[file("a", &vec![7u8; 100_000]), file("b", b"2")]);

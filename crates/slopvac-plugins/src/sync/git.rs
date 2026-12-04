@@ -436,7 +436,7 @@ impl<'a> Git<'a> {
             .take()
             .ok_or_else(|| failed(messages::SyncPhrase::GitNoOutput.as_static()))?;
         let mut reader = BufReader::new(stdout);
-        let mut remaining = self.request.limits.expanded_bytes;
+        let mut remaining = self.request.limits.expanded_limit();
         let mut result = Ok(());
         for entry in entries {
             result = copy_blob(&mut reader, entry, &mut remaining, staged);
@@ -463,6 +463,7 @@ struct Entry {
 /// refused for expanding past the limit before a single blob is read.
 fn parse_tree(out: &[u8], limits: Limits) -> Result<Vec<Entry>, GitError> {
     let max_entries = limits.entries;
+    let max_bytes = limits.expanded_limit();
     let mut total = 0u64;
     let mut entries = Vec::new();
     for record in out.split(|&b| b == 0).filter(|r| !r.is_empty()) {
@@ -503,8 +504,8 @@ fn parse_tree(out: &[u8], limits: Limits) -> Result<Vec<Entry>, GitError> {
             .parse()
             .map_err(|_| failed(messages::SyncPhrase::GitLsTreeSize.as_static()))?;
         total = total.saturating_add(size);
-        if total > limits.expanded_bytes {
-            return Err(limit(messages::git_expands(limits.expanded_bytes)));
+        if total > max_bytes {
+            return Err(limit(messages::git_expands(max_bytes)));
         }
         entries.push(Entry {
             path,
@@ -811,6 +812,22 @@ mod tests {
             parse_tree(two.as_bytes(), limits),
             Err(GitError::Limit(_))
         ));
+    }
+
+    #[test]
+    fn a_raised_expanded_limit_stops_at_the_verification_ceiling() {
+        // Two blobs of 200 MiB: within a raised limit, past the 256 MiB a stored tree may hold.
+        let oid = "d".repeat(40);
+        let two = format!("100644 blob {oid} 209715200\ta\0100644 blob {oid} 209715200\tb\0");
+        let raised = Limits {
+            expanded_bytes: 1 << 30,
+            ..Limits::default()
+        };
+        let err = parse_tree(two.as_bytes(), raised).err();
+        assert!(
+            matches!(&err, Some(GitError::Limit(m)) if *m == messages::git_expands(256 << 20)),
+            "{err:?}"
+        );
     }
 
     /// What a stand-in `git` sees: its environment lines, then its arguments.

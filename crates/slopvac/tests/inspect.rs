@@ -49,11 +49,15 @@ fn json(args: &[&str]) -> Value {
     serde_json::from_str(&stdout(args)).expect("json output")
 }
 
-/// The category files `slopvac rules` lists: the converted core files and the term-casing
-/// pack, which the binary loads from the engine crate's data file.
+/// The category files `slopvac rules` lists: the converted core files, the term-casing pack,
+/// which the binary loads from the engine crate's data file, and the experimental diagram
+/// pack, which ships off.
 fn category_files() -> Vec<std::path::PathBuf> {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = vec![manifest.join("../slopvac-engine/data/terms-pack.json")];
+    let mut files = vec![
+        manifest.join("../slopvac-engine/data/terms-pack.json"),
+        manifest.join("../slopvac-diagrams/pack/diagram.json"),
+    ];
     for entry in std::fs::read_dir(manifest.join("../slopvac-rules/tests/fixtures/core-v3"))
         .expect("fixture dir")
     {
@@ -82,6 +86,13 @@ fn fixture_rules() -> Vec<(Vec<String>, String)> {
             .iter()
             .map(|g| g.as_str().expect("genre").to_owned())
             .collect();
+        // The diagram rules ship off, and `--genre` leaves out a category that ships off
+        // unless the genre names it. No built-in genre names `diagram`.
+        let genres = if v["id"] == "diagram" {
+            Vec::new()
+        } else {
+            genres
+        };
         for rule in v["rules"].as_array().expect("rules") {
             let kind = rule["match"]["kind"].as_str().expect("kind").to_owned();
             out.push((genres.clone(), kind));
@@ -408,7 +419,10 @@ fn a_bundled_style_changes_severities_and_names_the_style() {
     let (_dir, file) = config("schema_version = 3\nstyles = [\"google\"]\n");
     let v = rule_json(&["explain", "core:ste-punctuation.semicolon-used"], &file);
     assert_eq!(v["effective_severity"], "off");
-    assert_eq!(v["severity_from"], "style preset:google:22:1");
+    assert_eq!(
+        v["severity_from"],
+        "style plugin:core/styles/google.toml:22:1"
+    );
 }
 
 #[test]
@@ -434,6 +448,47 @@ fn the_profile_severity_shift_moves_rules_that_no_entry_names() {
         w["effective_severity"], "error",
         "results clamp at the ends"
     );
+}
+
+/// An inherited style level moves with the profile `severity_shift`, and `explain` shows the
+/// level that `lint` reports (slopvac-8l4.3.81). The `ste` style puts `ste-punctuation` at
+/// `suggestion` (the lowest shifted level, so -1 clamps there); no config entry names the semicolon rule, so the shift applies to the style level.
+#[test]
+fn a_style_level_is_shifted_by_the_profile_in_explain_and_lint() {
+    const SEMICOLON: &str = "core:ste-punctuation.semicolon-used";
+    for (shift, level) in [
+        (0, "suggestion"),
+        (1, "warning"),
+        (2, "error"),
+        (-1, "suggestion"),
+    ] {
+        let (_dir, file) = config(&format!(
+            "schema_version = 3\nstyles = [\"ste\"]\n\n[profile]\nname = \"normal\"\nseverity_shift = {shift}\n"
+        ));
+        let doc = file.with_file_name("doc.md");
+        std::fs::write(
+            &doc,
+            "# Title\n\nThe team ships on Friday; the docs follow.\n",
+        )
+        .unwrap();
+        let v = rule_json(&["explain", SEMICOLON], &file);
+        assert_eq!(v["effective_severity"], level, "explain, shift {shift}");
+        let out = slopvac()
+            .args(["lint", "--format", "json", "--config"])
+            .arg(&file)
+            .arg(&doc)
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+        let seen: Vec<&str> = report["documents"][0]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule_id"] == SEMICOLON)
+            .map(|f| f["severity"].as_str().unwrap())
+            .collect();
+        assert_eq!(seen, [level], "lint, shift {shift}");
+    }
 }
 
 #[test]
@@ -602,7 +657,10 @@ fn the_ste_style_lowers_a_rule_through_its_category() {
     let v = rule_json(&["explain", "core:ste-punctuation.semicolon-used"], &file);
     assert_eq!(v["severity"], "warning");
     assert_eq!(v["effective_severity"], "suggestion");
-    assert_eq!(v["severity_from"], "style preset:ste:12:21");
+    assert_eq!(
+        v["severity_from"],
+        "style plugin:core/styles/ste.toml:12:21"
+    );
 }
 
 #[test]

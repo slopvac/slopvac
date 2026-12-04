@@ -123,6 +123,32 @@ def test_both_jobs_pin_the_same_trivy_digests() -> None:
     assert install_step("trivy")["env"] == install_step("trivy-secret")["env"]
 
 
+def cache_warmer() -> dict:
+    data = yaml.safe_load((WORKFLOWS / "trivy-db-cache.yml").read_text())
+    return data["jobs"]["trivy-db"]
+
+
+def test_the_cache_warmer_installs_trivy_exactly_as_the_scan_jobs_do() -> None:
+    (install,) = [s for s in cache_warmer()["steps"] if s.get("name") == "Install Trivy"]
+    assert install["env"] == install_step("trivy")["env"]
+    assert install["run"] == install_step("trivy")["run"]
+
+
+def test_the_cache_warmer_saves_the_scan_jobs_key_and_scans_nothing() -> None:
+    steps = cache_warmer()["steps"]
+    runs = " ".join(str(s.get("run", "")) for s in steps)
+    assert "trivy fs" not in runs and "run_trivy.sh" not in runs
+    assert "bash scripts/ci/download_trivy_db.sh" in runs
+    script = (ROOT / "scripts/ci/download_trivy_db.sh").read_text()
+    assert "trivy image --download-db-only" in script
+    assert '--cache-dir "$temp/trivy-cache"' in script
+    assert "trivy fs" not in script
+    (warm,) = [s for s in steps if str(s.get("uses", "")).startswith("actions/cache@")]
+    (scan,) = [s for s in steps_of("trivy") if str(s.get("uses", "")).startswith("actions/cache@")]
+    assert warm["with"]["path"] == scan["with"]["path"]
+    assert warm["with"]["key"] == scan["with"]["key"]
+
+
 @pytest.mark.parametrize("job", JOBS)
 def test_no_step_sets_a_trivy_environment_variable(job: str) -> None:
     for step in steps_of(job):
@@ -338,6 +364,7 @@ def test_the_trivy_database_cache_steps_are_found() -> None:
     assert {w for w, _ in trivy_cache_paths()} == {
         "security.yml:trivy",
         "security.yml:trivy-secret",
+        "trivy-db-cache.yml:trivy-db",
     }
 
 

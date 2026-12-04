@@ -49,6 +49,15 @@ impl Mode {
         match matches.subcommand_name() {
             None => Self::Skip,
             Some(name) if SKIPPED.contains(&name) => Self::Skip,
+            // The authoring commands read a plugin in place and no project config, so a
+            // malformed config around the plugin does not stop them.
+            Some("plugins")
+                if matches
+                    .subcommand_matches("plugins")
+                    .is_some_and(crate::plugin_author::handles) =>
+            {
+                Self::Skip
+            }
             Some("report") => Self::Tolerant,
             Some("doctor") => Self::Report,
             Some(_) => Self::Strict,

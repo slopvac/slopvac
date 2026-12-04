@@ -12,6 +12,11 @@ use slopvac_messages::Kind;
     Kind::Text,
     "diagram checker returned a bad range: {reason}"
 )]
+#[case::binary_resolved_not_read(
+    "engine-binary-resolved-not-read",
+    Kind::Text,
+    "the extractor resolved for the {format} format does not list it, so it is not installed"
+)]
 #[case::tag_lookup(
     "engine-tag-lookup-budget",
     Kind::Text,

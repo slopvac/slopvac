@@ -5,6 +5,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod stderr_mode;
 mod support;
 
 use assert_cmd::Command;
@@ -24,6 +25,9 @@ fn slopvac() -> Command {
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
     ] {
+        cmd.env_remove(var);
+    }
+    for var in stderr_mode::TERMINAL_STDERR {
         cmd.env_remove(var);
     }
     cmd

@@ -140,6 +140,94 @@ pub(crate) enum DiagramPhrase {
     #[code("diagram-reason-text-element-empty")]
     #[text("text element has no text")]
     TextElementEmpty,
+    /// The input does not start with the PNG signature.
+    #[code("diagram-reason-png-signature")]
+    #[text("not a PNG file")]
+    PngSignature,
+    /// A PNG chunk ends before its length, type, data or checksum.
+    #[code("diagram-reason-png-truncated")]
+    #[text("truncated PNG chunk")]
+    PngTruncated,
+    /// A PNG chunk declares a length over 2^31 - 1.
+    #[code("diagram-reason-png-length")]
+    #[text("PNG chunk length out of range")]
+    PngLength,
+    /// A PNG chunk checksum does not match its type and data.
+    #[code("diagram-reason-png-crc")]
+    #[text("PNG chunk checksum mismatch")]
+    PngCrc,
+    /// A PNG ends without an `IEND` chunk.
+    #[code("diagram-reason-png-no-end")]
+    #[text("PNG has no end chunk")]
+    PngNoEnd,
+    /// A PNG does not start with one `IHDR` chunk of 13 data bytes, or holds a second one.
+    #[code("diagram-reason-png-header")]
+    #[text("invalid PNG header chunk")]
+    PngHeader,
+    /// A PNG reaches `IEND` without an `IDAT` chunk.
+    #[code("diagram-reason-png-no-image")]
+    #[text("PNG has no image data")]
+    PngNoImage,
+    /// An `IDAT` chunk of a PNG follows another chunk after the run of `IDAT` chunks.
+    #[code("diagram-reason-png-image-split")]
+    #[text("PNG image data is not consecutive")]
+    PngImageSplit,
+    /// The `IEND` chunk of a PNG carries data.
+    #[code("diagram-reason-png-end-data")]
+    #[text("PNG end chunk has data")]
+    PngEndData,
+    /// A PNG text keyword is empty, longer than 79 bytes or not ended.
+    #[code("diagram-reason-png-keyword")]
+    #[text("invalid PNG text keyword")]
+    PngKeyword,
+    /// A PNG text chunk names an unknown compression method or flag.
+    #[code("diagram-reason-png-compression")]
+    #[text("unknown PNG text compression")]
+    PngCompression,
+    /// An `iTXt` chunk lacks its compression fields or a field terminator.
+    #[code("diagram-reason-png-text-layout")]
+    #[text("invalid PNG text chunk")]
+    PngTextLayout,
+    /// A compressed PNG text chunk does not inflate.
+    #[code("diagram-reason-png-invalid-compressed")]
+    #[text("invalid compressed PNG text")]
+    PngInvalidCompressed,
+    /// A PNG holds more than one diagram source chunk.
+    #[code("diagram-reason-png-ambiguous-source")]
+    #[text("more than one diagram source")]
+    PngAmbiguousSource,
+    /// The source chunk of a `PlantUML` PNG has no `@start` line.
+    #[code("diagram-reason-plantuml-png-no-start")]
+    #[text("PlantUML PNG text has no @start line")]
+    PlantUmlPngNoStart,
+    /// The source chunk of a `PlantUML` PNG has no `@end` line after its first `@start` line.
+    #[code("diagram-reason-plantuml-png-no-end")]
+    #[text("PlantUML PNG text has no @end line")]
+    PlantUmlPngNoEnd,
+    /// The scene chunk of an Excalidraw PNG is not JSON.
+    #[code("diagram-reason-excalidraw-png-not-json")]
+    #[text("Excalidraw PNG text is not JSON")]
+    ExcalidrawPngNotJson,
+    /// The scene chunk of an Excalidraw PNG has no `encoded` member and is not a scene.
+    #[code("diagram-reason-excalidraw-png-not-scene")]
+    #[text("Excalidraw PNG text is not a scene")]
+    ExcalidrawPngNotScene,
+    /// The `encoded` member of an Excalidraw PNG wrapper is not a string.
+    #[code("diagram-reason-excalidraw-png-encoded-not-string")]
+    #[text("Excalidraw PNG encoded data is not a string")]
+    ExcalidrawPngEncodedNotString,
+    /// The `encoding` of an Excalidraw PNG wrapper is missing or is not `bstring`.
+    #[code("diagram-reason-excalidraw-png-encoding")]
+    #[text("unknown Excalidraw PNG encoding")]
+    ExcalidrawPngEncoding,
+    /// The `compressed` member of an Excalidraw PNG wrapper is not a boolean.
+    #[code("diagram-reason-excalidraw-png-compressed-not-bool")]
+    #[text("Excalidraw PNG compressed flag is not a boolean")]
+    ExcalidrawPngCompressedNotBool,
+    /// The `encoded` string of an Excalidraw PNG wrapper holds a character above U+00FF.
+    #[code("diagram-reason-excalidraw-png-byte-string")]
+    #[text("Excalidraw PNG encoded data is not a byte string")]
+    ExcalidrawPngByteString,
 }
 
 /// The entries of the sentences with parameters.
@@ -214,6 +302,52 @@ mod tests {
     #[case::elements(DiagramPhrase::NoElements, "no elements array")]
     #[case::element(DiagramPhrase::ElementNotObject, "element is not an object")]
     #[case::text(DiagramPhrase::TextElementEmpty, "text element has no text")]
+    #[case::png_signature(DiagramPhrase::PngSignature, "not a PNG file")]
+    #[case::png_truncated(DiagramPhrase::PngTruncated, "truncated PNG chunk")]
+    #[case::png_length(DiagramPhrase::PngLength, "PNG chunk length out of range")]
+    #[case::png_crc(DiagramPhrase::PngCrc, "PNG chunk checksum mismatch")]
+    #[case::png_no_end(DiagramPhrase::PngNoEnd, "PNG has no end chunk")]
+    #[case::png_header(DiagramPhrase::PngHeader, "invalid PNG header chunk")]
+    #[case::png_no_image(DiagramPhrase::PngNoImage, "PNG has no image data")]
+    #[case::png_end_data(DiagramPhrase::PngEndData, "PNG end chunk has data")]
+    #[case::png_image_split(DiagramPhrase::PngImageSplit, "PNG image data is not consecutive")]
+    #[case::png_keyword(DiagramPhrase::PngKeyword, "invalid PNG text keyword")]
+    #[case::png_compression(DiagramPhrase::PngCompression, "unknown PNG text compression")]
+    #[case::png_layout(DiagramPhrase::PngTextLayout, "invalid PNG text chunk")]
+    #[case::png_inflate(DiagramPhrase::PngInvalidCompressed, "invalid compressed PNG text")]
+    #[case::png_ambiguous(DiagramPhrase::PngAmbiguousSource, "more than one diagram source")]
+    #[case::plantuml_png_no_start(
+        DiagramPhrase::PlantUmlPngNoStart,
+        "PlantUML PNG text has no @start line"
+    )]
+    #[case::plantuml_png_no_end(
+        DiagramPhrase::PlantUmlPngNoEnd,
+        "PlantUML PNG text has no @end line"
+    )]
+    #[case::excalidraw_not_json(
+        DiagramPhrase::ExcalidrawPngNotJson,
+        "Excalidraw PNG text is not JSON"
+    )]
+    #[case::excalidraw_not_scene(
+        DiagramPhrase::ExcalidrawPngNotScene,
+        "Excalidraw PNG text is not a scene"
+    )]
+    #[case::excalidraw_encoded(
+        DiagramPhrase::ExcalidrawPngEncodedNotString,
+        "Excalidraw PNG encoded data is not a string"
+    )]
+    #[case::excalidraw_encoding(
+        DiagramPhrase::ExcalidrawPngEncoding,
+        "unknown Excalidraw PNG encoding"
+    )]
+    #[case::excalidraw_compressed(
+        DiagramPhrase::ExcalidrawPngCompressedNotBool,
+        "Excalidraw PNG compressed flag is not a boolean"
+    )]
+    #[case::excalidraw_byte_string(
+        DiagramPhrase::ExcalidrawPngByteString,
+        "Excalidraw PNG encoded data is not a byte string"
+    )]
     fn each_reason_reads_as_its_published_text(
         #[case] phrase: DiagramPhrase,
         #[case] expected: &str,
@@ -235,7 +369,7 @@ mod tests {
             ]
         );
         let phrases = phrase_entries();
-        assert_eq!(phrases.len(), 21);
+        assert_eq!(phrases.len(), 43);
         assert!(phrases.iter().all(|e| e.kind == Kind::Text));
         assert!(
             phrases

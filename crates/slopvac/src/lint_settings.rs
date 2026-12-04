@@ -15,6 +15,7 @@
 //! only names the genre of a document that no detection reaches.
 
 use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -496,7 +497,7 @@ pub fn presets() -> &'static (dyn Presets + Send + Sync) {
 }
 
 /// The genres a document can take: the registry that the engine chooses genres from.
-fn genre_registry() -> &'static slopvac_context::GenreRegistry {
+pub(crate) fn genre_registry() -> &'static slopvac_context::GenreRegistry {
     static GENRES: OnceLock<slopvac_context::GenreRegistry> = OnceLock::new();
     GENRES.get_or_init(|| {
         #[expect(
@@ -523,13 +524,16 @@ pub(crate) fn declared_contexts() -> Vec<String> {
 /// built-in genre and `<plugin>:<genre>` for a plugin's. `slopvac lint`, `--explain-config`,
 /// the language server and `slopvac migrate` all build settings through
 /// [`build_with_origins`], which calls this, so each refuses the same genre. `None` when no
-/// layer names a genre.
+/// layer names a genre. The last `[[genres]]` block that matches the document keeps its
+/// contexts when a higher layer names another genre, so its name must not be ambiguous
+/// either.
 ///
 /// # Errors
-/// `pack-name-ambiguous` when the name is bare and more than one of the run's packs, the core
-/// included, has a genre of that name. Otherwise `config-invalid-value` at the location of
-/// the `genre` key. That message names the location and never the value, which is document
-/// or config text (policies.md, section 1.7).
+/// `pack-name-ambiguous` when the name, or the name of that `[[genres]]` block, is bare and
+/// more than one of the run's packs, the core included, has a genre of that name. Otherwise
+/// `config-invalid-value` at the location of the `genre` key. That message names the
+/// location and never the value, which is document or config text (policies.md, section
+/// 1.7).
 pub(crate) fn check_genre(
     resolved: &Resolved,
     catalog: &Catalog,
@@ -537,27 +541,18 @@ pub(crate) fn check_genre(
     let Some(name) = resolved.get(&["genre"]).and_then(Json::as_str) else {
         return Ok(None);
     };
-    let source = resolved.source(&["genre"]);
-    let place = source.and_then(|s| Some((s.file.as_deref()?, s.line?, s.column?)));
+    let place = resolved.source(&["genre"]).and_then(place_of);
     let context = catalog.context();
-    if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names)
-        && !name.contains(':')
-    {
-        let at = place.and_then(|(file, line, column)| {
-            Some(slopvac_packs::Reference::new(
-                file,
-                u32::try_from(line.get()).ok()?,
-                u32::try_from(column.get()).ok()?,
-            ))
-        });
-        let resolved = match &at {
-            Some(at) => names.resolve_at(name, at),
-            None => names.resolve(name),
-        };
-        if let Err(err) = resolved
-            && let Some(code) = err.code()
+    if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names) {
+        check_unambiguous(names, name, place)?;
+        // The engine applies this block's contexts whichever layer picks the genre.
+        if let Some(block) = resolved
+            .history(&["genre"])
+            .iter()
+            .rfind(|c| c.source.layer == ConfigLayer::Override)
+            && let Some(assigned) = block.value.as_str()
         {
-            return Err(CliError::escaping(code, &err.to_string()));
+            check_unambiguous(names, assigned, place_of(&block.source))?;
         }
     }
     let genres: &slopvac_context::GenreRegistry = match context {
@@ -579,6 +574,40 @@ pub(crate) fn check_genre(
         slopvac_config::Code::InvalidValue.as_str(),
         &text,
     ))
+}
+
+/// The file, line and column that `source` points at, when it names all three.
+fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)> {
+    Some((source.file.as_deref()?, source.line?, source.column?))
+}
+
+/// Refuse a bare genre `name` that more than one of the run's packs has, with
+/// `pack-name-ambiguous` at `place` when it is known. A qualified name passes.
+fn check_unambiguous(
+    names: &slopvac_packs::Registry<()>,
+    name: &str,
+    place: Option<(&str, NonZeroUsize, NonZeroUsize)>,
+) -> Result<(), CliError> {
+    if name.contains(':') {
+        return Ok(());
+    }
+    let at = place.and_then(|(file, line, column)| {
+        Some(slopvac_packs::Reference::new(
+            file,
+            u32::try_from(line.get()).ok()?,
+            u32::try_from(column.get()).ok()?,
+        ))
+    });
+    let resolved = match &at {
+        Some(at) => names.resolve_at(name, at),
+        None => names.resolve(name),
+    };
+    if let Err(err) = resolved
+        && let Some(code) = err.code()
+    {
+        return Err(CliError::escaping(code, &err.to_string()));
+    }
+    Ok(())
 }
 
 /// What the document's own `slopvac:` front-matter block and inline directives read as, with
@@ -1006,6 +1035,9 @@ pub(crate) struct CategoryKey<'a> {
     pub(crate) qualified: &'a str,
     /// The category id, when a bare key may name it.
     pub(crate) bare: Option<&'a str>,
+    /// The rules of the category ship off. Only a config `rules` or `categories` entry turns
+    /// one on. A style or genre level does not.
+    pub(crate) off_by_default: bool,
 }
 
 /// The level that a layer gives one rule, as lint applies it.
@@ -1065,6 +1097,9 @@ pub(crate) fn layered_level(
     let keys = by_rank(keys);
     let named = resolved.level_by_any_unfloored(&keys, &categories)?;
     let inherited = is_inherited(named.source.layer);
+    if inherited && category.off_by_default {
+        return None;
+    }
     let by_category = named.from == LevelFrom::Category;
     let floor_of = |l: Level| if by_category { floored(l, floor) } else { l };
     let outcome = engine_level(named.level).map(|base| {
@@ -1091,6 +1126,71 @@ pub(crate) fn layered_level(
         named,
         decided: outcome.map_or(Decided::Entry, |(_, decided)| decided),
     })
+}
+
+/// Whether the layers set the category's own `severity` entry to off. It reads the category
+/// keys as [`layered_level`] reads them. The profile's `severity_shift` and the category's
+/// `minimum_severity` never move `off`, so neither one enters here.
+fn category_is_off(resolved: &Resolved, category: &CategoryKey<'_>) -> bool {
+    let mut keys = vec![(category.qualified, category.qualified)];
+    if let Some(bare) = category.bare {
+        keys.push((bare, bare));
+    }
+    resolved
+        .level_by_any_unfloored(&[], &by_rank(keys))
+        .is_some_and(|named| engine_level(named.level) == Some(Level::Off))
+}
+
+/// The score weight of a category: 0 when the command line or the layers turn the category
+/// off, otherwise the weight at `paths`, or `None` to keep the weight of the rule data.
+fn category_weight<'a>(
+    resolved: &'a Resolved,
+    category: &CategoryKey<'_>,
+    paths: &[Vec<&'a str>],
+    off_on_the_command_line: bool,
+) -> Option<f64> {
+    if off_on_the_command_line || category_is_off(resolved, category) {
+        return Some(0.0);
+    }
+    resolved.get_by_any(paths).and_then(Json::as_f64)
+}
+
+/// The categories that `--disable` or `--category` turns off as a whole, by the name a report
+/// gives each: `--disable` names the category, or a `--category` list names neither the
+/// category nor a rule in it. A rule set may carry its own copy of a category that another set
+/// also carries (the spelling set's `ste-words`), so the decision reads every copy: a rule
+/// that `--category` names in any copy keeps the whole category on. A rule that either flag
+/// names turns off at most that rule or the rest of its category, never the whole category.
+fn turned_off_on_the_command_line(
+    rules: &Catalog,
+    disabled: &[Selected],
+    only: &[Selected],
+) -> HashSet<CategoryName> {
+    let copies = || {
+        rules.sets().iter().flat_map(|set| {
+            set.categories()
+                .iter()
+                .map(move |c| (CategoryName::of(set.pack(), c.id()), c))
+        })
+    };
+    let kept: HashSet<CategoryName> = copies()
+        .filter(|(name, category)| {
+            only.iter().any(|n| match n {
+                Selected::Category(c) => c == name,
+                Selected::Rule(r) => category.rules().iter().any(|rule| rule.id() == r),
+            })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    copies()
+        .map(|(name, _)| name)
+        .filter(|name| {
+            let disabled_whole = disabled
+                .iter()
+                .any(|n| matches!(n, Selected::Category(c) if c == name));
+            disabled_whole || (!only.is_empty() && !kept.contains(name))
+        })
+        .collect()
 }
 
 /// What the layers say about the level of one rule.
@@ -1208,11 +1308,13 @@ fn build_keyed(
     key: GenreKey,
 ) -> Result<(Settings, Vec<RuleOrigin>), CliError> {
     let mut settings = base_settings(rules, resolved, detected, sources, cli, key)?;
+    settings.off_by_default.clone_from(rules.off_by_default());
     let mut origins = Vec::new();
 
     let shift = severity_shift(resolved);
     let disabled = selected(rules, &cli.disable)?;
     let only = selected(rules, &cli.only_categories)?;
+    let off_on_the_command_line = turned_off_on_the_command_line(rules, &disabled, &only);
     let categories = rules
         .sets()
         .iter()
@@ -1237,18 +1339,32 @@ fn build_keyed(
         // `"none"` clears the budget; it is stored as null and must not fall back to the
         // budget in the rule data.
         let budget = resolved.get_by_any(&field("max_per_100_words"));
-        settings.categories.insert(
-            reported.clone(),
-            CategoryDials::default()
-                .with_weight(resolved.get_by_any(&field("weight")).and_then(Json::as_f64))
-                .with_max_per_100_words(budget.and_then(Json::as_f64))
-                .with_budget_cleared(budget.is_some_and(Json::is_null)),
-        );
         let key = CategoryKey {
             qualified: &qualified,
             bare: bare_category.then_some(name),
+            off_by_default: settings.off_by_default.contains(&reported),
         };
         let floor = category_floor(resolved, &key);
+        // An off category counts for nothing in the score, as in 2.x (docs/contract/profiles.md,
+        // M7), so it weighs 0 whatever weight a layer gives it. That holds for a category that
+        // the layers set off and for one that `--disable` or `--category` turns off. Its dials
+        // get the weight and no level: the engine takes a category level as the level of each
+        // rule without one, so `off` there would also turn off the category's judgement rules,
+        // and a category entry never sets a judgement rule's level (see `layered_level`). The
+        // other rules of the category are off through `rule_levels` below. Every copy of a
+        // category reads the same layers and flags under the same name, so the first copy sets
+        // its dials for all of them.
+        let off = off_on_the_command_line.contains(&reported);
+        let weight = category_weight(resolved, &key, &field("weight"), off);
+        settings
+            .categories
+            .entry(reported.clone())
+            .or_insert_with(|| {
+                CategoryDials::default()
+                    .with_weight(weight)
+                    .with_max_per_100_words(budget.and_then(Json::as_f64))
+                    .with_budget_cleared(budget.is_some_and(Json::is_null))
+            });
         for rule in category.rules() {
             let id = rule.id();
             let RuleLevel {
@@ -1871,6 +1987,215 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(set.categories[&id].max_per_100_words, Some(2.5));
         assert!(!set.categories[&id].budget_cleared);
+    }
+
+    /// The weight and level of the dials that `config` gives the core category `name`.
+    fn dials_of(config: &str, name: &str) -> (Option<f64>, Option<Level>) {
+        let s = settings(config).unwrap();
+        let dials = &s.categories[&CategoryName::new(name).unwrap()];
+        (dials.weight, dials.level)
+    }
+
+    // An off category counts for nothing in the score, as in 2.x (profiles.md, M7). It gets
+    // weight 0 and no level, so its judgement rules keep the level of their definition.
+    #[test]
+    fn an_off_category_has_weight_zero() {
+        let config = format!("{HEAD}\n[categories]\norwell = \"off\"\n");
+        assert_eq!(dials_of(&config, "orwell"), (Some(0.0), None));
+        // An authored weight does not outlast the off level.
+        let weighted = format!("{HEAD}\n[categories.orwell]\nseverity = \"off\"\nweight = 2.0\n");
+        assert_eq!(dials_of(&weighted, "orwell"), (Some(0.0), None));
+        // A category that is on keeps the weight that a layer gives it.
+        let on = format!("{HEAD}\n[categories.orwell]\nseverity = \"warning\"\nweight = 2.0\n");
+        assert_eq!(dials_of(&on, "orwell"), (Some(2.0), None));
+    }
+
+    // This test pins the choice of a zero weight over `CategoryDials::with_level(Level::Off)`.
+    // The engine takes a category level as the level of each rule without one, so an off
+    // category level would turn off `core:orwell.concrete-floor`, a judgement rule that a
+    // category entry never sets (docs/contract/profiles.md). The rule keeps the level of its
+    // definition, or the level of its own `rules` entry.
+    #[test]
+    fn an_off_category_leaves_its_judgement_rules_at_their_own_level() {
+        const JUDGEMENT: &str = "core:orwell.concrete-floor";
+        let config = format!("{HEAD}\n[categories]\norwell = \"off\"\n");
+        let rules = Catalog::load().expect("the rules load");
+        let rule = rules
+            .rules_named(JUDGEMENT)
+            .into_iter()
+            .next()
+            .expect("orwell ships the judgement rule");
+        assert_eq!(rule.kind(), MatchKind::Judgement);
+        let s = settings(&config).unwrap();
+        let dials = &s.categories[&CategoryName::new("orwell").unwrap()];
+        assert_eq!(dials.level, None, "the off category sets no category level");
+        assert_eq!(level(&s, JUDGEMENT), None, "the definition level stands");
+        let named = format!("{config}\n[rules]\n\"{JUDGEMENT}\" = \"error\"\n");
+        assert_eq!(level(&settings(&named).unwrap(), JUDGEMENT), Some(ERROR));
+    }
+
+    // `core:legacy-relaxed` sets `ai-tells-agentic` to off. A config entry above the style
+    // turns it back on, and the category keeps its weight.
+    #[test]
+    fn a_style_that_sets_a_category_off_gives_it_weight_zero_until_a_config_revives_it() {
+        let relaxed = "schema_version = 3\nstyles = [\"core:legacy-relaxed\"]\n";
+        assert_eq!(dials_of(relaxed, "ai-tells-agentic"), (Some(0.0), None));
+        let revived = format!("{relaxed}\n[categories]\nai-tells-agentic = \"warning\"\n");
+        assert_eq!(dials_of(&revived, "ai-tells-agentic"), (None, None));
+        // The shift and the floor never move `off`.
+        let shifted = format!(
+            "{relaxed}\n[profile]\nname = \"relaxed\"\nseverity_shift = 1\n\n\
+             [categories.ai-tells-agentic]\nminimum_severity = \"error\"\n"
+        );
+        assert_eq!(dials_of(&shifted, "ai-tells-agentic"), (Some(0.0), None));
+    }
+
+    // 2.x had no terms category, so each `core:legacy-*` style sets `terms` off. A run under a
+    // legacy style reports no `terms.casing` finding, and the category counts for nothing.
+    #[rstest]
+    #[case::strict("core:legacy-strict")]
+    #[case::normal("core:legacy-normal")]
+    #[case::relaxed("core:legacy-relaxed")]
+    fn a_legacy_style_turns_the_terms_category_off(#[case] style: &str) {
+        let config = format!("{HEAD}styles = [\"{style}\"]\n");
+        assert_eq!(dials_of(&config, "terms"), (Some(0.0), None));
+        let s = settings(&config).unwrap();
+        assert_eq!(level(&s, "core:terms.casing"), Some(Level::Off));
+    }
+
+    /// A config that gives `orwell` and `prose-craft` their own weights.
+    const WEIGHTED: &str = "schema_version = 3\n[categories.orwell]\nweight = 2.0\n\n[categories.prose-craft]\nweight = 3.0\n";
+
+    /// The settings that `config` and the command-line `cli` give to a file.
+    fn settings_under(config: &str, cli: &Overrides) -> Settings {
+        let rules = Catalog::load().expect("the rules load");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        std::fs::write(&path, config).expect("write config");
+        let loaded = load(&path, &NoPresets).expect("the config loads");
+        validate(&loaded, &rules).expect("the config validates");
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
+        build(&rules, &resolved, Vec::new(), cli).expect("settings")
+    }
+
+    /// The weight of each category in `settings`, by the name a report gives it.
+    fn weights(settings: &Settings) -> BTreeMap<String, Option<f64>> {
+        settings
+            .categories
+            .iter()
+            .map(|(name, dials)| (name.as_str().to_owned(), dials.weight))
+            .collect()
+    }
+
+    fn disabling(names: &[&str]) -> Overrides {
+        Overrides {
+            disable: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..Overrides::default()
+        }
+    }
+
+    fn selecting(names: &[&str]) -> Overrides {
+        Overrides {
+            only_categories: names.iter().map(|n| (*n).to_owned()).collect(),
+            ..Overrides::default()
+        }
+    }
+
+    // `--disable <category>` turns the whole category off, so it counts for nothing in the
+    // score, as in 2.x (profiles.md, M7). It gets weight 0 and no category level, as a
+    // category that a config sets off does, and the other weights stay.
+    #[rstest]
+    #[case::bare("orwell")]
+    #[case::qualified("core:orwell")]
+    fn disabling_a_category_on_the_command_line_gives_it_weight_zero(#[case] name: &str) {
+        let mut expected = weights(&settings_under(WEIGHTED, &Overrides::default()));
+        assert_eq!(expected["orwell"], Some(2.0));
+        expected.insert("orwell".to_owned(), Some(0.0));
+        let s = settings_under(WEIGHTED, &disabling(&[name]));
+        assert_eq!(weights(&s), expected);
+        let dials = &s.categories[&CategoryName::new("orwell").unwrap()];
+        assert_eq!(dials.level, None, "the flag sets no category level");
+    }
+
+    // `--category` turns off every category that it neither names nor names a rule of, so
+    // those weigh 0. A named category, and the category of a named rule, keep their weight.
+    #[rstest]
+    #[case::a_category(&["orwell"], &["orwell"])]
+    #[case::two_categories(&["orwell", "core:prose-craft"], &["orwell", "prose-craft"])]
+    #[case::a_rule(&[NAMED_RULE], &["prose-craft"])]
+    #[case::a_bare_rule(&["prose-craft.sentence-length"], &["prose-craft"])]
+    #[case::a_rule_and_a_category(&[NAMED_RULE, "orwell"], &["orwell", "prose-craft"])]
+    // The spelling rule set carries its own copy of `ste-words`: a rule in either copy keeps
+    // the whole category weighted.
+    #[case::a_core_rule_in_a_split_category(
+        &["core:ste-words.approved-word-substitution", "orwell"],
+        &["orwell", "ste-words"]
+    )]
+    #[case::the_spelling_rule(&["core:ste-words.spelling"], &["ste-words"])]
+    fn selecting_on_the_command_line_gives_every_unselected_category_weight_zero(
+        #[case] names: &[&str],
+        #[case] kept: &[&str],
+    ) {
+        let base = weights(&settings_under(WEIGHTED, &Overrides::default()));
+        assert_eq!(
+            (base["orwell"], base["prose-craft"]),
+            (Some(2.0), Some(3.0))
+        );
+        let expected: BTreeMap<String, Option<f64>> = base
+            .iter()
+            .map(|(name, weight)| {
+                let weight = if kept.contains(&name.as_str()) {
+                    *weight
+                } else {
+                    Some(0.0)
+                };
+                (name.clone(), weight)
+            })
+            .collect();
+        assert_eq!(
+            weights(&settings_under(WEIGHTED, &selecting(names))),
+            expected
+        );
+    }
+
+    // `--disable <rule-id>` turns off one rule, never a whole category, so no weight moves.
+    #[rstest]
+    #[case::qualified(NAMED_RULE)]
+    #[case::bare("prose-craft.sentence-length")]
+    fn disabling_a_rule_on_the_command_line_changes_no_weight(#[case] name: &str) {
+        assert_eq!(
+            weights(&settings_under(WEIGHTED, &disabling(&[name]))),
+            weights(&settings_under(WEIGHTED, &Overrides::default()))
+        );
+    }
+
+    #[test]
+    fn a_qualified_command_line_category_zeroes_only_that_plugins_weight() {
+        let rules = two_plugins_with_one_category_id();
+        let weights_with = |cli: &Overrides| weights(&settings_with(&rules, cli).unwrap());
+        let pair = |alpha: Option<f64>, beta: Option<f64>| {
+            BTreeMap::from([
+                ("alpha:style".to_owned(), alpha),
+                ("beta:style".to_owned(), beta),
+            ])
+        };
+        assert_eq!(
+            weights_with(&disabling(&["alpha:style"])),
+            pair(Some(0.0), None)
+        );
+        assert_eq!(
+            weights_with(&selecting(&["alpha:style"])),
+            pair(None, Some(0.0))
+        );
+        assert_eq!(
+            weights_with(&selecting(&["alpha:style.hit"])),
+            pair(None, Some(0.0))
+        );
     }
 
     #[test]

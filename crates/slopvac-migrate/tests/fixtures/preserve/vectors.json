@@ -1370,6 +1370,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -1752,6 +1755,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -2105,6 +2111,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -2406,6 +2415,9 @@
        },
        "core:ste-words": {
         "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "terms": {
         "severity": "off"
        }
       },
@@ -2766,6 +2778,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -3067,6 +3082,9 @@
        },
        "core:ste-words": {
         "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "terms": {
         "severity": "off"
        }
       },
@@ -3417,6 +3435,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -3732,6 +3753,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -4070,6 +4094,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -4429,6 +4456,9 @@
        },
        "core:ste-words": {
         "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "terms": {
         "severity": "off"
        }
       },
@@ -4795,6 +4825,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -5132,6 +5165,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -5491,6 +5527,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -5806,6 +5845,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -6156,6 +6198,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -6534,6 +6579,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -6852,6 +6900,9 @@
        },
        "core:ste-words": {
         "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "terms": {
         "severity": "off"
        }
       },
@@ -7198,6 +7249,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -7516,6 +7570,9 @@
        },
        "core:ste-words": {
         "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "terms": {
         "severity": "off"
        }
       },
@@ -7854,6 +7911,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -8169,6 +8229,9 @@
        },
        "core:ste-words": {
         "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "terms": {
         "severity": "off"
        }
       },
@@ -8513,6 +8576,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -8855,6 +8921,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -9184,6 +9253,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -9526,6 +9598,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -9858,6 +9933,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -10194,6 +10272,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -10527,6 +10608,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -10855,6 +10939,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -11199,6 +11286,9 @@
         "max_per_100_words": 1.5,
         "severity": "warning",
         "weight": 0.8
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -11500,6 +11590,9 @@
        },
        "core:ste-words": {
         "max_per_100_words": "none",
+        "severity": "off"
+       },
+       "terms": {
         "severity": "off"
        }
       },
@@ -11837,6 +11930,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -12167,6 +12263,9 @@
        "core:ste-words": {
         "max_per_100_words": "none",
         "severity": "off"
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [
@@ -12482,6 +12581,9 @@
         "max_per_100_words": 0.5,
         "severity": "error",
         "weight": 1.2
+       },
+       "terms": {
+        "severity": "off"
        }
       },
       "files": [

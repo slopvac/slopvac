@@ -180,6 +180,10 @@ pub struct Settings {
     /// Dials per category, keyed as a report names the category: the bare id for a `core`
     /// category and `<plugin>:<category>` for another plugin's.
     pub categories: BTreeMap<CategoryName, CategoryDials>,
+    /// Categories whose rules ship off, such as the experimental diagram rules. A rule of one
+    /// of them that no rule level, category level or genre level names does not run: the
+    /// level of its definition is `off`.
+    pub off_by_default: BTreeSet<CategoryName>,
     /// The gate limits.
     pub thresholds: Thresholds,
     /// Where the settings came from, copied to each document.
@@ -219,6 +223,7 @@ impl Settings {
             genre_settings: true,
             severity_shift: 0,
             categories: BTreeMap::new(),
+            off_by_default: BTreeSet::new(),
             thresholds: Thresholds::default(),
             config_sources: Vec::new(),
             allowed_words: Vec::new(),

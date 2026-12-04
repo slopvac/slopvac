@@ -14,10 +14,12 @@ use rstest::rstest;
 use serde_json::json;
 use slopvac_context::GenreAssignment;
 use slopvac_engine::{
-    DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Settings,
+    CORE_PACK, DiagramChecker, DiagramHit, DiagramInput, DiagramRule, Engine, Input, Level,
+    Settings, diagram_rule_set,
 };
 use slopvac_model::{
-    Document, GenreRef, GenreResult, GenreSource, NonEmptyString, Notice, NoticeLevel,
+    CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, Notice,
+    NoticeLevel, PackId, RuleId, Severity,
 };
 
 const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
@@ -117,4 +119,87 @@ fn a_diagram_rule_the_genre_excludes_leaves_the_fence_unchecked(
         "{:?}",
         doc.gate.reasons()
     );
+}
+
+/// A category that ships off runs none of its rules, so the fence is unchecked. A rule level
+/// or a category level turns its rules back on, and the fence is read.
+#[rstest]
+#[case::off_by_default(None, None, true)]
+#[case::a_rule_level(Some("core:diagram.label-run-on"), None, false)]
+#[case::a_category_level(None, Some(Level::On(Severity::Warning)), false)]
+#[case::a_category_set_off(None, Some(Level::Off), true)]
+fn a_category_that_ships_off_runs_only_when_a_level_names_it(
+    #[case] rule: Option<&str>,
+    #[case] category: Option<Level>,
+    #[case] unchecked: bool,
+) {
+    let diagram = CategoryName::new("diagram").unwrap();
+    let mut settings = settings();
+    settings.off_by_default.insert(diagram.clone());
+    if let Some(id) = rule {
+        settings
+            .rule_levels
+            .insert(RuleId::new(id).unwrap(), Level::On(Severity::Warning));
+    }
+    if let Some(level) = category {
+        let dials = slopvac_engine::CategoryDials::default().with_level(Some(level));
+        settings.categories.insert(diagram, dials);
+    }
+    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let engine = Engine::new(vec![set], settings).unwrap();
+    let doc = engine.lint(&Input::markdown("a.md", BODY)).unwrap();
+    assert_eq!(
+        diagram_unchecked(&doc).len(),
+        usize::from(unchecked),
+        "{doc:?}"
+    );
+}
+
+/// Prose, then a Mermaid fence whose node label has nine words, so `label-run-on` flags it.
+const RUN_ON_BODY: &str = "Intro.\n\n```mermaid\nflowchart TD\n  \
+A[Start the build and then wait for it to finish] --> B[End]\n```\n";
+
+/// A genre `reference` that sets the shipped-off `label-run-on` to a warning.
+fn genre_naming_run_on() -> slopvac_context::GenreRegistry {
+    let reference = "schema_version: 3\nid: reference\nrules:\n  \
+                     \"core:diagram.label-run-on\": warning\n";
+    slopvac_context::GenreRegistry::new(
+        vec![slopvac_context::GenreSpec::from_yaml(reference).unwrap()],
+        "reference",
+    )
+    .unwrap()
+}
+
+/// A genre level does not turn on a rule that ships off: only a rule or category level does.
+/// Genre opt-in is follow-up slopvac-8l4.12.121. The rule stays off, so the document has no
+/// finding and its fence stays unchecked, with a run-wide genre and with per-document genres.
+#[rstest]
+#[case::run_wide_genre(false)]
+#[case::per_document_genre(true)]
+fn a_genre_level_does_not_turn_on_a_rule_that_ships_off(#[case] per_doc: bool) {
+    let mut settings = if per_doc { per_document() } else { settings() };
+    settings
+        .off_by_default
+        .insert(CategoryName::new("diagram").unwrap());
+    if !per_doc {
+        settings.genre_levels.insert(
+            RuleId::new("core:diagram.label-run-on").unwrap(),
+            Level::On(Severity::Warning),
+        );
+    }
+    let set = diagram_rule_set(&PackId::new(CORE_PACK).unwrap()).unwrap();
+    let mut engine = Engine::new(vec![set], settings).unwrap();
+    let source = if per_doc {
+        format!("---\ngenre: reference\n---\n{RUN_ON_BODY}")
+    } else {
+        RUN_ON_BODY.to_owned()
+    };
+    let mut input = Input::markdown("a.md", &source);
+    if per_doc {
+        engine = engine.with_genres(genre_naming_run_on()).unwrap();
+        input = input.with_declared_genre("reference");
+    }
+    let doc = engine.lint(&input).unwrap();
+    assert!(doc.findings.is_empty(), "{doc:?}");
+    assert_eq!(diagram_unchecked(&doc).len(), 1, "{doc:?}");
 }

@@ -2,7 +2,9 @@
 
 Usage: review_provider.py LOG_DIR
 
-Each start appends a line to LOG_DIR/spawns, so a test can count spawns. The `method` of every
+Each start appends a line to LOG_DIR/spawns, so a test can count spawns, and one JSON line to
+LOG_DIR/limits with the soft and hard values of the CPU, core file, open file and file size
+limits it runs under (null for unlimited). The `method` of every
 message the plugin reads (a request or a notification) is appended to LOG_DIR/methods as one
 line, in the order received, so a test can see every call the host makes, not only the ones
 this script answers. The params of every `provider/complete` request are appended to
@@ -35,6 +37,7 @@ the test writes before each run:
 
 import json
 import os
+import resource
 import sys
 
 log_dir = sys.argv[1]
@@ -43,6 +46,20 @@ out = sys.stdout.buffer
 
 with open(os.path.join(log_dir, "spawns"), "a") as f:
     f.write("spawn\n")
+
+
+def limit(which):
+    return [None if v == resource.RLIM_INFINITY else v for v in resource.getrlimit(which)]
+
+
+with open(os.path.join(log_dir, "limits"), "a") as f:
+    limits = {
+        "cpu": limit(resource.RLIMIT_CPU),
+        "core": limit(resource.RLIMIT_CORE),
+        "nofile": limit(resource.RLIMIT_NOFILE),
+        "fsize": limit(resource.RLIMIT_FSIZE),
+    }
+    f.write(json.dumps(limits) + "\n")
 
 
 def script():

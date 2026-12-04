@@ -26,6 +26,44 @@
 //!
 //! The retained bytes of one extraction therefore grow linearly with its input. draw.io
 //! has its own limits on inflated bytes (32 MiB) and XML nodes (1,000,000) per file.
+//!
+//! # PNG input
+//!
+//! A PNG can embed a diagram source in a text chunk. A chunk walker reads it for
+//! [`sniff_png`] and for [`extract_bytes`] with [`Format::DrawioPng`],
+//! [`Format::ExcalidrawPng`] and [`Format::PlantUmlPng`]. It checks the PNG
+//! signature and the CRC of every chunk, and it reads the chunk stream up to `IEND` before
+//! it uses the source, so a bad chunk after the source still fails the file. The first
+//! chunk must be the one `IHDR`, of 13 bytes, and a run of consecutive `IDAT` chunks must
+//! come before an empty `IEND`. Bytes after `IEND` are ignored. It reads `tEXt`, `zTXt` and
+//! `iTXt` chunks. The keyword `mxfile`
+//! marks draw.io, `application/vnd.excalidraw+json` in `tEXt` marks Excalidraw, and
+//! `plantuml` marks `PlantUML`. Other text chunks, such as `Software`, are ignored.
+//!
+//! The walker caps each PNG, and a breach is [`ExtractionStatus::BudgetExhausted`] with
+//! the cap named in the [`BudgetHit`]:
+//!
+//! - `png-chunks`: at most 10,000 chunks, `IEND` included.
+//! - `png-chunk`: at most 16 MiB of data in one text chunk, before inflation.
+//! - `png-inflated`: at most 32 MiB inflated from the source chunk. The draw.io pages
+//!   inside it inflate against the same 32 MiB, and so does the zlib stream inside an
+//!   Excalidraw wrapper.
+//!
+//! A `PlantUML` chunk holds the raw source, then a trailer with the version. The text is
+//! read up to the end of its last `@end` line outside a comment, as a `.puml` file.
+//!
+//! The outcomes of a PNG extraction:
+//!
+//! - [`ExtractionStatus::Ok`]: the source was read. It may hold no labels.
+//! - [`ExtractionStatus::NoSource`]: a valid PNG with no source chunk for the format.
+//! - [`ExtractionStatus::Malformed`]: the PNG breaks its format, as [`sniff_png`] lists, or
+//!   the source does not decode: a corrupt zlib stream, invalid UTF-8 in `iTXt`, invalid
+//!   percent encoding, XML that does not parse or whose DOCTYPE has an internal subset, an
+//!   Excalidraw wrapper that does not decode to a scene, or a `PlantUML` text with no
+//!   `@start` line or no `@end` line after it, or whose markers do not pair up.
+//! - [`ExtractionStatus::BudgetExhausted`]: a cap above, or a draw.io cap.
+//! - [`ExtractionStatus::Unsupported`]: a `PlantUML` source of a type the crate does not
+//!   read, such as `@startmindmap`.
 #![warn(clippy::indexing_slicing, clippy::string_slice)]
 #![allow(
     clippy::indexing_slicing,
@@ -45,6 +83,8 @@ mod json;
 mod mermaid;
 mod messages;
 mod plantuml;
+mod png;
+mod prolog;
 mod signals;
 mod sink;
 
@@ -74,7 +114,7 @@ pub enum Role {
     Message,
     /// A note or annotation attached to a component.
     Note,
-    /// A subgraph, swimlane, package or other container title.
+    /// A subgraph, lane, package or other container title.
     Group,
     /// The title or description of the whole diagram.
     Title,
@@ -131,9 +171,11 @@ impl Fragment {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BudgetHit {
-    /// The cap name: `fragments`, `retained-bytes`, `inflated-bytes` or `xml-nodes`.
+    /// The cap name: `fragments`, `retained-bytes`, `inflated-bytes`, `xml-nodes`,
+    /// `png-chunks`, `png-chunk` or `png-inflated`.
     pub cap: &'static str,
-    /// The cap value: a count for `fragments` and `xml-nodes`, bytes for the others.
+    /// The cap value: a count for `fragments`, `xml-nodes` and `png-chunks`, bytes for the
+    /// others.
     pub limit: u64,
 }
 
@@ -158,6 +200,12 @@ pub enum ExtractionStatus {
     Malformed(&'static str),
     /// A size or work limit stopped the read.
     BudgetExhausted(BudgetHit),
+    /// A valid container holds no source for the requested format, such as a
+    /// `.drawio.png` with no `mxfile` chunk.
+    ///
+    /// It is a failure: the caller decides from the file name whether a missing source
+    /// leaves the run incomplete.
+    NoSource,
 }
 
 impl ExtractionStatus {
@@ -177,6 +225,7 @@ impl ExtractionStatus {
             ExtractionStatus::Ok => None,
             ExtractionStatus::Unsupported(r) | ExtractionStatus::Malformed(r) => Some(r),
             ExtractionStatus::BudgetExhausted(_) => Some(DiagramPhrase::BudgetReached.as_static()),
+            ExtractionStatus::NoSource => Some(DiagramPhrase::NoDiagramSource.as_static()),
         }
     }
 }
@@ -220,6 +269,12 @@ pub enum Format {
     DrawioSvg,
     /// A `.drawio.png` file that embeds the diagram in a text chunk. Binary input.
     DrawioPng,
+    /// An `.excalidraw.png` file that embeds the scene in a `tEXt` chunk. Binary input.
+    ExcalidrawPng,
+    /// A PNG that `PlantUML` wrote with its source in a text chunk. Binary input.
+    ///
+    /// No file name marks it, so only [`sniff_png`] picks it.
+    PlantUmlPng,
 }
 
 impl Format {
@@ -246,6 +301,9 @@ impl Format {
         if name.ends_with(".drawio.png") {
             return Some(Format::DrawioPng);
         }
+        if name.ends_with(".excalidraw.png") {
+            return Some(Format::ExcalidrawPng);
+        }
         let ext = std::path::Path::new(path).extension()?.to_str()?;
         match ext.to_ascii_lowercase().as_str() {
             "drawio" | "dio" => Some(Format::Drawio),
@@ -268,38 +326,58 @@ pub(crate) struct SourceLine<'a> {
 /// Split text into lines at LF, CRLF and a CR that does not precede LF
 /// (positions contract, section "Line terminators"). Offsets address the original bytes.
 pub(crate) fn lines(src: &str) -> Vec<SourceLine<'_>> {
-    let bytes = src.as_bytes();
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut pos = 0;
-    while pos < bytes.len() {
-        let terminator = match bytes[pos] {
-            b'\r' if bytes.get(pos + 1) == Some(&b'\n') => 2,
-            b'\n' | b'\r' => 1,
-            _ => {
-                pos += 1;
-                continue;
-            }
-        };
-        out.push(SourceLine {
+    line_iter(src).collect()
+}
+
+/// The lines of [`lines`], read one at a time without a table.
+pub(crate) fn line_iter(src: &str) -> LineIter<'_> {
+    LineIter { src, start: 0 }
+}
+
+/// The iterator of [`line_iter`].
+pub(crate) struct LineIter<'a> {
+    src: &'a str,
+    /// Byte offset of the next line start.
+    start: usize,
+}
+
+impl<'a> Iterator for LineIter<'a> {
+    type Item = SourceLine<'a>;
+
+    fn next(&mut self) -> Option<SourceLine<'a>> {
+        let bytes = self.src.as_bytes();
+        let start = self.start;
+        if start >= bytes.len() {
+            return None;
+        }
+        let mut pos = start;
+        while pos < bytes.len() {
+            let terminator = match bytes[pos] {
+                b'\r' if bytes.get(pos + 1) == Some(&b'\n') => 2,
+                b'\n' | b'\r' => 1,
+                _ => {
+                    pos += 1;
+                    continue;
+                }
+            };
+            self.start = pos + terminator;
+            return Some(SourceLine {
+                start,
+                text: &self.src[start..pos],
+            });
+        }
+        self.start = bytes.len();
+        Some(SourceLine {
             start,
-            text: &src[start..pos],
-        });
-        pos += terminator;
-        start = pos;
+            text: &self.src[start..],
+        })
     }
-    if start < bytes.len() {
-        out.push(SourceLine {
-            start,
-            text: &src[start..],
-        });
-    }
-    out
 }
 
 /// Extract the fragments of a text diagram source whose first byte sits at `base` in the host file.
 ///
-/// A binary format (`DrawioPng`) is unsupported here; use [`extract_bytes`].
+/// A binary format (`DrawioPng`, `ExcalidrawPng`, `PlantUmlPng`) is unsupported here; use
+/// [`extract_bytes`].
 #[must_use]
 pub fn extract(format: Format, source: &str, base: usize) -> Extraction {
     match format {
@@ -308,17 +386,24 @@ pub fn extract(format: Format, source: &str, base: usize) -> Extraction {
         Format::Excalidraw => excalidraw::extract(source, base),
         Format::Drawio => drawio::extract_xml(source, base),
         Format::DrawioSvg => drawio::extract_svg(source, base),
-        Format::DrawioPng => Extraction::failed(ExtractionStatus::Unsupported(
-            DiagramPhrase::BinaryNeedsBytes.as_static(),
-        )),
+        Format::DrawioPng | Format::ExcalidrawPng | Format::PlantUmlPng => Extraction::failed(
+            ExtractionStatus::Unsupported(DiagramPhrase::BinaryNeedsBytes.as_static()),
+        ),
     }
 }
 
 /// Extract the fragments of a file given as bytes. Text formats must be UTF-8.
 #[must_use]
 pub fn extract_bytes(format: Format, bytes: &[u8], base: usize) -> Extraction {
-    if format == Format::DrawioPng {
-        return drawio::extract_png(bytes, base);
+    match format {
+        Format::DrawioPng => return drawio::extract_png(bytes, base),
+        Format::ExcalidrawPng => return excalidraw::extract_png(bytes, base),
+        Format::PlantUmlPng => return plantuml::extract_png(bytes, base),
+        Format::Mermaid
+        | Format::PlantUml
+        | Format::Excalidraw
+        | Format::Drawio
+        | Format::DrawioSvg => {}
     }
     std::str::from_utf8(bytes).map_or_else(
         |_| {
@@ -328,6 +413,46 @@ pub fn extract_bytes(format: Format, bytes: &[u8], base: usize) -> Extraction {
         },
         |s| extract(format, s, base),
     )
+}
+
+/// Check a PNG and name the diagram source format it embeds, without decoding the source.
+///
+/// The check reads the whole chunk stream up to `IEND`: the signature, every chunk CRC, the
+/// chunk count and text chunk caps, and the keyword and compression fields of every
+/// `tEXt`, `zTXt` and `iTXt` chunk. It inflates nothing, so a corrupt compressed payload or
+/// one that inflates past the budget shows only when [`extract_bytes`] reads it.
+///
+/// - `Ok(Some(format))`: the PNG holds exactly one source chunk. Pass `format` to
+///   [`extract_bytes`]. The keywords are `mxfile` ([`Format::DrawioPng`]),
+///   `application/vnd.excalidraw+json` in `tEXt` ([`Format::ExcalidrawPng`]) and `plantuml`
+///   ([`Format::PlantUmlPng`]). [`extract_bytes`] with one of these formats on a PNG whose
+///   source is another format reports [`ExtractionStatus::NoSource`].
+/// - `Ok(None)`: a valid PNG with no source chunk. Other text chunks, such as `Software`,
+///   do not count. `Ok(None)` is the `no-source` outcome of
+///   `docs/contract/plugin-protocol.md`, section 5.5: the host decides from the file name
+///   whether the run is incomplete. A `.drawio.png` or `.excalidraw.png` promises a source,
+///   and a plain `.png` does not.
+/// - `Err(ExtractionStatus::Malformed(_))`: the PNG breaks its format:
+///   - no PNG signature, a bad CRC, a truncated chunk, or a chunk length over 2^31 - 1;
+///   - a first chunk that is not `IHDR`, an `IHDR` that is not 13 bytes, or a second
+///     `IHDR`;
+///   - no `IDAT` before `IEND`, an `IDAT` after the run of `IDAT` chunks ended, an `IEND`
+///     with data, or no `IEND`;
+///   - a keyword that is empty or over 79 bytes, an unknown compression method or flag,
+///     or an `iTXt` chunk cut inside its fields;
+///   - two source chunks, with the same keyword or with different ones.
+///
+///   The file is not checked, whatever its name.
+/// - `Err(ExtractionStatus::BudgetExhausted(_))`: more than 10,000 chunks (`png-chunks`) or a
+///   text chunk over 16 MiB (`png-chunk`). The file is not checked, whatever its name.
+///
+/// # Errors
+///
+/// Returns the status that [`extract_bytes`] with [`Format::DrawioPng`],
+/// [`Format::ExcalidrawPng`] or [`Format::PlantUmlPng`] reports for the same structural
+/// failure.
+pub fn sniff_png(bytes: &[u8]) -> Result<Option<Format>, ExtractionStatus> {
+    png::walk(bytes).map(|source| source.map(|s| s.format))
 }
 
 #[cfg(test)]
@@ -351,6 +476,8 @@ mod tests {
             ("a.dio", Some(Format::Drawio)),
             ("a.drawio.svg", Some(Format::DrawioSvg)),
             ("a.DRAWIO.png", Some(Format::DrawioPng)),
+            ("board.Excalidraw.PNG", Some(Format::ExcalidrawPng)),
+            ("dir.excalidraw.png/readme", None),
             ("plain.svg", None),
             ("plain.png", None),
             ("dir.drawio.svg/readme", None),

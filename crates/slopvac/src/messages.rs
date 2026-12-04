@@ -27,6 +27,8 @@ pub static ALL: &[Registered] = &[
     ("slopvac-engine-phrases", slopvac_engine::phrase_entries),
     ("slopvac-engine-notices", slopvac_engine::notice_entries),
     ("slopvac-engine-refusals", slopvac_engine::refusal_entries),
+    ("slopvac-extract", slopvac_extract::message_entries),
+    ("slopvac-extract-phrases", slopvac_extract::phrase_entries),
     ("slopvac-model", slopvac_model::message_entries),
     ("slopvac-model-errors", slopvac_model::error_entries),
     ("slopvac-model-phrases", slopvac_model::phrase_entries),
@@ -78,6 +80,7 @@ pub static ALL: &[Registered] = &[
     ("engine", crate::engine::message_entries),
     ("engine phrases", crate::engine::phrase_entries),
     ("owners", crate::owners::message_entries),
+    ("plugin authoring", crate::plugin_author::message_entries),
     ("onboard", crate::onboard::message_entries),
     ("reference", crate::reference::message_entries),
 ];
@@ -115,6 +118,46 @@ pub struct Retired {
 
 /// Codes removed from the catalogs. Never reuse one.
 pub static RETIRED: &[Retired] = &[
+    Retired {
+        code: "plugins-pyenv-manifest-not-regular",
+        kind: Kind::Text,
+        note: "The host no longer reads the manifest file for the Python runtime; the pack loader reads it.",
+    },
+    Retired {
+        code: "plugins-pyenv-manifest-too-large",
+        kind: Kind::Text,
+        note: "The host no longer reads the manifest file for the Python runtime; the pack loader caps it.",
+    },
+    Retired {
+        code: "plugins-pyenv-missing-field",
+        kind: Kind::Text,
+        note: "The pack loader reports a missing `python` request. See plugins-pyenv-manifest-invalid.",
+    },
+    Retired {
+        code: "plugins-pyenv-python-without-runtime",
+        kind: Kind::Text,
+        note: "The pack loader reports `python` without `runtime = \"python\"`. See plugins-pyenv-manifest-invalid.",
+    },
+    Retired {
+        code: "plugins-pyenv-runtime-needs-code-kind",
+        kind: Kind::Text,
+        note: "The pack loader refuses a `[plugin]` table in a data plugin. See plugins-pyenv-manifest-invalid.",
+    },
+    Retired {
+        code: "plugins-pyenv-toml-at",
+        kind: Kind::Text,
+        note: "The pack loader reports manifest syntax. See plugins-pyenv-manifest-invalid.",
+    },
+    Retired {
+        code: "plugins-pyenv-toml-syntax",
+        kind: Kind::Text,
+        note: "The pack loader reports manifest syntax. See plugins-pyenv-manifest-invalid.",
+    },
+    Retired {
+        code: "plugins-pyenv-unknown-runtime",
+        kind: Kind::Text,
+        note: "The pack loader reports an unknown runtime. See plugins-pyenv-manifest-invalid.",
+    },
     Retired {
         code: "config-invalid-toml",
         kind: Kind::Error,
@@ -199,6 +242,11 @@ pub static RETIRED: &[Retired] = &[
         code: "plugins-trust-revoked-key",
         kind: Kind::Text,
         note: "Replaced by the error code rotation-key-revoked.",
+    },
+    Retired {
+        code: "diagram-reason-png-format-not-read",
+        kind: Kind::Text,
+        note: "Every PNG source format is read now: a PlantUML PNG is read like a draw.io or Excalidraw PNG.",
     },
 ];
 

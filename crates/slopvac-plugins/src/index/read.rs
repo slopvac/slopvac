@@ -3,10 +3,17 @@
 //! and stops at the first bad entry, and it skips `x-` values with
 //! [`IgnoredAny`], which allocates nothing (threat model N11, CWE-770).
 //!
+//! Each entry is checked as soon as it is read, with the rules of
+//! [`IndexEntry::validate`] and the repeated-pair rule, so the error is the
+//! first bad entry and later entries are not decoded. A repeated key is an error at
+//! every level, an `x-` key included; each object keeps the `x-` keys it has
+//! seen, which the size cap of the document bounds.
+//!
 //! `serde` errors carry no JSON Pointer, so the visitors record an
 //! [`IndexError`] in a [`Ctx`] before they return an error. The first one wins.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fmt;
 
 use semver::Version;
@@ -58,6 +65,13 @@ impl Ctx {
     /// Records the error (unless one is already there) and returns a serde error.
     fn fail<E: de::Error>(&self, pointer: &str, message: impl AsRef<str>) -> E {
         let error = IndexError::new(pointer, message);
+        let shown = error.message.clone();
+        self.error.borrow_mut().get_or_insert(error);
+        E::custom(shown)
+    }
+
+    /// Records `error` (unless one is already there) and returns a serde error.
+    fn fail_with<E: de::Error>(&self, error: IndexError) -> E {
         let shown = error.message.clone();
         self.error.borrow_mut().get_or_insert(error);
         E::custom(shown)
@@ -165,6 +179,7 @@ impl<'de> Visitor<'de> for RootSeed<'_> {
         let ctx = self.ctx;
         let mut schema_version = false;
         let mut packs = None;
+        let mut extensions = HashSet::new();
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "schema_version" => {
@@ -195,6 +210,9 @@ impl<'de> Visitor<'de> for RootSeed<'_> {
                     })?);
                 }
                 k if k.starts_with("x-") => {
+                    if !extensions.insert(key.clone()) {
+                        return Err(ctx.fail("", repeated(&key)));
+                    }
                     map.next_value::<IgnoredAny>()?;
                 }
                 _ => return Err(ctx.fail("", unknown(&key))),
@@ -231,7 +249,8 @@ impl<'de> Visitor<'de> for PacksSeed<'_> {
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         let ctx = self.ctx;
-        let mut packs = Vec::new();
+        let mut packs: Vec<IndexEntry> = Vec::new();
+        let mut pairs = HashSet::new();
         loop {
             if packs.len() == MAX_ENTRIES {
                 // One more element, skipped without allocating, proves an excess.
@@ -247,10 +266,19 @@ impl<'de> Visitor<'de> for PacksSeed<'_> {
             let next = seq
                 .next_element_seed(EntrySeed { ctx, at: &at })
                 .map_err(|e| ctx.typed(e, &at, PyenvPhrase::EntryMustBeObject.as_static()))?;
-            match next {
-                Some(entry) => packs.push(entry),
-                None => break,
+            let Some(entry) = next else { break };
+            entry.validate(&at).map_err(|e| ctx.fail_with(e))?;
+            if !pairs.insert((entry.namespace.clone(), entry.id.clone())) {
+                return Err(ctx.fail(
+                    &format!("{at}/id"),
+                    PyenvText::ListedTwice {
+                        namespace: entry.namespace.clone(),
+                        id: entry.id.clone(),
+                    }
+                    .to_string(),
+                ));
             }
+            packs.push(entry);
         }
         Ok(packs)
     }
@@ -304,6 +332,7 @@ impl<'de> Visitor<'de> for EntrySeed<'_> {
         );
         let (mut version, mut kind, mut source) = (None::<String>, None::<String>, None::<String>);
         let (mut api, mut publisher_key) = (None::<Whole>, None);
+        let mut extensions = HashSet::new();
         while let Some(key) = map.next_key::<String>()? {
             let string = PyenvPhrase::AString.as_static();
             match key.as_str() {
@@ -341,6 +370,9 @@ impl<'de> Visitor<'de> for EntrySeed<'_> {
                     );
                 }
                 k if k.starts_with("x-") => {
+                    if !extensions.insert(key.clone()) {
+                        return Err(ctx.fail(at, repeated(&key)));
+                    }
                     map.next_value::<IgnoredAny>()?;
                 }
                 _ => return Err(ctx.fail(at, unknown(&key))),
@@ -408,6 +440,7 @@ impl<'de> Visitor<'de> for KeySeed<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<PublisherKey, A::Error> {
         let (ctx, at) = (self.ctx, self.at);
         let (mut key_id, mut fingerprint) = (None::<String>, None::<String>);
+        let mut extensions = HashSet::new();
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "key_id" => read_value(
@@ -429,6 +462,9 @@ impl<'de> Visitor<'de> for KeySeed<'_> {
                     )?;
                 }
                 k if k.starts_with("x-") => {
+                    if !extensions.insert(key.clone()) {
+                        return Err(ctx.fail(at, repeated(&key)));
+                    }
                     map.next_value::<IgnoredAny>()?;
                 }
                 _ => return Err(ctx.fail(at, unknown(&key))),

@@ -1,0 +1,68 @@
+#!/usr/bin/python3
+"""The provider plugin of the perf scenario `startup review plugin`. Standard library only.
+
+It answers `initialize`, then every `provider/complete` item with a fixed text, then
+`shutdown`. The plugin starts with an empty environment, so the first line names the Python
+by its absolute path.
+"""
+
+import json
+import sys
+
+inp = sys.stdin.buffer
+out = sys.stdout.buffer
+
+INIT = {
+    "protocolVersion": 1,
+    "pluginInfo": {"name": "provider", "version": "1.0.0"},
+    "capabilities": {
+        "hooks": [{"kind": "provider", "id": "review"}],
+        "features": {"required": [], "optional": []},
+        "requiresNetwork": False,
+    },
+    "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4},
+}
+
+
+def read_msg():
+    length = None
+    while True:
+        line = inp.readline()
+        if not line:
+            return None
+        line = line.rstrip(b"\r\n")
+        if not line:
+            break
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return json.loads(inp.read(length))
+
+
+def send(obj):
+    body = json.dumps(obj).encode()
+    out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    out.flush()
+
+
+while True:
+    msg = read_msg()
+    if msg is None:
+        sys.exit(0)
+    method = msg.get("method")
+    id_ = msg.get("id")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": id_, "result": INIT})
+    elif method == "provider/complete":
+        params = msg["params"]
+        results = [
+            {"item": item["id"], "text": "No change needed.", "model": params["model"]}
+            for item in params["items"]
+        ]
+        send({"jsonrpc": "2.0", "id": id_, "result": {"results": results}})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": id_, "result": None})
+    elif method == "exit":
+        sys.exit(0)
+    elif id_ is not None:
+        send({"jsonrpc": "2.0", "id": id_, "error": {"code": -32601, "message": "unknown"}})

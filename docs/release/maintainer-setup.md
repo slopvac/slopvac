@@ -154,10 +154,10 @@ Rerun the workflow, without `first_publication`, whenever the list has lapsed. A
 
 The `OCI client live test` workflow (`oci-live.yml`) checks the OCI client against a real registry. It pushes scratch artifacts to `ghcr.io/slopvac/oci-client-ci`, pulls them back by tag and by digest, reads the referrers through the tag-schema fallback that GHCR needs, lists the tags and pulls once without credentials. The package holds test artifacts only. It serves no user, and nothing trusts it.
 
-- **Who pushes:** only this workflow, from a weekly run (Monday) and from pushes to `main`. A pull request, a fork or a tag never pushes. The workflow has no `pull_request` trigger and each job checks for `main`.
+- **Who pushes:** only this workflow, from a nightly run on `main` and from a manual run. A push to `main`, a pull request, a fork or a tag never pushes. The workflow has no `push` or `pull_request` trigger and each job checks for `main`.
 - **Tags:** each run pushes under `ci-<run id>-<attempt>-<name>`, plus the `sha256-<hex>` tag that the referrers fallback reads. Nothing uses `latest`, so runs never share a tag.
 - **Token:** the `live` and `cleanup` jobs use the workflow's `GITHUB_TOKEN` with `packages: write`, because GHCR does not accept App installation tokens. The departure is recorded in [engineering standards](../engineering.md#approved-departures).
-- **Cleanup:** the weekly run deletes every version older than 14 days, through the Packages REST API and `scripts/ci/oci_live_cleanup.py`. It skips any version tagged by its own run. Deleting a version from a workflow is a public preview at GitHub, and it needs the repository to hold the admin role on the package. A package that this workflow published gives the repository that role.
+- **Cleanup:** each scheduled run deletes every version older than 14 days, through the Packages REST API and `scripts/ci/oci_live_cleanup.py`. It skips any version tagged by its own run. Deleting a version from a workflow is a public preview at GitHub, and it needs the repository to hold the admin role on the package. A package that this workflow published gives the repository that role.
 - **Visibility:** the first push creates the package as private. Only an organisation owner can make it public, and the anonymous pull test needs that.
 
 ### First run of the live test

@@ -107,7 +107,12 @@ fn pack_supplied_values_keep_their_file_line_and_column() {
     );
     assert_eq!(
         resolved.source(&["rules", "core:ste-nouns.multiword-noun-too-long"]),
-        Some(&at(ConfigLayer::Style, "preset:ste", 20, 1))
+        Some(&at(
+            ConfigLayer::Style,
+            "plugin:core/styles/ste.toml",
+            20,
+            1
+        ))
     );
 }
 

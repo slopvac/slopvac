@@ -2622,3 +2622,59 @@ pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)
 kind = "if-changed"
 reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
 approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryDocument/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractParams/properties/documents/items/$ref(plugin-protocol.schema.json#/$defs/BinaryDocument)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/segments/items/$ref(plugin-protocol.schema.json#/$defs/BinarySegment)/properties/role/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryExtractResult/properties/results/items/allOf/1/properties/unsupported/items/$ref(plugin-protocol.schema.json#/$defs/BinaryUnsupported)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinarySegment/properties/role/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/BinaryUnsupported/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/$defs/Call/allOf/12/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/BinaryExtractParams)/properties/documents/items/$ref(plugin-protocol.schema.json#/$defs/BinaryDocument)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"
+
+[[allow]]
+file = "plugin-protocol.schema.json"
+pointer = "/allOf/0/then/$ref(plugin-protocol.schema.json#/$defs/Call)/allOf/12/then/properties/params/$ref(plugin-protocol.schema.json#/$defs/BinaryExtractParams)/properties/documents/items/$ref(plugin-protocol.schema.json#/$defs/BinaryDocument)/properties/media_type/maxLength"
+kind = "bound-tightened"
+reason = "The binary-extractor hook is new in 3.0 and has not shipped in a release, so no released plugin can depend on longer values. The caps bring the schema in line with the shared validator."
+approved_by = "contract owner (8l4.2), lead ruling 2026-12-03 for 20.17"

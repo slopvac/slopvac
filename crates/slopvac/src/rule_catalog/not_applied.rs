@@ -29,6 +29,7 @@ pub(crate) fn of(
         .filter_map(|id| {
             let pack = packs.iter().find(|p| &p.manifest().id == id)?;
             let provides = &pack.manifest().provides;
+            // The run applies the plugin's taggers (`RunContext::of`), so they are not listed.
             let kinds = [
                 (PluginContentKind::Terms, &provides.terms),
                 (PluginContentKind::Blocklist, &provides.blocklists),

@@ -21,11 +21,17 @@ publish = false
 [workspace.dependencies]
 annotate-snippets = "0.12.18"
 base64 = "0.23"
+# Test-only: a counting global allocator for the bounded-memory tests of slopvac-office.
+cap = { version = "0.1.2", features = ["stats"] }
 cap-fs-ext = "4"
 cap-std = "4"
 caseless = "0.2"
 clap = "4.6"
 crossbeam-channel = "0.5"
+# Local benchmarks only (`just bench`); no CI job runs them.
+# `wrap_help` (a default feature) would reach the slopvac help output through feature
+# unification, so it stays off.
+divan = { version = "0.1.21", default-features = false }
 etcetera = "0.11"
 flate2 = "1.1"
 fluent-uri = "0.1.4"
@@ -52,6 +58,8 @@ percent-encoding = "2.3"
 proc-macro2 = "1"
 proptest = "1.12.0"
 pulldown-cmark = { version = "0.13", default-features = false }
+# No default features: the XML pre-scan needs only the pull reader.
+quick-xml = { version = "0.42", default-features = false }
 quote = "1"
 rayon = "1.11"
 regex = "1"
@@ -82,12 +90,14 @@ slopvac-config = { path = "crates/slopvac-config" }
 slopvac-context = { path = "crates/slopvac-context" }
 slopvac-diagrams = { path = "crates/slopvac-diagrams" }
 slopvac-engine = { path = "crates/slopvac-engine" }
+slopvac-extract = { path = "crates/slopvac-extract" }
 slopvac-fs = { path = "crates/slopvac-fs" }
 slopvac-lsp = { path = "crates/slopvac-lsp" }
 slopvac-messages = { path = "crates/slopvac-messages" }
 slopvac-messages-derive = { path = "crates/slopvac-messages-derive" }
 slopvac-migrate = { path = "crates/slopvac-migrate" }
 slopvac-model = { path = "crates/slopvac-model" }
+slopvac-office = { path = "crates/slopvac-office" }
 slopvac-packs = { path = "crates/slopvac-packs" }
 slopvac-parse = { path = "crates/slopvac-parse" }
 slopvac-pcre2 = { path = "crates/slopvac-pcre2" }
@@ -122,6 +132,12 @@ ureq = { version = "=3.5.2", default-features = false, features = [
   "rustls",
   "platform-verifier",
 ] }
+# No default features and none added: the Office reader takes only ZIP metadata and header
+# checks from zip, and inflates entries itself with the workspace `flate2` entry and its
+# Rust backend. Office and ODF use only the stored and deflate methods, so no codec, no
+# encryption and no time support is built. The test fixtures add `deflate-flate2` for
+# zip's writer.
+zip = { version = "9.9", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

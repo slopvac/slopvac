@@ -73,6 +73,52 @@ fn the_front_matter_block_sets_terms_allow_for_its_document() {
     assert_eq!(rule_ids(&path), Vec::<String>::new());
 }
 
+const SEMICOLON: &str = "ste-punctuation.semicolon-used";
+const SEMICOLON_BODY: &str = "# Title\n\nThe team ships on Friday; the docs follow.\n";
+/// The config that lets a document's block set `categories` and `rules` (the default list does not).
+const LEVELS_CONFIG: &str =
+    "schema_version = 3\n\n[frontmatter]\nallow = [\"categories\", \"rules\"]\n";
+
+/// The severities that lint reports for the semicolon rule in `doc.md`.
+fn semicolon_levels(config: &str, block: &str) -> Vec<String> {
+    let doc = format!("{block}{SEMICOLON_BODY}");
+    let (_dir, path) = project(config, &doc);
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&path)
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+    report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == format!("core:{SEMICOLON}"))
+        .map(|f| f["severity"].as_str().expect("severity").to_owned())
+        .collect()
+}
+
+/// A front-matter `categories` or `rules` level reaches lint for its document, and a `rules`
+/// entry beats a `categories` entry (slopvac-8l4.3.78; `docs/contract/config.md`, section 3).
+#[test]
+fn front_matter_category_and_rule_levels_reach_lint() {
+    let plain = semicolon_levels(LEVELS_CONFIG, "");
+    assert_eq!(plain, ["warning"], "the level without a block");
+    let by_category =
+        "---\nslopvac:\n  v: 3\n  categories:\n    ste-punctuation:\n      severity: error\n---\n";
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, by_category), ["error"]);
+    let by_rule = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: warning\n---\n");
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &by_rule), ["warning"]);
+    let both = format!(
+        "---\nslopvac:\n  v: 3\n  categories:\n    ste-punctuation:\n      severity: error\n  rules:\n    {SEMICOLON}: warning\n---\n"
+    );
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &both), ["warning"]);
+    let lower = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: suggestion\n---\n");
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &lower), ["suggestion"]);
+    let off = format!("---\nslopvac:\n  v: 3\n  rules:\n    {SEMICOLON}: \"off\"\n---\n");
+    assert_eq!(semicolon_levels(LEVELS_CONFIG, &off), Vec::<String>::new());
+}
+
 #[test]
 fn an_inline_directive_sets_terms_allow_for_its_document() {
     let doc = format!("<!-- slopvac: terms.allow=zorblax -->\n{BODY}");
@@ -254,4 +300,65 @@ fn the_explanation_reports_a_bad_directive_and_is_incomplete() {
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("config-unknown-key"), "{stderr}");
     assert!(stderr.contains("doc.md:1:15:"), "{stderr}");
+}
+
+/// A document of more than 60 words, so that its score reads densities, with four
+/// `terms.casing` findings and no other.
+const SCORED_BODY: &str = "# Title\n\n\
+    The team deploys zorblax on Friday. The build runs zorblax on a small server in the office. \
+    Each job writes a zorblax log file to the shared disk. The tests check the parser and the report.\n\n\
+    A reviewer reads the change before it merges. The release notes list the fixed bugs. \
+    Users install zorblax with one command. The docs explain each option.\n\n\
+    The team meets on Monday to plan the week. Support answers questions by email.\n";
+
+/// The score and the rule ids of [`SCORED_BODY`] under `config`, with the terms file.
+fn score_and_rules(config: &str) -> (f64, Vec<String>) {
+    let (dir, _) = project(config, SCORED_BODY);
+    let doc = document_at(dir.path(), "doc.md");
+    let score = doc["score"].as_f64().expect("the document has a score");
+    let rules = doc["findings"]
+        .as_array()
+        .expect("the document has findings")
+        .iter()
+        .map(|f| f["rule_id"].as_str().expect("id").to_owned())
+        .collect();
+    (score, rules)
+}
+
+/// A category set to off counts for nothing in the document score, as a zero weight does
+/// (`docs/contract/profiles.md`, M7), whatever weight a layer gives it. `orwell` has no
+/// finding and a weight of 50, so while it counts it lifts the weighted category score. The
+/// high density budget keeps the whole-document score from masking the weighted score.
+#[test]
+fn an_off_category_scores_as_a_category_of_weight_zero() {
+    let scored = format!("{CONFIG}\n[thresholds]\nmax_total_per_100_words = 1000.0\n");
+    let base = format!("{scored}\n[categories.orwell]\nweight = 50.0\n");
+    let (on, on_rules) = score_and_rules(&base);
+    let (off, off_rules) = score_and_rules(&format!("{base}severity = \"off\"\n"));
+    let (zero, _) = score_and_rules(&format!("{scored}\n[categories.orwell]\nweight = 0.0\n"));
+    assert_eq!(on_rules, ["core:terms.casing"; 4]);
+    assert_eq!(off_rules, on_rules);
+    assert!(
+        zero < on,
+        "a zero weight lowers the score: {zero} against {on}"
+    );
+    assert!(
+        (off - zero).abs() < 1e-9,
+        "off scores {off}, weight 0 scores {zero}, on scores {on}"
+    );
+}
+
+/// 2.x had no terms category, so a legacy style sets `terms` off: a run that lists only
+/// `core:legacy-normal` reports no `terms.casing` finding, though the terms file names a term
+/// that the document misspells.
+#[test]
+fn a_legacy_style_reports_no_term_casing_finding() {
+    let legacy = CONFIG.replace(
+        "schema_version = 3\n",
+        "schema_version = 3\nstyles = [\"core:legacy-normal\"]\n",
+    );
+    let (_dir, path) = project(CONFIG, BODY);
+    assert_eq!(rule_ids(&path), ["core:terms.casing"]);
+    let (_dir, path) = project(&legacy, BODY);
+    assert_eq!(rule_ids(&path), Vec::<String>::new());
 }
