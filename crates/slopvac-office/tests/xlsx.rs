@@ -384,7 +384,10 @@ fn note_shape(attributes: &str, inner: &str) -> String {
 /// drawing, such as a text path, an alternate text or an element no note carries, is
 /// content that no reader reads, so the drawing is reported (threat model C11).
 #[rstest]
-#[case::text_path_string(note_shape("", r#"<v:textpath on="t" string="Prose only the path holds."/>"#))]
+#[case::text_path_string(note_shape(
+    "",
+    r#"<v:textpath on="t" string="Prose only the path holds."/>"#
+))]
 #[case::text_path_content(note_shape("", "<v:textpath>Prose only the path holds.</v:textpath>"))]
 #[case::alternate_text(note_shape(r#" alt="Prose only the shape holds.""#, ""))]
 #[case::unknown_element(format!("{}<o:extra>Prose only the drawing holds.</o:extra>", vml_shape("Note")))]

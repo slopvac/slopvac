@@ -1371,7 +1371,11 @@ mod tests {
 
     /// [`package`] with the parts `extra` that the sheet relates to, each a part name under
     /// `xl/`, its content type, the relationship type and its XML.
-    fn package_with(sheet: &str, strings: &str, extra: &[(&str, String, String, String)]) -> Vec<u8> {
+    fn package_with(
+        sheet: &str,
+        strings: &str,
+        extra: &[(&str, String, String, String)],
+    ) -> Vec<u8> {
         let main = BinaryFormat::Xlsx.main_content_type().expect("a main type");
         let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         let rels = |inner: &str| {
@@ -1382,11 +1386,17 @@ mod tests {
         let mut overrides = String::new();
         let mut sheet_rels = String::new();
         for (n, (name, content_type, kind, _)) in extra.iter().enumerate() {
-            write!(overrides, r#"<Override PartName="/{name}" ContentType="{content_type}"/>"#)
-                .expect("write to a String");
+            write!(
+                overrides,
+                r#"<Override PartName="/{name}" ContentType="{content_type}"/>"#
+            )
+            .expect("write to a String");
             let target = name.strip_prefix("xl/").expect("a part under xl/");
-            write!(sheet_rels, r#"<Relationship Id="x{n}" Type="{kind}" Target="../{target}"/>"#)
-                .expect("write to a String");
+            write!(
+                sheet_rels,
+                r#"<Relationship Id="x{n}" Type="{kind}" Target="../{target}"/>"#
+            )
+            .expect("write to a String");
         }
         let mut entries = vec![
             (
