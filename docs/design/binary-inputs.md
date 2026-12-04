@@ -123,14 +123,17 @@ A moved sentence must appear once in the output.
 
 ### xlsx and ods
 
-xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference such as `Sheet1!B4`. For xlsx, comments, headers and footers are separate segments. For ods, only text cells are linted.
+xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference. The xlsx locator names the sheet part and the cell, such as `xl/worksheets/sheet1.xml#B4`. For xlsx, comments, headers and footers are separate segments. For ods, only text cells are linted.
 
-The user decided these cases on 2026-11-16. Hidden sheets are skipped, because a reader does not see them. Formulas and their cached results are not linted.
+The user decided these cases on 2026-11-16. Hidden sheets are not read, because a reader does not see them. The xlsx reader reports each sheet in the `hidden` or `veryHidden` state as an unsupported part, so its text never disappears without a notice. Formulas and their cached results are not linted: the reader skips a cell with a formula, whatever its type.
 
 The design also fixes these cases for xlsx:
 
 - `sharedStrings.xml` is never linted as standalone prose. A shared string is linted once per cell that references it.
 - The number of occurrences is budgeted before allocation, because one shared string can fan out to millions of cells.
+- A sheet with threaded comments gives each threaded comment and reply once. Excel also writes a legacy copy of each one, which starts with `[Threaded comment]`. The reader skips that copy, but it still reads a legacy note on any cell that has no threaded comment.
+- A VML drawing whose shapes are all comment notes counts as read, because the note text comes from the comments part. The reader reports any other VML drawing as unsupported.
+- Header and footer text drops its format codes. For example, `&P` stands for the page number and `&"Arial,Bold"` sets the font. `&&` stands for a literal `&`. The left, center and right sections of one header or footer become one segment, with a line break between sections.
 
 ### PNG
 
