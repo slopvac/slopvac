@@ -7,6 +7,8 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(unix)]
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -255,4 +257,89 @@ fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
     );
 
     assert_stops_naming(&sandbox, "shared/plugins.toml");
+}
+
+/// Each file and symlink under `dir`: a file's bytes, or a symlink's target, so a change to
+/// either shows.
+#[cfg(unix)]
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(next) = pending.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            let kind = fs::symlink_metadata(&path).unwrap().file_type();
+            if kind.is_symlink() {
+                let target = fs::read_link(&path).unwrap();
+                out.insert(path, target.into_os_string().into_encoded_bytes());
+            } else if kind.is_dir() {
+                pending.push(path);
+            } else {
+                out.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// The comparison stops as incomplete on `link`, a config that is a symlink, for a preview
+/// and for `--write`, and no file under the project changes.
+#[cfg(unix)]
+fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
+    let before = snapshot(&sandbox.project());
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
+        let message = format!("{link}: this config is a symlink, which migrate does not follow");
+        assert!(
+            shown.contains(&message) && !shown.contains(&format!("/{message}")),
+            "{shown}"
+        );
+        assert!(!shown.contains("Findings:"), "{shown}");
+    }
+    assert_eq!(snapshot(&sandbox.project()), before);
+}
+
+/// The root `slopvac.toml` is a symlink to a config that lists the plugin. Lint follows the
+/// link and loads the plugin. Migrate does not follow it, so its comparison stops as
+/// incomplete instead of reading the project with the core packs alone, and `--write`, with
+/// a 2.x config to migrate, changes nothing.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_symlinked_root_config() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    write(&project.join("root.toml"), ROOT_CONFIG);
+    std::os::unix::fs::symlink("root.toml", project.join("slopvac.toml")).unwrap();
+
+    let lint = sandbox.run(&["lint", "--format", "json", "doc.md"]);
+    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
+    assert!(
+        text(&lint).contains("pack-name-ambiguous"),
+        "{}",
+        text(&lint)
+    );
+
+    assert_stops_on_symlink(&sandbox, "slopvac.toml");
+}
+
+/// A file that the root config extends is a symlink. Migrate does not follow symlinks, so the
+/// comparison stops on that file as incomplete, whatever the file lists.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_symlinked_extends_file() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"shared/base.toml\"]\n",
+    );
+    write(&project.join("shared/real.toml"), "schema_version = 3\n");
+    std::os::unix::fs::symlink("real.toml", project.join("shared/base.toml")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "shared/base.toml");
 }
