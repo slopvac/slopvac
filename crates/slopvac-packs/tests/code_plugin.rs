@@ -159,6 +159,22 @@ fn the_declaration_comes_from_the_plugin_table() {
 }
 
 #[test]
+fn a_binary_extractor_hook_keeps_its_formats_in_the_declaration() {
+    let dir = tempfile::tempdir().unwrap();
+    let table = TABLE.replace(
+        "{ kind = \"tagger\", id = \"t\" }",
+        "{ kind = \"binary-extractor\", id = \"office\", formats = [\"pptx\", \"docx\"] }",
+    );
+    let context = install(dir.path(), &manifest("acme", "1.0.0", &table));
+    let (_, spec) = load_from(&path_locked(), dir.path(), &context).unwrap();
+    let hook = HookDecl {
+        formats: vec!["pptx".into(), "docx".into()],
+        ..HookDecl::new("binary-extractor", "office")
+    };
+    assert_eq!(spec.declaration.hooks, vec![hook]);
+}
+
+#[test]
 fn a_plugin_takes_its_identity_from_the_lock_and_the_context() {
     let dir = tempfile::tempdir().unwrap();
     let context = install(dir.path(), &manifest("acme", "1.0.0", TABLE));
