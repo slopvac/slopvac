@@ -52,7 +52,7 @@ Segment { part, locator, span, text, context, role }
 ```
 
 - `part` names the container entry, for example `word/document.xml`.
-- `locator` names the unit inside the part. Examples: `word/document.xml#w:p[@w14:paraId=...]`, `ppt/slides/slide3.xml#p:sp[@id=5]/a:p[2]`, `xl/worksheets/sheet1.xml#B4`, `content.xml#text:p[8]`, and `drawio/<page>/<role>[<id>]` for diagrams.
+- `locator` names the unit inside the part. Examples: `word/document.xml#w:p[@w14:paraId=...]`, `ppt/slides/slide3.xml#p:sp[@id=5]/a:p[2]`, `xl/worksheets/sheet1.xml#B4`, `content.xml#text:p[8]`, and `drawio/<page>/<role>[<id>]` for diagrams. When a diagram name repeats in one file, each later occurrence adds the first free `[n]` occurrence suffix from `[2]` on, such as `drawio/Page-1/node[7][2]`, so each locator stays unique.
 - `span` is the physical byte range of the segment in the container. It is provenance only.
 - `text` is UTF-8 prose. The extractor emits it already decoded.
 - `context` and `role` carry the same tags as text extractors.
