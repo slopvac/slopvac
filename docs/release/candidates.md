@@ -68,28 +68,29 @@ bd config set release.current 3.0.0
 
 ### Labels
 
-- Every epic, feature, bug and standalone task carries one `rc.N` label and the `release:X.Y.Z` label of its release.
+- Every epic, feature, bug and standalone task carries one `rc.N` label and the `release:X.Y.Z` label of its release. Cut beads are the exception: they carry `release_cut` metadata instead of an `rc.N` label.
 - Work that no release plans yet carries `release:backlog` and no `rc.N` label.
 - An epic carries the slice that it finishes in. A child carries its own slice, and that slice is never later than its epic's.
 - Workflow steps of a feature carry no slice. They follow their feature.
-- No other spelling is valid. `rc1`, `post-rc1`, `release:rc.N`, `rc.N-candidate`, `release-blocking` and `*-blocker` are deprecated.
+- No other spelling is valid. `rc1`, `post-rc1`, `release:rc.N`, `release:X.Y.Z-rc.N`, `rc.N-candidate`, `release-blocking` and `*-blocker` are deprecated.
 
 ### Cut beads
 
 - Each slice has one cut bead: a task with metadata `release_cut=rc.N` and the `release:X.Y.Z` label.
 - Each cut bead depends on the previous cut bead, so candidate N ships every slice from `rc.1` to `rc.N`.
 - A final cut bead, with metadata `release_cut=final`, depends on the last candidate's cut bead. It owns the promotion to stable.
-- The `blocks` edges of a cut bead are the scope of its slice. The `rc.N` label of each bead must match those edges. Move a bead to another slice by changing its label and its edge in the same step.
-- A cut bead closes only after its `rc/vX.Y.Z-rc.N` tag exists and the `prerelease` job has published the candidate's GitHub prerelease. The maintainer cuts no candidate while an `rc.N` bead is open.
+- The `blocks` edges of a cut bead, other than the edge to the previous cut bead, are the scope of its slice. The `rc.N` label of each bead must match those edges. Move a bead to another slice by changing its label and its edge in the same step.
+- Push the `rc/vX.Y.Z-rc.N` tag only after every scope bead of the cut bead is closed. Close the cut bead after the `prerelease` job publishes the candidate's GitHub prerelease.
 
 ### What a candidate tests
 
-- Work for a later slice merges behind a feature flag that is off by default. A candidate tests its own slices and the flags-off path.
+- CI tests the whole tagged tree, as [Cut a candidate](#cut-a-candidate) describes. The slices set which new work must be complete in that tree.
+- Work for a later slice merges behind a feature flag that is off by default, so the candidate runs it on the flags-off path only.
 - From the first candidate on, the contract, the schemas, the config format and the CLI change by addition only. A breaking change needs a maintainer decision bead first.
 
 ### Tag format
 
-The default for other repositories is the tag `vX.Y.Z-rc.N`, which release-please and semantic-release write. Slopvac keeps `rc/vX.Y.Z-rc.N`, because the `candidate-signing` environment, the `rc/v*` tag ruleset and the provenance gate all match the `rc/` prefix.
+The harness-plugins release setup writes candidate tags as `vX.Y.Z-rc.N`, the form that release-please and semantic-release use. Slopvac keeps `rc/vX.Y.Z-rc.N`, because the `candidate-signing` environment, the `rc/v*` tag ruleset and the provenance gate all match the `rc/` prefix.
 
 ## Maintainer setup
 
