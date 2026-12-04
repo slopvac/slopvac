@@ -2178,4 +2178,23 @@ mod tests {
         frame.written.unwrap().finish();
         assert_eq!(receipt.written_by(deadline), want);
     }
+
+    /// The writer stamps a binary frame before it gives the reservation back. The release
+    /// takes the budget's lock, which every binary request shares, so a stamp taken after it
+    /// can make a write that finished in time look late. Here the lock stays taken until the
+    /// stamp arrives.
+    #[test]
+    fn the_write_is_stamped_before_the_reservation_goes_back() {
+        let budget = Arc::new(InFlightBudget::new(1024));
+        let (frame, receipt) = Outgoing::held(vec![0; 8], budget.reserve(8).unwrap());
+        let written = frame.written.unwrap();
+        let busy = budget.hold_lock();
+        let writer = std::thread::spawn(move || written.finish());
+        let stamped = receipt.done.recv_timeout(Duration::from_secs(20));
+        drop(busy);
+        writer.join().unwrap();
+        assert!(stamped.is_ok(), "the stamp waited for the budget's lock");
+        drop(receipt);
+        assert_eq!(budget.held(), 0, "the reservation came back");
+    }
 }

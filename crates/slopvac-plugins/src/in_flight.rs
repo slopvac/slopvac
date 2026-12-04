@@ -167,6 +167,13 @@ impl InFlightBudget {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Test seam: hold the budget's lock, as a request that reserves or gives bytes back does,
+    /// until the returned guard drops.
+    #[cfg(test)]
+    pub(crate) fn hold_lock(&self) -> impl Sized + '_ {
+        self.lock()
+    }
 }
 
 /// Bytes held in an [`InFlightBudget`]. Dropping it gives them back and wakes the requests that

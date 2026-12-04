@@ -63,6 +63,33 @@ def park():
         signal.pause()
 
 
+def park_after_head(script):
+    """Read the head of a large binary request, act on it as `script` says, then park.
+
+    x-binary "early_reply": answer from the head, which starts with the id, and then stop
+    reading, so the host's write of the rest blocks on the pipe. "stall": stop reading after
+    the head too, and never answer. "close_stdin": as "stall", but close standard input and
+    keep standard output open, so the host's write fails while the plugin stays alive.
+    """
+    head = inp.read(64)
+    id_ = int(head.split(b",")[0].split(b":")[1])
+    if pidfile:
+        # Written before the answer, so a test that has the answer can read it.
+        with open(pidfile, "w") as f:
+            f.write(f"{os.getpid()}\n{id_}\n")
+    early = script.get("early_reply")
+    if early is not None:
+        send({"jsonrpc": "2.0", "id": id_,
+              "result": {"results": [dict(early, document="d1")]}})
+    if script.get("close_stdin"):
+        os.close(0)
+    # The host's standard error reader sees this line once the head is read: the test's event
+    # that the request is registered and its write has started.
+    sys.stderr.write("parked\n")
+    sys.stderr.flush()
+    park()
+
+
 def read_msg():
     length = None
     raw = b""
@@ -78,17 +105,10 @@ def read_msg():
         if name.lower() == b"content-length":
             length = int(value)
     script = overrides.get("x-binary", {})
-    early = script.get("early_reply")
-    if (early is not None or script.get("stall")) and (length or 0) > 65536:
-        # x-binary "early_reply": answer a large request from its head, which starts with
-        # the id, and then stop reading, so the host's write of the rest blocks on the pipe.
-        # x-binary "stall": stop reading after the head too, and never answer.
-        head = inp.read(64)
-        if early is not None:
-            id_ = int(head.split(b",")[0].split(b":")[1])
-            send({"jsonrpc": "2.0", "id": id_,
-                  "result": {"results": [dict(early, document="d1")]}})
-        park()
+    parks = (script.get("early_reply") is not None or script.get("stall")
+             or script.get("close_stdin"))
+    if parks and (length or 0) > 65536:
+        park_after_head(script)
     body = inp.read(length)
     if wire and pidfile:
         with open(pidfile + ".wire", "ab") as f:
