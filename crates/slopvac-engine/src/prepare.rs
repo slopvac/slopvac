@@ -806,7 +806,7 @@ impl<'a> Prepared<'a> {
             }
             Scope::Prose | Scope::Paragraph | Scope::Heading => {
                 for block in &self.blocks {
-                    if !block_scoped(scope, &block.kind) {
+                    if !block_scoped(scope, block.kind) {
                         continue;
                     }
                     units.push(Unit {
