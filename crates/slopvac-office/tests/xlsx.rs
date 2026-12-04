@@ -472,7 +472,11 @@ fn a_note_with_mirror_text_on_another_cell_is_read_beside_an_unrelated_thread() 
 #[test]
 fn a_note_that_points_at_a_blank_thread_is_read() {
     let author = format!("tc={ROOT_ID}");
-    let legacy = format!("{}{}", note_by("A1", 0, "By author."), note_by("A1", 1, MIRROR));
+    let legacy = format!(
+        "{}{}",
+        note_by("A1", 0, "By author."),
+        note_by("A1", 1, MIRROR)
+    );
     let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
         .threaded(1, &threaded("A1", ROOT_ID, "", " "))
         .comments_by(1, &[&author, "A"], &legacy);

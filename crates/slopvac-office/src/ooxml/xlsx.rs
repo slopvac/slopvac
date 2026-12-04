@@ -14,7 +14,8 @@
 //! `t` and the `t` of its rich-text runs (`r`), joined; phonetic runs (`rPh`) and phonetic
 //! properties are dropped. The `ST_Xstring` escapes `_xHHHH_` of that text, and of comments,
 //! headers and footers, are decoded before its length is charged (ECMA-376 part 1, section
-//! 22.9.2.19); a span still covers the text as written. `sharedStrings.xml` is never read
+//! 22.9.2.19), also when a character reference inside an escape splits it across XML text
+//! runs; a span still covers the text as written. `sharedStrings.xml` is never read
 //! on its own: each cell that references a shared string is one segment, charged to the
 //! output budgets before its text is copied, so one string referenced by millions of cells
 //! fails on the budget instead of allocating each copy first. Whether a shared string is
@@ -69,7 +70,7 @@ use super::opc::{Opc, Part, REL, Relationships, broken, elements, named};
 use crate::error::{Check, ReadError};
 use crate::extract::Output;
 use crate::limits::Limits;
-use crate::xml::{Document, Element, Node, Text, parse_xml};
+use crate::xml::{Document, Element, Node, parse_xml};
 
 /// The `SpreadsheetML` namespace.
 const S: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -307,13 +308,14 @@ fn cover(range: &mut Option<Range<usize>>, span: Range<usize>) {
     }));
 }
 
-/// The text runs of one string, borrowed from its part: no text is copied until a
-/// segment that fits the budgets needs it. The text is the runs with their `ST_Xstring`
-/// escapes decoded ([`unescaped`]); its length and whether it is blank are worked out once,
-/// when the string is built, so a shared string that many cells reference is classified
-/// once.
+/// The text of one string, borrowed from its part: no text is copied until a segment that
+/// fits the budgets needs it. The string is a list of string elements, such as the `t` of
+/// each rich-text run, and its text is the text runs of each element with their
+/// `ST_Xstring` escapes decoded ([`unescaped`]); its length and whether it is blank are
+/// worked out once, when the string is built, so a shared string that many cells
+/// reference is classified once.
 struct Rich<'d> {
-    runs: Vec<Text<'d>>,
+    elements: Vec<Element<'d>>,
     /// The length of the decoded text, in bytes.
     len: usize,
     /// Whether the decoded text holds a character that is not white space.
@@ -347,26 +349,26 @@ impl<'d> Rich<'d> {
 
     const fn empty() -> Self {
         Self {
-            runs: Vec::new(),
+            elements: Vec::new(),
             len: 0,
             has_text: false,
             bytes: None,
         }
     }
 
-    /// Add the text runs of `e`.
+    /// Add the string element `e`.
     fn add(&mut self, e: Element<'d>) {
         for node in e.children() {
             if let Node::Text(run) = node {
                 scanned(run.text().len());
-                for c in unescaped(run.text()) {
-                    self.len = self.len.saturating_add(c.len_utf8());
-                    self.has_text |= !c.is_whitespace();
-                }
                 cover(&mut self.bytes, run.span());
-                self.runs.push(run);
             }
         }
+        for c in unescaped(text_runs(e)) {
+            self.len = self.len.saturating_add(c.len_utf8());
+            self.has_text |= !c.is_whitespace();
+        }
+        self.elements.push(e);
     }
 
     /// Whether the text is empty or only white space.
@@ -374,9 +376,14 @@ impl<'d> Rich<'d> {
         !self.has_text
     }
 
+    /// The decoded characters of the text.
+    fn chars(&self) -> impl Iterator<Item = char> + '_ {
+        self.elements.iter().flat_map(|e| unescaped(text_runs(*e)))
+    }
+
     /// Whether the text starts with `prefix`. The work is bounded by the prefix.
     fn starts_with(&self, prefix: &str) -> bool {
-        let mut chars = self.runs.iter().flat_map(|r| unescaped(r.text()));
+        let mut chars = self.chars();
         prefix.chars().all(|p| chars.next() == Some(p))
     }
 
@@ -385,61 +392,133 @@ impl<'d> Rich<'d> {
         out.reserve(self.len)?;
         copied();
         let mut text = String::with_capacity(self.len);
-        for run in &self.runs {
-            text.extend(unescaped(run.text()));
-        }
+        text.extend(self.chars());
         Ok(text)
     }
 }
 
-/// The characters of `s` with the escapes of `ST_Xstring` decoded (ECMA-376 part 1, section
-/// 22.9.2.19): `_xHHHH_`, with four hexadecimal digits, is the UTF-16 code unit `HHHH`, and
-/// the escapes of a surrogate pair are one character. `_x005F_` is an underscore, so
-/// `_x005F_x000D_` is the text `_x000D_`. An escape of a lone surrogate, and any `_x` that
-/// does not start an escape, stays as written. An escape split across two text runs, which
-/// only a character reference inside it can cause, stays as written too.
-fn unescaped(s: &str) -> Unescaped<'_> {
-    Unescaped { rest: s }
+/// The text of the text run `node`, if it is one.
+fn run_text(node: Node<'_>) -> Option<&str> {
+    match node {
+        Node::Text(run) => Some(run.text()),
+        Node::Element(_) => None,
+    }
+}
+
+/// The texts of the text runs of `e`, in order. A character reference is a run of its own
+/// ([`crate::xml`]), so one string element may hold several.
+fn text_runs(e: Element<'_>) -> impl Iterator<Item = &str> + Clone {
+    e.children().filter_map(run_text)
+}
+
+/// The characters of the text `runs`, one string element's text runs in order, with the
+/// escapes of `ST_Xstring` decoded (ECMA-376 part 1, section 22.9.2.19): `_xHHHH_`, with
+/// four hexadecimal digits, is the UTF-16 code unit `HHHH`, and the escapes of a surrogate
+/// pair are one character. `_x005F_` is an underscore, so `_x005F_x000D_` is the text
+/// `_x000D_`. An escape of a lone surrogate, and any `_x` that does not start an escape,
+/// stays as written. An escape may run across the runs, as it does when a character
+/// reference sits inside it, so equal text decodes the same however its XML spells it.
+fn unescaped<'a, I>(runs: I) -> Unescaped<'a, I>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
+    Unescaped { rest: "", runs }
 }
 
 /// The iterator of [`unescaped`].
-struct Unescaped<'a> {
+struct Unescaped<'a, I> {
+    /// The rest of the current run.
     rest: &'a str,
+    /// The runs after it.
+    runs: I,
 }
 
+/// The longest escape, a surrogate pair, in bytes.
+const ESCAPE_MAX: usize = 14;
+
 /// The code unit of the escape `_xHHHH_` at the start of `s`, if one starts there.
-fn code_unit(s: &str) -> Option<u16> {
+fn code_unit(s: &[u8]) -> Option<u16> {
     let escape = s.get(..7)?;
-    let digits = escape.strip_prefix("_x")?.strip_suffix('_')?;
-    if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+    let digits = escape.strip_prefix(b"_x")?.strip_suffix(b"_")?;
+    if !digits.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
-    u16::from_str_radix(digits, 16).ok()
+    u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
 }
 
 /// The character that the escape at the start of `s` stands for, with the escape's length
 /// in bytes: one escape, or two for a surrogate pair.
-fn escape(s: &str) -> Option<(char, usize)> {
+fn escape(s: &[u8]) -> Option<(char, usize)> {
     let unit = code_unit(s)?;
     if let Some(c) = char::from_u32(u32::from(unit)) {
         return Some((c, 7));
     }
     let low = code_unit(s.get(7..)?)?;
     let c = char::decode_utf16([unit, low]).next()?.ok()?;
-    Some((c, 14))
+    Some((c, ESCAPE_MAX))
 }
 
-impl Iterator for Unescaped<'_> {
+impl<'a, I> Unescaped<'a, I>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
+    /// Copy up to [`ESCAPE_MAX`] bytes of the text from here, across runs, into `ahead`,
+    /// and return how many. Each run holds a byte at least, so the work is bounded.
+    fn look_ahead(&self, ahead: &mut [u8; ESCAPE_MAX]) -> usize {
+        let mut n = 0usize;
+        for run in std::iter::once(self.rest).chain(self.runs.clone()) {
+            let Some(free) = ahead.get_mut(n..) else {
+                break;
+            };
+            let take = run.len().min(free.len());
+            if let (Some(to), Some(from)) = (free.get_mut(..take), run.as_bytes().get(..take)) {
+                to.copy_from_slice(from);
+            }
+            n = n.saturating_add(take);
+            if n == ESCAPE_MAX {
+                break;
+            }
+        }
+        n
+    }
+
+    /// Move past `used` bytes of the text, across runs.
+    fn skip(&mut self, mut used: usize) {
+        while used > 0 {
+            if let Some(rest) = self.rest.get(used..) {
+                self.rest = rest;
+                return;
+            }
+            used = used.saturating_sub(self.rest.len());
+            let Some(next) = self.runs.next() else {
+                self.rest = "";
+                return;
+            };
+            self.rest = next;
+        }
+    }
+}
+
+impl<'a, I> Iterator for Unescaped<'a, I>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
     type Item = char;
 
     fn next(&mut self) -> Option<char> {
-        let (c, used) = if let Some(found) = escape(self.rest) {
-            found
-        } else {
-            let c = self.rest.chars().next()?;
-            (c, c.len_utf8())
-        };
-        self.rest = self.rest.get(used..).unwrap_or_default();
+        while self.rest.is_empty() {
+            self.rest = self.runs.next()?;
+        }
+        if self.rest.starts_with('_') {
+            let mut ahead = [0u8; ESCAPE_MAX];
+            let n = self.look_ahead(&mut ahead);
+            if let Some((c, used)) = ahead.get(..n).and_then(escape) {
+                self.skip(used);
+                return Some(c);
+            }
+        }
+        let c = self.rest.chars().next()?;
+        self.rest = self.rest.get(c.len_utf8()..).unwrap_or_default();
         Some(c)
     }
 }
@@ -659,14 +738,13 @@ impl Sheet<'_> {
             if found.next().is_some() {
                 return Err(broken().into());
             }
-            let mut raw = String::new();
             let mut bytes = None;
             for node in e.children() {
                 if let Node::Text(run) = node {
-                    raw.extend(unescaped(run.text()));
                     cover(&mut bytes, run.span());
                 }
             }
+            let raw: String = unescaped(text_runs(e)).collect();
             let Some(text) = strip_codes(&raw, self.out)? else {
                 continue;
             };
@@ -737,7 +815,11 @@ impl Iterator for Codes<'_> {
                 }
                 Some('P') => {
                     // A page number may carry an offset, as in `&P+1`.
-                    if self.chars.next_if(|(_, n)| matches!(n, '+' | '-')).is_some() {
+                    if self
+                        .chars
+                        .next_if(|(_, n)| matches!(n, '+' | '-'))
+                        .is_some()
+                    {
                         while self.chars.next_if(|(_, n)| n.is_ascii_digit()).is_some() {}
                     }
                 }
@@ -1091,13 +1173,7 @@ fn thread_author(authors: &[Element<'_>], comment: Element<'_>, threads: &Thread
     let Some(author) = author else {
         return false;
     };
-    let name: String = author
-        .children()
-        .filter_map(|node| match node {
-            Node::Text(run) => Some(run.text()),
-            Node::Element(_) => None,
-        })
-        .flat_map(unescaped)
+    let name: String = unescaped(text_runs(*author))
         .take(LEN.saturating_add(1))
         .collect();
     name.len() == LEN
@@ -1116,7 +1192,7 @@ mod tests {
     use zip::CompressionMethod;
     use zip::write::{SimpleFileOptions, ZipWriter};
 
-    use super::{COPIES, REL, S, SCANNED, SCRATCH, a1, cell_ref, part_type};
+    use super::{COPIES, REL, S, SCANNED, SCRATCH, a1, cell_ref, part_type, unescaped};
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
 
@@ -1303,8 +1379,26 @@ mod tests {
             SCRATCH.with(std::cell::Cell::get)
         };
         for section in ["&amp;L", "&amp;C&amp;B&amp;I&amp;12 "] {
-            assert_eq!(high_water(section, 10), high_water(section, 10_000), "{section}");
+            assert_eq!(
+                high_water(section, 10),
+                high_water(section, 10_000),
+                "{section}"
+            );
         }
+    }
+
+    /// An escape decodes across the text runs of one string element wherever the runs
+    /// split it, and text that only looks like an escape stays as written.
+    #[test]
+    fn escapes_decode_across_text_runs() {
+        let decoded = |runs: &[&str]| unescaped(runs.iter().copied()).collect::<String>();
+        assert_eq!(decoded(&["Line_x", "0", "00D_break"]), "Line\rbreak");
+        assert_eq!(decoded(&["_", "x", "0", "0", "0", "D", "_"]), "\r");
+        assert_eq!(decoded(&["_xD83D", "_", "_xDE00_"]), "\u{1F600}");
+        assert_eq!(decoded(&["_x005F", "_x000D_"]), "_x000D_");
+        assert_eq!(decoded(&["a_", "", "x00zz_"]), "a_x00zz_");
+        assert_eq!(decoded(&["_xD83D_", " end_x"]), "_xD83D_ end_x");
+        assert_eq!(decoded(&[]), "");
     }
 
     #[test]
