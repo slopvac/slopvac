@@ -38,6 +38,48 @@ fn qualified_ids_list_every_genre_in_definition_order() {
     );
 }
 
+/// The genres of [`registry`], with the core's under their bare ids.
+fn bare_core() -> GenreRegistry {
+    GenreRegistry::from_packs_with_bare(
+        vec![
+            ("core".into(), spec("core", "base", &[])),
+            ("core".into(), spec("core", "howto", &["base"])),
+            ("acme".into(), spec("acme", "howto", &["base"])),
+            ("acme".into(), spec("acme", "memo", &["howto"])),
+        ],
+        "core:base",
+        "core",
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_bare_pack_keeps_bare_keys_and_the_others_stay_qualified() {
+    assert_eq!(
+        bare_core().ids(),
+        ["base", "howto", "acme:howto", "acme:memo"]
+    );
+    // `acme:memo` extends its own pack's `howto`, which extends the core's `base`.
+    let chain: Vec<_> = bare_core()
+        .chain("acme:memo")
+        .unwrap()
+        .iter()
+        .map(|s| s.description.clone().unwrap_or_default())
+        .collect();
+    assert_eq!(chain, ["core base", "acme howto", "acme memo"]);
+}
+
+#[rstest]
+#[case::bare_key("base", Some("base"))]
+#[case::qualified_core("core:base", Some("base"))]
+#[case::qualified_plugin("acme:howto", Some("acme:howto"))]
+#[case::bare_unique_plugin("memo", Some("acme:memo"))]
+#[case::bare_key_of_two("howto", Some("howto"))]
+#[case::unknown("acme:base", None)]
+fn a_reference_resolves_to_its_registry_key(#[case] reference: &str, #[case] key: Option<&str>) {
+    assert_eq!(bare_core().key(reference), key);
+}
+
 #[rstest]
 #[case::core("core:howto", "howto")]
 #[case::other_pack("acme:howto", "howto")]

@@ -2515,3 +2515,211 @@ fn a_damaged_code_plugin_install_reports_plugin_store_unreadable_before_a_bad_sl
     assert_no_byte_of_the_bad_entry(&stdout, "stdout");
     assert_no_byte_of_the_bad_entry(&stderr, "stderr");
 }
+
+/// Install data plugin `acme` with the genre `genre`, and write `doc.md` with a front-matter
+/// block that names `named` as its genre, or none.
+fn genre_sandbox(genre: &str, named: Option<&str>) -> Sandbox {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "genres = [\"genres/g.yaml\"]",
+        &[("genres/g.yaml", format!("schema_version: 3\nid: {genre}\n"))],
+    );
+    let block = named.map_or_else(String::new, |name| {
+        format!("---\nslopvac:\n  v: 3\n  genre: {name}\n---\n")
+    });
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!("{block}# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+    sandbox
+}
+
+/// The genre id of the one document of a lint report.
+fn report_genre(report: &Value) -> &Value {
+    &report["documents"][0]["genre"]["id"]
+}
+
+/// Assert that the lint run refused nothing and stopped only on the genre content that it does
+/// not apply yet: it exits 2, its one `error` line is `plugin-content-not-applied`, and its one
+/// notice names plugin `acme` with the kind `genre` alone.
+fn assert_only_genre_not_applied(code: Option<i32>, report: &Value, stderr: &str) {
+    assert_eq!(code, Some(2), "{stderr}\n{report}");
+    let errors: Vec<&str> = stderr.lines().filter(|l| l.starts_with("error[")).collect();
+    assert_eq!(errors.len(), 1, "{stderr}");
+    assert!(
+        errors[0].starts_with("error[plugin-content-not-applied]: "),
+        "{stderr}"
+    );
+    assert_eq!(
+        not_applied_data(report),
+        [json!({"plugin": "acme", "kinds": ["genre"]})],
+        "{report}"
+    );
+    assert_eq!(
+        report["notices"].as_array().map(Vec::len),
+        Some(1),
+        "{report}"
+    );
+}
+
+/// The genre id of the one input of `--explain-config --format json doc.md`, which lists the
+/// genre content that the run does not apply and exits 0.
+fn explained_genre(sandbox: &Sandbox) -> Value {
+    let (code, out, stderr) =
+        sandbox.run(&["lint", "--explain-config", "--format", "json", "doc.md"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(!stderr.contains("error["), "{stderr}");
+    let doc: Value = serde_json::from_str(&out).expect("one JSON document");
+    assert_eq!(
+        doc["content_not_applied"],
+        json!([{"plugin": "acme", "kinds": ["genre"]}]),
+        "{doc}"
+    );
+    doc["inputs"][0]["genre"]["id"].clone()
+}
+
+/// A document may name a synced plugin's genre qualified, or bare when no other pack of the run
+/// has a genre of that name. The run reports it as `<plugin>:<genre>` in the lint report and in
+/// `--explain-config` (config.md, section 1.3.1).
+#[rstest]
+#[case::qualified("acme:g")]
+#[case::bare("g")]
+fn a_plugin_genre_that_a_document_names_is_reported_qualified(#[case] named: &str) {
+    let sandbox = genre_sandbox("g", Some(named));
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_only_genre_not_applied(code, &report, &stderr);
+    assert_eq!(report_genre(&report), "acme:g", "{report}");
+    assert_eq!(explained_genre(&sandbox), "acme:g");
+}
+
+/// A bare genre name that both the core and a synced plugin define names no genre: the document
+/// is not linted and the run exits 2 with `pack-name-ambiguous`, which names both genres.
+#[test]
+fn a_bare_genre_name_that_two_packs_define_is_refused_as_ambiguous() {
+    let sandbox = genre_sandbox("reference", Some("reference"));
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}\n{report}");
+    let text = format!("{stderr}{report}");
+    assert!(text.contains("error[pack-name-ambiguous]"), "{text}");
+    assert!(report["documents"][0]["genre"].is_null(), "{report}");
+    assert!(text.contains("acme:reference"), "{text}");
+    assert!(text.contains("core:reference"), "{text}");
+}
+
+/// A `[[genres]]` block whose bare genre name both the core and a synced plugin define names
+/// no genre, also when the document's front matter picks another genre: the block's contexts
+/// still apply to the document, so the run refuses the block's name with
+/// `pack-name-ambiguous` at the block, does not lint the document and exits 2 (config.md,
+/// section 1.3.1).
+#[test]
+fn an_ambiguous_bare_genre_in_a_genres_block_is_refused_under_another_declared_genre() {
+    let sandbox = genre_sandbox("security", Some("core:consumer"));
+    let config = sandbox.project().join("slopvac.toml");
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str("\n[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"security\"\n");
+    fs::write(&config, text).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}\n{report}");
+    let text = format!("{stderr}{report}");
+    assert!(text.contains("error[pack-name-ambiguous]"), "{text}");
+    // Line 9 of the config is the block's `genre` key, not the front matter's.
+    assert!(
+        text.contains("pack-name-ambiguous at slopvac.toml:9:1:"),
+        "{text}"
+    );
+    assert!(report["documents"][0]["genre"].is_null(), "{report}");
+    assert!(text.contains("acme:security"), "{text}");
+    assert!(text.contains("core:security"), "{text}");
+}
+
+/// With a synced plugin's genres in the run, a built-in genre keeps its bare id, whether a
+/// document names it bare or qualified, and so does the default genre.
+#[rstest]
+#[case::bare(Some("reference"), "reference")]
+#[case::qualified(Some("core:reference"), "reference")]
+#[case::default(None, "consumer")]
+fn a_core_genre_stays_bare_in_a_run_with_plugin_genres(
+    #[case] named: Option<&str>,
+    #[case] expected: &str,
+) {
+    let sandbox = genre_sandbox("g", named);
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_only_genre_not_applied(code, &report, &stderr);
+    assert_eq!(report_genre(&report), expected, "{report}");
+    assert_eq!(explained_genre(&sandbox), expected);
+}
+
+/// A genre `id` whose one text signal matches [`WORD`], with the same score as any other genre
+/// that this function writes.
+fn word_genre(id: &str) -> String {
+    format!(
+        "schema_version: 3\nid: {id}\ndetect:\n  min_score: 1\n  signals:\n    - {{kind: text, pattern: '{WORD}', weight: 5}}\n"
+    )
+}
+
+/// A detection tie goes to the genre of the plugin listed last in the config (plugins.md,
+/// section 4), whatever order the dependencies load in. The config lists `alpha` before
+/// `beta`, and `alpha` requires `beta`, so `beta` loads first. Both genres score the same on
+/// `doc.md`, and `beta:gb` wins.
+#[test]
+fn a_detection_tie_goes_to_the_plugin_listed_last_and_not_the_one_loaded_last() {
+    let sandbox = Sandbox::new();
+    let alpha = sandbox.archive(
+        "alpha",
+        "data",
+        "1.0.0",
+        "genres = [\"genres/g.yaml\"]\n\n[[requires]]\nid = \"beta\"\nversion = \">=1\"",
+        "[]",
+        &[("genres/g.yaml", word_genre("ga"))],
+    );
+    let beta = sandbox.archive(
+        "beta",
+        "data",
+        "1.0.0",
+        "genres = [\"genres/g.yaml\"]",
+        "[]",
+        &[("genres/g.yaml", word_genre("gb"))],
+    );
+    let mut config = String::from("schema_version = 3\n");
+    let mut lock = String::from("schema_version = 3\n");
+    for (id, digest, requires) in [("alpha", alpha, "\"beta\""), ("beta", beta, "")] {
+        push_fmt(
+            &mut config,
+            format_args!("\n[[plugins]]\nid = \"{id}\"\nsource = \"dist/{id}.tar.gz\"\n"),
+        );
+        push_fmt(
+            &mut lock,
+            format_args!(
+                "\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+                 slopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\ndigest = \"{digest}\"\n\
+                 requires = [{requires}]\n"
+            ),
+        );
+    }
+    fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+    fs::write(sandbox.project().join(".slopvac/plugins.lock"), lock).unwrap();
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "sync"])
+        .assert()
+        .success();
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(report_genre(&report), "beta:gb", "{report}\n{stderr}");
+}

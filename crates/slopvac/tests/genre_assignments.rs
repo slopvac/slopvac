@@ -149,10 +149,10 @@ fn lint_note(config: &str, text: &str) -> (Option<i32>, Value) {
 const ASSIGNED: &str =
     "schema_version = 3\n\n[[genres]]\nfiles = [\"notes/**\"]\ngenre = \"internal\"\n";
 
-/// A front-matter genre with a pack prefix, such as `core:consumer`, is not a genre id that the
-/// run takes from a document: lint and `--explain-config` both report the run incomplete.
+/// A front-matter genre with the core prefix, such as `core:consumer`, names the built-in genre:
+/// lint and `--explain-config` both report it by its bare id.
 #[test]
-fn a_qualified_front_matter_genre_leaves_the_run_incomplete() {
+fn a_qualified_core_front_matter_genre_is_reported_bare() {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
     fs::write(
@@ -160,25 +160,22 @@ fn a_qualified_front_matter_genre_leaves_the_run_incomplete() {
         format!("---\nslopvac:\n  v: 3\n  genre: core:consumer\n---\n{HISTORY}"),
     )
     .expect("write document");
-    for args in [
-        &["lint", "--format", "json", "n.md"][..],
-        &["lint", "--explain-config", "--format", "json", "n.md"][..],
+    for (args, list) in [
+        (&["lint", "--format", "json", "n.md"][..], "documents"),
+        (
+            &["lint", "--explain-config", "--format", "json", "n.md"][..],
+            "inputs",
+        ),
     ] {
         let out = slopvac()
             .current_dir(dir.path())
             .args(args)
             .output()
             .expect("run");
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(out.status.code(), Some(2), "{args:?}: {text}");
-        assert!(
-            !text.contains("\"id\":\"core:consumer\""),
-            "{args:?}: {text}"
-        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_ne!(out.status.code(), Some(2), "{args:?}: {stderr}");
+        let doc: Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
+        assert_eq!(doc[list][0]["genre"]["id"], "consumer", "{args:?}: {doc}");
     }
 }
 

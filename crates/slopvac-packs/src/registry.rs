@@ -173,6 +173,26 @@ impl<T> Registry<T> {
         self.entries.iter()
     }
 
+    /// The names and suppliers of this registry without their items.
+    #[must_use]
+    pub fn names(&self) -> Registry<()> {
+        Registry {
+            entries: self
+                .entries
+                .iter()
+                .map(|(name, entry)| {
+                    (
+                        name.clone(),
+                        Entry {
+                            value: (),
+                            provenance: entry.provenance.clone(),
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
     /// How many items are registered.
     #[must_use]
     pub fn len(&self) -> usize {

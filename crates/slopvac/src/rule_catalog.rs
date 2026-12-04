@@ -14,7 +14,7 @@ use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings, diagram_rule_set}
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
-use slopvac_packs::Packs;
+use slopvac_packs::{Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
@@ -249,6 +249,8 @@ pub struct Catalog {
 pub(crate) struct RunContext {
     genres: Arc<GenreRegistry>,
     tagger: Arc<TagRegistry>,
+    /// The genre names of the run's packs, the core's included, with who supplies each.
+    names: Arc<Registry<()>>,
 }
 
 impl std::fmt::Debug for RunContext {
@@ -256,26 +258,38 @@ impl std::fmt::Debug for RunContext {
         f.debug_struct("RunContext")
             .field("genres", &self.genres.ids())
             .field("taggers", &self.tagger.ids())
+            .field("names", &self.names.len())
             .finish()
     }
 }
 
 impl RunContext {
-    /// The genres and taggers of a run over `packs`: the built-in taggers, then the plugins'.
-    /// STUB(slopvac-8l4.9.97): the genres stay the built-in ones until the config resolves
-    /// plugin genre names, because a plugin genre's id is qualified (`<plugin>:<genre>`) and a
-    /// document's genre id cannot hold the `:` yet.
+    /// The genres and taggers of a run over `packs`: the built-in genres under their bare ids
+    /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
+    /// The plugin genres follow `listed`, the order the root config lists the plugins in, so
+    /// a detection tie goes to the plugin listed last.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted.
-    pub(crate) fn of(packs: &Packs) -> Result<Self, CliError> {
+    pub(crate) fn of(packs: &Packs, listed: &[PackId]) -> Result<Self, CliError> {
         let unavailable = |e: slopvac_context::Error| {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
         Ok(Self {
-            genres: Arc::new(slopvac_context::builtin_genres().map_err(unavailable)?),
+            genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
+            names: Arc::new(packs.genre_names()),
         })
+    }
+
+    /// The genres of the run.
+    pub(crate) fn genres(&self) -> &GenreRegistry {
+        &self.genres
+    }
+
+    /// The genre names of the run's packs, for refusing a bare name that two packs claim.
+    pub(crate) fn genre_names(&self) -> &Registry<()> {
+        &self.names
     }
 }
 

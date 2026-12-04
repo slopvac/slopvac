@@ -14,6 +14,7 @@
 //! only names the genre of a document that no detection reaches.
 
 use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -27,9 +28,8 @@ use slopvac_context::GenreAssignment;
 use slopvac_engine::{CategoryDials, Kind, Level, Settings};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    CategoryName, ConfigLayer, ConfigSource, GenreId, GenreRef, GenreResult, GenreSource,
-    KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId,
-    Severity,
+    CategoryName, ConfigLayer, ConfigSource, GenreRef, GenreResult, GenreSource, KebabName,
+    NonEmptyString, Notice, NoticeData, NoticeLevel, NoticeMessage, RESERVED_ID, RuleId, Severity,
 };
 use slopvac_packs::Packs;
 use slopvac_rules::MatchKind;
@@ -472,24 +472,50 @@ pub(crate) fn declared_contexts() -> Vec<String> {
         .expect("the built-in genres declare their contexts")
 }
 
-/// Check that the genre that a layer of `resolved` names is one the registry holds, as the
-/// engine checks it before it lints the document. `slopvac lint`, `--explain-config`, the
-/// language server and `slopvac migrate` all build settings through [`build_with_origins`],
-/// which calls this, so each refuses the same genre.
+/// Check that the genre that a layer of `resolved` names is one the run's registry holds, as
+/// the engine checks it before it lints the document, and return its key: the bare id of a
+/// built-in genre and `<plugin>:<genre>` for a plugin's. `slopvac lint`, `--explain-config`,
+/// the language server and `slopvac migrate` all build settings through
+/// [`build_with_origins`], which calls this, so each refuses the same genre. `None` when no
+/// layer names a genre. The last `[[genres]]` block that matches the document keeps its
+/// contexts when a higher layer names another genre, so its name must not be ambiguous
+/// either.
 ///
 /// # Errors
-/// `config-invalid-value` at the location of the `genre` key. The message names the
+/// `pack-name-ambiguous` when the name, or the name of that `[[genres]]` block, is bare and
+/// more than one of the run's packs, the core included, has a genre of that name. Otherwise
+/// `config-invalid-value` at the location of the `genre` key. That message names the
 /// location and never the value, which is document or config text (policies.md, section
 /// 1.7).
-pub(crate) fn check_genre(resolved: &Resolved) -> Result<(), CliError> {
+pub(crate) fn check_genre(
+    resolved: &Resolved,
+    catalog: &Catalog,
+) -> Result<Option<String>, CliError> {
     let Some(name) = resolved.get(&["genre"]).and_then(Json::as_str) else {
-        return Ok(());
+        return Ok(None);
     };
-    if genre_registry().spec(name).is_some() {
-        return Ok(());
+    let place = resolved.source(&["genre"]).and_then(place_of);
+    let context = catalog.context();
+    if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names) {
+        check_unambiguous(names, name, place)?;
+        // The engine applies this block's contexts whichever layer picks the genre.
+        if let Some(block) = resolved
+            .history(&["genre"])
+            .iter()
+            .rfind(|c| c.source.layer == ConfigLayer::Override)
+            && let Some(assigned) = block.value.as_str()
+        {
+            check_unambiguous(names, assigned, place_of(&block.source))?;
+        }
     }
-    let source = resolved.source(&["genre"]);
-    let text = match source.and_then(|s| Some((s.file.as_deref()?, s.line?, s.column?))) {
+    let genres: &slopvac_context::GenreRegistry = match context {
+        Some(context) => context.genres(),
+        None => genre_registry(),
+    };
+    if let Some(key) = genres.key(name) {
+        return Ok(Some(key.to_owned()));
+    }
+    let text = match place {
         Some((file, line, column)) => {
             slopvac_messages::render(&LintSettingsText::GenreUnregistered {
                 location: format!("{file}:{line}:{column}"),
@@ -501,6 +527,40 @@ pub(crate) fn check_genre(resolved: &Resolved) -> Result<(), CliError> {
         slopvac_config::Code::InvalidValue.as_str(),
         &text,
     ))
+}
+
+/// The file, line and column that `source` points at, when it names all three.
+fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)> {
+    Some((source.file.as_deref()?, source.line?, source.column?))
+}
+
+/// Refuse a bare genre `name` that more than one of the run's packs has, with
+/// `pack-name-ambiguous` at `place` when it is known. A qualified name passes.
+fn check_unambiguous(
+    names: &slopvac_packs::Registry<()>,
+    name: &str,
+    place: Option<(&str, NonZeroUsize, NonZeroUsize)>,
+) -> Result<(), CliError> {
+    if name.contains(':') {
+        return Ok(());
+    }
+    let at = place.and_then(|(file, line, column)| {
+        Some(slopvac_packs::Reference::new(
+            file,
+            u32::try_from(line.get()).ok()?,
+            u32::try_from(column.get()).ok()?,
+        ))
+    });
+    let resolved = match &at {
+        Some(at) => names.resolve_at(name, at),
+        None => names.resolve(name),
+    };
+    if let Err(err) = resolved
+        && let Some(code) = err.code()
+    {
+        return Err(CliError::escaping(code, &err.to_string()));
+    }
+    Ok(())
 }
 
 /// What the document's own `slopvac:` front-matter block and inline directives read as, with
@@ -829,6 +889,7 @@ fn is_inherited(layer: ConfigLayer) -> bool {
 /// the engine chose for the document, `detected` or `default` as it says, and without one the
 /// registry's default genre.
 fn base_settings(
+    catalog: &Catalog,
     resolved: &Resolved,
     detected: Option<&GenreResult>,
     sources: Vec<ConfigSource>,
@@ -844,13 +905,12 @@ fn base_settings(
         GenreKey::Ignored => None,
     };
     let genre = match (named, detected) {
-        (Some(name), _) => {
-            check_genre(resolved)?;
-            // A genre that config or a document names is a bare genre id: the run takes no
-            // pack prefix from either.
-            GenreId::new(name).map_err(|e| internal("genre", e))?;
+        (Some(_), _) => {
+            // A qualified name resolves through the run's genres: a plugin genre stays
+            // `<plugin>:<genre>`, and a built-in one, even written `core:<genre>`, is bare.
+            let key = check_genre(resolved, catalog)?.unwrap_or_default();
             GenreResult {
-                id: GenreRef::new(name).map_err(|e| internal("genre", e))?,
+                id: GenreRef::new(key).map_err(|e| internal("genre", e))?,
                 source: GenreSource::Explicit,
                 reasons: Vec::new(),
             }
@@ -1194,7 +1254,7 @@ fn build_keyed(
     cli: &Overrides,
     key: GenreKey,
 ) -> Result<(Settings, Vec<RuleOrigin>), CliError> {
-    let mut settings = base_settings(resolved, detected, sources, cli, key)?;
+    let mut settings = base_settings(rules, resolved, detected, sources, cli, key)?;
     settings.off_by_default.clone_from(rules.off_by_default());
     let mut origins = Vec::new();
 
