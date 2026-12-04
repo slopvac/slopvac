@@ -40,6 +40,11 @@
 //! it under a prefix and it passes them on without the prefix, so a variable
 //! such as `LD_PRELOAD` that a manifest names applies to the plugin and never
 //! runs code in the launcher before the limits are set.
+//!
+//! Before it starts the plugin, and before it lowers the open-file limit, the
+//! launcher marks every descriptor above 2 close-on-exec, so the plugin holds
+//! only its standard streams. It then lists its open descriptors, and on Linux
+//! reads the flags of each one; when it cannot, it starts no plugin.
 
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
@@ -273,6 +278,9 @@ fn run(_plan: &Plan) -> ! {
 
 #[cfg(unix)]
 fn run(plan: &Plan) -> ! {
+    if let Err(m) = seal_descriptors() {
+        fail(&m);
+    }
     if let Err(m) = apply(&plan.limits) {
         fail(&m);
     }
@@ -284,6 +292,63 @@ fn run(plan: &Plan) -> ! {
         }
     }
     start(cmd, plan.sweep)
+}
+
+/// Threat model P12: the plugin gets only descriptors 0 to 2. Mark every
+/// other one close-on-exec, so one that the host's parent passed in without
+/// the flag ends at the exec, then confirm it from a listing of the open
+/// descriptors. The exec-error pipe of `Command` opens later, with its own
+/// flag.
+///
+/// This runs before the open-file limit drops. Lowering the limit closes no
+/// descriptor, and a listing needs a free descriptor below the limit: without
+/// one, `close_fds` marks only the descriptors up to a fixed bound, and one
+/// numbered above it would reach the plugin.
+///
+/// On Linux, `/proc/self/fdinfo` gives the flags of each listed descriptor,
+/// and a listed descriptor without a readable entry fails the check.
+/// macOS has no such file, and reading the flags there needs `fcntl` on a raw
+/// descriptor, which is `unsafe`, so on macOS the check only confirms that
+/// the listing that `close_fds` reads can be made.
+#[cfg(unix)]
+fn seal_descriptors() -> Result<(), String> {
+    close_fds::set_fds_cloexec_threadsafe(3, &[]);
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::{Mode, OFlags};
+        let listing = rustix::fs::open(
+            "/proc/self/fd",
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|e| linux::list_failed(&e))?;
+        linux::confirm_sealed(listing, std::path::Path::new("/proc/self/fdinfo"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        open_descriptors().map_err(|e| {
+            HostText::ListDescriptors {
+                error: e.to_string(),
+            }
+            .to_string()
+        })?;
+        Ok(())
+    }
+}
+
+/// The open descriptors of this process, from the directory that lists them.
+/// The listing's own descriptor is among them, closed by the time this
+/// returns.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn open_descriptors() -> std::io::Result<Vec<u64>> {
+    let mut fds = Vec::new();
+    for entry in std::fs::read_dir("/dev/fd")? {
+        // Every name in the directory is a descriptor number.
+        if let Some(fd) = entry?.file_name().to_str().and_then(|n| n.parse().ok()) {
+            fds.push(fd);
+        }
+    }
+    Ok(fds)
 }
 
 /// Set the limits on this process, soft and hard, never above a hard limit
@@ -411,14 +476,65 @@ mod linux {
     //! id until the launcher reaps it, and the launcher signals such a
     //! process by id only between the scan and its next `wait`.
 
+    use std::os::fd::{AsRawFd, OwnedFd};
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
+    use rustix::fs::Dir;
     use rustix::io::Errno;
 
     use crate::messages::host::HostText;
     use rustix::process::{Pid, Signal, WaitOptions, WaitStatus, getpid, kill_process, wait};
 
     use super::fail;
+
+    /// The failure to list or inspect the open descriptors.
+    pub(super) fn list_failed(e: &dyn std::fmt::Display) -> String {
+        HostText::ListDescriptors {
+            error: e.to_string(),
+        }
+        .to_string()
+    }
+
+    /// Confirm from `fdinfo` that every descriptor above 2 that the open
+    /// directory `listing` names closes at the exec. `listing` stays open
+    /// until the check ends, so no file that the check opens takes its
+    /// number, and the check skips it by that number. Every other listed
+    /// descriptor needs a readable fdinfo entry with the close-on-exec flag.
+    pub(super) fn confirm_sealed(listing: OwnedFd, fdinfo: &Path) -> Result<(), String> {
+        let own = u64::try_from(listing.as_raw_fd()).map_err(|e| list_failed(&e))?;
+        let mut dir = Dir::new(listing).map_err(|e| list_failed(&e))?;
+        let mut listed = Vec::new();
+        for entry in &mut dir {
+            let entry = entry.map_err(|e| list_failed(&e))?;
+            // Every name but `.` and `..` is a descriptor number.
+            if let Some(fd) = entry.file_name().to_str().ok().and_then(|n| n.parse().ok()) {
+                listed.push(fd);
+            }
+        }
+        for fd in listed.into_iter().filter(|&fd| fd > 2 && fd != own) {
+            confirm_close_on_exec(fdinfo, fd)?;
+        }
+        drop(dir);
+        Ok(())
+    }
+
+    /// Confirm from `fdinfo` that `fd` closes at the exec. An entry that
+    /// cannot be read or holds no flags fails the check.
+    fn confirm_close_on_exec(fdinfo: &Path, fd: u64) -> Result<(), String> {
+        let info =
+            std::fs::read_to_string(fdinfo.join(fd.to_string())).map_err(|e| list_failed(&e))?;
+        // The kernel prints the open flags in octal, with `O_CLOEXEC` set for
+        // a descriptor that closes at exec.
+        let flags = info
+            .lines()
+            .find_map(|l| l.strip_prefix("flags:"))
+            .and_then(|v| u32::from_str_radix(v.trim(), 8).ok());
+        match flags {
+            Some(f) if f & rustix::fs::OFlags::CLOEXEC.bits() != 0 => Ok(()),
+            _ => Err(HostText::DescriptorInheritable { fd }.to_string()),
+        }
+    }
 
     /// Point the launcher's own standard streams at `/dev/null`, so that
     /// only the plugin and its descendants hold the host's pipes.
@@ -503,5 +619,92 @@ mod linux {
             std::process::exit(128 + sig);
         }
         std::process::exit(127)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::os::fd::{AsRawFd, OwnedFd};
+        use std::path::Path;
+
+        use rustix::fs::{Mode, OFlags};
+        use rustix::io::Errno;
+
+        use super::confirm_sealed;
+        use crate::messages::host::HostText;
+
+        /// `dir`, open for listing as the launcher opens `/proc/self/fd`, and
+        /// a descriptor number that is not the listing's own.
+        fn open_listing(dir: &Path) -> (OwnedFd, u64) {
+            let handle = rustix::fs::open(
+                dir,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .unwrap();
+            let other = u64::try_from(handle.as_raw_fd()).unwrap() + 1;
+            (handle, other)
+        }
+
+        /// Add descriptor `fd` to the fake listing `dir`.
+        fn list(dir: &Path, fd: u64) {
+            std::fs::write(dir.join(fd.to_string()), "").unwrap();
+        }
+
+        /// Write the fdinfo entry of `fd` into `dir`, with `flags`.
+        fn fdinfo(dir: &Path, fd: u64, flags: OFlags) {
+            let info = format!("pos:\t0\nflags:\t{:o}\nmnt_id:\t1\n", flags.bits());
+            std::fs::write(dir.join(fd.to_string()), info).unwrap();
+        }
+
+        /// Threat model P12: a listed descriptor whose fdinfo entry cannot be
+        /// read was never confirmed, so the launcher refuses to start.
+        #[test]
+        fn p12_the_launcher_refuses_a_listed_descriptor_without_fdinfo() {
+            let listing = tempfile::tempdir().unwrap();
+            let info = tempfile::tempdir().unwrap();
+            let (handle, fd) = open_listing(listing.path());
+            for fd in [0, 1, 2, fd] {
+                list(listing.path(), fd);
+            }
+            let got = confirm_sealed(handle, info.path());
+            let want = HostText::ListDescriptors {
+                error: std::io::Error::from(Errno::NOENT).to_string(),
+            }
+            .to_string();
+            assert_eq!(got, Err(want));
+        }
+
+        /// Threat model P12: the listing's own descriptor, found by its
+        /// number, is the one listed descriptor the check skips.
+        #[test]
+        fn p12_the_launcher_skips_only_its_listing_descriptor() {
+            let listing = tempfile::tempdir().unwrap();
+            let info = tempfile::tempdir().unwrap();
+            let (handle, other) = open_listing(listing.path());
+            let own = u64::try_from(handle.as_raw_fd()).unwrap();
+            list(listing.path(), own);
+            list(listing.path(), other);
+            fdinfo(info.path(), other, OFlags::RDONLY | OFlags::CLOEXEC);
+            assert_eq!(confirm_sealed(handle, info.path()), Ok(()));
+        }
+
+        /// Threat model P12: an fdinfo entry without the close-on-exec flag,
+        /// or without readable flags, fails the check.
+        #[test]
+        fn p12_the_launcher_refuses_an_fdinfo_entry_without_close_on_exec() {
+            for info_text in [None, Some("pos:\t0\n")] {
+                let listing = tempfile::tempdir().unwrap();
+                let info = tempfile::tempdir().unwrap();
+                let (handle, fd) = open_listing(listing.path());
+                list(listing.path(), fd);
+                match info_text {
+                    None => fdinfo(info.path(), fd, OFlags::RDONLY),
+                    Some(t) => std::fs::write(info.path().join(fd.to_string()), t).unwrap(),
+                }
+                let got = confirm_sealed(handle, info.path());
+                let want = HostText::DescriptorInheritable { fd }.to_string();
+                assert_eq!(got, Err(want), "{info_text:?}");
+            }
+        }
     }
 }
