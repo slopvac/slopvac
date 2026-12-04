@@ -574,6 +574,30 @@ def test_only_a_warning_level_3x_entry_makes_a_document_incomplete(
     assert result["document"]["unchecked"] == ["note"]
 
 
+@pytest.mark.parametrize(
+    "level",
+    [
+        pytest.param("<missing>", id="missing"),
+        pytest.param(None, id="null"),
+        pytest.param("notice", id="unknown"),
+        pytest.param("INFO", id="wrong-case"),
+        pytest.param(1, id="non-string"),
+    ],
+)
+def test_a_3x_entry_without_the_info_level_makes_a_document_incomplete(
+    tmp_path, level
+):
+    entry = {"code": "x", "message": "note"}
+    if level != "<missing>":
+        entry["level"] = level
+    doc = _doc_3(gate={"passed": True, "reasons": []}, unchecked=[entry])
+    results, _ = golden.run_binary(
+        _binary(tmp_path, _report(3, doc)), "parity", "normal", [MARKDOWN_INPUT]
+    )
+    (result,) = results.values()
+    assert result["exit_code"] == 2
+
+
 def test_a_2x_string_entry_still_makes_a_document_incomplete(tmp_path):
     doc = {**_doc_2x(), "unchecked": ["note"]}
     results, _ = golden.run_binary(
@@ -592,6 +616,13 @@ def test_a_2x_string_entry_still_makes_a_document_incomplete(tmp_path):
         pytest.param("2FA", "two-factor", "TWO-FACTOR", id="caps-and-digits"),
         pytest.param("Utilize it", "use it", "Use it", id="mixed-case"),
         pytest.param("start", None, None, id="no-replacement"),
+        # Python 3.14 (Unicode 16) and the pinned Rust (Unicode 17) disagree on
+        # whether U+16EA0 is upper-case, so only ASCII letters decide the case.
+        pytest.param("\U00016ea0", "begin", "begin", id="unicode-17-letter"),
+        pytest.param("Ünder", "begin", "begin", id="non-ascii-capital"),
+        pytest.param("ÜNDER", "begin", "BEGIN", id="ascii-caps-beside-non-ascii"),
+        pytest.param("Start", "élan", "élan", id="non-ascii-replacement-head"),
+        pytest.param("START", "ünder", "üNDER", id="non-ascii-replacement-caps"),
     ],
 )
 def test_a_3x_check_cases_the_recorded_replacement_like_its_match(
@@ -781,6 +812,18 @@ def test_the_2x_reference_never_gets_a_delta(monkeypatch, mode):
 # --- flavor isolation through compare ---------------------------------------
 
 
+# The recorded (match, replacement) pairs whose replacement a 3.x binary capitalises.
+# Every other recorded pair keeps its replacement as recorded.
+CASED_REPLACEMENTS = {
+    ("Architected", "designed"): "Designed",
+    ("As mentioned above", "earlier on this page"): "Earlier on this page",
+    ("Ensure", "make sure"): "Make sure",
+    ("Set up", "configure"): "Configure",
+    ("Spin up", "start"): "Start",
+    ("The example below", "the following one"): "The following one",
+}
+
+
 def _parity_binary(monkeypatch, deltas):
     """A fake binary that reports exactly the parity golden, plus fixed deltas."""
     inputs = golden.load_inputs()
@@ -810,10 +853,15 @@ def _parity_binary(monkeypatch, deltas):
         **deltas,
     }
     monkeypatch.setattr(golden, "load_deltas", lambda: [delta])
-    # A 3.x binary reports each replacement in the case of its match.
+    # A 3.x binary reports each replacement in the case of its match. The cased
+    # forms are spelled out here, not computed, so a bug in the harness's casing
+    # helper cannot make the candidate and the expectation agree.
     cased = json.loads(json.dumps(parity))
     for value in cased.values():
-        golden.recase_replacements(value)
+        for f in value["document"]["findings"]:
+            if f.get("replacement") is not None:
+                key = (f["matched_text"], f["replacement"])
+                f["replacement"] = CASED_REPLACEMENTS.get(key, f["replacement"])
     monkeypatch.setattr(
         golden,
         "run_binary",
