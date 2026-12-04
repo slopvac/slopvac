@@ -424,7 +424,8 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
 fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     let budget = Arc::new(InFlightBudget::new(16 << 20));
     let hooks = vec![binary_hook(HOOK, &["docx"])];
-    let o = overrides(&hooks, 4 << 20, &json!({"early_reply": {"outcome": "empty"}}));
+    let script = json!({"early_reply": {"outcome": "empty"}});
+    let o = overrides(&hooks, 4 << 20, &script);
     let (replied_tx, replied_rx) = mpsc::channel();
     let config = HostConfig {
         binary_budget: Arc::clone(&budget),
@@ -441,7 +442,7 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
     let run = start_with("binary-early-deadline", "ok", decl, &o, &config);
     let pidfile = run.pidfile.clone();
     let at_start: Vec<u64> = replied_rx.try_iter().collect();
-    assert!(!at_start.is_empty(), "the initialize reply reached the seam");
+    assert!(!at_start.is_empty(), "the initialize reply came first");
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let reply = extract(&run, &vec![7_u8; 2 << 20]);
@@ -452,7 +453,8 @@ fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
         .expect("the host received an answer during the call");
     let file = fs::read_to_string(&pidfile).unwrap();
     let [_, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
-    assert_eq!(answered, id.parse::<u64>().unwrap(), "the binary request's own");
+    let id: u64 = id.parse().unwrap();
+    assert_eq!(answered, id, "the binary request's own");
     let (reply, held, failure) = rx
         .recv_timeout(NO_HANG)
         .expect("the host kills the plugin at the hook deadline");
