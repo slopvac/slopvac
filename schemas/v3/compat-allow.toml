@@ -2582,6 +2582,48 @@ reason = "A genre that a plugin supplies is reported as <plugin>:<genre>, so two
 approved_by = "lead ruling (slopvac-8l4.9)"
 
 [[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/documents/items/$ref(lint-report.schema.json#/$defs/Document)/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Document/properties/unchecked/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "lint-report.schema.json"
+pointer = "/$defs/Notice/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
+file = "review-plan.schema.json"
+pointer = "/properties/notices/items/$ref(lint-report.schema.json#/$defs/Notice)/allOf/15/if"
+kind = "if-changed"
+reason = "Output schema: the notice now declares the data keys of plugin-setting-ignored, a new notice code. The condition applies only to that code, which no earlier version writes, so it rejects no document slopvac wrote before."
+approved_by = "lead ruling (slopvac-8l4.9)"
+
+[[allow]]
 file = "plugin-protocol.schema.json"
 pointer = "/$defs/BinaryDocument/properties/media_type/maxLength"
 kind = "bound-tightened"

@@ -31,6 +31,7 @@ const CONFIG_UNKNOWN_RULE: &str = "config-unknown-rule";
 const REVIEW_MODEL_SAME: &str = "review-model-same";
 const REVIEW_MODEL_REPORTED_MISMATCH: &str = "review-model-reported-mismatch";
 const PLUGIN_CONTENT_NOT_APPLIED: &str = "plugin-content-not-applied";
+const PLUGIN_SETTING_IGNORED: &str = "plugin-setting-ignored";
 
 /// Notice codes whose `data` is a [`RulesNoticeData`].
 const RULES_CODES: &[&str] = &[
@@ -64,6 +65,20 @@ const MODEL_MISMATCH_CODES: &[&str] = &[REVIEW_MODEL_REPORTED_MISMATCH];
 
 /// Notice codes whose `data` is a [`PluginContentNotAppliedNoticeData`].
 const CONTENT_NOT_APPLIED_CODES: &[&str] = &[PLUGIN_CONTENT_NOT_APPLIED];
+
+/// Notice codes whose `data` is a [`PluginSettingIgnoredNoticeData`].
+const SETTING_IGNORED_CODES: &[&str] = &[PLUGIN_SETTING_IGNORED];
+
+/// A key that a synced plugin's genre or style sets but may not set, which the run drops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
+pub struct PluginSettingIgnoredNoticeData {
+    /// The id of the plugin whose genre or style sets the key.
+    pub plugin: String,
+    /// The `categories` or `rules` key, qualified to the plugin that it names, or a global key
+    /// such as `terms.allow` or `profile`.
+    pub key: String,
+}
 
 /// The rules a notice is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -685,6 +700,7 @@ enum Shape {
     ModelSame(ModelSameNoticeData),
     ModelMismatch(ModelMismatchNoticeData),
     ContentNotApplied(PluginContentNotAppliedNoticeData),
+    SettingIgnored(PluginSettingIgnoredNoticeData),
 }
 
 impl NoticeData {
@@ -910,6 +926,20 @@ impl NoticeData {
         }
     }
 
+    /// Data for `plugin-setting-ignored`: a key that plugin `plugin`'s genre or style sets but may
+    /// not set, and that the run drops. It is a `categories` or `rules` key of another plugin,
+    /// core included, or a style's `terms` key such as `terms.allow`.
+    #[must_use]
+    pub fn plugin_setting_ignored(plugin: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            code: PLUGIN_SETTING_IGNORED,
+            shape: Shape::SettingIgnored(PluginSettingIgnoredNoticeData {
+                plugin: plugin.into(),
+                key: key.into(),
+            }),
+        }
+    }
+
     /// The notice code this data belongs to.
     #[must_use]
     pub const fn code(&self) -> &'static str {
@@ -944,6 +974,8 @@ impl NoticeData {
             ModelMismatchNoticeData::deserialize(data).is_ok()
         } else if CONTENT_NOT_APPLIED_CODES.contains(&code) {
             PluginContentNotAppliedNoticeData::deserialize(data).is_ok()
+        } else if SETTING_IGNORED_CODES.contains(&code) {
+            PluginSettingIgnoredNoticeData::deserialize(data).is_ok()
         } else {
             true
         }
@@ -978,6 +1010,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
     generator.subschema_for::<ItemLocation>();
     generator.subschema_for::<DiagramUncheckedNoticeData>();
     generator.subschema_for::<PluginContentNotAppliedNoticeData>();
+    generator.subschema_for::<PluginSettingIgnoredNoticeData>();
     schemars::json_schema!({ "type": "object" })
 }
 
@@ -985,7 +1018,7 @@ pub(crate) fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars
 /// shape. A code with no typed shape keeps the generic object. New groups go last, so the
 /// entries before them keep their index.
 pub(crate) fn data_conditions() -> Value {
-    let groups: [(&[&str], &str); 9] = [
+    let groups: [(&[&str], &str); 10] = [
         (RULES_CODES, "RulesNoticeData"),
         (UNSUPPORTED_CODES, "UnsupportedNoticeData"),
         (BUDGET_CODES, "BudgetNoticeData"),
@@ -998,6 +1031,7 @@ pub(crate) fn data_conditions() -> Value {
             CONTENT_NOT_APPLIED_CODES,
             "PluginContentNotAppliedNoticeData",
         ),
+        (SETTING_IGNORED_CODES, "PluginSettingIgnoredNoticeData"),
     ];
     Value::Array(
         groups

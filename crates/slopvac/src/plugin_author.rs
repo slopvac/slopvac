@@ -385,7 +385,7 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
         Loaded::Plugin(packs) => packs,
         Loaded::Invalid(problem) => return Err(problem),
     };
-    let Some(set) = packs.into_rule_sets().into_iter().nth(1) else {
+    let Some(set) = packs.shared_rule_sets().into_iter().nth(1) else {
         return Ok(exit::INCOMPLETE);
     };
     let case_error = |e: &dyn std::fmt::Display| {
@@ -396,7 +396,8 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
         CliError::escaping(raw.code(), &slopvac_messages::render(&raw))
     };
     let settings = slopvac_engine::cases::cli::default_settings().map_err(|e| case_error(&e))?;
-    let engine = slopvac_engine::Engine::new(vec![set], settings).map_err(|e| case_error(&e))?;
+    let engine =
+        slopvac_engine::Engine::new_shared(vec![set], settings).map_err(|e| case_error(&e))?;
     let report = slopvac_engine::cases::run_cases(&engine, None).map_err(|e| case_error(&e))?;
     let write_failed = |e: std::io::Error| output_failed(&e);
     writeln!(out, "{report}").map_err(write_failed)?;

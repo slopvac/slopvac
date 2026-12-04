@@ -230,6 +230,7 @@ impl Run {
             }
             self.notices.push(crate::rule_catalog::content_notice(data));
         }
+        self.notices.extend(rules.settings_ignored());
     }
 
     /// Record an input that no reader handles.
@@ -565,7 +566,7 @@ impl Linter for EngineLinter {
             }
             let layers = DocumentLayers::from_blocks(&blocks)
                 .with_detected_genre(reads.detected[index].clone());
-            let resolved = lint_settings::resolve(config, &rel, &layers);
+            let resolved = lint_settings::resolve(config, &rel, &layers, catalog.presets());
             // A genre that lint refuses gets the same refusal here, and no record.
             if let Err(err) = lint_settings::check_genre(&resolved, &catalog) {
                 run.incomplete.push(err);
@@ -1243,7 +1244,7 @@ pub(crate) fn file_settings(
     overrides: &Overrides,
     layers: &DocumentLayers,
 ) -> Result<(slopvac_engine::Settings, slopvac_config::Resolved), CliError> {
-    let resolved = lint_settings::resolve(config, rel, layers);
+    let resolved = lint_settings::resolve(config, rel, layers, rules.presets());
     settings_of(rules, config, resolved, overrides, layers)
 }
 
@@ -1285,7 +1286,7 @@ pub(crate) fn probe_settings(
     rel: &Path,
     overrides: &Overrides,
 ) -> Result<slopvac_engine::Settings, CliError> {
-    let resolved = lint_settings::resolve(config, rel, &DocumentLayers::default());
+    let resolved = lint_settings::resolve(config, rel, &DocumentLayers::default(), rules.presets());
     let files = config_files(config);
     let mut settings = lint_settings::build_probe(
         rules,
@@ -1393,7 +1394,7 @@ fn group_by_settings(
         let blocks = read_block(item);
         let layers =
             DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.detected[index].clone());
-        let resolved = lint_settings::resolve(config, &rel, &layers);
+        let resolved = lint_settings::resolve(config, &rel, &layers, rules.presets());
         // A document whose genre no registry holds is not linted, and the run goes on. Its
         // other block errors are still reported, as a linted document's are.
         if let Err(err) = lint_settings::check_genre(&resolved, rules) {
@@ -1422,7 +1423,7 @@ pub(crate) fn settings_for(
     cli: &Overrides,
     layers: &DocumentLayers,
 ) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
-    let resolved = lint_settings::resolve(config, rel, layers);
+    let resolved = lint_settings::resolve(config, rel, layers, rules.presets());
     settings_for_resolved(rules, config, resolved, cli, layers)
 }
 

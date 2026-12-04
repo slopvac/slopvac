@@ -3,6 +3,7 @@
 //! set, once, and every settings group shares its rule sets.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use slopvac_config::LoadedConfig;
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
@@ -141,26 +142,17 @@ impl RunPlugins {
             }
         })?;
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
-        let context = RunContext::of(&packs, &self.ids)?;
+        let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
+        let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
+        let context = RunContext::of(Arc::new(packs), &self.ids)?;
         Ok(Synced {
-            sets: packs.into_rule_sets().into_iter().skip(1).collect(),
+            sets,
             not_applied,
+            ignored,
             context: Some(context),
         })
     }
-}
-
-/// What the synced plugins of a run add to the built-in catalogue.
-#[derive(Debug, Default)]
-pub(crate) struct Synced {
-    /// The rule set of each plugin, in dependency order.
-    pub(crate) sets: Vec<RuleSet>,
-    /// Each listed plugin that provides files the run does not apply.
-    pub(crate) not_applied: Vec<PluginContentNotAppliedNoticeData>,
-    /// The genres and taggers of the run, or `None` when no plugin loaded and the engine's
-    /// built-in ones serve.
-    pub(crate) context: Option<RunContext>,
 }
 
 /// A plugin load that did not succeed: the error a run reports, and the cause doctor reads.
@@ -181,6 +173,20 @@ impl From<CliError> for Refused {
             awaiting_trust: None,
         }
     }
+}
+
+/// What the synced plugins of a run add to the built-in catalogue.
+#[derive(Debug, Default)]
+pub(crate) struct Synced {
+    /// The rule set of each plugin, in dependency order.
+    pub(crate) sets: Vec<Arc<RuleSet>>,
+    /// Each listed plugin that provides files the run does not apply.
+    pub(crate) not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// Each `(plugin, key)` that a plugin's genre or style sets for another plugin, dropped.
+    pub(crate) ignored: Vec<(PackId, String)>,
+    /// The genres and taggers of the run, or `None` when no plugin loaded and the engine's
+    /// built-in ones serve.
+    pub(crate) context: Option<RunContext>,
 }
 
 /// The refusal of a plugin load, under the code of its cause. A trust answer that the store

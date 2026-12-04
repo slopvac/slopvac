@@ -1010,7 +1010,7 @@ fn a_code_plugin_trusted_at_its_tree_hash_loads_its_rules() {
         &[],
     )
     .unwrap()
-    .into_rule_sets();
+    .shared_rule_sets();
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
@@ -1262,7 +1262,7 @@ fn a_data_plugin_loads_with_no_trust_recorded() {
         &[],
     )
     .unwrap()
-    .into_rule_sets();
+    .shared_rule_sets();
 
     let got: Vec<(String, usize)> = sets[1..]
         .iter()
@@ -1405,7 +1405,7 @@ fn a_bare_genre_name_that_a_synced_pack_shares_with_the_core_is_ambiguous() {
 #[test]
 fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
     let mut w = World::new();
-    w.install(&Spec::new("acme").genre("consumer", "profile: strict\n"));
+    w.install(&Spec::new("acme").genre("consumer", "rules:\n  r: \"off\"\n"));
     let packs = Packs::with_synced(
         &ids(&["acme"]),
         &w.lock(),
@@ -1427,7 +1427,7 @@ fn a_qualified_genre_name_resolves_to_the_pack_that_supplies_it() {
         chain
             .iter()
             .flatten()
-            .any(|s| s.path == ["profile", "name"] && s.value == "strict"),
+            .any(|s| s.path == ["rules", "acme:r"] && s.value == "off"),
         "{chain:?}"
     );
 }
@@ -1903,7 +1903,7 @@ fn owned_rule_sets_list_the_core_first_then_each_plugin_in_load_order() {
         &[],
     )
     .unwrap()
-    .into_rule_sets();
+    .shared_rule_sets();
 
     let got: Vec<(String, usize)> = sets
         .iter()

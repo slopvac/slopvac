@@ -163,6 +163,9 @@ impl PackError {
                 .code(),
             ),
             Self::RuleIdCollision { .. } => Some(code_of!(RuleIdCollision { plugin, rule })),
+            Self::PresetParentForeign { .. } => {
+                Some(code_of!(PresetParentForeign { plugin, path }))
+            }
             Self::TaggerCollision { .. } => Some(code_of!(TaggerCollision { plugin, tagger })),
             Self::Style { code, .. } => Some(code),
             Self::GlobTooComplex => Some(code_of!(GlobTooComplex {
@@ -277,6 +280,20 @@ pub enum PackError {
         plugin: String,
         /// The colliding id without the plugin part: `<category>.<rule>`.
         rule: String,
+    },
+    /// A plugin genre or style extends a genre or style that another plugin or the core supplies.
+    /// The parent's settings would apply in the plugin's name, past the rule that a plugin's
+    /// preset sets only its own plugin's keys (threat-model.md, X6). The message names the plugin
+    /// and the file, never the parent. The load refuses the plugin whole.
+    #[error("{}", crate::messages::PackMessage::PresetParentForeign {
+        plugin: slopvac_sanitize::line(.plugin),
+        path: slopvac_sanitize::line(.path),
+    })]
+    PresetParentForeign {
+        /// The plugin id.
+        plugin: String,
+        /// The genre or style file, relative to the plugin root.
+        path: String,
     },
     /// A plugin tagger takes the id of a core, built-in or earlier plugin tagger, or sets a
     /// context tag that the core, a built-in genre or `reserved` sets. A synced plugin may add

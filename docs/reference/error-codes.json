@@ -230,6 +230,14 @@
       "summary": "The file is not valid TOML or YAML, or its front matter does not parse."
     },
     {
+      "catalog": "slopvac-packs",
+      "code": "config-preset-parent-foreign",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin genre or style extends a genre or style that another plugin or the core supplies."
+    },
+    {
       "catalog": "slopvac-config",
       "code": "config-too-large",
       "kind": "error",
@@ -1102,6 +1110,14 @@
       "retired": false,
       "source": "PackMessage",
       "summary": "A plugin supplies a rule with the id of one that an earlier plugin supplies."
+    },
+    {
+      "catalog": "rule catalog notices",
+      "code": "plugin-setting-ignored",
+      "kind": "notice",
+      "retired": false,
+      "source": "RuleCatalogNotice",
+      "summary": "A synced plugin's genre or style sets a key that it may not set, which the run drops."
     },
     {
       "catalog": "slopvac-plugins",

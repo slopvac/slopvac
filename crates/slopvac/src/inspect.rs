@@ -86,12 +86,13 @@ impl From<Severities> for Levels {
     }
 }
 
-/// The catalogue as the config of the command describes it: the spelling rule follows the
-/// config's locale and `terms.allow`, as it does for `slopvac lint`.
+/// The catalogue as the config of the command describes it: the rules of the synced plugins
+/// that the config lists, and the spelling rule of the config's locale and `terms.allow`, as
+/// for `slopvac lint`.
 fn load(m: &ArgMatches) -> Result<(Catalog, Levels), CliError> {
-    let severities = Severities::load(m)?;
+    let (severities, catalog) = Severities::load(m)?;
     let choice = Spelling::of(severities.resolved(), None);
-    let catalog = Catalog::load()?.with_spelling(&choice)?;
+    let catalog = catalog.with_spelling(&choice)?;
     let levels = Levels {
         sev: severities.for_catalog(&catalog),
         spelling_off: choice.is_off(),

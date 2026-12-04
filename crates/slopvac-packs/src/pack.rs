@@ -30,7 +30,7 @@ use crate::{
 pub struct LoadedPack {
     manifest: Manifest,
     origin: Source,
-    rules: RuleSet,
+    rules: Arc<RuleSet>,
     genres: Vec<(PackPath, GenreFile)>,
     /// Each genre of a synced plugin as the load compiled its signals under the run budget, so
     /// the run's genre registry compiles nothing again. Empty for the core pack, whose genres
@@ -84,14 +84,16 @@ impl Tagger for Compiled {
 
 /// Compile a plugin genre's signals under the run budget. A heading or text signal pattern is
 /// charged as a rule or tagger pattern is, so the first that crosses the budget stops the load.
+/// The compiled genre carries only the rule levels of `spec` that `plugin` may set.
 fn compile_genre(
     spec: &GenreSpec,
-    plugin: &str,
+    plugin: &PackId,
     budget: &mut Budget,
     (path, text): (&PackPath, &str),
 ) -> Result<CompiledGenre, PackError> {
     let mut charging = Charging { budget, hit: None };
-    let built = spec.clone().compile_within(plugin, &mut charging);
+    let built =
+        crate::genre_layer::owned_spec(plugin, spec).compile_within(plugin.as_str(), &mut charging);
     if let Some(hit) = charging.hit {
         return Err(hit.into());
     }
@@ -437,8 +439,8 @@ impl LoadedPack {
                 return Err(artifact_fault(&path, ArtifactFault::Invalid));
             }
             if origin != Source::Core {
-                let id = manifest.id.as_str();
-                let built = compile_genre(&spec, id, &mut *reader.budget, (&path, &text))?;
+                let built =
+                    compile_genre(&spec, &manifest.id, &mut *reader.budget, (&path, &text))?;
                 compiled_genres.push(built);
             }
             let root =
@@ -490,7 +492,7 @@ impl LoadedPack {
         Ok(Self {
             manifest,
             origin,
-            rules,
+            rules: Arc::new(rules),
             genres,
             compiled_genres,
             taggers,
@@ -756,6 +758,8 @@ impl Packs {
     /// [`PackError::Registry`] when two packs supply the same qualified name,
     /// [`PackError::MissingParent`] for a genre that extends one no pack supplies,
     /// [`PackError::GenreCycle`] for a genre that extends itself through its parents,
+    /// [`PackError::PresetParentForeign`] for a plugin genre or style that extends one another
+    /// pack supplies, the core included,
     /// [`PackError::Style`] for a plugin style that does not load as a plugin style, and
     /// [`PackError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger that takes
     /// the id of another tagger or emits a tag that a built-in tagger, a built-in genre or
@@ -811,6 +815,7 @@ impl Packs {
             }
         }
         check_genre_graph(&genres)?;
+        check_style_parents(&styles)?;
         Ok(Self {
             loaded: packs,
             genres,
@@ -892,11 +897,12 @@ impl Packs {
         })
     }
 
-    /// Every plugin's rule set, in load order, handed over. A rule set does not clone, so a caller
-    /// that builds several engines wraps each set in an `Arc` and shares it.
+    /// Every plugin's rule set, in load order, shared. A rule set does not clone, so a caller
+    /// that builds several engines shares each one, and the packs keep their genres, styles and
+    /// configs for the run's presets.
     #[must_use]
-    pub fn into_rule_sets(self) -> Vec<RuleSet> {
-        self.loaded.into_iter().map(|p| p.rules).collect()
+    pub fn shared_rule_sets(&self) -> Vec<Arc<RuleSet>> {
+        self.loaded.iter().map(|p| Arc::clone(&p.rules)).collect()
     }
 
     /// Every genre in load order, then file order. Order breaks detection ties.
@@ -971,6 +977,30 @@ impl Packs {
     #[must_use]
     pub fn genre_names(&self) -> Registry<()> {
         self.genres.names()
+    }
+
+    /// Each `(plugin, key)` that a synced plugin's genre or style file sets but may not: a key of
+    /// another plugin, core included, a style's `terms` key such as `terms.allow`, or a genre's
+    /// `profile`, in load
+    /// order and then file order. The genre chain and the style layers leave those keys out
+    /// (threat-model.md, X6). A style file that does not parse sets none.
+    #[must_use]
+    pub fn ignored_settings(&self) -> Vec<(PackId, String)> {
+        let mut out = Vec::new();
+        for pack in self.loaded.iter().filter(|p| p.origin != Source::Core) {
+            let id = &pack.manifest.id;
+            let genres = pack
+                .genres
+                .iter()
+                .flat_map(|(_, genre)| crate::genre_layer::foreign_keys(id, genre));
+            let styles = pack.styles.iter().flat_map(|(path, text)| {
+                Style::parse_plugin(stem(path), StyleFile::new(id.as_str(), path.as_str()), text)
+                    .map(|style| style.ignored_keys(id.as_str()))
+                    .unwrap_or_default()
+            });
+            out.extend(genres.chain(styles).map(|key| (id.clone(), key)));
+        }
+        out
     }
 
     /// Resolve a genre name written at `at`: `<pack>:<genre>` names one genre, and a bare name
@@ -1053,6 +1083,7 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
         walking.push(name.to_owned());
         for parent in &entry.value.spec.extends {
             let qualified = parent_name(&entry.provenance.pack, parent);
+            check_parent_owner(&entry.provenance, namespace(&qualified))?;
             if genres.resolve(&qualified).is_err() {
                 return Err(PackError::MissingParent {
                     path: entry.provenance.file.clone(),
@@ -1071,6 +1102,51 @@ fn check_genre_graph(genres: &Registry<GenreFile>) -> Result<(), PackError> {
         visit(genres, &name.to_string(), &mut Vec::new(), &mut done)?;
     }
     Ok(())
+}
+
+/// Refuse a plugin style whose `extends` names a style of another pack, the core included. A
+/// qualified parent is judged by its namespace, whether or not a loaded pack registers it, and a
+/// bare one by the pack it resolves to. A bare parent that no pack supplies, or that two packs
+/// supply, is left to the style resolution, which skips it as before.
+fn check_style_parents(styles: &Registry<String>) -> Result<(), PackError> {
+    for (name, entry) in styles.iter() {
+        if entry.provenance.source == Source::Core {
+            continue;
+        }
+        // The load already parsed the style as a plugin style, so a failure here sets nothing.
+        let file = StyleFile::new(entry.provenance.pack.as_str(), &entry.provenance.file);
+        let Ok(style) = Style::parse_plugin(name.name(), file, &entry.value) else {
+            continue;
+        };
+        for parent in &style.extends {
+            if parent.contains(':') {
+                check_parent_owner(&entry.provenance, namespace(parent))?;
+            } else if let Ok(found) = styles.resolve(parent) {
+                check_parent_owner(&entry.provenance, found.provenance.pack.as_str())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The namespace of a qualified name `<namespace>:<name>`.
+fn namespace(qualified: &str) -> &str {
+    qualified.split_once(':').map_or(qualified, |(ns, _)| ns)
+}
+
+/// Refuse a plugin genre or style, supplied as `child`, whose parent is in the namespace
+/// `parent` of another pack, the core included. A plugin's preset may extend only its own
+/// plugin's presets, since a parent's settings would otherwise apply past the rule that a
+/// plugin's preset sets only its own plugin's keys (threat-model.md, X6). A core preset may
+/// extend any core preset.
+fn check_parent_owner(child: &Provenance, parent: &str) -> Result<(), PackError> {
+    if child.source == Source::Core || child.pack.as_str() == parent {
+        return Ok(());
+    }
+    Err(PackError::PresetParentForeign {
+        plugin: child.pack.to_string(),
+        path: child.file.clone(),
+    })
 }
 
 /// Refuse a plugin style that [`Style::parse_plugin`] does not load: bad TOML, a file that breaks
@@ -1122,11 +1198,16 @@ impl StyleSource for PackStyles<'_> {
             .map_err(|_| StyleError::NotFound(name.to_owned()))?;
         let bare = name.rsplit_once(':').map_or(name, |(_, n)| n);
         let file = StyleFile::new(entry.provenance.pack.as_str(), &entry.provenance.file);
-        // Only a core style may set a core-only key such as `genre_settings`.
-        match entry.provenance.source {
-            Source::Core => Style::parse_at(bare, file, &entry.value),
-            Source::Pack | Source::Plugin => Style::parse_plugin(bare, file, &entry.value),
-        }
+        // Only a core style may set a core-only key such as `genre_settings`. A bare category or
+        // rule key names the one of the pack that supplies the style, and a plugin style sets no
+        // key of another plugin and no `terms` setting.
+        let pack = entry.provenance.pack.as_str();
+        Ok(match entry.provenance.source {
+            Source::Core => Style::parse_at(bare, file, &entry.value)?.scoped_to(pack),
+            Source::Pack | Source::Plugin => {
+                Style::parse_plugin(bare, file, &entry.value)?.scoped_to_plugin(pack)
+            }
+        })
     }
 }
 

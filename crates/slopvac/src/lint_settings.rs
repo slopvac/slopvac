@@ -7,7 +7,8 @@
 //! styles share one layer stack, so the resolver decides every level. An unknown category name
 //! in the config is an error, and an unknown rule id is a warning notice.
 //!
-//! Styles, genre chains and pack configs come from the core pack ([`presets`]). A document's
+//! Styles, genre chains and pack configs come from the packs of the run: the core pack
+//! ([`presets`]) and, in a run with synced plugins, theirs (`Catalog::presets`). A document's
 //! `slopvac:` front-matter block and its inline directives join the stack as the
 //! `front-matter` and `directive` layers ([`DocumentLayers`]), each value with its file, line
 //! and column. The engine chooses the genre of each document, so the genre in the settings
@@ -16,7 +17,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroUsize;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
 use slopvac_config::frontmatter::{Policy, Read as FrontMatterRead};
@@ -257,7 +258,7 @@ pub fn validate_located(
     config: &LoadedConfig,
     rules: &Catalog,
 ) -> Result<Vec<Notice>, Box<Located>> {
-    if let Some(name) = unknown_style(config) {
+    if let Some(name) = unknown_style(config, rules.presets()) {
         return Err(Box::new(Located {
             error: LintOptionError::UnknownStyle {
                 name: format!("{name:?}"),
@@ -280,6 +281,7 @@ pub fn validate_located(
             check_names(&block.settings, rules, &config.root, &mut unknown)?;
         }
     }
+    check_plugin_layers(config, rules, &mut unknown)?;
     // A config that `extends` reaches twice, by a repeated entry or a diamond, is applied
     // twice. Its keys are the same keys, so each id at each source location reports once.
     let unknown = without_repeats(unknown);
@@ -313,17 +315,59 @@ fn without_repeats(mut unknown: Vec<UnknownRule>) -> Vec<UnknownRule> {
     unknown
 }
 
-/// The first name in the project's `styles` list that names no shipped style. `lint`, `rules`
-/// and `explain` refuse the same names through it.
-pub(crate) fn unknown_style(config: &LoadedConfig) -> Option<String> {
+/// Check the keys of the plugin layers that `config` can reach as a config file's keys are
+/// checked: the plugin styles that it lists and every genre of the run's plugins, each with its
+/// parents. The core's layers name only core categories and rules.
+fn check_plugin_layers(
+    config: &LoadedConfig,
+    rules: &Catalog,
+    unknown: &mut Vec<UnknownRule>,
+) -> Result<(), Box<Located>> {
+    let Some(context) = rules.context() else {
+        return Ok(());
+    };
+    let presets = context.presets();
+    let listed = listed_styles(config);
+    let genres = context.genres().ids();
+    let layers = presets.style_layers(&listed).into_iter().chain(
+        genres
+            .iter()
+            .filter(|id| id.contains(':'))
+            .flat_map(|id| presets.genre_chain(id)),
+    );
+    for layer in layers {
+        let own: Vec<Setting> = layer
+            .into_iter()
+            .filter(|s| !s.source.file.as_deref().is_some_and(is_core_file))
+            .collect();
+        check_names(&own, rules, &config.root, unknown)?;
+    }
+    Ok(())
+}
+
+/// Whether `file` is a file of the core pack, as a preset's provenance shows it.
+fn is_core_file(file: &str) -> bool {
+    file.starts_with(&format!("plugin:{RESERVED_ID}/"))
+}
+
+/// The names that the project's `styles` list holds.
+fn listed_styles(config: &LoadedConfig) -> Vec<String> {
     config
         .project_value(&["styles"])
         .iter()
         .filter_map(Json::as_array)
         .flatten()
         .filter_map(Json::as_str)
-        .find(|name| presets().style(name).is_none())
         .map(str::to_owned)
+        .collect()
+}
+
+/// The first name in the project's `styles` list that names no style of `presets`. `lint`,
+/// `rules` and `explain` refuse the same names through it.
+pub(crate) fn unknown_style(config: &LoadedConfig, presets: &dyn Presets) -> Option<String> {
+    listed_styles(config)
+        .into_iter()
+        .find(|name| presets.style(name).is_none())
 }
 
 /// The names of every style that ships, for the unknown-style message.
@@ -348,27 +392,28 @@ pub(crate) fn legacy_name(listed: &str) -> Option<&'static Style> {
 }
 
 /// Qualify the bare `categories` and `rules` keys of a shipped layer to the plugin `core`,
-/// which owns every shipped preset. A key written in a config file keeps its own spelling, so
-/// the two never meet: a bare key that two plugins share stays ambiguous for a file and is
+/// which owns every shipped preset. A pack's layer comes qualified to its own plugin, so this
+/// changes only a `core:legacy-*` style. A key written in a config file keeps its own spelling,
+/// so the two never meet: a bare key that two plugins share stays ambiguous for a file and is
 /// `core`'s for a preset.
-fn qualified_to_core(layer: Vec<Setting>) -> Vec<Setting> {
+fn qualified_to_core(mut layer: Vec<Setting>) -> Vec<Setting> {
+    for setting in &mut layer {
+        setting.qualify_to(RESERVED_ID);
+    }
     layer
-        .into_iter()
-        .map(|mut setting| {
-            if let [head, key, ..] = setting.path.as_mut_slice()
-                && (head == "categories" || head == "rules")
-                && !key.contains(':')
-            {
-                *key = format!("{RESERVED_ID}:{key}");
-            }
-            setting
-        })
-        .collect()
 }
 
-/// The core pack's styles, genres and configs, plus the `core:legacy-<profile>` styles.
-struct ShippedPresets {
-    packs: Packs,
+/// The styles, genres and configs of a run's packs, the core's included, plus the
+/// `core:legacy-<profile>` styles.
+pub(crate) struct ShippedPresets {
+    packs: Arc<Packs>,
+}
+
+impl ShippedPresets {
+    /// The presets of `packs`.
+    pub(crate) const fn new(packs: Arc<Packs>) -> Self {
+        Self { packs }
+    }
 }
 
 impl Presets for ShippedPresets {
@@ -436,16 +481,18 @@ impl Presets for ShippedPresets {
     }
 }
 
-/// The presets every config load and resolution in the binary uses.
+/// The presets of a run without synced plugins: the core pack's.
 #[must_use]
 pub fn presets() -> &'static (dyn Presets + Send + Sync) {
     static PRESETS: OnceLock<ShippedPresets> = OnceLock::new();
-    PRESETS.get_or_init(|| ShippedPresets {
-        #[expect(
-            clippy::expect_used,
-            reason = "the core pack is compiled into the binary, so a failed load is a build defect"
-        )]
-        packs: Packs::core().expect("the embedded core pack loads"),
+    PRESETS.get_or_init(|| {
+        ShippedPresets::new(Arc::new(
+            #[expect(
+                clippy::expect_used,
+                reason = "the core pack is compiled into the binary, so a failed load is a build defect"
+            )]
+            Packs::core().expect("the embedded core pack loads"),
+        ))
     })
 }
 
@@ -731,13 +778,19 @@ fn identity_of(catalog: &Catalog, section: &str, key: &str) -> Option<String> {
     }
 }
 
-/// The merged settings of the file at `rel`, with the layers of its own document.
+/// The merged settings of the file at `rel`, with the layers of its own document and the
+/// styles and genre chains of `presets`, the run's (`Catalog::presets`).
 #[must_use]
-pub fn resolve(config: &LoadedConfig, rel: &Path, layers: &DocumentLayers) -> Resolved {
+pub fn resolve(
+    config: &LoadedConfig,
+    rel: &Path,
+    layers: &DocumentLayers,
+    presets: &dyn Presets,
+) -> Resolved {
     config.resolve_detecting(
         rel,
         &Inputs {
-            presets: presets(),
+            presets,
             front_matter: &layers.front_matter,
             directives: &layers.directives,
             cli: &[],
@@ -1420,7 +1473,12 @@ pub(crate) mod tests {
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
         validate(&loaded, rules)?;
-        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
         build(rules, &resolved, Vec::new(), &Overrides::default())
     }
 
@@ -1435,7 +1493,12 @@ pub(crate) mod tests {
         let path = dir.path().join("slopvac.toml");
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
         explain(&resolved, rules)
             .into_iter()
             .map(|e| e.path)
@@ -1484,7 +1547,12 @@ pub(crate) mod tests {
         let path = dir.path().join("slopvac.toml");
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, presets()).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
         explain(&resolved, rules)
     }
 
@@ -1569,7 +1637,12 @@ pub(crate) mod tests {
         let path = dir.path().join("slopvac.toml");
         std::fs::write(&path, HEAD).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
         build(rules, &resolved, Vec::new(), cli)
     }
 
@@ -1777,7 +1850,12 @@ pub(crate) mod tests {
         let text = format!("{HEAD}[rules]\n\"ste-practices.latin-abbreviation\" = \"error\"\n");
         std::fs::write(&path, text).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
-        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
         let s = build(&rules, &resolved, Vec::new(), &Overrides::default()).unwrap();
         assert_eq!(level(&s, "core:ste-practices.latin-abbreviation"), None);
         assert_eq!(level(&s, "alpha:ste-practices.latin-abbreviation"), None);
@@ -1996,7 +2074,12 @@ pub(crate) mod tests {
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
         validate(&loaded, &rules).expect("the config validates");
-        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
         build(&rules, &resolved, Vec::new(), cli).expect("settings")
     }
 
@@ -2177,7 +2260,12 @@ pub(crate) mod tests {
         std::fs::write(&path, config).expect("write config");
         let loaded = load(&path, &NoPresets).expect("the config loads");
         validate(&loaded, &rules).expect("the config validates");
-        let resolved = resolve(&loaded, Path::new("doc.md"), &DocumentLayers::default());
+        let resolved = resolve(
+            &loaded,
+            Path::new("doc.md"),
+            &DocumentLayers::default(),
+            presets(),
+        );
         let settings = build(&rules, &resolved, Vec::new(), overrides).expect("settings");
         settings
             .named_rules
@@ -2243,7 +2331,7 @@ pub(crate) mod tests {
         let config = LoadedConfig::without_files(dir.path().to_path_buf());
         let text = "---\nslopvac:\n  v: 3\n  terms:\n    allow: [zorblax]\n---\n\n<!-- slopvac: locale=en-GB -->\n";
         let layers = DocumentLayers::read(text, "doc.md", Kind::Markdown, Some(&config));
-        let resolved = resolve(&config, Path::new("doc.md"), &layers);
+        let resolved = resolve(&config, Path::new("doc.md"), &layers, presets());
         let at = |path: &[&str]| {
             let s = resolved.source(path).expect("the key has a source");
             (s.layer, s.file.clone(), s.line.map(std::num::NonZero::get))

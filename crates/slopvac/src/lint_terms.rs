@@ -222,6 +222,7 @@ mod tests {
             &loaded,
             Path::new("doc.md"),
             &lint_settings::DocumentLayers::default(),
+            lint_settings::presets(),
         );
         let file = resolved
             .source(&["terms", "files"])
@@ -310,6 +311,7 @@ mod tests {
             &config,
             Path::new("doc.md"),
             &lint_settings::DocumentLayers::default(),
+            lint_settings::presets(),
         );
         let catalog = Catalog::load().expect("the rules load");
         let settings = lint_settings::build(&catalog, &resolved, Vec::new(), &Overrides::default())

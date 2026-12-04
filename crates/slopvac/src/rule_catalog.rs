@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use slopvac_config::Presets;
 use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::locale::spelling_rules;
 use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings, diagram_rule_set};
@@ -18,6 +19,7 @@ use slopvac_packs::{Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
+use crate::lint_settings::ShippedPresets;
 use crate::spelling::Spelling;
 
 mod messages;
@@ -237,6 +239,9 @@ pub struct Catalog {
     /// The listed synced plugins whose files of some kinds the run does not apply, in the
     /// order the root config lists them.
     content_not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// Each `(plugin, key)` that a synced plugin's genre or style sets for another plugin, which
+    /// the run drops.
+    settings_ignored: Vec<(PackId, String)>,
     /// The genres and taggers of the synced plugins, after the core's. `None` when no plugin
     /// loaded, so the engines use their built-in ones.
     context: Option<RunContext>,
@@ -251,6 +256,8 @@ pub(crate) struct RunContext {
     tagger: Arc<TagRegistry>,
     /// The genre names of the run's packs, the core's included, with who supplies each.
     names: Arc<Registry<()>>,
+    /// The styles, genre chains and configs of the run's packs, the core's included.
+    presets: Arc<ShippedPresets>,
 }
 
 impl std::fmt::Debug for RunContext {
@@ -259,7 +266,7 @@ impl std::fmt::Debug for RunContext {
             .field("genres", &self.genres.ids())
             .field("taggers", &self.tagger.ids())
             .field("names", &self.names.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -267,11 +274,11 @@ impl RunContext {
     /// The genres and taggers of a run over `packs`: the built-in genres under their bare ids
     /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
     /// The plugin genres follow `listed`, the order the root config lists the plugins in, so
-    /// a detection tie goes to the plugin listed last.
+    /// a detection tie goes to the plugin listed last. The run's presets keep `packs`.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted.
-    pub(crate) fn of(packs: &Packs, listed: &[PackId]) -> Result<Self, CliError> {
+    pub(crate) fn of(packs: Arc<Packs>, listed: &[PackId]) -> Result<Self, CliError> {
         let unavailable = |e: slopvac_context::Error| {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
@@ -279,7 +286,13 @@ impl RunContext {
             genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
             names: Arc::new(packs.genre_names()),
+            presets: Arc::new(ShippedPresets::new(packs)),
         })
+    }
+
+    /// The styles, genre chains and configs of the run's packs.
+    pub(crate) fn presets(&self) -> &(dyn Presets + Send + Sync) {
+        self.presets.as_ref()
     }
 
     /// The genres of the run.
@@ -359,6 +372,7 @@ impl Catalog {
             spelling,
             off_by_default,
             content_not_applied: Vec::new(),
+            settings_ignored: Vec::new(),
             context: None,
         })
     }
@@ -379,8 +393,9 @@ impl Catalog {
     ) -> Result<Self, CliError> {
         let mut catalog = Self::load_for(purpose)?;
         let synced = plugins.load(reserved, &catalog.built_in())?;
-        catalog.sets.extend(synced.sets.into_iter().map(Arc::new));
+        catalog.sets.extend(synced.sets);
         catalog.content_not_applied = synced.not_applied;
+        catalog.settings_ignored = synced.ignored;
         catalog.context = synced.context;
         Ok(catalog)
     }
@@ -414,6 +429,7 @@ impl Catalog {
             spelling: None,
             off_by_default: BTreeSet::new(),
             content_not_applied: Vec::new(),
+            settings_ignored: Vec::new(),
             context: None,
         }
     }
@@ -485,10 +501,28 @@ impl Catalog {
         &self.content_not_applied
     }
 
+    /// The `plugin-setting-ignored` warning of each key that a synced plugin's genre or style
+    /// sets for another plugin, which the run drops.
+    pub(crate) fn settings_ignored(&self) -> Vec<slopvac_model::Notice> {
+        self.settings_ignored
+            .iter()
+            .map(|(plugin, key)| not_applied::ignored_notice(plugin, key))
+            .collect()
+    }
+
     /// The genres and taggers of the run's synced plugins, or `None` when the engines use
     /// their built-in ones.
     pub(crate) const fn context(&self) -> Option<&RunContext> {
         self.context.as_ref()
+    }
+
+    /// The styles, genre chains and configs that the run's settings resolve with: its packs',
+    /// or the core pack's when no plugin loaded.
+    pub(crate) fn presets(&self) -> &(dyn Presets + Send + Sync) {
+        match &self.context {
+            Some(context) => context.presets(),
+            None => crate::lint_settings::presets(),
+        }
     }
 
     /// The engine for a group of documents: the sets for `spelling`, `settings`, the terms

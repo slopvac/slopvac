@@ -91,6 +91,7 @@ impl Network {
             config,
             Path::new("."),
             &crate::lint_settings::DocumentLayers::default(),
+            crate::lint_settings::presets(),
         );
         Self {
             offline: resolved.is_offline(),

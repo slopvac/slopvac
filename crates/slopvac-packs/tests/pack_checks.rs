@@ -99,11 +99,21 @@ fn a_genre_cycle_is_refused(#[case] genres: &[(&str, &str)]) {
 #[rstest]
 #[case::bare(&[("a", "gone")])]
 #[case::qualified(&[("a", "acme:gone")])]
-#[case::other_pack(&[("a", "nopack:gone")])]
 fn a_missing_parent_is_refused(#[case] genres: &[(&str, &str)]) {
     let error = packs_with(genres).unwrap_err();
 
     assert!(matches!(error, PackError::MissingParent { .. }), "{error}");
+}
+
+/// A parent in another pack's namespace is foreign, whether or not any pack supplies it.
+#[test]
+fn a_parent_in_another_namespace_is_refused_as_foreign() {
+    let error = packs_with(&[("a", "nopack:gone")]).unwrap_err();
+
+    assert!(
+        matches!(error, PackError::PresetParentForeign { .. }),
+        "{error}"
+    );
 }
 
 #[test]
@@ -132,7 +142,18 @@ fn a_genre_setting_keeps_the_line_and_column_of_its_key() {
             s.source.column.map(NonZeroUsize::get),
         )
     };
-    assert_eq!(at(&["profile", "name"]), (Some(3), Some(1)));
-    assert_eq!(at(&["categories", "prose", "weight"]), (Some(6), Some(5)));
+    // A plugin genre's profile is a global setting, so the chain leaves it out.
+    assert!(
+        chain
+            .iter()
+            .flatten()
+            .all(|s| s.path.first().is_none_or(|h| h != "profile")),
+        "{chain:?}"
+    );
+    // A bare category key names the category of the pack that supplies the genre.
+    assert_eq!(
+        at(&["categories", "acme:prose", "weight"]),
+        (Some(6), Some(5))
+    );
     assert_eq!(at(&["rules", "acme:r"]), (Some(8), Some(3)));
 }
