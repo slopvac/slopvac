@@ -99,9 +99,29 @@ pub fn vml(shapes: &str) -> String {
 
 /// A VML shape whose client data has the object type `kind`.
 pub fn vml_shape(kind: &str) -> String {
+    vml_note_text(kind, "")
+}
+
+/// A VML shape whose client data has the object type `kind` and whose textbox holds
+/// `text`.
+pub fn vml_note_text(kind: &str, text: &str) -> String {
     format!(
-        r##"<v:shape id="_x0000_s1025" type="#_x0000_t202"><v:textbox><div/></v:textbox><x:ClientData ObjectType="{kind}"><x:Row>0</x:Row><x:Column>0</x:Column></x:ClientData></v:shape>"##
+        r##"<v:shape id="_x0000_s1025" type="#_x0000_t202"><v:textbox><div style="text-align:left">{text}</div></v:textbox><x:ClientData ObjectType="{kind}"><x:Row>0</x:Row><x:Column>0</x:Column></x:ClientData></v:shape>"##
     )
+}
+
+/// A legacy comment on `r` by the author at index `author` with the text `text`.
+pub fn note_by(r: &str, author: usize, text: &str) -> String {
+    format!(r#"<comment ref="{r}" authorId="{author}"><text><r><t>{text}</t></r></text></comment>"#)
+}
+
+/// A legacy comments part with the authors `authors` and the comments `inner`.
+pub fn comments_xml_by(authors: &[&str], inner: &str) -> String {
+    let mut list = String::new();
+    for a in authors {
+        write!(list, "<author>{a}</author>").expect("write to a String");
+    }
+    format!("<comments{NS}><authors>{list}</authors><commentList>{inner}</commentList></comments>")
 }
 
 /// One sheet of the workbook.
@@ -233,12 +253,18 @@ impl Xlsx {
 
     /// The legacy comments of sheet `n`, the comments `inner`.
     pub fn comments(self, n: u32, inner: &str) -> Self {
+        self.comments_by(n, &["A"], inner)
+    }
+
+    /// The legacy comments of sheet `n`, with the authors `authors` and the comments
+    /// `inner`.
+    pub fn comments_by(self, n: u32, authors: &[&str], inner: &str) -> Self {
         self.sheet_part(
             n,
             &format!("{REL}comments"),
             &format!("xl/comments{n}.xml"),
             Some(&part_type("comments")),
-            comments_xml(inner).as_bytes(),
+            comments_xml_by(authors, inner).as_bytes(),
         )
     }
 

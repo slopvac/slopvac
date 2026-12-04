@@ -10,14 +10,14 @@
 mod fixture;
 
 use fixture::xlsx::{
-    NS, REL, THREADED_TYPE, VML_TYPE, Xlsx, inline, note, part_type, row, shared, sheet_xml,
-    threaded, vml_shape,
+    NS, REL, THREADED_TYPE, VML_TYPE, Xlsx, inline, note, note_by, part_type, row, shared,
+    sheet_xml, threaded, vml, vml_note_text, vml_shape,
 };
 use fixture::{Item, build};
 use rstest::rstest;
 use slopvac_extract::{
-    BinaryFormat, DeclineReason, Extraction, Extractor, Failure, Outcome, ReadOutcome, Reply,
-    validate,
+    BinaryFormat, BudgetName, DeclineReason, Extraction, Extractor, Failure, Outcome, ReadOutcome,
+    Reply, Unsupported, validate,
 };
 use slopvac_office::extract;
 use std::fmt::Write as _;
@@ -316,6 +316,169 @@ fn a_vml_drawing_that_is_not_xml_is_unsupported() {
         );
     let extraction = read(&xlsx.build());
     assert_eq!(skipped(&extraction), ["xl/drawings/vmlDrawing1.vml"]);
+}
+
+/// A commented sheet whose VML drawing is `vml`.
+fn commented_with_vml(vml: &str) -> Xlsx {
+    Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .comments(1, &note("A1", "A note."))
+        .sheet_part(
+            1,
+            &format!("{REL}vmlDrawing"),
+            "xl/drawings/vmlDrawing1.vml",
+            Some(VML_TYPE),
+            vml.as_bytes(),
+        )
+}
+
+#[test]
+fn a_dtd_in_the_vml_drawing_of_a_commented_sheet_is_refused() {
+    let xlsx = commented_with_vml(&format!("<!DOCTYPE xml>{}", vml(&vml_shape("Note"))));
+    assert_eq!(failed(&xlsx.build()), Failure::Malformed);
+}
+
+#[test]
+fn a_vml_drawing_over_an_xml_limit_fails_on_the_budget() {
+    let deep = format!("{}{}", "<div>".repeat(300), "</div>".repeat(300));
+    let xlsx = commented_with_vml(&vml(&vml_note_text("Note", &deep)));
+    assert_eq!(
+        failed(&xlsx.build()),
+        Failure::Budget {
+            budget: BudgetName::parse("xml-depth"),
+            limit: 256,
+        }
+    );
+}
+
+#[test]
+fn a_note_shape_with_textbox_text_leaves_the_vml_drawing_unsupported() {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .comments(1, &note("A1", "A note."))
+        .vml(1, &vml_note_text("Note", "Prose only the drawing holds."));
+    let extraction = read(&xlsx.build());
+    assert_eq!(skipped(&extraction), ["xl/drawings/vmlDrawing1.vml"]);
+}
+
+#[test]
+fn a_note_shape_with_a_blank_textbox_counts_as_read() {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .comments(1, &note("A1", "A note."))
+        .vml(1, &vml_note_text("Note", " <br/> "));
+    let extraction = read(&xlsx.build());
+    assert!(
+        extraction.unsupported.is_empty(),
+        "{:?}",
+        extraction.unsupported
+    );
+}
+
+#[test]
+fn a_note_on_a_cell_whose_thread_is_blank_is_read() {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .threaded(1, &threaded("A1", ROOT_ID, "", ""))
+        .comments(1, &note("A1", "A real note."));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("A real note.", "comment")]
+    );
+}
+
+#[test]
+fn an_independent_note_on_a_threaded_cell_is_read() {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .threaded(1, &threaded("A1", ROOT_ID, "", "Thread start."))
+        .comments(1, &note("A1", "Independent."));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("Thread start.", "comment"),
+            ("Independent.", "comment"),
+        ]
+    );
+}
+
+/// MS-XLSX, "Legacy Comment Placeholders": the author of the placeholder is `tc={uid}`.
+#[test]
+fn a_mirror_named_by_its_tc_author_is_not_output() {
+    let author = format!("tc={ROOT_ID}");
+    let legacy = format!(
+        "{}{}",
+        note_by("A1", 1, "Thread start."),
+        note_by("A1", 0, "A note.")
+    );
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .threaded(1, &threaded("A1", ROOT_ID, "", "Thread start."))
+        .comments_by(1, &["A", &author], &legacy);
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("Thread start.", "comment"),
+            ("A note.", "comment"),
+        ]
+    );
+}
+
+#[test]
+fn mirror_text_on_a_sheet_without_threaded_comments_is_read() {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell."))).comments(1, &note("A1", MIRROR));
+    let extraction = read(&xlsx.build());
+    assert_eq!(texts(&extraction), [("Cell.", "cell"), (MIRROR, "comment")]);
+}
+
+#[test]
+fn a_defined_name_with_a_comment_is_unsupported() {
+    let workbook = format!(
+        concat!(
+            r#"<workbook{}><sheets><sheet name="Sheet1" sheetId="1" r:id="s1"/></sheets>"#,
+            r#"<definedNames><definedName name="A">Sheet1!$A$1</definedName>"#,
+            r#"<definedName name="B" comment="Prose about B.">Sheet1!$B$1</definedName>"#,
+            r#"<definedName name="C" comment="">Sheet1!$C$1</definedName>"#,
+            "</definedNames></workbook>",
+        ),
+        NS
+    );
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell."))).workbook(&workbook);
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        extraction.unsupported,
+        [Unsupported::new("xl/workbook.xml").with_locator("definedName[2]")]
+    );
+}
+
+#[test]
+fn a_number_cell_claims_its_reference() {
+    let cells = format!(r#"<c r="A1"><v>1</v></c>{}"#, inline("A1", "Text."));
+    let extraction = read(&Xlsx::with_rows(&row(1, &cells)).build());
+    assert_eq!(locators(&extraction), ["xl/worksheets/sheet1.xml#c[2]"]);
+}
+
+/// ECMA-376 part 1, section 22.9.2.19 (`ST_Xstring`).
+#[test]
+fn spreadsheetml_escapes_are_decoded() {
+    let cells = format!(
+        "{}{}{}",
+        shared("A1", 0),
+        shared("A2", 1),
+        inline("A3", "_xD83D__xDE00_ _xD83D_ _x00zz_")
+    );
+    let xlsx = Xlsx::with_rows(&row(1, &cells))
+        .strings(&["Line_x000D_break", "_x005F_x000D_"])
+        .comments(1, &note("B1", "Tab_x0009_here"));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Line\rbreak", "cell"),
+            ("_x000D_", "cell"),
+            ("\u{1F600} _xD83D_ _x00zz_", "cell"),
+            ("Tab\there", "comment"),
+        ]
+    );
 }
 
 #[test]

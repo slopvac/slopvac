@@ -110,6 +110,24 @@ fn part_type(kind: &str) -> String {
 thread_local! {
     /// The segment texts copied so far, for the tests that bound shared-string fan-out.
     pub(crate) static COPIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The text bytes classified as blank or not so far, for the test that bounds the
+    /// classification work of a shared string that many cells reference.
+    pub(crate) static SCANNED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` text bytes classified. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn scanned(n: usize) {
+    #[cfg(test)]
+    SCANNED.with(|c| c.set(c.get().saturating_add(u64::try_from(n).unwrap_or(u64::MAX))));
+    #[cfg(not(test))]
+    let _ = n;
 }
 
 /// Count one segment text copy. A no-op outside tests.
@@ -286,7 +304,10 @@ impl<'d> Rich<'d> {
 
     /// Whether the text is empty or only white space.
     fn blank(&self) -> bool {
-        self.runs.iter().all(|r| r.text().trim().is_empty())
+        self.runs.iter().all(|r| {
+            scanned(r.text().len());
+            r.text().trim().is_empty()
+        })
     }
 
     /// The text, copied once `out` has room for one more segment of its length.
@@ -804,20 +825,29 @@ mod tests {
     use zip::CompressionMethod;
     use zip::write::{SimpleFileOptions, ZipWriter};
 
-    use super::{COPIES, REL, S, a1, cell_ref, part_type};
+    use super::{COPIES, REL, S, SCANNED, a1, cell_ref, part_type};
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
 
     /// An xlsx with one sheet of `cells` cells that all reference shared string 0, whose
     /// text is `text`, stored uncompressed.
     fn fan_out(cells: u32, text: &str) -> Vec<u8> {
-        let main = BinaryFormat::Xlsx.main_content_type().expect("a main type");
-        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         let mut data = String::new();
         for n in 1..=cells {
             write!(data, r#"<row r="{n}"><c r="A{n}" t="s"><v>0</v></c></row>"#)
                 .expect("write to a String");
         }
+        package(
+            &format!("<sheetData>{data}</sheetData>"),
+            &format!("<si><t>{text}</t></si>"),
+        )
+    }
+
+    /// An xlsx with one sheet whose `worksheet` holds `sheet` and a shared-strings part
+    /// whose `sst` holds `strings`, stored uncompressed.
+    fn package(sheet: &str, strings: &str) -> Vec<u8> {
+        let main = BinaryFormat::Xlsx.main_content_type().expect("a main type");
+        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         let rels = |inner: &str| {
             format!(
                 r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
@@ -852,11 +882,11 @@ mod tests {
             ),
             (
                 "xl/sharedStrings.xml",
-                format!(r#"<sst xmlns="{S}"><si><t>{text}</t></si></sst>"#),
+                format!(r#"<sst xmlns="{S}">{strings}</sst>"#),
             ),
             (
                 "xl/worksheets/sheet1.xml",
-                format!(r#"<worksheet xmlns="{S}"><sheetData>{data}</sheetData></worksheet>"#),
+                format!(r#"<worksheet xmlns="{S}">{sheet}</worksheet>"#),
             ),
         ];
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -917,6 +947,56 @@ mod tests {
         let (result, copies) = counted(1_000, 9_000, &fan_out(1_000, "Repeated."));
         assert_eq!(result.map(|e| e.segments.len()), Ok(1_000));
         assert_eq!(copies, 1_000);
+    }
+
+    /// A blank shared string is classified once, when the index is built, so the work does
+    /// not grow with the cells that reference it.
+    #[test]
+    fn classifying_a_blank_shared_string_costs_the_same_for_any_reference_count() {
+        let blank = " ".repeat(1_000);
+        let work = |cells| {
+            SCANNED.with(|c| c.set(0));
+            let (result, copies) = counted(u64::MAX, u64::MAX, &fan_out(cells, &blank));
+            assert_eq!(result.map(|e| e.segments.len()), Ok(0));
+            assert_eq!(copies, 0);
+            SCANNED.with(std::cell::Cell::get)
+        };
+        assert_eq!(work(10), work(1_000));
+    }
+
+    /// The texts of the segments of `result`.
+    fn segment_texts(result: Result<Extraction, Failure>) -> Result<Vec<String>, Failure> {
+        result.map(|e| e.segments.into_iter().map(|s| s.text).collect())
+    }
+
+    /// A sheet with one odd header of the raw text `raw`.
+    fn header(raw: &str) -> Vec<u8> {
+        package(
+            &format!("<sheetData/><headerFooter><oddHeader>{raw}</oddHeader></headerFooter>"),
+            "",
+        )
+    }
+
+    /// The padding that trimming drops is never charged: the joined, trimmed text of 10
+    /// bytes fits a text budget of exactly 10.
+    #[test]
+    fn a_padded_header_that_fits_the_text_budget_exactly_is_read() {
+        let bytes = header("&amp;L   Left   &amp;C &amp;RRight  ");
+        let (result, _) = counted(u64::MAX, 10, &bytes);
+        assert_eq!(segment_texts(result), Ok(vec!["Left\nRight".to_owned()]));
+    }
+
+    /// The line break between two sections is charged: 10 bytes do not fit a budget of 9.
+    #[test]
+    fn two_header_sections_one_byte_over_the_text_budget_fail_on_it() {
+        let (result, _) = counted(u64::MAX, 9, &header("&amp;LLeft&amp;RRight"));
+        assert_eq!(
+            segment_texts(result),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: 9,
+            })
+        );
     }
 
     #[test]
