@@ -130,6 +130,22 @@ thread_local! {
     /// The most scratch bytes that one header or footer text held at once, for the test
     /// that bounds the scratch of many empty sections.
     pub(crate) static SCRATCH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The children of legacy comment authors visited so far, for the test that bounds the
+    /// author matching of many notes by one author.
+    pub(crate) static AUTHOR_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count one child of a legacy comment author visited. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn author_visit() {
+    #[cfg(test)]
+    AUTHOR_VISITS.with(|c| c.set(c.get().saturating_add(1)));
 }
 
 /// Record that a header or footer text holds `bytes` of scratch. A no-op outside tests.
@@ -1173,7 +1189,7 @@ fn thread_author(authors: &[Element<'_>], comment: Element<'_>, threads: &Thread
     let Some(author) = author else {
         return false;
     };
-    let name: String = unescaped(text_runs(*author))
+    let name: String = unescaped(author.children().inspect(|_| author_visit()).filter_map(run_text))
         .take(LEN.saturating_add(1))
         .collect();
     name.len() == LEN
@@ -1192,7 +1208,10 @@ mod tests {
     use zip::CompressionMethod;
     use zip::write::{SimpleFileOptions, ZipWriter};
 
-    use super::{COPIES, REL, S, SCANNED, SCRATCH, a1, cell_ref, part_type, unescaped};
+    use super::{
+        AUTHOR_VISITS, COPIES, REL, S, SCANNED, SCRATCH, TC, THREADED_REL, THREADED_TYPE, a1,
+        cell_ref, part_type, unescaped,
+    };
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
 
@@ -1213,6 +1232,12 @@ mod tests {
     /// An xlsx with one sheet whose `worksheet` holds `sheet` and a shared-strings part
     /// whose `sst` holds `strings`, stored uncompressed.
     fn package(sheet: &str, strings: &str) -> Vec<u8> {
+        package_with(sheet, strings, &[])
+    }
+
+    /// [`package`] with the parts `extra` that the sheet relates to, each a part name under
+    /// `xl/`, its content type, the relationship type and its XML.
+    fn package_with(sheet: &str, strings: &str, extra: &[(&str, String, String, String)]) -> Vec<u8> {
         let main = BinaryFormat::Xlsx.main_content_type().expect("a main type");
         let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         let rels = |inner: &str| {
@@ -1220,42 +1245,60 @@ mod tests {
                 r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
             )
         };
-        let entries = [
+        let mut overrides = String::new();
+        let mut sheet_rels = String::new();
+        for (n, (name, content_type, kind, _)) in extra.iter().enumerate() {
+            write!(overrides, r#"<Override PartName="/{name}" ContentType="{content_type}"/>"#)
+                .expect("write to a String");
+            let target = name.strip_prefix("xl/").expect("a part under xl/");
+            write!(sheet_rels, r#"<Relationship Id="x{n}" Type="{kind}" Target="../{target}"/>"#)
+                .expect("write to a String");
+        }
+        let mut entries = vec![
             (
-                "[Content_Types].xml",
+                "[Content_Types].xml".to_owned(),
                 format!(
-                    r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="{main}"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{}"/><Override PartName="/xl/sharedStrings.xml" ContentType="{}"/></Types>"#,
+                    r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="{main}"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{}"/><Override PartName="/xl/sharedStrings.xml" ContentType="{}"/>{overrides}</Types>"#,
                     part_type("worksheet"),
                     part_type("sharedStrings")
                 ),
             ),
             (
-                "_rels/.rels",
+                "_rels/.rels".to_owned(),
                 rels(&format!(
                     r#"<Relationship Id="r" Type="{REL}officeDocument" Target="xl/workbook.xml"/>"#
                 )),
             ),
             (
-                "xl/_rels/workbook.xml.rels",
+                "xl/_rels/workbook.xml.rels".to_owned(),
                 rels(&format!(
                     r#"<Relationship Id="s1" Type="{REL}worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="t" Type="{REL}sharedStrings" Target="sharedStrings.xml"/>"#
                 )),
             ),
             (
-                "xl/workbook.xml",
+                "xl/workbook.xml".to_owned(),
                 format!(
                     r#"<workbook xmlns="{S}" xmlns:r="{r}"><sheets><sheet name="S" sheetId="1" r:id="s1"/></sheets></workbook>"#
                 ),
             ),
             (
-                "xl/sharedStrings.xml",
+                "xl/sharedStrings.xml".to_owned(),
                 format!(r#"<sst xmlns="{S}">{strings}</sst>"#),
             ),
             (
-                "xl/worksheets/sheet1.xml",
+                "xl/worksheets/sheet1.xml".to_owned(),
                 format!(r#"<worksheet xmlns="{S}">{sheet}</worksheet>"#),
             ),
         ];
+        if !extra.is_empty() {
+            entries.push((
+                "xl/worksheets/_rels/sheet1.xml.rels".to_owned(),
+                rels(&sheet_rels),
+            ));
+        }
+        for (name, _, _, data) in extra {
+            entries.push(((*name).to_owned(), data.clone()));
+        }
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, data) in entries {
@@ -1334,6 +1377,63 @@ mod tests {
     /// The texts of the segments of `result`.
     fn segment_texts(result: Result<Extraction, Failure>) -> Result<Vec<String>, Failure> {
         result.map(|e| e.segments.into_iter().map(|s| s.text).collect())
+    }
+
+    /// An xlsx whose sheet has `notes` legacy notes by one author, `tc={id}` with child
+    /// elements around its text, and, when `thread` holds, a thread with that id.
+    fn by_one_author(notes: u32, thread: bool) -> Vec<u8> {
+        const ID: &str = "{6F1B0C52-0000-4000-8000-000000000001}";
+        let mut list = String::new();
+        for n in 1..=notes {
+            write!(
+                list,
+                r#"<comment ref="A{n}" authorId="0"><text><t>Note.</t></text></comment>"#
+            )
+            .expect("write to a String");
+        }
+        let author = format!("<b/><b/>tc={ID}<b/>");
+        let mut extra = vec![(
+            "xl/comments1.xml",
+            part_type("comments"),
+            format!("{REL}comments"),
+            format!(
+                r#"<comments xmlns="{S}"><authors><author>{author}</author></authors><commentList>{list}</commentList></comments>"#
+            ),
+        )];
+        if thread {
+            extra.push((
+                "xl/threadedComments/threadedComment1.xml",
+                THREADED_TYPE.to_owned(),
+                THREADED_REL.to_owned(),
+                format!(
+                    r#"<ThreadedComments xmlns="{TC}"><threadedComment ref="A1" dT="2024-01-01T00:00:00.00" personId="{{P}}" id="{ID}"><text>Thread.</text></threadedComment></ThreadedComments>"#
+                ),
+            ));
+        }
+        package_with("<sheetData/>", "", &extra)
+    }
+
+    /// Whether an author mirrors a thread is worked out once per author, so the author
+    /// children visited do not grow with the notes by that author, and a sheet without
+    /// threads decodes no author for matching (CWE-400).
+    #[test]
+    fn matching_an_author_costs_the_same_for_any_number_of_notes_by_it() {
+        let visits = |notes: u32, thread: bool| {
+            AUTHOR_VISITS.with(|c| c.set(0));
+            let (result, _) = counted(u64::MAX, u64::MAX, &by_one_author(notes, thread));
+            let texts = segment_texts(result).expect("a read");
+            if thread {
+                assert_eq!(texts, ["Thread."]);
+            } else {
+                assert_eq!(texts.len(), usize::try_from(notes).expect("a usize"));
+            }
+            AUTHOR_VISITS.with(std::cell::Cell::get)
+        };
+        let with_one = visits(1, true);
+        assert_eq!(
+            [visits(1, false), visits(1_000, false), visits(1_000, true)],
+            [0, 0, with_one]
+        );
     }
 
     /// A sheet with one odd header of the raw text `raw`.
