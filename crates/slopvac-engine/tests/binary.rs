@@ -834,9 +834,9 @@ fn labelled(doc: &Document) -> Vec<(String, String, usize, usize)> {
         .collect()
 }
 
-fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
-    out.extend_from_slice(kind);
+    out.extend_from_slice(&kind);
     out.extend_from_slice(data);
     let mut checked = kind.to_vec();
     checked.extend_from_slice(data);
@@ -850,10 +850,13 @@ fn png_with_text(keyword: &str, value: &str) -> Vec<u8> {
     text.push(0);
     text.extend_from_slice(value.as_bytes());
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
-    out.extend(png_chunk(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]));
-    out.extend(png_chunk(b"tEXt", &text));
-    out.extend(png_chunk(b"IDAT", b"pixels"));
-    out.extend(png_chunk(b"IEND", &[]));
+    out.extend(png_chunk(
+        *b"IHDR",
+        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
+    ));
+    out.extend(png_chunk(*b"tEXt", &text));
+    out.extend(png_chunk(*b"IDAT", b"pixels"));
+    out.extend(png_chunk(*b"IEND", &[]));
     out
 }
 
@@ -948,7 +951,12 @@ fn two_plantuml_labels_of_one_logical_name_are_pinned_as_today() {
     let bytes = png_with_text("plantuml", source);
     let result = engine(&[dull()]).lint_binary(&BinaryInput::new("twice.png", &bytes));
     let (doc, _) = result.unwrap();
-    assert_eq!(codes(&doc.unchecked), []);
+    // The validator refuses duplicate locators: the file is left unchecked, not linted.
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("extract-output-invalid", NoticeLevel::Warning)]
+    );
+    assert_eq!(doc.findings.len(), 0);
 }
 
 #[test]
@@ -957,7 +965,12 @@ fn two_excalidraw_elements_of_one_logical_name_are_pinned_as_today() {
     let bytes = png_with_text(EXCALIDRAW_KEYWORD, scene);
     let result = engine(&[dull()]).lint_binary(&BinaryInput::new("dup.excalidraw.png", &bytes));
     let (doc, _) = result.unwrap();
-    assert_eq!(codes(&doc.unchecked), []);
+    // The validator refuses duplicate locators: the file is left unchecked, not linted.
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("extract-output-invalid", NoticeLevel::Warning)]
+    );
+    assert_eq!(doc.findings.len(), 0);
 }
 
 // --- Fix ---
