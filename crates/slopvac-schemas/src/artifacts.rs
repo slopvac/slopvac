@@ -2,8 +2,8 @@ use schemars::generate::Contract;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{Map, Value};
 use slopvac_model::{
-    ApiVersion, ConfigSource, ContextTag, Edit, LineCol, PackId, PluginId, Report, RuleId,
-    RuleProvenance, SchemaVersion, Severity, Span, schema_settings,
+    ApiVersion, ConfigSource, ContextTag, Edit, ExternalPluginId, LineCol, PackId, Report, RuleId,
+    RuleProvenance, SLUG, SchemaVersion, Severity, Span, schema_settings,
 };
 use slopvac_rules::{Category, RuleFile, schema_generator};
 
@@ -470,7 +470,8 @@ fn common() -> Value {
         define::<LineCol>,
         define::<Edit>,
         define::<PackId>,
-        define::<PluginId>,
+        define::<DeprecatedPackId>,
+        define::<ExternalPluginId>,
         define::<Semver>,
         define::<RuleId>,
         define::<Severity>,
@@ -495,10 +496,23 @@ fn define<T: JsonSchema>(generator: &mut SchemaGenerator) {
     generator.subschema_for::<T>();
 }
 
+/// Deprecated alias of `PluginId`, with the same pattern. No schema refers to it. It stays only
+/// so that instances written against the previous schema still resolve in the schema-compat
+/// baseline; slopvac-xd0j removes it.
+#[derive(JsonSchema)]
+// Schema only. The lead's ruling of 2026-12-04 (slopvac-q93 option A) keeps the old name as an
+// unreferenced definition, so it is emitted here beside `Semver` rather than from a model type.
+#[schemars(
+    rename = "PackId",
+    with = "String",
+    extend("pattern" = SLUG, "deprecated" = true)
+)]
+pub(crate) struct DeprecatedPackId;
+
 /// Semantic version 2.0.0 without build metadata. Numeric prerelease identifiers have no
 /// leading zeros.
 #[derive(JsonSchema)]
-// Schema only, like `PluginId`. The plugin manifest and lock readers check the value
+// Schema only, like `ExternalPluginId`. The plugin manifest and lock readers check the value
 // themselves. The definition lives here, not in the manifest schema, because the lock and
 // the index are read and written by slopvac, and a definition they share must sit in a file
 // that follows the output rule.

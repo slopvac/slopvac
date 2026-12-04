@@ -1007,7 +1007,7 @@ impl Packs {
     /// needs exactly one pack to define it.
     ///
     /// # Errors
-    /// [`RegistryError::Ambiguous`] with the code `pack-name-ambiguous` when two packs (the core
+    /// [`RegistryError::Ambiguous`] with the code `plugin-name-ambiguous` when two packs (the core
     /// included) define the bare name. The error names both qualified ids and points at `at`.
     /// [`RegistryError::Unknown`] when no pack defines it.
     pub fn resolve_genre(

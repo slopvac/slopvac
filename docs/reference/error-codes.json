@@ -899,12 +899,9 @@
       "summary": "The output cannot be written."
     },
     {
-      "catalog": "slopvac-packs",
       "code": "pack-name-ambiguous",
       "kind": "error",
-      "retired": false,
-      "source": "PackMessage",
-      "summary": "A bare name is claimed by more than one plugin."
+      "retired": true
     },
     {
       "catalog": "slopvac-plugins",
@@ -1030,6 +1027,14 @@
       "retired": false,
       "source": "PackMessage",
       "summary": "The installed manifest disagrees with the lock entry."
+    },
+    {
+      "catalog": "slopvac-packs",
+      "code": "plugin-name-ambiguous",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A bare name is claimed by more than one plugin."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1818,7 +1823,7 @@
       "kind": "error",
       "retired": false,
       "source": "RulesMessage",
-      "summary": "A load passed one of the pack budgets: files, entries, bytes, or entries in one rule."
+      "summary": "A load passed one of the plugin budgets: files, entries, bytes, or entries in one rule."
     },
     {
       "catalog": "slopvac-rules",

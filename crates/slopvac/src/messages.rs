@@ -119,44 +119,69 @@ pub struct Retired {
 /// Codes removed from the catalogs. Never reuse one.
 pub static RETIRED: &[Retired] = &[
     Retired {
+        code: "pack-name-ambiguous",
+        kind: Kind::Error,
+        note: "Renamed to plugin-name-ambiguous before 3.0: slopvac names a plugin a plugin.",
+    },
+    Retired {
+        code: "config-extends-no-pack",
+        kind: Kind::Text,
+        note: "Renamed to config-extends-no-plugin before 3.0: slopvac names a plugin a plugin.",
+    },
+    Retired {
+        code: "config-noun-pack-id",
+        kind: Kind::Text,
+        note: "Renamed to config-noun-any-plugin-id before 3.0, because config-noun-plugin-id names an id that may not be core.",
+    },
+    Retired {
+        code: "plugins-sync-pack-env",
+        kind: Kind::Text,
+        note: "Renamed to plugins-sync-plugin-env before 3.0: slopvac names a plugin a plugin.",
+    },
+    Retired {
+        code: "plugins-update-unknown-pack",
+        kind: Kind::Text,
+        note: "Renamed to plugins-update-unknown-plugin before 3.0: slopvac names a plugin a plugin.",
+    },
+    Retired {
         code: "plugins-pyenv-manifest-not-regular",
         kind: Kind::Text,
-        note: "The host no longer reads the manifest file for the Python runtime; the pack loader reads it.",
+        note: "The host no longer reads the manifest file for the Python runtime; the plugin loader reads it.",
     },
     Retired {
         code: "plugins-pyenv-manifest-too-large",
         kind: Kind::Text,
-        note: "The host no longer reads the manifest file for the Python runtime; the pack loader caps it.",
+        note: "The host no longer reads the manifest file for the Python runtime; the plugin loader caps it.",
     },
     Retired {
         code: "plugins-pyenv-missing-field",
         kind: Kind::Text,
-        note: "The pack loader reports a missing `python` request. See plugins-pyenv-manifest-invalid.",
+        note: "The plugin loader reports a missing `python` request. See plugins-pyenv-manifest-invalid.",
     },
     Retired {
         code: "plugins-pyenv-python-without-runtime",
         kind: Kind::Text,
-        note: "The pack loader reports `python` without `runtime = \"python\"`. See plugins-pyenv-manifest-invalid.",
+        note: "The plugin loader reports `python` without `runtime = \"python\"`. See plugins-pyenv-manifest-invalid.",
     },
     Retired {
         code: "plugins-pyenv-runtime-needs-code-kind",
         kind: Kind::Text,
-        note: "The pack loader refuses a `[plugin]` table in a data plugin. See plugins-pyenv-manifest-invalid.",
+        note: "The plugin loader refuses a `[plugin]` table in a data plugin. See plugins-pyenv-manifest-invalid.",
     },
     Retired {
         code: "plugins-pyenv-toml-at",
         kind: Kind::Text,
-        note: "The pack loader reports manifest syntax. See plugins-pyenv-manifest-invalid.",
+        note: "The plugin loader reports manifest syntax. See plugins-pyenv-manifest-invalid.",
     },
     Retired {
         code: "plugins-pyenv-toml-syntax",
         kind: Kind::Text,
-        note: "The pack loader reports manifest syntax. See plugins-pyenv-manifest-invalid.",
+        note: "The plugin loader reports manifest syntax. See plugins-pyenv-manifest-invalid.",
     },
     Retired {
         code: "plugins-pyenv-unknown-runtime",
         kind: Kind::Text,
-        note: "The pack loader reports an unknown runtime. See plugins-pyenv-manifest-invalid.",
+        note: "The plugin loader reports an unknown runtime. See plugins-pyenv-manifest-invalid.",
     },
     Retired {
         code: "config-invalid-toml",

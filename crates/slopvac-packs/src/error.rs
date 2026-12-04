@@ -190,13 +190,13 @@ pub enum PackError {
     #[error(transparent)]
     Manifest(#[from] ManifestError),
     /// The core pack's manifest names another id.
-    #[error("the core pack's manifest must have the id `core`")]
+    #[error("the core plugin's manifest must have the id `core`")]
     NotCore,
     /// The binary's own version is not valid semver.
     #[error("the binary's version is not valid semver")]
     BinaryVersion,
     /// A pack other than the built-in core uses the reserved id `core`.
-    #[error("the id `core` is reserved for the built-in pack")]
+    #[error("the id `core` is reserved for the built-in plugin")]
     ReservedId,
     /// A `provides` entry is a glob that does not parse.
     #[error("`{}` is not a valid glob", slopvac_sanitize::line(.path))]
@@ -248,8 +248,8 @@ pub enum PackError {
         /// The one-based column of its `extends` key.
         column: Option<usize>,
     },
-    /// A genre extends a genre that no loaded pack supplies. The parent is not repeated.
-    #[error("`{}`{}: the genre extends a genre that no loaded pack supplies", slopvac_sanitize::line(.path), at(*.line, *.column))]
+    /// A genre extends a genre that no loaded plugin supplies. The parent is not repeated.
+    #[error("`{}`{}: the genre extends a genre that no loaded plugin supplies", slopvac_sanitize::line(.path), at(*.line, *.column))]
     MissingParent {
         /// The pack-relative file of the genre.
         path: String,

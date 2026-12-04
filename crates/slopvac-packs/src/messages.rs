@@ -34,8 +34,8 @@ impl TooLargePart {
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub(crate) enum PackMessage {
     /// A bare name is claimed by more than one plugin.
-    #[code("pack-name-ambiguous")]
-    #[message("pack-name-ambiguous{at}: `{name}` is ambiguous: {claims}; use a qualified name")]
+    #[code("plugin-name-ambiguous")]
+    #[message("plugin-name-ambiguous{at}: `{name}` is ambiguous: {claims}; use a qualified name")]
     NameAmbiguous {
         at: String,
         name: String,

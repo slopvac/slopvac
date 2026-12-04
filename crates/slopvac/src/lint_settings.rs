@@ -489,9 +489,9 @@ pub fn presets() -> &'static (dyn Presets + Send + Sync) {
         ShippedPresets::new(Arc::new(
             #[expect(
                 clippy::expect_used,
-                reason = "the core pack is compiled into the binary, so a failed load is a build defect"
+                reason = "the core plugin is compiled into the binary, so a failed load is a build defect"
             )]
-            Packs::core().expect("the embedded core pack loads"),
+            Packs::core().expect("the embedded core plugin loads"),
         ))
     })
 }
@@ -529,7 +529,7 @@ pub(crate) fn declared_contexts() -> Vec<String> {
 /// either.
 ///
 /// # Errors
-/// `pack-name-ambiguous` when the name, or the name of that `[[genres]]` block, is bare and
+/// `plugin-name-ambiguous` when the name, or the name of that `[[genres]]` block, is bare and
 /// more than one of the run's packs, the core included, has a genre of that name. Otherwise
 /// `config-invalid-value` at the location of the `genre` key. That message names the
 /// location and never the value, which is document or config text (policies.md, section
@@ -582,7 +582,7 @@ fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)>
 }
 
 /// Refuse a bare genre `name` that more than one of the run's packs has, with
-/// `pack-name-ambiguous` at `place` when it is known. A qualified name passes.
+/// `plugin-name-ambiguous` at `place` when it is known. A qualified name passes.
 fn check_unambiguous(
     names: &slopvac_packs::Registry<()>,
     name: &str,

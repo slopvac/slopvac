@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn manifest_round_trips_and_ignores_unknown_fields() {
         let json = format!(
-            r#"{{"schemaVersion":2,"mediaType":"{MEDIA_MANIFEST}","artifactType":"application/vnd.slopvac.pack.v1",
+            r#"{{"schemaVersion":2,"mediaType":"{MEDIA_MANIFEST}","artifactType":"application/vnd.slopvac.plugin.data.v1",
             "config":{{"mediaType":"{MEDIA_EMPTY}","digest":"{EMPTY_SHA}","size":0,"future":1}},
             "layers":[{{"mediaType":"x","digest":"{EMPTY_SHA}","size":0,"annotations":{{"a":"b"}}}}],"extra":true}}"#
         );
@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(m.layers[0].annotations["a"], "b");
         assert_eq!(
             m.artifact_type.as_deref(),
-            Some("application/vnd.slopvac.pack.v1")
+            Some("application/vnd.slopvac.plugin.data.v1")
         );
     }
 

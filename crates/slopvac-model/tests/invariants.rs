@@ -208,7 +208,8 @@ fn optional_members_reject_null_elsewhere() {
         serde_json::from_value::<ConfigSource>(json!({"layer": "core", "line": null})).is_err()
     );
     assert!(
-        serde_json::from_value::<RuleProvenance>(json!({"pack": "core", "version": null})).is_err()
+        serde_json::from_value::<RuleProvenance>(json!({"plugin": "core", "version": null}))
+            .is_err()
     );
 }
 

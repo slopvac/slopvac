@@ -809,7 +809,7 @@ mod tests {
         let manifest = format!(
             "{{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\
              \"config\":{{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"{}\",\"size\":2}},\
-             \"layers\":[{{\"mediaType\":\"application/vnd.slopvac.pack.layer.v1.tar+gzip\",\"digest\":\"{layer}\",\"size\":{}}}]}}",
+             \"layers\":[{{\"mediaType\":\"application/vnd.slopvac.plugin.layer.v1.tar+gzip\",\"digest\":\"{layer}\",\"size\":{}}}]}}",
             Digest::of(b"{}"),
             archive.len()
         );
@@ -1232,7 +1232,7 @@ mod tests {
         let manifest = format!(
             "{{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\
              \"config\":{{\"mediaType\":\"application/vnd.oci.empty.v1+json\",\"digest\":\"{}\",\"size\":2}},\
-             \"layers\":[{{\"mediaType\":\"application/vnd.slopvac.pack.layer.v1.tar+gzip\",\"digest\":\"{layer}\",\"size\":{}}}]}}",
+             \"layers\":[{{\"mediaType\":\"application/vnd.slopvac.plugin.layer.v1.tar+gzip\",\"digest\":\"{layer}\",\"size\":{}}}]}}",
             Digest::of(b"{}"),
             archive.len()
         );

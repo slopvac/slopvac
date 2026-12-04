@@ -404,7 +404,7 @@ fn a_newer_list_replaces_the_cache() {
 }
 
 fn wrong_artifact_type(m: &mut Manifest) {
-    m.artifact_type = Some("application/vnd.slopvac.pack.v1".into());
+    m.artifact_type = Some("application/vnd.slopvac.plugin.data.v1".into());
 }
 fn extra_layer(m: &mut Manifest) {
     m.layers
@@ -428,7 +428,10 @@ type Edit = fn(&mut Manifest);
 
 #[test]
 fn a_correctly_signed_list_in_a_malformed_artifact_is_refused_and_the_cache_kept() {
-    assert_ne!(ARTIFACT_TYPE_REVOCATIONS, "application/vnd.slopvac.pack.v1");
+    assert_ne!(
+        ARTIFACT_TYPE_REVOCATIONS,
+        "application/vnd.slopvac.plugin.data.v1"
+    );
     let edits: [(&str, Edit); 5] = [
         ("wrong artifact type", wrong_artifact_type),
         ("extra layer", extra_layer),

@@ -220,15 +220,16 @@ impl<'de> Deserialize<'de> for Notice {
     }
 }
 
-/// The pack that supplied a rule at run time: pack id, pack version and the pack-relative path
-/// of the defining file. A rule's citation of its own sources is the rule field citation, not
-/// this.
+/// The plugin that supplied a rule at run time: plugin id, plugin version and the
+/// plugin-relative path of the defining file. A rule's citation of its own sources is the rule
+/// field citation, not this.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
 pub struct RuleProvenance {
-    /// Owning pack.
+    /// Owning plugin.
+    #[serde(rename = "plugin")]
     pub pack: PackId,
-    /// Pack version.
+    /// Plugin version.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -236,7 +237,7 @@ pub struct RuleProvenance {
     )]
     #[schemars(transform = absent_not_null)]
     pub version: Option<String>,
-    /// Pack source.
+    /// Plugin source.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -398,7 +399,7 @@ pub enum FindingError {
 pub struct Finding {
     /// Qualified rule id.
     pub rule_id: RuleId,
-    /// Owning pack.
+    /// Owning plugin.
     pub pack: PackId,
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
     pub category: CategoryName,
@@ -462,7 +463,8 @@ impl Serialize for Finding {
 struct FindingWire {
     /// Qualified rule id.
     rule_id: RuleId,
-    /// Owning pack.
+    /// Owning plugin.
+    #[serde(rename = "plugin")]
     pack: PackId,
     /// Category: its bare id for the `core` plugin, `<plugin>:<category>` for another plugin.
     category: CategoryName,

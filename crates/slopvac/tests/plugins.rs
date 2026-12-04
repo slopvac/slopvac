@@ -2156,7 +2156,7 @@ mod conformance {
             .as_array()
             .unwrap()
             .iter()
-            .find(|l| l["mediaType"] == "application/vnd.slopvac.pack.layer.v1.tar+gzip")
+            .find(|l| l["mediaType"] == "application/vnd.slopvac.plugin.layer.v1.tar+gzip")
             .and_then(|l| l["digest"].as_str())
             .unwrap();
         let scratch = tempfile::tempdir().unwrap();

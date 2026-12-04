@@ -137,6 +137,18 @@ class ConfigSource(BaseModel):
     line: conint(ge=1, strict=True) | None = Field(None, description='One-based line.')
 
 
+class ExternalPluginId(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r'^(?!core(?![\s\S]))[a-z][a-z0-9-]*(?![\s\S])', strict=True
+    ) = Field(
+        ...,
+        description='Identifier of a plugin that is not built in, or of the namespace a publisher signs for. Same character set as `PluginId`. `core` is reserved for the built-in plugin that is compiled into the binary, so no manifest, lock entry, index entry or config entry may use it as an id or a namespace. Semantics: docs/contract/plugins.md, section 9.',
+    )
+
+
 class LineCol(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -151,7 +163,8 @@ class PackId(RootModel[str]):
     )
     root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True) = Field(
         ...,
-        description='Pack identifier: the namespace of a rule. Built-in rules live in the reserved pack core.',
+        deprecated=True,
+        description='Deprecated alias of `PluginId`, with the same pattern. No schema refers to it. It stays only so that instances written against the previous schema still resolve in the schema-compat baseline; slopvac-xd0j removes it.',
     )
 
 
@@ -159,11 +172,9 @@ class PluginId(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
-    root: constr(
-        pattern=r'^(?!core(?![\s\S]))[a-z][a-z0-9-]*(?![\s\S])', strict=True
-    ) = Field(
+    root: constr(pattern=r'^[a-z][a-z0-9-]*(?![\s\S])', strict=True) = Field(
         ...,
-        description='Identifier of a plugin, or of the namespace a publisher signs for. Same character set as `PackId`. `core` is reserved for the built-in plugin that is compiled into the binary, so no manifest, lock entry, index entry or config entry may use it as an id or a namespace. Semantics: docs/contract/plugins.md, section 9.',
+        description='Identifier of a plugin: the namespace of its rules. `core` names the built-in plugin that is compiled into the binary. An installed or published plugin has an `ExternalPluginId`.',
     )
 
 
@@ -183,9 +194,9 @@ class RuleProvenance(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    pack: PackId = Field(..., description='Owning pack.')
-    source: StrictStr | None = Field(None, description='Pack source.')
-    version: StrictStr | None = Field(None, description='Pack version.')
+    plugin: PluginId = Field(..., description='Owning plugin.')
+    source: StrictStr | None = Field(None, description='Plugin source.')
+    version: StrictStr | None = Field(None, description='Plugin version.')
 
 
 class SchemaVersion(RootModel[Literal[3]]):

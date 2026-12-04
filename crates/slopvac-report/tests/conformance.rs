@@ -32,10 +32,10 @@ mod conformance {
 
     fn finding(severity: &str, message: &str, span: Option<(u64, u64, [u64; 4])>) -> Value {
         let mut f = json!({
-            "rule_id": "core:orwell.not-un", "pack": "core", "category": "orwell",
+            "rule_id": "core:orwell.not-un", "plugin": "core", "category": "orwell",
             "severity": severity, "message": message, "line": 1, "column": 1,
             "contexts": ["prose"], "ai_signal": "weak", "matched_text": "x",
-            "provenance": {"pack": "core", "version": "3.0.0"},
+            "provenance": {"plugin": "core", "version": "3.0.0"},
         });
         if let Some((start, end, [l, c, el, ec])) = span {
             f["span"] = json!({"start": start, "end": end});
@@ -557,9 +557,9 @@ mod conformance {
         let mut value = serde_json::to_value(report()).unwrap();
         let first = &mut value["documents"][0]["findings"][0];
         first["rule_id"] = json!("alpha:style.example");
-        first["pack"] = json!("alpha");
+        first["plugin"] = json!("alpha");
         first["category"] = json!("alpha:style");
-        first["provenance"]["pack"] = json!("alpha");
+        first["provenance"]["plugin"] = json!("alpha");
         serde_json::from_value(value).unwrap()
     }
 

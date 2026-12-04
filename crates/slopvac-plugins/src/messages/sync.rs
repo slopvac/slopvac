@@ -202,7 +202,7 @@ pub(crate) enum SyncText {
     #[text("plugin `{id}`: unexpected artifact layout: {why}")]
     Layout { id: String, why: String },
     /// The managed Python environment of a pack could not be built.
-    #[code("plugins-sync-pack-env")]
+    #[code("plugins-sync-plugin-env")]
     #[text("plugin `{id}`: {cause}")]
     PackEnv { id: String, cause: String },
     /// The data directory could not be prepared or written.
@@ -592,7 +592,7 @@ pub(crate) enum SyncText {
     #[text("`{version}` is not a semantic version")]
     VersionInvalid { version: String },
     /// A named pack is not in the lock.
-    #[code("plugins-update-unknown-pack")]
+    #[code("plugins-update-unknown-plugin")]
     #[text("plugin `{id}` is not in the lock")]
     UpdateUnknownPack { id: String },
     /// The lock file could not be used.

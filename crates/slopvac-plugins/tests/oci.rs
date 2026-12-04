@@ -36,7 +36,7 @@ fn reference(server: &Server, tail: &str) -> Reference {
 fn manifest_json(config: &Descriptor, layers: &[Descriptor]) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "schemaVersion": 2, "mediaType": MEDIA_MANIFEST,
-        "artifactType": "application/vnd.slopvac.pack.v1",
+        "artifactType": "application/vnd.slopvac.plugin.data.v1",
         "config": config, "layers": layers,
     }))
     .unwrap()
@@ -78,7 +78,7 @@ fn bearer_flow_fetches_a_token_once_and_reuses_it() {
     assert_eq!(first.digest, Digest::of(&body));
     assert_eq!(
         first.manifest().unwrap().artifact_type.as_deref(),
-        Some("application/vnd.slopvac.pack.v1")
+        Some("application/vnd.slopvac.plugin.data.v1")
     );
     client.fetch_manifest(&r).unwrap();
     assert_eq!(server.count("/token"), 1, "the cached token is reused");
@@ -386,14 +386,14 @@ fn push_then_pull_round_trips_blobs_and_a_manifest() {
     let layer = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();
     let again = client
         .push_blob(
             &r,
-            "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
             b"payload",
         )
         .unwrap();

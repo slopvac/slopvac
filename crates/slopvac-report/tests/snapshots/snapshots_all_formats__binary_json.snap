@@ -120,7 +120,7 @@ expression: "binary_rendered(Format::Json)"
       "findings": [
         {
           "rule_id": "core:ai-residue.chat-leakage",
-          "pack": "core",
+          "plugin": "core",
           "category": "ai-residue",
           "severity": "error",
           "message": "Remove the chat reply that leaked into the document.",
@@ -138,14 +138,14 @@ expression: "binary_rendered(Format::Json)"
           "ai_signal": "none",
           "matched_text": "Certainly! Here is the",
           "provenance": {
-            "pack": "core",
+            "plugin": "core",
             "version": "3.0.0",
             "source": "slopvac"
           }
         },
         {
           "rule_id": "core:prose-inflation.slop-lexicon",
-          "pack": "core",
+          "plugin": "core",
           "category": "prose-inflation",
           "severity": "warning",
           "message": "Replace 'delve' with a plain verb.",
@@ -174,13 +174,13 @@ expression: "binary_rendered(Format::Json)"
             ]
           },
           "provenance": {
-            "pack": "core",
+            "plugin": "core",
             "version": "3.0.0"
           }
         },
         {
           "rule_id": "core:orwell.not-un",
-          "pack": "core",
+          "plugin": "core",
           "category": "orwell",
           "severity": "suggestion",
           "message": "Say 'unclear' without the 'not un' double negative.",
@@ -199,7 +199,7 @@ expression: "binary_rendered(Format::Json)"
           "ai_signal": "weak",
           "matched_text": "not unclear",
           "provenance": {
-            "pack": "core"
+            "plugin": "core"
           }
         }
       ],
@@ -359,7 +359,7 @@ expression: "binary_rendered(Format::Json)"
       "findings": [
         {
           "rule_id": "core:docs-discipline.document-length",
-          "pack": "core",
+          "plugin": "core",
           "category": "docs-discipline",
           "severity": "warning",
           "message": "The comment block runs 80 words; keep it under 60.",
@@ -456,7 +456,7 @@ expression: "binary_rendered(Format::Json)"
       "findings": [
         {
           "rule_id": "core:orwell.not-un",
-          "pack": "core",
+          "plugin": "core",
           "category": "orwell",
           "severity": "warning",
           "message": "Replace it.",
@@ -474,7 +474,7 @@ expression: "binary_rendered(Format::Json)"
           "ai_signal": "weak",
           "matched_text": "beta",
           "provenance": {
-            "pack": "core",
+            "plugin": "core",
             "version": "3.0.0"
           },
           "origin": {
@@ -489,7 +489,7 @@ expression: "binary_rendered(Format::Json)"
         },
         {
           "rule_id": "core:orwell.not-un",
-          "pack": "core",
+          "plugin": "core",
           "category": "orwell",
           "severity": "warning",
           "message": "Replace it.",
@@ -507,7 +507,7 @@ expression: "binary_rendered(Format::Json)"
           "ai_signal": "weak",
           "matched_text": "beta",
           "provenance": {
-            "pack": "core",
+            "plugin": "core",
             "version": "3.0.0"
           },
           "origin": {
@@ -522,7 +522,7 @@ expression: "binary_rendered(Format::Json)"
         },
         {
           "rule_id": "core:prose-inflation.slop-lexicon",
-          "pack": "core",
+          "plugin": "core",
           "category": "prose-inflation",
           "severity": "suggestion",
           "message": "Consider it.",
@@ -540,7 +540,7 @@ expression: "binary_rendered(Format::Json)"
           "ai_signal": "weak",
           "matched_text": "gamma",
           "provenance": {
-            "pack": "core",
+            "plugin": "core",
             "version": "3.0.0"
           },
           "origin": {

@@ -23,7 +23,7 @@ pub(crate) enum RulesMessage {
         #[count]
         cap: u64,
     },
-    /// A load passed one of the pack budgets: files, entries, bytes, or entries in one rule.
+    /// A load passed one of the plugin budgets: files, entries, bytes, or entries in one rule.
     #[code("rules-budget-exceeded")]
     #[message("[rules-budget-exceeded] the input passes the limit of {limit} {unit} ({budget})")]
     BudgetExceeded {

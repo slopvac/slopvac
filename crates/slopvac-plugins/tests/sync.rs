@@ -292,6 +292,37 @@ fn sync_installs_a_code_artifact_for_a_plugin_locked_as_code() {
     assert_eq!(env.trees(), vec![report.packs[0].tree.clone()]);
 }
 
+/// The content layer of a plugin has the media type
+/// `application/vnd.slopvac.plugin.layer.v1.tar+gzip`. A layer of the 3.0 pre-release type
+/// `application/vnd.slopvac.pack.layer.v1.tar+gzip`, signed or not, is refused.
+#[rstest]
+#[case::the_plugin_type("application/vnd.slopvac.plugin.layer.v1.tar+gzip", true)]
+#[case::the_retired_pack_type("application/vnd.slopvac.pack.layer.v1.tar+gzip", false)]
+fn sync_accepts_only_the_plugin_layer_type(#[case] layer_type: &str, #[case] accepted: bool) {
+    let key = Key::primary();
+    let p = signed_fixture::publish_with_layer(layer_type, &key, "acme", NOT_BEFORE, FILES);
+    let server = registry(&[&p]);
+    let env = Env::new();
+    let c = client();
+    let result = run(
+        &env,
+        Network::Online(&c),
+        &policy(&server.registry(), "acme", &[&key]),
+        &oci_lock(&server.registry(), &p),
+    );
+    if accepted {
+        let report = result.unwrap();
+        assert_eq!(report.packs[0].change, Change::Installed);
+    } else {
+        let err = result.unwrap_err();
+        assert!(
+            matches!(&err, SyncError::Layout { why, .. } if why == "the content layer is not a plugin archive"),
+            "{err:?}"
+        );
+        env.assert_no_trees();
+    }
+}
+
 #[test]
 fn a_registry_serving_other_content_for_the_locked_digest_installs_nothing() {
     let key = Key::primary();

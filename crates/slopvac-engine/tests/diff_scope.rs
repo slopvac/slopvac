@@ -599,7 +599,7 @@ mod hardening {
 fn finding(start_line: usize, end_line: usize, matched: &str, fix: bool) -> Finding {
     let mut value = serde_json::json!({
         "rule_id": "prose-test:rule",
-        "pack": "prose-test",
+        "plugin": "prose-test",
         "category": "test",
         "severity": "warning",
         "message": "m",

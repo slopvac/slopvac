@@ -141,7 +141,7 @@ expression: "render(Format::Sarif, & edge_report())"
               "id": "alpha:style.example",
               "properties": {
                 "category": "alpha:style",
-                "pack": "alpha"
+                "plugin": "alpha"
               },
               "shortDescription": {
                 "text": "First line.\r\nSecond line.\n\nThird."
@@ -152,7 +152,7 @@ expression: "render(Format::Sarif, & edge_report())"
               "id": "core:orwell.not-un",
               "properties": {
                 "category": "orwell",
-                "pack": "core"
+                "plugin": "core"
               },
               "shortDescription": {
                 "text": "Say it plainly."

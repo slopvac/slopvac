@@ -45,7 +45,7 @@ fn both_types_agree_on_the_common_corpus() {
         for entry in fs::read_dir(root.join(dir)).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if !name.starts_with("PackId--") {
+            if !name.starts_with("PluginId--") {
                 continue;
             }
             let text: String = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -53,7 +53,7 @@ fn both_types_agree_on_the_common_corpus() {
             seen += 1;
         }
     }
-    assert_ne!(seen, 0, "no PackId cases found");
+    assert_ne!(seen, 0, "no PluginId cases found");
 }
 
 #[test]
