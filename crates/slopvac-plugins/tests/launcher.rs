@@ -60,12 +60,18 @@ fn the_launcher_never_raises_a_hard_limit_already_in_place() {
 /// The descriptor above the lowered open-file limit in the P12 tests.
 const HIGH_FD: u32 = 1100;
 
-/// The launcher's open-file limit in the P12 tests: descriptors 3 to 15 fill
-/// the range below it.
+/// The launcher's open-file limit in the P12 tests.
 const NOFILE: u32 = 16;
 
+/// Descriptors left free just below [`NOFILE`]. On musl, `Command::spawn`
+/// opens the exec-error pipe (two descriptors) after the limit drops, and the
+/// launcher fails closed with `EMFILE` when none is free. glibc and macOS need
+/// no descriptor to start the plugin, so there every slot below the limit is
+/// taken and no descriptor is free to list the others.
+const SPAWN_ROOM: u32 = if cfg!(target_env = "musl") { 2 } else { 0 };
+
 /// Run the launcher, under the open-file limit [`NOFILE`], from a Python
-/// process that holds descriptors 3 to 15 and [`HIGH_FD`], all without
+/// process that holds descriptors 3 up to `NOFILE - SPAWN_ROOM` and [`HIGH_FD`], all without
 /// close-on-exec, so that each one would reach `program`.
 fn run_launcher_holding(program: &[&str]) -> Output {
     const SETUP: &str = r#"
@@ -86,7 +92,7 @@ os.execv(sys.argv[3], sys.argv[3:])
         .arg("-c")
         .arg(SETUP)
         .arg(HIGH_FD.to_string())
-        .arg(NOFILE.to_string())
+        .arg((NOFILE - SPAWN_ROOM).to_string())
         .arg(launcher())
         .arg(FLAG)
         .arg("cpu=10")
