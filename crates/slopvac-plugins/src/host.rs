@@ -268,6 +268,11 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub binary_reserved_hook: Option<DrainHook>,
+    /// Test seam: called by the reader once it has matched a reply to its waiting request,
+    /// just before it hands the reply over. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub reply_hook: Option<DrainHook>,
 }
 
 impl Default for HostConfig {
@@ -297,6 +302,8 @@ impl Default for HostConfig {
             release_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             binary_reserved_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            reply_hook: None,
         }
     }
 }
@@ -444,6 +451,8 @@ struct Shared {
     drain_hook: Option<DrainHook>,
     shutdown_request_hook: Option<DrainHook>,
     release_hook: Option<DrainHook>,
+    #[cfg(any(test, feature = "test-support"))]
+    reply_hook: Option<DrainHook>,
     /// The end that failed the waiting requests during shutdown. Set and read under the
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
@@ -621,6 +630,10 @@ impl Shared {
         };
         match lock(&self.pending).remove(&id) {
             Some(p) => {
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(hook) = &self.reply_hook {
+                    hook.call();
+                }
                 let _ = p.reply.try_send((Instant::now(), reply));
                 Ok(true)
             }
@@ -1018,7 +1031,19 @@ impl Conn {
             lock(&self.shared.pending).remove(&id.get());
             return Err(e);
         }
-        let reply = match wait_for(&reply_rx, &cancel_rx, deadline) {
+        let wake = wait_for(&reply_rx, &cancel_rx, deadline);
+        // At the deadline the write comes first (section 6.3). A write still blocked ends with
+        // a kill now: a cancel frame would only queue behind it, and the cancel grace would
+        // keep the connection and the reservation past the hook timer.
+        let at_deadline = match (&wake, &receipt) {
+            (Wake::Deadline, Some(receipt)) => Some(receipt.written_by(deadline)),
+            _ => None,
+        };
+        if let Some(e) = at_deadline.and_then(|state| self.write_failure(state)) {
+            lock(&self.shared.pending).remove(&id.get());
+            return Err(e);
+        }
+        let reply = match wake {
             Wake::Reply(r) => {
                 r.unwrap_or_else(|| Err(self.dead().unwrap_or(PluginError::Cancelled)))
             }
@@ -1037,28 +1062,39 @@ impl Conn {
             }
         };
         match receipt {
-            Some(receipt) => self.confirm_written(&receipt, deadline, reply),
+            Some(receipt) => {
+                let state = at_deadline.unwrap_or_else(|| receipt.written_by(deadline));
+                self.confirm_written(state, reply)
+            }
             None => reply,
         }
     }
 
-    /// `reply`, once the writer has finished the frame of `receipt` by `deadline`. A plugin can
+    /// `reply`, once the writer has finished the frame by the deadline (`state`). A plugin can
     /// answer from the head of a request while the rest of its write blocks. The write stays
     /// under the hook timer. A missed write tears the connection down, and a write that failed
     /// leaves the closed connection's error. Either way the reservation goes back when the
-    /// caller drops `receipt`.
-    fn confirm_written(&self, receipt: &WriteReceipt, deadline: Instant, reply: Reply) -> Reply {
-        match receipt.done.recv_deadline(deadline) {
-            Ok(()) => reply,
-            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
-                let failed = self
-                    .shared
-                    .fail(self.timeout(HostPhrase::WriteBlocked.as_static()));
-                reply.and(Err(failed))
-            }
-            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => reply.and(Err(self
-                .dead()
-                .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())))),
+    /// caller drops the receipt.
+    fn confirm_written(&self, state: WriteState, reply: Reply) -> Reply {
+        match self.write_failure(state) {
+            None => reply,
+            Some(e) => reply.and(Err(e)),
+        }
+    }
+
+    /// The error for a binary frame that was not written by the deadline, if any. A missed
+    /// write kills the plugin as a timeout.
+    fn write_failure(&self, state: WriteState) -> Option<PluginError> {
+        match state {
+            WriteState::InTime => None,
+            WriteState::Missed => Some(
+                self.shared
+                    .fail(self.timeout(HostPhrase::WriteBlocked.as_static())),
+            ),
+            WriteState::Failed => Some(
+                self.dead()
+                    .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())),
+            ),
         }
     }
 
@@ -1752,14 +1788,14 @@ impl Outgoing {
 /// The writer's half of a [`WriteReceipt`].
 struct Written {
     held: Arc<Mutex<Option<Reservation>>>,
-    done: Sender<()>,
+    done: Sender<Instant>,
 }
 
 impl Written {
-    /// The frame is written: give the reservation back and tell the caller.
+    /// The frame is written: give the reservation back and tell the caller when.
     fn finish(self) {
         lock(&self.held).take();
-        let _ = self.done.try_send(());
+        let _ = self.done.try_send(Instant::now());
     }
 }
 
@@ -1767,7 +1803,31 @@ impl Written {
 /// gives the reservation back if the writer has not, so every return of the call releases it.
 pub(crate) struct WriteReceipt {
     held: Arc<Mutex<Option<Reservation>>>,
-    done: Receiver<()>,
+    done: Receiver<Instant>,
+}
+
+/// Whether the writer finished a binary frame by the hook deadline (section 6.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WriteState {
+    /// The writer finished the frame by the deadline.
+    InTime,
+    /// The frame was not written by the deadline.
+    Missed,
+    /// The write failed, so the connection is closed.
+    Failed,
+}
+
+impl WriteReceipt {
+    /// Wait until `deadline` for the writer to finish the frame. The writer's stamp alone
+    /// decides: a stamp that is already buffered when the caller looks still counts as missed
+    /// when it is later than `deadline`. Call it once: the writer reports only once.
+    fn written_by(&self, deadline: Instant) -> WriteState {
+        match self.done.recv_deadline(deadline) {
+            Ok(at) if at <= deadline => WriteState::InTime,
+            Ok(_) | Err(RecvTimeoutError::Timeout) => WriteState::Missed,
+            Err(RecvTimeoutError::Disconnected) => WriteState::Failed,
+        }
+    }
 }
 
 impl Drop for WriteReceipt {
@@ -1949,6 +2009,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         drain_hook: cfg.drain_hook.clone(),
         shutdown_request_hook: cfg.shutdown_request_hook.clone(),
         release_hook: cfg.release_hook.clone(),
+        #[cfg(any(test, feature = "test-support"))]
+        reply_hook: cfg.reply_hook.clone(),
         released: Mutex::new(None),
         stderr_log: cfg.stderr_log,
         exit_timeout: cfg.timeouts.exit,
