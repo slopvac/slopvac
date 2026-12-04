@@ -59,6 +59,10 @@ pub(crate) const BINARY_INPUT_DECLINED: &str = "binary-input-declined";
 /// The code of a binary extractor that hit a limit. The protocol schema names it in the rule
 /// for `data.budget` and `data.limit`.
 pub(crate) const EXTRACT_BUDGET: &str = "extract-budget";
+/// The code of a binary extractor whose input breaks the format.
+pub(crate) const EXTRACT_MALFORMED: &str = "extract-malformed";
+/// The code of a binary extractor whose input is encrypted or protected by a password.
+pub(crate) const BINARY_ENCRYPTED: &str = "binary-encrypted";
 /// The notice for content that an extractor skipped. It is never a per-document error, and the
 /// protocol schema refuses it as one.
 pub(crate) const EXTRACT_UNSUPPORTED: &str = "extract-unsupported";
@@ -130,25 +134,25 @@ pub(crate) const RPC_CODES: &[RpcCode] = &[
     RpcCode::new(
         -32008,
         BINARY_INPUT_DECLINED,
-        false,
+        true,
         "A binary extractor declines this whole document. -32008 has no other meaning. `extract-unsupported` is a host notice with no number, and a plugin never sends it as an error. A plugin sends this number with `data.reason` `unknown-format` or `variant-unsupported` (section 5.5.4).",
     ),
     RpcCode::new(
         -32009,
-        "extract-malformed",
-        false,
+        EXTRACT_MALFORMED,
+        true,
         "The bytes break the format, or an embedded payload does not decode.",
     ),
     RpcCode::new(
         -32010,
         EXTRACT_BUDGET,
-        false,
+        true,
         "A binary extractor hit a limit.",
     ),
     RpcCode::new(
         -32011,
-        "binary-encrypted",
-        false,
+        BINARY_ENCRYPTED,
+        true,
         "The container is encrypted or protected by a password. A plugin sends it for an encrypted OpenDocument package, and the host raises it for an encrypted Office Open XML package (section 5.5.4).",
     ),
 ];

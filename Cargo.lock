@@ -2899,6 +2899,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "slopvac-extract",
  "slopvac-fs",
  "slopvac-messages",
  "slopvac-model",

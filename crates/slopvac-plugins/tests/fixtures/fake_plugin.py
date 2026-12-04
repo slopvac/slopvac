@@ -8,6 +8,7 @@ JSON line before the plugin acts on it, so a test can wait for receipt and
 check what the host sent. Standard library only.
 """
 
+import base64
 import json
 import os
 import subprocess
@@ -639,5 +640,32 @@ while True:
             {"path": "old.md", "action": "remove"},
         ]
         result(id_, {"files": files})
+    elif method == "binary-extractor/extract":
+        # OVERRIDES_JSON key "x-binary" scripts the answer: "entry" is sent as the result
+        # entry, "hang" never answers, and "reply_size" pads the reply to that many bytes.
+        # Without a script the plugin decodes the file and returns one segment that states
+        # the decoded length, or extract-malformed when bytes and byte_length disagree.
+        script = overrides.get("x-binary", {})
+        doc = msg["params"]["documents"][0]
+        if script.get("hang"):
+            time.sleep(300)
+        entry = script.get("entry")
+        if entry is None:
+            raw = base64.b64decode(doc["bytes"], validate=True)
+            if len(raw) != doc["byte_length"]:
+                entry = {"error": {"code": -32009, "message": "length",
+                                   "data": {"slopvac_code": "extract-malformed"}}}
+            else:
+                entry = {"outcome": "extracted", "segments": [{
+                    "part": "word/document.xml", "locator": "p[1]",
+                    "span": {"start": 0, "end": len(raw)},
+                    "text": f"{doc['format']} {len(raw)}",
+                    "context": "prose", "role": "body"}]}
+        reply = {"jsonrpc": "2.0", "id": id_,
+                 "result": {"results": [dict(entry, document=doc["id"])]}}
+        if "reply_size" in script:
+            send_sized(reply, script["reply_size"])
+        else:
+            send(reply)
     elif id_ is not None:
         error(id_, -32601, "method-not-found")

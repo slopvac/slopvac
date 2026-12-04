@@ -1098,6 +1098,39 @@ fn prespawn(
     Ok(launch)
 }
 
+/// The hooks of the reply that the host knows and calls, each checked against the manifest
+/// (section 4.3). A hook of an unknown or unused kind is ignored. The error is the detail of a
+/// `plugin-declaration-mismatch`.
+fn offered_hooks(
+    reply: &[HookDecl],
+    cfg: &HostConfig,
+    decl: &PluginDeclaration,
+) -> Result<Vec<HookDecl>, String> {
+    let mut hooks = Vec::new();
+    for h in reply {
+        let Some(kind) = HookKind::parse(&h.kind) else {
+            continue;
+        };
+        if !cfg.hook_kinds.contains(&kind) {
+            continue;
+        }
+        if !decl.hooks.iter().any(|d| h.within(d)) {
+            return Err(HostText::HookNotInManifest {
+                kind: h.kind.clone(),
+                id: h.id.clone(),
+            }
+            .to_string());
+        }
+        let mut offered = h.clone();
+        // Only a binary extractor defines `formats`; on any other kind the key is unknown.
+        if kind != HookKind::BinaryExtractor {
+            offered.formats.clear();
+        }
+        hooks.push(offered);
+    }
+    Ok(hooks)
+}
+
 fn check_reply(
     spec: &PluginSpec,
     cfg: &HostConfig,
@@ -1138,25 +1171,7 @@ fn check_reply(
             ));
         }
     }
-    let mut hooks = Vec::new();
-    for h in &caps.hooks {
-        let Some(kind) = HookKind::parse(&h.kind) else {
-            continue;
-        };
-        if !cfg.hook_kinds.contains(&kind) {
-            continue;
-        }
-        if !decl.hooks.contains(h) {
-            return Err(mismatch(
-                HostText::HookNotInManifest {
-                    kind: h.kind.clone(),
-                    id: h.id.clone(),
-                }
-                .to_string(),
-            ));
-        }
-        hooks.push(h.clone());
-    }
+    let hooks = offered_hooks(&caps.hooks, cfg, decl).map_err(mismatch)?;
     let out = |m: String| PluginError::OutputInvalid(messages::named(&spec.name, &m));
     let l = reply.limits;
     let max_msg = usize::try_from(l.max_message_bytes)

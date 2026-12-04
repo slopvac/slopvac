@@ -177,14 +177,8 @@ pub fn decl() -> PluginDeclaration {
     PluginDeclaration {
         network: false,
         hooks: vec![
-            HookDecl {
-                kind: "tagger".into(),
-                id: "main".into(),
-            },
-            HookDecl {
-                kind: "fixer".into(),
-                id: "main".into(),
-            },
+            HookDecl::new("tagger", "main"),
+            HookDecl::new("fixer", "main"),
         ],
         features: FeatureSet::default(),
     }
@@ -202,10 +196,7 @@ pub fn decl_all() -> PluginDeclaration {
 fn all_hooks() -> Vec<HookDecl> {
     HookKind::ALL
         .iter()
-        .map(|k| HookDecl {
-            kind: k.as_str().into(),
-            id: "main".into(),
-        })
+        .map(|k| HookDecl::new(k.as_str(), "main"))
         .collect()
 }
 

@@ -430,7 +430,7 @@ fn array_of<'a>(entry: &'a Value, field: &str) -> Result<&'a [Value], PluginErro
     }
 }
 
-fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
+pub(crate) fn from<T: for<'de> Deserialize<'de>>(v: &Value, what: &str) -> Result<T, PluginError> {
     T::deserialize(v).map_err(|e| {
         invalid(
             HostText::ParseFailed {

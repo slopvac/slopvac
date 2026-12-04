@@ -319,6 +319,32 @@ pub(crate) struct RecipeParams<'a> {
     pub(crate) recipe: &'a str,
 }
 
+/// One document of `binary-extractor/extract`, the `BinaryDocument` def. The file travels inline
+/// as standard base64 (section 5.5.2).
+#[derive(Debug, Serialize)]
+pub(crate) struct BinaryDocument<'a> {
+    /// The decoded length of the file.
+    pub(crate) byte_length: u64,
+    /// The file, standard base64 with padding.
+    pub(crate) bytes: &'a str,
+    /// The format id.
+    pub(crate) format: &'a str,
+    /// The document id.
+    pub(crate) id: &'a str,
+    /// The path, only when `document-path` is granted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) path: Option<&'a str>,
+}
+
+/// `binary-extractor/extract`, the `BinaryExtractParams` def.
+#[derive(Debug, Serialize)]
+pub(crate) struct BinaryExtractParams<'a> {
+    /// The batch.
+    pub(crate) documents: &'a [BinaryDocument<'a>],
+    /// The hook id.
+    pub(crate) extractor: &'a str,
+}
+
 /// Serialize one message to the bytes of a frame body.
 ///
 /// # Errors
@@ -337,6 +363,19 @@ pub(crate) fn encode<T: Serialize>(msg: &T) -> Result<Vec<u8>, PluginError> {
 /// [`PluginError::Encode`] when the request cannot be encoded.
 pub(crate) fn request_len<P: Serialize>(method: &str, params: &P) -> Result<usize, PluginError> {
     encode(&Request::new(RequestId::MAX, method, Some(params))).map(|bytes| bytes.len())
+}
+
+/// The size of the request for `method` with the smallest id, 1. The binary preflight takes it
+/// as the envelope: no real request is smaller, and the final gate measures the frame as sent
+/// (section 5.5.6).
+///
+/// # Errors
+/// [`PluginError::Encode`] when the request cannot be encoded.
+pub(crate) fn request_len_at_least<P: Serialize>(
+    method: &str,
+    params: &P,
+) -> Result<usize, PluginError> {
+    encode(&Request::new(RequestId(1), method, Some(params))).map(|bytes| bytes.len())
 }
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,447 @@
+//! The `binary-extractor/extract` hook through the public host path (plugin-protocol.md
+//! section 5.5): the request size checks of section 5.5.6 at a 64 KiB negotiated frame, the
+//! reply bound, the hook timer, the four per-document error codes, invalid output, and the
+//! locator vectors of `binary-locator-escape.json`.
+//!
+//! The fake plugin answers from the `x-binary` key of its overrides (see the fixture).
+#![cfg(unix)]
+
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use common::*;
+use rstest::rstest;
+use serde_json::{Value, json};
+use slopvac_extract::{
+    BinaryFormat, BudgetName, DeclineReason, Disposition, Extractor, Failure, Outcome, Reply,
+    validate,
+};
+use slopvac_model::SegmentRange;
+use slopvac_plugins::protocol::{FeatureSet, HookDecl};
+use slopvac_plugins::{HostConfig, Plugin, PluginDeclaration, PluginError};
+
+/// A hook id of nine characters. With it and the document id `d1`, a request for a file of
+/// 49026 bytes is exactly 65536 bytes: an envelope of 168 bytes and 65368 of base64.
+const HOOK: &str = "office123";
+/// One character longer, so the same file needs one byte more than the limit.
+const LONG_HOOK: &str = "office1234";
+/// The smallest `maxMessageBytes` the protocol allows.
+const FLOOR: u64 = 65536;
+/// The file that fills a request for [`HOOK`] at [`FLOOR`] exactly.
+const FULL: usize = 49026;
+
+const LOCATORS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../schemas/v3/conformance/plugin-protocol/binary-locator-escape.json"
+);
+const SCHEMAS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas/v3");
+const BASE: &str = "https://slopvac.github.io/slopvac/schemas/v3";
+
+fn binary_hook(id: &str, formats: &[&str]) -> HookDecl {
+    HookDecl {
+        formats: formats.iter().map(|f| (*f).to_owned()).collect(),
+        ..HookDecl::new("binary-extractor", id)
+    }
+}
+
+fn declaration(hooks: Vec<HookDecl>, optional: &[&str]) -> PluginDeclaration {
+    PluginDeclaration {
+        network: false,
+        hooks,
+        features: FeatureSet {
+            required: Vec::new(),
+            optional: optional.iter().map(|f| (*f).to_owned()).collect(),
+        },
+    }
+}
+
+/// Initialize overrides that offer `hooks`, negotiate `max` and script the answer.
+fn overrides(hooks: &[HookDecl], max: u64, script: &Value) -> Value {
+    json!({
+        "capabilities": {"hooks": hooks},
+        "limits": {"maxMessageBytes": max},
+        "x-binary": script,
+    })
+}
+
+struct Run {
+    plugin: Plugin,
+    pidfile: PathBuf,
+}
+
+impl Run {
+    /// The `binary-extractor/extract` requests the plugin received.
+    fn requests(&self) -> Vec<Value> {
+        received(&self.pidfile)
+            .into_iter()
+            .filter(|m| m["method"] == "binary-extractor/extract")
+            .collect()
+    }
+}
+
+fn start_with(name: &str, mode: &str, decl: PluginDeclaration, o: &Value, cfg: &HostConfig) -> Run {
+    let dir = scratch(name);
+    let pidfile = dir.join("pid");
+    let _ = fs::remove_file(log_path(&pidfile));
+    let spec = spec_with(mode, o, Some(&pidfile), decl);
+    let plugin = Plugin::start(&spec, cfg, &Allow).expect("plugin starts");
+    Run { plugin, pidfile }
+}
+
+/// A plugin that offers [`HOOK`] for docx at the 16 MiB default and answers with `script`.
+fn start_scripted(name: &str, script: &Value) -> Run {
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, 1 << 20, script);
+    start_with(name, "ok", declaration(hooks, &[]), &o, &cfg())
+}
+
+fn extract(run: &Run, bytes: &[u8]) -> Result<Reply, PluginError> {
+    run.plugin
+        .binary_extract(HOOK, BinaryFormat::Docx, bytes, Some("docs/a.docx"))
+}
+
+fn segment(locator: &str) -> Value {
+    json!({"part": "word/document.xml", "locator": locator, "span": {"start": 0, "end": 4},
+           "text": "Hello.", "context": "prose", "role": "body"})
+}
+
+fn extracted(locator: &str) -> Value {
+    json!({"entry": {"outcome": "extracted", "segments": [segment(locator)]}})
+}
+
+#[test]
+fn a_file_reaches_the_plugin_as_base64_and_its_reply_is_validated() {
+    let run = start_scripted("binary-base64", &json!({}));
+    let bytes = b"\x00\x01PK\xff\xfe=\n";
+    let reply = extract(&run, bytes).unwrap();
+    let [request] = run.requests().try_into().unwrap();
+    let params = &request["params"];
+    assert_eq!(params["extractor"], HOOK);
+    let document = &params["documents"][0];
+    assert_eq!(document["bytes"], STANDARD.encode(bytes));
+    assert_eq!(document["byte_length"], 8);
+    assert_eq!(document["format"], "docx");
+    assert_eq!(document["id"], "d1");
+    assert!(
+        document.get("path").is_none(),
+        "document-path was not granted"
+    );
+    let Reply::Read(extraction) = &reply else {
+        panic!("a read: {reply:?}");
+    };
+    assert_eq!(extraction.segments[0].text, "docx 8");
+    let outcome = validate(8, reply, Extractor::Plugin).unwrap();
+    assert_eq!(outcome.disposition("a.docx"), Disposition::Complete);
+}
+
+#[test]
+fn the_path_reaches_the_plugin_only_with_document_path() {
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let mut o = overrides(&hooks, 1 << 20, &json!({}));
+    o["capabilities"]["features"] = json!({"optional": ["document-path"]});
+    let decl = declaration(hooks, &["document-path"]);
+    let run = start_with("binary-path", "ok", decl, &o, &cfg());
+    extract(&run, b"PK").unwrap();
+    let [request] = run.requests().try_into().unwrap();
+    assert_eq!(request["params"]["documents"][0]["path"], "docs/a.docx");
+}
+
+/// The raw frames the plugin read, header included, from its `.wire` capture.
+fn frame_lengths(pidfile: &Path) -> Vec<usize> {
+    let mut wire = pidfile.as_os_str().to_owned();
+    wire.push(".wire");
+    let raw = fs::read(PathBuf::from(wire)).unwrap();
+    let text = String::from_utf8_lossy(&raw);
+    text.match_indices("Content-Length: ")
+        .map(|(at, tag)| {
+            let digits: String = text[at + tag.len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            digits.parse().unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_request_that_fills_a_64_kib_frame_is_sent_and_one_byte_more_is_refused_unsent() {
+    let hooks = vec![
+        binary_hook(HOOK, &["docx"]),
+        binary_hook(LONG_HOOK, &["docx"]),
+    ];
+    let o = overrides(&hooks, FLOOR, &json!({}));
+    let run = start_with("binary-floor", "wire", declaration(hooks, &[]), &o, &cfg());
+    assert_eq!(run.plugin.negotiated().max_message_bytes, 65536);
+    let full = vec![7_u8; FULL];
+
+    let at = run
+        .plugin
+        .binary_extract(HOOK, BinaryFormat::Docx, &full, None);
+    let over_envelope = run
+        .plugin
+        .binary_extract(LONG_HOOK, BinaryFormat::Docx, &full, None);
+    let over_payload =
+        run.plugin
+            .binary_extract(HOOK, BinaryFormat::Docx, &vec![7_u8; FULL + 1], None);
+
+    let frames = frame_lengths(&run.pidfile);
+    assert_eq!(
+        frames.iter().filter(|&&n| n == 65536).count(),
+        1,
+        "{frames:?}"
+    );
+    assert!(frames.iter().all(|&n| n <= 65536), "{frames:?}");
+    assert!(matches!(at, Ok(Reply::Read(_))), "{at:?}");
+    assert_eq!(code(&over_envelope), "message-too-large");
+    assert_eq!(code(&over_payload), "message-too-large");
+    assert_eq!(run.requests().len(), 1, "a refused request is never sent");
+}
+
+#[test]
+fn a_reservation_over_the_in_flight_budget_fails_the_document_unsent() {
+    let max: u64 = 32 << 20;
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, max, &json!({}));
+    let config = HostConfig {
+        max_message_bytes: 32 << 20,
+        ..cfg()
+    };
+    let run = start_with(
+        "binary-in-flight",
+        "ok",
+        declaration(hooks, &[]),
+        &o,
+        &config,
+    );
+    // binary-frames.json, reservation-over-the-in-flight-budget-is-rejected.
+    let reply = extract(&run, &vec![0_u8; 18_874_368]).unwrap();
+    let budget = Failure::Budget {
+        budget: BudgetName::InFlight,
+        limit: 67_108_864,
+    };
+    assert_eq!(reply, Reply::Failed(budget));
+    assert!(run.requests().is_empty(), "nothing was sent");
+}
+
+#[rstest]
+#[case::at_the_limit(65536, true)]
+#[case::one_byte_over(65537, false)]
+fn a_reply_over_the_negotiated_limit_is_a_protocol_violation(
+    #[case] size: u64,
+    #[case] read: bool,
+) {
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, FLOOR, &json!({"reply_size": size}));
+    let run = start_with("binary-reply", "ok", declaration(hooks, &[]), &o, &cfg());
+    let reply = extract(&run, b"PK");
+    if read {
+        assert!(matches!(reply, Ok(Reply::Read(_))), "{reply:?}");
+    } else {
+        assert_eq!(code(&reply), "plugin-protocol-violation");
+    }
+}
+
+#[test]
+fn a_plugin_that_does_not_answer_in_time_is_a_timeout() {
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, 1 << 20, &json!({"hang": true}));
+    let run = start_with("binary-hang", "ok", declaration(hooks, &[]), &o, &tight());
+    let started = std::time::Instant::now();
+    let reply = extract(&run, b"PK");
+    assert_eq!(code(&reply), "plugin-timeout");
+    assert!(started.elapsed() < NO_HANG);
+}
+
+fn error_script(code: i64, name: &str, data: &Value) -> Value {
+    let mut data = data.clone();
+    data["slopvac_code"] = json!(name);
+    json!({"entry": {"error": {"code": code, "message": "m", "data": data}}})
+}
+
+#[rstest]
+#[case::declined(
+    -32008,
+    "binary-input-declined",
+    json!({"reason": "unknown-format"}),
+    Failure::Declined(DeclineReason::UnknownFormat)
+)]
+#[case::malformed(-32009, "extract-malformed", json!({}), Failure::Malformed)]
+#[case::budget(
+    -32010,
+    "extract-budget",
+    json!({"budget": "segments", "limit": 1_000_000}),
+    Failure::Budget { budget: BudgetName::Segments, limit: 1_000_000 }
+)]
+#[case::encrypted(-32011, "binary-encrypted", json!({}), Failure::Encrypted)]
+fn each_binary_error_code_fails_the_document_under_its_name(
+    #[case] number: i64,
+    #[case] name: &str,
+    #[case] data: Value,
+    #[case] failure: Failure,
+) {
+    let run = start_scripted(
+        &format!("binary-code{number}"),
+        &error_script(number, name, &data),
+    );
+    let reply = extract(&run, b"PK").unwrap();
+    assert_eq!(reply, Reply::Failed(failure));
+    let outcome = validate(2, reply, Extractor::Plugin).unwrap();
+    let disposition = outcome.disposition("a.docx");
+    assert!(
+        matches!(disposition, Disposition::Incomplete(c) if c == name),
+        "{disposition:?}"
+    );
+}
+
+#[rstest]
+#[case::extracted_without_segments(json!({"entry": {"outcome": "extracted"}}))]
+#[case::unknown_outcome(json!({"entry": {"outcome": "partial"}}))]
+#[case::unknown_decline_reason(
+    error_script(-32008, "binary-input-declined", &json!({"reason": "too-big"}))
+)]
+#[case::span_past_the_file(json!({"entry": {"outcome": "extracted", "segments": [
+    {"part": "p", "locator": "l", "span": {"start": 0, "end": 3}, "text": "t",
+     "context": "prose", "role": "body"}
+]}}))]
+fn a_malformed_outcome_is_invalid_plugin_output(#[case] script: Value) {
+    let run = start_scripted("binary-malformed", &script);
+    let reply = extract(&run, b"PK");
+    assert_eq!(code(&reply), "plugin-output-invalid");
+}
+
+#[test]
+fn a_locator_over_the_sent_limit_fails_the_document_with_extract_budget() {
+    let run = start_scripted("binary-locator-cap", &extracted(&"a".repeat(1025)));
+    let reply = extract(&run, b"PK\x03\x04").unwrap();
+    let locator = Failure::Budget {
+        budget: BudgetName::Locator,
+        limit: 1024,
+    };
+    assert_eq!(reply, Reply::Failed(locator));
+}
+
+/// The validator of `#/$defs/<def>` in the published `lint-report.schema.json`.
+fn report_def(def: &str) -> jsonschema::Validator {
+    let mut registry = jsonschema::Registry::new();
+    for entry in fs::read_dir(SCHEMAS).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "json") {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let schema: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            registry = registry.add(format!("{BASE}/{name}"), schema).unwrap();
+        }
+    }
+    let registry = registry.prepare().unwrap();
+    let reference = format!("{BASE}/lint-report.schema.json#/$defs/{def}");
+    jsonschema::options()
+        .with_registry(&registry)
+        .build(&json!({"$ref": reference}))
+        .unwrap()
+}
+
+/// The sent locator of a vector: its `parts`, each a character and a count.
+fn locator_of(case: &Value) -> String {
+    case["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            p[0].as_str()
+                .unwrap()
+                .repeat(usize::try_from(p[1].as_u64().unwrap()).unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn the_locator_escape_vectors_replay_through_the_host() {
+    let file: Value = serde_json::from_str(&fs::read_to_string(LOCATORS).unwrap()).unwrap();
+    let origin_schema = report_def("Origin");
+    for case in file["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let run = start_scripted(
+            &format!("binary-escape-{id}"),
+            &extracted(&locator_of(case)),
+        );
+        let reply = extract(&run, b"PK\x03\x04").unwrap();
+        let expected = &case["expected"];
+        let outcome = validate(4, reply.clone(), Extractor::Plugin).unwrap();
+        if expected == "accepted" {
+            let Outcome::Read(validated) = &outcome else {
+                panic!("{id}: accepted, got {reply:?}");
+            };
+            let segment = &validated.segments()[0];
+            let escaped = segment.origin_locator().as_str().chars().count();
+            let want = usize::try_from(case["escaped_chars"].as_u64().unwrap()).unwrap();
+            assert_eq!(escaped, want, "{id}");
+            let origin = segment.origin(SegmentRange::new(0, 5).unwrap()).unwrap();
+            let origin = serde_json::to_value(origin).unwrap();
+            assert!(origin_schema.is_valid(&origin), "{id}: {origin}");
+            assert_eq!(outcome.disposition("a.docx"), Disposition::Complete, "{id}");
+            continue;
+        }
+        let failure = Failure::Budget {
+            budget: BudgetName::parse(expected["budget"].as_str().unwrap()),
+            limit: expected["limit"].as_u64().unwrap(),
+        };
+        assert_eq!(reply, Reply::Failed(failure.clone()), "{id}");
+        assert_eq!(failure.code(), expected["code"].as_str().unwrap(), "{id}");
+        assert_eq!(
+            failure.rpc_code(),
+            expected["error"].as_i64().unwrap(),
+            "{id}"
+        );
+        // exit 2: the document is unchecked, never complete.
+        assert_eq!(expected["exit"], 2, "{id}");
+        let disposition = outcome.disposition("a.docx");
+        assert!(
+            matches!(disposition, Disposition::Incomplete(c) if c == expected["code"]),
+            "{id}: {disposition:?}"
+        );
+    }
+}
+
+#[test]
+fn a_format_the_hook_does_not_read_is_not_sent() {
+    let run = start_scripted("binary-format", &json!({}));
+    let reply = run
+        .plugin
+        .binary_extract(HOOK, BinaryFormat::Pptx, b"PK", None);
+    assert_eq!(code(&reply), "plugin-usage");
+    assert!(run.requests().is_empty());
+}
+
+#[rstest]
+#[case::fewer_formats(&["docx", "pptx"], &["docx"], None)]
+#[case::same_formats(&["docx"], &["docx"], None)]
+#[case::an_undeclared_format(&["docx"], &["docx", "pptx"], Some("plugin-declaration-mismatch"))]
+fn a_reply_may_list_fewer_formats_than_the_manifest_but_no_other(
+    #[case] declared: &[&str],
+    #[case] offered: &[&str],
+    #[case] refused: Option<&str>,
+) {
+    let o = overrides(&[binary_hook(HOOK, offered)], 1 << 20, &json!({}));
+    let decl = declaration(vec![binary_hook(HOOK, declared)], &[]);
+    let started = Plugin::start(&spec_with("ok", &o, None, decl), &cfg(), &Allow);
+    match refused {
+        Some(expected) => assert_eq!(code(&started), expected),
+        None => {
+            let plugin = started.unwrap();
+            let formats = &plugin.negotiated().hooks[0].formats;
+            assert_eq!(
+                formats,
+                &offered.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>()
+            );
+        }
+    }
+}

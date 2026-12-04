@@ -175,8 +175,8 @@ pub fn load_code_plugin(
             .hooks
             .iter()
             .map(|h| protocol::HookDecl {
-                kind: h.kind.clone(),
-                id: h.id.clone(),
+                formats: h.formats.clone(),
+                ..protocol::HookDecl::new(h.kind.clone(), h.id.clone())
             })
             .collect(),
         features: FeatureSet {

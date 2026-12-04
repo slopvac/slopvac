@@ -16,9 +16,10 @@ use schema::{
 };
 
 pub(crate) use requests::{
-    CancelParams, CompleteParams, ExtractParams, FixParams, HostCapabilities, HostInfo, HostLimits,
-    InitializeParams, InitializedParams, Notification, RecipeParams, RenderParams, Request,
-    RequestId, ScoreParams, TagParams, encode, request_len,
+    BinaryDocument, BinaryExtractParams, CancelParams, CompleteParams, ExtractParams, FixParams,
+    HostCapabilities, HostInfo, HostLimits, InitializeParams, InitializedParams, Notification,
+    RecipeParams, RenderParams, Request, RequestId, ScoreParams, TagParams, encode, request_len,
+    request_len_at_least,
 };
 
 /// Highest protocol version the host speaks.
@@ -54,7 +55,7 @@ pub(crate) mod method {
     pub(crate) const PROVIDER_COMPLETE: &str = "provider/complete";
     /// The recipe hook.
     pub(crate) const RECIPE_PLAN: &str = "recipe/plan";
-    /// The binary extractor hook. It has no [`HookKind`](super::HookKind) yet.
+    /// The binary extractor hook.
     pub(crate) const BINARY_EXTRACTOR_EXTRACT: &str = "binary-extractor/extract";
 }
 
@@ -75,11 +76,13 @@ pub enum HookKind {
     Provider,
     /// Plan agent-harness files.
     Recipe,
+    /// Read prose out of a binary file (section 5.5).
+    BinaryExtractor,
 }
 
 impl HookKind {
     /// Every kind, in declaration order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Tagger,
         Self::Extractor,
         Self::Reporter,
@@ -87,6 +90,7 @@ impl HookKind {
         Self::Scorer,
         Self::Provider,
         Self::Recipe,
+        Self::BinaryExtractor,
     ];
 
     /// The kind name on the wire.
@@ -100,6 +104,7 @@ impl HookKind {
             Self::Scorer => "scorer",
             Self::Provider => "provider",
             Self::Recipe => "recipe",
+            Self::BinaryExtractor => "binary-extractor",
         }
     }
 
@@ -114,6 +119,7 @@ impl HookKind {
             Self::Scorer => method::SCORER_SCORE,
             Self::Provider => method::PROVIDER_COMPLETE,
             Self::Recipe => method::RECIPE_PLAN,
+            Self::BinaryExtractor => method::BINARY_EXTRACTOR_EXTRACT,
         }
     }
 
@@ -131,6 +137,35 @@ pub struct HookDecl {
     pub kind: String,
     /// Plugin-local hook id.
     pub id: String,
+    /// The binary formats a `binary-extractor` hook reads (section 5.5.1). Every other kind
+    /// leaves it empty, and an empty list is absent on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formats: Vec<String>,
+}
+
+impl HookDecl {
+    /// A hook of `kind` with the plugin-local `id` and no formats.
+    #[must_use]
+    pub fn new(kind: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            id: id.into(),
+            formats: Vec::new(),
+        }
+    }
+
+    /// Whether this hook, from an `initialize` reply, is one that `declared` allows: the same
+    /// kind and id (section 4.3). A `binary-extractor` hook also lists no format that the
+    /// declared hook does not list, though it may list fewer (section 5.5.1). Only that kind
+    /// defines `formats`, so on every other kind the key is an unknown field and is ignored
+    /// (section 9).
+    #[must_use]
+    pub fn within(&self, declared: &Self) -> bool {
+        self.kind == declared.kind
+            && self.id == declared.id
+            && (self.kind != HookKind::BinaryExtractor.as_str()
+                || self.formats.iter().all(|f| declared.formats.contains(f)))
+    }
 }
 
 impl JsonSchema for HookDecl {
@@ -237,6 +272,79 @@ mod tests {
             assert_eq!(HookKind::parse(k.as_str()), Some(k));
         }
         assert_eq!(HookKind::parse("telepath"), None);
+    }
+
+    /// The kinds the host knew before `binary-extractor`, with their wire names and methods.
+    const EXISTING: [(&str, &str); 7] = [
+        ("tagger", "tagger/tag"),
+        ("extractor", "extractor/extract"),
+        ("reporter", "reporter/render"),
+        ("fixer", "fixer/fix"),
+        ("scorer", "scorer/score"),
+        ("provider", "provider/complete"),
+        ("recipe", "recipe/plan"),
+    ];
+
+    #[test]
+    fn the_existing_hook_kinds_keep_their_names_methods_and_order() {
+        for ((name, method), kind) in EXISTING.into_iter().zip(HookKind::ALL) {
+            assert_eq!(kind.as_str(), name);
+            assert_eq!(kind.method(), method);
+            assert_eq!(HookKind::parse(name), Some(kind));
+        }
+        assert_eq!(HookKind::ALL[EXISTING.len()], HookKind::BinaryExtractor);
+        assert_eq!(HookKind::ALL.len(), EXISTING.len() + 1);
+        let binary = HookKind::parse("binary-extractor");
+        assert_eq!(binary, Some(HookKind::BinaryExtractor));
+        assert_eq!(
+            HookKind::BinaryExtractor.method(),
+            "binary-extractor/extract"
+        );
+    }
+
+    #[test]
+    fn an_existing_hook_declaration_parses_and_writes_as_before() {
+        for (name, _) in EXISTING {
+            let text = format!(r#"{{"kind":"{name}","id":"main"}}"#);
+            let decl: HookDecl = serde_json::from_str(&text).unwrap();
+            assert_eq!(decl, HookDecl::new(name, "main"));
+            assert!(decl.formats.is_empty());
+            assert_eq!(serde_json::to_string(&decl).unwrap(), text);
+            let manifest: PluginDeclaration = serde_json::from_value(serde_json::json!({
+                "network": false,
+                "hooks": [{"kind": name, "id": "main"}],
+                "features": {"required": [], "optional": []}
+            }))
+            .unwrap();
+            assert_eq!(manifest.hooks, vec![HookDecl::new(name, "main")]);
+        }
+    }
+
+    #[test]
+    fn a_binary_extractor_declaration_keeps_its_formats_in_order() {
+        let text = r#"{"kind":"binary-extractor","id":"office","formats":["pptx","docx"]}"#;
+        let decl: HookDecl = serde_json::from_str(text).unwrap();
+        assert_eq!(decl.formats, ["pptx", "docx"]);
+        assert_eq!(serde_json::to_string(&decl).unwrap(), text);
+    }
+
+    #[test]
+    fn a_reply_hook_is_within_its_declaration_by_kind_id_and_formats() {
+        let binary = |formats: &[&str]| HookDecl {
+            formats: formats.iter().map(|f| (*f).to_owned()).collect(),
+            ..HookDecl::new("binary-extractor", "office")
+        };
+        assert!(binary(&["docx"]).within(&binary(&["docx", "pptx"])));
+        assert!(binary(&[]).within(&binary(&["docx"])));
+        assert!(!binary(&["docx", "pptx"]).within(&binary(&["docx"])));
+        assert!(!binary(&["docx"]).within(&HookDecl::new("binary-extractor", "other")));
+        // On another kind `formats` is an unknown key, so it decides nothing.
+        let tagger = HookDecl {
+            formats: vec!["docx".to_owned()],
+            ..HookDecl::new("tagger", "main")
+        };
+        assert!(tagger.within(&HookDecl::new("tagger", "main")));
+        assert!(!tagger.within(&HookDecl::new("fixer", "main")));
     }
 
     #[test]

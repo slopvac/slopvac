@@ -23,6 +23,7 @@
 mod add;
 pub mod api;
 pub mod apply;
+mod binary;
 pub mod budget;
 mod cause;
 mod cli;

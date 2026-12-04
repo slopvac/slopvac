@@ -1220,14 +1220,7 @@ mod tests {
             let row = format!("| {} | `{}` |", kind.as_str(), kind.method());
             assert_eq!(table.matches(&row).count(), 1, "{row} in\n{table}");
         }
-        // The host has no binary-extractor kind yet (slopvac-8l4.20.3), but the protocol
-        // defines its method, so the table has one row more than `HookKind::ALL`.
-        let binary = format!(
-            "| binary-extractor | `{}` |",
-            method::BINARY_EXTRACTOR_EXTRACT
-        );
-        assert_eq!(table.matches(&binary).count(), 1, "{binary} in\n{table}");
-        assert_eq!(table.lines().count(), 2 + crate::HookKind::ALL.len() + 1);
+        assert_eq!(table.lines().count(), 2 + crate::HookKind::ALL.len());
     }
 
     /// The schema of `T` from a fresh generator, as the document that generator writes.

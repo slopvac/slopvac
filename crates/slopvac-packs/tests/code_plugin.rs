@@ -149,10 +149,7 @@ fn the_declaration_comes_from_the_plugin_table() {
         spec.declaration,
         PluginDeclaration {
             network: true,
-            hooks: vec![HookDecl {
-                kind: "tagger".into(),
-                id: "t".into()
-            }],
+            hooks: vec![HookDecl::new("tagger", "t")],
             features: FeatureSet {
                 required: vec!["document-path".into()],
                 optional: vec![],

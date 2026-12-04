@@ -26,6 +26,10 @@ fn reported(code: i64, plugin_says: &str) -> String {
 #[case::cancelled(-32005, "request-cancelled")]
 #[case::document(-32006, "document-invalid")]
 #[case::offline(-32007, "offline")]
+#[case::declined(-32008, "binary-input-declined")]
+#[case::malformed(-32009, "extract-malformed")]
+#[case::budget(-32010, "extract-budget")]
+#[case::encrypted(-32011, "binary-encrypted")]
 fn a_defined_code_maps_to_its_contract_name(#[case] code: i64, #[case] name: &str) {
     assert_eq!(reported(code, "whatever-the-plugin-says"), name);
 }
@@ -50,11 +54,8 @@ fn a_plugin_range_code_is_an_internal_error_whatever_the_plugin_names(#[case] co
 }
 
 #[rstest]
-#[case::declined(-32008)]
-#[case::malformed(-32009)]
-#[case::budget(-32010)]
-#[case::encrypted(-32011)]
 #[case::host_reserved_edge(-32049)]
+#[case::next_host_number(-32012)]
 #[case::outside(1)]
 fn any_other_code_is_an_internal_error(#[case] code: i64) {
     assert_eq!(reported(code, "plugin-untrusted"), "internal-error");

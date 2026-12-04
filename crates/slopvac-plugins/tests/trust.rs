@@ -213,10 +213,7 @@ fn tm9_an_update_with_a_changed_declaration_needs_new_trust_and_shows_the_diff()
     let v2 = install(&s, "2.0.0", "");
     let mut wider = decl();
     wider.network = true;
-    wider.hooks.push(HookDecl {
-        kind: "scorer".into(),
-        id: "main".into(),
-    });
+    wider.hooks.push(HookDecl::new("scorer", "main"));
     let spec2 = spec_for(&v2, wider);
     let g2 = gate(&s, &v2);
     let err = g2.check(&spec2).unwrap_err();
@@ -2109,10 +2106,7 @@ mod unix_only {
             cwd: vp.root.clone(),
             declaration: PluginDeclaration {
                 network: false,
-                hooks: vec![HookDecl {
-                    kind: "tagger".into(),
-                    id: "fences".into(),
-                }],
+                hooks: vec![HookDecl::new("tagger", "fences")],
                 features: FeatureSet::default(),
             },
             path_env: "/usr/bin:/bin".into(),
