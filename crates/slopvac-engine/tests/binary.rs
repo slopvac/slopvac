@@ -1089,7 +1089,8 @@ fn lint_dull(path: &str, bytes: &[u8]) -> Document {
     detect(path, bytes).unwrap().0
 }
 
-/// A one-page draw.io file with a `leverage` node per entry of `ids`; `None` has no id.
+/// A one-page draw.io file with a node for each entry of `ids`, each with the word of the
+/// `dull` rule as its label. A `None` entry has no id.
 fn drawio_nodes(ids: &[Option<&str>]) -> String {
     let cells = ids
         .iter()
@@ -1138,7 +1139,7 @@ fn a_repeated_logical_name_lints_each_label_with_an_occurrence_suffix(
     assert_eq!(locators(&doc), want);
     assert!(doc.findings.iter().all(|f| f.matched_text == "leverage"));
 
-    // The first label keeps its locator whether or not a repeat follows it.
+    // The first label keeps its locator with or without a repeat after it.
     let control = lint_dull(path, &png_with_text(keyword, once));
     assert_eq!(control.unchecked.len(), 0, "{:?}", control.unchecked);
     assert_eq!(locators(&control), want[..1]);

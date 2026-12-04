@@ -336,7 +336,7 @@ struct Locators {
 impl Locators {
     /// The locator of a label named `name`: the name while it is free, else the name with
     /// the first free suffix `[n]` from `[2]` on. When the name and its suffix pass the
-    /// locator limit, the name is cut at a character boundary to make room for the suffix.
+    /// locator limit, `give` cuts the name at a character boundary to make room for the suffix.
     fn give(&mut self, name: &str) -> String {
         if self.taken.insert(name.to_owned()) {
             return name.to_owned();
@@ -990,7 +990,7 @@ mod tests {
 
     #[test]
     fn a_repeat_of_a_long_name_is_cut_at_a_character_boundary_to_fit_its_suffix() {
-        // 1023 characters: a repeat with `[2]` would have 1026.
+        // 1023 characters, so a repeat with `[2]` needs a cut to fit in 1024.
         let name = format!("{}ééé", "a".repeat(1020));
         let stem = format!("{}é", "a".repeat(1020));
         let got = give_all(&[name.clone(), name.clone(), name.clone()]);
