@@ -1721,6 +1721,30 @@ fn count_block_visit() {
 #[cfg(not(feature = "test-counters"))]
 fn count_block_visit() {}
 
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Heading blocks read on this thread to find the text type of flagged headings.
+    static HEADING_TYPE_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The heading blocks read so far on this thread to find the text type of the headings a
+/// structure rule flags. A test that lints many flagged headings and reads the difference
+/// shows whether the lookup does work proportional to the headings or to their square.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn heading_type_visits() -> usize {
+    HEADING_TYPE_VISITS.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_heading_visit() {
+    HEADING_TYPE_VISITS.set(HEADING_TYPE_VISITS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_heading_visit() {}
+
 /// Bytes of matched text built for diagram findings on a paragraph in this process.
 #[cfg(feature = "test-counters")]
 static PROSE_FINDING_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -2176,6 +2200,7 @@ impl Run<'_> {
             .blocks()
             .iter()
             .filter(|b| matches!(b.kind, BlockKind::Heading { .. }))
+            .inspect(|_| count_heading_visit())
             .find_map(|b| {
                 let first = b.sentences.first()?;
                 let start = b.projection.span_for_bytes(first.start, first.end).start();
