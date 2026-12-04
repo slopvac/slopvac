@@ -298,21 +298,6 @@ impl Default for HostConfig {
     }
 }
 
-impl HostConfig {
-    /// The in-flight budget that a plugin started from this config draws on: always the host
-    /// budget in a production build (section 5.5.6, one budget of 64 MiB for the host).
-    fn binary_budget(&self) -> Arc<InFlightBudget> {
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            Arc::clone(&self.binary_budget)
-        }
-        #[cfg(not(any(test, feature = "test-support")))]
-        {
-            InFlightBudget::host()
-        }
-    }
-}
-
 /// How to start one plugin, from its trusted manifest.
 #[derive(Debug, Clone)]
 pub struct PluginSpec {
@@ -1385,13 +1370,19 @@ impl Plugin {
             cfg.timeouts.initialize,
         )?;
         let (inflight_tx, inflight_rx) = bounded(negotiated.max_in_flight);
+        // A production build always draws on the host budget (section 5.5.6: one budget of
+        // 64 MiB for the host); only a test build can hand a plugin another one.
+        #[cfg(any(test, feature = "test-support"))]
+        let binary_budget = Arc::clone(&cfg.binary_budget);
+        #[cfg(not(any(test, feature = "test-support")))]
+        let binary_budget = InFlightBudget::host();
         Ok(Self {
             conn,
             negotiated,
             inflight_tx,
             inflight_rx,
             timeouts: cfg.timeouts,
-            binary_budget: cfg.binary_budget(),
+            binary_budget,
             binary_reserved_hook: cfg.binary_reserved_hook.clone(),
         })
     }
