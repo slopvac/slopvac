@@ -1110,6 +1110,7 @@ plugins-add-source-unsupported error
 plugins-add-trust-needed text
 plugins-api-binary-entry-mixed text
 plugins-api-binary-error-data text
+plugins-api-binary-formats-shape text
 plugins-api-binary-too-large text
 plugins-api-document-too-large text
 plugins-api-encode-document text
@@ -1358,6 +1359,7 @@ plugins-host-method-passed-deadline text
 plugins-host-missing-pipes text
 plugins-host-named text
 plugins-host-network-differs text
+plugins-host-no-binary-room text
 plugins-host-no-method-or-id text
 plugins-host-no-slot text
 plugins-host-not-object text

@@ -34,7 +34,7 @@ use slopvac_extract::{
 };
 use slopvac_model::SegmentRange;
 use slopvac_plugins::protocol::{FeatureSet, HookDecl};
-use slopvac_plugins::{HostConfig, Plugin, PluginDeclaration, PluginError};
+use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginDeclaration, PluginError};
 
 /// A hook id of nine characters. With it and the document id `d1`, a request for a file of
 /// 49026 bytes is exactly 65536 bytes: an envelope of 168 bytes and 65368 of base64.
@@ -449,4 +449,34 @@ fn a_reply_may_list_fewer_formats_than_the_manifest_but_no_other(
             &offered.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>()
         );
     }
+}
+
+#[rstest]
+#[case::number(json!(7))]
+#[case::string(json!("x"))]
+fn an_existing_hook_with_a_formats_field_of_another_shape_initializes(#[case] formats: Value) {
+    let hook = json!({"kind": "tagger", "id": "main", "formats": formats});
+    let o = json!({"capabilities": {"hooks": [hook]}});
+    let decl = declaration(vec![HookDecl::new("tagger", "main")], &[]);
+    let started = Plugin::start(&spec_with("ok", &o, None, decl), &cfg(), &Allow);
+    let plugin = started.unwrap();
+    assert!(plugin.offers(HookKind::Tagger, "main"));
+    assert_eq!(plugin.negotiated().hooks, vec![HookDecl::new("tagger", "main")]);
+}
+
+#[rstest]
+#[case::without_formats(None)]
+#[case::empty(Some(json!([])))]
+#[case::duplicate(Some(json!(["docx", "docx"])))]
+fn a_binary_extractor_reply_without_a_nonempty_list_of_distinct_formats_is_refused(
+    #[case] formats: Option<Value>,
+) {
+    let mut hook = json!({"kind": "binary-extractor", "id": HOOK});
+    if let Some(formats) = formats {
+        hook["formats"] = formats;
+    }
+    let o = json!({"capabilities": {"hooks": [hook]}});
+    let decl = declaration(vec![binary_hook(HOOK, &["docx"])], &[]);
+    let started = Plugin::start(&spec_with("ok", &o, None, decl), &cfg(), &Allow);
+    assert_eq!(code(&started), "plugin-output-invalid");
 }

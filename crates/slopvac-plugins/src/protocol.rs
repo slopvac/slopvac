@@ -131,7 +131,11 @@ impl HookKind {
 }
 
 /// One hook a plugin offers or may offer.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// `formats` is read only on a `binary-extractor` hook, where it must be a nonempty list of
+/// distinct format ids (section 5.5.1). On every other kind it is an unknown field, so any value
+/// is ignored (section 9).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct HookDecl {
     /// Hook kind name.
     pub kind: String,
@@ -155,16 +159,60 @@ impl HookDecl {
     }
 
     /// Whether this hook, from an `initialize` reply, is one that `declared` allows: the same
-    /// kind and id (section 4.3). A `binary-extractor` hook also lists no format that the
-    /// declared hook does not list, though it may list fewer (section 5.5.1). Only that kind
-    /// defines `formats`, so on every other kind the key is an unknown field and is ignored
-    /// (section 9).
+    /// kind and id (section 4.3). A `binary-extractor` hook also lists a nonempty list of
+    /// distinct formats, none of which the declared hook does not list, though it may list fewer
+    /// (section 5.5.1). Only that kind defines `formats`, so on every other kind the key is an
+    /// unknown field and is ignored (section 9).
     #[must_use]
     pub fn within(&self, declared: &Self) -> bool {
         self.kind == declared.kind
             && self.id == declared.id
             && (self.kind != HookKind::BinaryExtractor.as_str()
-                || self.formats.iter().all(|f| declared.formats.contains(f)))
+                || (formats_have_shape(&self.formats)
+                    && self.formats.iter().all(|f| declared.formats.contains(f))))
+    }
+}
+
+/// Whether `formats` is a nonempty list with each id once, as `HookDecl` requires of a
+/// `binary-extractor` hook.
+fn formats_have_shape(formats: &[String]) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    !formats.is_empty() && formats.iter().all(|f| seen.insert(f.as_str()))
+}
+
+impl<'de> Deserialize<'de> for HookDecl {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// `formats` as found: a list of strings, or any other value, which only a
+        /// `binary-extractor` hook refuses.
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Formats {
+            List(Vec<String>),
+            Other(serde::de::IgnoredAny),
+        }
+
+        #[derive(Deserialize)]
+        struct Wire {
+            kind: String,
+            id: String,
+            #[serde(default)]
+            formats: Option<Formats>,
+        }
+
+        let Wire { kind, id, formats } = Wire::deserialize(deserializer)?;
+        let formats = if kind == HookKind::BinaryExtractor.as_str() {
+            match formats {
+                Some(Formats::List(list)) if formats_have_shape(&list) => list,
+                _ => {
+                    return Err(serde::de::Error::custom(
+                        crate::messages::host::HostPhrase::BinaryFormatsShape.as_static(),
+                    ));
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        Ok(Self { kind, id, formats })
     }
 }
 
@@ -335,7 +383,9 @@ mod tests {
             ..HookDecl::new("binary-extractor", "office")
         };
         assert!(binary(&["docx"]).within(&binary(&["docx", "pptx"])));
-        assert!(binary(&[]).within(&binary(&["docx"])));
+        // The list must be nonempty and unique before the subset decides anything.
+        assert!(!binary(&[]).within(&binary(&["docx"])));
+        assert!(!binary(&["docx", "docx"]).within(&binary(&["docx"])));
         assert!(!binary(&["docx", "pptx"]).within(&binary(&["docx"])));
         assert!(!binary(&["docx"]).within(&HookDecl::new("binary-extractor", "other")));
         // On another kind `formats` is an unknown key, so it decides nothing.
@@ -363,5 +413,65 @@ mod tests {
             .unwrap()
             .remove("requiresNetwork");
         assert!(serde_json::from_value::<InitializeResult>(missing).is_err());
+    }
+
+    /// An `initialize` result that offers `hook`.
+    fn reply_with(hook: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "protocolVersion": 1, "pluginInfo": {"name": "p", "version": "1"},
+            "capabilities": {"hooks": [hook], "features": {"required": [], "optional": []},
+                             "requiresNetwork": false},
+            "limits": {"maxMessageBytes": 65536, "maxBatchDocuments": 1, "maxInFlight": 1}
+        })
+    }
+
+    /// A manifest declaration that declares `hook`.
+    fn declaration_with(hook: &serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "network": false, "hooks": [hook], "features": {"required": [], "optional": []}
+        })
+    }
+
+    #[rstest::rstest]
+    #[case::number(serde_json::json!(7))]
+    #[case::string(serde_json::json!("x"))]
+    #[case::null(serde_json::Value::Null)]
+    #[case::object(serde_json::json!({"docx": true}))]
+    #[case::numbers(serde_json::json!([1, 2]))]
+    #[case::empty(serde_json::json!([]))]
+    #[case::formats(serde_json::json!(["docx", "docx"]))]
+    fn an_existing_hook_ignores_formats_of_any_shape(#[case] formats: serde_json::Value) {
+        for (name, _) in EXISTING {
+            let hook = serde_json::json!({"kind": name, "id": "main", "formats": formats});
+            let decl: HookDecl = serde_json::from_value(hook.clone()).unwrap();
+            assert_eq!(decl, HookDecl::new(name, "main"), "{name} {formats}");
+            let reply: InitializeResult = serde_json::from_value(reply_with(&hook)).unwrap();
+            assert_eq!(reply.capabilities.hooks, vec![HookDecl::new(name, "main")]);
+            let manifest: PluginDeclaration =
+                serde_json::from_value(declaration_with(&hook)).unwrap();
+            assert_eq!(manifest.hooks, vec![HookDecl::new(name, "main")]);
+        }
+    }
+
+    #[rstest::rstest]
+    #[case::missing(None)]
+    #[case::null(Some(serde_json::Value::Null))]
+    #[case::number(Some(serde_json::json!(7)))]
+    #[case::string(Some(serde_json::json!("docx")))]
+    #[case::not_strings(Some(serde_json::json!([1])))]
+    #[case::empty(Some(serde_json::json!([])))]
+    #[case::duplicate(Some(serde_json::json!(["docx", "pptx", "docx"])))]
+    fn a_binary_extractor_hook_needs_a_nonempty_list_of_distinct_formats(
+        #[case] formats: Option<serde_json::Value>,
+    ) {
+        let mut hook = serde_json::json!({"kind": "binary-extractor", "id": "office"});
+        if let Some(formats) = &formats {
+            hook["formats"] = formats.clone();
+        }
+        assert!(serde_json::from_value::<HookDecl>(hook.clone()).is_err(), "{hook}");
+        let reply = serde_json::from_value::<InitializeResult>(reply_with(&hook));
+        assert!(reply.is_err(), "the initialize reply: {hook}");
+        let manifest = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook));
+        assert!(manifest.is_err(), "the manifest declaration: {hook}");
     }
 }
