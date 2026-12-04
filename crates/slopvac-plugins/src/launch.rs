@@ -632,14 +632,17 @@ mod linux {
         use super::confirm_sealed;
         use crate::messages::host::HostText;
 
-        /// `dir`, open for listing as the launcher opens `/proc/self/fd`.
-        fn open_listing(dir: &Path) -> OwnedFd {
-            rustix::fs::open(
+        /// `dir`, open for listing as the launcher opens `/proc/self/fd`, and
+        /// a descriptor number that is not the listing's own.
+        fn open_listing(dir: &Path) -> (OwnedFd, u64) {
+            let handle = rustix::fs::open(
                 dir,
                 OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
                 Mode::empty(),
             )
-            .unwrap()
+            .unwrap();
+            let other = u64::try_from(handle.as_raw_fd()).unwrap() + 1;
+            (handle, other)
         }
 
         /// Add descriptor `fd` to the fake listing `dir`.
@@ -659,10 +662,11 @@ mod linux {
         fn p12_the_launcher_refuses_a_listed_descriptor_without_fdinfo() {
             let listing = tempfile::tempdir().unwrap();
             let info = tempfile::tempdir().unwrap();
-            for fd in [0, 1, 2, 7] {
+            let (handle, fd) = open_listing(listing.path());
+            for fd in [0, 1, 2, fd] {
                 list(listing.path(), fd);
             }
-            let got = confirm_sealed(open_listing(listing.path()), info.path());
+            let got = confirm_sealed(handle, info.path());
             let want = HostText::ListDescriptors {
                 error: std::io::Error::from(Errno::NOENT).to_string(),
             }
@@ -676,9 +680,8 @@ mod linux {
         fn p12_the_launcher_skips_only_its_listing_descriptor() {
             let listing = tempfile::tempdir().unwrap();
             let info = tempfile::tempdir().unwrap();
-            let handle = open_listing(listing.path());
+            let (handle, other) = open_listing(listing.path());
             let own = u64::try_from(handle.as_raw_fd()).unwrap();
-            let other = own + 1;
             list(listing.path(), own);
             list(listing.path(), other);
             fdinfo(info.path(), other, OFlags::RDONLY | OFlags::CLOEXEC);
@@ -692,13 +695,14 @@ mod linux {
             for info_text in [None, Some("pos:\t0\n")] {
                 let listing = tempfile::tempdir().unwrap();
                 let info = tempfile::tempdir().unwrap();
-                list(listing.path(), 5);
+                let (handle, fd) = open_listing(listing.path());
+                list(listing.path(), fd);
                 match info_text {
-                    None => fdinfo(info.path(), 5, OFlags::RDONLY),
-                    Some(t) => std::fs::write(info.path().join("5"), t).unwrap(),
+                    None => fdinfo(info.path(), fd, OFlags::RDONLY),
+                    Some(t) => std::fs::write(info.path().join(fd.to_string()), t).unwrap(),
                 }
-                let got = confirm_sealed(open_listing(listing.path()), info.path());
-                let want = HostText::DescriptorInheritable { fd: 5 }.to_string();
+                let got = confirm_sealed(handle, info.path());
+                let want = HostText::DescriptorInheritable { fd }.to_string();
                 assert_eq!(got, Err(want), "{info_text:?}");
             }
         }
