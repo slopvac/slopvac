@@ -5,3 +5,4 @@ pub(crate) mod drawingml;
 pub(crate) mod ids;
 pub(crate) mod opc;
 pub(crate) mod pptx;
+pub(crate) mod xlsx;
