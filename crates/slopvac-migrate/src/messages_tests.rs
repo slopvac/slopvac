@@ -231,6 +231,13 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
              lists, so it is incomplete",
         ),
         (
+            MigrateText::LintConfigSymlink {
+                file: s("slopvac.toml"),
+            },
+            "slopvac.toml: this config is a symlink, which migrate does not follow, so the \
+             comparison is incomplete",
+        ),
+        (
             MigrateText::RenameRemovedNotArray { key: s("rules") },
             "removed.rules: expected an array",
         ),

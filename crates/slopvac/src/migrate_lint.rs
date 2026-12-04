@@ -1,6 +1,7 @@
 //! The config resolver that `slopvac migrate` lints each side with: the same path from a
 //! config to engine settings that `slopvac lint` takes.
 
+use std::fs;
 use std::path::Path;
 
 use slopvac_config::LoadedConfig;
@@ -75,6 +76,16 @@ impl MigrateConfigure {
 impl Configure for MigrateConfigure {
     fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
         let loaded = Self::loaded(root, config)?;
+        // Migrate does not follow symlinks, and lint does, so a symlinked file in the root
+        // config's `extends` chain stops the comparison as incomplete.
+        if let Some(link) = loaded
+            .dependencies()
+            .iter()
+            .find(|f| fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_symlink()))
+        {
+            let file = slopvac_fs::display_under_root(link, root);
+            return Err(slopvac_migrate::config_symlink(&file));
+        }
         // A lint run loads the plugins that its root config lists (config.md, section 1.3.1),
         // and the comparison loads none, so it cannot resolve genres, styles and rules as that
         // run does. It stops as incomplete instead of reading the documents with the core packs

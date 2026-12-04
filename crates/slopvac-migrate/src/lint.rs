@@ -291,8 +291,13 @@ impl Linter for EngineLinter {
             }
         }
         // The root config sets what holds for the whole run, whichever config each document
-        // takes its settings from.
-        let root_config = configs.get(&base.join(CONFIG_NAME)).map(String::as_str);
+        // takes its settings from. Lint follows a symlinked root config and the walk does not,
+        // so the comparison cannot read that run and stops as incomplete.
+        let root_path = base.join(CONFIG_NAME);
+        if std::fs::symlink_metadata(&root_path).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(crate::messages::config_symlink(CONFIG_NAME));
+        }
+        let root_config = configs.get(&root_path).map(String::as_str);
         self.configure.check_root(&base, root_config)?;
         let mut docs = Vec::new();
         for (file, kind) in found.docs {
