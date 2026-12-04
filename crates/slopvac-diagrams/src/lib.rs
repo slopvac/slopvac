@@ -371,7 +371,7 @@ pub(crate) struct LineIter<'a> {
 }
 
 impl LineIter<'_> {
-    /// Byte offset where the next line starts: the source length once every line is read.
+    /// Byte offset where the next line starts: the source length after the last line.
     pub(crate) fn next_start(&self) -> usize {
         self.start
     }

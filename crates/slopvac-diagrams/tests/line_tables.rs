@@ -91,7 +91,7 @@ fn labels(source: &str, ex: &Extraction) -> Vec<String> {
         .collect()
 }
 
-/// Run one extraction and check that the largest line table it built stays within the
+/// One extraction, which fails the test when the largest line table it built exceeds the
 /// bound for `input_len` bytes of decoded text.
 fn bounded(input_len: usize, run: impl FnOnce() -> Extraction) -> Extraction {
     let _ = take_line_table_bytes();
