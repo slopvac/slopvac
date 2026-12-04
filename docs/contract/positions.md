@@ -252,6 +252,9 @@ after it is at column 2. An invalid offset is invalid against the segment text.
   context tags hold only inside the segment that holds them, so a `slopvac-disable` in one
   segment does not hide a finding in another. Segment ids are the ordinals `s1` to `sN` in
   reading order.
+- **A segment's `context` is a context tag.** A segment's `context` applies to its whole
+  segment as a context tag. Rules match it by name, as for a tagger's tag, and it adds to
+  the tags the genre declares.
 - **One genre holds for the whole container.** A genre that the document declares wins.
   Otherwise the linter detects the genre once, over the segment texts joined in reading
   order, within the size limit of a text document, and applies it to every segment.

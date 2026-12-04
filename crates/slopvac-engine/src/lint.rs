@@ -109,6 +109,8 @@ pub struct Input<'a> {
     /// The genre chosen already for the container this text is a segment of. Every segment
     /// of a binary host takes the one genre of its container.
     pub(crate) genre: Option<&'a ChosenGenre>,
+    /// The context tag of the binary segment this text is: it holds over the whole text.
+    pub(crate) segment_context: Option<&'a ContextTag>,
 }
 
 /// A document's genre and, when front matter chose another one, the genre a `[[genres]]`
@@ -128,6 +130,7 @@ impl<'a> Input<'a> {
             declared_genre: None,
             preparsed: None,
             genre: None,
+            segment_context: None,
         }
     }
 
@@ -1197,6 +1200,7 @@ impl Engine {
         // Code-comment mode runs the lexical rules only; `comment_notice` lists the rest.
         let mut diagram_notices = Vec::new();
         let mut seen = tags.kinds_seen();
+        seen.extend(input.segment_context.map(ContextTag::as_str));
         if !matches!(input.kind, Kind::Comments(_)) {
             findings.extend(run.vocabulary()?);
             findings.extend(run.term_casing()?);
@@ -1953,9 +1957,14 @@ impl Run<'_> {
         };
         kinds.extend(extra.filter(|e| !kinds.contains(e)));
         if let Some(gate) = gate {
+            // The segment's own context gates rules here and nowhere else: it is not in the
+            // tag index, so an exception detector of the same name does not read it.
+            let segment = self.input.segment_context.map(ContextTag::as_str);
             let has = |tags: &Option<slopvac_rules::UniqueVec<ContextTag>>| {
-                tags.as_ref()
-                    .map(|t| t.iter().any(|t| kinds.contains(&t.as_str())))
+                tags.as_ref().map(|t| {
+                    t.iter()
+                        .any(|t| kinds.contains(&t.as_str()) || segment == Some(t.as_str()))
+                })
             };
             if has(&gate.skip) == Some(true) || has(&gate.only) == Some(false) {
                 return true;
