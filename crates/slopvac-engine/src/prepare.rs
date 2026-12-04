@@ -806,7 +806,7 @@ impl<'a> Prepared<'a> {
             }
             Scope::Prose | Scope::Paragraph | Scope::Heading => {
                 for block in &self.blocks {
-                    if scope == Scope::Heading && !matches!(block.kind, BlockKind::Heading { .. }) {
+                    if !block_scoped(scope, &block.kind) {
                         continue;
                     }
                     units.push(Unit {
@@ -839,6 +839,16 @@ impl<'a> Prepared<'a> {
             }
         }
         Ok(units)
+    }
+}
+
+/// Whether a rule of the block-level `scope` (prose, paragraph or heading) reads a block of
+/// `kind`. A heading rule reads only headings, and a table cell is not a paragraph.
+fn block_scoped(scope: Scope, kind: &BlockKind) -> bool {
+    match scope {
+        Scope::Heading => matches!(kind, BlockKind::Heading { .. }),
+        Scope::Paragraph => !matches!(kind, BlockKind::TableCell { .. }),
+        _ => true,
     }
 }
 
