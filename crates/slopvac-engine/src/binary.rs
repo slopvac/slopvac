@@ -206,13 +206,26 @@ impl BinaryExtractor for OnlyFormat {
 struct DiagramPng;
 
 /// The PNG formats with a decoder, and their diagram format and chunk keyword.
-// STUB(slopvac-8l4.20.5): `excalidraw-png` joins this list when its decoder lands.
-// STUB(slopvac-8l4.20.6): `plantuml-png` joins this list when its decoder lands.
-const PNG_FORMATS: &[(BinaryFormat, DiagramFormat, &str)] =
-    &[(BinaryFormat::DrawioPng, DiagramFormat::DrawioPng, "mxfile")];
+const PNG_FORMATS: &[(BinaryFormat, DiagramFormat, &str)] = &[
+    (BinaryFormat::DrawioPng, DiagramFormat::DrawioPng, "mxfile"),
+    (
+        BinaryFormat::ExcalidrawPng,
+        DiagramFormat::ExcalidrawPng,
+        "application/vnd.excalidraw+json",
+    ),
+    (
+        BinaryFormat::PlantumlPng,
+        DiagramFormat::PlantUmlPng,
+        "plantuml",
+    ),
+];
 
 /// The formats [`DiagramPng`] reads, in the order of [`PNG_FORMATS`].
-const PNG_READS: &[BinaryFormat] = &[BinaryFormat::DrawioPng];
+const PNG_READS: &[BinaryFormat] = &[
+    BinaryFormat::DrawioPng,
+    BinaryFormat::ExcalidrawPng,
+    BinaryFormat::PlantumlPng,
+];
 
 /// The role of a diagram label segment.
 const LABEL_ROLE: &str = "label";
