@@ -1008,13 +1008,23 @@ fn an_excalidraw_png_lints_its_text_element_with_its_origin() {
     assert_eq!((origin.range().start(), origin.range().end()), (0, 4));
 }
 
+/// A pattern rule that matches only a label whose whole text is `text`, which has no
+/// pattern syntax.
+fn whole_label(id: &str, text: &str) -> serde_json::Value {
+    rule(
+        id,
+        &json!({"kind": "pattern", "pattern": format!(r"\A{text}\z")}),
+        &json!({}),
+    )
+}
+
 #[rstest]
 #[case::itxt(PLANTUML_ITXT)]
 #[case::ztxt(PLANTUML_ZTXT)]
 fn a_plantuml_png_lints_its_message_and_note_whatever_its_chunk_type(#[case] bytes: &[u8]) {
     let rules = [
-        tokens("greet", "Hello there", &json!({})),
-        tokens("note", "A note", &json!({})),
+        whole_label("greet", "Hello there"),
+        whole_label("note", "A note"),
     ];
     let (doc, _) = engine(&rules)
         .lint_binary(&BinaryInput::new("figure.png", bytes))
@@ -1076,21 +1086,19 @@ const EXCALIDRAW_ONCE: &str =
 const EXCALIDRAW_TWICE: &str = r#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"leverage"},{"id":"a","type":"text","text":"leverage"}]}"#;
 
 fn lint_dull(path: &str, bytes: &[u8]) -> Document {
-    engine(&[dull()])
-        .lint_binary(&BinaryInput::new(path, bytes))
-        .unwrap()
-        .0
+    detect(path, bytes).unwrap().0
 }
 
 /// A one-page draw.io file with a `leverage` node per entry of `ids`; `None` has no id.
 fn drawio_nodes(ids: &[Option<&str>]) -> String {
-    let cells: String = ids
+    let cells = ids
         .iter()
         .map(|id| {
             let id = id.map_or_else(String::new, |id| format!(r#" id="{id}""#));
             format!(r#"<mxCell{id} value="leverage" vertex="1"/>"#)
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!(
         r#"<mxfile><diagram name="P"><mxGraphModel><root>{cells}</root></mxGraphModel></diagram></mxfile>"#
     )
