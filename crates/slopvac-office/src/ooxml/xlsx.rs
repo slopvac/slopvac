@@ -553,8 +553,12 @@ fn strip_codes(raw: &str, out: &Output) -> Result<Option<String>, Failure> {
             continue;
         }
         match chars.next() {
-            None | Some('N' | 'D' | 'T' | 'F' | 'A' | 'Z' | 'G') => {}
-            Some('B' | 'I' | 'U' | 'E' | 'S' | 'X' | 'Y' | 'O' | 'H') => {}
+            // Fields, then font styles: neither leaves text.
+            None
+            | Some(
+                'N' | 'D' | 'T' | 'F' | 'A' | 'Z' | 'G' | 'B' | 'I' | 'U' | 'E' | 'S' | 'X' | 'Y'
+                | 'O' | 'H',
+            ) => {}
             Some('&') => keep(&mut sections, '&')?,
             Some('L' | 'C' | 'R') => sections.push(String::new()),
             Some('"') => {
@@ -787,4 +791,154 @@ fn canonical(reference: &str) -> String {
     cell_ref(reference)
         .and_then(|(column, row)| a1(column, row))
         .unwrap_or_else(|| reference.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+
+    use std::fmt::Write as _;
+    use std::io::{Cursor, Write as _};
+
+    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Failure};
+    use zip::CompressionMethod;
+    use zip::write::{SimpleFileOptions, ZipWriter};
+
+    use super::{COPIES, REL, S, a1, cell_ref, part_type};
+    use crate::extract::{OutputLimits, run};
+    use crate::limits::Limits;
+
+    /// An xlsx with one sheet of `cells` cells that all reference shared string 0, whose
+    /// text is `text`, stored uncompressed.
+    fn fan_out(cells: u32, text: &str) -> Vec<u8> {
+        let main = BinaryFormat::Xlsx.main_content_type().expect("a main type");
+        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let mut data = String::new();
+        for n in 1..=cells {
+            write!(data, r#"<row r="{n}"><c r="A{n}" t="s"><v>0</v></c></row>"#)
+                .expect("write to a String");
+        }
+        let rels = |inner: &str| {
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
+            )
+        };
+        let entries = [
+            (
+                "[Content_Types].xml",
+                format!(
+                    r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="{main}"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{}"/><Override PartName="/xl/sharedStrings.xml" ContentType="{}"/></Types>"#,
+                    part_type("worksheet"),
+                    part_type("sharedStrings")
+                ),
+            ),
+            (
+                "_rels/.rels",
+                rels(&format!(
+                    r#"<Relationship Id="r" Type="{REL}officeDocument" Target="xl/workbook.xml"/>"#
+                )),
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                rels(&format!(
+                    r#"<Relationship Id="s1" Type="{REL}worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="t" Type="{REL}sharedStrings" Target="sharedStrings.xml"/>"#
+                )),
+            ),
+            (
+                "xl/workbook.xml",
+                format!(
+                    r#"<workbook xmlns="{S}" xmlns:r="{r}"><sheets><sheet name="S" sheetId="1" r:id="s1"/></sheets></workbook>"#
+                ),
+            ),
+            (
+                "xl/sharedStrings.xml",
+                format!(r#"<sst xmlns="{S}"><si><t>{text}</t></si></sst>"#),
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                format!(r#"<worksheet xmlns="{S}"><sheetData>{data}</sheetData></worksheet>"#),
+            ),
+        ];
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            writer.start_file(name, options).expect("start entry");
+            writer.write_all(data.as_bytes()).expect("write entry");
+        }
+        writer.finish().expect("finish").into_inner()
+    }
+
+    /// Read `bytes` under the output budgets, with the segment texts it copied.
+    fn counted(segments: u64, text_bytes: u64, bytes: &[u8]) -> (Result<Extraction, Failure>, u64) {
+        let budget = OutputLimits {
+            segments,
+            text_bytes,
+        };
+        COPIES.with(|c| c.set(0));
+        let result = run(BinaryFormat::Xlsx, bytes, &Limits::default(), budget);
+        (result, COPIES.with(std::cell::Cell::get))
+    }
+
+    /// 20,000 cells reference one shared string under a budget of 100 segments. The read
+    /// fails on the segment budget after 100 copies: each occurrence is charged before its
+    /// text is copied, so no copy is made past the budget.
+    #[test]
+    fn a_shared_string_fan_out_fails_on_the_segment_budget_before_copying() {
+        let bytes = fan_out(20_000, "Repeated.");
+        let (result, copies) = counted(100, u64::MAX, &bytes);
+        assert_eq!(
+            result.map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Segments,
+                limit: 100,
+            })
+        );
+        assert_eq!(copies, 100);
+    }
+
+    /// The same fan-out under a text budget of 50 bytes: five copies of the 9-byte text fit,
+    /// the sixth is refused before it is copied.
+    #[test]
+    fn a_shared_string_fan_out_fails_on_the_text_budget_before_copying() {
+        let bytes = fan_out(20_000, "Repeated.");
+        let (result, copies) = counted(u64::MAX, 50, &bytes);
+        assert_eq!(
+            result.map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: 50,
+            })
+        );
+        assert_eq!(copies, 5);
+    }
+
+    #[test]
+    fn a_fan_out_within_the_budgets_gives_one_segment_per_cell() {
+        let (result, copies) = counted(1_000, 9_000, &fan_out(1_000, "Repeated."));
+        assert_eq!(result.map(|e| e.segments.len()), Ok(1_000));
+        assert_eq!(copies, 1_000);
+    }
+
+    #[test]
+    fn references_round_trip_within_the_sheet() {
+        for (text, at) in [
+            ("A1", (1, 1)),
+            ("Z9", (26, 9)),
+            ("AA10", (27, 10)),
+            ("AZ1", (52, 1)),
+            ("XFD1048576", (16_384, 1_048_576)),
+        ] {
+            assert_eq!(cell_ref(text), Some(at), "{text}");
+            assert_eq!(a1(at.0, at.1).as_deref(), Some(text));
+        }
+        for bad in [
+            "", "1", "A", "a1", "XFE1", "A0", "A01", "A1048577", "AAAA1", "A1:B2", "A 1",
+        ] {
+            assert_eq!(cell_ref(bad), None, "{bad}");
+        }
+        assert_eq!(a1(0, 1), None);
+        assert_eq!(a1(16_385, 1), None);
+        assert_eq!(a1(1, 0), None);
+        assert_eq!(a1(1, 1_048_577), None);
+    }
 }
