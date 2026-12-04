@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use slopvac_config::tree::{LineIndex, Node};
-use slopvac_config::{ConfigLayer, Setting, located_source};
+use slopvac_config::{ConfigLayer, Setting, foreign_path_key, located_source, qualify_path};
 use slopvac_context::{Budget, CategorySettings, GenreSpec, RuleLevel};
 use slopvac_model::PackId;
 
@@ -56,7 +56,7 @@ impl GenreFile {
 /// (threat-model.md, X6). [`foreign_keys`] lists the ones left out.
 pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setting> {
     let mut out = qualified_settings(pack, file, genre);
-    out.retain(|s| ignored_key(pack, s).is_none());
+    out.retain(|s| ignored_key(pack, &s.path).is_none());
     out
 }
 
@@ -65,7 +65,7 @@ pub(crate) fn settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Sett
 pub(crate) fn foreign_keys(pack: &PackId, genre: &GenreFile) -> Vec<String> {
     qualified_settings(pack, "", genre)
         .iter()
-        .filter_map(|s| ignored_key(pack, s))
+        .filter_map(|s| ignored_key(pack, &s.path))
         .collect()
 }
 
@@ -84,28 +84,23 @@ fn owned_rules(pack: &PackId, rules: &BTreeMap<String, RuleLevel>) -> BTreeMap<S
     rules
         .iter()
         .filter_map(|(rule, level)| {
-            let mut setting = Setting::bare(
-                ConfigLayer::Genre,
-                &["rules", rule.as_str()],
-                json!(level.as_str()),
-            );
-            setting.qualify_to(pack.as_str());
-            if ignored_key(pack, &setting).is_some() {
+            let mut path = key(&["rules", rule]);
+            qualify_path(&mut path, pack.as_str());
+            if ignored_key(pack, &path).is_some() {
                 return None;
             }
-            setting.path.pop().map(|key| (key, *level))
+            path.pop().map(|key| (key, *level))
         })
         .collect()
 }
 
-/// The key of `setting`, of a genre that `pack` supplies, when the genre may not set it.
-fn ignored_key(pack: &PackId, setting: &Setting) -> Option<String> {
-    if let Some(key) = setting.foreign_key(pack.as_str()) {
+/// The key at `path`, of a genre that `pack` supplies, when the genre may not set it.
+fn ignored_key(pack: &PackId, path: &[String]) -> Option<String> {
+    if let Some(key) = foreign_path_key(path, pack.as_str()) {
         return Some(key.to_owned());
     }
-    (pack.as_str() != slopvac_model::RESERVED_ID
-        && setting.path.first().is_some_and(|h| h == "profile"))
-    .then(|| "profile".to_owned())
+    (pack.as_str() != slopvac_model::RESERVED_ID && path.first().is_some_and(|h| h == "profile"))
+        .then(|| "profile".to_owned())
 }
 
 /// Every setting of the genre, its bare keys qualified to `pack`.

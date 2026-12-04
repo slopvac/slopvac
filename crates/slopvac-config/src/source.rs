@@ -16,6 +16,34 @@ pub fn bare_source(layer: ConfigLayer) -> ConfigSource {
     }
 }
 
+/// Qualify a bare `categories` or `rules` key in a setting `path` to `plugin`; see
+/// [`Setting::qualify_to`].
+pub fn qualify_path(path: &mut [String], plugin: &str) {
+    if let [head, key, ..] = path
+        && (head == "categories" || head == "rules")
+        && !key.contains(':')
+    {
+        *key = format!("{plugin}:{key}");
+    }
+}
+
+/// The `categories` or `rules` key in a setting `path` when it is qualified to a plugin other
+/// than `plugin`; see [`Setting::foreign_key`].
+#[must_use]
+pub fn foreign_path_key<'a>(path: &'a [String], plugin: &str) -> Option<&'a str> {
+    match path {
+        [head, key, ..]
+            if (head == "categories" || head == "rules")
+                && key
+                    .split_once(':')
+                    .is_some_and(|(owner, _)| owner != plugin) =>
+        {
+            Some(key)
+        }
+        _ => None,
+    }
+}
+
 /// A source at a file position. `line` and `column` are one-based; a zero leaves that part out.
 #[must_use]
 pub fn located_source(
@@ -75,12 +103,7 @@ impl Setting {
     /// supplies the preset layer it belongs to. A key written `<plugin>:<key>` keeps its plugin,
     /// and a setting under any other table is unchanged.
     pub fn qualify_to(&mut self, plugin: &str) {
-        if let [head, key, ..] = self.path.as_mut_slice()
-            && (head == "categories" || head == "rules")
-            && !key.contains(':')
-        {
-            *key = format!("{plugin}:{key}");
-        }
+        qualify_path(&mut self.path, plugin);
     }
 
     /// The `categories` or `rules` key of this setting when it is qualified to a plugin other
@@ -88,17 +111,7 @@ impl Setting {
     /// (threat-model.md, X6).
     #[must_use]
     pub fn foreign_key(&self, plugin: &str) -> Option<&str> {
-        match self.path.as_slice() {
-            [head, key, ..]
-                if (head == "categories" || head == "rules")
-                    && key
-                        .split_once(':')
-                        .is_some_and(|(owner, _)| owner != plugin) =>
-            {
-                Some(key)
-            }
-            _ => None,
-        }
+        foreign_path_key(&self.path, plugin)
     }
 
     /// The dotted key of this setting when it sits under `terms`, such as `terms.allow`. Terms
