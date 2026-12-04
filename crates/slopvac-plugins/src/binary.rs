@@ -714,4 +714,95 @@ mod tests {
         };
         assert_eq!(reply, Reply::Failed(locator));
     }
+
+    const OUTCOMES: &str =
+        include_str!("../../../schemas/v3/conformance/plugin-protocol/binary-outcomes.json");
+    const UNKNOWN_FORMAT: &str =
+        include_str!("../../../schemas/v3/conformance/plugin-protocol/binary-unknown-format.json");
+
+    /// The file length a replayed entry is checked against. The outcome vectors give none, so
+    /// no span or budget in them can depend on it.
+    const ANY_LENGTH: u64 = u64::MAX;
+
+    /// The codes that `reply` adds to the document's `unchecked` list, the `Reply` decoded and
+    /// checked by the adapter.
+    fn unchecked_of(path: &str, reply: Reply) -> Vec<&'static str> {
+        let disposition = match reply {
+            Reply::Failed(failure) => failure.disposition(),
+            read => validate(ANY_LENGTH, read, Extractor::Plugin)
+                .unwrap()
+                .disposition(path),
+        };
+        match disposition {
+            Disposition::Incomplete(code) => vec![code],
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_outcome_vectors_decode_through_the_adapter_to_their_unchecked_codes() {
+        let file: Value = serde_json::from_str(OUTCOMES).unwrap();
+        let cases = rows(&file, "cases");
+        assert_eq!(cases.len(), 10);
+        for case in cases {
+            let id = &case["id"];
+            let reply = decode_entry(&case["result"])
+                .and_then(|reply| checked(ANY_LENGTH, reply))
+                .unwrap_or_else(|e| panic!("{id}: {e}"));
+            let error = case["result"].get("error");
+            match (&reply, error) {
+                (Reply::Failed(failure), Some(error)) => {
+                    assert_eq!(failure.rpc_code(), error["code"].as_i64().unwrap(), "{id}");
+                    assert_eq!(
+                        json!([failure.code()]),
+                        case["unchecked"],
+                        "{id}: the failure's code"
+                    );
+                }
+                (Reply::Read(_), None) => {}
+                _ => panic!("{id}: the entry decoded to {reply:?}"),
+            }
+            let path = case["path"].as_str().unwrap();
+            assert_eq!(json!(unchecked_of(path, reply)), case["unchecked"], "{id}");
+        }
+    }
+
+    #[test]
+    fn the_plugin_validator_vector_refuses_invalid_output_as_plugin_output_invalid() {
+        let file: Value = serde_json::from_str(OUTCOMES).unwrap();
+        let plugin: Vec<_> = rows(&file, "validator_cases")
+            .iter()
+            .filter(|case| case["source"] == "plugin")
+            .collect();
+        assert_eq!(plugin.len(), 1);
+        for case in plugin {
+            let entry = json!({"document": DOCUMENT_ID, "outcome": "extracted"});
+            let error = checked(1, decode_entry(&entry).unwrap()).unwrap_err();
+            assert!(matches!(error, PluginError::OutputInvalid(_)), "{error:?}");
+            assert_eq!(json!(error.slopvac_code()), case["code"], "{}", case["id"]);
+        }
+    }
+
+    #[test]
+    fn the_unknown_format_vector_declines_its_document_through_the_adapter() {
+        let file: Value = serde_json::from_str(UNKNOWN_FORMAT).unwrap();
+        let declined = &file["declined_document"];
+        let documents = rows(&file["request"]["params"], "documents");
+        for entry in rows(&file["reply"], "results") {
+            let id = &entry["document"];
+            let sent = documents.iter().find(|d| d["id"] == *id).unwrap();
+            let length = sent["byte_length"].as_u64().unwrap();
+            let reply = checked(length, decode_entry(entry).unwrap()).unwrap();
+            if id == declined {
+                let failure = Failure::Declined(DeclineReason::UnknownFormat);
+                assert_eq!(
+                    failure.disposition(),
+                    Disposition::Incomplete(BINARY_INPUT_DECLINED)
+                );
+                assert_eq!(reply, Reply::Failed(failure), "{id}");
+            } else {
+                assert!(matches!(reply, Reply::Read(_)), "{id}");
+            }
+        }
+    }
 }

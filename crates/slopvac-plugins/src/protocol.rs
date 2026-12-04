@@ -308,7 +308,7 @@ mod tests {
             let text = format!(r#"{{"kind":"{name}","id":"main"}}"#);
             let decl: HookDecl = serde_json::from_str(&text).unwrap();
             assert_eq!(decl, HookDecl::new(name, "main"));
-            assert!(decl.formats.is_empty());
+            assert_eq!(decl.formats, Vec::<String>::new());
             assert_eq!(serde_json::to_string(&decl).unwrap(), text);
             let manifest: PluginDeclaration = serde_json::from_value(serde_json::json!({
                 "network": false,
