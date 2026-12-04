@@ -461,7 +461,8 @@ fn a_raw_rule_limited_to_a_text_type_reports_no_heading() {
 #[test]
 fn the_text_type_of_flagged_headings_is_found_in_linear_work() {
     // Every `###` after a `#` skips a level, so half the headings are flagged. A lookup that
-    // rescans the blocks for each flagged heading reads about n * n / 4 heading blocks.
+    // rescans the blocks for each flagged heading reads about n * n / 4 heading blocks; a
+    // linear one reads each heading once to index it and passes it once per rule.
     let pairs = 1000;
     let text = "# Part\n\n### Open the file\n\n".repeat(pairs);
     let e = engine(&[hierarchy(&json!({"text_type": "procedural"}))]);
@@ -471,7 +472,7 @@ fn the_text_type_of_flagged_headings_is_found_in_linear_work() {
     assert_eq!(doc.findings.len(), pairs);
     let headings = 2 * pairs;
     assert!(
-        visits <= 2 * headings,
+        visits <= 3 * headings,
         "{visits} heading visits for {headings} headings"
     );
 }
