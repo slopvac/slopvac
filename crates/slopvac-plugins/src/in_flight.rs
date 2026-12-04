@@ -12,27 +12,37 @@
 //! no other part of the host uses.
 
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
+#[cfg(any(test, feature = "test-support"))]
 use std::time::Duration;
 
 use slopvac_extract::MAX_IN_FLIGHT_BYTES;
 
-/// The one budget of the process. [`HostConfig::default`](crate::HostConfig) hands it to every
-/// config, so plugins started from separate configs still share it.
+/// The one budget of the process. Every plugin draws on it, whatever config started it: a
+/// production build has no way to make another budget or to hand one to a plugin. Only the
+/// `test-support` seams of [`HostConfig`](crate::HostConfig) replace it.
 static HOST: LazyLock<Arc<InFlightBudget>> =
-    LazyLock::new(|| Arc::new(InFlightBudget::new(MAX_IN_FLIGHT_BYTES)));
+    LazyLock::new(|| Arc::new(InFlightBudget::with_capacity(MAX_IN_FLIGHT_BYTES)));
 
 /// The bytes that binary requests hold in flight, shared by every plugin that holds a clone.
 #[derive(Debug)]
 pub struct InFlightBudget {
     capacity: u64,
     state: Mutex<State>,
-    /// Signalled when bytes come back and when a request starts to wait.
+    /// Signalled when bytes come back, and in a test build when a request starts to wait.
     changed: Condvar,
 }
 
 #[derive(Debug, Default)]
 struct State {
     held: u64,
+    #[cfg(any(test, feature = "test-support"))]
+    counters: Counters,
+}
+
+/// What the test seams read. A production build keeps only the bytes held.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug, Default)]
+struct Counters {
     peak: u64,
     waiting: usize,
     waited: u64,
@@ -43,15 +53,21 @@ struct State {
 pub(crate) struct OverCapacity;
 
 impl InFlightBudget {
-    /// A budget of `capacity` bytes. Production uses [`InFlightBudget::host`]; a smaller
-    /// budget lets a test fill it without allocating 64 MiB.
-    #[must_use]
-    pub fn new(capacity: u64) -> Self {
+    fn with_capacity(capacity: u64) -> Self {
         Self {
             capacity,
             state: Mutex::new(State::default()),
             changed: Condvar::new(),
         }
+    }
+
+    /// Test seam: a budget of `capacity` bytes, separate from [`InFlightBudget::host`]. A
+    /// smaller budget lets a test fill it without allocating 64 MiB.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn new(capacity: u64) -> Self {
+        Self::with_capacity(capacity)
     }
 
     /// The host-wide budget of 64 MiB (67108864 bytes) from section 5.5.5.
@@ -66,35 +82,42 @@ impl InFlightBudget {
         self.capacity
     }
 
-    /// The bytes reserved now.
+    /// Test seam: the bytes reserved now.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
     #[must_use]
     pub fn held(&self) -> u64 {
         self.lock().held
     }
 
-    /// The most bytes reserved at one time.
+    /// Test seam: the most bytes reserved at one time.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
     #[must_use]
     pub fn peak(&self) -> u64 {
-        self.lock().peak
+        self.lock().counters.peak
     }
 
-    /// How many reservations had to wait for bytes to come back.
+    /// Test seam: how many reservations had to wait for bytes to come back.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
     #[must_use]
     pub fn waited(&self) -> u64 {
-        self.lock().waited
+        self.lock().counters.waited
     }
 
     /// Test seam: block until at least `n` requests wait for room, or `timeout` passes.
     /// Returns whether they did.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     #[must_use]
     pub fn wait_for_waiters(&self, n: usize, timeout: Duration) -> bool {
         let state = self.lock();
         let (state, _) = self
             .changed
-            .wait_timeout_while(state, timeout, |s| s.waiting < n)
+            .wait_timeout_while(state, timeout, |s| s.counters.waiting < n)
             .unwrap_or_else(PoisonError::into_inner);
-        state.waiting >= n
+        state.counters.waiting >= n
     }
 
     /// Reserve `bytes`, waiting without a bound until they fit (section 5.5.6, step 2). The
@@ -114,17 +137,26 @@ impl InFlightBudget {
         let fits = |s: &State| s.held.saturating_add(bytes) <= self.capacity;
         let mut state = self.lock();
         if !fits(&state) {
-            state.waiting += 1;
-            state.waited += 1;
-            self.changed.notify_all();
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                state.counters.waiting += 1;
+                state.counters.waited += 1;
+                self.changed.notify_all();
+            }
             state = self
                 .changed
                 .wait_while(state, |s| !fits(s))
                 .unwrap_or_else(PoisonError::into_inner);
-            state.waiting -= 1;
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                state.counters.waiting -= 1;
+            }
         }
         state.held += bytes;
-        state.peak = state.peak.max(state.held);
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            state.counters.peak = state.counters.peak.max(state.held);
+        }
         Ok(Reservation {
             budget: Arc::clone(self),
             bytes,

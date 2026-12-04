@@ -226,9 +226,11 @@ pub struct HostConfig {
     /// Whole-run budget. Clones of one config share it, so every plugin
     /// started from them draws on the same counters.
     pub budget: Arc<RunBudget>,
-    /// The in-flight budget for binary requests (plugin-protocol.md section 5.5.6). The
-    /// default is the one budget of the process, [`InFlightBudget::host`], so every plugin of
-    /// the host draws on it.
+    /// Test seam: the in-flight budget for binary requests (plugin-protocol.md section 5.5.6).
+    /// The default is the one budget of the process, [`InFlightBudget::host`]. A production
+    /// build has no such field, so every plugin there draws on the host budget.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
     pub binary_budget: Arc<InFlightBudget>,
     /// The program that starts each plugin on Unix.
     pub launcher: Launcher,
@@ -280,6 +282,7 @@ impl Default for HostConfig {
             timeouts: Timeouts::default(),
             caps: RunCaps::default(),
             budget: Arc::default(),
+            #[cfg(any(test, feature = "test-support"))]
             binary_budget: InFlightBudget::host(),
             launcher: Launcher::CurrentExe,
             stderr_log: StderrLog::default(),
@@ -291,6 +294,21 @@ impl Default for HostConfig {
             shutdown_request_hook: None,
             release_hook: None,
             binary_reserved_hook: None,
+        }
+    }
+}
+
+impl HostConfig {
+    /// The in-flight budget that a plugin started from this config draws on: always the host
+    /// budget in a production build (section 5.5.6, one budget of 64 MiB for the host).
+    fn binary_budget(&self) -> Arc<InFlightBudget> {
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            Arc::clone(&self.binary_budget)
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
+        {
+            InFlightBudget::host()
         }
     }
 }
@@ -1373,7 +1391,7 @@ impl Plugin {
             inflight_tx,
             inflight_rx,
             timeouts: cfg.timeouts,
-            binary_budget: Arc::clone(&cfg.binary_budget),
+            binary_budget: cfg.binary_budget(),
             binary_reserved_hook: cfg.binary_reserved_hook.clone(),
         })
     }
