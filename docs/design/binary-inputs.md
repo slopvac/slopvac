@@ -123,14 +123,19 @@ A moved sentence must appear once in the output.
 
 ### xlsx and ods
 
-xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference such as `Sheet1!B4`. For xlsx, comments, headers and footers are separate segments. For ods, only text cells are linted.
+xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference. The xlsx locator names the sheet part and the cell, such as `xl/worksheets/sheet1.xml#B4`. For xlsx, comments, headers and footers are separate segments. For ods, only text cells are linted.
 
-The user decided these cases on 2026-11-16. Hidden sheets are skipped, because a reader does not see them. Formulas and their cached results are not linted.
+The user decided these cases on 2026-11-16. Hidden sheets are not read, because a reader does not see them. The xlsx reader reports each sheet in the `hidden` or `veryHidden` state as an unsupported part, so its text never disappears without a notice. Formulas and their cached results are not linted: the reader skips a cell with a formula, whatever its type.
 
 The design also fixes these cases for xlsx:
 
 - `sharedStrings.xml` is never linted as standalone prose. A shared string is linted once per cell that references it.
 - The number of occurrences is budgeted before allocation, because one shared string can fan out to millions of cells.
+- A sheet with threaded comments gives each threaded comment and reply once. Excel also writes a legacy copy of each one: its author is `tc={id}`, with the id of the thread, and its text starts with `[Threaded comment]`. The reader skips a legacy comment only when it can prove the copy against a threaded comment on the same sheet that has text. Either the author names the id of that thread, or the text starts with the marker and the comment sits on the thread's cell. The reader reads every other legacy note, including one on a cell that has a threaded comment.
+- A VML drawing counts as read when it holds only the markup Excel writes for comment notes, and each note has an empty text box. The note text comes from the comments part. Any other element or attribute, such as a text path or an alternate text, can hold text that no reader reads. The reader reports any such VML drawing as unsupported.
+- The reader reports a defined name as unsupported when its `comment` or another text attribute holds text. The entry has the locator `definedName[<n>]`.
+- The reader decodes text in the `_xHHHH_` escape form, so `_x000D_` becomes a carriage return. An escape that holds a character reference, such as `_x&#48;00D_`, decodes the same way.
+- Header and footer text drops its format codes. For example, `&P` stands for the page number and `&"Arial,Bold"` sets the font. `&&` stands for a literal `&`. The left, center and right sections of one header or footer become one segment, with a line break between sections.
 
 ### PNG
 

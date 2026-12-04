@@ -13,7 +13,7 @@ use slopvac_extract::{
 
 use crate::error::ReadError;
 use crate::limits::Limits;
-use crate::ooxml::{docx, pptx};
+use crate::ooxml::{docx, pptx, xlsx};
 
 /// The context tag of every segment: Office text is prose.
 const CONTEXT: &str = "prose";
@@ -42,9 +42,8 @@ impl From<ReadError> for Failure {
 
 /// Extract the prose of a container of `format` under the contract limits.
 ///
-/// This crate reads docx, docm, dotx and dotm, and pptx, pptm, ppsx, ppsm, potx and potm.
-/// It declines every other format with
-/// `unknown-format`.
+/// This crate reads docx, docm, dotx and dotm, pptx, pptm, ppsx, ppsm, potx and potm, and
+/// xlsx, xlsm, xltx and xltm. It declines every other format with `unknown-format`.
 #[must_use]
 pub fn extract(format: BinaryFormat, bytes: &[u8]) -> Reply {
     extract_with(format, bytes, &Limits::default())
@@ -78,6 +77,9 @@ pub(crate) fn run(
         | BinaryFormat::Potx
         | BinaryFormat::Potm => {
             pptx::read(format, bytes, limits, &mut out)?;
+        }
+        BinaryFormat::Xlsx | BinaryFormat::Xlsm | BinaryFormat::Xltx | BinaryFormat::Xltm => {
+            xlsx::read(format, bytes, limits, &mut out)?;
         }
         _ => return Err(Failure::Declined(DeclineReason::UnknownFormat)),
     }
@@ -158,6 +160,14 @@ impl Output {
         Ok(())
     }
 
+    /// Check that one more segment of `len` text bytes fits both budgets, before its text
+    /// is built. A reader that copies one source text into many segments calls this first,
+    /// so a breach allocates no copy.
+    pub(crate) fn reserve(&self, len: usize) -> Result<(), Failure> {
+        self.charge_entry()?;
+        self.room(0, len)
+    }
+
     /// Check a part name: its length budget, and no character section 5.5.3 forbids.
     pub(crate) fn check_part(part: &str) -> Result<(), Failure> {
         if wide(part.chars().count()) > MAX_PART_CHARS {
@@ -182,16 +192,31 @@ impl Output {
         text: String,
         role: &str,
     ) -> Result<(), Failure> {
+        self.push_in(part, part, suffix, span, text, role)
+    }
+
+    /// Add a segment whose text sits in `part` and whose locator is `owner` + `suffix`:
+    /// the part that names the place, which may differ from the part that stores the text.
+    /// Both were checked; the suffix is ASCII.
+    pub(crate) fn push_in(
+        &mut self,
+        part: &str,
+        owner: &str,
+        suffix: &str,
+        span: ByteSpan,
+        text: String,
+        role: &str,
+    ) -> Result<(), Failure> {
         self.charge_entry()?;
         self.room(text.len(), 0)?;
         let locator_budget = |limit| Failure::Budget {
             budget: BudgetName::Locator,
             limit,
         };
-        if wide(part.chars().count()).saturating_add(wide(suffix.len())) > MAX_LOCATOR_CHARS {
+        if wide(owner.chars().count()).saturating_add(wide(suffix.len())) > MAX_LOCATOR_CHARS {
             return Err(locator_budget(MAX_LOCATOR_CHARS));
         }
-        let locator = format!("{part}{suffix}");
+        let locator = format!("{owner}{suffix}");
         if wide(escaped_len(&locator)) > MAX_ESCAPED_LOCATOR_CHARS {
             return Err(locator_budget(MAX_ESCAPED_LOCATOR_CHARS));
         }
@@ -214,6 +239,35 @@ impl Output {
             _ => entry,
         };
         self.unsupported.push(entry);
+        Ok(())
+    }
+
+    /// Add a skipped entry for the place `locator` inside `part`. The entry is charged and
+    /// the part checked before the locator is built; the locator must then fit its
+    /// budgets.
+    pub(crate) fn skip_at(
+        &mut self,
+        part: &str,
+        locator: std::fmt::Arguments<'_>,
+    ) -> Result<(), Failure> {
+        self.charge_entry()?;
+        Self::check_part(part)?;
+        let locator = locator.to_string();
+        let locator_budget = |limit| Failure::Budget {
+            budget: BudgetName::Locator,
+            limit,
+        };
+        if wide(locator.chars().count()) > MAX_LOCATOR_CHARS {
+            return Err(locator_budget(MAX_LOCATOR_CHARS));
+        }
+        if wide(escaped_len(&locator)) > MAX_ESCAPED_LOCATOR_CHARS {
+            return Err(locator_budget(MAX_ESCAPED_LOCATOR_CHARS));
+        }
+        if locator.is_empty() || locator.chars().any(forbidden) {
+            return Err(Failure::Malformed);
+        }
+        self.unsupported
+            .push(Unsupported::new(part).with_locator(locator));
         Ok(())
     }
 

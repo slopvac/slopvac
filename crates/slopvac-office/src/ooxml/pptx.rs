@@ -33,7 +33,7 @@ use slopvac_extract::{BinaryFormat, Failure};
 
 use super::drawingml::{self, A};
 use super::ids::IdSet;
-use super::opc::{Opc, Part, REL, Relationship, Relationships, Target, broken, elements};
+use super::opc::{Opc, Part, REL, Relationships, broken, elements, named};
 use crate::extract::Output;
 use crate::limits::Limits;
 use crate::xml::{Document, Element, Node, parse_xml};
@@ -180,31 +180,6 @@ fn check_slides(
         }
     }
     Ok(())
-}
-
-/// The part name that `rel` of `rels` names, checked to have the content type `expected`.
-/// An external target is never followed (`None`), and an unsafe one is malformed, because
-/// the type is one this reader reads. The content type is checked for every relationship,
-/// also one whose target an earlier relationship read, so a part cannot be read under one
-/// type and named under another.
-fn named(
-    opc: &Opc<'_>,
-    rels: &Relationships,
-    rel: &Relationship,
-    expected: &str,
-) -> Result<Option<String>, Failure> {
-    let name = match rels.target(rel) {
-        Target::Internal(name) => name,
-        Target::External => return Ok(None),
-        Target::Unsafe => return Err(broken().into()),
-    };
-    if !opc
-        .content_type(&name)
-        .is_some_and(|t| t.eq_ignore_ascii_case(expected))
-    {
-        return Err(broken().into());
-    }
-    Ok(Some(name))
 }
 
 /// The positions of the elements that a locator may name by position, in document order.
