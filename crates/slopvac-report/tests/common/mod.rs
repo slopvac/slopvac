@@ -25,9 +25,90 @@ fn read(path: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// A stand-in score for a category from its counts, on the fixture's scale.
+fn category_score(errors: u64, warnings: u64, suggestions: u64) -> f64 {
+    let penalty = errors * 10 + warnings * 4 + suggestions * 2;
+    100.0 - f64::from(u32::try_from(penalty).unwrap())
+}
+
+/// The densities of a count over `words`, rounded to three places.
+fn density(count: u64, words: u64) -> f64 {
+    let ratio = |n: u64| f64::from(u32::try_from(n).unwrap());
+    (ratio(count) * 100.0 / ratio(words) * 1000.0).round() / 1000.0
+}
+
+/// The category counts of `findings`, by category name, as `[errors, warnings, suggestions]`.
+fn tally(findings: &[Value]) -> std::collections::BTreeMap<String, [u64; 3]> {
+    let mut counts = std::collections::BTreeMap::<String, [u64; 3]>::new();
+    for f in findings {
+        let slot = match f["severity"].as_str().unwrap() {
+            "error" => 0,
+            "warning" => 1,
+            _ => 2,
+        };
+        counts
+            .entry(f["category"].as_str().unwrap().to_owned())
+            .or_default()[slot] += 1;
+    }
+    counts
+}
+
+/// Set `doc["categories"]` from the findings of `doc`.
+fn categorize(doc: &mut Value) {
+    let words = doc["words"].as_u64().unwrap();
+    let categories: Vec<Value> = tally(doc["findings"].as_array().unwrap())
+        .into_iter()
+        .map(|(category, [e, w, s])| {
+            json!({
+                "category": category,
+                "findings": e + w + s,
+                "errors": e,
+                "warnings": w,
+                "suggestions": s,
+                "per_100_words": density(e + w + s, words),
+                "gating_per_100_words": density(e + w, words),
+                "budget": null,
+                "score": category_score(e, w, s),
+                "over_budget": false,
+            })
+        })
+        .collect();
+    doc["categories"] = json!(categories);
+}
+
+/// Set the run summary's categories to the rollup of the findings of `report["documents"]`.
+fn rollup_categories(report: &mut Value) {
+    let findings: Vec<Value> = report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|d| d["findings"].as_array().unwrap().iter().cloned())
+        .collect();
+    let words = report["summary"]["words"].as_u64().unwrap();
+    let old = report["summary"]["categories"].clone();
+    let categories: Vec<Value> = tally(&findings)
+        .into_iter()
+        .map(|(category, [e, w, s])| {
+            // A category the added documents do not touch keeps the fixture's score.
+            let kept = old.as_array().unwrap().iter().find(|c| {
+                c["category"] == category && c["findings"].as_u64() == Some(e + w + s)
+            });
+            json!({
+                "category": category,
+                "findings": e + w + s,
+                "errors": e,
+                "warnings": w,
+                "suggestions": s,
+                "per_100_words": density(e + w + s, words),
+                "score": kept.map_or_else(|| json!(category_score(e, w, s)), |c| c["score"].clone()),
+            })
+        })
+        .collect();
+    report["summary"]["categories"] = json!(categories);
+}
+
 /// Set the run summary's counts to the sums over `report["documents"]`, so the summary agrees
-/// with the rows a renderer prints. The score, the categories and the gate verdict keep the
-/// fixture's values.
+/// with the rows a renderer prints. The score and the gate verdict keep the fixture's values.
 fn recount(report: &mut Value) {
     let sum = |key: &str| -> u64 {
         report["documents"]
@@ -51,6 +132,7 @@ fn recount(report: &mut Value) {
     summary["warnings"] = json!(warnings);
     summary["suggestions"] = json!(suggestions);
     summary["per_100_words"] = json!((per_100 * 1000.0).round() / 1000.0);
+    rollup_categories(report);
 }
 
 /// The multi-document conformance report with the binary-host document after its plain
@@ -65,6 +147,7 @@ pub(crate) fn binary_host_report() -> Report {
         doc[key] = value.clone();
     }
     doc["gate"] = json!({"passed": true, "reasons": []});
+    categorize(&mut doc);
     base["documents"].as_array_mut().unwrap().push(doc);
     recount(&mut base);
     base["notices"]

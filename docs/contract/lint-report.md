@@ -197,7 +197,7 @@ A notice that names a file appears in every format below. A notice that names no
 | checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
 | markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
 
-The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for an `info` notice, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
+The text format prints each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for every level, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
 
 ## Finding origin
 

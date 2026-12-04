@@ -2,10 +2,11 @@
 
 use std::fmt::Write as _;
 
-use slopvac_model::{NoticeLevel, Report, Severity};
+use slopvac_model::{Report, Severity};
 
 use slopvac_sanitize::{workflow_data, workflow_property};
 
+use crate::buffer::put;
 use crate::origin::{text_form, with_form};
 
 pub(crate) fn render(report: &Report) -> String {
@@ -36,7 +37,7 @@ pub(crate) fn render(report: &Report) -> String {
         }
     }
     // A root `extract-unsupported` notice is one `notice` annotation on line 1 of the file it
-    // names, at `warning` for a `warning` notice.
+    // names, at every level.
     for n in &report.notices {
         let Some(path) = n.path.as_deref() else {
             continue;
@@ -44,16 +45,14 @@ pub(crate) fn render(report: &Report) -> String {
         if n.code.as_str() != "extract-unsupported" {
             continue;
         }
-        let level = match n.level {
-            NoticeLevel::Info => "notice",
-            NoticeLevel::Warning => "warning",
-        };
-        let _ = writeln!(
-            out,
-            "::{level} file={},line=1,title={}::{}",
-            workflow_property(path),
-            workflow_property(n.code.as_str()),
-            workflow_data(n.message.as_str())
+        put(
+            &mut out,
+            format_args!(
+                "::notice file={},line=1,title={}::{}\n",
+                workflow_property(path),
+                workflow_property(n.code.as_str()),
+                workflow_data(n.message.as_str())
+            ),
         );
     }
     out

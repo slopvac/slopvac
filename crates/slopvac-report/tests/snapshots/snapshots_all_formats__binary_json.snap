@@ -22,7 +22,7 @@ expression: "binary_rendered(Format::Json)"
         "errors": 1,
         "warnings": 0,
         "suggestions": 0,
-        "per_100_words": 0.135,
+        "per_100_words": 0.101,
         "score": 90.0
       },
       {
@@ -31,26 +31,26 @@ expression: "binary_rendered(Format::Json)"
         "errors": 0,
         "warnings": 1,
         "suggestions": 0,
-        "per_100_words": 0.135,
+        "per_100_words": 0.101,
         "score": 94.0
       },
       {
         "category": "orwell",
-        "findings": 1,
+        "findings": 3,
         "errors": 0,
-        "warnings": 0,
+        "warnings": 2,
         "suggestions": 1,
-        "per_100_words": 0.135,
-        "score": 98.0
+        "per_100_words": 0.302,
+        "score": 90.0
       },
       {
         "category": "prose-inflation",
-        "findings": 1,
+        "findings": 2,
         "errors": 0,
         "warnings": 1,
-        "suggestions": 0,
-        "per_100_words": 0.135,
-        "score": 96.0
+        "suggestions": 1,
+        "per_100_words": 0.202,
+        "score": 94.0
       }
     ],
     "ai_register": {
@@ -554,7 +554,32 @@ expression: "binary_rendered(Format::Json)"
           }
         }
       ],
-      "categories": [],
+      "categories": [
+        {
+          "category": "orwell",
+          "findings": 2,
+          "errors": 0,
+          "warnings": 2,
+          "suggestions": 0,
+          "per_100_words": 0.8,
+          "gating_per_100_words": 0.8,
+          "budget": null,
+          "score": 92.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inflation",
+          "findings": 1,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 1,
+          "per_100_words": 0.4,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 98.0,
+          "over_budget": false
+        }
+      ],
       "total_findings": 3,
       "errors": 0,
       "warnings": 2,

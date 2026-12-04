@@ -404,12 +404,18 @@ fn github_anchors_at_line_1_and_ends_with_the_text_form() {
     );
 }
 
-/// A message that ends in a line break gets one space before the text form, in every format
+/// A message that ends in whitespace gets one space before the text form, in every format
 /// that appends the form to the message, and the form does not start a line.
 #[test]
-fn a_trailing_line_break_does_not_double_the_separator() {
+fn trailing_whitespace_does_not_double_the_separator() {
+    for raw in ["Replace it.\n", "Replace it. \n", "Replace it.\t \r\n"] {
+        trailing_whitespace_case(raw);
+    }
+}
+
+fn trailing_whitespace_case(raw: &str) {
     let mut value = serde_json::to_value(report()).unwrap();
-    value["documents"][0]["findings"][0]["message"] = json!("Replace it.\n");
+    value["documents"][0]["findings"][0]["message"] = json!(raw);
     let r: Report = serde_json::from_value(value).unwrap();
     let form = &forms()[0];
     let want = format!("Replace it. {form}");
@@ -432,6 +438,56 @@ fn a_trailing_line_break_does_not_double_the_separator() {
         first.ends_with(&format!("::{}", want.replace('%', "%25"))),
         "{gh}"
     );
+}
+
+/// A file-scoped `extract-unsupported` notice is a `notice` annotation at every level.
+#[test]
+fn github_writes_a_notice_for_a_notice_at_every_level() {
+    for level in ["info", "warning"] {
+        let mut value = serde_json::to_value(report()).unwrap();
+        for n in value["notices"].as_array_mut().unwrap() {
+            if n["code"] == "extract-unsupported" {
+                n["level"] = json!(level);
+            }
+        }
+        let r: Report = serde_json::from_value(value).unwrap();
+        let gh = render(Format::Github, &r, &NoSources).unwrap();
+        assert_eq!(
+            gh.lines().last().unwrap(),
+            format!("::notice file=decks/q!1 %25.docx,line=1,title=extract-unsupported::{NOTICE}"),
+            "{level}: {gh}"
+        );
+    }
+}
+
+/// The run's category rollups count the findings of the documents, the binary host included.
+#[test]
+fn the_category_rollups_count_the_findings() {
+    let r = binary_host_report();
+    let count = |findings: &[slopvac_model::Finding]| {
+        let mut m = std::collections::BTreeMap::new();
+        for f in findings {
+            *m.entry(f.category.to_string()).or_insert(0_usize) += 1;
+        }
+        m
+    };
+    let mut all = Vec::new();
+    for d in &r.documents {
+        let got = d
+            .categories
+            .iter()
+            .map(|c| (c.category.to_string(), c.findings))
+            .collect();
+        assert_eq!(count(&d.findings), got, "{}", d.path);
+        all.extend(d.findings.iter().cloned());
+    }
+    let got = r
+        .summary
+        .categories
+        .iter()
+        .map(|c| (c.category.to_string(), c.findings))
+        .collect();
+    assert_eq!(count(&all), got);
 }
 
 /// A binary-host finding with no source range, such as a metric over a segment, has a local
