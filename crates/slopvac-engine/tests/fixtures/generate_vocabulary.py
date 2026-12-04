@@ -14,7 +14,8 @@ compares the native sweep with them.
 The findings come from Vale 3.27 or later, the version that ``slopvac-pos`` is validated
 against. Point ``SLOPVAC_VALE`` at it when ``vale`` on PATH is older. Without a usable Vale,
 ``--check`` replays the findings stored in the fixture and checks that the file still has
-the form this script writes.
+the form this script writes. With ``SLOPVAC_REQUIRE_VALE=1``, as CI sets it, ``--check``
+fails instead of replaying, so a stale fixture cannot pass there.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ BLOCKLIST = ROOT / "packages/slopvac-lint/examples/blocklist.toml"
 OWNER = "ste-words.word-outside-controlled-vocabulary"
 VALE = os.environ.get("SLOPVAC_VALE", "vale")
 VALE_MINIMUM = (3, 27)
+REQUIRE_VALE = os.environ.get("SLOPVAC_REQUIRE_VALE") == "1"
 
 
 def to_2x(text: str) -> str:
@@ -116,9 +118,15 @@ def main() -> None:
     pairs = [(d["name"], d["text"]) for d in stored]
     check = "--check" in sys.argv
     if not usable_vale():
+        minimum = f"{VALE_MINIMUM[0]}.{VALE_MINIMUM[1]}"
+        if REQUIRE_VALE:
+            raise SystemExit(
+                f"SLOPVAC_REQUIRE_VALE=1, but {VALE} is missing or older than Vale {minimum};"
+                f" point SLOPVAC_VALE at Vale {minimum} or later"
+            )
         if not check:
             raise SystemExit(
-                f"the vocabulary findings need Vale {VALE_MINIMUM[0]}.{VALE_MINIMUM[1]} or later; set SLOPVAC_VALE"
+                f"the vocabulary findings need Vale {minimum} or later; set SLOPVAC_VALE"
             )
         # Replay: the stored findings stand in for Vale, and the file must round-trip.
         found = {d["name"]: d["findings"] for d in stored}
