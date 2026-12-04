@@ -205,8 +205,8 @@ impl BinaryExtractor for OnlyFormat {
 /// `drawio/Page-1/node[2]`, and the part names the text chunk, such as `tEXt:mxfile`.
 /// A locator is unique in the file (plugin-protocol.md section 5.5.3): the first label of a
 /// name keeps it, and each later one, in reading order, adds the first free occurrence
-/// suffix from `[2]` on, such as `drawio/Page-1/node[2][2]`. Every name is reserved first,
-/// so a generated suffix never takes the name of a later label.
+/// suffix from `[2]` on, such as `drawio/Page-1/node[2][2]`. The extractor reserves every name
+/// first, so a generated suffix never takes the name of a later label.
 struct DiagramPng;
 
 /// The PNG formats with a decoder, and their diagram format and chunk keyword.
@@ -327,10 +327,11 @@ const LOCATOR_CHARS: usize = MAX_LOCATOR_CHARS as usize;
 
 /// The locators of the labels named `names`, in reading order, each unique among them.
 ///
-/// Every name is reserved first, so the first label of each name keeps it, and a generated
-/// suffix never takes a name that a later label holds. Each later label of a name then
-/// takes, in reading order, the first free suffix `[n]` from `[2]` on. When the name and
-/// its suffix pass the locator limit, the name is cut at a character boundary to make room.
+/// The function reserves every name first, so the first label of each name keeps it, and a
+/// generated suffix never takes a name that a later label holds. Each later label of a name
+/// then takes, in reading order, the first free suffix `[n]` from `[2]` on. When the name
+/// and its suffix pass the locator limit, the function cuts the name at a character
+/// boundary to make room.
 fn unique_locators(names: &[String]) -> Vec<String> {
     let mut locators = Locators {
         taken: names.iter().cloned().collect(),
