@@ -28,7 +28,7 @@ The 2.x reference and a 3.0 binary both reduce their lint JSON to one projection
 A document exits 2 when a check did not run, and otherwise 0 or 1 by its gate. The unchecked notes decide whether a check did not run:
 
 - A 2.x note is a plain string. Any 2.x note makes the document exit 2.
-- A 3.x note is a notice with a level. Only an `info` notice, such as `comment-rules-not-run` or `vocabulary-no-blocklist`, leaves the exit status to the gate (`docs/contract/policies.md`, section 3.5). Every other notice makes the document exit 2: a `warning`, a missing or null level, an unknown level and a level that is not a string.
+- A 3.x note is a notice with a level. An `info` notice leaves the exit status to the gate (`docs/contract/policies.md`, section 3.5). Examples are `comment-rules-not-run` and `vocabulary-no-blocklist`. Any other notice gives exit 2: a `warning`, a missing or null level, an unknown level, or a level that is not a string.
 
 The projection keeps only the message of each note, so a 3.x notice and a recorded 2.x note compare equal. The runner reads the level from the report before it projects the document.
 
@@ -38,7 +38,7 @@ The categories that only 3.0 reports are outside the projection too: `terms` and
 
 2.x recorded the replacement of a substitution as the rule gives it, and cased it only when it applied the fix. A 3.0 binary reports the replacement in its final case. When the runner checks a 3.0 binary, it cases each recorded replacement like its matched text before it compares. Only ASCII letters count:
 
-- If the match has an ASCII upper-case letter and no ASCII lower-case letter, the ASCII letters of the replacement become upper case. The match `START` changes `begin` to `BEGIN`.
+- If the match has upper-case ASCII letters and no lower-case ones, the ASCII letters of the replacement become upper case. The match `START` changes `begin` to `BEGIN`.
 - Otherwise, if the match starts with an ASCII upper-case letter, the first character of the replacement becomes upper case when it is ASCII. The match `Start` changes `begin` to `Begin`.
 - Otherwise the replacement stays as recorded. The match `start` keeps `begin`.
 
