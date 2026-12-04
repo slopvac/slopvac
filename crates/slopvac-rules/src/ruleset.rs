@@ -711,7 +711,7 @@ pub(crate) fn parse<T: DeserializeOwned>(file: &Path, text: &str) -> Result<T, L
     };
     match format {
         Format::Json => serde_json::from_str(text).map_err(|e| fail(parse_error::json(text, &e))),
-        Format::Toml => toml::from_str(text).map_err(|e| fail(parse_error::toml(text, &e))),
+        Format::Toml => parse_error::toml(text).map_err(fail),
         Format::Yaml => serde_saphyr::from_str(text).map_err(|e| fail(parse_error::yaml(text, &e))),
     }
 }
