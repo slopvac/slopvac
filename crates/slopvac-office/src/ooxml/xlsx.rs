@@ -58,7 +58,9 @@
 //! `<part>#comment[<n>]`.
 
 use std::collections::HashSet;
+use std::iter::Peekable;
 use std::ops::Range;
+use std::str::CharIndices;
 
 use slopvac_extract::{BinaryFormat, Failure};
 
@@ -680,48 +682,70 @@ impl Sheet<'_> {
 enum Code {
     /// A character of the text.
     Char(char),
-    /// `&L`, `&C` or `&R`: the start of the next section.
-    Section,
+    /// `&L`, `&C` or `&R`: the start of the next section, at this byte offset of the text.
+    Section(usize),
 }
 
-/// Read the format codes of the header or footer text `raw`, and pass each character of
-/// text and each section start to `f`, in order.
-fn format_codes(raw: &str, mut f: impl FnMut(Code)) {
-    let mut chars = raw.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '&' {
-            f(Code::Char(c));
-            continue;
-        }
-        match chars.next() {
-            // Fields, then font styles: neither leaves text.
-            None
-            | Some(
-                'N' | 'D' | 'T' | 'F' | 'A' | 'Z' | 'G' | 'B' | 'I' | 'U' | 'E' | 'S' | 'X' | 'Y'
-                | 'O' | 'H',
-            ) => {}
-            Some('&') => f(Code::Char('&')),
-            Some('L' | 'C' | 'R') => f(Code::Section),
-            Some('"') => {
-                for q in chars.by_ref() {
-                    if q == '"' {
-                        break;
+/// The format codes of the header or footer text `raw`, read in order: each character of
+/// text and each section start. A section code leaves no code open, so reading from the
+/// offset of a section start gives the same steps as reading on from it.
+fn format_codes(raw: &str) -> Codes<'_> {
+    Codes {
+        chars: raw.char_indices().peekable(),
+        len: raw.len(),
+    }
+}
+
+/// The iterator of [`format_codes`].
+struct Codes<'a> {
+    chars: Peekable<CharIndices<'a>>,
+    len: usize,
+}
+
+impl Iterator for Codes<'_> {
+    type Item = Code;
+
+    fn next(&mut self) -> Option<Code> {
+        loop {
+            let (_, c) = self.chars.next()?;
+            if c != '&' {
+                return Some(Code::Char(c));
+            }
+            match self.chars.next().map(|(_, c)| c) {
+                // Fields, then font styles: neither leaves text.
+                None
+                | Some(
+                    'N' | 'D' | 'T' | 'F' | 'A' | 'Z' | 'G' | 'B' | 'I' | 'U' | 'E' | 'S' | 'X'
+                    | 'Y' | 'O' | 'H',
+                ) => {}
+                Some('&') => return Some(Code::Char('&')),
+                Some('L' | 'C' | 'R') => {
+                    let at = self.chars.peek().map_or(self.len, |(at, _)| *at);
+                    return Some(Code::Section(at));
+                }
+                Some('"') => {
+                    for (_, q) in self.chars.by_ref() {
+                        if q == '"' {
+                            break;
+                        }
                     }
                 }
-            }
-            Some('K') => {
-                for _ in 0..6 {
-                    chars.next();
+                Some('K') => {
+                    for _ in 0..6 {
+                        self.chars.next();
+                    }
                 }
-            }
-            Some('P') => {
-                // A page number may carry an offset, as in `&P+1`.
-                if chars.next_if(|n| matches!(n, '+' | '-')).is_some() {
-                    while chars.next_if(char::is_ascii_digit).is_some() {}
+                Some('P') => {
+                    // A page number may carry an offset, as in `&P+1`.
+                    if self.chars.next_if(|(_, n)| matches!(n, '+' | '-')).is_some() {
+                        while self.chars.next_if(|(_, n)| n.is_ascii_digit()).is_some() {}
+                    }
                 }
+                Some(d) if d.is_ascii_digit() => {
+                    while self.chars.next_if(|(_, n)| n.is_ascii_digit()).is_some() {}
+                }
+                Some(other) => return Some(Code::Char(other)),
             }
-            Some(d) if d.is_ascii_digit() => while chars.next_if(char::is_ascii_digit).is_some() {},
-            Some(other) => f(Code::Char(other)),
         }
     }
 }
@@ -737,55 +761,77 @@ struct Trimmed {
     end: usize,
 }
 
+impl Trimmed {
+    /// The trimmed text of the section that `raw` starts with, and the offset in `raw` of
+    /// the section after it, if any. The work is bounded by the section.
+    fn of(raw: &str) -> (Self, Option<usize>) {
+        scratch(size_of::<Self>());
+        let mut s = Self::default();
+        for code in format_codes(raw) {
+            let c = match code {
+                Code::Section(at) => return (s, Some(at)),
+                Code::Char(c) => c,
+            };
+            let next = s.kept.saturating_add(c.len_utf8());
+            if !c.is_whitespace() {
+                s.start.get_or_insert(s.kept);
+                s.end = next;
+            }
+            s.kept = next;
+        }
+        (s, None)
+    }
+
+    /// The length of the trimmed text, or `None` when the section has no text.
+    fn len(&self) -> Option<usize> {
+        self.start.map(|start| self.end.saturating_sub(start))
+    }
+}
+
+/// The sections of the header or footer text `raw`, each with its offset in `raw`. One
+/// section is worked out at a time, so the scratch does not grow with the sections.
+fn sections(raw: &str) -> impl Iterator<Item = (usize, Trimmed)> + '_ {
+    let mut next = Some(0usize);
+    std::iter::from_fn(move || {
+        let from = next?;
+        let (section, after) = Trimmed::of(raw.get(from..)?);
+        next = after.map(|at| from.saturating_add(at));
+        Some((from, section))
+    })
+}
+
 /// The text of a header or footer `raw` without its format codes: its sections, trimmed,
 /// joined by line breaks, or `None` when no section has text. The length of the joined
 /// text is worked out first and charged to `out`, and only then is the text built, so
-/// the padding that trimming drops is never charged and every line break is.
+/// the padding that trimming drops is never charged and every line break is. Both walks
+/// hold one section at a time.
 fn strip_codes(raw: &str, out: &Output) -> Result<Option<String>, Failure> {
-    let mut sections = vec![Trimmed::default()];
-    format_codes(raw, |code| match code {
-        Code::Section => sections.push(Trimmed::default()),
-        Code::Char(c) => {
-            if let Some(s) = sections.last_mut() {
-                let next = s.kept.saturating_add(c.len_utf8());
-                if !c.is_whitespace() {
-                    s.start.get_or_insert(s.kept);
-                    s.end = next;
-                }
-                s.kept = next;
-            }
-        }
-    });
-    scratch(sections.capacity().saturating_mul(size_of::<Trimmed>()));
-    let lengths = sections
-        .iter()
-        .filter_map(|s| s.start.map(|start| s.end.saturating_sub(start)));
-    let Some(breaks) = lengths.clone().count().checked_sub(1) else {
+    let len = sections(raw)
+        .filter_map(|(_, section)| section.len())
+        .reduce(|len, n| len.saturating_add(1).saturating_add(n));
+    let Some(len) = len else {
         return Ok(None);
     };
-    let len = lengths.fold(breaks, usize::saturating_add);
     out.reserve(len)?;
     let mut text = String::with_capacity(len);
-    let mut index = 0usize;
-    let mut at = 0usize;
-    format_codes(raw, |code| match code {
-        Code::Section => {
-            index = index.saturating_add(1);
-            at = 0;
+    for (from, section) in sections(raw) {
+        let Some(start) = section.start else {
+            continue;
+        };
+        if !text.is_empty() {
+            text.push('\n');
         }
-        Code::Char(c) => {
-            if let Some(Some(start)) = sections.get(index).map(|s| s.start)
-                && let Some(end) = sections.get(index).map(|s| s.end)
-                && (start..end).contains(&at)
-            {
-                if at == start && !text.is_empty() {
-                    text.push('\n');
-                }
+        let mut at = 0usize;
+        for code in format_codes(raw.get(from..).unwrap_or_default()) {
+            let Code::Char(c) = code else {
+                break;
+            };
+            if (start..section.end).contains(&at) {
                 text.push(c);
             }
             at = at.saturating_add(c.len_utf8());
         }
-    });
+    }
     Ok(Some(text))
 }
 
