@@ -8,8 +8,10 @@ JSON line before the plugin acts on it, so a test can wait for receipt and
 check what the host sent. Standard library only.
 """
 
+import base64
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -48,6 +50,46 @@ def sized_frame(obj, size):
     return b"Content-Length: %d\r\n\r\n" % len(body) + body
 
 
+# A parked fixture ends on its own after this many seconds. No test waits for that: it only
+# stops a host that never kills the plugin from leaving an orphan process behind.
+PARK_SAFETY_EXIT = 60
+
+
+def park():
+    """Read nothing more and wait for the host's kill, the event that ends a blocked write."""
+    # SIGALRM's default action ends the process, so a missed kill cannot leave it running.
+    signal.alarm(PARK_SAFETY_EXIT)
+    while True:
+        signal.pause()
+
+
+def park_after_head(script):
+    """Read the head of a large binary request, act on it as `script` says, then park.
+
+    x-binary "early_reply": answer from the head, which starts with the id, and then stop
+    reading, so the host's write of the rest blocks on the pipe. "stall": stop reading after
+    the head too, and never answer. "close_stdin": as "stall", but close standard input and
+    keep standard output open, so the host's write fails while the plugin stays alive.
+    """
+    head = inp.read(64)
+    id_ = int(head.split(b",")[0].split(b":")[1])
+    if pidfile:
+        # Written before the answer, so a test that has the answer can read it.
+        with open(pidfile, "w") as f:
+            f.write(f"{os.getpid()}\n{id_}\n")
+    early = script.get("early_reply")
+    if early is not None:
+        send({"jsonrpc": "2.0", "id": id_,
+              "result": {"results": [dict(early, document="d1")]}})
+    if script.get("close_stdin"):
+        os.close(0)
+    # The host's standard error reader sees this line once the head is read: the test's event
+    # that the request is registered and its write has started.
+    sys.stderr.write("parked\n")
+    sys.stderr.flush()
+    park()
+
+
 def read_msg():
     length = None
     raw = b""
@@ -62,6 +104,11 @@ def read_msg():
         name, _, value = line.partition(b":")
         if name.lower() == b"content-length":
             length = int(value)
+    script = overrides.get("x-binary", {})
+    parks = (script.get("early_reply") is not None or script.get("stall")
+             or script.get("close_stdin"))
+    if parks and (length or 0) > 65536:
+        park_after_head(script)
     body = inp.read(length)
     if wire and pidfile:
         with open(pidfile + ".wire", "ab") as f:
@@ -657,5 +704,32 @@ while True:
             {"path": "old.md", "action": "remove"},
         ]
         result(id_, {"files": files})
+    elif method == "binary-extractor/extract":
+        # OVERRIDES_JSON key "x-binary" scripts the answer: "entry" is sent as the result
+        # entry, "hang" never answers, and "reply_size" pads the reply to that many bytes.
+        # Without a script the plugin decodes the file and returns one segment that states
+        # the decoded length, or extract-malformed when bytes and byte_length disagree.
+        script = overrides.get("x-binary", {})
+        doc = msg["params"]["documents"][0]
+        if script.get("hang"):
+            time.sleep(300)
+        entry = script.get("entry")
+        if entry is None:
+            raw = base64.b64decode(doc["bytes"], validate=True)
+            if len(raw) != doc["byte_length"]:
+                entry = {"error": {"code": -32009, "message": "length",
+                                   "data": {"slopvac_code": "extract-malformed"}}}
+            else:
+                entry = {"outcome": "extracted", "segments": [{
+                    "part": "word/document.xml", "locator": "p[1]",
+                    "span": {"start": 0, "end": len(raw)},
+                    "text": f"{doc['format']} {len(raw)}",
+                    "context": "prose", "role": "body"}]}
+        reply = {"jsonrpc": "2.0", "id": id_,
+                 "result": {"results": [dict(entry, document=doc["id"])]}}
+        if "reply_size" in script:
+            send_sized(reply, script["reply_size"])
+        else:
+            send(reply)
     elif id_ is not None:
         error(id_, -32601, "method-not-found")

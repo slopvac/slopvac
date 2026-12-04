@@ -34,16 +34,17 @@ use serde_json::Value;
 
 use crate::budget::RunBudget;
 use crate::error::{PluginError, StartError};
-use crate::frame::{FrameError, encode_frame, read_frame_with};
+use crate::frame::{FrameError, frame_header, read_frame_with};
 use crate::hooks::parse_error_object;
+use crate::in_flight::{InFlightBudget, Reservation};
 use crate::launch::Launcher;
 use crate::messages::host::{self as messages, HostPhrase, HostText};
 use crate::process::{Group, Leader, TableSource, Teardown};
 use crate::protocol::{
     CancelParams, FEATURE_DOCUMENT_PATH, HookDecl, HookKind, HostCapabilities, HostInfo,
     HostLimits, InitializeParams, InitializeResult, InitializedParams, MIN_PROTOCOL_VERSION,
-    NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId, encode,
-    method,
+    NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId,
+    encode_capped, method,
 };
 use crate::run_copy::RunCopy;
 use crate::strict;
@@ -144,8 +145,9 @@ impl Default for RunCaps {
     }
 }
 
-/// Test seam: called by the standard error reader with the plugin's running
-/// byte count, after each read and before the read is charged.
+/// Test seam: called with a number. The standard error reader passes the plugin's running
+/// byte count, after each read and before the read is charged; the reply seam passes a
+/// request id.
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct ReadHook(Arc<dyn Fn(u64) + Send + Sync>);
@@ -173,6 +175,12 @@ impl DrainHook {
     /// Wrap `f`.
     pub fn new(f: impl Fn() + Send + Sync + 'static) -> Self {
         Self(Arc::new(f))
+    }
+
+    /// Run the hook.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn call(&self) {
+        (self.0)();
     }
 }
 
@@ -220,6 +228,12 @@ pub struct HostConfig {
     /// Whole-run budget. Clones of one config share it, so every plugin
     /// started from them draws on the same counters.
     pub budget: Arc<RunBudget>,
+    /// Test seam: the in-flight budget for binary requests (plugin-protocol.md section 5.5.6).
+    /// The default is the one budget of the process, [`InFlightBudget::host`]. A production
+    /// build has no such field, so every plugin there draws on the host budget.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub binary_budget: Arc<InFlightBudget>,
     /// The program that starts each plugin on Unix.
     pub launcher: Launcher,
     /// What the debug log keeps of the plugin's standard error.
@@ -250,6 +264,17 @@ pub struct HostConfig {
     /// shutdown has failed the waiting requests; production code never sets it.
     #[doc(hidden)]
     pub release_hook: Option<DrainHook>,
+    /// Test seam: called by [`Plugin::binary_extract`] while it holds its in-flight
+    /// reservation, before it encodes the file. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub binary_reserved_hook: Option<DrainHook>,
+    /// Test seam: called by the reader with the id of a request once it has matched the reply
+    /// to that waiting request, just after it has stamped and queued the reply for the caller.
+    /// A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub reply_hook: Option<ReadHook>,
 }
 
 impl Default for HostConfig {
@@ -266,6 +291,8 @@ impl Default for HostConfig {
             timeouts: Timeouts::default(),
             caps: RunCaps::default(),
             budget: Arc::default(),
+            #[cfg(any(test, feature = "test-support"))]
+            binary_budget: InFlightBudget::host(),
             launcher: Launcher::CurrentExe,
             stderr_log: StderrLog::default(),
             process_table: None,
@@ -275,6 +302,10 @@ impl Default for HostConfig {
             drain_hook: None,
             shutdown_request_hook: None,
             release_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            binary_reserved_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            reply_hook: None,
         }
     }
 }
@@ -411,7 +442,7 @@ struct Shared {
     dead: Mutex<Option<PluginError>>,
     max_body: AtomicUsize,
     shutting_down: AtomicBool,
-    frames: Mutex<Option<Sender<Vec<u8>>>>,
+    frames: Mutex<Option<Sender<Outgoing>>>,
     stderr: Mutex<VecDeque<u8>>,
     stderr_done: Receiver<()>,
     /// Disconnects when the standard output reader has ended.
@@ -422,6 +453,8 @@ struct Shared {
     drain_hook: Option<DrainHook>,
     shutdown_request_hook: Option<DrainHook>,
     release_hook: Option<DrainHook>,
+    #[cfg(any(test, feature = "test-support"))]
+    reply_hook: Option<ReadHook>,
     /// The end that failed the waiting requests during shutdown. Set and read under the
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
@@ -559,6 +592,15 @@ impl Shared {
         self.tear_down_after_exit();
     }
 
+    /// A write to standard input failed: the plugin closed it, or the pipe broke. Outside
+    /// shutdown that ends the connection as the end of standard output does, kill included,
+    /// and an end already recorded stays. During shutdown `Plugin::shutdown` owns the end.
+    fn on_write_failed(&self) {
+        if !self.shutting_down.load(Ordering::SeqCst) {
+            self.on_stream_end();
+        }
+    }
+
     /// A frame has started, stopped short and stayed silent for `limit`,
     /// with no request in flight (plugin-protocol.md section 6.3). Inside a
     /// request the request's deadline covers the silence.
@@ -600,6 +642,12 @@ impl Shared {
         match lock(&self.pending).remove(&id) {
             Some(p) => {
                 let _ = p.reply.try_send((Instant::now(), reply));
+                // After the queue: a test that sees the id knows the stamped reply waits for the
+                // caller.
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(hook) = &self.reply_hook {
+                    (hook.0)(id);
+                }
                 Ok(true)
             }
             None => unmatched(unsolicited),
@@ -877,13 +925,26 @@ impl Conn {
         lock(&self.shared.dead).clone()
     }
 
+    /// Encode `msg`, capped at the negotiated limit, and queue it for the writer.
     fn send_frame<T: Serialize>(&self, msg: &T, deadline: Instant) -> Result<(), PluginError> {
-        let bytes = encode(msg)?;
+        let body = self.encode_body(msg)?;
+        self.send_body(Outgoing::new(body), deadline)
+    }
+
+    /// Serialize `msg` into a buffer that stops at the negotiated limit (section 5.5.6).
+    fn encode_body<T: Serialize>(&self, msg: &T) -> Result<Vec<u8>, PluginError> {
         let max = self.shared.max_body.load(Ordering::SeqCst);
-        if bytes.len() > max {
+        encode_capped(msg, max, 0)
+    }
+
+    /// Queue one frame for the writer, only when its body as serialized fits the negotiated
+    /// limit: the final gate of section 5.5.6.
+    fn send_body(&self, frame: Outgoing, deadline: Instant) -> Result<(), PluginError> {
+        let max = self.shared.max_body.load(Ordering::SeqCst);
+        if frame.body.len() > max {
             return Err(PluginError::MessageTooLarge(
                 HostText::BytesExceed {
-                    bytes: bytes.len(),
+                    bytes: frame.body.len(),
                     max,
                 }
                 .to_string(),
@@ -894,7 +955,7 @@ impl Conn {
                 .dead()
                 .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())));
         };
-        match tx.send_deadline(encode_frame(&bytes), deadline) {
+        match tx.send_deadline(frame, deadline) {
             Ok(()) => Ok(()),
             Err(crossbeam_channel::SendTimeoutError::Timeout(_)) => Err(self
                 .shared
@@ -933,15 +994,34 @@ impl Conn {
         timeout: Duration,
         escalate: bool,
     ) -> Reply {
-        let id = match self
-            .ids
+        let id = self.allocate_id()?;
+        let deadline = Instant::now() + timeout;
+        self.send_request(id, method, deadline, escalate, None, || {
+            let body = self.encode_body(&Request::new(id, method, params))?;
+            Ok(Outgoing::new(body))
+        })
+    }
+
+    /// The next request id. Running out is a fatal host error (section 6.1).
+    fn allocate_id(&self) -> Result<RequestId, PluginError> {
+        self.ids
             .next_id()
             .and_then(|n| RequestId::new(n).ok_or(PluginError::RequestIdExhausted))
-        {
-            Ok(id) => id,
-            Err(e) => return Err(self.shared.fail(e)),
-        };
-        let deadline = Instant::now() + timeout;
+            .map_err(|e| self.shared.fail(e))
+    }
+
+    /// Register request `id`, send the frame that `build` makes for it, and wait for the reply
+    /// until `deadline`. With a `receipt`, the reply counts only once the frame is written by
+    /// the same deadline: a missed write tears the connection down (section 6.3).
+    fn send_request(
+        &self,
+        id: RequestId,
+        method: &str,
+        deadline: Instant,
+        escalate: bool,
+        receipt: Option<WriteReceipt>,
+        build: impl FnOnce() -> Result<Outgoing, PluginError>,
+    ) -> Reply {
         let (reply_tx, reply_rx) = bounded::<Stamped>(1);
         let (cancel_tx, cancel_rx) = bounded::<()>(1);
         {
@@ -960,12 +1040,21 @@ impl Conn {
                 },
             );
         }
-        let msg = Request::new(id, method, params);
-        if let Err(e) = self.send_frame(&msg, deadline) {
+        if let Err(e) = build().and_then(|frame| self.send_body(frame, deadline)) {
             lock(&self.shared.pending).remove(&id.get());
             return Err(e);
         }
-        match wait_for(&reply_rx, &cancel_rx, deadline) {
+        let wake = wait_for(&reply_rx, &cancel_rx, deadline);
+        // At the deadline and at an explicit cancel the write comes first (section 6.3). A write
+        // still blocked then ends with a kill now: a cancel frame would only queue behind it,
+        // and the cancel grace would keep the connection and the reservation past the hook
+        // timer.
+        let checked = receipt.as_ref().and_then(|r| r.at_wake(&wake, deadline));
+        if let Some(e) = checked.and_then(|state| self.write_failure(state)) {
+            lock(&self.shared.pending).remove(&id.get());
+            return Err(e);
+        }
+        let reply = match wake {
             Wake::Reply(r) => {
                 r.unwrap_or_else(|| Err(self.dead().unwrap_or(PluginError::Cancelled)))
             }
@@ -982,6 +1071,41 @@ impl Conn {
                     .to_string(),
                 ))
             }
+        };
+        match receipt {
+            Some(receipt) => {
+                let state = checked.unwrap_or_else(|| receipt.written_by(deadline));
+                self.confirm_written(state, reply)
+            }
+            None => reply,
+        }
+    }
+
+    /// `reply`, once the writer has finished the frame by the deadline (`state`). A plugin can
+    /// answer from the head of a request while the rest of its write blocks. The write stays
+    /// under the hook timer. A missed write tears the connection down, and a write that failed
+    /// leaves the closed connection's error. Either way the reservation goes back when the
+    /// caller drops the receipt.
+    fn confirm_written(&self, state: WriteState, reply: Reply) -> Reply {
+        match self.write_failure(state) {
+            None => reply,
+            Some(e) => reply.and(Err(e)),
+        }
+    }
+
+    /// The error for a binary frame that was not written by the deadline, if any. A missed
+    /// write kills the plugin as a timeout.
+    fn write_failure(&self, state: WriteState) -> Option<PluginError> {
+        match state {
+            WriteState::InTime => None,
+            WriteState::Missed => Some(
+                self.shared
+                    .fail(self.timeout(HostPhrase::WriteBlocked.as_static())),
+            ),
+            WriteState::Failed => Some(
+                self.dead()
+                    .unwrap_or_else(|| PluginError::Usage(HostPhrase::Closed.as_static().into())),
+            ),
         }
     }
 
@@ -1070,6 +1194,9 @@ pub struct Plugin {
     inflight_tx: Sender<()>,
     inflight_rx: Receiver<()>,
     timeouts: Timeouts,
+    pub(crate) binary_budget: Arc<InFlightBudget>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) binary_reserved_hook: Option<DrainHook>,
 }
 
 impl std::fmt::Debug for Plugin {
@@ -1096,6 +1223,39 @@ fn prespawn(
         }
     }
     Ok(launch)
+}
+
+/// The hooks of the reply that the host knows and calls, each checked against the manifest
+/// (section 4.3). A hook of an unknown or unused kind is ignored. The error is the detail of a
+/// `plugin-declaration-mismatch`.
+fn offered_hooks(
+    reply: &[HookDecl],
+    cfg: &HostConfig,
+    decl: &PluginDeclaration,
+) -> Result<Vec<HookDecl>, String> {
+    let mut hooks = Vec::new();
+    for h in reply {
+        let Some(kind) = HookKind::parse(&h.kind) else {
+            continue;
+        };
+        if !cfg.hook_kinds.contains(&kind) {
+            continue;
+        }
+        if !decl.hooks.iter().any(|d| h.within(d)) {
+            return Err(HostText::HookNotInManifest {
+                kind: h.kind.clone(),
+                id: h.id.clone(),
+            }
+            .to_string());
+        }
+        let mut offered = h.clone();
+        // Only a binary extractor defines `formats`; on any other kind the key is unknown.
+        if kind != HookKind::BinaryExtractor {
+            offered.formats.clear();
+        }
+        hooks.push(offered);
+    }
+    Ok(hooks)
 }
 
 fn check_reply(
@@ -1138,25 +1298,7 @@ fn check_reply(
             ));
         }
     }
-    let mut hooks = Vec::new();
-    for h in &caps.hooks {
-        let Some(kind) = HookKind::parse(&h.kind) else {
-            continue;
-        };
-        if !cfg.hook_kinds.contains(&kind) {
-            continue;
-        }
-        if !decl.hooks.contains(h) {
-            return Err(mismatch(
-                HostText::HookNotInManifest {
-                    kind: h.kind.clone(),
-                    id: h.id.clone(),
-                }
-                .to_string(),
-            ));
-        }
-        hooks.push(h.clone());
-    }
+    let hooks = offered_hooks(&caps.hooks, cfg, decl).map_err(mismatch)?;
     let out = |m: String| PluginError::OutputInvalid(messages::named(&spec.name, &m));
     let l = reply.limits;
     let max_msg = usize::try_from(l.max_message_bytes)
@@ -1305,12 +1447,21 @@ impl Plugin {
             cfg.timeouts.initialize,
         )?;
         let (inflight_tx, inflight_rx) = bounded(negotiated.max_in_flight);
+        // A production build always draws on the host budget (section 5.5.6: one budget of
+        // 64 MiB for the host); only a test build can hand a plugin another one.
+        #[cfg(any(test, feature = "test-support"))]
+        let binary_budget = Arc::clone(&cfg.binary_budget);
+        #[cfg(not(any(test, feature = "test-support")))]
+        let binary_budget = InFlightBudget::host();
         Ok(Self {
             conn,
             negotiated,
             inflight_tx,
             inflight_rx,
             timeouts: cfg.timeouts,
+            binary_budget,
+            #[cfg(any(test, feature = "test-support"))]
+            binary_reserved_hook: cfg.binary_reserved_hook.clone(),
         })
     }
 
@@ -1339,6 +1490,9 @@ impl Plugin {
     ///
     /// Only hooks the plugin offered are called. At most `maxInFlight`
     /// requests run at once; extra callers wait for a slot inside the deadline.
+    /// A `binary-extractor` hook is refused before anything is sent: its request goes
+    /// through [`binary_extract`](Self::binary_extract), which sizes and reserves it
+    /// (section 5.5.6) and checks the reply.
     ///
     /// # Errors
     /// Any [`PluginError`]. A timeout or protocol failure kills the plugin.
@@ -1347,6 +1501,15 @@ impl Plugin {
         reason = "the public signature takes the value, as it always did"
     )]
     pub fn call(&self, kind: HookKind, id: &str, params: Value) -> Result<Value, PluginError> {
+        if kind == HookKind::BinaryExtractor {
+            return Err(PluginError::Usage(
+                HostText::BinaryRawCall {
+                    name: self.name().to_owned(),
+                    id: id.to_owned(),
+                }
+                .to_string(),
+            ));
+        }
         self.call_with(kind, id, &params)
     }
 
@@ -1360,33 +1523,80 @@ impl Plugin {
         id: &str,
         params: &P,
     ) -> Result<Value, PluginError> {
-        if !self.offers(kind, id) {
-            return Err(PluginError::Usage(
-                HostText::HookNotOffered {
-                    name: self.name().to_owned(),
-                    kind: kind.as_str().to_owned(),
-                    id: id.to_owned(),
-                }
-                .to_string(),
-            ));
+        self.require_offered(kind, id)?;
+        let deadline = self.hook_deadline(kind);
+        let _slot = self.slot(deadline)?;
+        self.conn.request(
+            kind.method(),
+            Some(params),
+            deadline.saturating_duration_since(Instant::now()),
+            true,
+        )
+    }
+
+    /// [`call_with`](Self::call_with) for a request that the caller sized and built itself:
+    /// `frame` is request `id`, from [`request_id`](Self::request_id), and `deadline` is the
+    /// one the caller took from [`hook_deadline`](Self::hook_deadline) before it started. The
+    /// reply counts only once the writer has finished `frame`, which `receipt` reports, by the
+    /// same deadline.
+    ///
+    /// # Errors
+    /// Any [`PluginError`]. A timeout or protocol failure kills the plugin.
+    pub(crate) fn call_frame(
+        &self,
+        kind: HookKind,
+        hook: &str,
+        id: RequestId,
+        (frame, receipt): (Outgoing, WriteReceipt),
+        deadline: Instant,
+    ) -> Result<Value, PluginError> {
+        self.require_offered(kind, hook)?;
+        let _slot = self.slot(deadline)?;
+        self.conn
+            .send_request(id, kind.method(), deadline, true, Some(receipt), || {
+                Ok(frame)
+            })
+    }
+
+    /// Refuse a hook that the plugin did not offer.
+    pub(crate) fn require_offered(&self, kind: HookKind, id: &str) -> Result<(), PluginError> {
+        if self.offers(kind, id) {
+            return Ok(());
         }
+        Err(PluginError::Usage(
+            HostText::HookNotOffered {
+                name: self.name().to_owned(),
+                kind: kind.as_str().to_owned(),
+                id: id.to_owned(),
+            }
+            .to_string(),
+        ))
+    }
+
+    /// When a request of `kind` that starts now runs out of time (section 6.3).
+    pub(crate) fn hook_deadline(&self, kind: HookKind) -> Instant {
         let timeout = if kind == HookKind::Provider {
             self.timeouts.provider
         } else {
             self.timeouts.hook
         };
-        let start = Instant::now();
-        match self.inflight_tx.send_timeout((), timeout) {
-            Ok(()) => {}
-            Err(_) => return Err(self.conn.timeout(HostPhrase::NoSlot.as_static())),
+        Instant::now() + timeout
+    }
+
+    /// Wait until `deadline` for one of the `maxInFlight` request slots.
+    fn slot(&self, deadline: Instant) -> Result<Slot<'_>, PluginError> {
+        match self.inflight_tx.send_deadline((), deadline) {
+            Ok(()) => Ok(Slot(&self.inflight_rx)),
+            Err(_) => Err(self.conn.timeout(HostPhrase::NoSlot.as_static())),
         }
-        let _slot = Slot(&self.inflight_rx);
-        self.conn.request(
-            kind.method(),
-            Some(params),
-            timeout.saturating_sub(start.elapsed()),
-            true,
-        )
+    }
+
+    /// The id of the next request, for a request sized before it is built (section 5.5.6).
+    ///
+    /// # Errors
+    /// [`PluginError::RequestIdExhausted`] after the last id, which also shuts the plugin down.
+    pub(crate) fn request_id(&self) -> Result<RequestId, PluginError> {
+        self.conn.allocate_id()
     }
 
     /// Ask every pending request to stop, for example after a user interrupt.
@@ -1544,6 +1754,112 @@ impl Shutdown {
 
 struct Slot<'a>(&'a Receiver<()>);
 
+/// One frame for the writer: the header and the body apart, so the body is never copied, and
+/// for a binary request the [`Written`] half of its [`WriteReceipt`]: the writer gives the
+/// in-flight reservation back and signals the caller once the frame is written
+/// (plugin-protocol.md section 5.5.6, step 2).
+pub(crate) struct Outgoing {
+    header: Vec<u8>,
+    body: Vec<u8>,
+    written: Option<Written>,
+}
+
+impl Outgoing {
+    /// The frame for `body`, with no reservation and no caller that waits for its write.
+    pub(crate) fn new(body: Vec<u8>) -> Self {
+        Self {
+            header: frame_header(body.len()),
+            body,
+            written: None,
+        }
+    }
+
+    /// The frame for `body`, holding `held` until it is written, and the receipt the caller
+    /// waits on for the write (section 6.3: the hook timer governs the write too).
+    pub(crate) fn held(body: Vec<u8>, held: Reservation) -> (Self, WriteReceipt) {
+        let held = Arc::new(Mutex::new(Some(held)));
+        let (done_tx, done_rx) = bounded(1);
+        let frame = Self {
+            written: Some(Written {
+                held: Arc::clone(&held),
+                done: done_tx,
+            }),
+            ..Self::new(body)
+        };
+        (
+            frame,
+            WriteReceipt {
+                held,
+                done: done_rx,
+            },
+        )
+    }
+}
+
+/// The writer's half of a [`WriteReceipt`].
+struct Written {
+    held: Arc<Mutex<Option<Reservation>>>,
+    done: Sender<Instant>,
+}
+
+impl Written {
+    /// The frame is written: stamp the time, tell the caller, then give the reservation back.
+    /// The release takes the budget's lock, which every binary request shares, so a stamp
+    /// taken after it could make a write that finished in time look late.
+    fn finish(self) {
+        let _ = self.done.try_send(Instant::now());
+        lock(&self.held).take();
+    }
+}
+
+/// The caller's half of a binary frame: it learns when the writer finished the frame. Its drop
+/// gives the reservation back if the writer has not, so every return of the call releases it.
+pub(crate) struct WriteReceipt {
+    held: Arc<Mutex<Option<Reservation>>>,
+    done: Receiver<Instant>,
+}
+
+/// Whether the writer finished a binary frame by the hook deadline (section 6.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WriteState {
+    /// The writer finished the frame by the deadline.
+    InTime,
+    /// The frame was not written by the deadline.
+    Missed,
+    /// The write failed, so the connection is closed.
+    Failed,
+}
+
+impl WriteReceipt {
+    /// Wait until `deadline` for the writer to finish the frame. The writer's stamp alone
+    /// decides: a stamp that is already buffered when the caller looks still counts as missed
+    /// when it is later than `deadline`. Call it once: the writer reports only once.
+    fn written_by(&self, deadline: Instant) -> WriteState {
+        match self.done.recv_deadline(deadline) {
+            Ok(at) if at <= deadline => WriteState::InTime,
+            Ok(_) | Err(RecvTimeoutError::Timeout) => WriteState::Missed,
+            Err(RecvTimeoutError::Disconnected) => WriteState::Failed,
+        }
+    }
+
+    /// Whether the frame was written when `wake` ended the caller's wait, for the wakes that
+    /// the write decides: the deadline, and an explicit cancel, which finds the write as it
+    /// stands then. A reply leaves the write to [`written_by`](Self::written_by).
+    fn at_wake(&self, wake: &Wake, deadline: Instant) -> Option<WriteState> {
+        match wake {
+            Wake::Deadline => Some(self.written_by(deadline)),
+            Wake::Cancel => Some(self.written_by(Instant::now().min(deadline))),
+            Wake::Reply(_) | Wake::Late(_) => None,
+        }
+    }
+}
+
+impl Drop for WriteReceipt {
+    fn drop(&mut self) {
+        lock(&self.held).take();
+    }
+}
+
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
         let _ = self.0.try_recv();
@@ -1695,7 +2011,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
             teardown: group.teardown(),
         });
     };
-    let (frames_tx, frames_rx) = bounded::<Vec<u8>>(2 * cfg.max_in_flight + 4);
+    let (frames_tx, frames_rx) = bounded::<Outgoing>(2 * cfg.max_in_flight + 4);
     let (stderr_done_tx, stderr_done) = bounded::<()>(0);
     let (reader_done_tx, reader_done) = bounded::<()>(0);
     let (limits_ready, limits_rx) = bounded::<()>(1);
@@ -1717,6 +2033,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         drain_hook: cfg.drain_hook.clone(),
         shutdown_request_hook: cfg.shutdown_request_hook.clone(),
         release_hook: cfg.release_hook.clone(),
+        #[cfg(any(test, feature = "test-support"))]
+        reply_hook: cfg.reply_hook.clone(),
         released: Mutex::new(None),
         stderr_log: cfg.stderr_log,
         exit_timeout: cfg.timeouts.exit,
@@ -1739,17 +2057,30 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         cfg.caps.wall_clock,
         cfg.timeouts.stalled_frame,
     );
+    let writer = Arc::clone(&shared);
     thread::spawn(move || {
         let mut stdin = stdin;
-        for frame in frames_rx {
+        // Each frame goes once the writer writes it. A binary frame first gives its reservation
+        // back and tells its caller.
+        for frame in &frames_rx {
             if stdin
-                .write_all(&frame)
+                .write_all(&frame.header)
+                .and_then(|()| stdin.write_all(&frame.body))
                 .and_then(|()| stdin.flush())
                 .is_err()
             {
+                // The end is latched while the frame and its receipt still exist, so a caller
+                // that waits on the write finds that end, not a closed connection.
+                writer.on_write_failed();
                 break;
             }
+            if let Some(written) = frame.written {
+                written.finish();
+            }
         }
+        // After a failed write nothing more is sent: give back what is queued now. A later
+        // send finds the channel closed and its frame goes with the error.
+        frames_rx.try_iter().for_each(std::mem::drop);
     });
     {
         let shared = Arc::clone(&shared);
@@ -1852,5 +2183,46 @@ mod tests {
                 "round {round}: {wake:?}"
             );
         }
+    }
+
+    /// The writer stamps a binary frame when it finishes, and that stamp alone decides whether
+    /// the write was in time (section 6.3). A caller that checks late finds the receipt already
+    /// buffered, so a write finished after the deadline must still count as missed.
+    #[rstest::rstest]
+    #[case::before_the_deadline(false, WriteState::InTime)]
+    #[case::after_the_deadline(true, WriteState::Missed)]
+    fn the_write_stamp_decides_whether_a_buffered_receipt_was_in_time(
+        #[case] late: bool,
+        #[case] want: WriteState,
+    ) {
+        let budget = Arc::new(InFlightBudget::new(1024));
+        let (frame, receipt) = Outgoing::held(vec![0; 8], budget.reserve(8).unwrap());
+        let now = Instant::now();
+        let deadline = if late {
+            now.checked_sub(Duration::from_millis(1)).unwrap()
+        } else {
+            now + Duration::from_secs(60)
+        };
+        frame.written.unwrap().finish();
+        assert_eq!(receipt.written_by(deadline), want);
+    }
+
+    /// The writer stamps a binary frame before it gives the reservation back. The release
+    /// takes the budget's lock, which every binary request shares, so a stamp taken after it
+    /// can make a write that finished in time look late. Here the lock stays taken until the
+    /// stamp arrives.
+    #[test]
+    fn the_write_is_stamped_before_the_reservation_goes_back() {
+        let budget = Arc::new(InFlightBudget::new(1024));
+        let (frame, receipt) = Outgoing::held(vec![0; 8], budget.reserve(8).unwrap());
+        let written = frame.written.unwrap();
+        let busy = budget.hold_lock();
+        let writer = std::thread::spawn(move || written.finish());
+        let stamped = receipt.done.recv_timeout(Duration::from_secs(20));
+        drop(busy);
+        writer.join().unwrap();
+        assert!(stamped.is_ok(), "the stamp waited for the budget's lock");
+        drop(receipt);
+        assert_eq!(budget.held(), 0, "the reservation came back");
     }
 }

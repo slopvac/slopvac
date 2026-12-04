@@ -54,6 +54,7 @@ semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+slopvac-extract.workspace = true
 slopvac-fs.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true

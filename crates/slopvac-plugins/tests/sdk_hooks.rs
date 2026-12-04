@@ -87,10 +87,7 @@ fn spec(py: PathBuf, root: &Path) -> PluginSpec {
             network: false,
             hooks: HOOKS
                 .iter()
-                .map(|(kind, id)| HookDecl {
-                    kind: (*kind).into(),
-                    id: (*id).into(),
-                })
+                .map(|(kind, id)| HookDecl::new(*kind, *id))
                 .collect(),
             features: FeatureSet::default(),
         },

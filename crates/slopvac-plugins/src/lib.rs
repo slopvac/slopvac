@@ -23,6 +23,7 @@
 mod add;
 pub mod api;
 pub mod apply;
+mod binary;
 pub mod budget;
 mod cause;
 mod cli;
@@ -32,6 +33,7 @@ pub mod extract;
 pub mod frame;
 pub mod hooks;
 pub mod host;
+mod in_flight;
 pub mod index;
 pub mod launch;
 pub mod lock;
@@ -65,6 +67,7 @@ pub use host::{
     DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,
     StderrLog, Timeouts,
 };
+pub use in_flight::InFlightBudget;
 pub use manifest_head::ManifestHead;
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;

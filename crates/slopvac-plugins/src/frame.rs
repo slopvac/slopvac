@@ -156,11 +156,17 @@ pub fn read_frame_with<R: BufRead>(
     Ok(Some(body))
 }
 
+/// The header of a frame whose body has `len` bytes.
+#[must_use]
+pub fn frame_header(len: usize) -> Vec<u8> {
+    // ast-grep-ignore: user-text-literal
+    format!("Content-Length: {len}\r\n\r\n").into_bytes()
+}
+
 /// Encode one frame.
 #[must_use]
 pub fn encode_frame(body: &[u8]) -> Vec<u8> {
-    // ast-grep-ignore: user-text-literal
-    let mut out = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+    let mut out = frame_header(body.len());
     out.extend_from_slice(body);
     out
 }

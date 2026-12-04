@@ -77,7 +77,7 @@ fn init_error(numeric: i64, label: &str) -> PluginError {
 
 #[rstest]
 #[case::plugin_range_claims_the_version_label(-32060, "protocol-version-unsupported")]
-#[case::host_reserved_claims_the_version_label(-32010, "protocol-version-unsupported")]
+#[case::host_reserved_claims_the_version_label(-32012, "protocol-version-unsupported")]
 fn h5b_an_initialize_error_with_another_number_is_not_a_version_refusal(
     #[case] numeric: i64,
     #[case] label: &str,

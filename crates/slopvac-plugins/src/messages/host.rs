@@ -452,6 +452,51 @@ pub(crate) enum HostText {
         /// The document id.
         id: String,
     },
+    /// A binary document does not fit a message once it is base64-encoded (section 5.5.6).
+    #[code("plugins-api-binary-too-large")]
+    #[text(
+        "a binary document of {length} bytes needs {needed} bytes, over the message limit of {max}"
+    )]
+    BinaryTooLarge {
+        /// The decoded length of the file.
+        #[count]
+        length: u64,
+        /// The size of the request with the encoded file.
+        #[count]
+        needed: u64,
+        /// The negotiated limit.
+        #[count]
+        max: u64,
+    },
+    /// A binary extractor was asked for a format it did not declare (section 5.5.1).
+    #[code("plugins-api-format-not-declared")]
+    #[text("{name}: hook binary-extractor/{id} does not read format `{format}`")]
+    FormatNotDeclared {
+        /// Plugin name.
+        name: String,
+        /// The hook id.
+        id: String,
+        /// The format id.
+        format: String,
+    },
+    /// The raw [`Plugin::call`](crate::Plugin::call) was asked for a binary extractor, whose
+    /// request only [`Plugin::binary_extract`](crate::Plugin::binary_extract) sizes, reserves
+    /// and checks (section 5.5.6).
+    #[code("plugins-api-binary-raw-call")]
+    #[text("{name}: call hook binary-extractor/{id} through `binary_extract`, not the raw `call`")]
+    BinaryRawCall {
+        /// Plugin name.
+        name: String,
+        /// The hook id.
+        id: String,
+    },
+    /// A binary extractor error lacks the data its code requires (section 5.5.4).
+    #[code("plugins-api-binary-error-data")]
+    #[text("the `{code}` error lacks its required data")]
+    BinaryErrorData {
+        /// The reported code.
+        code: String,
+    },
     /// A document could not be encoded.
     #[code("plugins-api-encode-document")]
     #[text("cannot encode a document: {error}")]
@@ -752,6 +797,20 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-closed")]
     #[text("plugin is closed")]
     Closed,
+    /// A binary result entry carries an error next to an outcome, segments or skipped content.
+    #[code("plugins-api-binary-entry-mixed")]
+    #[text("a binary result entry holds an error and a result")]
+    BinaryEntryMixed,
+    /// A binary result entry sends the host notice `extract-unsupported` as an error, which
+    /// section 5.5.4 forbids.
+    #[code("plugins-api-binary-error-notice")]
+    #[text("a binary result entry sends the extract-unsupported notice as an error")]
+    BinaryErrorNotice,
+    /// A `binary-extractor` hook declaration lacks a nonempty list of distinct formats
+    /// (section 5.5.1).
+    #[code("plugins-api-binary-formats-shape")]
+    #[text("a binary-extractor hook must list its formats, at least one and each once")]
+    BinaryFormatsShape,
     /// The plugin handle was dropped.
     #[code("plugins-host-dropped")]
     #[text("plugin dropped")]
@@ -1540,6 +1599,35 @@ mod tests {
                 "document `d` exceeds the message limit",
             ),
             (
+                HostText::BinaryTooLarge {
+                    length: 3,
+                    needed: 9,
+                    max: 8,
+                },
+                "a binary document of 3 bytes needs 9 bytes, over the message limit of 8",
+            ),
+            (
+                HostText::FormatNotDeclared {
+                    name: s("p"),
+                    id: s("h"),
+                    format: s("docx"),
+                },
+                "p: hook binary-extractor/h does not read format `docx`",
+            ),
+            (
+                HostText::BinaryRawCall {
+                    name: s("p"),
+                    id: s("h"),
+                },
+                "p: call hook binary-extractor/h through `binary_extract`, not the raw `call`",
+            ),
+            (
+                HostText::BinaryErrorData {
+                    code: s("extract-budget"),
+                },
+                "the `extract-budget` error lacks its required data",
+            ),
+            (
                 HostText::EncodeDocument { error: s("e") },
                 "cannot encode a document: e",
             ),
@@ -1736,6 +1824,18 @@ mod tests {
                 "a standard error line, withheld because it can quote the document",
             ),
             (HostPhrase::WriteBlocked, "the write to the plugin blocked"),
+            (
+                HostPhrase::BinaryEntryMixed,
+                "a binary result entry holds an error and a result",
+            ),
+            (
+                HostPhrase::BinaryErrorNotice,
+                "a binary result entry sends the extract-unsupported notice as an error",
+            ),
+            (
+                HostPhrase::BinaryFormatsShape,
+                "a binary-extractor hook must list its formats, at least one and each once",
+            ),
             (HostPhrase::NoSlot, "no request slot became free"),
             (HostPhrase::Unknown, "unknown"),
             (HostPhrase::MissingPipes, "missing pipes"),
