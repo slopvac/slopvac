@@ -87,7 +87,7 @@ pub enum PackKind {
     Code,
 }
 
-/// A path inside a pack: relative, with forward slashes and no `..` segment. A glob is allowed.
+/// A path inside a plugin: relative, with forward slashes and no `..` segment. A glob is allowed.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, JsonSchema)]
 // The pattern refuses what `PackPath::parse` refuses: a leading `/`, a drive letter, a backslash
 // anywhere and a `..` segment. Negated classes stand for "any character", newline included,
@@ -136,7 +136,7 @@ impl fmt::Display for PackPath {
     }
 }
 
-/// A list of pack paths with no repeats.
+/// A list of plugin paths with no repeats.
 #[derive(JsonSchema)]
 // Schema only. The reader checks the repeats itself in `Obj::strings`.
 #[schemars(with = "Vec<PackPath>", extend("uniqueItems" = true))]
@@ -240,12 +240,12 @@ impl Provides {
     }
 }
 
-/// A pack this pack needs.
+/// A plugin this plugin needs.
 #[derive(Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(transform = x_extensions)]
 #[non_exhaustive]
 pub struct Requirement {
-    /// The required pack.
+    /// The required plugin.
     pub id: PackId,
     /// The versions that satisfy the requirement.
     #[schemars(with = "VersionRequest")]
@@ -523,7 +523,7 @@ pub struct Manifest {
     /// built-in plugin.
     #[schemars(transform = plugin_id)]
     pub id: PackId,
-    /// Pack version.
+    /// Plugin version.
     #[schemars(with = "String", transform = semver)]
     pub version: Version,
     /// Plugin extension API the plugin was written for. A host that implements a lower version
@@ -542,7 +542,7 @@ pub struct Manifest {
     /// Home page URI.
     #[schemars(url, transform = absent_not_null)]
     pub homepage: Option<String>,
-    /// Files the pack contributes.
+    /// Files the plugin contributes.
     pub provides: Provides,
     /// Plugins this plugin needs. The host resolves them before it loads this one.
     pub requires: Vec<Requirement>,
