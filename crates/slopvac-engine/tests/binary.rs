@@ -1148,7 +1148,7 @@ fn a_repeated_logical_name_lints_each_label_with_an_occurrence_suffix(
 #[rstest]
 #[case::suffix_last(
     &["a", "a", "a][2"],
-    &["drawio/P/node[a]", "drawio/P/node[a][2]", "drawio/P/node[a][2][2]"],
+    &["drawio/P/node[a]", "drawio/P/node[a][3]", "drawio/P/node[a][2]"],
 )]
 #[case::suffix_first(
     &["a][2", "a", "a"],

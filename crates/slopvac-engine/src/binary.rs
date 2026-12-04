@@ -998,6 +998,55 @@ mod tests {
         assert!(got.iter().all(|l| l.chars().count() <= 1024));
     }
 
+    #[test]
+    fn a_generated_suffix_never_takes_a_later_label_s_own_name() {
+        let names = ["X", "X", "X[2]"].map(str::to_owned);
+        assert_eq!(give_all(&names), ["X", "X[3]", "X[2]"]);
+    }
+
+    #[test]
+    fn a_shorter_cut_for_a_wider_suffix_skips_no_free_ordinal_of_a_name() {
+        // `long` repeats ten times: `[2]` to `[9]` follow its first 1021 characters, and
+        // `[10]` follows its first 1020, which spell `stem`.
+        let stem = "a".repeat(1020);
+        let long = format!("{stem}bb");
+        let mut names = vec![long.clone(); 10];
+        names.extend([stem.clone(), stem.clone()]);
+        let mut want = vec![long.clone()];
+        want.extend((2..10).map(|n| format!("{stem}b[{n}]")));
+        want.extend([format!("{stem}[10]"), stem.clone(), format!("{stem}[2]")]);
+        assert_eq!(give_all(&names), want);
+    }
+
+    /// The `(locator, text)` of each segment the built-in extractor reads from `bytes`, and
+    /// none when it fails.
+    fn diagram_png_segments(format: BinaryFormat, bytes: &[u8]) -> Vec<(String, String)> {
+        let Reply::Read(extraction) = DiagramPng.extract(format, bytes) else {
+            return Vec::new();
+        };
+        extraction
+            .segments
+            .into_iter()
+            .map(|s| (s.locator, s.text))
+            .collect()
+    }
+
+    #[rstest::rstest]
+    #[case::itxt(include_bytes!(
+        "../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png"
+    ))]
+    #[case::ztxt(include_bytes!(
+        "../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2018.8-ztxt-hello.png"
+    ))]
+    fn a_plantuml_png_segment_holds_exactly_its_label_text(#[case] bytes: &[u8]) {
+        let want = [
+            ("plantuml.sequence/message[Alice -> Bob]", "Hello there"),
+            ("plantuml.sequence/note[note]", "A note"),
+        ]
+        .map(|(l, t)| (l.to_owned(), t.to_owned()));
+        assert_eq!(diagram_png_segments(BinaryFormat::PlantumlPng, bytes), want);
+    }
+
     /// Distinct names of 1024 characters that share all but their last three, each given
     /// twice, so every repeat competes for the same cut stem.
     fn long_names_given_twice() -> Vec<String> {
@@ -1033,17 +1082,24 @@ mod tests {
 
     proptest::proptest! {
         #[test]
-        fn each_locator_is_unique_and_a_free_name_is_kept(
+        fn each_locator_is_unique_and_each_first_name_is_kept(
             names in proptest::collection::vec("x(\\[[1-3]\\]){0,2}", 0..40),
         ) {
             let got = give_all(&names);
             proptest::prop_assert_eq!(&got, &give_all(&names));
-            let mut seen = HashSet::new();
+            let originals: HashSet<&String> = names.iter().collect();
+            let mut firsts = HashSet::new();
+            let mut given = HashSet::new();
             for (name, locator) in names.iter().zip(&got) {
-                if !seen.contains(name) {
+                if firsts.insert(name) {
                     proptest::prop_assert_eq!(locator, name);
+                } else {
+                    proptest::prop_assert!(
+                        !originals.contains(locator),
+                        "a repeat of {} takes the name {}", name, locator
+                    );
                 }
-                proptest::prop_assert!(seen.insert(locator), "{} given twice", locator);
+                proptest::prop_assert!(given.insert(locator), "{} given twice", locator);
             }
         }
     }
