@@ -90,6 +90,34 @@ def test_required_vale_refuses_an_incomplete_run(tmp_path: Path) -> None:
     assert "stale" not in result.stderr
 
 
+# Vale 3.27 that cannot report its resolved configuration, a note on the whole run
+# (vale.py:168), and returns invalid alerts for the first document only, a note on that
+# document (vale.py:261).
+_MIXED_RUN = """case "$*" in
+--version) echo "vale version 3.27.0" ;;
+*ls-config*) echo "stub vale: no config" >&2; exit 1 ;;
+*--output=JSON*)
+  for arg; do
+    case "$arg" in *.md) printf '{"%s": "not a list"}' "$arg"; exit 0 ;; esac
+  done ;;
+esac"""
+
+
+def test_a_run_wide_note_leaves_every_document_unchecked(tmp_path: Path) -> None:
+    """The reviewer's case: a note on one document must not hide a note on the run."""
+    fixture = GENERATOR.parent / "vocabulary-parity.json"
+    names = [
+        d["name"] for d in json.loads(fixture.read_text(encoding="utf-8"))["documents"]
+    ]
+    assert len(names) >= 2
+    result = _check(_stub(tmp_path, _MIXED_RUN), require=True)
+    assert result.returncode != 0, result.stdout
+    listed = result.stderr.split("unchecked: ", 1)[1].split(". Cause: ", 1)[0]
+    assert listed.split(", ") == names
+    assert "could not report its resolved configuration" in result.stderr
+    assert f"Vale returned invalid alerts for {names[0]}." in result.stderr
+
+
 def test_an_incomplete_run_cannot_pass_a_fixture_without_findings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
