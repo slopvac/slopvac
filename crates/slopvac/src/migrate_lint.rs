@@ -56,26 +56,44 @@ fn lint_error(err: CliError) -> Error {
     Error::Lint(err.report_message.unwrap_or(err.message))
 }
 
-impl Configure for MigrateConfigure {
-    fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
-        let loaded = match config {
+impl MigrateConfigure {
+    /// The config of `dir`, from `config`, its text, with everything it extends.
+    fn loaded(dir: &Path, config: Option<&str>) -> Result<LoadedConfig, Error> {
+        match config {
             Some(text) => slopvac_config::load_text(
                 &dir.join(CONFIG_NAME),
                 CONFIG_NAME,
                 text.to_owned(),
                 lint_settings::presets(),
             )
-            .map_err(|e| lint_error(config_error(&e, dir)))?,
-            None => LoadedConfig::without_files(dir.to_owned()),
-        };
-        // The comparison loads no synced plugin, so it cannot resolve genres, styles and rules
-        // as a lint run with the plugins that this config lists does. It stops as incomplete
-        // instead of reading the documents with the core packs alone. This runs before the
-        // checks below, which would read a plugin's category or rule as unknown.
-        let plugins = RunPlugins::of(Some(&loaded)).map_err(lint_error)?;
-        if !plugins.is_empty() {
-            return Err(slopvac_migrate::plugins_not_loaded(CONFIG_NAME));
+            .map_err(|e| lint_error(config_error(&e, dir))),
+            None => Ok(LoadedConfig::without_files(dir.to_owned())),
         }
+    }
+}
+
+impl Configure for MigrateConfigure {
+    fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error> {
+        let loaded = Self::loaded(root, config)?;
+        // A lint run loads the plugins that its root config lists (config.md, section 1.3.1),
+        // and the comparison loads none, so it cannot resolve genres, styles and rules as that
+        // run does. It stops as incomplete instead of reading the documents with the core packs
+        // alone. A nested config's list does not count, since lint reads plugins from the run
+        // root only.
+        let plugins = RunPlugins::of(Some(&loaded)).map_err(lint_error)?;
+        if plugins.is_empty() {
+            return Ok(());
+        }
+        // The file that supplied the list: the root config, or a file it extends.
+        let file = loaded
+            .project_setting(&["plugins"])
+            .and_then(|s| lint_settings::redacted(&s.source, root).file)
+            .unwrap_or_else(|| CONFIG_NAME.to_owned());
+        Err(slopvac_migrate::plugins_not_loaded(&file))
+    }
+
+    fn load<'a>(&'a self, dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
+        let loaded = Self::loaded(dir, config)?;
         // Unknown rule ids only warn in `slopvac lint`, so they do not stop the comparison.
         lint_settings::validate(&loaded, &self.rules).map_err(lint_error)?;
         // The genre of a document follows its content, and the settings follow the genre, so

@@ -203,7 +203,8 @@ pub(crate) enum MigrateText {
     #[code("migrate-lint-document-failed")]
     #[text("{label}: {detail}")]
     LintDocumentFailed { label: String, detail: String },
-    /// A config of the comparison lists synced plugins, which the comparison does not load.
+    /// The root config of the comparison lists synced plugins, which the comparison does not
+    /// load. `file` is the config file that supplied the list.
     #[code("migrate-lint-plugins-not-loaded")]
     #[text(
         "{file}: the comparison does not load the synced plugins that this config lists, so \
@@ -947,9 +948,10 @@ pub fn io_failed(place: &str, reason: &str) -> (&'static str, String) {
     (message.code(), slopvac_messages::render(&message))
 }
 
-/// The lint failure for a config of the comparison that lists synced plugins, which the
+/// The lint failure for a comparison whose root config lists synced plugins, which the
 /// comparison does not load, so it cannot read the documents as `slopvac lint` does. `file`
-/// names the config. The text is not escaped, so migrate escapes it at output.
+/// names the config file that supplied the list: the root config or a file it extends. The
+/// text is not escaped, so migrate escapes it at output.
 #[must_use]
 pub fn plugins_not_loaded(file: &str) -> Error {
     Error::Lint(

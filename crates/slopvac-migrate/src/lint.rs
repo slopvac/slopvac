@@ -59,6 +59,19 @@ pub type SettingsOf<'a> = Box<dyn Fn(&Path, &str) -> Result<DocumentSettings, Er
 /// The CLI implements it over its own resolver, so migrate and lint share one bridge from a
 /// config to the engine.
 pub trait Configure {
+    /// Check the config of `root`, the comparison root, before any document is read. A lint
+    /// run takes its whole-run settings, such as its plugin set, from its root config, so the
+    /// check runs on every comparison, even when each document has a nearer config.
+    ///
+    /// `config` is the text of `root/slopvac.toml` on the side being compared, or `None`
+    /// when the root has no config.
+    ///
+    /// # Errors
+    /// [`Error::Lint`] when the comparison cannot read the project as a lint run from `root`
+    /// does, such as a root config that lists synced plugins, which the comparison does not
+    /// load.
+    fn check_root(&self, root: &Path, config: Option<&str>) -> Result<(), Error>;
+
     /// Load the config of `dir` and return the settings of each document under it.
     ///
     /// `config` is the text of `dir/slopvac.toml`. With `None`, the documents of `dir` take
@@ -73,7 +86,9 @@ pub trait Configure {
 /// Lints the Markdown and MDX documents of a project with the engine.
 ///
 /// Each document takes the settings of the nearest `slopvac.toml` at or below the project
-/// root, through [`Configure`]. A config in the overlay replaces the one on disk, so the
+/// root, through [`Configure`]. Before any document, [`Configure::check_root`] checks the
+/// root config, whose whole-run settings hold for every document. A config in the overlay
+/// replaces the one on disk, so the
 /// before side reads what each 2.x config meant and the after side reads the migrated
 /// configs. A document in the overlay replaces its text on disk the same way, so the before
 /// side reads each 2.x directive under its 3.0 id. Files under
@@ -275,6 +290,10 @@ impl Linter for EngineLinter {
                 slot.insert(text);
             }
         }
+        // The root config sets what holds for the whole run, whichever config each document
+        // takes its settings from.
+        let root_config = configs.get(&base.join(CONFIG_NAME)).map(String::as_str);
+        self.configure.check_root(&base, root_config)?;
         let mut docs = Vec::new();
         for (file, kind) in found.docs {
             let path = canonical(&file);
