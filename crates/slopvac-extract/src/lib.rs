@@ -42,7 +42,8 @@ mod validate;
 
 pub use budget::{
     BudgetName, MAX_BUDGET_LIMIT, MAX_ESCAPED_LOCATOR_CHARS, MAX_IN_FLIGHT_BYTES,
-    MAX_LOCATOR_CHARS, MAX_PART_CHARS, MAX_SEGMENTS, MAX_TEXT_BYTES, OtherBudget,
+    MAX_LOCATOR_CHARS, MAX_MEDIA_TYPE_CHARS, MAX_PART_CHARS, MAX_ROLE_CHARS, MAX_SEGMENTS,
+    MAX_TEXT_BYTES, OtherBudget,
 };
 pub use detect::{
     Detection, Evidence, MainContentType, NameClass, PngProbe, Signature, ZipProbe, classify_name,
