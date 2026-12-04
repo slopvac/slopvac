@@ -13,6 +13,7 @@ mod common;
 use std::io::{Cursor, Write};
 
 use common::{category, engine, rule, ruleset, settings, tokens};
+use rstest::rstest;
 use serde_json::json;
 use slopvac_engine::{
     BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason,
@@ -880,97 +881,107 @@ fn an_excalidraw_png_lints_its_text_element_with_its_origin() {
     assert_eq!((origin.range().start(), origin.range().end()), (0, 4));
 }
 
-#[test]
-fn a_plantuml_png_lints_its_message_and_note_whatever_its_chunk_type() {
+#[rstest]
+#[case::itxt(PLANTUML_ITXT)]
+#[case::ztxt(PLANTUML_ZTXT)]
+fn a_plantuml_png_lints_its_message_and_note_whatever_its_chunk_type(#[case] bytes: &[u8]) {
     let rules = [
-        tokens("greet", "Hello", &json!({})),
-        tokens("note", "note", &json!({})),
+        tokens("greet", "Hello there", &json!({})),
+        tokens("note", "A note", &json!({})),
     ];
-    for (name, bytes) in [("itxt", PLANTUML_ITXT), ("ztxt", PLANTUML_ZTXT)] {
-        let (doc, _) = engine(&rules)
-            .lint_binary(&BinaryInput::new("figure.png", bytes))
-            .unwrap();
-        assert_eq!(doc.unchecked.len(), 0, "{name}: {:?}", doc.unchecked);
-        assert_eq!(
-            labelled(&doc),
-            [
-                (
-                    "plantuml.sequence/message[Alice -> Bob]".to_owned(),
-                    "s1".to_owned(),
-                    0,
-                    5
-                ),
-                (
-                    "plantuml.sequence/note[note]".to_owned(),
-                    "s2".to_owned(),
-                    2,
-                    6
-                ),
-            ],
-            "{name}"
-        );
-        assert_eq!(doc.words, 4, "{name}: Hello there, A note");
-    }
+    let (doc, _) = engine(&rules)
+        .lint_binary(&BinaryInput::new("figure.png", bytes))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(
+        labelled(&doc),
+        [
+            (
+                "plantuml.sequence/message[Alice -> Bob]".to_owned(),
+                "s1".to_owned(),
+                0,
+                11
+            ),
+            (
+                "plantuml.sequence/note[note]".to_owned(),
+                "s2".to_owned(),
+                0,
+                6
+            ),
+        ]
+    );
+    let matched: Vec<_> = doc
+        .findings
+        .iter()
+        .map(|f| f.matched_text.as_str())
+        .collect();
+    assert_eq!(matched, ["Hello there", "A note"]);
+    assert_eq!(doc.words, 4, "Hello there, A note");
 }
 
-#[test]
-fn detection_names_each_diagram_png_by_suffix_or_by_sniffing() {
-    // A resolved stub takes the format over, so a finding from it proves the format.
-    let cases: [(&str, &[u8], BinaryFormat); 4] = [
-        (
-            "board.excalidraw.png",
-            EXCALIDRAW_SMILEY,
-            BinaryFormat::ExcalidrawPng,
-        ),
-        ("figure.png", EXCALIDRAW_SMILEY, BinaryFormat::ExcalidrawPng),
-        ("figure.png", PLANTUML_ITXT, BinaryFormat::PlantumlPng),
-        ("figure.png", PLANTUML_ZTXT, BinaryFormat::PlantumlPng),
-    ];
-    for (path, bytes, format) in cases {
-        let engine = engine(&[dull()])
-            .with_resolved_binary_extractor(
-                format,
-                Box::new(Stub {
-                    formats: vec![format],
-                    reply: extracted(vec![segment("p[1]", "We leverage.")]),
-                }),
-            )
-            .unwrap();
-        let (doc, _) = engine.lint_binary(&BinaryInput::new(path, bytes)).unwrap();
-        assert_eq!(
-            origins(&doc),
-            [("s1".to_owned(), 3, 11)],
-            "{path} {format:?}"
-        );
-    }
+#[rstest]
+#[case::excalidraw_by_suffix(
+    "board.excalidraw.png",
+    EXCALIDRAW_SMILEY,
+    BinaryFormat::ExcalidrawPng
+)]
+#[case::excalidraw_by_sniffing("figure.png", EXCALIDRAW_SMILEY, BinaryFormat::ExcalidrawPng)]
+#[case::plantuml_itxt("figure.png", PLANTUML_ITXT, BinaryFormat::PlantumlPng)]
+#[case::plantuml_ztxt("figure.png", PLANTUML_ZTXT, BinaryFormat::PlantumlPng)]
+fn detection_names_each_diagram_png_by_suffix_or_by_sniffing(
+    #[case] path: &str,
+    #[case] bytes: &[u8],
+    #[case] format: BinaryFormat,
+) {
+    // A resolved stub takes the format over, so its segment proves the format.
+    let engine = engine(&[dull()])
+        .with_resolved_binary_extractor(format, stub_of(&[format], "We leverage."))
+        .unwrap();
+    let (doc, _) = engine.lint_binary(&BinaryInput::new(path, bytes)).unwrap();
+    assert_eq!(origins(&doc), [("s1".to_owned(), 3, 11)]);
 }
 
-#[test]
-fn two_plantuml_labels_of_one_logical_name_are_pinned_as_today() {
-    let source = "@startuml\nA -> B : hi\nA -> B : hi\n@enduml\n";
-    let bytes = png_with_text("plantuml", source);
-    let result = engine(&[dull()]).lint_binary(&BinaryInput::new("twice.png", &bytes));
-    let (doc, _) = result.unwrap();
-    // The validator refuses duplicate locators and marks the file unchecked.
+/// `leverage` is the word of the `dull` rule, so a linted label shows as a finding.
+const PLANTUML_ONCE: &str = "@startuml\nA -> B : leverage\n@enduml\n";
+const PLANTUML_TWICE: &str = "@startuml\nA -> B : leverage\nA -> B : leverage\n@enduml\n";
+const EXCALIDRAW_ONCE: &str =
+    r#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"leverage"}]}"#;
+const EXCALIDRAW_TWICE: &str = r#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"leverage"},{"id":"a","type":"text","text":"leverage"}]}"#;
+
+fn lint_dull(path: &str, bytes: &[u8]) -> Document {
+    engine(&[dull()])
+        .lint_binary(&BinaryInput::new(path, bytes))
+        .unwrap()
+        .0
+}
+
+#[rstest]
+#[case::plantuml("twice.png", "plantuml", PLANTUML_ONCE, PLANTUML_TWICE)]
+#[case::excalidraw(
+    "twice.excalidraw.png",
+    EXCALIDRAW_KEYWORD,
+    EXCALIDRAW_ONCE,
+    EXCALIDRAW_TWICE
+)]
+fn two_labels_of_one_logical_name_leave_the_file_unchecked_as_today(
+    #[case] path: &str,
+    #[case] keyword: &str,
+    #[case] once: &str,
+    #[case] twice: &str,
+) {
+    // Control: one such label lints, so the rule does match the label text.
+    let control = lint_dull(path, &png_with_text(keyword, once));
+    assert_eq!(control.unchecked.len(), 0, "{:?}", control.unchecked);
+    assert_eq!(control.findings.len(), 1);
+    assert_eq!(control.findings[0].matched_text, "leverage");
+
+    // Two labels of one logical name: the validator refuses the locators.
+    let doc = lint_dull(path, &png_with_text(keyword, twice));
     assert_eq!(
         codes(&doc.unchecked),
         [("extract-output-invalid", NoticeLevel::Warning)]
     );
-    assert_eq!(doc.findings.len(), 0);
-}
-
-#[test]
-fn two_excalidraw_elements_of_one_logical_name_are_pinned_as_today() {
-    let scene = r#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"x"},{"id":"a","type":"text","text":"y"}]}"#;
-    let bytes = png_with_text(EXCALIDRAW_KEYWORD, scene);
-    let result = engine(&[dull()]).lint_binary(&BinaryInput::new("dup.excalidraw.png", &bytes));
-    let (doc, _) = result.unwrap();
-    // The validator refuses duplicate locators and marks the file unchecked.
-    assert_eq!(
-        codes(&doc.unchecked),
-        [("extract-output-invalid", NoticeLevel::Warning)]
-    );
-    assert_eq!(doc.findings.len(), 0);
+    assert_eq!((doc.words, doc.findings.len()), (0, 0));
 }
 
 // --- Fix ---
