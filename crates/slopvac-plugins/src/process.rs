@@ -1179,8 +1179,9 @@ mod unix {
         }))
     }
 
-    /// Whether a row shows a process being released, for a state `X` row and
-    /// a state `Z` row with the released ids; `None` for any other row.
+    /// For a state `X` row, or a state `Z` row with the released ids, whether
+    /// its ids are well formed for a process that the kernel releases. `None`
+    /// for any other row.
     fn released(state: &str, parent: &str, group: &str) -> Option<bool> {
         const GONE: &str = "4294967295";
         if state.starts_with('X') {
