@@ -1082,33 +1082,84 @@ fn lint_dull(path: &str, bytes: &[u8]) -> Document {
         .0
 }
 
+/// A one-page draw.io file with a `leverage` node per entry of `ids`; `None` has no id.
+fn drawio_nodes(ids: &[Option<&str>]) -> String {
+    let cells: String = ids
+        .iter()
+        .map(|id| {
+            let id = id.map_or_else(String::new, |id| format!(r#" id="{id}""#));
+            format!(r#"<mxCell{id} value="leverage" vertex="1"/>"#)
+        })
+        .collect();
+    format!(
+        r#"<mxfile><diagram name="P"><mxGraphModel><root>{cells}</root></mxGraphModel></diagram></mxfile>"#
+    )
+}
+
 #[rstest]
-#[case::plantuml("twice.png", "plantuml", PLANTUML_ONCE, PLANTUML_TWICE)]
+#[case::drawio(
+    "twice.drawio.png",
+    "mxfile",
+    &drawio_nodes(&[Some("n")]),
+    &drawio_nodes(&[Some("n"), Some("n"), None]),
+    &["drawio/P/node[n]", "drawio/P/node[n][2]", "drawio/P/node[?]"],
+)]
+#[case::plantuml(
+    "twice.png",
+    "plantuml",
+    PLANTUML_ONCE,
+    PLANTUML_TWICE,
+    &["plantuml.sequence/message[A -> B]", "plantuml.sequence/message[A -> B][2]"],
+)]
 #[case::excalidraw(
     "twice.excalidraw.png",
     EXCALIDRAW_KEYWORD,
     EXCALIDRAW_ONCE,
-    EXCALIDRAW_TWICE
+    EXCALIDRAW_TWICE,
+    &["excalidraw/text[a]", "excalidraw/text[a][2]"],
 )]
-fn two_labels_of_one_logical_name_leave_the_file_unchecked_as_today(
+fn a_repeated_logical_name_lints_each_label_with_an_occurrence_suffix(
     #[case] path: &str,
     #[case] keyword: &str,
     #[case] once: &str,
     #[case] twice: &str,
+    #[case] want: &[&str],
 ) {
-    // Control: one such label lints, so the rule does match the label text.
+    let doc = lint_dull(path, &png_with_text(keyword, twice));
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(locators(&doc), want);
+    assert!(doc.findings.iter().all(|f| f.matched_text == "leverage"));
+
+    // The first label keeps its locator whether or not a repeat follows it.
     let control = lint_dull(path, &png_with_text(keyword, once));
     assert_eq!(control.unchecked.len(), 0, "{:?}", control.unchecked);
-    assert_eq!(control.findings.len(), 1);
-    assert_eq!(control.findings[0].matched_text, "leverage");
+    assert_eq!(locators(&control), want[..1]);
+}
 
-    // Two labels of one logical name: the validator refuses the locators.
-    let doc = lint_dull(path, &png_with_text(keyword, twice));
-    assert_eq!(
-        codes(&doc.unchecked),
-        [("extract-output-invalid", NoticeLevel::Warning)]
-    );
-    assert_eq!((doc.words, doc.findings.len()), (0, 0));
+#[rstest]
+#[case::suffix_last(
+    &["a", "a", "a][2"],
+    &["drawio/P/node[a]", "drawio/P/node[a][2]", "drawio/P/node[a][2][2]"],
+)]
+#[case::suffix_first(
+    &["a][2", "a", "a"],
+    &["drawio/P/node[a][2]", "drawio/P/node[a]", "drawio/P/node[a][3]"],
+)]
+#[case::suffix_between(
+    &["a", "a][2", "a"],
+    &["drawio/P/node[a]", "drawio/P/node[a][2]", "drawio/P/node[a][3]"],
+)]
+fn an_id_that_spells_a_suffix_takes_or_leaves_the_next_free_ordinal(
+    #[case] ids: &[&str],
+    #[case] want: &[&str],
+) {
+    let ids: Vec<_> = ids.iter().copied().map(Some).collect();
+    let bytes = png_with_text("mxfile", &drawio_nodes(&ids));
+    let first = lint_dull("hostile.drawio.png", &bytes);
+    assert_eq!(first.unchecked.len(), 0, "{:?}", first.unchecked);
+    assert_eq!(locators(&first), want);
+    let again = lint_dull("hostile.drawio.png", &bytes);
+    assert_eq!(locators(&again), locators(&first));
 }
 
 // --- Fix ---
