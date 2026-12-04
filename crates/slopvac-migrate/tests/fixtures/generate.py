@@ -635,10 +635,11 @@ def _qualified(
 
     def layer(src: dict, out: dict) -> None:
         if src.get("categories"):
-            # A category that 3.0 added, such as `terms`, has no 2.x name: it keeps its own,
-            # as `slopvac migrate` writes it (preserve_doc.rs, `Ctx::category`).
+            # A category that 3.0 added, such as `terms`, has no 2.x name: it is the core
+            # category of that id, qualified as `slopvac migrate` writes it (preserve_doc.rs,
+            # `Ctx::category`), since a bare name is ambiguous beside a plugin category.
             out["categories"] = {
-                categories.get(k, k): v for k, v in src["categories"].items()
+                categories.get(k, f"{PACK}:{k}"): v for k, v in src["categories"].items()
             }
         if src.get("rules"):
             kept = {
