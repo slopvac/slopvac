@@ -294,6 +294,15 @@ impl<'a> Opc<'a> {
     /// Read the part `name`, which must exist and have the content type `content_type`,
     /// compared ASCII case-insensitively.
     pub(crate) fn part(&mut self, name: &str, content_type: &str) -> Result<Part> {
+        let part = self.peek(name, content_type)?;
+        self.mark(name);
+        Ok(part)
+    }
+
+    /// Read the part `name` like [`Opc::part`], but leave it unread, so [`Opc::unread`]
+    /// still reports it unless [`Opc::mark`] marks it read later. A reader that must look
+    /// inside a part to decide whether it read all of it uses this.
+    pub(crate) fn peek(&mut self, name: &str, content_type: &str) -> Result<Part> {
         let declared = self.content_type(name).ok_or_else(broken)?;
         if !declared.eq_ignore_ascii_case(content_type) {
             return Err(broken());
@@ -301,13 +310,20 @@ impl<'a> Opc<'a> {
         let at = self.entry(name).ok_or_else(broken)?;
         let stored = self.package.name(at).ok_or_else(broken)?;
         let (data, is_stored) = self.package.data_span(at).ok_or_else(broken)?;
-        let bytes = self.raw(name)?.ok_or_else(broken)?;
+        let bytes = self.package.read_at(at)?;
         Ok(Part {
             name: String::from_utf8_lossy(stored).into_owned(),
             bytes,
             data,
             stored: is_stored,
         })
+    }
+
+    /// Mark the entry `name` read, so [`Opc::unread`] does not report it.
+    pub(crate) fn mark(&mut self, name: &str) {
+        if let Some(at) = self.entry(name) {
+            self.read.insert(at);
+        }
     }
 
     /// Read the main part of the package: the target of its `officeDocument` relationship,
@@ -395,6 +411,31 @@ pub(crate) fn elements(element: Element<'_>) -> impl Iterator<Item = Element<'_>
         Node::Element(e) => Some(e),
         Node::Text(_) => None,
     })
+}
+
+/// The part name that `rel` of `rels` names, checked to have the content type `expected`.
+/// An external target is never followed (`None`), and an unsafe one is malformed, because
+/// the type is one the reader reads. The content type is checked for every relationship,
+/// also one whose target an earlier relationship read, so a part cannot be read under one
+/// type and named under another.
+pub(crate) fn named(
+    opc: &Opc<'_>,
+    rels: &Relationships,
+    rel: &Relationship,
+    expected: &str,
+) -> std::result::Result<Option<String>, Failure> {
+    let name = match rels.target(rel) {
+        Target::Internal(name) => name,
+        Target::External => return Ok(None),
+        Target::Unsafe => return Err(broken().into()),
+    };
+    if !opc
+        .content_type(&name)
+        .is_some_and(|t| t.eq_ignore_ascii_case(expected))
+    {
+        return Err(broken().into());
+    }
+    Ok(Some(name))
 }
 
 /// The part name that the relative reference `target` names from the directory `dir`, or
