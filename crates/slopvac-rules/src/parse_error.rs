@@ -183,7 +183,7 @@ fn unknown(message: &str) -> Option<Unknown> {
 /// `toml` reports the span of the table it rejected, so the table is one that starts at
 /// `anchor` in the parser's spanned document, and the key is one of its members. The first such
 /// table, outer before inner, that has a member of the name gives the member's span. This runs
-/// only after [`toml`] has rejected the text, and it reads the parse that call made, so the text
+/// only after [`toml()`] has rejected the text, and it reads the parse that call made, so the text
 /// is not parsed again. It costs one walk that visits each table, array and member once.
 /// `None` when no such table holds the key.
 fn find_toml_key(
