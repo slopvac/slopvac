@@ -153,7 +153,7 @@ fn migrate_stops_as_incomplete_instead_of_using_the_core_genre() {
     );
 }
 
-/// A run over `legacy/` alone reads no config that lists a plugin, so its comparison
+/// The config of `legacy/`, the root of a run over it, lists no plugin, so its comparison
 /// completes.
 #[test]
 fn migrate_of_a_directory_whose_configs_list_no_plugin_completes() {
@@ -162,4 +162,97 @@ fn migrate_of_a_directory_whose_configs_list_no_plugin_completes() {
     let out = sandbox.run(&["migrate", "legacy"]);
 
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+/// The plugin list of the root config, with no `[[genres]]` block.
+const PLUGINS_ONLY: &str =
+    "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n";
+
+/// A plugin-free nested config that assigns `doc.md` the bare genre `security`.
+const NESTED_GENRES: &str =
+    "schema_version = 3\n\n[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"security\"\n";
+
+/// The comparison reports `listed` as the config whose plugins it does not load, exits 2 for
+/// a preview and for `--write`, and writes nothing.
+fn assert_stops_naming(sandbox: &Sandbox, listed: &str) {
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
+        let message = format!("{listed}: the comparison does not load the synced plugins");
+        // A longer path that ends in `listed`, such as `sub/slopvac.toml`, is another file.
+        assert!(
+            shown.contains(&message) && !shown.contains(&format!("/{message}")),
+            "{shown}"
+        );
+        assert!(!shown.contains("Findings:"), "{shown}");
+    }
+    assert_eq!(
+        fs::read_to_string(sandbox.project().join("legacy/slopvac.toml")).unwrap(),
+        CONFIG_2X
+    );
+}
+
+/// Lint takes its plugins from the run root, so a nested config's `[[plugins]]` list does not
+/// change the parent run, and the parent comparison completes.
+#[test]
+fn a_nested_plugin_list_does_not_stop_the_parent_comparison() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(&project.join("slopvac.toml"), "schema_version = 3\n");
+    write(&project.join("nested/slopvac.toml"), PLUGINS_ONLY);
+    write(&project.join("nested/notes.md"), "# Notes\n\nPlain text.\n");
+
+    let out = sandbox.run(&["migrate", "."]);
+
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+/// The root config lists the plugin and a plugin-free nested config holds the `[[genres]]`
+/// block, so no document takes the root config. Lint still loads the root's plugin and
+/// refuses the bare genre, so the comparison stops on the root config.
+#[test]
+fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(&project.join("slopvac.toml"), PLUGINS_ONLY);
+    fs::remove_file(project.join("doc.md")).unwrap();
+    write(&project.join("sub/slopvac.toml"), NESTED_GENRES);
+    write(&project.join("sub/doc.md"), DOC);
+
+    let lint = sandbox.run(&["lint", "--format", "json", "sub/doc.md"]);
+    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
+    assert!(
+        text(&lint).contains("pack-name-ambiguous"),
+        "{}",
+        text(&lint)
+    );
+
+    assert_stops_naming(&sandbox, "slopvac.toml");
+}
+
+/// The root config inherits its plugin list from an `extends` file, which lint honours, so the
+/// comparison stops and names the file that supplied the list.
+#[test]
+fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"shared/plugins.toml\"]\n\n[[genres]]\n\
+         files = [\"doc.md\"]\ngenre = \"security\"\n",
+    );
+    write(&project.join("shared/plugins.toml"), PLUGINS_ONLY);
+
+    let lint = sandbox.run(&["lint", "--format", "json", "doc.md"]);
+    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
+    assert!(
+        text(&lint).contains("pack-name-ambiguous"),
+        "{}",
+        text(&lint)
+    );
+
+    assert_stops_naming(&sandbox, "shared/plugins.toml");
 }
