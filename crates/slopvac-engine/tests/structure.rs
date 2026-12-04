@@ -418,3 +418,22 @@ fn explicit_exclusions_still_hide_raw_scoped_findings() {
     assert_eq!(lint(&e, "---\n# c\n### d\n---\n# One\n").findings.len(), 0);
     assert_eq!(lint(&e, "# One\n\n<!--\n#### x\n-->\n").findings.len(), 1);
 }
+
+#[test]
+fn a_rule_limited_to_a_text_type_reports_only_headings_of_that_type() {
+    // `### Open the file` is an imperative, so procedural; `### The file` is descriptive.
+    let text = "# One\n\nBody.\n\n### Open the file\n\nBody.\n\n# Two\n\n### The file\n";
+    let only = |text_type: &str| {
+        let doc = lint(
+            &engine(&[hierarchy(&json!({"text_type": text_type}))]),
+            text,
+        );
+        doc.findings
+            .iter()
+            .map(|f| f.matched_text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(only("procedural"), ["### Open the file"]);
+    assert_eq!(only("descriptive"), ["### The file"]);
+    assert_eq!(only("any").len(), 2);
+}

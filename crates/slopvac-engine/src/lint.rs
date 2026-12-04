@@ -29,7 +29,7 @@ use slopvac_model::{
 use slopvac_parse::{BlockKind, Document as Parsed, ParseError, parse_markdown, parse_mdx};
 use slopvac_rules::{LoadedRule, Match, MatchKind, RuleSet, Scope};
 use slopvac_terms::{Blocklist, TermSet};
-use slopvac_text::{TextError, TextType};
+use slopvac_text::{Sentence, TextError, TextType};
 
 use crate::capitalization::{self, SentenceCase};
 use crate::comments;
@@ -1638,6 +1638,15 @@ struct NearbyProse<'a> {
     analysis: &'a slopvac_diagrams::ProseAnalysis<'a>,
 }
 
+/// Whether the sentence at `at` is of the `wanted` text type. `any` limits nothing; any
+/// other type needs a sentence there, and the same type. Lexical and structure rules share it.
+fn has_text_type(wanted: TextType, sentences: Option<&[Sentence]>, at: usize) -> bool {
+    wanted == TextType::Any
+        || sentences
+            .and_then(|all| all.iter().find(|s| s.start <= at && at < s.end))
+            .is_some_and(|s| s.text_type == wanted)
+}
+
 /// A parsed paragraph that has prose, with its analysis. Built once per paragraph, so every
 /// [`NearbyProse`] for the paragraph shares the same text and analysis.
 struct Paragraph<'a> {
@@ -2123,6 +2132,9 @@ impl Run<'_> {
                 let span = Span::new(line.start, line.end)
                     .map_err(|e| EngineError::Internal(e.to_string()))?;
                 let text = &source[line.clone()];
+                if !self.heading_has_text_type(rule.text_type, line) {
+                    continue;
+                }
                 if exclusions.as_ref().is_some_and(|skip| skip.hides(span))
                     || self.guarded(rule, &detectors, text, &(0..text.len()), None, span, &[])
                     || self.suppressed(loaded.id().as_str(), &exceptions, span)
@@ -2153,6 +2165,25 @@ impl Run<'_> {
         Ok(out)
     }
 
+    /// Whether the heading on `line` is of `wanted` text type, read from the sentence that
+    /// opens the heading, as a lexical match reads the sentence it starts in. A heading with no
+    /// sentence has no type, so a rule limited to one type skips it.
+    fn heading_has_text_type(&self, wanted: TextType, line: &Range<usize>) -> bool {
+        if wanted == TextType::Any {
+            return true;
+        }
+        self.prepared
+            .blocks()
+            .iter()
+            .filter(|b| matches!(b.kind, BlockKind::Heading { .. }))
+            .find_map(|b| {
+                let first = b.sentences.first()?;
+                let start = b.projection.span_for_bytes(first.start, first.end).start();
+                line.contains(&start).then_some((&b.sentences, first.start))
+            })
+            .is_some_and(|(sentences, at)| has_text_type(wanted, Some(sentences), at))
+    }
+
     /// The finding for one match, or `None` when a filter drops it.
     #[allow(clippy::too_many_arguments)]
     fn candidate<'s>(
@@ -2166,14 +2197,8 @@ impl Run<'_> {
         detectors: &[&str],
     ) -> Result<Option<Candidate<'s>>, EngineError> {
         let rule = loaded.rule();
-        if rule.text_type != TextType::Any {
-            let at = unit.base() + range.start;
-            let typed = unit
-                .sentences
-                .and_then(|s| s.iter().find(|s| s.start <= at && at < s.end));
-            if typed.is_none_or(|s| s.text_type != rule.text_type) {
-                return Ok(None);
-            }
+        if !has_text_type(rule.text_type, unit.sentences, unit.base() + range.start) {
+            return Ok(None);
         }
         if allowlisted(loaded, unit.text, range) {
             return Ok(None);
