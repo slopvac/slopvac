@@ -43,6 +43,9 @@ severity = "error"
 max_per_100_words = 0.3
 weight = 1.5
 
+[categories.diagram]
+severity = "off"
+
 [categories.docs-discipline]
 severity = "error"
 max_per_100_words = 0.2

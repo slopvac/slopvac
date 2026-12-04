@@ -45,8 +45,10 @@ def style_name(profile: str) -> str:
 
 JUDGEMENT_LEVEL = {"enforced": "error", "advisory": "suggestion", "excluded": "off"}
 # Categories that 3.0 ships and 2.x lacked. 2.x reported nothing in them, so each legacy
-# style sets them off, and an off category weighs 0 in the score (slopvac-8l4.12.71).
-ADDED_IN_3 = ("terms",)
+# style sets them off, and an off category weighs 0 in the score (slopvac-8l4.12.71). The
+# experimental `diagram` rules ship off, but their category keeps its pack weight unless a
+# layer sets it off (slopvac-24f4).
+ADDED_IN_3 = ("diagram", "terms")
 
 
 def engine_states(
