@@ -33,11 +33,11 @@ pub mod extract;
 pub mod frame;
 pub mod hooks;
 pub mod host;
+mod in_flight;
 pub mod index;
 pub mod launch;
 pub mod lock;
 mod manifest_head;
-pub mod in_flight;
 mod messages;
 pub mod oci;
 pub mod process;
@@ -57,7 +57,6 @@ mod protocol_corpus;
 
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
-pub use in_flight::InFlightBudget;
 pub use cli::{
     Dirs, LoadError, PluginLoader, ProjectConfig, Runner, command, config_id, config_range,
     config_source, preflight, run,
@@ -68,6 +67,7 @@ pub use host::{
     DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,
     StderrLog, Timeouts,
 };
+pub use in_flight::InFlightBudget;
 pub use manifest_head::ManifestHead;
 pub use messages::cli::{Redacted, Reported, RunError};
 pub use messages::message_entries;

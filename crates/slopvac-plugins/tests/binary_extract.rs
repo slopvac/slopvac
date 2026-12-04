@@ -492,7 +492,10 @@ fn an_existing_hook_with_a_formats_field_of_another_shape_initializes(#[case] fo
     let started = Plugin::start(&spec_with("ok", &o, None, decl), &cfg(), &Allow);
     let plugin = started.unwrap();
     assert!(plugin.offers(HookKind::Tagger, "main"));
-    assert_eq!(plugin.negotiated().hooks, vec![HookDecl::new("tagger", "main")]);
+    assert_eq!(
+        plugin.negotiated().hooks,
+        vec![HookDecl::new("tagger", "main")]
+    );
 }
 
 #[rstest]
@@ -516,7 +519,13 @@ fn a_binary_extractor_reply_without_a_nonempty_list_of_distinct_formats_is_refus
 fn the_preflight_counts_the_digits_of_the_id_the_request_is_sent_with() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let o = overrides(&hooks, FLOOR, &json!({}));
-    let run = start_with("binary-id-width", "wire", declaration(hooks, &[]), &o, &cfg());
+    let run = start_with(
+        "binary-id-width",
+        "wire",
+        declaration(hooks, &[]),
+        &o,
+        &cfg(),
+    );
     // `initialize` took id 1, so these take ids 2 to 8.
     for _ in 2..=8 {
         extract(&run, b"PK").unwrap();
@@ -537,7 +546,11 @@ fn the_preflight_counts_the_digits_of_the_id_the_request_is_sent_with() {
     let ids: Vec<_> = run.requests().iter().map(|r| r["id"].clone()).collect();
     assert_eq!(ids, (2..=9).map(|n| json!(n)).collect::<Vec<_>>());
     let frames = frame_lengths(&run.pidfile);
-    assert_eq!(frames.iter().filter(|&&n| n == 65536).count(), 1, "{frames:?}");
+    assert_eq!(
+        frames.iter().filter(|&&n| n == 65536).count(),
+        1,
+        "{frames:?}"
+    );
 }
 
 /// A file of this many bytes for [`HOOK`] reserves [`RESERVED`] bytes: the raw bytes, 40000
@@ -571,8 +584,20 @@ fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
         binary_budget: Arc::clone(&budget),
         ..cfg()
     };
-    let first = start_with("binary-share-a", "ok", declaration(hooks.clone(), &[]), &o, &holding);
-    let second = start_with("binary-share-b", "ok", declaration(hooks, &[]), &o, &waiting);
+    let first = start_with(
+        "binary-share-a",
+        "ok",
+        declaration(hooks.clone(), &[]),
+        &o,
+        &holding,
+    );
+    let second = start_with(
+        "binary-share-b",
+        "ok",
+        declaration(hooks, &[]),
+        &o,
+        &waiting,
+    );
     let file = vec![7_u8; SHARED_FILE];
 
     let (a, b) = thread::scope(|s| {
@@ -591,7 +616,11 @@ fn two_plugins_share_one_in_flight_budget_and_the_later_request_waits() {
         "the second request waited while the first held its bytes"
     );
     assert_eq!(budget.waited(), 1);
-    assert_eq!(budget.peak(), RESERVED, "the two never held their bytes at once");
+    assert_eq!(
+        budget.peak(),
+        RESERVED,
+        "the two never held their bytes at once"
+    );
     assert_eq!(budget.held(), 0, "both reservations came back");
     assert_eq!(first.requests().len(), 1);
     assert_eq!(second.requests().len(), 1);

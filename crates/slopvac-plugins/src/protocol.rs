@@ -468,7 +468,10 @@ mod tests {
         if let Some(formats) = &formats {
             hook["formats"] = formats.clone();
         }
-        assert!(serde_json::from_value::<HookDecl>(hook.clone()).is_err(), "{hook}");
+        assert!(
+            serde_json::from_value::<HookDecl>(hook.clone()).is_err(),
+            "{hook}"
+        );
         let reply = serde_json::from_value::<InitializeResult>(reply_with(&hook));
         assert!(reply.is_err(), "the initialize reply: {hook}");
         let manifest = serde_json::from_value::<PluginDeclaration>(declaration_with(&hook));

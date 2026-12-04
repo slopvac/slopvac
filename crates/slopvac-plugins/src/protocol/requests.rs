@@ -711,7 +711,10 @@ mod tests {
         let method = HookKind::BinaryExtractor.method();
         let request = Request::new(RequestId::new(10).unwrap(), method, Some(&params));
         let message = serde_json::to_value(&request).unwrap();
-        assert!(published("").is_valid(&message), "the root rejects {message}");
+        assert!(
+            published("").is_valid(&message),
+            "the root rejects {message}"
+        );
     }
 
     #[test]

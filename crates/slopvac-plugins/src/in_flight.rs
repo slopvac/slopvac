@@ -187,7 +187,10 @@ mod tests {
     #[test]
     fn a_reservation_over_the_whole_budget_fails_at_once() {
         let budget = Arc::new(InFlightBudget::new(10));
-        assert_eq!(budget.reserve(11, later()).unwrap_err(), Refused::OverCapacity);
+        assert_eq!(
+            budget.reserve(11, later()).unwrap_err(),
+            Refused::OverCapacity
+        );
         assert_eq!(budget.held(), 0);
         assert_eq!(budget.waited(), 0);
     }
