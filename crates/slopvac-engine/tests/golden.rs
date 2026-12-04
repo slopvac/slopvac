@@ -41,6 +41,7 @@ mod common;
 
 use common::{core_set, legacy_engine, legacy_settings, read_json, root};
 
+use frontmatter_spans::{LineCol, LineIndex};
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_comments::Language;
@@ -160,9 +161,26 @@ fn lint(engine: &Engine, entry: &Entry) -> Option<Value> {
     ))
 }
 
+/// The byte offset of a 1-based `line` and `column`. `LineIndex` owns the coordinate rules
+/// (a leading BOM is not a column), so the offset is the char boundary it maps to that
+/// position. The BOM bytes all clamp to 1:1, so the last match is the one after the BOM.
+fn point_offset(text: &str, line: usize, column: usize) -> usize {
+    let index = LineIndex::new(text);
+    let want = LineCol { line, column };
+    text.char_indices()
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .rfind(|&at| index.line_col(at) == want)
+        .unwrap_or_else(|| panic!("no offset in the text is at {line}:{column}"))
+}
+
 /// Reduce a document to the golden projection (`project_document`).
 fn project(doc: &Document, text: &str) -> Value {
-    let mut value = serde_json::to_value(doc).unwrap();
+    project_value(serde_json::to_value(doc).unwrap(), text)
+}
+
+/// [`project`] over the serialized document.
+fn project_value(mut value: Value, text: &str) -> Value {
     for f in value["findings"].as_array_mut().unwrap() {
         let object = f.as_object_mut().unwrap();
         // A finding without a range (a metric) is a point: the golden records the byte offset
@@ -172,17 +190,7 @@ fn project(doc: &Document, text: &str) -> Value {
                 usize::try_from(object["line"].as_u64().unwrap()).unwrap(),
                 usize::try_from(object["column"].as_u64().unwrap()).unwrap(),
             );
-            let line_start: usize = text
-                .split_inclusive('\n')
-                .take(line - 1)
-                .map(str::len)
-                .sum();
-            let offset = line_start
-                + text[line_start..]
-                    .chars()
-                    .take(column - 1)
-                    .map(char::len_utf8)
-                    .sum::<usize>();
+            let offset = point_offset(text, line, column);
             object.insert("span".into(), json!({"start": offset, "end": offset}));
             object.insert("end_line".into(), object["line"].clone());
             object.insert("end_column".into(), object["column"].clone());
@@ -702,6 +710,18 @@ mod golden {
     #[test]
     fn corpus_documents_agree_with_the_golden() {
         check_tier("corpus");
+    }
+
+    /// The `bom` vector of `schemas/v3/conformance/positions/vectors.json`: the BOM keeps its
+    /// three bytes but is not a column, so line 1 column 2 is byte 4 (`H` is at 3, `i` at 4).
+    #[test]
+    fn a_leading_bom_is_not_a_column() {
+        let findings = json!({"findings": [{"line": 1, "column": 2}]});
+        let projected = project_value(findings, "\u{feff}Hi\nyo");
+        assert_eq!(
+            projected["findings"][0]["span"],
+            json!({"start": 4, "end": 4})
+        );
     }
 
     /// Every recorded difference belongs to a run of the suite and has a reason; every reason
