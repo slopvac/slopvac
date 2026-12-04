@@ -11,6 +11,7 @@ check what the host sent. Standard library only.
 import base64
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -49,6 +50,12 @@ def sized_frame(obj, size):
     return b"Content-Length: %d\r\n\r\n" % len(body) + body
 
 
+def park():
+    """Read nothing more and wait for the host's kill, the event that ends a blocked write."""
+    while True:
+        signal.pause()
+
+
 def read_msg():
     length = None
     raw = b""
@@ -63,15 +70,18 @@ def read_msg():
         name, _, value = line.partition(b":")
         if name.lower() == b"content-length":
             length = int(value)
-    early = overrides.get("x-binary", {}).get("early_reply")
-    if early is not None and (length or 0) > 65536:
+    script = overrides.get("x-binary", {})
+    early = script.get("early_reply")
+    if (early is not None or script.get("stall")) and (length or 0) > 65536:
         # x-binary "early_reply": answer a large request from its head, which starts with
         # the id, and then stop reading, so the host's write of the rest blocks on the pipe.
+        # x-binary "stall": stop reading after the head too, and never answer.
         head = inp.read(64)
-        id_ = int(head.split(b",")[0].split(b":")[1])
-        send({"jsonrpc": "2.0", "id": id_,
-              "result": {"results": [dict(early, document="d1")]}})
-        time.sleep(300)
+        if early is not None:
+            id_ = int(head.split(b",")[0].split(b":")[1])
+            send({"jsonrpc": "2.0", "id": id_,
+                  "result": {"results": [dict(early, document="d1")]}})
+        park()
     body = inp.read(length)
     if wire and pidfile:
         with open(pidfile + ".wire", "ab") as f:

@@ -52,6 +52,8 @@ const LONG_HOOK: &str = "office1234";
 const FLOOR: u64 = 65536;
 /// The file that fills a request for [`HOOK`] at [`FLOOR`] exactly.
 const FULL: usize = 49026;
+/// The cause of a write that missed its deadline.
+const WRITE_BLOCKED: &str = "the write to the plugin blocked";
 
 const LOCATORS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -322,6 +324,46 @@ fn an_answer_before_the_request_is_written_waits_for_the_write_under_the_hook_ti
     assert_eq!(held, 0, "the reservation came back with the call");
     assert_eq!(
         run.plugin.failure().map(|e| e.slopvac_code()),
+        Some("plugin-timeout"),
+        "the connection is torn down"
+    );
+}
+
+/// Section 6.3: a blocked write ends at the hook deadline with a kill. A plugin that stops
+/// reading and never answers gets no cancel grace: a cancel frame would only queue behind the
+/// blocked write. The call ends as a write timeout and the reservation comes back with it. The
+/// cancel grace is far longer than the wait for the call, so a host that waits it out fails
+/// the wait.
+#[test]
+fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace() {
+    let budget = Arc::new(InFlightBudget::new(16 << 20));
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, 4 << 20, &json!({"stall": true}));
+    let config = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        timeouts: Timeouts {
+            cancel_grace: Duration::from_secs(600),
+            ..tight().timeouts
+        },
+        ..tight()
+    };
+    let run = start_with("binary-stall", "ok", declaration(hooks, &[]), &o, &config);
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        // Far more than a pipe holds, so the write cannot finish while the plugin does not read.
+        let reply = extract(&run, &vec![7_u8; 2 << 20]);
+        let _ = tx.send((reply, budget.held(), run.plugin.failure()));
+    });
+    let (reply, held, failure) = rx
+        .recv_timeout(NO_HANG)
+        .expect("the call ends at the hook deadline, not after the cancel grace");
+    assert!(
+        matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
+        "{reply:?}"
+    );
+    assert_eq!(held, 0, "the reservation came back with the call");
+    assert_eq!(
+        failure.map(|e| e.slopvac_code()),
         Some("plugin-timeout"),
         "the connection is torn down"
     );

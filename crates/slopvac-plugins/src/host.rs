@@ -2094,4 +2094,26 @@ mod tests {
             );
         }
     }
+
+    /// The writer stamps a binary frame when it finishes, and that stamp alone decides whether
+    /// the write was in time (section 6.3). A caller that checks late finds the receipt already
+    /// buffered, so a write finished after the deadline must still count as missed.
+    #[rstest::rstest]
+    #[case::before_the_deadline(false, WriteState::InTime)]
+    #[case::after_the_deadline(true, WriteState::Missed)]
+    fn the_write_stamp_decides_whether_a_buffered_receipt_was_in_time(
+        #[case] late: bool,
+        #[case] want: WriteState,
+    ) {
+        let budget = Arc::new(InFlightBudget::new(1024));
+        let (frame, receipt) = Outgoing::held(vec![0; 8], budget.reserve(8).unwrap());
+        let now = Instant::now();
+        let deadline = if late {
+            now.checked_sub(Duration::from_millis(1)).unwrap()
+        } else {
+            now + Duration::from_secs(60)
+        };
+        frame.written.unwrap().finish();
+        assert_eq!(receipt.written_by(deadline), want);
+    }
 }
