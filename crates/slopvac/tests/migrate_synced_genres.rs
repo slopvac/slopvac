@@ -127,7 +127,11 @@ fn lint_refuses_the_bare_genre_that_the_core_and_the_plugin_define() {
     let out = sandbox.run(&["lint", "--format", "json", "doc.md"]);
 
     assert_eq!(out.status.code(), Some(2), "{}", text(&out));
-    assert!(text(&out).contains("pack-name-ambiguous"), "{}", text(&out));
+    assert!(
+        text(&out).contains("plugin-name-ambiguous"),
+        "{}",
+        text(&out)
+    );
 }
 
 /// The migration comparison does not read `doc.md` with the core's `security` genre: it does
@@ -227,7 +231,7 @@ fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config
     let lint = sandbox.run(&["lint", "--format", "json", "sub/doc.md"]);
     assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
     assert!(
-        text(&lint).contains("pack-name-ambiguous"),
+        text(&lint).contains("plugin-name-ambiguous"),
         "{}",
         text(&lint)
     );
@@ -251,7 +255,7 @@ fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
     let lint = sandbox.run(&["lint", "--format", "json", "doc.md"]);
     assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
     assert!(
-        text(&lint).contains("pack-name-ambiguous"),
+        text(&lint).contains("plugin-name-ambiguous"),
         "{}",
         text(&lint)
     );
@@ -319,7 +323,7 @@ fn migrate_stops_on_a_symlinked_root_config() {
     let lint = sandbox.run(&["lint", "--format", "json", "doc.md"]);
     assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
     assert!(
-        text(&lint).contains("pack-name-ambiguous"),
+        text(&lint).contains("plugin-name-ambiguous"),
         "{}",
         text(&lint)
     );

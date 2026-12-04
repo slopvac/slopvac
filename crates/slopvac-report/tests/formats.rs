@@ -6,7 +6,10 @@
 )]
 
 use serde_json::{Value, json};
-use slopvac_model::Report;
+use slopvac_model::{
+    AiSignal, CategoryName, ContextTag, Contexts, Extent, Finding, LineCol, NonEmptyString, PackId,
+    Report, RuleId, RuleProvenance, Severity, Span,
+};
 use slopvac_report::{Format, NoSources, RenderError, Sources, render};
 use std::collections::HashMap;
 
@@ -272,19 +275,60 @@ fn sarif_validator() -> jsonschema::Validator {
     jsonschema::draft4::new(&schema).expect("official SARIF schema compiles")
 }
 
-/// A finding and its provenance name their plugin under the key `plugin`, in json and in the
-/// SARIF rule properties. No output carries the retired key `pack`.
+/// A one-document report whose one finding is built in code, so no fixture text carries the
+/// plugin key through deserialization: the renderers alone decide which key the output names.
+fn typed_report() -> Report {
+    let mut base = read("conformance/lint-report/valid/multi-document.json");
+    let mut doc = base["documents"][0].clone();
+    doc["path"] = json!("t.txt");
+    doc["findings"] = json!([]);
+    doc["unchecked"] = json!([]);
+    doc["gate"] = json!({"passed": true, "reasons": []});
+    base["documents"] = json!([doc]);
+    let mut report: Report = serde_json::from_value(base).unwrap();
+    let core = PackId::new("core").unwrap();
+    report.documents[0].findings.push(Finding {
+        rule_id: RuleId::new("core:test.rule").unwrap(),
+        pack: core.clone(),
+        category: CategoryName::new("orwell").unwrap(),
+        severity: Severity::Warning,
+        message: NonEmptyString::new("msg").unwrap(),
+        start: LineCol::new(1, 1).unwrap(),
+        extent: Some(Extent {
+            span: Span::new(0, 1).unwrap(),
+            end: LineCol::new(1, 2).unwrap(),
+        }),
+        contexts: Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap(),
+        ai_signal: AiSignal::None,
+        matched_text: "x".into(),
+        fix: None,
+        provenance: Some(RuleProvenance {
+            pack: core,
+            version: Some("3.0.0".into()),
+            source: None,
+        }),
+        origin: None,
+    });
+    report
+}
+
+/// A json finding and its provenance name their plugin under the key `plugin`, never under
+/// the retired key `pack`.
 #[test]
-fn json_and_sarif_name_the_plugin_under_the_key_plugin() {
-    let report = report_for(Some((0, 1)), [1, 1, 1, 2], "msg");
-    let json: Value = serde_json::from_str(&out(Format::Json, &report, "x")).unwrap();
+fn json_names_the_plugin_under_the_key_plugin() {
+    let json: Value = serde_json::from_str(&out(Format::Json, &typed_report(), "x")).unwrap();
     let finding = &json["documents"][0]["findings"][0];
     assert_eq!(finding["plugin"], "core", "{finding}");
     assert_eq!(finding["provenance"]["plugin"], "core", "{finding}");
     assert!(finding.get("pack").is_none(), "{finding}");
     assert!(finding["provenance"].get("pack").is_none(), "{finding}");
+}
 
-    let sarif: Value = serde_json::from_str(&out(Format::Sarif, &report, "x")).unwrap();
+/// The SARIF rule properties name the rule's plugin under the key `plugin`, never under the
+/// retired key `pack`.
+#[test]
+fn sarif_rule_properties_name_the_plugin_under_the_key_plugin() {
+    let sarif: Value = serde_json::from_str(&out(Format::Sarif, &typed_report(), "x")).unwrap();
     let properties = &sarif["runs"][0]["tool"]["driver"]["rules"][0]["properties"];
     assert_eq!(properties["plugin"], "core", "{properties}");
     assert!(properties.get("pack").is_none(), "{properties}");
