@@ -1184,10 +1184,19 @@ mod unix {
     /// for any other row.
     fn released(state: &str, parent: &str, group: &str) -> Option<bool> {
         const GONE: &str = "4294967295";
-        if state.starts_with('X') {
+        // procps appends the BSD modifiers `<`, `N`, `L`, `s`, `l` and `+`
+        // to the state letter; anything else is malformed.
+        let letter = state.chars().next()?;
+        if !state[letter.len_utf8()..]
+            .chars()
+            .all(|c| "<NLsl+".contains(c))
+        {
+            return None;
+        }
+        if letter == 'X' {
             let ok = |s: &str| id(s).is_some() || s == GONE;
             Some(ok(parent) && ok(group))
-        } else if state.starts_with('Z') && parent == "0" && group == GONE {
+        } else if letter == 'Z' && parent == "0" && group == GONE {
             Some(true)
         } else {
             None
