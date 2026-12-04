@@ -156,6 +156,25 @@ fn a_file_reaches_the_plugin_as_base64_and_its_reply_is_validated() {
 }
 
 #[test]
+fn the_raw_call_refuses_the_binary_hook_before_it_sends_a_frame() {
+    let run = start_scripted("binary-raw-call", &json!({}));
+    let params = json!({"extractor": HOOK, "documents": [
+        {"id": "d1", "format": "docx", "byte_length": 2, "bytes": "UEs="}
+    ]});
+    let refused = run
+        .plugin
+        .call(HookKind::BinaryExtractor, HOOK, params)
+        .unwrap_err();
+    assert_eq!(refused.slopvac_code(), "plugin-usage");
+    let text = refused.to_string();
+    assert!(text.contains("binary_extract"), "{text}");
+    assert!(run.requests().is_empty(), "no frame reached the plugin");
+    // The plugin is still usable through the typed path.
+    extract(&run, b"PK").unwrap();
+    assert_eq!(run.requests().len(), 1);
+}
+
+#[test]
 fn the_path_reaches_the_plugin_only_with_document_path() {
     let hooks = vec![binary_hook(HOOK, &["docx"])];
     let mut o = overrides(&hooks, 1 << 20, &json!({}));

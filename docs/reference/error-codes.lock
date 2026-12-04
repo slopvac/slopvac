@@ -1111,6 +1111,7 @@ plugins-add-trust-needed text
 plugins-api-binary-entry-mixed text
 plugins-api-binary-error-data text
 plugins-api-binary-formats-shape text
+plugins-api-binary-raw-call text
 plugins-api-binary-too-large text
 plugins-api-document-too-large text
 plugins-api-encode-document text

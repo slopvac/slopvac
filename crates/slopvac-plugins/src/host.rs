@@ -1403,6 +1403,9 @@ impl Plugin {
     ///
     /// Only hooks the plugin offered are called. At most `maxInFlight`
     /// requests run at once; extra callers wait for a slot inside the deadline.
+    /// A `binary-extractor` hook is refused before anything is sent: its request goes
+    /// through [`binary_extract`](Self::binary_extract), which sizes and reserves it
+    /// (section 5.5.6) and checks the reply.
     ///
     /// # Errors
     /// Any [`PluginError`]. A timeout or protocol failure kills the plugin.
@@ -1411,6 +1414,15 @@ impl Plugin {
         reason = "the public signature takes the value, as it always did"
     )]
     pub fn call(&self, kind: HookKind, id: &str, params: Value) -> Result<Value, PluginError> {
+        if kind == HookKind::BinaryExtractor {
+            return Err(PluginError::Usage(
+                HostText::BinaryRawCall {
+                    name: self.name().to_owned(),
+                    id: id.to_owned(),
+                }
+                .to_string(),
+            ));
+        }
         self.call_with(kind, id, &params)
     }
 

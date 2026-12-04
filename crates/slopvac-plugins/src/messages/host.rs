@@ -479,6 +479,17 @@ pub(crate) enum HostText {
         /// The format id.
         format: String,
     },
+    /// The raw [`Plugin::call`](crate::Plugin::call) was asked for a binary extractor, whose
+    /// request only [`Plugin::binary_extract`](crate::Plugin::binary_extract) sizes, reserves
+    /// and checks (section 5.5.6).
+    #[code("plugins-api-binary-raw-call")]
+    #[text("{name}: call hook binary-extractor/{id} through `binary_extract`, not the raw `call`")]
+    BinaryRawCall {
+        /// Plugin name.
+        name: String,
+        /// The hook id.
+        id: String,
+    },
     /// A binary extractor error lacks the data its code requires (section 5.5.4).
     #[code("plugins-api-binary-error-data")]
     #[text("the `{code}` error lacks its required data")]
@@ -1581,6 +1592,13 @@ mod tests {
                     format: s("docx"),
                 },
                 "p: hook binary-extractor/h does not read format `docx`",
+            ),
+            (
+                HostText::BinaryRawCall {
+                    name: s("p"),
+                    id: s("h"),
+                },
+                "p: call hook binary-extractor/h through `binary_extract`, not the raw `call`",
             ),
             (
                 HostText::BinaryErrorData {
