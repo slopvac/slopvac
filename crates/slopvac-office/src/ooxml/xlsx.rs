@@ -31,10 +31,11 @@
 //!
 //! Comments are the threaded comments of MS-XLSX section 2.3.7, replies included, when the
 //! sheet has them; then the legacy comments of ECMA-376 part 1, section 18.7, except the
-//! placeholders Excel writes for threaded comments: a legacy comment whose author is
-//! `tc={uid}` (MS-XLSX, "Legacy Comment Placeholders") or whose text starts with
-//! `[Threaded comment]`, on a sheet that has threaded comments. Every other legacy
-//! comment is read, also on a threaded cell. A VML drawing whose shapes are all comment
+//! placeholders that are proven to mirror a threaded comment that is output, one that is
+//! not blank, of the same sheet: a legacy comment whose author is `tc={uid}` with the id of
+//! that thread (MS-XLSX, "Legacy Comment Placeholders"), or whose text starts with
+//! `[Threaded comment]` on a cell that the thread covers. Every other legacy comment is
+//! read, also on a threaded cell. A VML drawing whose shapes are all comment
 //! notes with an empty textbox is counted as read once the sheet's comments are read,
 //! because the note text comes from the comments part. Any other VML drawing is reported
 //! as unsupported, and so is one that is not well-formed XML; a DTD or a broken XML limit
@@ -123,6 +124,24 @@ thread_local! {
     /// The text bytes classified as blank or not so far, for the test that bounds the
     /// classification work of a shared string that many cells reference.
     pub(crate) static SCANNED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The most scratch bytes that one header or footer text held at once, for the test
+    /// that bounds the scratch of many empty sections.
+    pub(crate) static SCRATCH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Record that a header or footer text holds `bytes` of scratch. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn scratch(bytes: usize) {
+    #[cfg(test)]
+    SCRATCH.with(|c| c.set(c.get().max(bytes)));
+    #[cfg(not(test))]
+    let _ = bytes;
 }
 
 /// Count `n` text bytes classified. A no-op outside tests.
@@ -737,6 +756,7 @@ fn strip_codes(raw: &str, out: &Output) -> Result<Option<String>, Failure> {
             }
         }
     });
+    scratch(sections.capacity().saturating_mul(size_of::<Trimmed>()));
     let lengths = sections
         .iter()
         .filter_map(|s| s.start.map(|start| s.end.saturating_sub(start)));
@@ -787,8 +807,8 @@ fn targets(
 }
 
 /// Read the comments of the worksheet `sheet`: its threaded comments, then the legacy
-/// comments that no threaded comment mirrors. Then count each VML drawing that only backs
-/// those comments as read.
+/// comments that are not proven to mirror one of them ([`Notes::legacy`]). Then count each
+/// VML drawing that only backs those comments as read.
 fn comments(
     opc: &mut Opc<'_>,
     sheet: &str,
@@ -802,18 +822,19 @@ fn comments(
     let threaded = targets(opc, &rels, THREADED_REL, THREADED_TYPE)?;
     let legacy_type = part_type("comments");
     let legacy = targets(opc, &rels, &legacy_kind, &legacy_type)?;
+    let mut threads = Threads::default();
     for name in &threaded {
         if done.insert(name.to_ascii_lowercase()) {
             let part = opc.part(name, THREADED_TYPE)?;
             let doc = parse_xml(&part.bytes, limits)?;
-            Notes::new(&part, out)?.threaded(&doc)?;
+            Notes::new(&part, out)?.threaded(&doc, &mut threads)?;
         }
     }
     for name in &legacy {
         if done.insert(name.to_ascii_lowercase()) {
             let part = opc.part(name, &legacy_type)?;
             let doc = parse_xml(&part.bytes, limits)?;
-            Notes::new(&part, out)?.legacy(&doc, !threaded.is_empty())?;
+            Notes::new(&part, out)?.legacy(&doc, &threads)?;
         }
     }
     if threaded.is_empty() && legacy.is_empty() {
@@ -876,6 +897,17 @@ fn notes_only(doc: &Document<'_>) -> bool {
     })
 }
 
+/// The threaded comments of one sheet that a legacy placeholder may mirror: the ids and the
+/// cells of those that are output, that is, that are not blank. Each is collected once,
+/// while the threaded part is read, so the set is bounded by that part.
+#[derive(Default)]
+struct Threads {
+    /// The ids in GUID form, in ASCII lowercase: a GUID is the same in either case.
+    ids: HashSet<String>,
+    /// The column and row of each `ref` in A1 form.
+    cells: HashSet<(u32, u32)>,
+}
+
 /// The walk over one comments part.
 struct Notes<'w> {
     part: &'w Part,
@@ -916,8 +948,8 @@ impl<'w> Notes<'w> {
     }
 
     /// Read a threaded comments part: each `threadedComment`, replies included, in
-    /// document order.
-    fn threaded(&mut self, doc: &Document<'_>) -> Result<(), Failure> {
+    /// document order. Add the id and cell of each one that is not blank to `threads`.
+    fn threaded(&mut self, doc: &Document<'_>, threads: &mut Threads) -> Result<(), Failure> {
         if !doc.root().has_name(Some(TC), "ThreadedComments") {
             return Err(broken().into());
         }
@@ -930,7 +962,14 @@ impl<'w> Notes<'w> {
             if rich.blank() {
                 continue;
             }
-            let id = guid(comment.attribute(None, "id")).filter(|id| self.ids.claim(id));
+            let raw_id = guid(comment.attribute(None, "id"));
+            if let Some(id) = raw_id {
+                threads.ids.insert(id.to_ascii_lowercase());
+            }
+            if let Some(at) = comment.attribute(None, "ref").and_then(cell_ref) {
+                threads.cells.insert(at);
+            }
+            let id = raw_id.filter(|id| self.ids.claim(id));
             let suffix = id.map_or_else(
                 || format!("#threadedComment[{}]", n.saturating_add(1)),
                 |id| format!("#threadedComment[@id={id}]"),
@@ -940,13 +979,15 @@ impl<'w> Notes<'w> {
         Ok(())
     }
 
-    /// Read a legacy comments part: each `comment` of its `commentList`, except, when the
-    /// sheet has threaded comments (`threads`), the placeholders Excel writes for them.
-    /// A placeholder is known by its author, `tc={uid}` with the id of its thread, which
-    /// MS-XLSX requires ("Legacy Comment Placeholders"), or by its text, which Excel starts
-    /// with `[Threaded comment]`. Its `ref` only SHOULD match the thread's, so the cell is no
-    /// signal. Every other comment is read, also on a cell that a thread covers.
-    fn legacy(&mut self, doc: &Document<'_>, threads: bool) -> Result<(), Failure> {
+    /// Read a legacy comments part: each `comment` of its `commentList`, except the
+    /// placeholders that are proven to mirror a threaded comment of `threads`, which is
+    /// read instead. A placeholder is proven by its author, `tc={uid}` with the id of its
+    /// thread, which MS-XLSX requires ("Legacy Comment Placeholders"), or by its text,
+    /// which Excel starts with `[Threaded comment]`, on a cell that a thread covers. Its
+    /// `ref` only SHOULD match the thread's, so the author needs no cell, and the text alone,
+    /// which anyone may type, is no proof. Every other comment is read, also on a cell that
+    /// a thread covers.
+    fn legacy(&mut self, doc: &Document<'_>, threads: &Threads) -> Result<(), Failure> {
         if !doc.root().has_name(Some(S), "comments") {
             return Err(broken().into());
         }
@@ -969,12 +1010,13 @@ impl<'w> Notes<'w> {
             if rich.blank() {
                 continue;
             }
-            if threads && (rich.starts_with(MIRROR_MARK) || thread_author(&authors, comment)) {
+            let cell = comment.attribute(None, "ref").and_then(cell_ref);
+            let by_text = rich.starts_with(MIRROR_MARK)
+                && cell.is_some_and(|cell| threads.cells.contains(&cell));
+            if by_text || thread_author(&authors, comment, threads) {
                 continue;
             }
-            let at = comment
-                .attribute(None, "ref")
-                .and_then(cell_ref)
+            let at = cell
                 .and_then(|(column, row)| a1(column, row))
                 .filter(|r| self.ids.claim(r));
             let suffix = at.map_or_else(
@@ -991,9 +1033,9 @@ impl<'w> Notes<'w> {
 const MIRROR_MARK: &str = "[Threaded comment]";
 
 /// Whether the author of the legacy `comment`, by its `authorId` into `authors`, is
-/// `tc={uid}` with a GUID, the author MS-XLSX requires of a threaded comment placeholder.
-/// The work is bounded by the length of that author.
-fn thread_author(authors: &[Element<'_>], comment: Element<'_>) -> bool {
+/// `tc={uid}` with the id of a thread of `threads`, the author MS-XLSX requires of a
+/// threaded comment placeholder. The work is bounded by the length of that author.
+fn thread_author(authors: &[Element<'_>], comment: Element<'_>, threads: &Threads) -> bool {
     const LEN: usize = "tc={00000000-0000-0000-0000-000000000000}".len();
     let author = comment
         .attribute(None, "authorId")
@@ -1012,7 +1054,9 @@ fn thread_author(authors: &[Element<'_>], comment: Element<'_>) -> bool {
         .flat_map(unescaped)
         .take(LEN.saturating_add(1))
         .collect();
-    name.len() == LEN && guid(name.strip_prefix("tc=")).is_some()
+    name.len() == LEN
+        && guid(name.strip_prefix("tc="))
+            .is_some_and(|id| threads.ids.contains(&id.to_ascii_lowercase()))
 }
 
 #[cfg(test)]
@@ -1026,7 +1070,7 @@ mod tests {
     use zip::CompressionMethod;
     use zip::write::{SimpleFileOptions, ZipWriter};
 
-    use super::{COPIES, REL, S, SCANNED, a1, cell_ref, part_type};
+    use super::{COPIES, REL, S, SCANNED, SCRATCH, a1, cell_ref, part_type};
     use crate::extract::{OutputLimits, run};
     use crate::limits::Limits;
 
@@ -1198,6 +1242,23 @@ mod tests {
                 limit: 9,
             })
         );
+    }
+
+    /// A header of `sections` empty or format-only sections gives no text, and the scratch
+    /// it holds at once does not grow with the sections (threat model 5.6, aggregate
+    /// expansion).
+    #[test]
+    fn header_scratch_stays_constant_as_empty_sections_grow() {
+        let high_water = |section: &str, sections: usize| {
+            SCRATCH.with(|c| c.set(0));
+            let (result, copies) = counted(u64::MAX, u64::MAX, &header(&section.repeat(sections)));
+            assert_eq!(segment_texts(result), Ok(Vec::new()));
+            assert_eq!(copies, 0);
+            SCRATCH.with(std::cell::Cell::get)
+        };
+        for section in ["&amp;L", "&amp;C&amp;B&amp;I&amp;12 "] {
+            assert_eq!(high_water(section, 10), high_water(section, 10_000), "{section}");
+        }
     }
 
     #[test]

@@ -430,6 +430,78 @@ fn mirror_text_on_a_sheet_without_threaded_comments_is_read() {
     assert_eq!(texts(&extraction), [("Cell.", "cell"), (MIRROR, "comment")]);
 }
 
+/// A GUID that no threaded comment of the fixtures uses.
+const OTHER_ID: &str = "{6F1B0C52-0000-4000-8000-0000000000FF}";
+
+/// The `tc={GUID}` author is no proof of a mirror unless a thread of the sheet has that id.
+#[test]
+fn a_note_by_an_unmatched_tc_author_is_read_beside_an_unrelated_thread() {
+    let author = format!("tc={OTHER_ID}");
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .threaded(1, &threaded("A1", ROOT_ID, "", "Thread start."))
+        .comments_by(1, &[&author], &note_by("C3", 0, "A genuine note."));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("Thread start.", "comment"),
+            ("A genuine note.", "comment"),
+        ]
+    );
+}
+
+/// The mirror text is no proof of a mirror unless a thread covers the note's cell.
+#[test]
+fn a_note_with_mirror_text_on_another_cell_is_read_beside_an_unrelated_thread() {
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .threaded(1, &threaded("A1", ROOT_ID, "", "Thread start."))
+        .comments(1, &note("B2", MIRROR));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("Thread start.", "comment"),
+            (MIRROR, "comment"),
+        ]
+    );
+}
+
+/// A blank thread is not output, so a note that names it, by author or by cell, is read.
+#[test]
+fn a_note_that_points_at_a_blank_thread_is_read() {
+    let author = format!("tc={ROOT_ID}");
+    let legacy = format!("{}{}", note_by("A1", 0, "By author."), note_by("A1", 1, MIRROR));
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .threaded(1, &threaded("A1", ROOT_ID, "", " "))
+        .comments_by(1, &[&author, "A"], &legacy);
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Cell.", "cell"),
+            ("By author.", "comment"),
+            (MIRROR, "comment"),
+        ]
+    );
+}
+
+/// The author matches the thread id whatever the case of its hexadecimal digits, and on
+/// any cell: the placeholder's `ref` only SHOULD match the thread's.
+#[test]
+fn a_mirror_matched_by_its_thread_id_is_not_output_on_any_cell() {
+    let author = format!("tc={}", ROOT_ID.to_ascii_lowercase());
+    let xlsx = Xlsx::with_rows(&row(1, &inline("A1", "Cell.")))
+        .threaded(1, &threaded("A1", ROOT_ID, "", "Thread start."))
+        .comments_by(1, &[&author], &note_by("D4", 0, "Thread start."));
+    let extraction = read(&xlsx.build());
+    assert_eq!(
+        texts(&extraction),
+        [("Cell.", "cell"), ("Thread start.", "comment")]
+    );
+}
+
 #[test]
 fn a_defined_name_with_a_comment_is_unsupported() {
     let workbook = format!(
@@ -486,6 +558,55 @@ fn spreadsheetml_escapes_are_decoded() {
             ("\u{1F600} _xD83D_ _x00zz_", "cell"),
             ("Head\ter", "header"),
             ("Tab\there", "comment"),
+        ]
+    );
+}
+
+/// A character reference inside an escape splits the text into XML text runs, yet the
+/// escape decodes as the plain spelling does, and the span still covers the source.
+#[test]
+fn an_escape_with_a_character_reference_in_it_decodes_like_the_plain_spelling() {
+    let split = "Line_x&#48;00D_break";
+    let cells = format!("{}{}", inline("A1", split), shared("A2", 0));
+    let xlsx = Xlsx::new()
+        .sheet(
+            1,
+            "Sheet1",
+            &sheet_xml(
+                &row(1, &cells),
+                "<headerFooter><oddHeader>&amp;CHead_x&#48;009_er</oddHeader></headerFooter>",
+            ),
+        )
+        .strings(&["Shared_x000&#68;_break"])
+        .comments(1, &note("B1", "Tab_x&#x30;009_here"))
+        .stored();
+    let bytes = xlsx.build();
+    let extraction = read(&bytes);
+    assert_eq!(
+        texts(&extraction),
+        [
+            ("Line\rbreak", "cell"),
+            ("Shared\rbreak", "cell"),
+            ("Head\ter", "header"),
+            ("Tab\there", "comment"),
+        ]
+    );
+    let source: Vec<Vec<u8>> = extraction
+        .segments
+        .iter()
+        .map(|s| {
+            let start = usize::try_from(s.span.start()).expect("small");
+            let end = usize::try_from(s.span.end()).expect("small");
+            bytes[start..end].to_vec()
+        })
+        .collect();
+    assert_eq!(
+        source,
+        [
+            split.as_bytes(),
+            b"Shared_x000&#68;_break",
+            b"&amp;CHead_x&#48;009_er",
+            b"Tab_x&#x30;009_here",
         ]
     );
 }
