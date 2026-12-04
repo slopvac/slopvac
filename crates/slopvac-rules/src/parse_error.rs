@@ -60,12 +60,20 @@ pub(crate) fn json(text: &str, e: &serde_json::Error) -> Located {
 /// start of the table it rejected.
 pub(crate) fn toml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Located> {
     step(text.len());
-    let root = match toml::de::DeTable::parse(text) {
+    let root = match parse_toml(text) {
         Ok(root) => root,
         Err(e) => return Err(locate_toml(text, None, &e)),
     };
     T::deserialize(toml::de::Deserializer::from(root.clone()))
         .map_err(|e| locate_toml(text, Some(&root), &e))
+}
+
+/// The one place a TOML rule file is parsed. A test counts the calls, so a second parse of the
+/// same text fails it.
+fn parse_toml(text: &str) -> Result<toml::Spanned<toml::de::DeTable<'_>>, toml::de::Error> {
+    #[cfg(test)]
+    tests::PARSES.with(|p| p.set(p.get() + 1));
+    toml::de::DeTable::parse(text)
 }
 
 fn locate_toml(
@@ -450,7 +458,7 @@ mod tests {
 
     /// The TOML search of `text`, parsed here, for the cases that start from a text.
     fn find_toml_key_in_text(text: &str, key: &str, anchor: usize) -> Option<usize> {
-        let root = toml::de::DeTable::parse(text).ok()?;
+        let root = parse_toml(text).expect("the case text is valid TOML");
         find_toml_key(&root, key, anchor)
     }
 
@@ -478,7 +486,6 @@ mod tests {
         0,
         Some(20)
     )]
-    #[case::toml_not_parsed(find_toml_key_in_text, "sev = = 1\n", "sev", 0, None)]
     #[case::yaml_dash(find_yaml_key, "- sev: 1\n", "sev", 2, Some(2))]
     #[case::yaml_spaced_key(find_yaml_key, "long name: 1\n", "long name", 0, Some(0))]
     #[case::yaml_quoted(find_yaml_key, "a: 1\n\"sev\": 2\n", "sev", 0, Some(5))]
@@ -524,6 +531,8 @@ mod tests {
     }
 
     thread_local! {
+        /// The TOML parses this thread ran, through [`parse_toml`].
+        pub(super) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         /// The bytes and candidates a key search on this thread examined, through [`step`].
         pub(super) static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
@@ -563,6 +572,7 @@ mod tests {
         let (text, line, column) = blank_key_case(syntax);
         assert!(u64::try_from(text.len()).unwrap() < crate::MAX_RULE_FILE_BYTES);
         STEPS.with(|s| s.set(0));
+        PARSES.with(|p| p.set(0));
         let located = match syntax {
             "json" => json(
                 &text,
@@ -577,11 +587,33 @@ mod tests {
             located.kind
         );
         assert_eq!((located.line, located.column), (Some(line), Some(column)));
+        if syntax == "toml" {
+            assert_eq!(
+                PARSES.with(std::cell::Cell::get),
+                1,
+                "the text is parsed once"
+            );
+        }
         assert!(
             steps <= 4 * text.len(),
             "{steps} steps for {} bytes",
             text.len()
         );
+    }
+
+    /// A file the parser rejects is parsed once, and an accepted one is parsed once.
+    #[test]
+    fn a_toml_rule_file_is_parsed_once() {
+        PARSES.with(|p| p.set(0));
+        let ok = toml::<crate::Citation>("source = \"s\"\n");
+        assert!(ok.is_ok());
+        assert_eq!(PARSES.with(std::cell::Cell::get), 1);
+        PARSES.with(|p| p.set(0));
+        assert!(toml::<crate::Citation>("source = \"s\"\nsev = 1\n").is_err());
+        assert_eq!(PARSES.with(std::cell::Cell::get), 1);
+        PARSES.with(|p| p.set(0));
+        assert!(toml::<crate::Citation>("source = = 1\n").is_err());
+        assert_eq!(PARSES.with(std::cell::Cell::get), 1);
     }
 
     /// The YAML key search reads each event once. `serde-saphyr` gives no position for a key

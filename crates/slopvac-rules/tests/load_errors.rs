@@ -188,6 +188,14 @@ fn a_toml_error_names_its_line() {
 }
 
 #[test]
+fn malformed_toml_is_a_parse_error_with_its_line_and_column() {
+    let e = errors(&[("cat.toml", "schema_version = 3\nid = = 1\n".into())]);
+    let e = &e.errors()[0];
+    assert!(matches!(&e.kind, LoadErrorKind::Parse(_)), "{e}");
+    assert_eq!((e.line, e.column), (Some(2), Some(6)));
+}
+
+#[test]
 fn a_yaml_error_names_its_line() {
     let text = "schema_version: 3\nid: cat\ntitle: t\ndescription: d\nrules:\n  - id: r\n    colour: red\n    name: n\n    message: m\n    match: {kind: tokens, tokens: [x]}\n    citation: {source: s}\n";
     let e = errors(&[("cat.yaml", text.into())]);
