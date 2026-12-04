@@ -69,13 +69,18 @@ pub(crate) fn foreign_keys(pack: &PackId, genre: &GenreFile) -> Vec<String> {
         .collect()
 }
 
+/// A copy of `spec` that carries only the rule levels its plugin may set. The engine reads a
+/// genre's rule levels from the compiled genre, so the levels it gives a document of the genre
+/// are the ones the genre may set (threat-model.md, X6).
+pub(crate) fn owned_spec(pack: &PackId, spec: &GenreSpec) -> GenreSpec {
+    let mut owned = spec.clone();
+    owned.rules = owned_rules(pack, &spec.rules);
+    owned
+}
+
 /// The rule levels of a genre that `pack` supplies, each key qualified to its pack, without the
-/// keys that [`settings`] leaves out. The compiled genre carries these, so the levels the engine
-/// gives a document of the genre are the ones the genre may set (threat-model.md, X6).
-pub(crate) fn owned_rules(
-    pack: &PackId,
-    rules: &BTreeMap<String, RuleLevel>,
-) -> BTreeMap<String, RuleLevel> {
+/// keys that [`settings`] leaves out.
+fn owned_rules(pack: &PackId, rules: &BTreeMap<String, RuleLevel>) -> BTreeMap<String, RuleLevel> {
     rules
         .iter()
         .filter_map(|(rule, level)| {

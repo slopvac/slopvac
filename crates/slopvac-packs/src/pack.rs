@@ -84,14 +84,16 @@ impl Tagger for Compiled {
 
 /// Compile a plugin genre's signals under the run budget. A heading or text signal pattern is
 /// charged as a rule or tagger pattern is, so the first that crosses the budget stops the load.
+/// The compiled genre carries only the rule levels of `spec` that `plugin` may set.
 fn compile_genre(
     spec: &GenreSpec,
-    plugin: &str,
+    plugin: &PackId,
     budget: &mut Budget,
     (path, text): (&PackPath, &str),
 ) -> Result<CompiledGenre, PackError> {
     let mut charging = Charging { budget, hit: None };
-    let built = spec.clone().compile_within(plugin, &mut charging);
+    let built =
+        crate::genre_layer::owned_spec(plugin, spec).compile_within(plugin.as_str(), &mut charging);
     if let Some(hit) = charging.hit {
         return Err(hit.into());
     }
@@ -437,12 +439,8 @@ impl LoadedPack {
                 return Err(artifact_fault(&path, ArtifactFault::Invalid));
             }
             if origin != Source::Core {
-                let id = manifest.id.as_str();
-                // The engine reads a genre's rule levels from the compiled genre, so it carries
-                // only the levels its plugin may set.
-                let mut owned = spec.clone();
-                owned.rules = crate::genre_layer::owned_rules(&manifest.id, &spec.rules);
-                let built = compile_genre(&owned, id, &mut *reader.budget, (&path, &text))?;
+                let built =
+                    compile_genre(&spec, &manifest.id, &mut *reader.budget, (&path, &text))?;
                 compiled_genres.push(built);
             }
             let root =
