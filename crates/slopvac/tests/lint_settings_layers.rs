@@ -362,3 +362,24 @@ fn a_legacy_style_reports_no_term_casing_finding() {
     let (_dir, path) = project(&legacy, BODY);
     assert_eq!(rule_ids(&path), Vec::<String>::new());
 }
+
+/// 2.x had no diagram category, so a legacy style sets `diagram` off and it counts for nothing
+/// in the score. The 2.x reference scores the golden input `rule-examples/ste-safety.md` 91.7
+/// under the relaxed profile (`tests/golden/v3/parity/relaxed/rule-examples-ste-safety.json`).
+/// While `diagram` kept its pack weight of 1.0 at a score of 100, the weighted category score
+/// rose to 92.4. The whole-document score is lower under strict and normal and hides the
+/// difference there.
+#[test]
+fn a_legacy_style_leaves_the_diagram_category_out_of_the_score() {
+    let input = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/golden/v3/inputs/rule-examples/ste-safety.md");
+    let text = fs::read_to_string(input).expect("golden input");
+    let config = "schema_version = 3\nprofile = \"relaxed\"\nstyles = [\"core:legacy-relaxed\"]\n";
+    let (dir, _) = project(config, &text);
+    let doc = document_at(dir.path(), "doc.md");
+    let score = doc["score"].as_f64().expect("the document has a score");
+    assert!(
+        (score - 91.7).abs() < 1e-9,
+        "score {score}, 2.x scores 91.7"
+    );
+}

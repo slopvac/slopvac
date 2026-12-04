@@ -1276,6 +1276,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -1371,7 +1374,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -1671,6 +1674,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -1756,7 +1762,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -2017,6 +2023,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -2112,7 +2121,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -2332,6 +2341,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -2417,7 +2429,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -2684,6 +2696,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -2779,7 +2794,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -2999,6 +3014,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -3084,7 +3102,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -3341,6 +3359,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -3436,7 +3457,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -3659,6 +3680,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -3754,7 +3778,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -4000,6 +4024,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -4095,7 +4122,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -4373,6 +4400,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -4458,7 +4488,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -4741,6 +4771,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -4826,7 +4859,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -5071,6 +5104,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -5166,7 +5202,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -5443,6 +5479,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -5528,7 +5567,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -5751,6 +5790,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -5846,7 +5888,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -6104,6 +6146,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -6199,7 +6244,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -6495,6 +6540,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -6580,7 +6628,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -6817,6 +6865,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -6902,7 +6953,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -7155,6 +7206,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -7250,7 +7304,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -7487,6 +7541,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -7572,7 +7629,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -7828,6 +7885,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -7912,7 +7972,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -8146,6 +8206,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -8231,7 +8294,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -8482,6 +8545,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -8577,7 +8643,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -8838,6 +8904,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -8922,7 +8991,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -9159,6 +9228,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -9254,7 +9326,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -9504,6 +9576,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -9599,7 +9674,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -9839,6 +9914,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -9934,7 +10012,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -10178,6 +10256,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -10273,7 +10354,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -10514,6 +10595,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -10609,7 +10693,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -10845,6 +10929,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -10940,7 +11027,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -11192,6 +11279,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.5,
         "severity": "warning",
@@ -11287,7 +11377,7 @@
         "severity": "warning",
         "weight": 0.8
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -11507,6 +11597,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -11592,7 +11685,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -11846,6 +11939,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -11931,7 +12027,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -12179,6 +12275,9 @@
         "severity": "warning",
         "weight": 1.0
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": "none",
         "severity": "off"
@@ -12264,7 +12363,7 @@
         "max_per_100_words": "none",
         "severity": "off"
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },
@@ -12487,6 +12586,9 @@
         "severity": "error",
         "weight": 1.5
        },
+       "core:diagram": {
+        "severity": "off"
+       },
        "core:docs-discipline": {
         "max_per_100_words": 0.2,
         "severity": "error",
@@ -12582,7 +12684,7 @@
         "severity": "error",
         "weight": 1.2
        },
-       "terms": {
+       "core:terms": {
         "severity": "off"
        }
       },

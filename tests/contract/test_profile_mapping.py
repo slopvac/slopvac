@@ -208,13 +208,14 @@ def test_category_budgets_and_weights_match_2x(truth):
         assert dials[name].get("weight") == settings.weight, name
 
 
+@pytest.mark.parametrize("category", ["diagram", "terms"])
 @pytest.mark.parametrize("profile", PROFILES)
-def test_a_legacy_style_sets_terms_off(profile):
+def test_a_legacy_style_sets_a_3x_category_off(profile, category):
     # A literal expectation, independent of the generator's ADDED_IN_3: 2.x had no
-    # `terms` category, so every legacy style must switch it off.
-    entry = _style(profile).get("categories", {}).get("terms")
+    # `diagram` or `terms` category, so every legacy style must switch each one off.
+    entry = _style(profile).get("categories", {}).get(category)
     severity = entry.get("severity") if isinstance(entry, dict) else entry
-    assert severity == "off", f"{profile}: categories.terms is {entry!r}, not off"
+    assert severity == "off", f"{profile}: categories.{category} is {entry!r}, not off"
 
 
 def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
