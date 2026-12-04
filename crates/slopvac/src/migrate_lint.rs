@@ -72,7 +72,8 @@ impl Configure for MigrateConfigure {
         // as a lint run with the plugins that this config lists does. It stops as incomplete
         // instead of reading the documents with the core packs alone. This runs before the
         // checks below, which would read a plugin's category or rule as unknown.
-        if !RunPlugins::of(Some(&loaded)).map_err(lint_error)?.is_empty() {
+        let plugins = RunPlugins::of(Some(&loaded)).map_err(lint_error)?;
+        if !plugins.is_empty() {
             return Err(slopvac_migrate::plugins_not_loaded(CONFIG_NAME));
         }
         // Unknown rule ids only warn in `slopvac lint`, so they do not stop the comparison.
