@@ -209,6 +209,7 @@ The block is the mapping under the `slopvac:` key of a document's front matter. 
 - A config with no `schema_version`, or with 2, makes every command that reads config exit 2 with `config-legacy-version`. The error names the file and points to `slopvac migrate`. Nothing is linted.
 - Discovery treats a `.slopvac.toml` file and a `[tool.slopvac]` table as 2.x configs and fails the same way.
 - `slopvac migrate` is the only path. It previews every change and then rewrites the file with comments kept. It compares findings before and after.
+- The comparison loads no synced plugin. When a config that it reads lists `[[plugins]]`, it cannot resolve genres, styles and rules as `slopvac lint` does, so `migrate` stops with `migrate-lint-failed`, exits 2 and writes nothing. The message names the config. A run on a directory whose configs list no plugin is not affected.
 - A setting with no 3.0 equivalent stops the migration with `config-legacy-dropped`. The error names the key, the file, the line and the reason. `migrate` writes nothing until the user removes or rewrites that setting. It reports every such setting in one run.
 
 Owners for the behavior: `slopvac-8l4.16.1` for `migrate`, `slopvac-8l4.4.5` for the version check.

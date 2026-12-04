@@ -203,6 +203,13 @@ pub(crate) enum MigrateText {
     #[code("migrate-lint-document-failed")]
     #[text("{label}: {detail}")]
     LintDocumentFailed { label: String, detail: String },
+    /// A config of the comparison lists synced plugins, which the comparison does not load.
+    #[code("migrate-lint-plugins-not-loaded")]
+    #[text(
+        "{file}: the comparison does not load the synced plugins that this config lists, so \
+         it is incomplete"
+    )]
+    LintPluginsNotLoaded { file: String },
     /// The removed entries of the rename table are not an array.
     #[code("migrate-rename-removed-not-array")]
     #[text("removed.{key}: expected an array")]
@@ -938,6 +945,19 @@ pub fn io_failed(place: &str, reason: &str) -> (&'static str, String) {
         reason: reason.to_owned(),
     };
     (message.code(), slopvac_messages::render(&message))
+}
+
+/// The lint failure for a config of the comparison that lists synced plugins, which the
+/// comparison does not load, so it cannot read the documents as `slopvac lint` does. `file`
+/// names the config. The text is not escaped, so migrate escapes it at output.
+#[must_use]
+pub fn plugins_not_loaded(file: &str) -> Error {
+    Error::Lint(
+        MigrateText::LintPluginsNotLoaded {
+            file: file.to_owned(),
+        }
+        .to_string(),
+    )
 }
 
 /// `path` with the reason a check refused it, as one `path: reason` message.

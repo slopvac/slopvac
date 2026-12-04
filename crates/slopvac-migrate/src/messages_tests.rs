@@ -224,6 +224,13 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             "a.md: d",
         ),
         (
+            MigrateText::LintPluginsNotLoaded {
+                file: s("slopvac.toml"),
+            },
+            "slopvac.toml: the comparison does not load the synced plugins that this config \
+             lists, so it is incomplete",
+        ),
+        (
             MigrateText::RenameRemovedNotArray { key: s("rules") },
             "removed.rules: expected an array",
         ),

@@ -47,7 +47,7 @@ pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
 pub use limits::Limits;
 pub use lint::{Configure, DocumentSettings, EngineLinter, RuleLoader, SettingsOf};
-pub use messages::{error_entries, io_failed, phrase_entries, text_entries};
+pub use messages::{error_entries, io_failed, phrase_entries, plugins_not_loaded, text_entries};
 pub use plan::{BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_with_limits, render_diff};
 pub use renames::RenameTable;
 pub use report::{Finding, Linter, NullLinter, Phase, RuleDelta, compare};

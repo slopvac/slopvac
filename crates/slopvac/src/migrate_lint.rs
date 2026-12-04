@@ -10,7 +10,7 @@ use slopvac_migrate::{Configure, DocumentSettings, Error, SettingsOf};
 use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
-use crate::rule_catalog::{Catalog, Purpose};
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 /// The file name of a 3.0 config.
 const CONFIG_NAME: &str = "slopvac.toml";
@@ -68,6 +68,13 @@ impl Configure for MigrateConfigure {
             .map_err(|e| lint_error(config_error(&e, dir)))?,
             None => LoadedConfig::without_files(dir.to_owned()),
         };
+        // The comparison loads no synced plugin, so it cannot resolve genres, styles and rules
+        // as a lint run with the plugins that this config lists does. It stops as incomplete
+        // instead of reading the documents with the core packs alone. This runs before the
+        // checks below, which would read a plugin's category or rule as unknown.
+        if !RunPlugins::of(Some(&loaded)).map_err(lint_error)?.is_empty() {
+            return Err(slopvac_migrate::plugins_not_loaded(CONFIG_NAME));
+        }
         // Unknown rule ids only warn in `slopvac lint`, so they do not stop the comparison.
         lint_settings::validate(&loaded, &self.rules).map_err(lint_error)?;
         // The genre of a document follows its content, and the settings follow the genre, so
