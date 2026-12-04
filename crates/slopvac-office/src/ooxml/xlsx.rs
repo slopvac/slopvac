@@ -36,9 +36,13 @@
 //! not blank, of the same sheet: a legacy comment whose author is `tc={uid}` with the id of
 //! that thread (MS-XLSX, "Legacy Comment Placeholders"), or whose text starts with
 //! `[Threaded comment]` on a cell that the thread covers. Every other legacy comment is
-//! read, also on a threaded cell. A VML drawing whose shapes are all comment
-//! notes with an empty textbox is counted as read once the sheet's comments are read,
-//! because the note text comes from the comments part. Any other VML drawing is reported
+//! read, also on a threaded cell. Each author is decoded for that proof once per comments
+//! part, and none on a sheet without threads, so the work does not grow with the notes
+//! that name one author. A VML drawing that holds only the markup Excel writes for comment
+//! notes, each with an empty textbox, is counted as read once the sheet's comments are
+//! read, because the note text comes from the comments part. Any element or attribute
+//! outside that allow-list, such as a `v:textpath` or an `alt` text, leaves the drawing
+//! unread. Any other VML drawing is reported
 //! as unsupported, and so is one that is not well-formed XML; a DTD or a broken XML limit
 //! in it fails the read, as in every other part.
 //!
@@ -92,6 +96,8 @@ const INTL_MACRO_SHEET_REL: &str =
 const VML_TYPE: &str = "application/vnd.openxmlformats-officedocument.vmlDrawing";
 /// The VML namespace.
 const V: &str = "urn:schemas-microsoft-com:vml";
+/// The Office namespace of VML.
+const O: &str = "urn:schemas-microsoft-com:office:office";
 /// The VML Excel namespace, which holds `x:ClientData`.
 const X: &str = "urn:schemas-microsoft-com:office:excel";
 
@@ -1009,36 +1015,151 @@ fn comments(
     Ok(())
 }
 
-/// Whether every shape of the VML drawing `doc` is a comment note: a `v:shape` whose
-/// `x:ClientData` has `ObjectType="Note"` and whose `v:textbox` holds no text. Excel writes
-/// the textbox of a note empty, as `<div style='text-align:left'></div>`, because the note
-/// text sits in the comments part (ECMA-376 part 4, "VML - `SpreadsheetML` Drawing", the
-/// example comment shape); text in a textbox is content that no reader reads. Shape types
-/// are templates and hold no content; any other VML element at the top level, such as a
-/// group, an image or a form control shape, holds content that no reader reads.
+/// Whether the VML drawing `doc` holds only the markup Excel writes for comment notes, each
+/// part on an allow-list: the shape layout (`o:shapelayout` with its `o:idmap`), shape
+/// types, the templates of shapes, with their stroke and path, and note shapes. A note
+/// shape is a `v:shape` whose `x:ClientData` has `ObjectType="Note"` and holds only the
+/// note's anchor, position and switches ([`NOTE_DATA`]); beside it the shape holds only its
+/// fill, shadow, path, stroke and a `v:textbox` with no text. Excel writes the textbox of a
+/// note empty, as `<div style='text-align:left'></div>`, because the note text sits in the
+/// comments part (ECMA-376 part 4, "VML - `SpreadsheetML` Drawing", the example comment
+/// shape). Every attribute is one of [`NOTE_ATTRIBUTES`], none of which holds prose. Any
+/// other element or attribute, such as a group, an image, a form control, a `v:textpath`
+/// or an `alt` text, and text anywhere but in the client data, may hold content that no
+/// reader reads, so the drawing is not note-only.
 fn notes_only(doc: &Document<'_>) -> bool {
-    elements(doc.root()).all(|e| {
-        if e.namespace() != Some(V) {
-            return true;
-        }
-        match e.local_name() {
-            "shapetype" => true,
-            "shape" => {
-                elements(e).any(|d| {
-                    d.has_name(Some(X), "ClientData")
-                        && d.attribute(None, "ObjectType") == Some("Note")
-                }) && elements(e)
-                    .filter(|d| d.has_name(Some(V), "textbox"))
-                    .all(|t| {
-                        t.descendants().all(|n| match n {
-                            Node::Text(run) => run.text().trim().is_empty(),
-                            Node::Element(_) => true,
-                        })
+    let root = doc.root();
+    known(root)
+        && elements(root).all(|e| match (e.namespace(), e.local_name()) {
+            (Some(O), "shapelayout") => {
+                known(e) && elements(e).all(|c| c.has_name(Some(O), "idmap") && bare(c))
+            }
+            (Some(V), "shapetype") => {
+                known(e)
+                    && elements(e).all(|c| {
+                        c.namespace() == Some(V)
+                            && matches!(c.local_name(), "stroke" | "path")
+                            && bare(c)
                     })
             }
+            (Some(V), "shape") => note_shape(e),
             _ => false,
+        })
+}
+
+/// The attributes, by local name in no namespace or the VML or Office namespace, that the
+/// markup of a note is known to carry: ids, a shape type, geometry, colours, style and
+/// switches. None holds prose.
+const NOTE_ATTRIBUTES: &[&str] = &[
+    "id",
+    "type",
+    "style",
+    "coordsize",
+    "coordorigin",
+    "path",
+    "spt",
+    "spid",
+    "ext",
+    "data",
+    "connecttype",
+    "insetmode",
+    "fillcolor",
+    "strokecolor",
+    "strokeweight",
+    "filled",
+    "stroked",
+    "color",
+    "color2",
+    "on",
+    "obscured",
+    "opacity",
+    "joinstyle",
+    "gradientshapeok",
+    "extrusionok",
+    "inset",
+    "singleclick",
+];
+
+/// The children of the client data of a note (ECMA-376 part 4, `x:ClientData`): its anchor,
+/// its row and column, and switches. Each holds a value, not prose; the children that may
+/// hold prose, such as `x:ListItem` or `x:ScriptText`, belong to other objects.
+const NOTE_DATA: &[&str] = &[
+    "MoveWithCells",
+    "SizeWithCells",
+    "Anchor",
+    "Locked",
+    "LockText",
+    "DefaultSize",
+    "PrintObject",
+    "Disabled",
+    "AutoFill",
+    "AutoLine",
+    "TextHAlign",
+    "TextVAlign",
+    "Row",
+    "Column",
+    "Visible",
+    "RowHidden",
+    "ColHidden",
+];
+
+/// Whether the own text of `e`, without that of its child elements, is blank.
+fn blank_text(e: Element<'_>) -> bool {
+    text_runs(e).all(|run| run.trim().is_empty())
+}
+
+/// Whether every attribute of `e` is one of [`NOTE_ATTRIBUTES`] and its own text is blank.
+fn known(e: Element<'_>) -> bool {
+    e.attributes().all(|a| {
+        matches!(a.namespace(), None | Some(V | O)) && NOTE_ATTRIBUTES.contains(&a.local_name())
+    }) && blank_text(e)
+}
+
+/// Whether `e` is [`known`] and has no child elements.
+fn bare(e: Element<'_>) -> bool {
+    known(e) && elements(e).next().is_none()
+}
+
+/// Whether the VML `shape` is a note shape, as [`notes_only`] gives it.
+fn note_shape(shape: Element<'_>) -> bool {
+    known(shape)
+        && elements(shape).any(|e| e.has_name(Some(X), "ClientData"))
+        && elements(shape).all(|e| match (e.namespace(), e.local_name()) {
+            (Some(V), "textbox") => known(e) && empty_textbox(e),
+            (Some(X), "ClientData") => note_data(e),
+            (Some(V), "fill" | "shadow" | "path" | "stroke") => bare(e),
+            _ => false,
+        })
+}
+
+/// Whether the `v:textbox` `textbox` holds no text: only the empty HTML that Excel writes
+/// in it, `div`, `font`, `span` and `br` elements with style attributes.
+fn empty_textbox(textbox: Element<'_>) -> bool {
+    textbox.descendants().all(|n| match n {
+        Node::Text(run) => run.text().trim().is_empty(),
+        Node::Element(d) => {
+            d.namespace().is_none()
+                && matches!(d.local_name(), "div" | "font" | "span" | "br")
+                && d.attributes().all(|a| {
+                    a.namespace().is_none()
+                        && matches!(a.local_name(), "style" | "face" | "size" | "color")
+                })
         }
     })
+}
+
+/// Whether the `x:ClientData` `data` is that of a note: its only attribute is
+/// `ObjectType="Note"` and its children are [`NOTE_DATA`] values without attributes.
+fn note_data(data: Element<'_>) -> bool {
+    data.attributes().all(|a| a.has_name(None, "ObjectType"))
+        && data.attribute(None, "ObjectType") == Some("Note")
+        && blank_text(data)
+        && elements(data).all(|d| {
+            d.namespace() == Some(X)
+                && NOTE_DATA.contains(&d.local_name())
+                && d.attributes().next().is_none()
+                && elements(d).next().is_none()
+        })
 }
 
 /// The threaded comments of one sheet that a legacy placeholder may mirror: the ids and the
