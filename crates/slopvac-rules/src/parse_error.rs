@@ -572,7 +572,6 @@ mod tests {
         let (text, line, column) = blank_key_case(syntax);
         assert!(u64::try_from(text.len()).unwrap() < crate::MAX_RULE_FILE_BYTES);
         STEPS.with(|s| s.set(0));
-        PARSES.with(|p| p.set(0));
         let located = match syntax {
             "json" => json(
                 &text,
@@ -587,13 +586,6 @@ mod tests {
             located.kind
         );
         assert_eq!((located.line, located.column), (Some(line), Some(column)));
-        if syntax == "toml" {
-            assert_eq!(
-                PARSES.with(std::cell::Cell::get),
-                1,
-                "the text is parsed once"
-            );
-        }
         assert!(
             steps <= 4 * text.len(),
             "{steps} steps for {} bytes",
@@ -601,19 +593,16 @@ mod tests {
         );
     }
 
-    /// A file the parser rejects is parsed once, and an accepted one is parsed once.
-    #[test]
-    fn a_toml_rule_file_is_parsed_once() {
+    /// A TOML rule file is parsed once, whether `T` accepts it, rejects one of its keys or the
+    /// parser rejects its syntax.
+    #[rstest]
+    #[case::accepted("source = \"s\"\n", true)]
+    #[case::unknown_key("source = \"s\"\nsev = 1\n", false)]
+    #[case::malformed("source = = 1\n", false)]
+    fn a_toml_rule_file_is_parsed_once(#[case] text: &str, #[case] accepted: bool) {
         PARSES.with(|p| p.set(0));
-        let ok = toml::<crate::Citation>("source = \"s\"\n");
-        assert!(ok.is_ok());
-        assert_eq!(PARSES.with(std::cell::Cell::get), 1);
-        PARSES.with(|p| p.set(0));
-        assert!(toml::<crate::Citation>("source = \"s\"\nsev = 1\n").is_err());
-        assert_eq!(PARSES.with(std::cell::Cell::get), 1);
-        PARSES.with(|p| p.set(0));
-        assert!(toml::<crate::Citation>("source = = 1\n").is_err());
-        assert_eq!(PARSES.with(std::cell::Cell::get), 1);
+        assert_eq!(toml::<crate::Citation>(text).is_ok(), accepted);
+        assert_eq!(PARSES.with(std::cell::Cell::get), 1, "parses of {text:?}");
     }
 
     /// The YAML key search reads each event once. `serde-saphyr` gives no position for a key
