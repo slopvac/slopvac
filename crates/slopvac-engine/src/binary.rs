@@ -205,7 +205,8 @@ impl BinaryExtractor for OnlyFormat {
 /// `drawio/Page-1/node[2]`, and the part names the text chunk, such as `tEXt:mxfile`.
 /// A locator is unique in the file (plugin-protocol.md section 5.5.3): the first label of a
 /// name keeps it, and each later one, in reading order, adds the first free occurrence
-/// suffix from `[2]` on, such as `drawio/Page-1/node[2][2]`.
+/// suffix from `[2]` on, such as `drawio/Page-1/node[2][2]`. Every name is reserved first,
+/// so a generated suffix never takes the name of a later label.
 struct DiagramPng;
 
 /// The PNG formats with a decoder, and their diagram format and chunk keyword.
@@ -245,12 +246,18 @@ impl BinaryExtractor for DiagramPng {
         let extraction = slopvac_diagrams::extract_bytes(diagram, bytes, 0);
         match extraction.status {
             ExtractionStatus::Ok => {
-                let mut locators = Locators::default();
-                let segments: Vec<Segment> = extraction
+                let mut segments: Vec<Segment> = extraction
                     .fragments
                     .iter()
-                    .filter_map(|f| label_segment(bytes, keyword, f, &mut locators))
+                    .filter_map(|f| label_segment(bytes, keyword, f))
                     .collect();
+                let names: Vec<String> = segments
+                    .iter_mut()
+                    .map(|s| std::mem::take(&mut s.locator))
+                    .collect();
+                for (segment, locator) in segments.iter_mut().zip(unique_locators(&names)) {
+                    segment.locator = locator;
+                }
                 let outcome = if segments.is_empty() {
                     ReadOutcome::Empty
                 } else {
@@ -276,14 +283,9 @@ impl BinaryExtractor for DiagramPng {
     }
 }
 
-/// The segment of one diagram label, or `None` for a label with no text. Its locator comes
-/// from `locators`.
-fn label_segment(
-    bytes: &[u8],
-    keyword: &str,
-    fragment: &Fragment,
-    locators: &mut Locators,
-) -> Option<Segment> {
+/// The segment of one diagram label, or `None` for a label with no text. Its locator is the
+/// fragment's logical name, which [`unique_locators`] then makes unique.
+fn label_segment(bytes: &[u8], keyword: &str, fragment: &Fragment) -> Option<Segment> {
     let text = match &fragment.text {
         Some(text) => text.clone(),
         None => std::str::from_utf8(bytes.get(fragment.span.clone())?)
@@ -308,7 +310,7 @@ fn label_segment(
     );
     Some(Segment::new(
         part,
-        locators.give(&fragment.logical),
+        fragment.logical.clone(),
         span,
         text,
         slopvac_diagrams::CONTEXT,
@@ -323,41 +325,66 @@ fn label_segment(
 )]
 const LOCATOR_CHARS: usize = MAX_LOCATOR_CHARS as usize;
 
-/// The locators given to the labels of one diagram, each unique in it.
-#[derive(Default)]
+/// The locators of the labels named `names`, in reading order, each unique among them.
+///
+/// Every name is reserved first, so the first label of each name keeps it, and a generated
+/// suffix never takes a name that a later label holds. Each later label of a name then
+/// takes, in reading order, the first free suffix `[n]` from `[2]` on. When the name and
+/// its suffix pass the locator limit, the name is cut at a character boundary to make room.
+fn unique_locators(names: &[String]) -> Vec<String> {
+    let mut locators = Locators {
+        taken: names.iter().cloned().collect(),
+        next: HashMap::new(),
+    };
+    let mut firsts: HashSet<&str> = HashSet::new();
+    names
+        .iter()
+        .map(|name| {
+            if firsts.insert(name) {
+                name.clone()
+            } else {
+                locators.repeat(name)
+            }
+        })
+        .collect()
+}
+
+/// The locators taken in one diagram, and where the search for a free suffix resumes.
 struct Locators {
-    /// Every locator given so far.
+    /// Every name and every locator given so far.
     taken: HashSet<String>,
-    /// The next ordinal to try after each stem, so a repeat never retries an ordinal and
-    /// the work stays linear in the number of labels.
-    next: HashMap<String, u64>,
+    /// The next ordinal to try for each cut stem and suffix width in digits. A suffix of
+    /// another width can need a shorter stem, so each width keeps its own cursor. The
+    /// ordinals below a cursor are all taken, so no try repeats, and the work stays linear
+    /// in the number of labels.
+    next: HashMap<(String, usize), u64>,
 }
 
 impl Locators {
-    /// The locator of a label named `name`: the name while it is free, else the name with
-    /// the first free suffix `[n]` from `[2]` on. When the name and its suffix pass the
-    /// locator limit, `give` cuts the name at a character boundary to make room for the suffix.
-    fn give(&mut self, name: &str) -> String {
-        if self.taken.insert(name.to_owned()) {
-            return name.to_owned();
-        }
-        let mut ordinal: u64 = 2;
+    /// The locator of a later label named `name`: the name with the first free suffix `[n]`
+    /// from `[2]` on, cut to fit the locator limit.
+    fn repeat(&mut self, name: &str) -> String {
+        // The ordinals of `digits` digits run from `low` (at least 2) to `10 * low - 1`.
+        // The search ends, because there are fewer labels than ordinals.
+        let mut digits: usize = 1;
+        let mut low: u64 = 1;
         loop {
-            work::tried();
-            let suffix = format!("[{ordinal}]");
-            let stem = cut(name, LOCATOR_CHARS.saturating_sub(suffix.len()));
-            let next = self.next.entry(stem.to_owned()).or_insert(2);
-            if *next > ordinal {
-                // A longer ordinal can shorten the stem, so the suffix and stem are redone.
-                ordinal = *next;
-                continue;
+            let high = low.saturating_mul(10).saturating_sub(1);
+            let stem = cut(name, LOCATOR_CHARS.saturating_sub(digits + 2));
+            let next = self
+                .next
+                .entry((stem.to_owned(), digits))
+                .or_insert(low.max(2));
+            while *next <= high {
+                work::tried();
+                let locator = format!("{stem}[{next}]");
+                *next += 1;
+                if self.taken.insert(locator.clone()) {
+                    return locator;
+                }
             }
-            *next = ordinal + 1;
-            let locator = format!("{stem}{suffix}");
-            if self.taken.insert(locator.clone()) {
-                return locator;
-            }
-            ordinal += 1;
+            digits += 1;
+            low = low.saturating_mul(10);
         }
     }
 }
@@ -982,10 +1009,9 @@ mod tests {
         );
     }
 
-    /// The locators [`Locators`] gives `names`, in order.
+    /// The locators [`unique_locators`] gives `names`, in order.
     fn give_all(names: &[String]) -> Vec<String> {
-        let mut locators = Locators::default();
-        names.iter().map(|n| locators.give(n)).collect()
+        unique_locators(names)
     }
 
     #[test]
