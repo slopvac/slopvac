@@ -6,6 +6,7 @@ use slopvac_model::{Document, Notice, NoticeLevel, Report, Score, Severity};
 use slopvac_sanitize::line;
 
 use crate::messages::{Label, Line};
+use crate::origin::text_form;
 
 pub(crate) const fn severity_word(severity: Severity) -> &'static str {
     match severity {
@@ -69,18 +70,26 @@ pub(crate) fn render(report: &Report) -> String {
 fn document(out: &mut String, doc: &Document) {
     let path = line(doc.path.as_str());
     for f in &doc.findings {
-        let _ = writeln!(
-            out,
-            "{}",
-            Line::TextFinding {
+        let severity = severity_word(f.severity).to_owned();
+        let rule = line(f.rule_id.as_str());
+        let message = line(f.message.as_str());
+        let finding = match text_form(doc.path.as_str(), f) {
+            Some(form) => Line::TextBinaryFinding {
+                location: line(&form),
+                severity,
+                rule,
+                message,
+            },
+            None => Line::TextFinding {
                 path: path.clone(),
                 line: f.start.line(),
                 column: f.start.column(),
-                severity: severity_word(f.severity).to_owned(),
-                rule: line(f.rule_id.as_str()),
-                message: line(f.message.as_str()),
-            }
-        );
+                severity,
+                rule,
+                message,
+            },
+        };
+        let _ = writeln!(out, "{finding}");
     }
     for n in &doc.unchecked {
         let _ = writeln!(

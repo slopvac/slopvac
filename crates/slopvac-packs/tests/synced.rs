@@ -2140,6 +2140,32 @@ fn a_tagger_pattern_is_charged_to_the_compiled_pattern_budget() {
     );
 }
 
+// A genre's heading and text signal patterns count against the run's compiled-pattern budget
+// (X3), like a rule or tagger pattern, so oversized genre signals refuse the load.
+#[rstest]
+#[case::heading("heading")]
+#[case::text("text")]
+fn a_genre_signal_pattern_is_charged_to_the_compiled_pattern_budget(#[case] kind: &str) {
+    let w = base_then_unread_top(&Spec::new("base").genre(
+        "memo",
+        &format!("detect:\n  signals:\n    - {{kind: {kind}, pattern: 'memo'}}\n"),
+    ));
+
+    let e = run_error(&w, small(|l| l.run_pattern_bytes = 1));
+
+    assert!(
+        matches!(
+            e,
+            PackError::Budget {
+                budget: PackBudget::RunPatternBytes,
+                limit: 1,
+                ..
+            }
+        ),
+        "{e}"
+    );
+}
+
 // Policies section 1.9: the cap of a rule or category file is 2 MiB, so a 1.5 MiB file reads
 // and a file over the cap is refused with `rules-file-too-large`.
 #[rstest]

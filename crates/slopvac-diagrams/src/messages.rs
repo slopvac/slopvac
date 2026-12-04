@@ -196,10 +196,14 @@ pub(crate) enum DiagramPhrase {
     #[code("diagram-reason-png-ambiguous-source")]
     #[text("more than one diagram source")]
     PngAmbiguousSource,
-    /// The PNG holds a source format the crate does not read yet.
-    #[code("diagram-reason-png-format-not-read")]
-    #[text("this PNG source format is not read yet")]
-    PngFormatNotRead,
+    /// The source chunk of a `PlantUML` PNG has no `@start` line.
+    #[code("diagram-reason-plantuml-png-no-start")]
+    #[text("PlantUML PNG text has no @start line")]
+    PlantUmlPngNoStart,
+    /// The source chunk of a `PlantUML` PNG has no `@end` line after its first `@start` line.
+    #[code("diagram-reason-plantuml-png-no-end")]
+    #[text("PlantUML PNG text has no @end line")]
+    PlantUmlPngNoEnd,
     /// The scene chunk of an Excalidraw PNG is not JSON.
     #[code("diagram-reason-excalidraw-png-not-json")]
     #[text("Excalidraw PNG text is not JSON")]
@@ -312,9 +316,13 @@ mod tests {
     #[case::png_layout(DiagramPhrase::PngTextLayout, "invalid PNG text chunk")]
     #[case::png_inflate(DiagramPhrase::PngInvalidCompressed, "invalid compressed PNG text")]
     #[case::png_ambiguous(DiagramPhrase::PngAmbiguousSource, "more than one diagram source")]
-    #[case::png_not_read(
-        DiagramPhrase::PngFormatNotRead,
-        "this PNG source format is not read yet"
+    #[case::plantuml_png_no_start(
+        DiagramPhrase::PlantUmlPngNoStart,
+        "PlantUML PNG text has no @start line"
+    )]
+    #[case::plantuml_png_no_end(
+        DiagramPhrase::PlantUmlPngNoEnd,
+        "PlantUML PNG text has no @end line"
     )]
     #[case::excalidraw_not_json(
         DiagramPhrase::ExcalidrawPngNotJson,
@@ -361,7 +369,7 @@ mod tests {
             ]
         );
         let phrases = phrase_entries();
-        assert_eq!(phrases.len(), 42);
+        assert_eq!(phrases.len(), 43);
         assert!(phrases.iter().all(|e| e.kind == Kind::Text));
         assert!(
             phrases

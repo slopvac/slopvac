@@ -14,7 +14,7 @@ use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings, diagram_rule_set}
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
-use slopvac_packs::Packs;
+use slopvac_packs::{Packs, Registry};
 use slopvac_rules::{CompileOptions, LoadedCategory, LoadedRule, RuleSet};
 
 use crate::errors::CliError;
@@ -249,6 +249,8 @@ pub struct Catalog {
 pub(crate) struct RunContext {
     genres: Arc<GenreRegistry>,
     tagger: Arc<TagRegistry>,
+    /// The genre names of the run's packs, the core's included, with who supplies each.
+    names: Arc<Registry<()>>,
 }
 
 impl std::fmt::Debug for RunContext {
@@ -256,26 +258,38 @@ impl std::fmt::Debug for RunContext {
         f.debug_struct("RunContext")
             .field("genres", &self.genres.ids())
             .field("taggers", &self.tagger.ids())
+            .field("names", &self.names.len())
             .finish()
     }
 }
 
 impl RunContext {
-    /// The genres and taggers of a run over `packs`: the built-in taggers, then the plugins'.
-    /// STUB(slopvac-8l4.9.97): the genres stay the built-in ones until the config resolves
-    /// plugin genre names, because a plugin genre's id is qualified (`<plugin>:<genre>`) and a
-    /// document's genre id cannot hold the `:` yet.
+    /// The genres and taggers of a run over `packs`: the built-in genres under their bare ids
+    /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
+    /// The plugin genres follow `listed`, the order the root config lists the plugins in, so
+    /// a detection tie goes to the plugin listed last.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted.
-    pub(crate) fn of(packs: &Packs) -> Result<Self, CliError> {
+    pub(crate) fn of(packs: &Packs, listed: &[PackId]) -> Result<Self, CliError> {
         let unavailable = |e: slopvac_context::Error| {
             crate::lint_terms::engine_unavailable(slopvac_sanitize::line(&e.to_string()))
         };
         Ok(Self {
-            genres: Arc::new(slopvac_context::builtin_genres().map_err(unavailable)?),
+            genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
+            names: Arc::new(packs.genre_names()),
         })
+    }
+
+    /// The genres of the run.
+    pub(crate) fn genres(&self) -> &GenreRegistry {
+        &self.genres
+    }
+
+    /// The genre names of the run's packs, for refusing a bare name that two packs claim.
+    pub(crate) fn genre_names(&self) -> &Registry<()> {
+        &self.names
     }
 }
 
@@ -638,10 +652,12 @@ pub(crate) mod loads {
 mod tests {
     use super::{Catalog, Purpose};
 
-    /// The ids of the lexical rules of `catalog` on the JIT, then those on the interpreter.
-    fn jit_split(catalog: &Catalog) -> (Vec<String>, Vec<String>) {
+    /// The ids of the lexical rules of `catalog` on the JIT, then those on the interpreter,
+    /// then those whose JIT was skipped for a variable-length lookbehind.
+    fn jit_split(catalog: &Catalog) -> (Vec<String>, Vec<String>, Vec<String>) {
         let mut jit = Vec::new();
         let mut interpreted = Vec::new();
+        let mut skipped = Vec::new();
         for set in catalog.sets() {
             for rule in set
                 .categories()
@@ -650,6 +666,9 @@ mod tests {
             {
                 if let Some(m) = rule.matcher() {
                     let id = rule.id().to_string();
+                    if m.jit_skipped_for_lookbehind() {
+                        skipped.push(id.clone());
+                    }
                     if m.is_jit() {
                         jit.push(id);
                     } else {
@@ -658,31 +677,47 @@ mod tests {
                 }
             }
         }
-        (jit, interpreted)
+        (jit, interpreted, skipped)
     }
 
     /// `rules`, `explain`, `inspect` and `reference` load through `Catalog::load`: their rules
     /// carry no JIT code, so they keep the memory budget they had before the JIT.
     #[test]
     fn the_catalogue_of_a_listing_command_has_no_jit_code() {
-        let (jit, interpreted) = jit_split(&Catalog::load().expect("the rules load"));
+        let (jit, interpreted, skipped) = jit_split(&Catalog::load().expect("the rules load"));
         assert!(!interpreted.is_empty(), "the core rules have lexical rules");
         assert!(jit.is_empty(), "listing rules on the JIT: {jit:?}");
+        assert!(
+            skipped.is_empty(),
+            "no JIT asked for, none skipped: {skipped:?}"
+        );
     }
 
     /// `lint`, `fix`, `lsp` and `migrate` load for matching: every core pattern runs on the
-    /// JIT where the target has one.
+    /// JIT where the target has one, except those with a variable-length lookbehind, which
+    /// `slopvac-pcre2` keeps on the interpreter because PCRE2's JIT disagrees with it there
+    /// (slopvac-8l4.3.99). PCRE2's own probe decides the set, so it is derived, not listed.
     #[test]
     fn the_catalogue_of_a_matching_command_runs_the_core_patterns_on_the_jit() {
         let has_jit = slopvac_text::Pattern::with_jit("a", false, true)
             .expect("a trivial pattern compiles")
             .is_jit();
-        let (jit, interpreted) =
+        let (jit, mut interpreted, mut skipped) =
             jit_split(&Catalog::load_for(Purpose::Match).expect("the rules load"));
+        assert!(
+            !skipped.is_empty() && skipped.len() < jit.len() + interpreted.len(),
+            "some, not all, core rules have a variable-length lookbehind: {skipped:?}"
+        );
+        assert!(
+            !jit.iter().any(|id| skipped.contains(id)),
+            "a skipped rule has JIT code: {skipped:?}"
+        );
         if has_jit {
-            assert!(
-                interpreted.is_empty(),
-                "core rules off the JIT: {interpreted:?}"
+            interpreted.sort();
+            skipped.sort();
+            assert_eq!(
+                interpreted, skipped,
+                "core rules off the JIT must be exactly the skipped ones"
             );
         } else {
             assert!(jit.is_empty(), "JIT code on a target without one: {jit:?}");

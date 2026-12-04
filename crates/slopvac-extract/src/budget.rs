@@ -9,6 +9,11 @@ pub const MAX_SEGMENTS: u64 = 1_000_000;
 pub const MAX_PART_CHARS: u64 = 1024;
 /// Code points of a `locator` as the extractor sent it.
 pub const MAX_LOCATOR_CHARS: u64 = 1024;
+/// Code points of a segment `role`. The schema's `maxLength` on `role` holds the same number.
+pub const MAX_ROLE_CHARS: u64 = 64;
+/// Code points of a `media_type`, parameters included. The schema's `maxLength` on every
+/// `media_type` holds the same number.
+pub const MAX_MEDIA_TYPE_CHARS: u64 = 1024;
 /// Code points of a locator once the host has escaped it, the bound of `origin.locator`.
 pub const MAX_ESCAPED_LOCATOR_CHARS: u64 = 3072;
 /// UTF-8 bytes of extracted text per document, across all segments: 32 MiB.

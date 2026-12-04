@@ -53,7 +53,10 @@ fn source(choice: u8) -> Option<Vec<u8>> {
         4 => Some(chunk(*b"iTXt", &with(b"mxfile\0\x01\0\0\0", &zlib(MXFILE)))),
         5 => Some(chunk(*b"tEXt", &with(EXCALIDRAW, SCENE))),
         6 => Some(chunk(*b"tEXt", &with(EXCALIDRAW, WRAPPED_SCENE))),
-        _ => Some(chunk(*b"tEXt", b"plantuml\0@startuml\n@enduml")),
+        _ => Some(chunk(
+            *b"tEXt",
+            b"plantuml\0@startuml\nA -> B : x\n@enduml\n\n1.2026.10",
+        )),
     }
 }
 
@@ -135,11 +138,14 @@ fn repair_crcs(bytes: &mut [u8]) {
     }
 }
 
-/// `extract_bytes` for draw.io and Excalidraw reports what `sniff_png` found about the
-/// structure.
+/// `extract_bytes` for each PNG format reports what `sniff_png` found about the structure.
 fn agrees(bytes: &[u8]) -> Result<(), TestCaseError> {
     let sniffed = sniff_png(bytes);
-    for format in [Format::DrawioPng, Format::ExcalidrawPng] {
+    for format in [
+        Format::DrawioPng,
+        Format::ExcalidrawPng,
+        Format::PlantUmlPng,
+    ] {
         let ex = extract_bytes(format, bytes, 0);
         match sniffed {
             Err(status) => {
@@ -155,8 +161,6 @@ fn agrees(bytes: &[u8]) -> Result<(), TestCaseError> {
             }
         }
     }
-    // Only the absence of a panic matters here: PlantUML has no decoder yet.
-    let _ = extract_bytes(Format::PlantUmlPng, bytes, 0);
     Ok(())
 }
 
@@ -196,8 +200,8 @@ proptest! {
         let bytes = valid_png(choice);
         let sniffed = sniff_png(&bytes);
         prop_assert!(sniffed.is_ok(), "{:?}", sniffed);
-        if sniffed == Ok(Some(Format::DrawioPng)) {
-            let ex = extract_bytes(Format::DrawioPng, &bytes, 0);
+        if let Ok(Some(format @ (Format::DrawioPng | Format::PlantUmlPng))) = sniffed {
+            let ex = extract_bytes(format, &bytes, 0);
             prop_assert_eq!(ex.status, ExtractionStatus::Ok);
             prop_assert_eq!(ex.fragments.len(), 1);
         }

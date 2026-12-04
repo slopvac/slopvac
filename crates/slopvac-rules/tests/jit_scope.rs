@@ -33,6 +33,21 @@ fn core_sources() -> Vec<(PathBuf, String)> {
 /// The JIT flag of every lexical matcher of the core files loaded as `pack`, with the JIT
 /// asked for when `jit` is set, as a command that matches text asks for it.
 fn jit_flags(pack: &str, jit: bool) -> Vec<(String, bool)> {
+    matchers(pack, jit)
+        .into_iter()
+        .map(|m| (m.id, m.jit))
+        .collect()
+}
+
+/// One lexical rule: its id, whether it has JIT code, and whether the JIT was skipped
+/// because the pattern has a variable-length lookbehind.
+struct Flags {
+    id: String,
+    jit: bool,
+    skipped: bool,
+}
+
+fn matchers(pack: &str, jit: bool) -> Vec<Flags> {
     let set = RuleSet::from_sources(
         &PackId::new(pack).expect("pack id"),
         core_sources(),
@@ -42,11 +57,17 @@ fn jit_flags(pack: &str, jit: bool) -> Vec<(String, bool)> {
         },
     )
     .unwrap_or_else(|e| panic!("the core files load as {pack}: {e}"));
-    let flags: Vec<(String, bool)> = set
+    let flags: Vec<Flags> = set
         .categories()
         .iter()
         .flat_map(slopvac_rules::LoadedCategory::rules)
-        .filter_map(|r| r.matcher().map(|m| (r.id().to_string(), m.is_jit())))
+        .filter_map(|r| {
+            r.matcher().map(|m| Flags {
+                id: r.id().to_string(),
+                jit: m.is_jit(),
+                skipped: m.jit_skipped_for_lookbehind(),
+            })
+        })
         .collect();
     assert!(!flags.is_empty(), "the core files have lexical rules");
     flags
@@ -59,18 +80,49 @@ fn target_has_jit() -> bool {
         .is_jit()
 }
 
+/// Every core pattern runs on the JIT where the target has one, except those with a
+/// variable-length lookbehind. PCRE2's JIT cuts the subject short inside such a lookbehind
+/// and disagrees with the interpreter (slopvac-8l4.3.99), so `slopvac-pcre2` keeps them on
+/// the interpreter. PCRE2's own probe decides the set, so the test derives it. A skipped
+/// pattern must also have no JIT code.
 #[test]
 fn every_core_pattern_runs_on_the_jit_where_the_target_has_one() {
-    let expected = target_has_jit();
-    let wrong: Vec<String> = jit_flags("core", true)
-        .into_iter()
-        .filter(|(_, jit)| *jit != expected)
-        .map(|(id, _)| id)
+    let has_jit = target_has_jit();
+    let flags = matchers("core", true);
+    let wrong: Vec<&str> = flags
+        .iter()
+        .filter(|m| m.jit != (has_jit && !m.skipped))
+        .map(|m| m.id.as_str())
         .collect();
     assert!(
         wrong.is_empty(),
-        "core rules with jit != {expected}: {wrong:?}"
+        "core rules with the wrong JIT flag (target JIT: {has_jit}): {wrong:?}"
     );
+    let skipped: Vec<&str> = flags
+        .iter()
+        .filter(|m| m.skipped)
+        .map(|m| m.id.as_str())
+        .collect();
+    assert!(
+        !skipped.is_empty() && skipped.len() < flags.len(),
+        "some, not all, core rules have a variable-length lookbehind: {skipped:?}"
+    );
+}
+
+/// Without a JIT request nothing is skipped, so a skip is only ever a refused JIT.
+#[test]
+fn no_pattern_is_skipped_when_no_jit_was_asked_for() {
+    for (pack, jit) in [("core", false), ("acme", true), ("acme", false)] {
+        let skipped: Vec<String> = matchers(pack, jit)
+            .into_iter()
+            .filter(|m| m.skipped)
+            .map(|m| m.id)
+            .collect();
+        assert!(
+            skipped.is_empty(),
+            "{pack} (jit {jit}) skipped: {skipped:?}"
+        );
+    }
 }
 
 #[test]

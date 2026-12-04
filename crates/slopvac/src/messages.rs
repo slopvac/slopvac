@@ -243,6 +243,11 @@ pub static RETIRED: &[Retired] = &[
         kind: Kind::Text,
         note: "Replaced by the error code rotation-key-revoked.",
     },
+    Retired {
+        code: "diagram-reason-png-format-not-read",
+        kind: Kind::Text,
+        note: "Every PNG source format is read now: a PlantUML PNG is read like a draw.io or Excalidraw PNG.",
+    },
 ];
 
 /// The entries of [`ALL`], paired with their catalog names.

@@ -522,6 +522,8 @@ diagram-reason-no-elements text
 diagram-reason-not-drawio text
 diagram-reason-not-graph-model text
 diagram-reason-not-utf8 text
+diagram-reason-plantuml-png-no-end text
+diagram-reason-plantuml-png-no-start text
 diagram-reason-plantuml-unsupported text
 diagram-reason-png-ambiguous-source text
 diagram-reason-png-compression text
@@ -572,6 +574,7 @@ engine-binary-not-read text
 engine-binary-output-invalid text
 engine-binary-part-skipped text
 engine-binary-range text
+engine-binary-resolved-not-read text
 engine-binary-unsupported text
 engine-case-absent text
 engine-case-argument text
@@ -723,9 +726,11 @@ extract-fault-context text
 extract-fault-locator-character text
 extract-fault-locator-empty text
 extract-fault-media-type-empty text
+extract-fault-media-type-length text
 extract-fault-part-character text
 extract-fault-part-empty text
 extract-fault-role text
+extract-fault-role-length text
 extract-fault-span-beyond-file text
 extract-fault-span-reversed text
 extract-fault-text-empty text
@@ -2048,6 +2053,8 @@ render-failed error
 render-json error
 render-missing-source error
 render-position error
+report-binary-location text
+report-binary-message text
 report-body-file error
 report-ci-refused error
 report-column-document text
@@ -2079,6 +2086,7 @@ report-html-title text
 report-html-unchecked text
 report-incomplete error
 report-invalid error
+report-markdown-binary-row text
 report-markdown-document-heading text
 report-markdown-document-stats text
 report-markdown-notice text
@@ -2107,6 +2115,7 @@ report-state-rewrite-too-large text
 report-state-too-large text
 report-state-unreadable text
 report-state-unwritable text
+report-text-binary-finding text
 report-text-document text
 report-text-finding text
 report-text-notice text

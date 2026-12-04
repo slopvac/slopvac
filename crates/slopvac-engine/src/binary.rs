@@ -134,6 +134,20 @@ impl Extractors {
         Ok(())
     }
 
+    /// Make `extractor` the only reader of `format`. An extractor that read `format` before
+    /// keeps its other formats, and `extractor` reads no format but `format`.
+    fn replace(&mut self, format: BinaryFormat, extractor: Arc<dyn BinaryExtractor>) {
+        let list = std::mem::take(&mut self.list);
+        self.list = list
+            .into_iter()
+            .filter_map(|old| without(old, format))
+            .collect();
+        self.list.push(Arc::new(OnlyFormat {
+            inner: extractor,
+            formats: vec![format],
+        }));
+    }
+
     /// The extractor that reads `format`.
     fn find(&self, format: BinaryFormat) -> Option<&dyn BinaryExtractor> {
         self.list
@@ -143,19 +157,75 @@ impl Extractors {
     }
 }
 
+/// `extractor` without `format`, or `None` when `format` was its only one.
+fn without(
+    extractor: Arc<dyn BinaryExtractor>,
+    format: BinaryFormat,
+) -> Option<Arc<dyn BinaryExtractor>> {
+    if !extractor.formats().contains(&format) {
+        return Some(extractor);
+    }
+    let formats: Vec<BinaryFormat> = extractor
+        .formats()
+        .iter()
+        .copied()
+        .filter(|&f| f != format)
+        .collect();
+    if formats.is_empty() {
+        return None;
+    }
+    Some(Arc::new(OnlyFormat {
+        inner: extractor,
+        formats,
+    }))
+}
+
+/// An extractor narrowed to some of its formats.
+struct OnlyFormat {
+    inner: Arc<dyn BinaryExtractor>,
+    formats: Vec<BinaryFormat>,
+}
+
+impl BinaryExtractor for OnlyFormat {
+    fn formats(&self) -> &[BinaryFormat] {
+        &self.formats
+    }
+
+    fn extract(&self, format: BinaryFormat, bytes: &[u8]) -> Reply {
+        self.inner.extract(format, bytes)
+    }
+
+    fn source(&self) -> Extractor {
+        self.inner.source()
+    }
+}
+
 /// The built-in extractor for the PNG formats that `slopvac-diagrams` decodes. Each label
 /// is one segment: the locator is the fragment's logical name, such as
 /// `drawio/Page-1/node[2]`, and the part names the text chunk, such as `tEXt:mxfile`.
 struct DiagramPng;
 
 /// The PNG formats with a decoder, and their diagram format and chunk keyword.
-// STUB(slopvac-8l4.20.5): `excalidraw-png` joins this list when its decoder lands.
-// STUB(slopvac-8l4.20.6): `plantuml-png` joins this list when its decoder lands.
-const PNG_FORMATS: &[(BinaryFormat, DiagramFormat, &str)] =
-    &[(BinaryFormat::DrawioPng, DiagramFormat::DrawioPng, "mxfile")];
+const PNG_FORMATS: &[(BinaryFormat, DiagramFormat, &str)] = &[
+    (BinaryFormat::DrawioPng, DiagramFormat::DrawioPng, "mxfile"),
+    (
+        BinaryFormat::ExcalidrawPng,
+        DiagramFormat::ExcalidrawPng,
+        "application/vnd.excalidraw+json",
+    ),
+    (
+        BinaryFormat::PlantumlPng,
+        DiagramFormat::PlantUmlPng,
+        "plantuml",
+    ),
+];
 
 /// The formats [`DiagramPng`] reads, in the order of [`PNG_FORMATS`].
-const PNG_READS: &[BinaryFormat] = &[BinaryFormat::DrawioPng];
+const PNG_READS: &[BinaryFormat] = &[
+    BinaryFormat::DrawioPng,
+    BinaryFormat::ExcalidrawPng,
+    BinaryFormat::PlantumlPng,
+];
 
 /// The role of a diagram label segment.
 const LABEL_ROLE: &str = "label";
@@ -528,6 +598,37 @@ impl Engine {
         Ok(self)
     }
 
+    /// Install the host's resolved choice of extractor for `format`. It takes the place of
+    /// the extractor that read the format before, the built-in one included. The host makes
+    /// this choice when several hooks claim a format and its config maps the format to one
+    /// of them (plugin-protocol.md section 5.5.1, check H43). Without such a call, two
+    /// extractors for one format stay an error in [`Engine::with_binary_extractors`].
+    ///
+    /// The extractor reads `format` only. Any other format in its
+    /// [`BinaryExtractor::formats`] is ignored, so a resolved choice never takes over a
+    /// format the host did not resolve to it. The extractor that lost the format keeps its
+    /// other formats. A second call for the same format replaces the first.
+    ///
+    /// # Errors
+    /// [`EngineError::ResolvedExtractorNotRead`] naming `format` when the extractor's
+    /// [`BinaryExtractor::formats`] does not list it: an extractor that does not read the
+    /// format is not eligible for it (plugin-protocol.md section 5.5.1). The refusal comes
+    /// before any change, so no registry is altered. The method consumes the engine and
+    /// returns no engine on error, so the caller builds a new one.
+    pub fn with_resolved_binary_extractor(
+        mut self,
+        format: BinaryFormat,
+        extractor: Box<dyn BinaryExtractor>,
+    ) -> Result<Self, EngineError> {
+        if !extractor.formats().contains(&format) {
+            return Err(EngineError::ResolvedExtractorNotRead {
+                format: format.as_str(),
+            });
+        }
+        self.binary.replace(format, Arc::from(extractor));
+        Ok(self)
+    }
+
     /// Lint one binary file and return its document and run-level notices.
     ///
     /// Each segment the extractor returns is linted as its own text run: directives,
@@ -666,6 +767,7 @@ impl Engine {
             text.relative_path = input.relative_path;
             text.declared_genre = input.declared_genre;
             text.genre = Some(&chosen);
+            text.segment_context = Some(segment.context());
             let linted = self.lint_outcome(&text)?;
             let document = linted.document;
             counts.words += document.words;

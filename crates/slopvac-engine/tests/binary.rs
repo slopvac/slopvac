@@ -13,6 +13,7 @@ mod common;
 use std::io::{Cursor, Write};
 
 use common::{category, engine, rule, ruleset, settings, tokens};
+use rstest::rstest;
 use serde_json::json;
 use slopvac_engine::{
     BinaryExtractor, BinaryInput, Engine, EngineError, Input, SkipReason,
@@ -460,6 +461,133 @@ fn the_declared_genre_holds_for_every_segment() {
     assert_eq!(origins(&doc).len(), 2);
 }
 
+// --- Segment context (plugin-protocol.md section 5.5, the BinarySegment table) ---
+
+fn in_context(locator: &str, text: &str, context: &str) -> Segment {
+    Segment::new(
+        "word/document.xml",
+        locator,
+        ByteSpan::new(0, 10),
+        text,
+        context,
+        "body",
+    )
+}
+
+/// The locators of the segments that carry a finding, in report order.
+fn locators(doc: &Document) -> Vec<String> {
+    doc.findings
+        .iter()
+        .map(|f| {
+            let o = f
+                .origin
+                .as_ref()
+                .expect("a binary-host finding has an origin");
+            o.locator().as_str().to_owned()
+        })
+        .collect()
+}
+
+fn lint_gated(gate: &serde_json::Value, segments: Vec<Segment>) -> Document {
+    let rules = [tokens("gated", "leverage", gate)];
+    let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], settings())
+        .unwrap()
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(segments),
+        })])
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
+    engine.lint_binary(&input).unwrap().0
+}
+
+#[test]
+fn a_segment_context_lets_a_rule_gated_on_it_fire_in_that_segment_only() {
+    let only = json!({"contexts": {"only": ["security"]}});
+    let doc = lint_gated(
+        &only,
+        vec![
+            in_context("p[1]", "We leverage.", "security"),
+            in_context("p[2]", "They leverage.", "prose"),
+        ],
+    );
+    assert_eq!(locators(&doc), ["p[1]"]);
+    assert!(
+        doc.contexts_seen
+            .as_slice()
+            .iter()
+            .any(|t| t.as_str() == "security")
+    );
+}
+
+#[test]
+fn a_segment_context_silences_a_rule_that_skips_it_in_that_segment_only() {
+    let skip = json!({"contexts": {"skip": ["security"]}});
+    let doc = lint_gated(
+        &skip,
+        vec![
+            in_context("p[1]", "We leverage.", "security"),
+            in_context("p[2]", "They leverage.", "prose"),
+        ],
+    );
+    assert_eq!(locators(&doc), ["p[2]"]);
+}
+
+#[test]
+fn an_unregistered_segment_context_is_a_tag_that_adds_to_the_genre_tags() {
+    let mut per_document = settings();
+    per_document.genre_assignments = Some(Vec::new());
+    let rules = [
+        tokens(
+            "on",
+            "leverage",
+            &json!({"contexts": {"only": ["invented-tag"]}}),
+        ),
+        tokens(
+            "off",
+            "leverage",
+            &json!({"contexts": {"skip": ["invented-tag"]}}),
+        ),
+        tokens(
+            "genre",
+            "leverage",
+            &json!({"contexts": {"only": ["security"]}}),
+        ),
+        tokens(
+            "exc",
+            "leverage",
+            &json!({"exceptions": [{"name": "invented-tag", "detector": "invented-tag"}]}),
+        ),
+    ];
+    let engine = Engine::new(vec![ruleset(vec![category("cat", &rules)])], per_document)
+        .unwrap()
+        .with_binary_extractors(vec![Box::new(Stub {
+            formats: vec![BinaryFormat::Docx],
+            reply: extracted(vec![
+                in_context("p[1]", "We leverage.", "invented-tag"),
+                in_context("p[2]", "They leverage.", "prose"),
+            ]),
+        })])
+        .unwrap();
+    let input = BinaryInput::new("a.docx", BYTES)
+        .with_format(BinaryFormat::Docx)
+        .with_declared_genre("security");
+    let (doc, _) = engine.lint_binary(&input).unwrap();
+    let by_rule = |id: &str| -> Vec<String> {
+        doc.findings
+            .iter()
+            .filter(|f| f.rule_id.as_str().ends_with(id))
+            .map(|f| f.origin.as_ref().unwrap().locator().as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(by_rule(".on"), ["p[1]"]);
+    assert_eq!(by_rule(".off"), ["p[2]"]);
+    // The genre's own tag still holds in both segments.
+    assert_eq!(by_rule(".genre"), ["p[1]", "p[2]"]);
+    // A rule that only names the tag as an exception detector is not exempted by it.
+    assert_eq!(by_rule(".exc"), ["p[1]", "p[2]"]);
+}
+
 // --- Extractor outcomes and the validator ---
 
 #[test]
@@ -523,6 +651,119 @@ fn two_extractors_for_one_format_are_refused() {
         reply: extracted(Vec::new()),
     })]);
     assert!(builtin.is_err(), "the built-in extractor reads drawio-png");
+}
+
+/// A stub that reads `formats` and answers with one segment of `text`.
+fn stub_of(formats: &[BinaryFormat], text: &str) -> Box<dyn BinaryExtractor> {
+    Box::new(Stub {
+        formats: formats.to_vec(),
+        reply: extracted(vec![segment("replacement/label", text)]),
+    })
+}
+
+#[test]
+fn a_host_resolved_extractor_replaces_the_builtin_for_its_format() {
+    let rules = [tokens("greet", "hello", &json!({}))];
+    let (doc, _) = engine(&rules)
+        .with_resolved_binary_extractor(
+            BinaryFormat::DrawioPng,
+            stub_of(&[BinaryFormat::DrawioPng], "hello from the plugin"),
+        )
+        .unwrap()
+        .lint_binary(&BinaryInput::new("flow.drawio.png", SYNTHETIC_DRAWIO))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(doc.findings.len(), 1);
+    let origin = doc.findings[0].origin.as_ref().unwrap();
+    assert_eq!(origin.locator().as_str(), "replacement/label");
+}
+
+#[test]
+fn two_unresolved_extractors_for_one_format_stay_refused_after_a_resolution() {
+    let engine = engine(&[dull()])
+        .with_resolved_binary_extractor(
+            BinaryFormat::DrawioPng,
+            stub_of(&[BinaryFormat::DrawioPng], "x"),
+        )
+        .unwrap();
+    let err = engine
+        .with_binary_extractors(vec![stub_of(&[BinaryFormat::DrawioPng], "y")])
+        .err()
+        .expect("an unresolved second reader is refused");
+    assert!(matches!(err, EngineError::Internal(_)), "{err:?}");
+}
+
+#[test]
+fn a_resolved_extractor_does_not_take_over_its_other_formats() {
+    let engine = engine(&[dull()])
+        .with_resolved_binary_extractor(
+            BinaryFormat::DrawioPng,
+            stub_of(&[BinaryFormat::DrawioPng, BinaryFormat::Docx], "leverage"),
+        )
+        .unwrap();
+    let err = engine
+        .lint_binary(&BinaryInput::new("a.docx", &ooxml(DOCX_MAIN)))
+        .expect_err("docx was not resolved to the extractor");
+    assert!(matches!(err, EngineError::Unsupported { .. }), "{err:?}");
+    // A host extractor for docx still registers, since the resolved one did not claim it.
+    let engine = engine
+        .with_binary_extractors(vec![stub_of(&[BinaryFormat::Docx], "leverage")])
+        .unwrap();
+    let (doc, _) = engine
+        .lint_binary(&BinaryInput::new("a.docx", &ooxml(DOCX_MAIN)))
+        .unwrap();
+    assert_eq!(doc.findings.len(), 1);
+}
+
+#[test]
+fn a_resolution_leaves_the_other_formats_of_the_old_reader() {
+    let old: Box<dyn BinaryExtractor> = Box::new(Stub {
+        formats: vec![BinaryFormat::Docx, BinaryFormat::Pptx],
+        reply: extracted(vec![segment("old/label", "leverage")]),
+    });
+    let engine = engine(&[dull()])
+        .with_binary_extractors(vec![old])
+        .unwrap()
+        .with_resolved_binary_extractor(
+            BinaryFormat::Docx,
+            stub_of(&[BinaryFormat::Docx], "leverage"),
+        )
+        .unwrap();
+    let locator = |path: &str, main: &str| {
+        let (doc, _) = engine
+            .lint_binary(&BinaryInput::new(path, &ooxml(main)))
+            .unwrap();
+        assert_eq!(doc.findings.len(), 1, "{path}");
+        doc.findings[0]
+            .origin
+            .as_ref()
+            .unwrap()
+            .locator()
+            .as_str()
+            .to_owned()
+    };
+    assert_eq!(locator("a.pptx", PPTX_MAIN), "old/label");
+    assert_eq!(locator("a.docx", DOCX_MAIN), "replacement/label");
+}
+
+#[test]
+fn a_resolved_extractor_that_does_not_read_the_format_is_refused() {
+    let err = engine(&[dull()])
+        .with_resolved_binary_extractor(
+            BinaryFormat::DrawioPng,
+            stub_of(&[BinaryFormat::Docx], "leverage"),
+        )
+        .err()
+        .expect("an extractor that does not list the format is refused");
+    assert!(
+        matches!(
+            err,
+            EngineError::ResolvedExtractorNotRead {
+                format: "drawio-png"
+            }
+        ),
+        "{err:?}"
+    );
 }
 
 // --- Detection ---
@@ -697,18 +938,177 @@ fn a_drawio_png_finding_matches_the_text_path_for_its_label() {
     assert_eq!(key(&binary), key(&plain));
 }
 
+const EXCALIDRAW_SMILEY: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png");
+const PLANTUML_ITXT: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2026.10-itxt-hello.png");
+const PLANTUML_ZTXT: &[u8] =
+    include_bytes!("../../slopvac-diagrams/tests/fixtures/png/plantuml-1.2018.8-ztxt-hello.png");
+const EXCALIDRAW_KEYWORD: &str = "application/vnd.excalidraw+json";
+
+/// The `(label, segment, start, end)` of each finding of a diagram PNG.
+fn labelled(doc: &Document) -> Vec<(String, String, usize, usize)> {
+    doc.findings
+        .iter()
+        .map(|f| {
+            let o = f.origin.as_ref().expect("a diagram finding has an origin");
+            (
+                o.label().as_str().to_owned(),
+                o.segment().as_str().to_owned(),
+                o.range().start(),
+                o.range().end(),
+            )
+        })
+        .collect()
+}
+
+fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(data);
+    let mut checked = kind.to_vec();
+    checked.extend_from_slice(data);
+    out.extend_from_slice(&crc32(&checked).to_be_bytes());
+    out
+}
+
+/// A PNG with one `tEXt` chunk of `keyword` and `value`.
+fn png_with_text(keyword: &str, value: &str) -> Vec<u8> {
+    let mut text = keyword.as_bytes().to_vec();
+    text.push(0);
+    text.extend_from_slice(value.as_bytes());
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    out.extend(png_chunk(
+        *b"IHDR",
+        &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0],
+    ));
+    out.extend(png_chunk(*b"tEXt", &text));
+    out.extend(png_chunk(*b"IDAT", b"pixels"));
+    out.extend(png_chunk(*b"IEND", &[]));
+    out
+}
+
 #[test]
-fn excalidraw_and_plantuml_pngs_have_no_extractor_yet() {
-    let excalidraw: &[u8] = include_bytes!(
-        "../../slopvac-diagrams/tests/fixtures/png/excalidraw-smiley_embedded_v2.png"
-    );
-    let err = detect("board.excalidraw.png", excalidraw).unwrap_err();
+fn an_excalidraw_png_lints_its_text_element_with_its_origin() {
+    let rules = [tokens("smile", "\u{1f600}", &json!({}))];
+    let (doc, _) = engine(&rules)
+        .lint_binary(&BinaryInput::new("board.excalidraw.png", EXCALIDRAW_SMILEY))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(doc.findings.len(), 1);
+    let origin = doc.findings[0].origin.as_ref().unwrap();
     assert_eq!(
-        err,
-        EngineError::Unsupported {
-            format: Some("excalidraw-png")
-        }
+        origin.label().as_str(),
+        "excalidraw/text[cNkxk0RfgJPpJRdvC2LDL]"
     );
+    assert_eq!(
+        origin.locator().as_str(),
+        "excalidraw/text[cNkxk0RfgJPpJRdvC2LDL]"
+    );
+    assert_eq!((origin.range().start(), origin.range().end()), (0, 4));
+}
+
+#[rstest]
+#[case::itxt(PLANTUML_ITXT)]
+#[case::ztxt(PLANTUML_ZTXT)]
+fn a_plantuml_png_lints_its_message_and_note_whatever_its_chunk_type(#[case] bytes: &[u8]) {
+    let rules = [
+        tokens("greet", "Hello there", &json!({})),
+        tokens("note", "A note", &json!({})),
+    ];
+    let (doc, _) = engine(&rules)
+        .lint_binary(&BinaryInput::new("figure.png", bytes))
+        .unwrap();
+    assert_eq!(doc.unchecked.len(), 0, "{:?}", doc.unchecked);
+    assert_eq!(
+        labelled(&doc),
+        [
+            (
+                "plantuml.sequence/message[Alice -> Bob]".to_owned(),
+                "s1".to_owned(),
+                0,
+                11
+            ),
+            (
+                "plantuml.sequence/note[note]".to_owned(),
+                "s2".to_owned(),
+                0,
+                6
+            ),
+        ]
+    );
+    let matched: Vec<_> = doc
+        .findings
+        .iter()
+        .map(|f| f.matched_text.as_str())
+        .collect();
+    assert_eq!(matched, ["Hello there", "A note"]);
+    assert_eq!(doc.words, 4, "Hello there, A note");
+}
+
+#[rstest]
+#[case::excalidraw_by_suffix(
+    "board.excalidraw.png",
+    EXCALIDRAW_SMILEY,
+    BinaryFormat::ExcalidrawPng
+)]
+#[case::excalidraw_by_sniffing("figure.png", EXCALIDRAW_SMILEY, BinaryFormat::ExcalidrawPng)]
+#[case::plantuml_itxt("figure.png", PLANTUML_ITXT, BinaryFormat::PlantumlPng)]
+#[case::plantuml_ztxt("figure.png", PLANTUML_ZTXT, BinaryFormat::PlantumlPng)]
+fn detection_names_each_diagram_png_by_suffix_or_by_sniffing(
+    #[case] path: &str,
+    #[case] bytes: &[u8],
+    #[case] format: BinaryFormat,
+) {
+    // A resolved stub takes the format over, so its segment proves the format.
+    let engine = engine(&[dull()])
+        .with_resolved_binary_extractor(format, stub_of(&[format], "We leverage."))
+        .unwrap();
+    let (doc, _) = engine.lint_binary(&BinaryInput::new(path, bytes)).unwrap();
+    assert_eq!(origins(&doc), [("s1".to_owned(), 3, 11)]);
+}
+
+/// `leverage` is the word of the `dull` rule, so a linted label shows as a finding.
+const PLANTUML_ONCE: &str = "@startuml\nA -> B : leverage\n@enduml\n";
+const PLANTUML_TWICE: &str = "@startuml\nA -> B : leverage\nA -> B : leverage\n@enduml\n";
+const EXCALIDRAW_ONCE: &str =
+    r#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"leverage"}]}"#;
+const EXCALIDRAW_TWICE: &str = r#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"leverage"},{"id":"a","type":"text","text":"leverage"}]}"#;
+
+fn lint_dull(path: &str, bytes: &[u8]) -> Document {
+    engine(&[dull()])
+        .lint_binary(&BinaryInput::new(path, bytes))
+        .unwrap()
+        .0
+}
+
+#[rstest]
+#[case::plantuml("twice.png", "plantuml", PLANTUML_ONCE, PLANTUML_TWICE)]
+#[case::excalidraw(
+    "twice.excalidraw.png",
+    EXCALIDRAW_KEYWORD,
+    EXCALIDRAW_ONCE,
+    EXCALIDRAW_TWICE
+)]
+fn two_labels_of_one_logical_name_leave_the_file_unchecked_as_today(
+    #[case] path: &str,
+    #[case] keyword: &str,
+    #[case] once: &str,
+    #[case] twice: &str,
+) {
+    // Control: one such label lints, so the rule does match the label text.
+    let control = lint_dull(path, &png_with_text(keyword, once));
+    assert_eq!(control.unchecked.len(), 0, "{:?}", control.unchecked);
+    assert_eq!(control.findings.len(), 1);
+    assert_eq!(control.findings[0].matched_text, "leverage");
+
+    // Two labels of one logical name: the validator refuses the locators.
+    let doc = lint_dull(path, &png_with_text(keyword, twice));
+    assert_eq!(
+        codes(&doc.unchecked),
+        [("extract-output-invalid", NoticeLevel::Warning)]
+    );
+    assert_eq!((doc.words, doc.findings.len()), (0, 0));
 }
 
 // --- Fix ---

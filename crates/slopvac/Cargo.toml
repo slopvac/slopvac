@@ -83,6 +83,8 @@ rstest.workspace = true
 # The TM-19 test compares the JSON text of each request value as written.
 serde_json = { workspace = true, features = ["raw_value"] }
 slopvac-pcre2.workspace = true
+# The JIT-scope test in rule_catalog.rs reads `LexicalMatcher::jit_skipped_for_lookbehind`.
+slopvac-rules = { workspace = true, features = ["test-support"] }
 snapbox.workspace = true
 tar.workspace = true
 

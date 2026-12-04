@@ -138,7 +138,7 @@ PNG extraction reads the chunks that known tools write:
 
 - draw.io: a `tEXt` chunk with keyword `mxfile`, whose value is URL-encoded XML. Inner pages are plain `mxGraphModel` or base64 of raw-deflated, URL-encoded XML.
 - Excalidraw: a `tEXt` chunk with keyword `application/vnd.excalidraw+json`. The value is JSON with an `encoded` Latin-1 string, zlib-deflated when `compressed` is true.
-- PlantUML: an `iTXt` chunk with keyword `plantuml`. Before about October 2018 PlantUML used `zTXt`, so both are read. Whether the value is raw source or PlantUML-encoded text is unverified and must be checked against a real sample fixture before implementation.
+- PlantUML: an `iTXt` chunk with keyword `plantuml`. Before about October 2018 PlantUML used `zTXt`, so both are read. Samples from PlantUML 1.2026.10 (`iTXt`) and 1.2018.8 (`zTXt`) show raw source, not PlantUML-encoded text. A trailer that names the version follows the source.
 
 The walker checks CRCs and returns a fallible result with the five outcomes of the validator. The current draw.io code enables the DTD and swallows decode errors. Both change: the DTD is off and a malformed payload is incomplete.
 

@@ -240,6 +240,39 @@ fn chars(c: char, n: usize) -> String {
 }
 
 #[rstest]
+#[case::role_at_cap(&chars('a', 64), None)]
+#[case::role_over_cap(&chars('a', 65), Some(FieldFault::RoleLength))]
+fn a_role_holds_at_most_64_characters(#[case] role: &str, #[case] fault: Option<FieldFault>) {
+    let segment = Segment::new("a", "x", ByteSpan::new(0, 1), "t", "prose", role);
+    match fault {
+        None => assert!(run(extracted(vec![segment])).is_ok()),
+        Some(expected) => assert_eq!(segment_fault(segment), expected),
+    }
+}
+
+#[rstest]
+#[case::media_type_at_cap(&chars('a', 1024), None)]
+#[case::media_type_with_parameters("application/vnd.example+xml; charset=utf-8; version=2", None)]
+#[case::media_type_over_cap(&chars('a', 1025), Some(FieldFault::MediaTypeLength))]
+fn a_media_type_holds_at_most_1024_characters(
+    #[case] media_type: &str,
+    #[case] fault: Option<FieldFault>,
+) {
+    let entry = Unsupported::new("a").with_media_type(media_type);
+    let reply = read(ReadOutcome::Empty, vec![], vec![entry]);
+    match fault {
+        None => assert!(run(reply).is_ok()),
+        Some(expected) => assert_eq!(
+            invalid(reply),
+            InvalidReason::Unsupported {
+                ordinal: 1,
+                fault: expected
+            }
+        ),
+    }
+}
+
+#[rstest]
 #[case::part_at_cap(seg(&chars('é', 1024), "x"), None)]
 #[case::part_over_cap(seg(&chars('é', 1025), "x"), Some(("part", 1024)))]
 #[case::locator_at_cap(seg("a", &chars('é', 1024)), None)]
@@ -347,6 +380,50 @@ fn invalid_output_takes_the_code_of_its_extractor(
     let error = validate(FILE, extracted(vec![]), extractor).expect_err("no segments");
     assert_eq!(error.code(), code);
     assert_eq!(error.disposition(), Disposition::Incomplete(code));
+}
+
+#[test]
+fn a_65_character_role_selects_the_role_length_fault_code() {
+    let segment = Segment::new("a", "x", ByteSpan::new(0, 1), "t", "prose", chars('a', 65));
+    assert_eq!(segment_fault(segment).code(), "extract-fault-role-length");
+}
+
+#[test]
+fn a_1025_character_media_type_selects_the_media_type_length_fault_code() {
+    let entry = Unsupported::new("a").with_media_type(chars('a', 1025));
+    let fault = match invalid(read(ReadOutcome::Empty, vec![], vec![entry])) {
+        InvalidReason::Unsupported { ordinal: 1, fault } => fault,
+        other => panic!("expected a field fault, got {other:?}"),
+    };
+    assert_eq!(fault.code(), "extract-fault-media-type-length");
+}
+
+#[rstest]
+#[case::role_built_in(Extractor::BuiltIn, "extract-output-invalid", true)]
+#[case::role_plugin(Extractor::Plugin, "plugin-output-invalid", true)]
+#[case::media_type_built_in(Extractor::BuiltIn, "extract-output-invalid", false)]
+#[case::media_type_plugin(Extractor::Plugin, "plugin-output-invalid", false)]
+fn an_over_long_role_or_media_type_is_output_invalid_with_its_fault_message(
+    #[case] extractor: Extractor,
+    #[case] code: &'static str,
+    #[case] role: bool,
+) {
+    let reply = if role {
+        let segment = Segment::new("a", "x", ByteSpan::new(0, 1), "t", "prose", chars('a', 65));
+        extracted(vec![segment])
+    } else {
+        let entry = Unsupported::new("a").with_media_type(chars('a', 1025));
+        read(ReadOutcome::Empty, vec![], vec![entry])
+    };
+    let error = validate(FILE, reply, extractor).expect_err("over the cap");
+    assert_eq!(error.code(), code);
+    assert_eq!(error.disposition(), Disposition::Incomplete(code));
+    let expected = if role {
+        "the role is longer than 64 characters"
+    } else {
+        "the media type is longer than 1024 characters"
+    };
+    assert!(error.to_string().contains(expected), "{error}");
 }
 
 #[rstest]

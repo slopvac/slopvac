@@ -1,9 +1,12 @@
 //! reviewdog diagnostic format. Columns are UTF-8 bytes (reviewdog.proto).
 
+use std::borrow::Cow;
+
 use serde::Serialize;
-use slopvac_model::{ColumnUnit, NoticeLevel, Report, Severity};
+use slopvac_model::{ColumnUnit, Finding, NoticeLevel, Report, Severity};
 
 use crate::locate::{DocIndex, Pos};
+use crate::origin::{text_form, with_form};
 use crate::{RenderError, RenderOptions, Sources};
 
 // The models below borrow from the report and serialize in declaration order. The output has
@@ -13,7 +16,9 @@ use crate::{RenderError, RenderOptions, Sources};
 struct Diagnostic<'a> {
     code: Code<'a>,
     location: Location<'a>,
-    message: &'a str,
+    message: Cow<'a, str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_output: Option<String>,
     severity: Level,
     source: Source,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,6 +93,49 @@ impl From<Pos> for Position {
     }
 }
 
+/// Line 1, column 1: where a root notice that names a file sits, and the file-level anchor of
+/// a binary-host finding.
+const FILE_START: Position = Position { column: 1, line: 1 };
+
+/// The range and suggestions of a finding in a text file.
+fn placed<'a>(
+    doc: &DocIndex<'_>,
+    f: &'a Finding,
+) -> Result<(Range, Option<Vec<Suggestion<'a>>>), RenderError> {
+    let at = doc.locate(f, ColumnUnit::Utf8)?;
+    // Without a source range the stored column counts code points, not bytes, so a
+    // document-level finding carries the line only. The proto makes the column optional.
+    let range = match at.end {
+        Some(end) => Range::Span(Span {
+            end: end.into(),
+            start: at.start.into(),
+        }),
+        None => Range::Line {
+            start: Line {
+                line: at.start.line,
+            },
+        },
+    };
+    let suggestions = match &f.fix {
+        Some(fix) => {
+            let mut suggestions = Vec::new();
+            for edit in fix.edits() {
+                let (s, e) = doc.locate_edit(edit.span, ColumnUnit::Utf8)?;
+                suggestions.push(Suggestion {
+                    range: Span {
+                        end: e.into(),
+                        start: s.into(),
+                    },
+                    text: &edit.text,
+                });
+            }
+            Some(suggestions)
+        }
+        None => None,
+    };
+    Ok((range, suggestions))
+}
+
 pub(crate) fn render(
     report: &Report,
     sources: &dyn Sources,
@@ -97,42 +145,25 @@ pub(crate) fn render(
     for document in &report.documents {
         let doc = DocIndex::new(document, sources, "rdjsonl");
         for f in &document.findings {
-            let at = doc.locate(f, ColumnUnit::Utf8)?;
-            // Without a source range the stored column counts code points, not bytes, so a
-            // document-level finding carries the line only. The proto makes the column optional.
-            let range = match at.end {
-                Some(end) => Range::Span(Span {
-                    end: end.into(),
-                    start: at.start.into(),
-                }),
-                None => Range::Line {
-                    start: Line {
-                        line: at.start.line,
-                    },
-                },
-            };
             let severity = match f.severity {
                 Severity::Error => Level::Error,
                 Severity::Warning => Level::Warning,
                 Severity::Suggestion => Level::Info,
             };
-            let suggestions = match &f.fix {
-                Some(fix) => {
-                    let mut suggestions = Vec::new();
-                    for edit in fix.edits() {
-                        let (s, e) = doc.locate_edit(edit.span, ColumnUnit::Utf8)?;
-                        suggestions.push(Suggestion {
-                            range: Span {
-                                end: e.into(),
-                                start: s.into(),
-                            },
-                            text: &edit.text,
-                        });
-                    }
-                    Some(suggestions)
-                }
-                None => None,
-            };
+            // A binary host keeps the container path with a file-level anchor, and the text
+            // form ends the message (positions.md, Binary hosts). It takes no suggestion.
+            let (range, suggestions, message, original_output) =
+                if let Some(form) = text_form(document.path.as_str(), f) {
+                    (
+                        Range::Point { start: FILE_START },
+                        None,
+                        Cow::Owned(with_form(f.message.as_str(), &form)),
+                        Some(form),
+                    )
+                } else {
+                    let (range, suggestions) = placed(&doc, f)?;
+                    (range, suggestions, Cow::Borrowed(f.message.as_str()), None)
+                };
             let diagnostic = Diagnostic {
                 code: Code {
                     url: options.rule_page(&f.rule_id, f.category.as_str()),
@@ -142,7 +173,8 @@ pub(crate) fn render(
                     path: document.path.as_str(),
                     range,
                 },
-                message: f.message.as_str(),
+                message,
+                original_output,
                 severity,
                 source: Source { name: "slopvac" },
                 suggestions,
@@ -165,11 +197,10 @@ pub(crate) fn render(
             },
             location: Location {
                 path,
-                range: Range::Point {
-                    start: Position { column: 1, line: 1 },
-                },
+                range: Range::Point { start: FILE_START },
             },
-            message: n.message.as_str(),
+            message: Cow::Borrowed(n.message.as_str()),
+            original_output: None,
             severity: match n.level {
                 NoticeLevel::Info => Level::Info,
                 NoticeLevel::Warning => Level::Warning,
