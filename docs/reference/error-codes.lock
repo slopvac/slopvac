@@ -2053,6 +2053,8 @@ render-failed error
 render-json error
 render-missing-source error
 render-position error
+report-binary-location text
+report-binary-message text
 report-body-file error
 report-ci-refused error
 report-column-document text
@@ -2084,6 +2086,7 @@ report-html-title text
 report-html-unchecked text
 report-incomplete error
 report-invalid error
+report-markdown-binary-row text
 report-markdown-document-heading text
 report-markdown-document-stats text
 report-markdown-notice text
@@ -2112,6 +2115,7 @@ report-state-rewrite-too-large text
 report-state-too-large text
 report-state-unreadable text
 report-state-unwritable text
+report-text-binary-finding text
 report-text-document text
 report-text-finding text
 report-text-notice text

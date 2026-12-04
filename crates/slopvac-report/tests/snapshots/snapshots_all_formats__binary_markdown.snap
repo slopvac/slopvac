@@ -1,0 +1,48 @@
+---
+source: crates/slopvac-report/tests/snapshots_all_formats.rs
+expression: "binary_rendered(Format::Markdown)"
+---
+# slopvac report
+
+**FAIL**: 4 documents, 7 findings (1 errors, 4 warnings, 2 suggestions), score 93.0.
+
+## Notices
+
+- info `directory-entries-skipped`: Skipped 4 files under node\_modules.
+- info `extract-unsupported`: the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped
+
+## docs/guide.md FAIL
+
+Score 88.5, 412 words, 3 findings.
+
+- ai-residue: 0.243 errors and warnings per 100 words exceeds the budget of 0
+
+| Location | Severity | Rule | Message |
+| --- | --- | --- | --- |
+| 9:1 | error | core:ai-residue.chat-leakage | Remove the chat reply that leaked into the document. |
+| 4:12 | warning | core:prose-inflation.slop-lexicon | Replace 'delve' with a plain verb. |
+| 12:40 | suggestion | core:orwell.not-un | Say 'unclear' without the 'not un' double negative. |
+
+## README.md PASS
+
+Score 100.0, 250 words, 0 findings.
+
+## src/app.py PASS
+
+Score 94.0, 80 words, 1 findings.
+
+- UNCHECKED `vale-not-found`: Vale is not installed, so the Vale-backed rules did not run.
+
+| Location | Severity | Rule | Message |
+| --- | --- | --- | --- |
+| 1:1 | warning | core:docs-discipline.document-length | The comment block runs 80 words; keep it under 60. |
+
+## decks/q!1 %.docx PASS
+
+Score 100.0, 250 words, 3 findings.
+
+| Location | Severity | Rule | Message |
+| --- | --- | --- | --- |
+| decks/q%211 %25.docx!word/document.xml#w:p\[@w14:paraId=1A2B3C4D\]:1:7 | warning | core:orwell.not-un | Replace it. |
+| decks/q%211 %25.docx!word/comments.xml#w:comment\[@w:id=7\]%21x%2525:1:7 | warning | core:orwell.not-un | Replace it. |
+| decks/q%211 %25.docx!word/comments.xml#w:comment\[@w:id=7\]%21x%2525:2:3 | suggestion | core:prose-inflation.slop-lexicon | Consider it. |

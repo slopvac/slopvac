@@ -5,6 +5,8 @@
     reason = "test code: a panic is a failed test"
 )]
 
+mod common;
+
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -87,3 +89,34 @@ snapshot!(junit, Format::Junit);
 snapshot!(checkstyle, Format::Checkstyle);
 snapshot!(markdown, Format::Markdown);
 snapshot!(html, Format::Html);
+
+/// The same report with a binary-host document after the plain ones: a container with two
+/// segments, an equal finding in each, and a root `extract-unsupported` notice for it
+/// (`tests/fixtures/binary-host.json`). No source text exists for the container.
+fn binary_rendered(format: Format) -> String {
+    let options = RenderOptions {
+        docs_base: Some("https://docs.example/slopvac/".to_owned()),
+    };
+    render_with(format, &common::binary_host_report(), &sources(), &options)
+        .unwrap_or_else(|e| panic!("{}: {e}", format.name()))
+}
+
+macro_rules! binary_snapshot {
+    ($name:ident, $format:expr) => {
+        #[test]
+        fn $name() {
+            insta::assert_snapshot!(binary_rendered($format));
+        }
+    };
+}
+
+binary_snapshot!(binary_text, Format::Text);
+binary_snapshot!(binary_json, Format::Json);
+binary_snapshot!(binary_github, Format::Github);
+binary_snapshot!(binary_sarif, Format::Sarif);
+binary_snapshot!(binary_rdjsonl, Format::Rdjsonl);
+binary_snapshot!(binary_codeclimate, Format::CodeClimate);
+binary_snapshot!(binary_junit, Format::Junit);
+binary_snapshot!(binary_checkstyle, Format::Checkstyle);
+binary_snapshot!(binary_markdown, Format::Markdown);
+binary_snapshot!(binary_html, Format::Html);

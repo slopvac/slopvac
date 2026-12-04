@@ -1,5 +1,13 @@
 //! Full-output conformance: each format against its pinned specification, parsed back.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+
+#[path = "conformance/binary_hosts.rs"]
+mod binary_hosts;
+mod common;
 
 mod conformance {
     use std::collections::HashMap;
@@ -599,6 +607,26 @@ mod conformance {
             Err(_) => assert_eq!(default, None),
         }
     }
+
+    /// A finding with no origin keeps the fingerprint it had before binary hosts: the path,
+    /// the rule, the start and the message (slopvac-8l4.20.12).
+    #[test]
+    fn codeclimate_fingerprints_of_plain_text_findings_do_not_change() {
+        let issues: Vec<Value> = serde_json::from_str(&out(Format::CodeClimate)).unwrap();
+        let prints: Vec<&str> = issues
+            .iter()
+            .map(|i| i["fingerprint"].as_str().unwrap())
+            .collect();
+        assert_eq!(prints, PINNED_FINGERPRINTS);
+    }
+
+    const PINNED_FINGERPRINTS: [&str; 5] = [
+        "9394d05dec89842e",
+        "b8b455c43927155d",
+        "e4cbef74b9ee62bf",
+        "2fe852719ef3b4c5",
+        "137b4494d1d4eb99",
+    ];
 
     #[test]
     fn spanless_findings_need_no_source_in_sarif_and_rdjsonl() {

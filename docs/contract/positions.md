@@ -226,19 +226,24 @@ after it is at column 2. An invalid offset is invalid against the segment text.
 - **SARIF uses `logicalLocations`.** The result location carries the container path as
   `physicalLocation.artifactLocation.uri`, percent-encoded as the SARIF report does, with
   no `region`. The locator is `logicalLocations[].fullyQualifiedName`, with kind `resource`
-  for a container part and `element` only for an XML element. A SARIF region would claim a
+  for a container part and `element` only for an XML element. When the origin carries no
+  kind, the renderer writes `resource`. A SARIF region would claim a
   position in the artifact bytes, which the local line and column are not. The local span
   goes in `location.properties["slopvac/local"]` as a `start` and `end` pair of
-  `LineCol`, and `message.text` repeats the text form for people. GitHub code scanning may
+  `LineCol`, and `message.text` repeats the text form for people. When the finding has no
+  `end_line` and `end_column`, `slopvac/local` carries only `start`. GitHub code scanning may
   show no line annotation for these alerts, because the location has no region.
-- **rdjsonl and Checkstyle keep the container path.** The renderers of these two formats
-  do not implement this binary-host representation yet.
+- **rdjsonl and Checkstyle keep the container path.**
   The file is the container path: `location.path` in rdjsonl, `<file name>` in Checkstyle. The position
   fields hold a file-level anchor at line 1. In rdjsonl that is a `location.range` with
   only a start, at line 1 and column 1. In Checkstyle it is `line="1"` with no `column`.
   The anchor is not a position in the container bytes. The real position is the text form
   `path!locator:line:col`, which ends the `message`. rdjsonl also puts the text form in
   `original_output`. A binary-host finding has no `suggestions`, because it takes no fix.
+- **Code Climate and GitHub annotations use the same anchor.** A Code Climate issue has the
+  container as `location.path` and `location.lines` from line 1 to line 1, and the text
+  form ends its `description`. A GitHub annotation has the container as `file`, `line=1` and
+  no `col`, and the text form ends its message.
 - **reviewdog compatibility is not guaranteed.** The same rule applies here. The diff filter modes `added`
   and `diff_context` keep a finding only when line 1 of the container is in the diff, so
   they can drop binary-host findings. Run reviewdog with `-filter-mode=file` or
