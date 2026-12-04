@@ -293,11 +293,14 @@ show no line annotation for these alerts, because the location has no region.
 
 ### Fingerprints
 
-A fingerprint for a finding with an origin hashes the rule id, `locator`, the start and
-end of `range`, and the normalized `matched_text`. It leaves out `span` and every position in
+A fingerprint for a finding with an origin hashes the document path, the rule id,
+`locator`, the start and end of `range`, and the normalized `matched_text`. Normalizing
+replaces each run of Unicode whitespace with one space and removes the space at either
+end. The fingerprint leaves out `span` and every position in
 the container. Moving a segment inside the container, or recompressing it, keeps the
 fingerprint, and editing the segment text before the match changes `range` and the
-fingerprint, as it does for plain text. The renderers and fingerprints are slopvac-8l4.20.12.
+fingerprint, as it does for plain text. A finding without an origin keeps its own inputs:
+the document path, the rule id, the start line and column, and the message. The renderers and fingerprints are slopvac-8l4.20.12.
 
 `contexts` names the text context a match sits in. Comment text in a source file carries
 the tag `code-comment`, singular like `prose` and `code-span`. The input mode
