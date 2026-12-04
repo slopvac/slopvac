@@ -85,11 +85,11 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
                 Severity::Suggestion => Level::Info,
             };
             let path = document.path.as_str();
-            let (lines, description, fingerprint) = match (&f.origin, text_form(path, f)) {
-                // A binary host: a file-level anchor on line 1 of the container, the text
-                // form after the message, and a fingerprint over the segment-local match
-                // (lint-report.md, Fingerprints).
-                (Some(origin), Some(form)) => {
+            let (lines, description, fingerprint) =
+                if let (Some(origin), Some(form)) = (&f.origin, text_form(path, f)) {
+                    // A binary host: a file-level anchor on line 1 of the container, the text
+                    // form after the message, and a fingerprint over the segment-local match
+                    // (lint-report.md, Fingerprints).
                     let range = origin.range();
                     let matched = normalized(&f.matched_text);
                     (
@@ -104,8 +104,7 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
                             &matched,
                         ]),
                     )
-                }
-                _ => {
+                } else {
                     let at = doc.locate(f, ColumnUnit::CodePoint)?;
                     let lines_end = match f.extent.map(|e| e.span) {
                         Some(span) if !span.is_empty() => doc.last_included(span)?.line,
@@ -120,8 +119,7 @@ pub(crate) fn render(report: &Report, sources: &dyn Sources) -> Result<String, R
                         single_line(f.message.as_str()),
                         fingerprint(&[path, f.rule_id.as_str(), &key, f.message.as_str()]),
                     )
-                }
-            };
+                };
             issues.push(Issue {
                 categories: ["Style"],
                 check_name: f.rule_id.as_str(),

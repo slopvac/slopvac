@@ -105,7 +105,7 @@ struct SarifResult<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     fixes: Option<[Fix<'a>; 1]>,
     level: Level,
-    locations: [Location<'a>; 1],
+    locations: [ResultLocation<'a>; 1],
     message: Message<'a>,
     rule_id: &'a str,
     rule_index: usize,
@@ -120,7 +120,7 @@ struct Message<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Location<'a> {
+struct ResultLocation<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     logical_locations: Option<[LogicalLocation<'a>; 1]>,
     physical_location: PhysicalLocation,
@@ -288,6 +288,76 @@ fn fix<'a>(
     }))
 }
 
+/// The result for one finding: a binary host gets no region and no fix, the locator as a
+/// logical location and the local position as a property (positions.md, Binary hosts).
+fn result<'a>(
+    doc: &DocIndex<'_>,
+    path: &str,
+    f: &'a Finding,
+    index: usize,
+) -> Result<SarifResult<'a>, RenderError> {
+    let artifact = ArtifactLocation { uri: uri(path) };
+    Ok(
+        if let (Some(origin), Some(form)) = (&f.origin, text_form(path, f)) {
+            SarifResult {
+                fixes: None,
+                level: level(f.severity),
+                locations: [ResultLocation {
+                    logical_locations: Some([LogicalLocation {
+                        fully_qualified_name: origin.locator().as_str(),
+                        kind: "resource",
+                        name: origin.label().as_str(),
+                    }]),
+                    physical_location: PhysicalLocation {
+                        artifact_location: artifact,
+                        region: None,
+                    },
+                    properties: Some(LocationProperties {
+                        local: Local {
+                            base: 1,
+                            end: f.extent.map(|e| LineCol {
+                                column: e.end.column(),
+                                line: e.end.line(),
+                            }),
+                            start: LineCol {
+                                column: f.start.column(),
+                                line: f.start.line(),
+                            },
+                            unit: "code-point",
+                        },
+                    }),
+                }],
+                message: Message {
+                    text: with_form(f.message.as_str(), &form).into(),
+                },
+                rule_id: f.rule_id.as_str(),
+                rule_index: index,
+            }
+        } else {
+            // The region comes first so that a position error in it wins over one in the fix.
+            let region = region(doc, f)?;
+            let fixes = fix(doc, path, f)?.map(|fix| [fix]);
+            SarifResult {
+                fixes,
+                level: level(f.severity),
+                locations: [ResultLocation {
+                    logical_locations: None,
+                    physical_location: PhysicalLocation {
+                        artifact_location: artifact,
+                        region: Some(region),
+                    },
+                    properties: None,
+                }],
+                message: Message {
+                    text: f.message.as_str().into(),
+                },
+                rule_id: f.rule_id.as_str(),
+                rule_index: index,
+            }
+        },
+    )
+}
+
 pub(crate) fn render(
     report: &Report,
     sources: &dyn Sources,
@@ -314,69 +384,7 @@ pub(crate) fn render(
                 });
                 next
             });
-            let path = document.path.as_str();
-            let uri = ArtifactLocation { uri: uri(path) };
-            let result = if let (Some(origin), Some(form)) = (&f.origin, text_form(path, f)) {
-                // A binary host: no region and no fix, the locator as a logical location and
-                // the local position as a property (positions.md, Binary hosts).
-                SarifResult {
-                    fixes: None,
-                    level: level(f.severity),
-                    locations: [Location {
-                        logical_locations: Some([LogicalLocation {
-                            fully_qualified_name: origin.locator().as_str(),
-                            kind: "resource",
-                            name: origin.label().as_str(),
-                        }]),
-                        physical_location: PhysicalLocation {
-                            artifact_location: uri,
-                            region: None,
-                        },
-                        properties: Some(LocationProperties {
-                            local: Local {
-                                base: 1,
-                                end: f.extent.map(|e| LineCol {
-                                    column: e.end.column(),
-                                    line: e.end.line(),
-                                }),
-                                start: LineCol {
-                                    column: f.start.column(),
-                                    line: f.start.line(),
-                                },
-                                unit: "code-point",
-                            },
-                        }),
-                    }],
-                    message: Message {
-                        text: with_form(f.message.as_str(), &form).into(),
-                    },
-                    rule_id: f.rule_id.as_str(),
-                    rule_index: index,
-                }
-            } else {
-                // The region comes first so that a position error in it wins over one in the
-                // fix.
-                let region = region(&doc, f)?;
-                let fixes = fix(&doc, path, f)?.map(|fix| [fix]);
-                SarifResult {
-                    fixes,
-                    level: level(f.severity),
-                    locations: [Location {
-                        logical_locations: None,
-                        physical_location: PhysicalLocation {
-                            artifact_location: uri,
-                            region: Some(region),
-                        },
-                        properties: None,
-                    }],
-                    message: Message {
-                        text: f.message.as_str().into(),
-                    },
-                    rule_id: f.rule_id.as_str(),
-                    rule_index: index,
-                }
-            };
-            results.push(result);
+            results.push(result(&doc, document.path.as_str(), f, index)?);
         }
     }
     let unchecked = report.documents.iter().flat_map(|d| d.unchecked.iter());
