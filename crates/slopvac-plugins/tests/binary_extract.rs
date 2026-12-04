@@ -415,6 +415,59 @@ fn a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace()
     );
 }
 
+/// [`an_answer_before_the_request_is_written_waits_for_the_write`] with the host's own hook
+/// deadline: an answer that arrives while the write is blocked does not lift the deadline. The
+/// host has the binary request's answer (the reply seam, by its id), and at the deadline it
+/// kills the plugin as a write timeout; the reservation comes back with the call. The cancel
+/// grace is far longer than the wait for the call, and the test never kills the plugin.
+#[test]
+fn an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline() {
+    let budget = Arc::new(InFlightBudget::new(16 << 20));
+    let hooks = vec![binary_hook(HOOK, &["docx"])];
+    let o = overrides(&hooks, 4 << 20, &json!({"early_reply": {"outcome": "empty"}}));
+    let (replied_tx, replied_rx) = mpsc::channel();
+    let config = HostConfig {
+        binary_budget: Arc::clone(&budget),
+        reply_hook: Some(ReadHook::new(move |id| {
+            let _ = replied_tx.send(id);
+        })),
+        timeouts: Timeouts {
+            cancel_grace: LONG,
+            ..tight().timeouts
+        },
+        ..tight()
+    };
+    let decl = declaration(hooks, &[]);
+    let run = start_with("binary-early-deadline", "ok", decl, &o, &config);
+    let pidfile = run.pidfile.clone();
+    let at_start: Vec<u64> = replied_rx.try_iter().collect();
+    assert!(!at_start.is_empty(), "the initialize reply reached the seam");
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let reply = extract(&run, &vec![7_u8; 2 << 20]);
+        let _ = tx.send((reply, budget.held(), run.plugin.failure()));
+    });
+    let answered = replied_rx
+        .recv_timeout(NO_HANG)
+        .expect("the host received an answer during the call");
+    let file = fs::read_to_string(&pidfile).unwrap();
+    let [_, id] = file.lines().collect::<Vec<_>>().try_into().unwrap();
+    assert_eq!(answered, id.parse::<u64>().unwrap(), "the binary request's own");
+    let (reply, held, failure) = rx
+        .recv_timeout(NO_HANG)
+        .expect("the host kills the plugin at the hook deadline");
+    assert!(
+        matches!(&reply, Err(PluginError::Timeout { what, .. }) if what == WRITE_BLOCKED),
+        "{reply:?}"
+    );
+    assert_eq!(held, 0, "the reservation came back with the call");
+    assert_eq!(
+        failure.map(|e| e.slopvac_code()),
+        Some("plugin-timeout"),
+        "the connection is torn down"
+    );
+}
+
 /// [`a_write_still_blocked_at_the_deadline_kills_the_plugin_without_cancel_grace`] for an
 /// explicit cancel: a write still blocked when `cancel_pending` wakes the call is killed at
 /// once, with no cancel frame and no cancel grace. The plugin's line on standard error says it
