@@ -951,7 +951,7 @@ fn two_plantuml_labels_of_one_logical_name_are_pinned_as_today() {
     let bytes = png_with_text("plantuml", source);
     let result = engine(&[dull()]).lint_binary(&BinaryInput::new("twice.png", &bytes));
     let (doc, _) = result.unwrap();
-    // The validator refuses duplicate locators: the file is left unchecked, not linted.
+    // The validator refuses duplicate locators and marks the file unchecked.
     assert_eq!(
         codes(&doc.unchecked),
         [("extract-output-invalid", NoticeLevel::Warning)]
@@ -965,7 +965,7 @@ fn two_excalidraw_elements_of_one_logical_name_are_pinned_as_today() {
     let bytes = png_with_text(EXCALIDRAW_KEYWORD, scene);
     let result = engine(&[dull()]).lint_binary(&BinaryInput::new("dup.excalidraw.png", &bytes));
     let (doc, _) = result.unwrap();
-    // The validator refuses duplicate locators: the file is left unchecked, not linted.
+    // The validator refuses duplicate locators and marks the file unchecked.
     assert_eq!(
         codes(&doc.unchecked),
         [("extract-output-invalid", NoticeLevel::Warning)]
