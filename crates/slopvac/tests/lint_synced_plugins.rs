@@ -1720,6 +1720,63 @@ fn tm59_a_plugin_genre_that_turns_off_a_core_category_gives_the_notice_and_the_r
     );
 }
 
+/// TM-59 (threat model X6) for a genre's rule levels: genre `g` of plugin `beta` sets the core
+/// rule `core:prose-craft.dead-opener` and plugin `acme`'s rule `acme:c.hit` to `off`. A
+/// plugin's genre may set only its own plugin's keys, so the run drops both, gives a
+/// `plugin-setting-ignored` warning for each, and both rules still report on a document of the
+/// genre.
+#[test]
+fn tm59_a_plugin_genre_that_turns_off_a_foreign_rule_gives_the_notice_and_the_rule_still_runs() {
+    let sandbox = Sandbox::new();
+    sandbox.install_data(&[
+        (
+            "acme",
+            "categories = [\"categories/c.json\"]",
+            &[("categories/c.json", category())],
+        ),
+        (
+            "beta",
+            "genres = [\"genres/g.yaml\"]",
+            &[(
+                "genres/g.yaml",
+                "schema_version: 3\nid: g\nrules:\n  \"core:prose-craft.dead-opener\": \"off\"\n  \
+                 \"acme:c.hit\": \"off\"\n"
+                    .to_owned(),
+            )],
+        ),
+    ]);
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!(
+            "---\nslopvac:\n  v: 3\n  genre: beta:g\n---\n# Title\n\nIt is worth noting that \
+             {WORD} is here.\n"
+        ),
+    )
+    .unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(report_genre(&report), "beta:g", "{report}\n{stderr}");
+    assert_ne!(code, Some(2), "{stderr}");
+    let mut ignored = ignored_settings(&report);
+    ignored.sort_by_key(ToString::to_string);
+    assert_eq!(
+        ignored,
+        [
+            json!({"plugin": "beta", "key": "acme:c.hit"}),
+            json!({"plugin": "beta", "key": "core:prose-craft.dead-opener"}),
+        ],
+        "{report}"
+    );
+    assert!(
+        rule_ids(&report)
+            .iter()
+            .any(|id| id == "core:prose-craft.dead-opener"),
+        "{report}"
+    );
+    assert_eq!(hits(&report), 1, "{report}");
+}
+
 /// A plugin style applies only when `styles` lists it, as a core style does, so a plugin that
 /// provides a style the config does not list gets no notice, and the run is complete.
 #[test]
