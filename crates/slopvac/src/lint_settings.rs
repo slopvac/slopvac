@@ -14,6 +14,7 @@
 //! only names the genre of a document that no detection reaches.
 
 use std::collections::{BTreeMap, HashSet};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -476,13 +477,16 @@ pub(crate) fn declared_contexts() -> Vec<String> {
 /// built-in genre and `<plugin>:<genre>` for a plugin's. `slopvac lint`, `--explain-config`,
 /// the language server and `slopvac migrate` all build settings through
 /// [`build_with_origins`], which calls this, so each refuses the same genre. `None` when no
-/// layer names a genre.
+/// layer names a genre. The last `[[genres]]` block that matches the document keeps its
+/// contexts when a higher layer names another genre, so its name must not be ambiguous
+/// either.
 ///
 /// # Errors
-/// `pack-name-ambiguous` when the name is bare and more than one of the run's packs, the core
-/// included, has a genre of that name. Otherwise `config-invalid-value` at the location of
-/// the `genre` key. That message names the location and never the value, which is document
-/// or config text (policies.md, section 1.7).
+/// `pack-name-ambiguous` when the name, or the name of that `[[genres]]` block, is bare and
+/// more than one of the run's packs, the core included, has a genre of that name. Otherwise
+/// `config-invalid-value` at the location of the `genre` key. That message names the
+/// location and never the value, which is document or config text (policies.md, section
+/// 1.7).
 pub(crate) fn check_genre(
     resolved: &Resolved,
     catalog: &Catalog,
@@ -490,27 +494,18 @@ pub(crate) fn check_genre(
     let Some(name) = resolved.get(&["genre"]).and_then(Json::as_str) else {
         return Ok(None);
     };
-    let source = resolved.source(&["genre"]);
-    let place = source.and_then(|s| Some((s.file.as_deref()?, s.line?, s.column?)));
+    let place = resolved.source(&["genre"]).and_then(place_of);
     let context = catalog.context();
-    if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names)
-        && !name.contains(':')
-    {
-        let at = place.and_then(|(file, line, column)| {
-            Some(slopvac_packs::Reference::new(
-                file,
-                u32::try_from(line.get()).ok()?,
-                u32::try_from(column.get()).ok()?,
-            ))
-        });
-        let resolved = match &at {
-            Some(at) => names.resolve_at(name, at),
-            None => names.resolve(name),
-        };
-        if let Err(err) = resolved
-            && let Some(code) = err.code()
+    if let Some(names) = context.map(crate::rule_catalog::RunContext::genre_names) {
+        check_unambiguous(names, name, place)?;
+        // The engine applies this block's contexts whichever layer picks the genre.
+        if let Some(block) = resolved
+            .history(&["genre"])
+            .iter()
+            .rfind(|c| c.source.layer == ConfigLayer::Override)
+            && let Some(assigned) = block.value.as_str()
         {
-            return Err(CliError::escaping(code, &err.to_string()));
+            check_unambiguous(names, assigned, place_of(&block.source))?;
         }
     }
     let genres: &slopvac_context::GenreRegistry = match context {
@@ -532,6 +527,40 @@ pub(crate) fn check_genre(
         slopvac_config::Code::InvalidValue.as_str(),
         &text,
     ))
+}
+
+/// The file, line and column that `source` points at, when it names all three.
+fn place_of(source: &ConfigSource) -> Option<(&str, NonZeroUsize, NonZeroUsize)> {
+    Some((source.file.as_deref()?, source.line?, source.column?))
+}
+
+/// Refuse a bare genre `name` that more than one of the run's packs has, with
+/// `pack-name-ambiguous` at `place` when it is known. A qualified name passes.
+fn check_unambiguous(
+    names: &slopvac_packs::Registry<()>,
+    name: &str,
+    place: Option<(&str, NonZeroUsize, NonZeroUsize)>,
+) -> Result<(), CliError> {
+    if name.contains(':') {
+        return Ok(());
+    }
+    let at = place.and_then(|(file, line, column)| {
+        Some(slopvac_packs::Reference::new(
+            file,
+            u32::try_from(line.get()).ok()?,
+            u32::try_from(column.get()).ok()?,
+        ))
+    });
+    let resolved = match &at {
+        Some(at) => names.resolve_at(name, at),
+        None => names.resolve(name),
+    };
+    if let Err(err) = resolved
+        && let Some(code) = err.code()
+    {
+        return Err(CliError::escaping(code, &err.to_string()));
+    }
+    Ok(())
 }
 
 /// What the document's own `slopvac:` front-matter block and inline directives read as, with

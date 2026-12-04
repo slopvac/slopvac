@@ -2612,6 +2612,34 @@ fn a_bare_genre_name_that_two_packs_define_is_refused_as_ambiguous() {
     assert!(text.contains("core:reference"), "{text}");
 }
 
+/// A `[[genres]]` block whose bare genre name both the core and a synced plugin define names
+/// no genre, also when the document's front matter picks another genre: the block's contexts
+/// still apply to the document, so the run refuses the block's name with
+/// `pack-name-ambiguous` at the block, does not lint the document and exits 2 (config.md,
+/// section 1.3.1).
+#[test]
+fn an_ambiguous_bare_genre_in_a_genres_block_is_refused_under_another_declared_genre() {
+    let sandbox = genre_sandbox("security", Some("core:consumer"));
+    let config = sandbox.project().join("slopvac.toml");
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str("\n[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"security\"\n");
+    fs::write(&config, text).unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}\n{report}");
+    let text = format!("{stderr}{report}");
+    assert!(text.contains("error[pack-name-ambiguous]"), "{text}");
+    // Line 9 of the config is the block's `genre` key, not the front matter's.
+    assert!(
+        text.contains("pack-name-ambiguous at slopvac.toml:9:1:"),
+        "{text}"
+    );
+    assert!(report["documents"][0]["genre"].is_null(), "{report}");
+    assert!(text.contains("acme:security"), "{text}");
+    assert!(text.contains("core:security"), "{text}");
+}
+
 /// With a synced plugin's genres in the run, a built-in genre keeps its bare id, whether a
 /// document names it bare or qualified, and so does the default genre.
 #[rstest]
