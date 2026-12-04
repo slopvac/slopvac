@@ -1,0 +1,345 @@
+//! `slopvac migrate` does not load synced plugins, so a comparison that a listed plugin would
+//! change stops as incomplete instead of reading each document with the core genres alone
+//! (config.md, sections 1.3.1 and 3).
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+#[cfg(unix)]
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+
+use snapbox::cmd::{Command, cargo_bin};
+
+/// A 2.x config that gives the migration something to plan.
+const CONFIG_2X: &str = "schema_version = 2\nprofile = \"normal\"\n";
+
+/// The 3.0 root config: it lists data plugin `acme` and assigns `doc.md` the bare genre
+/// `security`, which both the core and `acme` define.
+const ROOT_CONFIG: &str = "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\n\
+                           source = \"plugins/acme\"\n\n[[genres]]\nfiles = [\"doc.md\"]\n\
+                           genre = \"security\"\n";
+
+/// A document whose front matter picks another genre, `core:consumer`. The `[[genres]]` block
+/// still matches it, so its bare `security` decides the run.
+const DOC: &str = "---\nslopvac:\n  v: 3\n  genre: core:consumer\n---\n# Title\n\nPlain text.\n";
+
+/// A project and the per-user directories of one test.
+struct Sandbox {
+    dir: tempfile::TempDir,
+}
+
+impl Sandbox {
+    /// The root config and `doc.md`, data plugin `acme` with the genre `security` locked and
+    /// synced, and a 2.x config in `legacy/`.
+    fn new() -> Self {
+        let sandbox = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        let project = sandbox.project();
+        write(&project.join("slopvac.toml"), ROOT_CONFIG);
+        write(&project.join("doc.md"), DOC);
+        write(&project.join("legacy/slopvac.toml"), CONFIG_2X);
+        write(&project.join("legacy/notes.md"), "# Notes\n\nPlain text.\n");
+        let plugin = project.join("plugins/acme");
+        write(
+            &plugin.join("slopvac-plugin.toml"),
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"data\"\n\n[provides]\ngenres = [\"genres/g.yaml\"]\n",
+        );
+        write(
+            &plugin.join("genres/g.yaml"),
+            "schema_version: 3\nid: security\n",
+        );
+        let digest = slopvac_plugins::extract::tree_hash(&plugin).unwrap();
+        write(
+            &project.join(".slopvac/plugins.lock"),
+            &format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+                 digest = \"{digest}\"\n"
+            ),
+        );
+        sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .assert()
+            .success();
+        sandbox
+    }
+
+    fn project(&self) -> PathBuf {
+        self.dir.path().join("project")
+    }
+
+    fn slopvac(&self) -> Command {
+        let home = self.dir.path().join("home");
+        let mut cmd = Command::new(cargo_bin!("slopvac"));
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_TRUST",
+            "CI",
+            "FORCE_COLOR",
+            "CLICOLOR_FORCE",
+        ] {
+            cmd = cmd.env_remove(var);
+        }
+        cmd.current_dir(self.project())
+            .env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", &home)
+            .env("SLOPVAC_CACHE_DIR", home.join("cache"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_STATE_HOME", home.join("state"))
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.slopvac().args(args).output().unwrap()
+    }
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn text(out: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+/// The control: `slopvac lint` refuses the document, because the block's bare `security`
+/// names a genre of the core and one of `acme`.
+#[test]
+fn lint_refuses_the_bare_genre_that_the_core_and_the_plugin_define() {
+    let sandbox = Sandbox::new();
+
+    let out = sandbox.run(&["lint", "--format", "json", "doc.md"]);
+
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    assert!(text(&out).contains("pack-name-ambiguous"), "{}", text(&out));
+}
+
+/// The migration comparison does not read `doc.md` with the core's `security` genre: it does
+/// not load the plugin that the root config lists, so it stops as incomplete, exits 2 and
+/// names the config. With `--write` it writes nothing.
+#[test]
+fn migrate_stops_as_incomplete_instead_of_using_the_core_genre() {
+    let sandbox = Sandbox::new();
+
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
+        assert!(
+            shown.contains("slopvac.toml: the comparison does not load the synced plugins"),
+            "{shown}"
+        );
+        assert!(!shown.contains("Findings:"), "{shown}");
+    }
+    assert_eq!(
+        fs::read_to_string(sandbox.project().join("legacy/slopvac.toml")).unwrap(),
+        CONFIG_2X
+    );
+}
+
+/// The config of `legacy/`, the root of a run over it, lists no plugin, so its comparison
+/// completes.
+#[test]
+fn migrate_of_a_directory_whose_configs_list_no_plugin_completes() {
+    let sandbox = Sandbox::new();
+
+    let out = sandbox.run(&["migrate", "legacy"]);
+
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+/// The plugin list of the root config, with no `[[genres]]` block.
+const PLUGINS_ONLY: &str =
+    "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n";
+
+/// A plugin-free nested config that assigns `doc.md` the bare genre `security`.
+const NESTED_GENRES: &str =
+    "schema_version = 3\n\n[[genres]]\nfiles = [\"doc.md\"]\ngenre = \"security\"\n";
+
+/// The comparison reports `listed` as the config whose plugins it does not load, exits 2 for
+/// a preview and for `--write`, and writes nothing.
+fn assert_stops_naming(sandbox: &Sandbox, listed: &str) {
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
+        let message = format!("{listed}: the comparison does not load the synced plugins");
+        // A longer path that ends in `listed`, such as `sub/slopvac.toml`, is another file.
+        assert!(
+            shown.contains(&message) && !shown.contains(&format!("/{message}")),
+            "{shown}"
+        );
+        assert!(!shown.contains("Findings:"), "{shown}");
+    }
+    assert_eq!(
+        fs::read_to_string(sandbox.project().join("legacy/slopvac.toml")).unwrap(),
+        CONFIG_2X
+    );
+}
+
+/// Lint takes its plugins from the run root, so a nested config's `[[plugins]]` list does not
+/// change the parent run, and the parent comparison completes.
+#[test]
+fn a_nested_plugin_list_does_not_stop_the_parent_comparison() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(&project.join("slopvac.toml"), "schema_version = 3\n");
+    write(&project.join("nested/slopvac.toml"), PLUGINS_ONLY);
+    write(&project.join("nested/notes.md"), "# Notes\n\nPlain text.\n");
+
+    let out = sandbox.run(&["migrate", "."]);
+
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+/// The root config lists the plugin and a plugin-free nested config holds the `[[genres]]`
+/// block, so no document takes the root config. Lint still loads the root's plugin and
+/// refuses the bare genre, so the comparison stops on the root config.
+#[test]
+fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(&project.join("slopvac.toml"), PLUGINS_ONLY);
+    fs::remove_file(project.join("doc.md")).unwrap();
+    write(&project.join("sub/slopvac.toml"), NESTED_GENRES);
+    write(&project.join("sub/doc.md"), DOC);
+
+    let lint = sandbox.run(&["lint", "--format", "json", "sub/doc.md"]);
+    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
+    assert!(
+        text(&lint).contains("pack-name-ambiguous"),
+        "{}",
+        text(&lint)
+    );
+
+    assert_stops_naming(&sandbox, "slopvac.toml");
+}
+
+/// The root config inherits its plugin list from an `extends` file, which lint honours, so the
+/// comparison stops and names the file that supplied the list.
+#[test]
+fn migrate_stops_on_an_inherited_plugin_list_and_names_its_file() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"shared/plugins.toml\"]\n\n[[genres]]\n\
+         files = [\"doc.md\"]\ngenre = \"security\"\n",
+    );
+    write(&project.join("shared/plugins.toml"), PLUGINS_ONLY);
+
+    let lint = sandbox.run(&["lint", "--format", "json", "doc.md"]);
+    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
+    assert!(
+        text(&lint).contains("pack-name-ambiguous"),
+        "{}",
+        text(&lint)
+    );
+
+    assert_stops_naming(&sandbox, "shared/plugins.toml");
+}
+
+/// Each file and symlink under `dir`: a file's bytes, or a symlink's target, so a change to
+/// either shows.
+#[cfg(unix)]
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(next) = pending.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            let kind = fs::symlink_metadata(&path).unwrap().file_type();
+            if kind.is_symlink() {
+                let target = fs::read_link(&path).unwrap();
+                out.insert(path, target.into_os_string().into_encoded_bytes());
+            } else if kind.is_dir() {
+                pending.push(path);
+            } else {
+                out.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// The comparison stops as incomplete on `link`, a config that is a symlink, for a preview
+/// and for `--write`, and no file under the project changes.
+#[cfg(unix)]
+fn assert_stops_on_symlink(sandbox: &Sandbox, link: &str) {
+    let before = snapshot(&sandbox.project());
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
+        let message = format!("{link}: this config is a symlink, which migrate does not follow");
+        assert!(
+            shown.contains(&message) && !shown.contains(&format!("/{message}")),
+            "{shown}"
+        );
+        assert!(!shown.contains("Findings:"), "{shown}");
+    }
+    assert_eq!(snapshot(&sandbox.project()), before);
+}
+
+/// The root `slopvac.toml` is a symlink to a config that lists the plugin. Lint follows the
+/// link and loads the plugin. Migrate does not follow it, so its comparison stops as
+/// incomplete instead of reading the project with the core packs alone, and `--write`, with
+/// a 2.x config to migrate, changes nothing.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_symlinked_root_config() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    fs::remove_file(project.join("slopvac.toml")).unwrap();
+    write(&project.join("root.toml"), ROOT_CONFIG);
+    std::os::unix::fs::symlink("root.toml", project.join("slopvac.toml")).unwrap();
+
+    let lint = sandbox.run(&["lint", "--format", "json", "doc.md"]);
+    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
+    assert!(
+        text(&lint).contains("pack-name-ambiguous"),
+        "{}",
+        text(&lint)
+    );
+
+    assert_stops_on_symlink(&sandbox, "slopvac.toml");
+}
+
+/// A file that the root config extends is a symlink. Migrate does not follow symlinks, so the
+/// comparison stops on that file as incomplete, whatever the file lists.
+#[cfg(unix)]
+#[test]
+fn migrate_stops_on_a_symlinked_extends_file() {
+    let sandbox = Sandbox::new();
+    let project = sandbox.project();
+    write(
+        &project.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"shared/base.toml\"]\n",
+    );
+    write(&project.join("shared/real.toml"), "schema_version = 3\n");
+    std::os::unix::fs::symlink("real.toml", project.join("shared/base.toml")).unwrap();
+
+    assert_stops_on_symlink(&sandbox, "shared/base.toml");
+}

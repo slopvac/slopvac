@@ -11,6 +11,10 @@ use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString};
 pub(crate) struct NoConfig;
 
 impl Configure for NoConfig {
+    fn check_root(&self, _root: &Path, _config: Option<&str>) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn load<'a>(&'a self, _dir: &Path, config: Option<&str>) -> Result<SettingsOf<'a>, Error> {
         if config.is_some() {
             return Err(Error::Lint("this double reads no config".into()));

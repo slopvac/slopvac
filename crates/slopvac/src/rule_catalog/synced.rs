@@ -67,6 +67,11 @@ impl RunPlugins {
         Self { root, ids }
     }
 
+    /// Whether the run lists no plugin.
+    pub(crate) const fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
     /// The rule set of each listed plugin and of each plugin it requires, in dependency order.
     /// The core pack loads first under the same run budget, and a plugin tagger may not emit a
     /// tag in `reserved`, the context tags that the run's genres declare. The rules of
