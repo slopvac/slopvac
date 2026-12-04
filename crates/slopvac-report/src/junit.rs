@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 use slopvac_model::{Document, Notice, Report};
 
 use crate::escape::{xml, xml_attr};
+use crate::origin::text_form;
 use crate::text::{notice_level_name, severity_word};
 
 pub(crate) fn render(report: &Report) -> String {
@@ -85,19 +86,20 @@ fn suite(out: &mut String, doc: &Document) {
         usize::from(!doc.gate.is_passed())
     );
     for f in &doc.findings {
+        // A binary host names its place by the text form (positions.md, Binary hosts).
+        let at = text_form(doc.path.as_str(), f)
+            .unwrap_or_else(|| format!("{}:{}", f.start.line(), f.start.column()));
         // ast-grep-ignore: user-text-literal
         let _ = write!(
             out,
-            "    <testcase classname=\"{path}\" name=\"{} {}:{}\">",
+            "    <testcase classname=\"{path}\" name=\"{} {}\">",
             xml_attr(f.rule_id.as_str()),
-            f.start.line(),
-            f.start.column()
+            xml_attr(&at)
         );
         let _ = write!(
             out,
-            "<system-out>{}:{} {} {}: {}</system-out>",
-            f.start.line(),
-            f.start.column(),
+            "<system-out>{} {} {}: {}</system-out>",
+            xml(&at),
             severity_word(f.severity),
             xml(f.rule_id.as_str()),
             xml(f.message.as_str())

@@ -167,6 +167,34 @@ pub(crate) enum Line {
         rule: String,
         message: String,
     },
+    /// Where a finding in a binary host sits: the container path and the segment locator,
+    /// each with `%` and `!` percent-encoded, then the line and column in the segment text
+    /// (positions.md, Binary hosts).
+    #[code("report-binary-location")]
+    #[text("{path}!{locator}:{line}:{column}")]
+    BinaryLocation {
+        #[display_path]
+        path: String,
+        locator: String,
+        #[count]
+        line: usize,
+        #[count]
+        column: usize,
+    },
+    /// A finding's message, then where it sits in a binary host, for a format whose own
+    /// position fields only anchor the container.
+    #[code("report-binary-message")]
+    #[text("{message} {location}")]
+    BinaryMessage { message: String, location: String },
+    /// A finding in a binary host, in the text format.
+    #[code("report-text-binary-finding")]
+    #[text("{location} {severity} {rule} {message}")]
+    TextBinaryFinding {
+        location: String,
+        severity: String,
+        rule: String,
+        message: String,
+    },
     /// A check that did not run, in the text format.
     #[code("report-text-unchecked")]
     #[text("{path}: UNCHECKED [{code}] {message}")]
@@ -273,6 +301,15 @@ pub(crate) enum Line {
         line: usize,
         #[count]
         column: usize,
+        severity: String,
+        rule: String,
+        message: String,
+    },
+    /// A finding row of the Markdown table for a finding in a binary host.
+    #[code("report-markdown-binary-row")]
+    #[text("| {location} | {severity} | {rule} | {message} |")]
+    MarkdownBinaryRow {
+        location: String,
         severity: String,
         rule: String,
         message: String,

@@ -12,6 +12,7 @@ mod junit;
 mod locate;
 mod markdown;
 mod messages;
+mod origin;
 mod rdjsonl;
 mod sarif;
 mod text;

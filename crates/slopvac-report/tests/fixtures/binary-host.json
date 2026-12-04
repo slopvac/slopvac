@@ -1,0 +1,87 @@
+{
+  "description": "A binary host: one container with two segments, a finding in each, an equal finding in both, and a root extract-unsupported notice. Lines and columns are local to the segment (positions.md, Binary hosts); span is the physical range of the segment in the container. The segment texts are s1 = \"alpha beta\\n\" and s2 = \"alpha beta\\n\\ud83d\\ude00 gamma\". The path and the second locator hold a '!' and a '%', which the text form encodes.",
+  "document": {
+    "path": "decks/q!1 %.docx",
+    "findings": [
+      {
+        "rule_id": "core:orwell.not-un",
+        "pack": "core",
+        "category": "orwell",
+        "severity": "warning",
+        "message": "Replace it.",
+        "span": {"start": 100, "end": 260},
+        "line": 1,
+        "column": 7,
+        "end_line": 1,
+        "end_column": 11,
+        "contexts": ["prose"],
+        "ai_signal": "weak",
+        "matched_text": "beta",
+        "provenance": {"pack": "core", "version": "3.0.0"},
+        "origin": {
+          "locator": "word/document.xml#w:p[@w14:paraId=1A2B3C4D]",
+          "label": "word/document.xml#w:p[@w14:paraId=1A2B3C4D]",
+          "segment": "s1",
+          "range": {"start": 6, "end": 10}
+        }
+      },
+      {
+        "rule_id": "core:orwell.not-un",
+        "pack": "core",
+        "category": "orwell",
+        "severity": "warning",
+        "message": "Replace it.",
+        "span": {"start": 260, "end": 420},
+        "line": 1,
+        "column": 7,
+        "end_line": 1,
+        "end_column": 11,
+        "contexts": ["prose"],
+        "ai_signal": "weak",
+        "matched_text": "beta",
+        "provenance": {"pack": "core", "version": "3.0.0"},
+        "origin": {
+          "locator": "word/comments.xml#w:comment[@w:id=7]!x%25",
+          "label": "word/comments.xml#w:comment[@w:id=7]!x%",
+          "segment": "s2",
+          "range": {"start": 6, "end": 10}
+        }
+      },
+      {
+        "rule_id": "core:prose-inflation.slop-lexicon",
+        "pack": "core",
+        "category": "prose-inflation",
+        "severity": "suggestion",
+        "message": "Consider it.",
+        "span": {"start": 260, "end": 420},
+        "line": 2,
+        "column": 3,
+        "end_line": 2,
+        "end_column": 8,
+        "contexts": ["prose"],
+        "ai_signal": "weak",
+        "matched_text": "gamma",
+        "provenance": {"pack": "core", "version": "3.0.0"},
+        "origin": {
+          "locator": "word/comments.xml#w:comment[@w:id=7]!x%25",
+          "label": "word/comments.xml#w:comment[@w:id=7]!x%",
+          "segment": "s2",
+          "range": {"start": 16, "end": 21}
+        }
+      }
+    ],
+    "total_findings": 3,
+    "errors": 0,
+    "warnings": 2,
+    "suggestions": 1
+  },
+  "notices": [
+    {
+      "code": "extract-unsupported",
+      "level": "info",
+      "message": "the part word/embeddings/chart1.xml holds content that no extractor reads, so it was skipped",
+      "path": "decks/q!1 %.docx",
+      "data": {"document": "decks/q!1 %.docx", "kind": "word/embeddings/chart1.xml"}
+    }
+  ]
+}
