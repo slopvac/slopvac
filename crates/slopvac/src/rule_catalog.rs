@@ -1,17 +1,13 @@
-//! STUB(slopvac-8l4.12.27): the core rules the inspection commands read.
-//!
-//! Main has no shipped core pack loader yet, so the binary embeds the 2.x rules
-//! converted to v3 category files (the `slopvac-rules` test fixtures). The swap
-//! bead replaces this module with the real pack loader.
+//! The rule catalogue: the core rules from the plugin loader, with the term-casing, diagram,
+//! spelling and synced-plugin rules that a run adds beside them.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_config::Presets;
 use slopvac_context::{GenreRegistry, TagRegistry};
 use slopvac_engine::locale::spelling_rules;
-use slopvac_engine::{CORE_PACK, Engine, EngineError, Settings, diagram_rule_set};
+use slopvac_engine::{Engine, EngineError, Settings, diagram_rule_set};
 use slopvac_model::PluginContentNotAppliedNoticeData;
 use slopvac_model::RuleId;
 use slopvac_model::{CategoryName, PackId};
@@ -33,113 +29,6 @@ pub(crate) use not_applied::{
     notice as content_notice,
 };
 pub(crate) use synced::{Refused, RunPlugins};
-
-const FILES: [(&str, &str); 26] = [
-    (
-        "ai-residue.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ai-residue.json"),
-    ),
-    (
-        "ai-tells-agentic.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ai-tells-agentic.json"),
-    ),
-    (
-        "ai-tells-content-shape.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ai-tells-content-shape.json"),
-    ),
-    (
-        "ai-tells-figurative.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ai-tells-figurative.json"),
-    ),
-    (
-        "ai-tells-formatting.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ai-tells-formatting.json"),
-    ),
-    (
-        "ai-tells-register.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ai-tells-register.json"),
-    ),
-    (
-        "ai-tells-structure.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ai-tells-structure.json"),
-    ),
-    (
-        "docs-discipline.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/docs-discipline.json"),
-    ),
-    (
-        "orwell.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/orwell.json"),
-    ),
-    (
-        "prose-agency.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-agency.json"),
-    ),
-    (
-        "prose-craft.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-craft.json"),
-    ),
-    (
-        "prose-discipline.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-discipline.json"),
-    ),
-    (
-        "prose-format.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-format.json"),
-    ),
-    (
-        "prose-inclusive.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-inclusive.json"),
-    ),
-    (
-        "prose-inflation.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-inflation.json"),
-    ),
-    (
-        "prose-promotion.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-promotion.json"),
-    ),
-    (
-        "prose-scope.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/prose-scope.json"),
-    ),
-    (
-        "ste-descriptive.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-descriptive.json"),
-    ),
-    (
-        "ste-nouns.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-nouns.json"),
-    ),
-    (
-        "ste-practices.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-practices.json"),
-    ),
-    (
-        "ste-procedural.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-procedural.json"),
-    ),
-    (
-        "ste-punctuation.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-punctuation.json"),
-    ),
-    (
-        "ste-safety.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-safety.json"),
-    ),
-    (
-        "ste-sentences.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-sentences.json"),
-    ),
-    (
-        "ste-verbs.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-verbs.json"),
-    ),
-    (
-        "ste-words.json",
-        include_str!("../../slopvac-rules/tests/fixtures/core-v3/ste-words.json"),
-    ),
-];
 
 /// What a command does with the rules. It decides how the core patterns compile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,21 +52,27 @@ impl Purpose {
     }
 }
 
-/// Load the core rules for `purpose`.
+/// Load the core rules for `purpose`, from the core pack that the plugin loader embeds.
 ///
 /// # Errors
-/// `rules-unavailable` when an embedded file fails to load.
+/// `rules-unavailable` when the embedded core pack fails to load.
 pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
-    let pack = PackId::new(CORE_PACK).expect("core is a valid plugin id");
-    let sources = FILES
-        .iter()
-        .map(|(name, text)| (PathBuf::from(name), (*text).to_owned()));
-    RuleSet::from_sources(&pack, sources, &purpose.options()).map_err(|err| {
-        RuleCatalogError::RulesUnavailable {
+    let packs = Packs::core_with(&purpose.options()).map_err(|err| {
+        CliError::from(RuleCatalogError::RulesUnavailable {
             detail: err.to_string(),
-        }
-        .into()
-    })
+        })
+    })?;
+    let set = packs.shared_rule_sets().into_iter().next();
+    // Dropping the packs leaves `set` the only handle on the core rules, so it unwraps.
+    drop(packs);
+    #[expect(
+        clippy::expect_used,
+        reason = "the core load holds exactly one rule set, and no other handle on it remains"
+    )]
+    let set = set
+        .and_then(Arc::into_inner)
+        .expect("the core load yields its own rule set");
+    Ok(set)
 }
 
 /// The experimental diagram rules, as the core category `diagram`. They ship off
@@ -695,7 +590,36 @@ pub(crate) mod loads {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+    use slopvac_packs::Packs;
+
     use super::{Catalog, Purpose};
+
+    /// Each rule of `set` as its category, its id and the file it was read from, in order.
+    fn rule_rows(set: &slopvac_rules::RuleSet) -> Vec<(String, String, std::path::PathBuf)> {
+        set.categories()
+            .iter()
+            .flat_map(|c| {
+                c.rules()
+                    .iter()
+                    .map(move |r| (c.id().to_string(), r.id().to_string(), r.file().to_owned()))
+            })
+            .collect()
+    }
+
+    /// The catalogue's core rules are the loader's: the same categories and rules, in the same
+    /// order, read from the loader's own files, for listing and for matching alike.
+    #[rstest]
+    #[case::describe(Purpose::Describe)]
+    #[case::matching(Purpose::Match)]
+    fn the_catalogue_takes_its_core_rules_from_the_loader(#[case] purpose: Purpose) {
+        let loader = Packs::core().expect("the core loads");
+        let expected: Vec<_> = loader.rule_sets().flat_map(rule_rows).collect();
+        assert!(expected.len() > 100, "the core carries the converted 2.x rules");
+
+        let catalog = Catalog::load_for(purpose).expect("the rules load");
+        assert_eq!(rule_rows(&catalog.sets()[0]), expected);
+    }
 
     /// The ids of the lexical rules of `catalog` on the JIT, then those on the interpreter,
     /// then those whose JIT was skipped for a variable-length lookbehind.

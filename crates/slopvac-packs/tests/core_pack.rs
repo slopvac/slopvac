@@ -11,9 +11,69 @@ use slopvac_packs::{
     DirSource, EmbeddedSource, LoadedPack, MANIFEST_FILE, PackError, PackSource, Packs, Source,
     core_source,
 };
+use slopvac_rules::CompileOptions;
 
 fn rule_ids(pack: &LoadedPack) -> BTreeSet<String> {
     pack.rules().rules().map(|r| r.id().to_string()).collect()
+}
+
+/// The ids of the core rules whose patterns run on the JIT, and the number of rules with a
+/// pattern.
+fn jit_split(packs: &Packs) -> (Vec<String>, usize) {
+    let mut jit = Vec::new();
+    let mut with_pattern = 0;
+    for rule in packs.rule_sets().flat_map(slopvac_rules::RuleSet::rules) {
+        if let Some(m) = rule.matcher() {
+            with_pattern += 1;
+            if m.is_jit() {
+                jit.push(rule.id().to_string());
+            }
+        }
+    }
+    (jit, with_pattern)
+}
+
+/// Whether this target has a JIT: a one-rule core set compiled for it runs on it.
+fn target_has_jit() -> bool {
+    let file = r#"{"schema_version": 3, "id": "c", "title": "t", "description": "d",
+        "rules": [{"id": "r", "name": "n", "message": "Found {match}.", "severity": "warning",
+        "match": {"kind": "tokens", "tokens": ["leverage"]}, "citation": {"source": "s"}}]}"#;
+    let set = slopvac_rules::RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        vec![(std::path::PathBuf::from("c.json"), file.to_owned())],
+        &CompileOptions {
+            jit: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap();
+    set.rules().any(|r| r.matcher().is_some_and(|m| m.is_jit()))
+}
+
+/// A JIT request reaches the core patterns: they run on the JIT where the target has one.
+#[test]
+fn core_with_the_jit_compiles_the_core_patterns_for_the_jit() {
+    let options = CompileOptions {
+        jit: true,
+        ..CompileOptions::default()
+    };
+    let (jit, with_pattern) = jit_split(&Packs::core_with(&options).unwrap());
+    assert!(with_pattern > 0, "the core rules have patterns");
+    assert_eq!(
+        !jit.is_empty(),
+        target_has_jit(),
+        "core patterns on the JIT exactly when the target has one"
+    );
+}
+
+/// Without a JIT request the core patterns compile for the interpreter alone.
+#[rstest]
+#[case::core(Packs::core().unwrap())]
+#[case::default_options(Packs::core_with(&CompileOptions::default()).unwrap())]
+fn the_core_compiles_for_the_interpreter_by_default(#[case] packs: Packs) {
+    let (jit, with_pattern) = jit_split(&packs);
+    assert!(with_pattern > 0, "the core rules have patterns");
+    assert_eq!(jit, Vec::<String>::new());
 }
 
 /// Write the embedded core pack to `dir` as a pack folder.
