@@ -108,11 +108,12 @@ impl Fetched {
     }
 }
 
-/// Whether `status` shows the registry served the request: a 2xx, or a 3xx
-/// redirect such as a blob's hand-off to storage. An error status shows nothing
-/// about anonymous access, so it never records a helper fallback.
+/// Whether `status` shows the registry served the request: a 2xx. The transport follows
+/// 301, 302, 303, 307 and 308 itself, so a 3xx that gets here is one the operation rejects,
+/// as it rejects an error status. Neither shows that anonymous access works, so neither
+/// records a helper fallback.
 const fn served(status: u16) -> bool {
-    matches!(status, 200..=399)
+    matches!(status, 200..=299)
 }
 
 /// The response's `Content-Type` without parameters, lower-cased.
@@ -1433,5 +1434,30 @@ mod tests {
             r#"{"token":"t","expires_in":300,"issued_at":"2026-12-01T00:00:00Z","scope":"x"}"#;
         let t: Tok = serde_json::from_str(raw).unwrap();
         assert_eq!((t.token.as_deref(), t.expires_in), (Some("t"), Some(300)));
+    }
+
+    /// Two references that spell one registry host in different case reach one origin and
+    /// share one token cache entry, so they also share one fallback record and one notice.
+    #[test]
+    fn a_registry_spelled_in_two_cases_is_recorded_once_in_lower_case() {
+        let client = Client::with_credentials(Box::new(DefaultCredentials::default()));
+        let refused = OciError::HelperUntrusted {
+            program: "docker-credential-x".into(),
+            dir: "<external>/bin".into(),
+        };
+        for spelled in ["Registry.Example/a/b:1", "registry.EXAMPLE/c/d:1"] {
+            let r = Reference::parse(spelled).unwrap();
+            client.note_fallback(&r.registry, Some(&refused));
+        }
+        let fallbacks = client.helper_fallbacks();
+        assert_eq!(fallbacks.len(), 1, "{fallbacks:?}");
+        assert_eq!(fallbacks[0].registry(), "registry.example");
+        assert!(
+            fallbacks[0]
+                .to_string()
+                .starts_with("registry registry.example was reached"),
+            "{}",
+            fallbacks[0]
+        );
     }
 }

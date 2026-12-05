@@ -2609,20 +2609,25 @@ fn a_refused_helper_followed_by_anonymous_success_is_recorded_once_per_registry(
 }
 
 #[rstest::rstest]
-#[case::fresh_token(&[500], 1)]
-#[case::cached_token(&[401, 500], 2)]
-fn a_refused_helper_is_not_recorded_when_the_registry_fails_with_a_server_error(
+#[case::fresh_token_server_error(&[500], 1)]
+#[case::cached_token_server_error(&[401, 500], 2)]
+#[case::fresh_token_terminal_redirect(&[300], 1)]
+#[case::cached_token_terminal_redirect(&[401, 300], 2)]
+fn a_refused_helper_is_not_recorded_when_the_registry_does_not_serve_the_request(
     #[case] statuses: &'static [u16],
     #[case] fetches: usize,
 ) {
+    // The transport follows 301, 302, 303, 307 and 308 itself; any other 3xx is an answer
+    // the fetch rejects, like a 500.
     let server = token_then(statuses);
     let client = refused_untrusted_client();
     let r = reference(&server, "a/b:1");
+    let last = statuses[statuses.len() - 1];
     for n in 1..=fetches {
         let err = client.fetch_manifest(&r).unwrap_err();
         if n == fetches {
             assert!(
-                matches!(err, OciError::Status { status: 500, .. }),
+                matches!(err, OciError::Status { status, .. } if status == last),
                 "{err:?}"
             );
         }
