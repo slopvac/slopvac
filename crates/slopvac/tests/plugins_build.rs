@@ -744,3 +744,34 @@ fn build_refuses_a_provided_file_under_target() {
         .stderr_has("target/strict.toml");
     assert!(!plugin.join("target/plugin").exists());
 }
+
+/// The build passes over a link under `target/` or a dot directory. `plugins validate` still
+/// refuses such a link, so this is the one place where the two commands differ.
+#[cfg(unix)]
+#[test]
+fn build_leaves_out_a_link_under_target_or_a_dot_directory() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    fs::create_dir_all(plugin.join("target/other")).unwrap();
+    fs::create_dir_all(plugin.join(".git")).unwrap();
+    std::os::unix::fs::symlink(
+        "../CHANGELOG.md",
+        plugin.join("target/other/planted-target-link"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("../CHANGELOG.md", plugin.join(".git/planted-dot-link")).unwrap();
+    sandbox.build("acme").code(0);
+    let files = layer_files(&plugin);
+    assert!(
+        files.keys().all(|p| !p.contains("planted")),
+        "{:?}",
+        files.keys()
+    );
+    let blobs = tree(&plugin.join("target/plugin"));
+    assert!(
+        blobs
+            .values()
+            .all(|b| !String::from_utf8_lossy(b).contains("planted")),
+        "a blob names a planted link"
+    );
+}
