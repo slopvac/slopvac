@@ -1589,6 +1589,7 @@ plugins-oci-realm-missing text
 plugins-oci-realm-rejected text
 plugins-oci-redirect-count text
 plugins-oci-redirect-method text
+plugins-oci-redirect-refused text
 plugins-oci-reference text
 plugins-oci-referrers-index text
 plugins-oci-referrers-list text

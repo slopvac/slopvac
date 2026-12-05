@@ -345,6 +345,7 @@ impl Client {
             authorization: cred.map(|c| c.basic_header()),
             body: None,
             from_registry: true,
+            direct: false,
         })?;
         let status = resp.status().as_u16();
         if status != 200 {
@@ -414,6 +415,7 @@ impl Client {
                 authorization: None,
                 body,
                 from_registry: false,
+                direct: false,
             },
         )
     }
@@ -492,19 +494,42 @@ impl Client {
     /// # Errors
     /// Any [`OciError`]: access denied, an oversized body, a digest mismatch, an unknown media type.
     pub fn fetch_manifest(&self, r: &Reference) -> Result<Fetched, OciError> {
+        self.manifest_at(r, false)
+    }
+
+    /// [`Client::fetch_manifest`] answered by the manifest endpoint of `r` itself: a redirect
+    /// is refused with [`OciError::BadRedirect`], so a 404 from another URL cannot pass for an
+    /// absent tag. A token request on the way may still follow redirects.
+    ///
+    /// # Errors
+    /// Any [`OciError`] of [`Client::fetch_manifest`], and [`OciError::BadRedirect`] for a
+    /// redirect.
+    pub fn fetch_manifest_direct(&self, r: &Reference) -> Result<Fetched, OciError> {
+        self.manifest_at(r, true)
+    }
+
+    /// [`Client::fetch_manifest`], refusing a redirect when `direct` is set.
+    fn manifest_at(&self, r: &Reference, direct: bool) -> Result<Fetched, OciError> {
         let url = format!(
             "{}/v2/{}/manifests/{}",
             self.base(r),
             r.repository,
             r.target
         );
-        let mut resp = self.call(
+        let mut resp = self.call_capped(
             r,
             "pull",
-            "GET",
-            &url,
-            &[("Accept", MANIFEST_ACCEPT.into())],
-            None,
+            MAX_MANIFEST_BYTES as u64,
+            &Req {
+                method: "GET",
+                url: url.clone(),
+                max_body: 0,
+                headers: vec![("Accept", MANIFEST_ACCEPT.into())],
+                authorization: None,
+                body: None,
+                from_registry: false,
+                direct,
+            },
         )?;
         let status = resp.status().as_u16();
         if status != 200 {
@@ -572,6 +597,7 @@ impl Client {
             authorization: None,
             body: None,
             from_registry: false,
+            direct: false,
         })?;
         let status = resp.status().as_u16();
         if status != 200 {
@@ -626,6 +652,7 @@ impl Client {
                 authorization: None,
                 body: None,
                 from_registry: false,
+                direct: false,
             },
         )?;
         let status = resp.status().as_u16();
@@ -731,6 +758,7 @@ impl Client {
                     authorization: None,
                     body: None,
                     from_registry: paged,
+                    direct: false,
                 },
             )?;
             let status = resp.status().as_u16();
@@ -842,6 +870,7 @@ impl Client {
                     authorization: None,
                     body: None,
                     from_registry: paged,
+                    direct: false,
                 },
             );
             // A refused redirect has no response to read the meter from.
@@ -966,6 +995,7 @@ impl Client {
                 authorization: None,
                 body: Some(bytes),
                 from_registry: true,
+                direct: false,
             },
         )?;
         let status = resp.status().as_u16();

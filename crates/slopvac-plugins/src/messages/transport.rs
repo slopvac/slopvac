@@ -655,6 +655,10 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-oci-redirect-count")]
     #[text("more than 5 redirects")]
     OciRedirectCount,
+    /// A request that must reach its own URL was redirected.
+    #[code("plugins-oci-redirect-refused")]
+    #[text("redirect on a request that must reach its own URL")]
+    OciRedirectRefused,
     /// A redirect has no location.
     #[code("plugins-oci-location-missing")]
     #[text("no Location header")]
@@ -1600,6 +1604,10 @@ mod tests {
                 "redirect on a request that is not GET or HEAD",
             ),
             (P::OciRedirectCount, "more than 5 redirects"),
+            (
+                P::OciRedirectRefused,
+                "redirect on a request that must reach its own URL",
+            ),
             (P::OciLocationMissing, "no Location header"),
             (P::OciRealmMissing, "bearer challenge without realm"),
             (P::OciJsonSyntax, "the body is not valid JSON"),
