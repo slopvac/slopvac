@@ -300,6 +300,30 @@ def test_a_trusted_comment_edited_after_signing_fails_verification(
         signing.verify([artifact], pub)
 
 
+def test_verify_trusted_reads_the_comment_in_quiet_mode(real, tmp_path, release):
+    directory, _ = release
+    pub, sec = generate_key(tmp_path)
+    signing.sign(directory, pub, {"MINISIGN_SECRET_KEY": sec.read_text()}, "3.1.0")
+    artifact = directory / "slopvac-x86_64.tar.gz"
+    wanted = signing.trusted_comment(artifact.name, "3.1.0")
+    signing.verify_trusted(artifact, pub, wanted)
+    with pytest.raises(signing.SigningError, match="trusted comment"):
+        signing.verify_trusted(artifact, pub, signing.trusted_comment(artifact.name, "3.0.0"))
+    artifact.write_bytes(b"tampered")
+    with pytest.raises(signing.SigningError, match="signature check failed"):
+        signing.verify_trusted(artifact, pub, wanted)
+
+
+@POSIX_ONLY
+def test_verify_trusted_runs_minisign_in_pretty_quiet_mode(fake, release):
+    directory, pub = release
+    artifact = directory / "slopvac-x86_64.tar.gz"
+    (directory / "slopvac-x86_64.tar.gz.minisig").write_text("sig")
+    with pytest.raises(signing.SigningError):
+        signing.verify_trusted(artifact, pub, "slopvac-release file:x version:3.1.0")
+    assert calls(fake)[-1]["args"][:2] == ["-V", "-Q"]
+
+
 @pytest.mark.parametrize(
     "version",
     ["", "v3.1.0", "3.1", "3.1.0 file:x", "3.1.0-rc.0", "3.1.0\nx", "3.1.0+b"],
