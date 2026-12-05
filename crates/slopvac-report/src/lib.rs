@@ -14,6 +14,7 @@ mod locate;
 mod markdown;
 mod messages;
 mod origin;
+mod pretty;
 mod rdjsonl;
 mod sarif;
 mod text;
@@ -30,6 +31,8 @@ pub use messages::{RenderError, entries as message_entries};
 pub enum Format {
     /// Human-readable lines.
     Text,
+    /// Findings grouped under a header per document, for a person at a terminal.
+    Pretty,
     /// The v3 lint report.
     Json,
     /// GitHub Actions annotations.
@@ -52,8 +55,9 @@ pub enum Format {
 
 impl Format {
     /// Every format, in help order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Text,
+        Self::Pretty,
         Self::Json,
         Self::Github,
         Self::Sarif,
@@ -70,6 +74,7 @@ impl Format {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Text => "text",
+            Self::Pretty => "pretty",
             Self::Json => "json",
             Self::Github => "github",
             Self::Sarif => "sarif",
@@ -86,6 +91,13 @@ impl Format {
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    /// Whether the format styles its text when [`RenderOptions::with_color`] turns colour
+    /// on. The other formats never write an escape sequence of their own.
+    #[must_use]
+    pub const fn is_styled(self) -> bool {
+        matches!(self, Self::Pretty)
     }
 }
 
@@ -112,24 +124,88 @@ impl Sources for NoSources {
 }
 
 /// Options that change rendered output without changing its structure.
+///
+/// Build it from [`RenderOptions::default`] and the `with_` methods. The terminal settings
+/// (colour, terminal, width) apply to the human formats that lay text out for a person,
+/// today `pretty`. `text` and the machine-readable formats ignore them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderOptions {
     /// Base URL of the published docs, ending in `/` (for example `https://host/slopvac/`).
     /// Rule pages of the `core` plugin sit at `<base>v3/rules/<category>/<rule>/`. `None` omits
     /// rule links.
     pub docs_base: Option<String>,
+    /// Whether a human format styles its text with ANSI escape sequences.
+    color: bool,
+    /// Whether standard output is a terminal.
+    terminal: bool,
+    /// The width, in columns, that a human format lays its table out to.
+    width: u16,
 }
+
+/// The width a human format lays out to when the caller sets none.
+pub const DEFAULT_WIDTH: u16 = 80;
 
 impl Default for RenderOptions {
     /// The docs address from `docs/site.toml` at build time, or none when the file is absent.
+    /// Colour is off, the output is not a terminal, and the width is [`DEFAULT_WIDTH`].
     fn default() -> Self {
         Self {
             docs_base: option_env!("SLOPVAC_DOCS_BASE").map(str::to_owned),
+            color: false,
+            terminal: false,
+            width: DEFAULT_WIDTH,
         }
     }
 }
 
 impl RenderOptions {
+    /// These options with `docs_base` as the docs address.
+    #[must_use]
+    pub fn with_docs_base(mut self, docs_base: Option<String>) -> Self {
+        self.docs_base = docs_base;
+        self
+    }
+
+    /// These options with colour on or off. With colour off, no format writes an escape
+    /// sequence of its own.
+    #[must_use]
+    pub const fn with_color(mut self, color: bool) -> Self {
+        self.color = color;
+        self
+    }
+
+    /// These options for output that goes to a terminal, or not.
+    #[must_use]
+    pub const fn with_terminal(mut self, terminal: bool) -> Self {
+        self.terminal = terminal;
+        self
+    }
+
+    /// These options with a layout width of `width` columns.
+    #[must_use]
+    pub const fn with_width(mut self, width: u16) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Whether colour is on.
+    #[must_use]
+    pub const fn color(&self) -> bool {
+        self.color
+    }
+
+    /// Whether the output goes to a terminal.
+    #[must_use]
+    pub const fn terminal(&self) -> bool {
+        self.terminal
+    }
+
+    /// The layout width in columns.
+    #[must_use]
+    pub const fn width(&self) -> u16 {
+        self.width
+    }
+
     /// The page for a rule, when a docs address is set.
     ///
     /// `local` is the part of the rule ID after the pack, which has the form
@@ -186,6 +262,7 @@ pub fn render_with(
 ) -> Result<String, RenderError> {
     let mut out = match format {
         Format::Text => text::render(report),
+        Format::Pretty => pretty::render(report, options),
         Format::Json => serde_json::to_string_pretty(report)?,
         Format::Github => github::render(report),
         Format::Sarif => sarif::render(report, sources, options)?,

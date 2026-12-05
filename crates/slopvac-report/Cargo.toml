@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+anstyle.workspace = true
+comfy-table.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 slopvac-messages.workspace = true

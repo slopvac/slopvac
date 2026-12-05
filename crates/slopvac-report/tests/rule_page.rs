@@ -4,9 +4,7 @@ use slopvac_model::RuleId;
 use slopvac_report::RenderOptions;
 
 fn options() -> RenderOptions {
-    RenderOptions {
-        docs_base: Some("https://docs.example/slopvac/".to_owned()),
-    }
+    RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()))
 }
 
 #[test]

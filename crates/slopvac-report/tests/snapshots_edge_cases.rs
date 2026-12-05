@@ -98,9 +98,7 @@ fn render(format: Format, report: &Report) -> String {
         OUTSIDE.to_owned(),
         "héllo 😀\nwörld\nthird line\nfourth".to_owned(),
     )]);
-    let options = RenderOptions {
-        docs_base: Some("https://docs.example/slopvac/".to_owned()),
-    };
+    let options = RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()));
     render_with(format, report, &sources, &options)
         .unwrap_or_else(|e| panic!("{}: {e}", format.name()))
 }

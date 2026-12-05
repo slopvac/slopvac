@@ -85,6 +85,21 @@ fn text(out: &str) {
     );
 }
 
+/// Standard output is a pipe and colour is off, so the rows are single-space cells.
+fn pretty(out: &str) {
+    assert!(out.starts_with(&format!("{PATH}  ")), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("2:7 error ") && l.ends_with(&format!(" {RULE}"))),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("notice[{NOTICE}]: {MESSAGE}\n")),
+        "{out}"
+    );
+    assert!(!out.contains('\u{1b}'), "{out:?}");
+}
+
 fn json(out: &str) {
     let schemas = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v3");
     let common = read_json(&schemas.join("common.schema.json"));
@@ -320,8 +335,9 @@ fn html(out: &str) {
 
 /// Every `--format` value with the check of its output, in help order. Both tests below read
 /// this one table.
-const CASES: [(&str, Check); 10] = [
+const CASES: [(&str, Check); 11] = [
     ("text", text),
+    ("pretty", pretty),
     ("json", json),
     ("github", github),
     ("sarif", sarif),

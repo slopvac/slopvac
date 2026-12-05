@@ -514,9 +514,7 @@ mod conformance {
 
     #[test]
     fn rule_links_use_the_docs_base() {
-        let options = RenderOptions {
-            docs_base: Some("https://example.test/slopvac/".into()),
-        };
+        let options = RenderOptions::default().with_docs_base(Some("https://example.test/slopvac/".into()));
         let want = "https://example.test/slopvac/v3/rules/orwell/not-un/";
         assert_eq!(
             options.rule_url("orwell", "orwell.not-un").as_deref(),
@@ -539,7 +537,7 @@ mod conformance {
         let rd = render_with(Format::Rdjsonl, &report(), &sources(), &options).unwrap();
         let first: Value = serde_json::from_str(rd.lines().next().unwrap()).unwrap();
         assert_eq!(first["code"]["url"], want);
-        let none = RenderOptions { docs_base: None };
+        let none = RenderOptions::default().with_docs_base(None);
         let plain: Value = serde_json::from_str(
             &render_with(Format::Sarif, &report(), &sources(), &none).unwrap(),
         )
@@ -565,9 +563,7 @@ mod conformance {
 
     #[test]
     fn a_rule_of_another_plugin_has_no_documentation_link() {
-        let options = RenderOptions {
-            docs_base: Some("https://example.test/slopvac/".into()),
-        };
+        let options = RenderOptions::default().with_docs_base(Some("https://example.test/slopvac/".into()));
         let report = report_with_a_plugin_finding();
         let sarif: Value = serde_json::from_str(
             &render_with(Format::Sarif, &report, &sources(), &options).unwrap(),

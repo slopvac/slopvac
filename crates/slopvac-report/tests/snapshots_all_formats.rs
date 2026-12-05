@@ -63,9 +63,7 @@ fn sources() -> HashMap<String, String> {
 }
 
 fn rendered(format: Format) -> String {
-    let options = RenderOptions {
-        docs_base: Some("https://docs.example/slopvac/".to_owned()),
-    };
+    let options = RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()));
     render_with(format, &report(), &sources(), &options)
         .unwrap_or_else(|e| panic!("{}: {e}", format.name()))
 }
@@ -90,13 +88,44 @@ snapshot!(checkstyle, Format::Checkstyle);
 snapshot!(markdown, Format::Markdown);
 snapshot!(html, Format::Html);
 
+/// `pretty` for the same report, with the terminal settings of a run.
+fn pretty(color: bool, terminal: bool, width: u16) -> String {
+    let options = RenderOptions::default()
+        .with_color(color)
+        .with_terminal(terminal)
+        .with_width(width);
+    render_with(Format::Pretty, &report(), &sources(), &options).unwrap()
+}
+
+/// Colour on at a terminal 80 columns wide: the escape sequences show in the snapshot.
+#[test]
+fn pretty_color() {
+    insta::assert_snapshot!(pretty(true, true, 80));
+}
+
+/// Colour off at a terminal 80 columns wide: aligned columns and no escape sequence.
+#[test]
+fn pretty_terminal() {
+    insta::assert_snapshot!(pretty(false, true, 80));
+}
+
+/// A terminal 60 columns wide: the message wraps inside its column.
+#[test]
+fn pretty_narrow() {
+    insta::assert_snapshot!(pretty(false, true, 60));
+}
+
+/// Not a terminal and colour off: each row is its cells joined by one space.
+#[test]
+fn pretty_piped() {
+    insta::assert_snapshot!(pretty(false, false, 80));
+}
+
 /// The same report with a binary-host document after the plain ones: a container with two
 /// segments, an equal finding in each, and a root `extract-unsupported` notice for it
 /// (`tests/fixtures/binary-host.json`). No source text exists for the container.
 fn binary_rendered(format: Format) -> String {
-    let options = RenderOptions {
-        docs_base: Some("https://docs.example/slopvac/".to_owned()),
-    };
+    let options = RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()));
     render_with(format, &common::binary_host_report(), &sources(), &options)
         .unwrap_or_else(|e| panic!("{}: {e}", format.name()))
 }
@@ -120,3 +149,17 @@ binary_snapshot!(binary_junit, Format::Junit);
 binary_snapshot!(binary_checkstyle, Format::Checkstyle);
 binary_snapshot!(binary_markdown, Format::Markdown);
 binary_snapshot!(binary_html, Format::Html);
+
+#[test]
+fn binary_pretty() {
+    let options = RenderOptions::default().with_terminal(true);
+    insta::assert_snapshot!(
+        render_with(
+            Format::Pretty,
+            &common::binary_host_report(),
+            &sources(),
+            &options
+        )
+        .unwrap()
+    );
+}

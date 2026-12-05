@@ -20,6 +20,8 @@ publish = false
 
 [workspace.dependencies]
 annotate-snippets = "0.12.18"
+anstream = "1.0"
+anstyle = "1.0.14"
 base64 = "0.23"
 # Test-only: a counting global allocator for the bounded-memory tests of slopvac-office.
 cap = { version = "0.1.2", features = ["stats"] }
@@ -29,6 +31,11 @@ caseless = "0.2"
 clap = "4.6"
 # Marks the inherited descriptors close-on-exec without `unsafe` in this workspace.
 close_fds = "=0.3.2"
+# `custom_styling` measures cells without their ANSI styles. Default features stay off, so
+# comfy-table never detects a terminal or its size itself: the CLI sets both.
+comfy-table = { version = "8.0.1", default-features = false, features = [
+  "custom_styling",
+] }
 crossbeam-channel = "0.5"
 # Local benchmarks only (`just bench`); no CI job runs them.
 # `wrap_help` (a default feature) would reach the slopvac help output through feature
