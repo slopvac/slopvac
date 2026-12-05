@@ -162,6 +162,21 @@ pub fn with_auth(
     }
 }
 
+/// A credential source whose helper is refused as untrusted, found only in its directory.
+pub struct RefusedHelper(pub &'static str);
+
+impl slopvac_plugins::oci::CredentialSource for RefusedHelper {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Err(slopvac_plugins::oci::OciError::HelperUntrusted {
+            program: "docker-credential-x".into(),
+            dir: self.0.into(),
+        })
+    }
+}
+
 pub fn base64_std(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();

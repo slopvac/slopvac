@@ -14,12 +14,16 @@ use slopvac_update::messages::UpdateMessage;
 use crate::PluginSpec;
 use crate::cause::{self, withheld};
 use crate::host::{HostConfig, Plugin};
+use crate::index::{
+    DEFAULT_INDEX_NAME, Index, IndexCache, IndexKey, IndexNotice, IndexRead, IndexReader,
+    IndexSpec, MergedHit, SearchHit, merge_search,
+};
 use crate::lock::{
     ConfiguredPack, ConfiguredSource, LockReadError, LockedPack, Lockfile, PackId, PackKind,
     SourceKind, VersionReq, config_drift, entry_drift, outdated as lock_outdated,
     read_project_lock,
 };
-use crate::messages::cli::{CliText, Redacted, Reported, RunError};
+use crate::messages::cli::{CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
@@ -248,6 +252,8 @@ pub struct Runner<'a> {
     python: Option<PythonBuild<'a>>,
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
+    indexes: Vec<IndexSpec>,
+    index_cache: Option<IndexCache>,
     project_config: Option<ProjectConfig>,
     /// The highest extension API that `update` takes as implemented, when a test sets one.
     #[cfg(feature = "test-support")]
@@ -284,6 +290,8 @@ impl<'a> Runner<'a> {
             python: None,
             envs: None,
             locked: false,
+            indexes: vec![IndexSpec::default_index()],
+            index_cache: None,
             project_config: None,
             #[cfg(feature = "test-support")]
             host_api: None,
@@ -301,6 +309,22 @@ impl<'a> Runner<'a> {
     #[must_use]
     pub fn with_configured_packs(mut self, packs: Vec<ConfiguredPack>) -> Self {
         self.configured = packs;
+        self
+    }
+
+    /// The indexes that `search` reads, in search order (plugin-index.md, section 5). The
+    /// default is the default index alone, as outside a project or without `[index]`.
+    #[must_use]
+    pub fn with_indexes(mut self, indexes: Vec<IndexSpec>) -> Self {
+        self.indexes = indexes;
+        self
+    }
+
+    /// The cache of the indexes, in the per-user cache directory. Without one, `search` keeps
+    /// no cache and reads none.
+    #[must_use]
+    pub fn with_index_cache(mut self, cache: IndexCache) -> Self {
+        self.index_cache = Some(cache);
         self
     }
 
@@ -793,8 +817,8 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
         Some(("trust", m)) => run_trust(runner, &id_of(m), allow(m), out),
         Some(("untrust", m)) => run_untrust(runner, &id_of(m), out),
         Some(("pin", m)) => run_pin(runner, m, out),
+        Some(("search", m)) => run_search(runner, m, out),
         Some(("rotate", m)) => run_rotate(runner, m, out),
-        // STUB(slopvac-8l4.9.62): `search` needs the index fetch, verify, cache and merge.
         // `new`, `validate`, `test` and `build` run in the binary, which loads a plugin
         // together with the core rules. This library has no loader for plugin files, so here
         // they stay unavailable.
@@ -823,7 +847,30 @@ pub fn run_with_notices(
     notices: &mut dyn Write,
 ) -> Result<u8, RunError> {
     let ran = run(matches, runner, out);
-    if let Network::Online(client) = runner.network {
+    helper_notices(runner.network, notices);
+    ran
+}
+
+/// [`search_command`], then the credential helper notices of [`run_with_notices`] on
+/// `notices`. The binary runs `plugins search` here, because it builds no [`Runner`] for it.
+///
+/// # Errors
+/// As [`search_command`].
+pub fn search_with_notices(
+    search: &IndexSearch<'_>,
+    m: &ArgMatches,
+    out: &mut dyn Write,
+    notices: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let ran = search_command(search, m, out);
+    helper_notices(search.network, notices);
+    ran
+}
+
+/// One notice line on `notices` for each registry that `network` reached without a login
+/// because its credential helper, found only in an untrusted directory, did not start.
+fn helper_notices(network: Network<'_>, notices: &mut dyn Write) {
+    if let Network::Online(client) = network {
         for fallback in client.helper_fallbacks() {
             // The fallback text is escaped for one line already, as the refusal error is.
             let notice = CliText::NoticeLine {
@@ -840,7 +887,6 @@ pub fn run_with_notices(
             }
         }
     }
-    ran
 }
 
 fn write(out: &mut dyn Write, bytes: &[u8]) -> Result<(), RunError> {
@@ -1036,6 +1082,233 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
     }
     notices(out, &current.notices)?;
     Ok(if complete { 0 } else { 2 })
+}
+
+/// What `plugins search` needs, and nothing more: no plugin execution policy, so a bad
+/// compiled plugins key refuses the default index and still shows the extra indexes
+/// (plugin-index.md, section 5.1).
+#[non_exhaustive]
+pub struct IndexSearch<'a> {
+    network: Network<'a>,
+    revocations: Option<&'a Revocations>,
+    key: Option<IndexKey>,
+    indexes: Vec<IndexSpec>,
+    index_cache: Option<IndexCache>,
+    now: String,
+}
+
+impl<'a> IndexSearch<'a> {
+    /// A search over `indexes`, in search order. `revocations` is the release-root-backed
+    /// source, or `None` when it cannot be set up; `key` is the compiled plugins key, or `None`
+    /// when it does not parse. Either `None` refuses the default index only. Without
+    /// `index_cache`, the search keeps nothing.
+    #[must_use]
+    pub fn new(
+        network: Network<'a>,
+        revocations: Option<&'a Revocations>,
+        key: Option<IndexKey>,
+        indexes: Vec<IndexSpec>,
+        index_cache: Option<IndexCache>,
+        now: impl Into<String>,
+    ) -> Self {
+        Self {
+            network,
+            revocations,
+            key,
+            indexes,
+            index_cache,
+            now: now.into(),
+        }
+    }
+}
+
+/// `plugins search` from its parsed arguments `m`.
+///
+/// # Errors
+/// As [`search_indexes`].
+pub fn search_command(
+    search: &IndexSearch<'_>,
+    m: &ArgMatches,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let query = m.get_one::<String>("query").map_or("", String::as_str);
+    let index = m.get_one::<String>("index").map(String::as_str);
+    search_indexes(search, query, index, out)
+}
+
+fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    let search = IndexSearch::new(
+        runner.network,
+        Some(runner.revocations),
+        IndexKey::compiled().ok(),
+        runner.indexes.clone(),
+        runner.index_cache.clone(),
+        runner.now.clone(),
+    );
+    search_command(&search, m, out)
+}
+
+/// The indexes a search reads: the one named by `index`, or all of `specs`.
+///
+/// # Errors
+/// `index-unknown` for an `index` that no spec names.
+pub fn select_indexes(
+    specs: &[IndexSpec],
+    index: Option<&str>,
+) -> Result<Vec<IndexSpec>, RunError> {
+    match index {
+        Some(name) => specs
+            .iter()
+            .find(|s| s.name() == name)
+            .cloned()
+            .map(|s| vec![s])
+            .ok_or_else(|| RunError::IndexUnknown { name: line(name) }),
+        None => Ok(specs.to_vec()),
+    }
+}
+
+/// `plugins search`: read the selected indexes, merge their results and print them, then one
+/// notice for each index that could not be read fresh. Exit 2 when any selected index has a
+/// notice, because the results cannot show that no plugin is missing (plugin-index.md,
+/// section 9). A read's warning, such as `revocation-list-stale` offline, prints after the
+/// notices and leaves the exit at 0 (threat-model.md, section 5.3). `index` selects one index
+/// by name.
+///
+/// # Errors
+/// `index-unknown` for an `index` that no spec names, `offline-network-needed` when offline
+/// and no selected index has a cache, and output failures.
+pub fn search_indexes(
+    search: &IndexSearch<'_>,
+    query: &str,
+    index: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<u8, RunError> {
+    let selected = select_indexes(&search.indexes, index)?;
+    // Only the release-root-backed source makes a verified list. A cache miss, a damaged
+    // cache or a source with other roots gives none, and then no default index verifies
+    // (plugin-index.md, 5.1).
+    let revocations = search.revocations.and_then(Revocations::verified_cached);
+    let reads = if let Some(cache) = &search.index_cache {
+        IndexReader::new(
+            cache,
+            search.key.as_ref(),
+            revocations.as_ref(),
+            &search.now,
+        )
+        .read_all(&selected, &search.network)
+    } else {
+        // No cache directory: a cache in a fresh scratch directory holds nothing.
+        let scratch = tempfile::tempdir().map_err(|e| RunError::Output {
+            detail: e.kind().to_string(),
+            source: std::io::Error::from(e.kind()),
+        })?;
+        let cache = IndexCache::new(scratch.path());
+        IndexReader::new(
+            &cache,
+            search.key.as_ref(),
+            revocations.as_ref(),
+            &search.now,
+        )
+        .read_all(&selected, &search.network)
+    };
+    // The aggregate refusal only when at least one index is selected and every one lacks a
+    // cache; a refused cache prints its own notice. With no index configured, every selected
+    // index is read and nothing matches (plugin-index.md, section 9).
+    let offline = matches!(search.network, Network::Offline);
+    if offline
+        && !reads.is_empty()
+        && reads
+            .iter()
+            .all(|r| r.notice() == Some(IndexNotice::OfflineNoCache))
+    {
+        return Err(RunError::Offline {
+            source: UpdateMessage::OfflineNetworkNeeded {
+                command: "plugins search".to_owned(),
+            },
+        });
+    }
+    let listed: Vec<(&str, &Index)> = reads
+        .iter()
+        .filter_map(|r| Some((r.name(), r.index()?)))
+        .collect();
+    for hit in merge_search(&listed, query, usize::MAX) {
+        write(out, render_merged(&hit, &reads).as_bytes())?;
+    }
+    let mut incomplete = false;
+    for read in &reads {
+        if let Some(notice) = read.notice() {
+            incomplete = true;
+            say(
+                out,
+                &CliText::NoticeLine {
+                    code: notice.code().to_owned(),
+                    message: notice_text(notice, read.name()),
+                },
+            )?;
+        }
+    }
+    let warnings: Vec<RevocationNotice> =
+        reads.iter().filter_map(|r| r.warning().cloned()).collect();
+    notices(out, &warnings)?;
+    Ok(u8::from(incomplete) * 2)
+}
+
+/// The text of the notice of index `name`. It names the index and never its source.
+fn notice_text(notice: IndexNotice, name: &str) -> String {
+    let name = name.to_owned();
+    match notice {
+        IndexNotice::SignatureInvalid => render(&SearchNotice::SignatureInvalid { name }),
+        IndexNotice::Rollback => render(&SearchNotice::Rollback { name }),
+        IndexNotice::OfflineNoCache => render(&CliText::SearchOfflineIndex { name }),
+        _ => render(&SearchNotice::FetchFailed { name }),
+    }
+}
+
+/// One merged result: the lines of a single-index result, then the indexes that list it, each
+/// cached one with the time of its fetch, and the conflict and first-party marks.
+fn render_merged(hit: &MergedHit<'_>, reads: &[IndexRead]) -> String {
+    let mut text = SearchHit {
+        entry: hit.entry,
+        score: hit.score,
+    }
+    .render();
+    let names: Vec<String> = hit
+        .listed_by
+        .iter()
+        .map(|name| {
+            let cached = reads
+                .iter()
+                .find(|r| r.name() == *name)
+                .and_then(IndexRead::cached_at);
+            match cached {
+                Some(time) => render(&CliText::SearchCachedName {
+                    name: (*name).to_owned(),
+                    time: time.to_owned(),
+                }),
+                None => (*name).to_owned(),
+            }
+        })
+        .collect();
+    let mut lines = vec![render(&CliText::SearchListedBy {
+        names: names.join(", "),
+    })];
+    if hit.conflicting {
+        lines.push(render(&CliText::SearchConflicting {
+            namespace: line(&hit.entry.namespace),
+            id: line(&hit.entry.id),
+        }));
+    }
+    if hit.not_in_default {
+        lines.push(render(&CliText::SearchNotInDefault {
+            name: DEFAULT_INDEX_NAME.to_owned(),
+        }));
+    }
+    for l in lines {
+        text.push_str("  ");
+        text.push_str(&l);
+        text.push('\n');
+    }
+    text
 }
 
 fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
