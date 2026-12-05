@@ -19,7 +19,14 @@ The root holds `schema_version = 3` and `plugins`, an array with one entry per p
 
 ## 2. Build
 
-A scheduled job scans plugins that follow the naming convention, reads each manifest, and builds the document from the manifest fields, the source it found and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so every index that it returns is one that a reader accepts. The job and its workflow belong to the code-quality epic and are not part of this contract.
+A build reads each plugin manifest and builds the document from the manifest fields, the plugin's source and the signing key. The library function `build_index` does the build and sorts the result. It fails on an invalid entry, a repeated pair, or a canonical document over 32 MiB, so every index that it returns is one that a reader accepts.
+
+The default index is rebuilt after each first-party plugin release, by the index jobs of `plugin-release.yml` (plugins.md, section 11). The build reads `plugins/<name>/slopvac-plugin.toml` of each plugin in the released commit and the default index published under `latest`, and writes the canonical form of section 1.
+
+- The released plugin is listed at its released version. A published index that lists a later version of it stops the build.
+- Every other plugin is listed at the later of its version in the commit and its version in the published index, with the fields of the side that has that version. A plugin that only the published index lists stays listed.
+- The registry must serve each listed version under its version tag. For the released plugin, that tag must name the digest that the release pushed.
+- The index names no digest. Integrity rests on the artifact signature that `plugins sync` checks, and the lock pins the digest (plugins.md, section 7).
 
 The constructor of an index holds the same rules for every index, built or read. So a reader also refuses a document whose own bytes fit under 32 MiB if its canonical form does not.
 
@@ -52,8 +59,9 @@ A search reads one or more indexes. Each has a name, which results show as `list
 
 ### 5.1 The default index is signed
 
-The default index uses the plugin statement format of [threat-model.md](threat-model.md), section 5.1. Its statement holds the id `plugin-index`, the namespace `slopvac` and the version `1.0.<run_number>`, where `<run_number>` is the run number of the workflow that publishes it, so the version grows with each publication. Its `artifactType` is `application/vnd.slopvac.plugin-index.v1`, which no plugin has. One content layer, of the media type `application/vnd.slopvac.plugin-index.v1+json`, holds the canonical index document of section 1. Next to it are the statement layer and the signature layer and no other layer.
+The default index uses the plugin statement format of [threat-model.md](threat-model.md), section 5.1. Its statement holds the id `plugin-index`, the namespace `slopvac` and the version `1.0.<run_number>`. The patch is the run number of the workflow that publishes it, or one more than the higher of the published index's patch and the highest existing version tag, when that is higher. The version therefore grows with each publication. Its `artifactType` is `application/vnd.slopvac.plugin-index.v1`, which no plugin has. One content layer, of the media type `application/vnd.slopvac.plugin-index.v1+json`, holds the canonical index document of section 1. Next to it are the statement layer and the signature layer and no other layer.
 
+- Readers fetch the tag `latest`. A publication pushes the artifact under its version tag first and then moves `latest` to it.
 - The reader verifies the artifact with `sign::verify` against the plugins key compiled into the binary (plugins.md, section 10). The compiled-in key is the only key source: a pin, a config value and a flag supply none. The verifier builds a key policy that holds the plugins key alone, so a statement signed by the release key fails the key check.
 - The reader refuses a statement whose version does not have the form `1.0.<run_number>`, and a document whose bytes differ from the digest and size that the manifest gives for its layer.
 - A verifier that expects an index refuses an artifact of a plugin type, and a verifier that expects a plugin refuses an artifact of the index type. A plugin with the id `plugin-index` therefore cannot pass as the index.

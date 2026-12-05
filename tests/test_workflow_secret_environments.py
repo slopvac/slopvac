@@ -140,6 +140,7 @@ def test_the_scan_sees_the_signing_jobs_it_is_meant_to_guard():
         "publish-pypi.yml:sign",
         "plugin-release.yml:sign-data",
         "plugin-release.yml:sign-code",
+        "plugin-release.yml:index-sign",
     } <= readers
 
 

@@ -139,7 +139,7 @@ Replacing the compiled plugins key requires a slopvac release.
 
 ### The `plugins-signing` environment
 
-The `sign-data` job signs data plugins in this environment. It is the only job that reads the plugins key for a data plugin. In Settings, Environments, `plugins-signing`:
+The `sign-data` job signs data plugins in this environment, and the `index-sign` job signs the first-party plugin index in it, so a release asks for two approvals. They are the only jobs that read the plugins key outside `plugins-signing-code`. In Settings, Environments, `plugins-signing`:
 
 - Add the maintainer as the required reviewer. Leave `prevent_self_review` and admin bypass off, as the approved departure in [engineering standards](../engineering.md#approved-departures) records.
 - Under deployment branches and tags, allow only the `plugin-*` tag pattern.
@@ -167,9 +167,30 @@ The `ruleset` job fails closed until the `plugin-*` rulesets exist and are pinne
 
 The `push` job publishes to `ghcr.io/slopvac/plugins/<name>` with the workflow's `GITHUB_TOKEN`, because GHCR does not accept App installation tokens. The first push of a plugin creates its package as private, and the `smoke` job pulls without credentials, so it fails on that first release. Open the new package under the `slopvac` organisation's packages, set its visibility to public and check under "Manage Actions access" that `slopvac/slopvac` has write access. Then rerun the failed `smoke` job. The push itself does not need a rerun, because the version is already published.
 
+### The first plugin index
+
+The index jobs read the index under `ghcr.io/slopvac/plugin-index:latest` first, and stop when there is none. So the first release that reaches them fails in `index-build`, once. Publish the first index by hand on that release's tag:
+
+```sh
+gh workflow run plugin-release.yml --ref plugin-<name>-vX.Y.Z \
+  -f tag=plugin-<name>-vX.Y.Z -f dry-run=false -f first_index_publication=true
+```
+
+Set `first_index_publication` for this one run only. On any later run, a missing index means a registry, token or visibility problem, and an index built from nothing would drop every other plugin. The first push creates the `plugin-index` package as private. Set it to public and give `slopvac/slopvac` write access, as for a plugin package.
+
+When `index-push` stops because another run published the index first, or because its version tag names another index, rerun all jobs of the stopped run. Do not rerun only the failed job: `index-build` must read the registry again and pick a new version.
+
+The `plugin-index` group holds one running and one pending `index-push`. When a third run reaches the group, GitHub cancels the pending job with the message "Canceling since a higher priority waiting request for 'plugin-index' exists". The run of that job has published its plugin, and the Actions list shows that run and its `index-push` as canceled. To add the plugin to the index, open that run once the group is free, choose "Re-run all jobs" and approve `plugins-signing` again. The push job exits 0 for a version that it already published. Do not re-run `index-push` alone, because its compare and swap refuses the old snapshot once another run has published the index.
+
+`index-build` lists every tag of `ghcr.io/slopvac/plugin-index` to pick the index version. The listing stops at 10,000 tags or after 120 seconds. When the registry holds more tags, or the listing does not finish in time, the job publishes nothing. An incomplete listing could miss a version tag.
+
+GHCR can answer `DENIED` instead of `name unknown` for a `plugin-index` package that does not exist yet. The first publication then refuses, because only `name unknown` counts as an empty repository. To recover, push any artifact to `ghcr.io/slopvac/plugin-index` once by hand, under a tag that is not `latest` and not of the form `1.0.<n>`. That push creates the package. Then run the first publication again, or ask the release lead.
+
+Prune old index versions before the package nears 10,000 tags. On GHCR, deleting a package version deletes every tag on it. Delete only versions whose `1.0.<n>` tag is below the one that `latest` names, because readers fetch only `latest`. Never delete `latest` or the version that carries it. Keep any `1.0.<n>` tag above it too: a stopped run pushed it, and a later index version must pass it.
+
 ### Engineering standards follow-up
 
-The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` job of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
+The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` and `index-push` jobs of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
 
 ## The signed revocation list
 
