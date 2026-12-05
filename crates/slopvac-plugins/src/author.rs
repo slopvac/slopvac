@@ -599,7 +599,7 @@ impl Unsigned {
     /// link, so a `target` that is replaced while the build runs cannot move a write elsewhere.
     /// The files are written into a new directory beside the layout, which then takes its
     /// place, so a failed build leaves the earlier layout whole. An earlier layout is replaced
-    /// only when [`check_layout`] proves that a build wrote everything it holds, checked before
+    /// only when a check proves that a build wrote everything it holds, checked before
     /// anything is written and again once it is moved aside. The files that the second check
     /// proves are then removed, and nothing else. When the moved-aside directory then still holds
     /// an entry, or a removal fails, it stays, and [`LayoutWritten::leftover`] names it.
