@@ -328,7 +328,18 @@ def test_the_tag_must_still_point_at_the_commit_right_before_publish(jobs: dict)
     assert verify["run"] == VERIFY
     assert names.index(verify["name"]) == names.index("Publish") - 1
     publish = _step(push, "Publish")["run"]
-    assert "plugins publish" in publish and "--signature" in publish
+    destination = "oci://$REGISTRY/$NAME"
+    assert publish == (
+        "set -euo pipefail\n"
+        '"$GITHUB_WORKSPACE/target/debug/slopvac" plugins publish "plugins/$NAME" \\\n'
+        f'  --to "{destination}" \\\n'
+        '  --signature "$RUNNER_TEMP/signature/statement.json.minisig" | tee "$RUNNER_TEMP/publish.txt"\n'
+    )
+    # Publish, the registry read-back and the smoke add all name one destination.
+    check = _step(push, "Check what the registry serves")["run"]
+    assert f'--destination "{destination}"' in check
+    smoke = _step(jobs["smoke"], "Sync the pushed version into an empty project")["run"]
+    assert f'--source "{destination}"' in smoke
     assert "latest" not in _text(push)
 
 

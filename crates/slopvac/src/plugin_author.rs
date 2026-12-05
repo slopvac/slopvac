@@ -1,11 +1,15 @@
-//! `slopvac plugins new`, `validate` and `test`: create the files of a plugin, check them as a
-//! lint run would load them, and run the test cases of its rules.
+//! `slopvac plugins new`, `validate`, `test`, `build` and `publish`: create the files of a
+//! plugin, check them as a lint run would load them, run the test cases of its rules, pack it
+//! for a registry and push it.
 //!
-//! These commands read a plugin in place, from the directory its author works in. They read
-//! no lock, store or trust store and use no network, so they run before the plugin is built
-//! or published.
+//! `new`, `validate`, `test` and `build` read a plugin in place, from the directory its author
+//! works in. They read no lock, store or trust store and use no network, so they run before
+//! the plugin is built or published. `publish` reads the trust store and the cached
+//! revocation list to check the signature, and is the one command here that uses the network.
 
+mod build;
 mod messages;
+mod publish;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -39,10 +43,13 @@ const CHANGELOG_TEMPLATE: &str = include_str!("../templates/plugin/CHANGELOG.md"
 
 /// Whether `m` selects a command this module runs.
 pub(crate) fn handles(m: &ArgMatches) -> bool {
-    matches!(m.subcommand_name(), Some("new" | "validate" | "test"))
+    matches!(
+        m.subcommand_name(),
+        Some("new" | "validate" | "test" | "build")
+    )
 }
 
-/// Run `plugins new`, `validate` or `test`, whichever `m` selects. Returns the exit code.
+/// Run `plugins new`, `validate`, `test` or `build`, whichever `m` selects. Returns the exit code.
 ///
 /// # Errors
 /// A [`CliError`], which exits 2.
@@ -52,6 +59,31 @@ pub(crate) fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         Some(("new", m)) => new(m, &cwd, out),
         Some(("validate", m)) => validate(&plugin_dir(m), &cwd, out),
         Some(("test", m)) => test(&plugin_dir(m), &cwd, out),
+        Some(("build", m)) => build::build(m, &plugin_dir(m), &cwd, out),
+        _ => Ok(exit::INCOMPLETE),
+    }
+}
+
+/// Run `plugins publish` in `cwd`. `offline` is the resolved offline mode: the `--offline`
+/// flag, `SLOPVAC_OFFLINE` and the project's `[network] offline`. `config` is the project config
+/// that the preflight read. Notices of the push go to `err_out`.
+///
+/// # Errors
+/// A [`CliError`], which exits 2.
+pub(crate) fn run_publish(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn crate::env::Env,
+    cwd: &Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    match m.subcommand() {
+        Some(("publish", m)) => {
+            let at = publish::Place { cwd, config };
+            publish::publish(m, &plugin_dir(m), &at, offline, env, out, err_out)
+        }
         _ => Ok(exit::INCOMPLETE),
     }
 }
@@ -225,6 +257,36 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         Err(e) => return Err(unreadable(e.kind().to_string())),
     }
     let built_in = RuleCatalog::load()?;
+    let loaded = Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in());
+    settle(dir, cwd, &slopvac_packs::DirSource::new(dir), loaded)
+}
+
+/// Load the plugin whose files `plugins build` captured from `dir` into `source`, with the
+/// checks of [`load`], so the bytes that the checks pass are the bytes that the build packs.
+fn load_captured(
+    dir: &Path,
+    cwd: &Path,
+    source: &slopvac_packs::MemorySource,
+) -> Result<Loaded, CliError> {
+    let built_in = RuleCatalog::load()?;
+    let loaded = Packs::with_source_within(source, Limits::default(), &[], &built_in.built_in());
+    settle(dir, cwd, source, loaded)
+}
+
+/// The outcome of a load of the plugin in `dir` from `source`, with the deferred checks run on
+/// the same source.
+fn settle(
+    dir: &Path,
+    cwd: &Path,
+    source: &dyn PackSource,
+    loaded: Result<Packs, SyncedError>,
+) -> Result<Loaded, CliError> {
+    let unreadable = |kind: String| {
+        refusal(&AuthorText::DirUnreadable {
+            path: shown(dir, cwd),
+            kind,
+        })
+    };
     let invalid = |reason: String, code: Option<&'static str>| {
         let raw = AuthorText::Invalid {
             path: shown(dir, cwd),
@@ -233,7 +295,7 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         let code = code.unwrap_or_else(|| raw.code());
         Loaded::Invalid(CliError::escaping(code, &slopvac_messages::render(&raw)))
     };
-    let packs = match Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in()) {
+    let packs = match loaded {
         Ok(packs) => packs,
         // A file that exists and cannot be read is a failure to run, not a problem of the
         // plugin.
@@ -242,7 +304,7 @@ fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
         }
         Err(e) => return Ok(invalid(e.to_string(), e.code())),
     };
-    match deferred(dir, &packs) {
+    match deferred(source, &packs) {
         Ok(()) => Ok(Loaded::Plugin(Box::new(packs))),
         Err(Deferred::Unreadable(e)) => Err(unreadable(e)),
         Err(Deferred::Invalid { reason, code }) => Ok(invalid(reason, code)),
@@ -261,16 +323,15 @@ enum Deferred {
 }
 
 /// Check the files that a run reads only when it needs them: the plugin's styles, configs,
-/// terms and blocklists, each with the parser that a run uses for it. The authoring load read
-/// and charged the terms and blocklists already.
-fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
+/// terms and blocklists, each with the parser that a run uses for it, read from `source`. The
+/// authoring load read and charged the terms and blocklists already.
+fn deferred(source: &dyn PackSource, packs: &Packs) -> Result<(), Deferred> {
     let Some(pack) = plugin(packs) else {
         return Ok(());
     };
     let manifest = pack.manifest();
     let id = manifest.id.as_str();
     let provides = &manifest.provides;
-    let source = slopvac_packs::DirSource::new(dir);
     let read = |path: &slopvac_packs::PackPath| match source.read(path) {
         Ok(text) => Ok(text),
         Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
@@ -379,7 +440,9 @@ fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError>
 }
 
 /// `plugins test [path]`: run the test cases and examples of the plugin's own rules, as the
-/// case runner does. A plugin that does not load cannot be tested, so it exits 2.
+/// case runner does. A plugin that does not load cannot be tested, so it exits 2. A plugin
+/// with no rule, such as a data plugin that provides only terms files, has no case to run: the
+/// run is complete and exits 0 with the info notice `plugin-test-no-rules`.
 fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     let packs = match load(dir, cwd)? {
         Loaded::Plugin(packs) => packs,
@@ -388,6 +451,7 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     let Some(set) = packs.shared_rule_sets().into_iter().nth(1) else {
         return Ok(exit::INCOMPLETE);
     };
+    let no_rules = set.rules().next().is_none();
     let case_error = |e: &dyn std::fmt::Display| {
         let raw = AuthorText::TestNotRun {
             path: shown(dir, cwd),
@@ -402,6 +466,19 @@ fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
     let write_failed = |e: std::io::Error| output_failed(&e);
     writeln!(out, "{report}").map_err(write_failed)?;
     if let Some(notice) = report.unchecked_notice() {
+        writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
+    }
+    if no_rules && let Some(pack) = plugin(&packs) {
+        let entry = AuthorText::TestNoRules {
+            id: slopvac_sanitize::line(pack.manifest().id.as_str()),
+        };
+        #[expect(
+            clippy::expect_used,
+            reason = "the code is a registered kebab-case literal and a rendered template is never empty"
+        )]
+        let notice =
+            slopvac_model::Notice::try_from_catalog(slopvac_model::NoticeLevel::Info, &entry)
+                .expect("the registered notice is a valid notice message");
         writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
     }
     Ok(u8::try_from(report.exit_code()).unwrap_or(exit::INCOMPLETE))

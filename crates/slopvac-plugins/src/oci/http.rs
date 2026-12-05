@@ -24,6 +24,8 @@ use super::{MAX_REDIRECTS, OciError, shown_url};
 pub(crate) struct Timeouts {
     /// Longest the request body may take to send.
     pub send_body: Duration,
+    /// Longest the response body may take to arrive.
+    pub recv_body: Duration,
     /// Longest a whole exchange may take, from connect to the last body byte.
     pub global: Duration,
 }
@@ -32,6 +34,7 @@ impl Default for Timeouts {
     fn default() -> Self {
         Self {
             send_body: Duration::from_mins(30),
+            recv_body: Duration::from_mins(10),
             global: Duration::from_hours(1),
         }
     }
@@ -262,6 +265,21 @@ pub(crate) struct Req<'a> {
     /// A registry response chose the URL's path (a token realm, an upload location or the
     /// next page of a list), so messages show only its origin ([`super::shown_url`]).
     pub from_registry: bool,
+    /// The answer must come from `url` itself: a redirect is refused, whatever the method.
+    pub direct: bool,
+}
+
+/// Why a redirect answer to `req` is not followed, if it is not: a request that must reach its
+/// URL itself, or one that is not GET or HEAD.
+fn redirect_refusal(req: &Req<'_>) -> Option<&'static str> {
+    use crate::messages::transport::TransportPhrase;
+    if req.direct {
+        Some(TransportPhrase::OciRedirectRefused.as_static())
+    } else if !matches!(req.method, "GET" | "HEAD") {
+        Some(TransportPhrase::OciRedirectMethod.as_static())
+    } else {
+        None
+    }
 }
 
 pub(crate) fn host_of(url: &str) -> Option<(String, String)> {
@@ -420,7 +438,7 @@ impl Transport {
             .tls_config(tls)
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
-            .timeout_recv_body(Some(Duration::from_secs(600)))
+            .timeout_recv_body(Some(timeouts.recv_body))
             .timeout_send_body(Some(timeouts.send_body))
             .timeout_global(Some(timeouts.global))
             .user_agent(concat!("slopvac/", env!("CARGO_PKG_VERSION")))
@@ -525,10 +543,8 @@ impl Transport {
                 why: why.to_owned(),
                 wire_bytes: meter.used(),
             };
-            if !matches!(req.method, "GET" | "HEAD") {
-                return Err(bad(
-                    crate::messages::transport::TransportPhrase::OciRedirectMethod.as_static(),
-                ));
+            if let Some(why) = redirect_refusal(req) {
+                return Err(bad(why));
             }
             hops += 1;
             meter.allow_hop();

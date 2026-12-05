@@ -2741,6 +2741,8 @@ dependencies = [
  "slopvac-model",
  "slopvac-parse",
  "slopvac-rules",
+ "slopvac-sanitize",
+ "slopvac-terms",
  "thiserror",
 ]
 

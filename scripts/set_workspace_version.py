@@ -41,6 +41,12 @@ def main(argv: list[str]) -> int:
         print("usage: set_workspace_version.py VERSION", file=sys.stderr)
         return 2
     manifest = Path("Cargo.toml")
+    # A fresh runner has no registry cache. Fetch every locked package while
+    # Cargo.toml still matches Cargo.lock, so the offline update below finds
+    # them and moves no dependency.
+    fetched = subprocess.run(["cargo", "fetch", "--locked"], check=False)
+    if fetched.returncode != 0:
+        return fetched.returncode
     try:
         manifest.write_text(
             set_workspace_version(manifest.read_text(encoding="utf-8"), argv[1]),

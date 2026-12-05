@@ -239,6 +239,9 @@ pub struct Catalog {
     /// The listed synced plugins whose files of some kinds the run does not apply, in the
     /// order the root config lists them.
     content_not_applied: Vec<PluginContentNotAppliedNoticeData>,
+    /// The entries of the listed synced plugins' terms files, in config order. Every engine of
+    /// the run takes them after the project's terms files.
+    plugin_terms: crate::lint_terms::PluginTerms,
     /// Each `(plugin, key)` that a synced plugin's genre or style sets for another plugin, which
     /// the run drops.
     settings_ignored: Vec<(PackId, String)>,
@@ -372,6 +375,7 @@ impl Catalog {
             spelling,
             off_by_default,
             content_not_applied: Vec::new(),
+            plugin_terms: crate::lint_terms::PluginTerms::default(),
             settings_ignored: Vec::new(),
             context: None,
         })
@@ -395,6 +399,7 @@ impl Catalog {
         let synced = plugins.load(reserved, &catalog.built_in())?;
         catalog.sets.extend(synced.sets);
         catalog.content_not_applied = synced.not_applied;
+        catalog.plugin_terms = synced.terms;
         catalog.settings_ignored = synced.ignored;
         catalog.context = synced.context;
         Ok(catalog)
@@ -429,6 +434,7 @@ impl Catalog {
             spelling: None,
             off_by_default: BTreeSet::new(),
             content_not_applied: Vec::new(),
+            plugin_terms: crate::lint_terms::PluginTerms::default(),
             settings_ignored: Vec::new(),
             context: None,
         }
@@ -499,6 +505,11 @@ impl Catalog {
     #[must_use]
     pub(crate) fn content_not_applied(&self) -> &[PluginContentNotAppliedNoticeData] {
         &self.content_not_applied
+    }
+
+    /// The entries of the listed synced plugins' terms files, in config order.
+    pub(crate) fn plugin_terms(&self) -> &crate::lint_terms::PluginTerms {
+        &self.plugin_terms
     }
 
     /// The `plugin-setting-ignored` warning of each key that a synced plugin's genre or style

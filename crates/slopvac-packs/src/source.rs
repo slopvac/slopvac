@@ -218,23 +218,31 @@ impl DirSource {
     }
 }
 
-/// A pack held in memory: the files of a tree exactly as one hash pass read them, so a pack
-/// loaded from it never opens a file a second time.
+/// A pack held in memory: the files of a tree exactly as one pass read them, such as a hash pass
+/// or the capture of `plugins build`, so a pack loaded from it never opens a file a second time.
 #[derive(Debug, Clone)]
-pub(crate) struct MemorySource {
+pub struct MemorySource {
     files: std::collections::BTreeMap<String, Vec<u8>>,
 }
 
 impl MemorySource {
-    /// A source over `files`, keyed by pack-relative path with `/` separators.
+    /// A source over `files`, keyed by pack-relative path with `/` separators, the manifest
+    /// ([`MANIFEST_FILE`]) included.
     #[must_use]
-    pub(crate) fn new(files: std::collections::BTreeMap<String, Vec<u8>>) -> Self {
+    pub fn new(files: std::collections::BTreeMap<String, Vec<u8>>) -> Self {
         Self { files }
     }
 
     /// The captured bytes of the file at `path`, when the source holds one.
-    pub(crate) fn bytes(&self, path: &str) -> Option<&[u8]> {
+    #[must_use]
+    pub fn bytes(&self, path: &str) -> Option<&[u8]> {
         self.files.get(path).map(Vec::as_slice)
+    }
+
+    /// Every file of the source, the manifest included, by pack-relative path.
+    #[must_use]
+    pub fn entries(&self) -> &std::collections::BTreeMap<String, Vec<u8>> {
+        &self.files
     }
 
     fn text(&self, path: &str, cap: u64) -> Result<String, SourceError> {
@@ -296,32 +304,76 @@ impl PackSource for DirSource {
     fn files(&self) -> Result<Vec<String>, SourceError> {
         let root = Dir::open_ambient_dir(&self.root, ambient_authority())
             .map_err(|e| SourceError::Read(slopvac_fs::Error::read(&e)))?;
-        let mut out = Vec::new();
-        let mut seen = 0;
-        walk(&root, "", 0, &mut seen, &mut out)?;
-        out.retain(|p| p != MANIFEST_FILE);
-        out.sort();
-        Ok(out)
+        list_files_in(&root, &|_| false)
     }
 }
 
-/// Collect the files below `dir` without following links. A link, or more than
-/// [`MAX_ENTRIES`] entries or [`MAX_DEPTH`] levels, is an error.
+/// The files below `root` as [`PackSource::files`] lists them for a directory: every regular
+/// file except the manifest, as sorted pack-relative paths with `/` separators, found without
+/// following a link. An entry whose relative path `skip` accepts, in its lossy spelling for a
+/// name that is not UTF-8, is passed over before it is counted, and a skipped directory is not
+/// entered, so it neither counts toward the entry limit nor can hold a refused entry.
+///
+/// # Errors
+/// [`SourceError::Link`] for a link, [`SourceError::NotText`] for a name that is not UTF-8,
+/// [`SourceError::TooManyEntries`] past 1024 entries or 16 levels, and [`SourceError::Read`]
+/// when a directory cannot be read.
+pub fn list_files_in(root: &Dir, skip: &dyn Fn(&str) -> bool) -> Result<Vec<String>, SourceError> {
+    let mut out = Vec::new();
+    let mut seen = 0;
+    walk(root, "", 0, &mut seen, skip, &mut out)?;
+    out.retain(|p| p != MANIFEST_FILE);
+    out.sort();
+    Ok(out)
+}
+
+/// Collect the files below `dir` without following links, passing over what `skip` accepts.
+/// A link, or more than [`MAX_ENTRIES`] entries or [`MAX_DEPTH`] levels, is an error.
 fn walk(
     dir: &Dir,
     prefix: &str,
     depth: usize,
     seen: &mut usize,
+    skip: &dyn Fn(&str) -> bool,
     out: &mut Vec<String>,
 ) -> Result<(), SourceError> {
     let read = |e: &std::io::Error| SourceError::Read(slopvac_fs::Error::read(e));
     for entry in dir.entries().map_err(|e| read(&e))? {
         let entry = entry.map_err(|e| read(&e))?;
+        // A name that is not UTF-8 is matched in its lossy spelling, so one under a skipped
+        // directory or with a skipped prefix is passed over like any other.
+        let lossy = entry.file_name().to_string_lossy().into_owned();
+        let rel = if prefix.is_empty() {
+            lossy
+        } else {
+            format!("{prefix}/{lossy}")
+        };
+        if skip(&rel) {
+            continue;
+        }
         *seen += 1;
         if *seen > MAX_ENTRIES || depth > MAX_DEPTH {
             return Err(SourceError::TooManyEntries);
         }
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = match entry.file_name().into_string() {
+            Ok(name) => name,
+            Err(raw) => {
+                // A lossy spelling could equal the name of another file, so refuse it before
+                // any conversion. The error keeps the lossy spelling for the message only.
+                let Err(cause) = std::str::from_utf8(raw.as_encoded_bytes()) else {
+                    return Err(SourceError::TooManyEntries);
+                };
+                let shown = raw.to_string_lossy();
+                return Err(SourceError::NotText {
+                    path: if prefix.is_empty() {
+                        shown.into_owned()
+                    } else {
+                        format!("{prefix}/{shown}")
+                    },
+                    cause,
+                });
+            }
+        };
         let path = if prefix.is_empty() {
             name
         } else {
@@ -333,7 +385,7 @@ fn walk(
         }
         if kind.is_dir() {
             let child = entry.open_dir().map_err(|e| read(&e))?;
-            walk(&child, &path, depth + 1, seen, out)?;
+            walk(&child, &path, depth + 1, seen, skip, out)?;
         } else if kind.is_file() {
             out.push(path);
         }
@@ -393,6 +445,28 @@ mod tests {
         assert!(matches!(
             source().read(&path),
             Err(SourceError::NotText { .. })
+        ));
+    }
+
+    /// A skipped directory is not entered, so its entries neither count toward the entry limit
+    /// nor reach a refusal, such as the one of a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_passes_over_skipped_entries_before_it_counts_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        for n in 0..=MAX_ENTRIES {
+            std::fs::write(out.join(format!("{n}")), "x").unwrap();
+        }
+        std::os::unix::fs::symlink(tmp.path(), tmp.path().join(".link")).unwrap();
+        std::fs::write(tmp.path().join("kept.txt"), "x").unwrap();
+        let root = Dir::open_ambient_dir(tmp.path(), ambient_authority()).unwrap();
+        let skip = |rel: &str| rel == "out" || rel.starts_with('.');
+        assert_eq!(list_files_in(&root, &skip).unwrap(), ["kept.txt"]);
+        assert!(matches!(
+            list_files_in(&root, &|_| false),
+            Err(SourceError::Link { .. } | SourceError::TooManyEntries)
         ));
     }
 }

@@ -35,7 +35,10 @@ pub use expand::{GLOB_MAX_ALTERNATIVES, GLOB_MAX_BYTES, GLOB_MAX_DEPTH};
 pub use messages::{TooLargePart, message_entries};
 pub use pack::{LoadedPack, Packs, PrimeSnippet, stem};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
-pub use source::{DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, PackSource, SourceError};
+pub use source::{
+    DirSource, EmbeddedSource, FileTable, MANIFEST_FILE, MemorySource, PackSource, SourceError,
+    list_files_in,
+};
 pub use source_cause::{SourceCause, source_phrase_entries};
 #[cfg(feature = "test-support")]
 pub use synced::load_synced_observed;

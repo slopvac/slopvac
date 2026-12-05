@@ -471,7 +471,7 @@ List newer versions from the pinned sources.
 
 #### `slopvac plugins update`
 
-Move the lock to the newest versions that the config allows.
+Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read while comparing declarations.
 
 | Argument | Description |
 | --- | --- |
@@ -576,17 +576,21 @@ Build the artifact of a plugin.
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
+| `--to` | The repository the artifact is for. Its namespace goes into the signed statement. |
+| `--key-id` | The minisign key id that will sign the statement: 16 hex digits. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins publish`
 
-Push the artifact of a plugin to a registry.
+Push the artifact that plugins build wrote, with its minisign signature, and tag it with its version. The trust store must pin the signing key for the registry and namespace.
 
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
+| `--to` | The repository to publish to: the one that plugins build was given. |
+| `--signature` | The minisign signature of the statement that plugins build wrote. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |

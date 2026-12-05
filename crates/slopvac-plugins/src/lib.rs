@@ -11,8 +11,9 @@
 //! `outdated` query), [`sync`] (install the lock, status, CI check), the pack
 //! [`index`] reader, builder and search, the [`trust`] store and spawn
 //! gate, the signed revocation list with its cache ([`revoke`]), managed
-//! Python environments for plugins ([`pyenv`]) and [`update`], which moves the
-//! lock to newer in-range versions.
+//! Python environments for plugins ([`pyenv`]), [`update`], which moves the
+//! lock to newer in-range versions, and the artifact that `plugins build`
+//! writes ([`author`]).
 #![allow(
     clippy::allow_attributes_without_reason,
     clippy::expect_used,
@@ -23,6 +24,7 @@
 mod add;
 pub mod api;
 pub mod apply;
+pub mod author;
 mod binary;
 pub mod budget;
 mod cause;
@@ -43,6 +45,7 @@ pub mod oci;
 pub mod process;
 pub mod protocol;
 pub mod provenance;
+pub mod publish;
 pub mod pyenv;
 pub mod revoke;
 mod run_copy;
@@ -58,8 +61,9 @@ mod protocol_corpus;
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
 pub use cli::{
-    Dirs, LoadError, PluginLoader, ProjectConfig, Runner, command, config_id, config_range,
-    config_source, preflight, run,
+    Dirs, IndexSearch, LoadError, PluginLoader, ProjectConfig, Runner, command, config_id,
+    config_range, config_source, preflight, push_with_notices, run, run_with_notices,
+    search_command, search_indexes, search_with_notices, select_indexes,
 };
 pub use error::{CompleteError, PluginError, RpcError, StartError};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};

@@ -235,7 +235,9 @@ is refused, with one exception: the `admin` group, when you belong to it. Slopva
 other group, even when you look like its only member.
 
 If the helper exists only in an unsafe directory, slopvac does not start it. It tries the registry
-without a login and continues when the registry allows that. When the registry demands a login,
+without a login and continues when the registry allows that; `slopvac plugins` then prints one
+notice with the code `credential-helper-anonymous` on stderr for that registry, whether or not
+`SLOPVAC_LOG` is set, and the exit status stays 0. When the registry demands a login,
 the run stops with exit 2 and the code `credential-helper-untrusted`. The message names the
 directory, relative to the project or as `<external>/<name>`. Tighten the permissions of that
 directory, or sign in with a static `auths` login, `SLOPVAC_OCI_TOKEN_<key>` for that registry,

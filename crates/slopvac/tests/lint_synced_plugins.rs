@@ -126,14 +126,15 @@ impl Sandbox {
     }
 
     /// Write plugin `id` with `files` as `dist/<id>.tar.gz` and return the archive's digest.
-    fn archive(
+    /// A file's content is any bytes, so a test can ship one that is not UTF-8.
+    fn archive<T: AsRef<[u8]>>(
         &self,
         id: &str,
         kind: &str,
         version: &str,
         provides: &str,
         hooks: &str,
-        files: &[(&str, String)],
+        files: &[(&str, T)],
     ) -> String {
         let plugin = if kind == "code" {
             format!(
@@ -147,8 +148,8 @@ impl Sandbox {
             "schema_version = 3\nid = \"{id}\"\nversion = \"{version}\"\nslopvac_api = 1\n\
              kind = \"{kind}\"\n\n[provides]\n{provides}\n{plugin}"
         );
-        let mut all = vec![("slopvac-plugin.toml", manifest)];
-        all.extend(files.iter().cloned());
+        let mut all: Vec<(&str, &[u8])> = vec![("slopvac-plugin.toml", manifest.as_bytes())];
+        all.extend(files.iter().map(|(name, data)| (*name, data.as_ref())));
         let archive = targz(&all);
         fs::write(self.project().join(format!("dist/{id}.tar.gz")), &archive).unwrap();
         slopvac_plugins::oci::Digest::of(&archive).to_string()
@@ -353,13 +354,14 @@ fn category_with(id: &str, rule: &str) -> String {
 }
 
 /// A `.tar.gz` of `files`.
-fn targz(files: &[(&str, String)]) -> Vec<u8> {
+fn targz<T: AsRef<[u8]>>(files: &[(&str, T)]) -> Vec<u8> {
     let mut tar = tar::Builder::new(Vec::new());
-    for (name, text) in files {
+    for (name, data) in files {
+        let data = data.as_ref();
         let mut header = tar::Header::new_gnu();
-        header.set_size(text.len() as u64);
+        header.set_size(data.len() as u64);
         header.set_mode(0o644);
-        tar.append_data(&mut header, name, text.as_bytes()).unwrap();
+        tar.append_data(&mut header, name, data).unwrap();
     }
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     gz.write_all(&tar.into_inner().unwrap()).unwrap();
@@ -1262,9 +1264,9 @@ const GENRE: &str = "schema_version: 3\nid: g\n";
 const BLOCKLIST: &str =
     "schema_version: 3\nentries:\n  - word: qqq\n    pos: noun\n    reason: R.\n";
 
-/// The `provides` table and the files of a data plugin with a rule, one file of every kind that
-/// lint does not apply, and a tagger, which lint applies. The table lists the kinds in another
-/// order than the notice does.
+/// The `provides` table and the files of a data plugin with a rule, a style, a genre, a terms
+/// file, a tagger and a blocklist. Lint applies all of them but the blocklist, and the style only
+/// when `styles` lists it. The table lists the kinds in another order than the notice does.
 fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
     (
         "blocklists = [\"blocklists/b.yml\"]\ntaggers = [\"taggers/t.yaml\"]\n\
@@ -1289,7 +1291,7 @@ fn every_kind() -> (&'static str, Vec<(&'static str, String)>) {
 }
 
 /// The notice text for plugin `acme` with a file of every kind.
-const EVERY_KIND_TEXT: &str = "plugin `acme` provides terms, blocklist \
+const EVERY_KIND_TEXT: &str = "plugin `acme` provides blocklist \
                                that this run does not apply, so their checks did not run";
 
 /// The notices of `report` with the code [`NOT_APPLIED`].
@@ -1320,10 +1322,9 @@ fn schema_errors(validator: &jsonschema::Validator, document: &Value) -> Vec<Str
 }
 
 /// A synced data plugin that provides a style, a genre, a terms file, a tagger and a blocklist
-/// gets one warning notice that lists the kinds in the fixed order, without the style, the genre
-/// and the tagger: the run applies the genre and the tagger, and a style only when `styles`
-/// lists it. Its rule still reports, the report fits the published schema, stderr carries the
-/// notice's text, and the run exits 2.
+/// gets one warning notice that lists only the blocklist: the run applies the genre, the terms
+/// file and the tagger, and a style only when `styles` lists it. Its rule still reports, the
+/// report fits the published schema, stderr carries the notice's text, and the run exits 2.
 #[test]
 fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_2() {
     let sandbox = Sandbox::new();
@@ -1338,7 +1339,7 @@ fn a_plugin_with_every_kind_lint_does_not_apply_gives_one_notice_and_lint_exits_
             "code": NOT_APPLIED,
             "level": "warning",
             "message": EVERY_KIND_TEXT,
-            "data": {"plugin": "acme", "kinds": ["terms", "blocklist"]},
+            "data": {"plugin": "acme", "kinds": ["blocklist"]},
         })],
         "{report}"
     );
@@ -1431,13 +1432,10 @@ fn a_plugin_that_provides_only_a_tagger_gets_no_notice_and_its_tagger_applies() 
     assert_eq!(code, Some(i32::from(!passed)), "{stderr}");
 }
 
-/// The terms file of a plugin whose `provides` reaches it through a glob, `terms/*.toml`.
-const TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"Acme\"\n";
-
 /// The notice counts the files that a `provides` glob matches, not the glob itself. A glob that
-/// matches a terms file gives the kind `terms`, and a blocklist glob that matches no file adds no
-/// kind. Lint reads neither list when it loads the plugin, so only the expanded lists can tell
-/// the two apart.
+/// matches a blocklist gives the kind `blocklist`, and a blocklist glob that matches no file
+/// adds no notice. Lint does not read a blocklist when it loads the plugin, so only the
+/// expanded list can tell the two apart.
 #[test]
 fn a_glob_counts_the_kinds_of_the_files_it_matches_and_not_a_glob_that_matches_none() {
     let sandbox = Sandbox::new();
@@ -1447,7 +1445,7 @@ fn a_glob_counts_the_kinds_of_the_files_it_matches_and_not_a_glob_that_matches_n
          blocklists = [\"blocklists/*.yml\"]",
         &[
             ("categories/c.json", category()),
-            ("terms/t.toml", TERMS.to_owned()),
+            ("blocklists/b.yml", BLOCKLIST.to_owned()),
         ],
     );
 
@@ -1455,7 +1453,7 @@ fn a_glob_counts_the_kinds_of_the_files_it_matches_and_not_a_glob_that_matches_n
 
     assert_eq!(
         not_applied_data(&report),
-        [json!({"plugin": "acme", "kinds": ["terms"]})],
+        [json!({"plugin": "acme", "kinds": ["blocklist"]})],
         "{report}\n{stderr}"
     );
 }
@@ -1492,8 +1490,8 @@ fn the_notices_of_two_plugins_follow_the_config_order() {
         ),
         (
             "alpha",
-            "terms = [\"terms/t.toml\"]",
-            &[("terms/t.toml", TERMS.to_owned())],
+            "blocklists = [\"blocklists/b.yml\"]",
+            &[("blocklists/b.yml", BLOCKLIST.to_owned())],
         ),
     ]);
 
@@ -1503,7 +1501,7 @@ fn the_notices_of_two_plugins_follow_the_config_order() {
         not_applied_data(&report),
         [
             json!({"plugin": "zeta", "kinds": ["blocklist"]}),
-            json!({"plugin": "alpha", "kinds": ["terms"]}),
+            json!({"plugin": "alpha", "kinds": ["blocklist"]}),
         ],
         "{report}"
     );
@@ -1523,7 +1521,7 @@ fn explain_config_json_lists_the_content_not_applied_and_exits_0() {
     let document: Value = serde_json::from_str(&stdout).expect("a JSON document");
     assert_eq!(
         document["content_not_applied"],
-        json!([{"plugin": "acme", "kinds": ["terms", "blocklist"]}]),
+        json!([{"plugin": "acme", "kinds": ["blocklist"]}]),
         "{document}"
     );
     let errors = schema_errors(&support::explain_config_validator(), &document);
@@ -3076,4 +3074,307 @@ fn a_detection_tie_goes_to_the_plugin_listed_last_and_not_the_one_loaded_last() 
     let (_, report, stderr) = sandbox.lint();
 
     assert_eq!(report_genre(&report), "beta:gb", "{report}\n{stderr}");
+}
+
+/// The matched text and the corrected spelling of each term-casing finding in `report`, in
+/// report order.
+fn casing_fixes(report: &Value) -> Vec<(String, String)> {
+    report["documents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+        .filter(|f| f["rule_id"] == "core:terms.casing")
+        .map(|f| {
+            (
+                f["matched_text"].as_str().unwrap_or_default().to_owned(),
+                f["fix"]["edits"][0]["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// A terms file of a listed plugin applies: its term flags a spelling that differs from it,
+/// and the plugin gets no `plugin-content-not-applied` notice.
+#[test]
+fn a_plugin_term_flags_a_wrong_spelling() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n".to_owned(),
+        )],
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        casing_fixes(&report),
+        [("zorbleflux".to_owned(), "ZorbleFlux".to_owned())],
+        "{report}\n{stderr}"
+    );
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+}
+
+/// A listed plugin that provides only a terms file gets no notice, and a run with no finding
+/// exits 0.
+#[test]
+fn a_terms_only_plugin_gets_no_notice_and_a_clean_run_exits_0() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n".to_owned(),
+        )],
+    );
+    fs::write(
+        sandbox.project().join("doc.md"),
+        "# Title\n\nA ZorbleFlux here.\n",
+    )
+    .unwrap();
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(not_applied(&report), Vec::<Value>::new(), "{report}");
+    assert!(!stderr.contains(NOT_APPLIED), "{stderr}");
+    assert_eq!(rule_ids(&report), Vec::<String>::new(), "{report}");
+    assert_eq!(code, Some(0), "{report}\n{stderr}");
+}
+
+/// A plugin's terms win over the built-in list for an entry with the same term. The plugin lets
+/// any casing of `JavaScript` pass, so `javascript`, which the built-in list alone flags, is no
+/// finding, while `github`, which only the built-in list names, still is.
+#[test]
+fn a_plugin_term_wins_over_a_built_in_term() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = \"JavaScript\"\nignore_case = true\n"
+                .to_owned(),
+        )],
+    );
+    fs::write(
+        sandbox.project().join("doc.md"),
+        "# Title\n\nWe write javascript on github.\n",
+    )
+    .unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        casing_fixes(&report),
+        [("github".to_owned(), "GitHub".to_owned())],
+        "{report}\n{stderr}"
+    );
+}
+
+/// The project's terms files win over a plugin's for an entry with the same term. The plugin
+/// lets any casing of `GitHub` pass, and the project declares `GitHub` with the default casing,
+/// so `github` is a finding.
+#[test]
+fn a_project_term_wins_over_a_plugin_term() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = \"GitHub\"\nignore_case = true\n".to_owned(),
+        )],
+    );
+    let config = sandbox.project().join("slopvac.toml");
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str("\n[terms]\nfiles = [\".slopvac/terms.toml\"]\n");
+    fs::write(&config, text).unwrap();
+    fs::write(
+        sandbox.project().join(".slopvac/terms.toml"),
+        "schema_version = 3\n\n[[terms]]\nterm = \"GitHub\"\n",
+    )
+    .unwrap();
+    fs::write(
+        sandbox.project().join("doc.md"),
+        "# Title\n\nWe write on github.\n",
+    )
+    .unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        casing_fixes(&report),
+        [("github".to_owned(), "GitHub".to_owned())],
+        "{report}\n{stderr}"
+    );
+}
+
+/// Put data plugin `alpha`, whose rule `alpha:c.hit` matches [`WORD`], and data plugin `beta`,
+/// which `alpha` requires and whose terms file `terms/t.toml` holds `beta_terms`, in the project.
+/// Lock both, list `alpha` in the config and `beta` too when `list_beta` holds, sync them, and
+/// write `doc.md`, which holds [`WORD`].
+fn install_alpha_requiring_beta(sandbox: &Sandbox, list_beta: bool, beta_terms: &[u8]) {
+    let alpha = sandbox.archive(
+        "alpha",
+        "data",
+        "1.0.0",
+        "categories = [\"categories/c.json\"]\n\n[[requires]]\nid = \"beta\"\nversion = \">=1\"",
+        "[]",
+        &[("categories/c.json", category_with("c", "hit"))],
+    );
+    let beta = sandbox.archive(
+        "beta",
+        "data",
+        "1.0.0",
+        "terms = [\"terms/t.toml\"]",
+        "[]",
+        &[("terms/t.toml", beta_terms)],
+    );
+    let mut config = String::from("schema_version = 3\n");
+    let mut lock = String::from("schema_version = 3\n");
+    for (id, digest, requires) in [("alpha", alpha, "\"beta\""), ("beta", beta, "")] {
+        if id == "alpha" || list_beta {
+            push_fmt(
+                &mut config,
+                format_args!("\n[[plugins]]\nid = \"{id}\"\nsource = \"dist/{id}.tar.gz\"\n"),
+            );
+        }
+        push_fmt(
+            &mut lock,
+            format_args!(
+                "\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+                 slopvac_api = 1\nsource = \"dist/{id}.tar.gz\"\ndigest = \"{digest}\"\n\
+                 requires = [{requires}]\n"
+            ),
+        );
+    }
+    fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
+    fs::write(sandbox.project().join(".slopvac/plugins.lock"), lock).unwrap();
+    sandbox
+        .slopvac()
+        .args(["--offline", "plugins", "sync"])
+        .assert()
+        .success();
+    fs::write(
+        sandbox.project().join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+}
+
+/// A plugin term flags the text only when the project lists the plugin. Here `beta`, which
+/// provides the term, is synced and loaded as a dependency of the listed `alpha`, but the config
+/// does not list it, so `zorbleflux` is no finding. Once the config lists `beta` too, it is.
+#[rstest]
+#[case::unlisted(false)]
+#[case::listed(true)]
+fn only_a_listed_plugin_s_terms_apply(#[case] list_beta: bool) {
+    let sandbox = Sandbox::new();
+    install_alpha_requiring_beta(
+        &sandbox,
+        list_beta,
+        b"schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "alpha:c.hit"),
+        "alpha did not load: {report}\n{stderr}"
+    );
+    let want = if list_beta {
+        vec![(WORD.to_owned(), "ZorbleFlux".to_owned())]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(casing_fixes(&report), want, "{report}\n{stderr}");
+}
+
+/// A terms file that is not UTF-8, in a plugin that the run loads only because a listed plugin
+/// requires it, has no effect: the run does not read it, so lint does not stop on it, the
+/// listed plugin's rule reports, and no term of that file applies.
+#[test]
+fn a_terms_file_that_is_not_utf_8_in_an_unlisted_dependency_has_no_effect() {
+    let sandbox = Sandbox::new();
+    install_alpha_requiring_beta(
+        &sandbox,
+        false,
+        b"schema_version = 3\n# \xff\xfe\n\n[[terms]]\nterm = \"ZorbleFlux\"\n",
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_ne!(code, Some(2), "{report}\n{stderr}");
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "alpha:c.hit"),
+        "alpha did not load: {report}\n{stderr}"
+    );
+    assert_eq!(casing_fixes(&report), Vec::new(), "{report}\n{stderr}");
+}
+
+/// A plugin that is in the lock and the plugin store, but that the config does not list, adds
+/// no term.
+#[test]
+fn a_synced_plugin_that_the_config_does_not_list_adds_no_term() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n".to_owned(),
+        )],
+    );
+    fs::write(
+        sandbox.project().join("slopvac.toml"),
+        "schema_version = 3\n",
+    )
+    .unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(casing_fixes(&report), Vec::new(), "{report}\n{stderr}");
+}
+
+/// A plugin terms file over the terms file cap of 1 MiB is refused as a project terms file
+/// is: the run exits 2 with `terms-invalid`, names the file inside the plugin and quotes none
+/// of its text.
+#[test]
+fn a_plugin_terms_file_over_the_cap_is_refused() {
+    let sandbox = Sandbox::new();
+    let cap = usize::try_from(slopvac_terms::MAX_TERMS_FILE_BYTES).unwrap();
+    // Letters from a xorshift sequence, so the archive stays under the ratio that sync allows
+    // an archive to expand by.
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let filler: String = (0..cap)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            char::from(b'a' + u8::try_from(state % 26).unwrap())
+        })
+        .collect();
+    let mut big = String::from("schema_version = 3\n# ");
+    big.push_str(&filler);
+    big.push_str("\n\n[[terms]]\nterm = \"ZorbleFlux\"\n");
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[("terms/t.toml", big)],
+    );
+
+    let (code, report, stderr) = sandbox.lint();
+
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.starts_with("error[terms-invalid]: "), "{stderr}");
+    assert!(stderr.contains("plugin:acme/terms/t.toml"), "{stderr}");
+    assert!(!stderr.contains(&filler[..64]), "{stderr}");
+    assert_eq!(casing_fixes(&report), Vec::new(), "{report}");
 }

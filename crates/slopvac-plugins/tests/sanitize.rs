@@ -154,11 +154,32 @@ fn declaration_differences_escape_manifest_names() {
     let summary = |hooks: &[&str]| DeclSummary {
         network: false,
         hooks: hooks.iter().map(|h| (*h).to_owned()).collect(),
+        hook_formats: Some(std::collections::BTreeMap::new()),
         required_features: vec![],
         optional_features: vec![],
     };
     let changes = summary(&[]).diff(&summary(&["tag\u{202e}\n::error::x"]));
     assert_eq!(changes, ["hook added: tag\\u{202e}\\u{a}::error::x"]);
+}
+
+#[test]
+fn declaration_format_differences_escape_manifest_names() {
+    use slopvac_plugins::trust::DeclSummary;
+    let summary = |formats: &[&str]| DeclSummary {
+        network: false,
+        hooks: vec!["binary-extractor/o\u{202e}".to_owned()],
+        hook_formats: Some(std::collections::BTreeMap::from([(
+            "binary-extractor/o\u{202e}".to_owned(),
+            formats.iter().map(|f| (*f).to_owned()).collect(),
+        )])),
+        required_features: vec![],
+        optional_features: vec![],
+    };
+    let changes = summary(&["docx"]).diff(&summary(&["docx", "x\n::error::y"]));
+    assert_eq!(
+        changes,
+        ["hook binary-extractor/o\\u{202e} format added: x\\u{a}::error::y"]
+    );
 }
 
 // ---- composed and nested paths (review round 2) ----

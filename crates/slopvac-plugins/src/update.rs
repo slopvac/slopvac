@@ -11,7 +11,10 @@
 //! (exit 2) before it reads anything, because it has nothing to resolve from.
 //! It never prompts and never touches the trust store: a new version is
 //! content the user has not reviewed, so `plugins trust` stays a separate step
-//! (a pack that needs re-trust is refused at spawn, not here).
+//! (a pack that needs re-trust is refused at spawn, not here). For each code plugin that it
+//! moves, it reads the declaration from the verified manifest of the new version
+//! ([`PackUpdate::declaration`]), and `plugins update` prints how it differs from the trusted
+//! declaration before update writes the lock.
 //!
 //! Online, it gets the revocation list ([`Revocations::refresh`]), then for each
 //! OCI entry in scope:
@@ -76,15 +79,15 @@ use crate::lock::{
 };
 use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase};
-use crate::messages::trust::SignPhrase;
 use crate::oci::{Client, Descriptor, MEDIA_MANIFEST, Reference, Target, valid_tag};
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
-use crate::sign::{Expectation, KeyPolicy, SignError, fetch_and_verify};
+use crate::sign::{Expectation, KeyPolicy, fetch_and_verify};
 use crate::sync::{
-    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, kind_of_artifact_type,
-    payload_layer, update_layer,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network, Store, SyncError, payload_layer, update_layer,
+    verified_kind,
 };
+use crate::trust::DeclSummary;
 
 /// The lock file, relative to the project root.
 pub const LOCK_PATH: &str = ".slopvac/plugins.lock";
@@ -199,6 +202,10 @@ pub struct PackUpdate {
     pub api_change: Option<(u64, u64)>,
     /// What the update changed in `requires`, when it changed anything.
     pub requires_change: Option<RequiresChange>,
+    /// The declaration of the new version of a code plugin, read from its verified manifest,
+    /// when update moved the plugin and its manifest declares one (`ManifestHead::declaration`).
+    /// `plugins update` prints how it differs from the declaration that the user trusted.
+    pub declaration: Option<DeclSummary>,
 }
 
 /// The ids that the new version of a plugin requires and the old one did not, and the reverse.
@@ -411,7 +418,22 @@ impl<'a> Updater<'a> {
         ranges: &BTreeMap<PackId, VersionReq>,
         only: &[PackId],
     ) -> Result<UpdateReport, UpdateError> {
-        self.update_on(project_root, ranges, only, cfg!(windows))
+        self.update_on(project_root, ranges, only, cfg!(windows), |_| Ok(()))
+            .map_err(UpdateFailure::into_run)
+    }
+
+    /// [`Updater::update`], with `before_write` run once on the complete report, under the
+    /// guard, after every check and before update writes the lock. `plugins update` prints the
+    /// declaration differences there, so they are on screen before the lock changes. When
+    /// `before_write` fails, the lock and the provenance record stay as they were.
+    pub(crate) fn update_then<E>(
+        &self,
+        project_root: &Path,
+        ranges: &BTreeMap<PackId, VersionReq>,
+        only: &[PackId],
+        before_write: impl FnOnce(&UpdateReport) -> Result<(), E>,
+    ) -> Result<UpdateReport, UpdateFailure<E>> {
+        self.update_on(project_root, ranges, only, cfg!(windows), before_write)
     }
 
     /// Test seam for [`Updater::update`]: pretend to run on `windows` (or
@@ -424,18 +446,20 @@ impl<'a> Updater<'a> {
         only: &[PackId],
         windows: bool,
     ) -> Result<UpdateReport, UpdateError> {
-        self.update_on(project_root, ranges, only, windows)
+        self.update_on(project_root, ranges, only, windows, |_| Ok(()))
+            .map_err(UpdateFailure::into_run)
     }
 
-    fn update_on(
+    fn update_on<E>(
         &self,
         project_root: &Path,
         ranges: &BTreeMap<PackId, VersionReq>,
         only: &[PackId],
         windows: bool,
-    ) -> Result<UpdateReport, UpdateError> {
+        before_write: impl FnOnce(&UpdateReport) -> Result<(), E>,
+    ) -> Result<UpdateReport, UpdateFailure<E>> {
         let Network::Online(client) = self.network else {
-            return Err(UpdateError::Offline);
+            return Err(UpdateError::Offline.into());
         };
         let shown = project_root.join(LOCK_PATH).display().to_string();
         let lock_error = |message: String| UpdateError::Lock {
@@ -449,14 +473,17 @@ impl<'a> Updater<'a> {
         })?;
         let lock = Lockfile::parse(&text).map_err(|e: LockError| lock_error(e.to_string()))?;
         if let Some(missing) = only.iter().find(|id| lock.get(id).is_none()) {
-            return Err(UpdateError::UnknownPlugin(missing.clone()));
+            return Err(UpdateError::UnknownPlugin(missing.clone()).into());
         }
         let in_scope = |pack: &&LockedPack| only.is_empty() || only.contains(&pack.id);
         // The repository of each entry comes from the lock, so an entry that a lock edit moved
         // to another origin is refused before anything is fetched, under the write guard that
         // stays held until the new floors are recorded.
         let mut held = self.hold_floor(project_root, lock.packs().iter().filter(in_scope))?;
-        let current = self.revocations.refresh(client)?;
+        let current = self
+            .revocations
+            .refresh(client)
+            .map_err(UpdateError::from)?;
 
         let Listed {
             mut results,
@@ -480,14 +507,16 @@ impl<'a> Updater<'a> {
             });
             let mut api_change = None;
             let mut requires_change = None;
+            let mut declaration = None;
             let outcome = if let Some(e) = results.remove(&pack.id) {
                 Outcome::Refused(e)
             } else if let (Some(version), Some(repo)) = (target, repos.get(&pack.id)) {
                 match self.resolve(client, &current.list, &pack.id, Some(pack), repo, &version) {
-                    Ok(entry) => {
+                    Ok((entry, declared)) => {
                         api_change = (entry.slopvac_api != pack.slopvac_api)
                             .then_some((pack.slopvac_api, entry.slopvac_api));
                         requires_change = RequiresChange::between(&pack.requires, &entry.requires);
+                        declaration = declared;
                         report.moved.push(entry.clone());
                         if let Some(slot) = next.iter_mut().find(|p| p.id == pack.id) {
                             *slot = entry;
@@ -506,6 +535,7 @@ impl<'a> Updater<'a> {
                 outside_range,
                 api_change,
                 requires_change,
+                declaration,
             });
         }
 
@@ -513,34 +543,49 @@ impl<'a> Updater<'a> {
         // An entry below a floor that marks a pending successor passes only when this run
         // moved it to exactly that successor.
         if let Some(floor) = &held {
-            floor.confirm(project_root, &report.moved)?;
+            floor
+                .confirm(project_root, &report.moved)
+                .map_err(UpdateError::from)?;
         }
         let canonical = updated.to_toml();
-        if canonical != text {
-            if windows {
-                return Err(UpdateError::UnsupportedOnWindows(shown));
-            }
-            // The floors go first, each marking its entry as the pending successor: a lock
-            // write that fails after it leaves a floor that a retry landing on that entry
-            // completes, never a moved lock with no floor.
-            if let Some(floor) = held.as_mut() {
-                floor
-                    .held
-                    .record(project_root, &report.moved, floor.allow, true)?;
-            }
-            if self.lock_write_fault {
-                return Err(UpdateError::Write {
-                    path: shown,
-                    source: std::io::Error::other("injected lock write fault"),
-                });
-            }
-            write_lock(&dir, &shown, &text, &canonical)?;
+        let changed = canonical != text;
+        if changed && windows {
+            return Err(UpdateError::UnsupportedOnWindows(shown).into());
+        }
+        before_write(&report).map_err(UpdateFailure::BeforeWrite)?;
+        if changed {
+            Self::record_around(held.as_mut(), project_root, &report.moved, || {
+                if self.lock_write_fault {
+                    return Err(UpdateError::Write {
+                        path: shown.clone(),
+                        source: std::io::Error::other("injected lock write fault"),
+                    });
+                }
+                write_lock(&dir, &shown, &text, &canonical)
+            })?;
             report.wrote_lock = true;
-            if let Some(floor) = held.as_mut() {
-                floor.held.clear_pending(project_root, &report.moved)?;
-            }
         }
         Ok(report)
+    }
+
+    /// Run `write`, the lock write, between recording the floors of `moved` in `held` and
+    /// completing them. The floors go first, each marking its entry as the pending successor: a
+    /// lock write that fails after it leaves a floor that a retry landing on that entry
+    /// completes, never a moved lock with no floor.
+    fn record_around(
+        mut held: Option<&mut HeldFloor>,
+        project_root: &Path,
+        moved: &[LockedPack],
+        write: impl FnOnce() -> Result<(), UpdateError>,
+    ) -> Result<(), UpdateError> {
+        if let Some(floor) = held.as_deref_mut() {
+            floor.held.record(project_root, moved, floor.allow, true)?;
+        }
+        write()?;
+        if let Some(floor) = held {
+            floor.held.clear_pending(project_root, moved)?;
+        }
+        Ok(())
     }
 
     /// The provenance record under its write guard, checked against `packs`; `None` when this
@@ -610,7 +655,7 @@ impl<'a> Updater<'a> {
             .newest(client, id, source, range)?
             .ok_or(AddError::NoVersion)?;
         let prior = lock.get(id);
-        let entry = self.resolve(client, &current.list, id, prior, &reference, &version)?;
+        let (entry, _) = self.resolve(client, &current.list, id, prior, &reference, &version)?;
         let mut next: Vec<LockedPack> = lock
             .packs()
             .iter()
@@ -738,6 +783,31 @@ impl<'a> Updater<'a> {
             .filter(|v| range.map_or(v.pre.is_empty(), |r| r.matches(v)))
             .max();
         Ok(version.map(|v| (listing.with_target(Target::Tag(v.to_string())), v)))
+    }
+}
+
+/// Why [`Updater::update_then`] wrote no lock, or stopped after it.
+#[derive(Debug)]
+pub(crate) enum UpdateFailure<E> {
+    /// The run could not start or finish, as for [`Updater::update`].
+    Run(UpdateError),
+    /// The step that runs before the lock write failed. The lock stays as it was.
+    BeforeWrite(E),
+}
+
+impl UpdateFailure<std::convert::Infallible> {
+    /// The run error: no step before the write can fail.
+    fn into_run(self) -> UpdateError {
+        match self {
+            Self::Run(e) => e,
+            Self::BeforeWrite(never) => match never {},
+        }
+    }
+}
+
+impl<E> From<UpdateError> for UpdateFailure<E> {
+    fn from(e: UpdateError) -> Self {
+        Self::Run(e)
     }
 }
 
@@ -1012,17 +1082,10 @@ fn versions_of(tags: &[String]) -> Vec<Version> {
         .collect()
 }
 
-/// The plugin kind that the verified `artifact_type` names.
-fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError> {
-    kind_of_artifact_type(artifact_type).ok_or_else(|| SyncError::Sign {
-        id: id.clone(),
-        source: SignError::Mismatch(SignPhrase::ArtifactType.as_static().into()),
-    })
-}
-
 impl Updater<'_> {
-    /// Fetches, verifies and checks `version` of plugin `id`; returns the new entry. `prior` is
-    /// the lock entry that the new one replaces: its signature sets the rollback floor.
+    /// Fetches, verifies and checks `version` of plugin `id`. Returns the new entry and the
+    /// declaration of a code plugin's manifest. `prior` is the lock entry that the new one
+    /// replaces: its signature sets the rollback floor.
     fn resolve(
         &self,
         client: &Client,
@@ -1031,7 +1094,7 @@ impl Updater<'_> {
         prior: Option<&LockedPack>,
         repository: &Reference,
         version: &Version,
-    ) -> Result<LockedPack, SyncError> {
+    ) -> Result<(LockedPack, Option<DeclSummary>), SyncError> {
         let layout = |why: &str| SyncError::Layout {
             id: id.clone(),
             why: why.to_owned(),
@@ -1087,7 +1150,7 @@ impl Updater<'_> {
             });
         }
 
-        let (slopvac_api, requires) = self.manifest_fields(
+        let (slopvac_api, requires, declaration) = self.manifest_fields(
             client,
             &by_digest,
             layer,
@@ -1111,7 +1174,7 @@ impl Updater<'_> {
             id: id.clone(),
             why,
         };
-        Ok(LockedPack {
+        let entry = LockedPack {
             id: id.clone(),
             kind,
             version: version.clone(),
@@ -1133,11 +1196,14 @@ impl Updater<'_> {
                     .map_err(|e: crate::lock::ValueError| invalid(e.to_string()))?,
             }),
             requires,
-        })
+        };
+        Ok((entry, declaration))
     }
 
-    /// `slopvac_api` and the `requires` ids of `version` of plugin `id`, from the manifest in its
-    /// pack layer `layer`. `locked` is the `slopvac_api` of the entry that the new one replaces.
+    /// `slopvac_api`, the `requires` ids and the declaration of `version` of plugin `id`, from
+    /// the manifest in its pack layer `layer`. The declaration is that of a code plugin
+    /// ([`ManifestHead::declaration`]), read from the same parse of the same bytes as the other
+    /// fields. `locked` is the `slopvac_api` of the entry that the new one replaces.
     /// The caller has verified the manifest that names `layer` and checked it
     /// against the revocation list. The layer comes from [`update_layer`] under the store lock,
     /// which removes nothing from the store, and the manifest is read from the private copy,
@@ -1156,7 +1222,7 @@ impl Updater<'_> {
         locked: Option<u64>,
         version: &Version,
         kind: PackKind,
-    ) -> Result<(u64, Vec<PackId>), SyncError> {
+    ) -> Result<(u64, Vec<PackId>, Option<DeclSummary>), SyncError> {
         let staged = {
             let store_lock = self.store.lock()?;
             update_layer(self.store, &store_lock, id, by_digest, layer, client)?
@@ -1170,25 +1236,7 @@ impl Updater<'_> {
         drop(file);
         drop(staged);
         let head = ManifestHead::parse(id, bytes.as_deref())?;
-        let differs = |field| SyncError::ManifestMismatch {
-            id: id.clone(),
-            field,
-        };
-        if head.id() != Some(id.as_str()) {
-            return Err(differs("id"));
-        }
-        if head
-            .version()
-            .and_then(|v| v.parse::<Version>().ok())
-            .as_ref()
-            != Some(version)
-        {
-            return Err(differs("version"));
-        }
-        if head.kind() != kind.as_str() {
-            return Err(differs("kind"));
-        }
-        let (slopvac_api, requires) = head.lock_fields(id)?;
+        let (slopvac_api, requires) = head.check_verified(id, version, kind)?;
         if slopvac_api > self.host_api {
             return Err(SyncError::ApiUnsupported {
                 id: id.clone(),
@@ -1197,6 +1245,10 @@ impl Updater<'_> {
                 locked,
             });
         }
-        Ok((slopvac_api, requires))
+        Ok((
+            slopvac_api,
+            requires,
+            head.declaration().as_ref().map(DeclSummary::of),
+        ))
     }
 }

@@ -527,6 +527,7 @@ jobs:
         run: |
           set -euo pipefail
           "$GITHUB_WORKSPACE/target/debug/slopvac" plugins publish "plugins/$NAME" \
+            --to "oci://$REGISTRY/$NAME" \
             --signature "$RUNNER_TEMP/signature/statement.json.minisig" | tee "$RUNNER_TEMP/publish.txt"
 
       - name: Log in to GHCR
