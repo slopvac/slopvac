@@ -65,15 +65,17 @@ Run the `Publish to PyPI` workflow by hand (`workflow_dispatch`) on a branch wit
 
 Release artifacts are signed with minisign. The public key is committed at `keys/slopvac-release.pub`.
 
-- Key id: `D9914BDB4570AC6D`
+- Key id: `781110D6C6884D0E`
 - Public key:
 
   ```text
-  untrusted comment: minisign public key D9914BDB4570AC6D
-  RWRtrHBF20uR2Ul9P3Ppdw/e62xuebTxakJxrRL1eyclNXsCQvwoCqzN
+  untrusted comment: minisign public key 781110D6C6884D0E
+  RWQOTYjG1hAReJUv0SdwuogOrqvWC4JyAes6svSHCS4tZG2NMELV8bIL
   ```
 
-- The secret key lives in the GitHub Actions secret `MINISIGN_SECRET_KEY`, stored on the `release`, `candidate-signing` and `revocations` environments. A repository-level copy remains only until the first candidate signs in `candidate-signing`. Then delete it with `gh secret delete MINISIGN_SECRET_KEY -R slopvac/slopvac`, and the environments are its only home. A backup is in the 1Password vault `proj-slopvac`, item `slopvac release minisign key`.
+- The secret key lives in the GitHub Actions secret `MINISIGN_SECRET_KEY`, stored on the `release`, `candidate-signing` and `revocations` environments. A repository-level copy remains only until the first candidate signs in `candidate-signing`. Then delete it with `gh secret delete MINISIGN_SECRET_KEY -R slopvac/slopvac`, and the environments are its only home. A backup is in the 1Password vault `proj-slopvac`, items `slopvac release minisign key 2026-12` (secret) and `slopvac release minisign public key 2026-12` (public).
+
+  Replaced on 2026-12-05 because the old secret key was unreadable. Releases before 3.0.0 did not ship a pinned key, so nothing trusted the old one. The published revocation list is re-signed after this merges.
 
 To verify a release file against the committed key:
 
