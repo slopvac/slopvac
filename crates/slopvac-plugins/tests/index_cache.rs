@@ -214,6 +214,45 @@ fn the_cached_floor_never_falls() {
     assert_eq!(back.index(), &one());
 }
 
+/// The floor of the record is the one its statement sets. The copy of it beside the statement
+/// is not signed, so an edit to that copy alone lowers nothing.
+#[test]
+fn an_edit_to_the_stored_floor_alone_lowers_no_floor() {
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    let src = "oci://ghcr.io/slopvac/plugin-index";
+    let high = IndexFloor::new("1.0.5", "2026-11-05T00:00:00Z");
+    cache
+        .write_default(
+            "slopvac",
+            src,
+            NOW,
+            &IndexEvidence::for_tests(&one(), high.clone()),
+        )
+        .unwrap();
+    let path = cache.file("slopvac").unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["floor"]["version"] = serde_json::Value::String("1.0.1".to_owned());
+    doc["floor"]["not_before"] = serde_json::Value::String("2026-10-01T00:00:00Z".to_owned());
+    std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let back = cache.read("slopvac", src, true).unwrap();
+    assert_eq!(back.floor(), Some(&high));
+    let refused = cache.write_default(
+        "slopvac",
+        src,
+        NOW,
+        &IndexEvidence::for_tests(
+            &Index::default(),
+            IndexFloor::new("1.0.4", "2026-11-05T00:00:00Z"),
+        ),
+    );
+    assert!(
+        matches!(refused, Err(IndexCacheError::BelowFloor)),
+        "{refused:?}"
+    );
+}
+
 // ---- the record size and the cache lock ----
 
 const DEFAULT_SRC: &str = "oci://ghcr.io/slopvac/plugin-index";

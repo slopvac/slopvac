@@ -2,6 +2,7 @@
 //! key or a pinned key (plugin-index.md sections 5.1 and 8, conformance I10 to I12).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+mod log_capture;
 mod oci_server;
 mod revocations;
 
@@ -441,12 +442,20 @@ fn fetch_and_verify_index_refuses_another_key_before_it_fetches_the_document() {
 // ---- revocation of the plugins key, and the signature cap (section 5.1) ----
 
 /// A revocation list that names `key_ids`, signed by a test root in place of the compiled
-/// release root.
+/// release root. It is in force from before [`EARLIER`] until after [`NOW`].
 fn revoking(key_ids: &[&str]) -> VerifiedRevocations {
+    signed_list("2026-11-20T00:00:00Z", "2026-12-19T00:00:00Z", key_ids)
+}
+
+fn signed_list(issued: &str, expires: &str, key_ids: &[&str]) -> VerifiedRevocations {
     let root = revocations::Root::new();
-    let bytes =
-        revocations::list_json("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", key_ids, &[]);
+    let bytes = revocations::list_json(issued, expires, key_ids, &[]);
     VerifiedRevocations::for_tests(&bytes, &root.sign(&bytes), &root.public()).unwrap()
+}
+
+/// A signed list that names nothing and expired two days before [`NOW`].
+fn expired_list() -> VerifiedRevocations {
+    signed_list("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", &[])
 }
 
 /// A signed revocation list that names nothing.
@@ -891,4 +900,124 @@ fn a_failed_fetch_falls_back_to_the_cache_as_it_is_now_and_not_as_it_was_read() 
     );
     assert_eq!(a.notice(), Some(IndexNotice::FetchFailed));
     assert_eq!((a.index(), a.cached_at()), (Some(&listed()), Some(NOW)));
+}
+
+// ---- the floor comes from the signed statement, and a fresh index needs its floor stored ----
+
+#[test]
+fn an_edit_to_the_cached_floor_alone_does_not_let_an_older_index_in() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.6"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    // Lower the unsigned copy of the floor; the statement and its signature stay valid.
+    let path = cache.file("slopvac").unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["floor"]["version"] = serde_json::Value::String("1.0.1".to_owned());
+    std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    switch.set(Some(publish(&plugins, &Spec::index("1.0.5"))));
+    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+    assert_eq!(read.notice(), Some(IndexNotice::Rollback));
+    assert_eq!(
+        (read.index(), read.cached_at()),
+        (Some(&listed()), Some(EARLIER))
+    );
+    let kept = cache.read("slopvac", &switch.source(), true).unwrap();
+    let floor = IndexFloor::new("1.0.6", NOT_BEFORE);
+    assert_eq!((kept.floor(), kept.fetched_at()), (Some(&floor), EARLIER));
+}
+
+/// Make the next write of the cache in `dir` fail: with `too_large`, through a cap that the
+/// cached record fills; otherwise by a directory in place of the lock file. Gives the cache to
+/// read with.
+fn failing_writes(dir: &std::path::Path, too_large: bool) -> IndexCache {
+    let cache = IndexCache::new(dir);
+    if too_large {
+        let len = std::fs::metadata(cache.file("slopvac").unwrap())
+            .unwrap()
+            .len();
+        return IndexCache::with_cap_for_tests(dir, len);
+    }
+    let lock = dir.join(".lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    cache
+}
+
+#[rstest]
+#[case::record_too_large(true)]
+#[case::lock_refused(false)]
+fn a_default_index_whose_floor_cannot_be_stored_is_not_shown_as_fresh(#[case] too_large: bool) {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(publish(&plugins, &Spec::index("1.0.5")));
+    let dir = private_dir();
+    seed(&switch, &IndexCache::new(dir.path()), &key);
+    let cache = failing_writes(dir.path(), too_large);
+    switch.set(Some(listing(&plugins, "1.0.6")));
+    let read = read_at(&switch, &cache, &key, &signed_empty(), NOW);
+    assert_eq!(read.notice(), Some(IndexNotice::FetchFailed));
+    assert_ne!(read.index(), Some(&listed()), "the unstored index is shown");
+    if too_large {
+        // The fallback reads the cache under its lock and shows the stored index.
+        assert_eq!(
+            (read.index(), read.cached_at()),
+            (Some(&Index::default()), Some(EARLIER))
+        );
+    } else {
+        // Without the lock the fallback shows no cache.
+        assert_eq!(read.index(), None);
+    }
+}
+
+// ---- freshness of the revocation list (threat-model.md, section 5.3) ----
+
+#[test]
+fn online_an_expired_revocation_list_verifies_no_default_index() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let before = switch.server.requests().len();
+    let read = read_at(&switch, &cache, &key, &expired_list(), NOW);
+    assert_eq!(
+        (read.index(), read.notice()),
+        (None, Some(IndexNotice::SignatureInvalid))
+    );
+    assert_eq!(switch.server.requests().len(), before, "no request");
+}
+
+#[test]
+fn offline_an_expired_revocation_list_still_verifies_the_cache_with_a_warning() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let expired = expired_list();
+    let capture = log_capture::Capture::default();
+    // As in `index_fetch.rs`: a second live dispatcher keeps the interest of each callsite
+    // from being cached by a thread that runs without a subscriber.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let read = tracing::subscriber::with_default(capture.clone(), || {
+        IndexReader::new(&cache, Some(&key), Some(&expired), NOW)
+            .read(&switch.spec(), &Network::Offline)
+    });
+    assert_eq!(
+        (read.index(), read.cached_at(), read.notice()),
+        (Some(&listed()), Some(EARLIER), None)
+    );
+    let warned = capture.events().into_iter().any(|(level, fields)| {
+        level == tracing::Level::WARN
+            && fields
+                .iter()
+                .any(|(name, value)| name == "code" && value == "revocation-list-stale")
+    });
+    assert!(warned, "{:?}", capture.events());
 }
