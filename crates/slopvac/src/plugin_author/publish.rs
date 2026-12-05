@@ -7,11 +7,12 @@ use std::path::Path;
 
 use clap::ArgMatches;
 use slopvac_config::LoadedConfig;
+use slopvac_fs::{InputKind, ReadOptions};
 use slopvac_messages::Catalog as _;
 use slopvac_plugins::author;
 use slopvac_plugins::oci::{Client, DefaultCredentials};
 use slopvac_plugins::publish::{self, LayoutError, PushError, Pushed, VerifyError};
-use slopvac_plugins::sign::{DEFAULT_REGISTRY, SignError};
+use slopvac_plugins::sign::{DEFAULT_REGISTRY, MAX_MINISIG_BYTES, SignError};
 use slopvac_plugins::sync::SyncError;
 use slopvac_update::messages::UpdateMessage;
 
@@ -22,12 +23,11 @@ use crate::env::Env;
 use crate::errors::CliError;
 use crate::exit;
 
-/// The largest signature file that publish reads, as sync caps a signature blob.
-const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
 /// The command as offline mode names it.
 const COMMAND: &str = "plugins publish";
 
-/// Read the minisign signature at `path`.
+/// Read the minisign signature at `path`: a regular file that is not a link, of at most
+/// [`MAX_MINISIG_BYTES`], the cap of sync's signature blob, in one capped read.
 fn signature(path: &Path, cwd: &Path) -> Result<String, CliError> {
     let unreadable = |kind: String| {
         refusal(&AuthorText::Invalid {
@@ -38,12 +38,11 @@ fn signature(path: &Path, cwd: &Path) -> Result<String, CliError> {
             }),
         })
     };
-    let meta = std::fs::metadata(path).map_err(|e| unreadable(e.kind().to_string()))?;
-    if !meta.is_file() || meta.len() > MAX_SIGNATURE_BYTES {
-        return Err(unreadable(std::io::ErrorKind::InvalidData.to_string()));
-    }
-    let bytes = std::fs::read(path).map_err(|e| unreadable(e.kind().to_string()))?;
-    String::from_utf8(bytes).map_err(|_| unreadable(std::io::ErrorKind::InvalidData.to_string()))
+    let cap = u64::try_from(MAX_MINISIG_BYTES).unwrap_or(u64::MAX);
+    slopvac_fs::read_capped_regular_to_string(path, cap, ReadOptions::new()).map_err(|e| {
+        let kind = e.input_kind().unwrap_or(InputKind::Io);
+        unreadable(kind.as_str().to_owned())
+    })
 }
 
 /// The refusal of the artifact check, redacted as `plugins sync` redacts it. A key that the trust

@@ -334,3 +334,53 @@ fn a_damaged_revocation_cache_names_no_path_and_no_text_of_the_file() {
         assert!(!ran.err.contains(leak), "{leak:?} in\n{}", ran.err);
     }
 }
+
+/// The signature is read with the cap of sync's signature blob, in one read: one byte over it is
+/// refused as unreadable before any check, and a file at the cap is read and then checked.
+#[test]
+fn a_signature_over_the_shared_cap_is_refused_before_it_is_checked() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    let cap = slopvac_plugins::sign::MAX_MINISIG_BYTES;
+    fs::write(sandbox.work().join("acme.minisig"), "x".repeat(cap + 1)).unwrap();
+    sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[plugin-invalid]: ")
+        .stderr_has("larger than the cap");
+    fs::write(sandbox.work().join("acme.minisig"), "x".repeat(cap)).unwrap();
+    sandbox
+        .publish(true)
+        .code(2)
+        .stderr_starts("error[signature-invalid]: ");
+}
+
+/// A file whose metadata shows no size can still hold more than the cap: the read itself stops
+/// at the cap. `/proc/self/environ` reports a length of 0 and here holds a variable larger than
+/// the cap.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_signature_whose_metadata_understates_its_size_is_still_capped() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.built_and_signed(&key, &key);
+    let big = "x".repeat(slopvac_plugins::sign::MAX_MINISIG_BYTES + 1);
+    sandbox
+        .slopvac_with(
+            &[
+                "--offline",
+                "plugins",
+                "publish",
+                "acme",
+                "--to",
+                TO,
+                "--signature",
+                "/proc/self/environ",
+            ],
+            &[("SLOPVAC_TEST_PADDING", &big)],
+        )
+        .code(2)
+        .stderr_starts("error[plugin-invalid]: ")
+        .stderr_has("larger than the cap");
+}
