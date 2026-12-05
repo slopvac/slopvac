@@ -888,6 +888,113 @@ fn on_a_fresh_machine_an_id_resolves_through_the_default_index() {
     assert!(added_from(&f, &online.source()), "{}", f.config());
 }
 
+// ---- `plugins search` refreshes the revocation list as `add` does ----
+
+/// Run `plugins search style` with `remote`.
+fn search(f: &Fixture, remote: &Remote<'_>) -> Ran {
+    f.write_config(CONFIG);
+    f.run_words(
+        &["plugins", "search", "style"],
+        &["first"],
+        &Config::Own,
+        remote,
+    )
+}
+
+/// The fixture with `entries` in the default index, signed by the secondary key that the run
+/// verifies it against.
+fn with_default_index(entries: Vec<IndexEntry>) -> (Server, Fixture) {
+    let (server, spec) = default_index(entries);
+    let f = Fixture::new()
+        .with_indexes(vec![spec])
+        .with_index_key(IndexKey::for_tests(Key::secondary().public()));
+    (server, f)
+}
+
+/// On a fresh machine the search refreshes the revocation list first, so the default index
+/// verifies with no earlier `plugins sync` and no notice.
+#[test]
+fn on_a_fresh_machine_a_search_refreshes_the_revocation_list_and_reads_the_default_index() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    assert!(!f.base.path().join("state").exists(), "a fresh machine");
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
+    assert!(!ran.out.contains("notice["), "{}", ran.out);
+    assert_eq!(f.list.fetches(), 1, "the revocation list was not refreshed");
+}
+
+/// A revocation list that cannot be refreshed does not stop the search. With no verified list
+/// at hand, the default index gets the notice that names the missing list, not a failed
+/// signature check.
+#[test]
+fn a_search_without_a_revocation_list_names_the_missing_list() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    f.list.serve(None);
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&2),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(
+            "notice[index-revocations-unavailable]: index `slopvac` was not checked: no verified revocation list in force is at hand\n"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("index-signature-invalid"), "{}", ran.out);
+    assert!(!ran.out.contains("acme/style"), "{}", ran.out);
+}
+
+/// A refreshed list that revokes the plugins key gives the default index the notice that
+/// names the revoked key.
+#[test]
+fn a_search_under_a_list_that_revokes_the_plugins_key_names_the_revoked_key() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    let key_id = IndexKey::for_tests(Key::secondary().public()).key_id();
+    f.list.serve(Some(Signed::by(
+        &f.root,
+        list_json(
+            "2026-11-01T00:00:00Z",
+            "2026-12-01T00:00:00Z",
+            &[key_id.as_str()],
+            &[],
+        ),
+    )));
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&2),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(
+            "notice[index-key-revoked]: index `slopvac` was not checked: the revocation list revokes its plugins key\n"
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("acme/style"), "{}", ran.out);
+}
+
 /// The revocation list is refreshed before any index is read. When the refresh fails, `add`
 /// refuses with the code that `plugins update` gives that failure, reads no index and writes
 /// no config or lock.

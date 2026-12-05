@@ -778,6 +778,8 @@ fix-unsafe-directory error
 fix-unsupported-platform error
 genre-failed error
 index-fetch-failed notice
+index-key-revoked notice
+index-revocations-unavailable notice
 index-rollback notice
 index-signature-invalid notice
 index-unknown error

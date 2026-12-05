@@ -1270,10 +1270,20 @@ pub fn search_command(
 }
 
 fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Result<u8, RunError> {
+    // The default index verifies only against a verified revocation list, so the list is
+    // refreshed first, as `plugins add` refreshes it. A failed refresh does not stop the
+    // search: the list already cached, if any, stays in force, and without one the default
+    // index gets the notice `index-revocations-unavailable` (plugin-index.md, section 9).
+    if let Err(e) = refresh_revocations(runner.network, runner.revocations) {
+        tracing::warn!(
+            code = e.code(),
+            "revocation list not refreshed for the search"
+        );
+    }
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),
-        IndexKey::compiled().ok(),
+        runner.index_key(),
         runner.indexes.clone(),
         runner.index_cache()?,
         runner.now.clone(),
@@ -1416,6 +1426,10 @@ fn notice_text(notice: IndexNotice, name: &str) -> String {
     let name = name.to_owned();
     match notice {
         IndexNotice::SignatureInvalid => render(&SearchNotice::SignatureInvalid { name }),
+        IndexNotice::RevocationsUnavailable => {
+            render(&SearchNotice::RevocationsUnavailable { name })
+        }
+        IndexNotice::KeyRevoked => render(&SearchNotice::KeyRevoked { name }),
         IndexNotice::Rollback => render(&SearchNotice::Rollback { name }),
         IndexNotice::OfflineNoCache => render(&CliText::SearchOfflineIndex { name }),
         _ => render(&SearchNotice::FetchFailed { name }),

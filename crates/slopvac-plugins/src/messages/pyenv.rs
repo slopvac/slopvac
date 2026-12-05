@@ -14,6 +14,8 @@ use slopvac_messages::{Catalog, Entry};
 pub(crate) mod codes {
     pub(crate) const INDEX_FETCH_FAILED: &str = "index-fetch-failed";
     pub(crate) const INDEX_SIGNATURE_INVALID: &str = "index-signature-invalid";
+    pub(crate) const INDEX_REVOCATIONS_UNAVAILABLE: &str = "index-revocations-unavailable";
+    pub(crate) const INDEX_KEY_REVOKED: &str = "index-key-revoked";
     pub(crate) const INDEX_ROLLBACK: &str = "index-rollback";
     pub(crate) const OFFLINE_NETWORK_NEEDED: &str = "offline-network-needed";
 }

@@ -1308,8 +1308,9 @@ mod conformance {
         search_offline(&sandbox, &["acme"])
             .code(2)
             .stdout(predicate::str::contains(
-                "notice[index-signature-invalid]: ",
+                "notice[index-revocations-unavailable]: ",
             ))
+            .stdout(predicate::str::contains("index-signature-invalid").not())
             .stderr(predicate::str::contains("offline-network-needed").not());
     }
 
