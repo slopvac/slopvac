@@ -843,10 +843,25 @@ impl Packs {
         reserved: &[String],
         built_in: &[&RuleSet],
     ) -> Result<Self, crate::SyncedError> {
+        Self::with_source_within(&crate::DirSource::new(dir), limits, reserved, built_in)
+    }
+
+    /// Like [`Packs::with_dir_within`], with the plugin's files read from `source`, such as a
+    /// [`crate::MemorySource`] over the files that `plugins build` captured, so the files that
+    /// the load checks are the ones that the build packs.
+    ///
+    /// # Errors
+    /// As [`Packs::with_dir_within`].
+    pub fn with_source_within(
+        source: &dyn PackSource,
+        limits: Limits,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+    ) -> Result<Self, crate::SyncedError> {
         let mut budget = Budget::new(limits);
         let core = LoadedPack::load_within(&crate::core_source(), Source::Core, &mut budget)?;
         let plugin = LoadedPack::load_checked(
-            &crate::DirSource::new(dir),
+            source,
             Source::Pack,
             &mut budget,
             LoadFor::Author,
