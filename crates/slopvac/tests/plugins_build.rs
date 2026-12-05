@@ -143,6 +143,13 @@ fn json(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+/// Replace `from` with `to` in the file at `path`, which must hold `from`.
+fn edit(path: &Path, from: &str, to: &str) {
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.contains(from), "{from:?} not in\n{text}");
+    fs::write(path, text.replacen(from, to, 1)).unwrap();
+}
+
 fn sha256(bytes: &[u8]) -> String {
     slopvac_plugins::oci::Digest::of(bytes).to_string()
 }
@@ -345,6 +352,27 @@ fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
         )
         .code(2)
         .stderr_starts("error[plugin-key-id-invalid]: ");
+    assert!(!plugin.join("target").exists());
+}
+
+/// The version becomes the tag of the artifact, so it must be an OCI tag: at most 128
+/// characters, with no `+`. SemVer allows both a longer prerelease and build metadata.
+#[rstest::rstest]
+#[case::long_prerelease(format!("0.1.0-{}", "a".repeat(124)))]
+#[case::build_metadata("0.1.0+build.1".to_owned())]
+fn build_refuses_a_version_that_cannot_be_a_tag(#[case] version: String) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    edit(
+        &plugin.join("slopvac-plugin.toml"),
+        "version = \"0.1.0\"",
+        &format!("version = \"{version}\""),
+    );
+    sandbox.plugins(None, &["validate", "acme"]).code(0);
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-version-untaggable]: ");
     assert!(!plugin.join("target").exists());
 }
 
