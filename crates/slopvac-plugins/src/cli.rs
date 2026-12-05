@@ -35,7 +35,8 @@ use crate::trust::{
     VerifiedPlugin,
 };
 use crate::update::{
-    AddError, LISTING_BUDGET_BYTES, Outcome, UpdateError, Updater, list_candidates,
+    AddError, LISTING_BUDGET_BYTES, Outcome, UpdateError, UpdateFailure, UpdateReport, Updater,
+    list_candidates,
 };
 
 /// Parse the id of the plugin entry at `position` (counted from 1) in the config.
@@ -1424,10 +1425,13 @@ fn run_update(
     let store = Store::new(&runner.dirs.cache_dir);
     let provenance = runner.provenance_store();
     let report = updater(runner, &store, &provenance, allow_downgrade)
-        .update(&runner.dirs.project_root, &ranges, &ids)
+        .update_then(&runner.dirs.project_root, &ranges, &ids, |report| {
+            say_declaration_changes(runner, report, out)
+        })
         .map_err(|e| match e {
-            UpdateError::Provenance(p) => provenance_failed(&p),
-            e => RunError::Failed {
+            UpdateFailure::BeforeWrite(e) => e,
+            UpdateFailure::Run(UpdateError::Provenance(p)) => provenance_failed(&p),
+            UpdateFailure::Run(e) => RunError::Failed {
                 source: cause::update(&runner.dirs.project_root, &e),
             },
         })?;
@@ -1496,6 +1500,38 @@ fn run_update(
     }
     notices(out, &report.notices)?;
     Ok(report.exit_code())
+}
+
+/// For each code plugin that `report` moves, one line per difference of its new declaration
+/// from the most recent trusted record of its id, in the trust gate's wording
+/// ([`TrustStore::declaration_changes`]). A plugin with no trusted record has no lines. Update
+/// runs this before it writes the lock, so a store that slopvac cannot read stops the run and
+/// leaves the lock as it was.
+fn say_declaration_changes(
+    runner: &Runner<'_>,
+    report: &UpdateReport,
+    out: &mut dyn Write,
+) -> Result<(), RunError> {
+    let store = runner.trust_store();
+    for p in &report.packs {
+        let (Outcome::Updated { to }, Some(declaration)) = (&p.outcome, &p.declaration) else {
+            continue;
+        };
+        let changes = store
+            .declaration_changes(p.id.as_str(), declaration)
+            .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+        for change in changes.unwrap_or_default() {
+            say(
+                out,
+                &CliText::UpdateDeclarationChanged {
+                    id: line(p.id.as_str()),
+                    version: to.to_string(),
+                    change,
+                },
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The locked kind of `id`, or `None` when the lock does not hold it.

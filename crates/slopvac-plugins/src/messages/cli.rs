@@ -325,6 +325,17 @@ pub(crate) enum CliText {
         added: String,
         removed: String,
     },
+    /// `update` moves a code plugin to a version whose declaration differs from the one
+    /// the user trusted. `change` is one difference line of the trust gate, such as
+    /// `network: false -> true` or `hook added: tagger/main`. Update prints these before it
+    /// writes the lock.
+    #[code("plugins-cli-update-declaration-changed")]
+    #[text("plugin `{id}` {version}: {change}")]
+    UpdateDeclarationChanged {
+        id: String,
+        version: String,
+        change: String,
+    },
     /// `update` found nothing newer in range.
     #[code("plugins-update-unchanged")]
     #[text("{id}: unchanged at {version}")]

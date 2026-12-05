@@ -846,6 +846,26 @@ impl TrustStore {
         Ok(self.read()?.records)
     }
 
+    /// The differences of the declaration `new` against the most recent record of plugin
+    /// `name` ([`DeclSummary::diff`]), or `None` when no version of the plugin has a record.
+    /// The trust gate and `plugins update` both report these lines.
+    ///
+    /// # Errors
+    /// [`TrustError::Corrupt`] for a damaged store.
+    pub fn declaration_changes(
+        &self,
+        name: &str,
+        new: &DeclSummary,
+    ) -> Result<Option<Vec<String>>, TrustError> {
+        Ok(self
+            .read()?
+            .records
+            .iter()
+            .rev()
+            .find(|r| r.name == name)
+            .map(|r| r.declaration.diff(new)))
+    }
+
     /// Record trust. Only `slopvac plugins trust` calls this.
     ///
     /// # Errors
@@ -1661,21 +1681,12 @@ impl TrustGate {
             return Ok((hash, TrustState::Trusted));
         }
         let new = DeclSummary::of(&spec.declaration);
-        let earlier: Vec<TrustRecord> = self
-            .store
-            .records()?
-            .into_iter()
-            .filter(|r| r.name == vp.name)
-            .collect();
-        let changes = earlier
-            .last()
-            .map(|r| r.declaration.diff(&new))
-            .unwrap_or_default();
+        let changes = self.store.declaration_changes(&vp.name, &new)?;
         Ok((
             hash,
             TrustState::Untrusted {
-                changes,
-                previously_trusted: !earlier.is_empty(),
+                previously_trusted: changes.is_some(),
+                changes: changes.unwrap_or_default(),
             },
         ))
     }

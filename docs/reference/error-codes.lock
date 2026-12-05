@@ -1175,6 +1175,7 @@ plugins-change-installed text
 plugins-change-reinstalled text
 plugins-change-unchanged text
 plugins-cli-update-api-changed text
+plugins-cli-update-declaration-changed text
 plugins-cli-update-requires-added text
 plugins-cli-update-requires-changed text
 plugins-cli-update-requires-dropped text
