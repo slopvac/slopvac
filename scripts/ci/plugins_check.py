@@ -12,16 +12,18 @@ reads its inputs from the environment, so no event text reaches a shell script:
             directory without a regular slopvac-plugin.toml, fails. Writes `changed`,
             `dirs` (a JSON list) and `base` to GITHUB_OUTPUT.
   metadata  For each plugin in DIRS: the manifest version is SemVer, and the top version
-            heading of its CHANGELOG.md, when it has one, equals that version. When the
-            manifest raises slopvac_api above the base manifest's, the PR title must mark a
-            breaking change (`type!:` or `type(scope)!:`), unless the manifest major is
-            above the base's, as in a release-please release PR. A new plugin passes. The
-            title is PR_TITLE on a pull request. In the merge queue, the PR number comes
-            from QUEUE_REF and the title from the GitHub API, and the raise is measured
-            against the parent of the queue commit, so only this entry counts.
+            heading of its CHANGELOG.md outside fenced code blocks, when it has one,
+            equals that version. When the manifest raises slopvac_api above the base
+            manifest's, the PR title must mark a breaking change (`type!:` or
+            `type(scope)!:`), unless the manifest major is above the base's, as in a
+            release-please release PR. A new plugin passes. The title comes from the
+            GitHub API, so a re-run sees the current title. The PR number is PR_NUMBER on
+            a pull request. In the merge queue it comes from QUEUE_REF, and the raise is
+            measured against the parent of the queue commit, so only this entry counts.
   release   Find the newest stable v3 release of REPO, download its archive for this
             runner, check the published sha256 and the minisign signature with its
-            trusted comment, and extract the binary into --dest. With no v3 release it
+            trusted comment, and extract the binary into --dest. A release listing that
+            is not well-formed fails. With no v3 release in a well-formed listing it
             prints a notice and writes `found=false`. Any API, download or verification
             error fails, and so does a `--version` that exits non-zero.
   run       Run `plugins validate` and `plugins test` on each plugin in DIRS with the
@@ -67,12 +69,14 @@ from workflow_escape import escape_workflow_data
 BREAKING_TITLE = re.compile(r"[a-z]+(?:\([^()\s]+\))?!: \S")
 # gh-readonly-queue/<base>/pr-<number>-<head sha>, with or without refs/heads/.
 QUEUE_REF = re.compile(r"(?:refs/heads/)?gh-readonly-queue/[^/]+/pr-([1-9][0-9]*)-[0-9a-f]{40}")
+PR_NUMBER = re.compile(r"[1-9][0-9]*")
 # A Markdown heading whose first word is a version, as release-please writes it:
 # `## 1.2.0`, `## [1.2.0](https://...) (2026-01-01)` or `## v1.2.0`.
 VERSION_HEADING = re.compile(
-    r"^#{1,6}[ \t]+\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\]?(?=[ \t(]|$)",
-    re.MULTILINE,
+    r"#{1,6}[ \t]+\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\]?(?=[ \t(]|$)"
 )
+# A CommonMark code fence: up to three spaces, then three or more backticks or tildes.
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 # Stable release tags of major 3. Candidates are left out, as `slopvac self update` does.
 V3_TAG = re.compile(r"v3\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -279,8 +283,25 @@ def api_base(root: Path, env: dict[str, str], base: str) -> str:
 
 
 def top_changelog_version(text: str) -> str | None:
-    match = VERSION_HEADING.search(text)
-    return match.group(1) if match else None
+    """Return the version in the top version heading, skipping fenced code blocks."""
+    fence: str | None = None
+    for line in text.splitlines():
+        marker = FENCE.match(line)
+        rest = line[marker.end() :] if marker else ""
+        if fence is not None:
+            # A closing fence uses the same character, is at least as long and has no info.
+            closes = marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence)
+            if closes and not rest.strip():
+                fence = None
+            continue
+        # A backtick fence's info string has no backtick; otherwise it is inline code.
+        if marker and not (marker[1][0] == "`" and "`" in rest):
+            fence = marker[1]
+            continue
+        heading = VERSION_HEADING.match(line)
+        if heading:
+            return heading[1]
+    return None
 
 
 def major(version: str) -> int:
@@ -328,11 +349,23 @@ def queue_pr_number(ref: str) -> int:
 
 
 def pr_title(env: dict[str, str]) -> str:
+    """The current title of the PR, from the API, so a re-run sees a corrected title."""
     if env.get("EVENT_NAME") == "pull_request":
-        return env.get("PR_TITLE", "")
-    number = queue_pr_number(env.get("QUEUE_REF", ""))
+        number = env.get("PR_NUMBER", "")
+        if not PR_NUMBER.fullmatch(number):
+            raise CheckError(f"PR_NUMBER {number!r} is not a pull request number")
+    else:
+        number = str(queue_pr_number(env.get("QUEUE_REF", "")))
     # The pulls endpoint needs `pull-requests: read`, which the workflow grants.
-    return gh("api", f"repos/{env['REPO']}/pulls/{number}", "--jq", ".title").strip()
+    text = gh("api", f"repos/{env['REPO']}/pulls/{number}")
+    try:
+        pull = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise CheckError(f"pull request {number} is not JSON: {error}") from error
+    title = pull.get("title") if isinstance(pull, dict) else None
+    if not isinstance(title, str):
+        raise CheckError(f"pull request {number} has no string title")
+    return title.strip()
 
 
 def plugin_dir(root: Path, name: object) -> Path:
@@ -410,16 +443,46 @@ def metadata(root: Path, env: dict[str, str]) -> list[str]:
 # --- release --------------------------------------------------------------------
 
 
+def stable_tags(text: str) -> list[str]:
+    """The tags of the published, non-prerelease releases in a `--slurp` listing.
+
+    Every page must be a list of release objects. Each record needs a string
+    `tag_name`, an `assets` list and a boolean for each release-state flag the filter
+    reads; anything else fails rather than reading as no release.
+    """
+    try:
+        pages = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise CheckError(f"the release listing is not JSON: {error}") from error
+    # An empty repository still prints one empty page, so no page means the read failed.
+    if not isinstance(pages, list) or not pages:
+        raise CheckError("the release listing is not a non-empty list of pages")
+    tags = []
+    for page_number, page in enumerate(pages, 1):
+        if not isinstance(page, list):
+            raise CheckError(f"the release listing page {page_number} is not a list")
+        for index, record in enumerate(page):
+            where = f"the release listing page {page_number} record {index}"
+            if not isinstance(record, dict):
+                raise CheckError(f"{where} is not an object")
+            tag = record.get("tag_name")
+            draft = record.get("draft")
+            prerelease = record.get("prerelease")
+            if not isinstance(tag, str):
+                raise CheckError(f"{where} has no string tag_name")
+            if not isinstance(draft, bool) or not isinstance(prerelease, bool):
+                raise CheckError(f"{where} has no boolean draft and prerelease")
+            if not isinstance(record.get("assets"), list):
+                raise CheckError(f"{where} has no assets list")
+            if not draft and not prerelease:
+                tags.append(tag)
+    return tags
+
+
 def latest_v3_tag(repo: str) -> str | None:
     """The newest published stable v3 release tag, by version, or None."""
-    listed = gh(
-        "api",
-        "--paginate",
-        f"repos/{repo}/releases",
-        "--jq",
-        ".[] | select(.draft | not) | select(.prerelease | not) | .tag_name",
-    )
-    tags = [t for t in listed.split() if V3_TAG.fullmatch(t)]
+    listed = gh("api", "--paginate", "--slurp", f"repos/{repo}/releases")
+    tags = [t for t in stable_tags(listed) if V3_TAG.fullmatch(t)]
     if not tags:
         return None
     return max(tags, key=lambda t: tuple(int(n) for n in t[1:].split(".")))

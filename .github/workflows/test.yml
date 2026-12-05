@@ -1047,14 +1047,15 @@ jobs:
           QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: python3 scripts/ci/plugins_check.py select
 
-      # In the merge queue the helper reads the PR title through the read-only token.
+      # The helper reads the PR title through the read-only token, so a re-run sees the
+      # current title.
       - name: Check versions and the slopvac_api rule
         if: steps.select.outputs.changed == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           DIRS: ${{ steps.select.outputs.dirs }}
           BASE_SHA: ${{ steps.select.outputs.base }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           QUEUE_REF: ${{ github.event.merge_group.head_ref }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

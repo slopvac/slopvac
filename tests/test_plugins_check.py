@@ -80,7 +80,30 @@ def repo(tmp_path: Path) -> Path:
 
 
 def pr_env(base: str, **extra: str) -> dict[str, str]:
-    return {"EVENT_NAME": "pull_request", "PR_BASE_SHA": base, **extra}
+    return {
+        "EVENT_NAME": "pull_request",
+        "PR_BASE_SHA": base,
+        "PR_NUMBER": "7",
+        "REPO": "slopvac/slopvac",
+        **extra,
+    }
+
+
+def serve_title(monkeypatch, title: object) -> list[tuple[str, ...]]:
+    """Answer the pulls API with this PR title; the list records each gh call."""
+    return serve_pull(monkeypatch, json.dumps({"title": title}))
+
+
+def serve_pull(monkeypatch, text: str) -> list[tuple[str, ...]]:
+    """Answer the pulls API with this text; the list records each gh call."""
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(*args: str) -> str:
+        calls.append(args)
+        return text
+
+    monkeypatch.setattr(pc, "gh", fake_gh)
+    return calls
 
 
 # --- select ---------------------------------------------------------------------
@@ -233,6 +256,27 @@ def test_no_changelog_or_no_version_heading_passes(log):
     assert pc.version_problems("alpha", pc.Manifest("0.2.0", 1), log) == []
 
 
+@pytest.mark.parametrize("fence", ["```", "~~~", "````"])
+def test_a_version_heading_in_a_fenced_block_is_not_the_top_heading(fence):
+    log = f"# Changelog\n\n{fence}md\n## 0.2.0\n{fence}\n\n## 0.1.0\n"
+    problems = pc.version_problems("alpha", pc.Manifest("0.2.0", 1), log)
+    assert len(problems) == 1 and "top version heading is 0.1.0" in problems[0]
+
+
+def test_a_shorter_or_other_fence_does_not_close_a_fenced_block():
+    log = "````\n```\n~~~~\n## 0.2.0\n````\n## 0.1.0\n"
+    assert pc.top_changelog_version(log) == "0.1.0"
+
+
+def test_a_fence_line_with_an_info_string_does_not_close_a_fenced_block():
+    log = "```\n```md\n## 0.2.0\n```\n## 0.1.0\n"
+    assert pc.top_changelog_version(log) == "0.1.0"
+
+
+def test_a_heading_after_a_closed_fence_is_the_top_heading():
+    assert pc.top_changelog_version("```\ncode\n```\n## [0.2.0](https://x)\n") == "0.2.0"
+
+
 @pytest.mark.parametrize("version", ["1.0", "01.0.0", "v1.0.0", "1.0.0-"])
 def test_a_version_that_is_not_semver_fails(version):
     problems = pc.version_problems("alpha", pc.Manifest(version, 1), None)
@@ -243,13 +287,13 @@ def test_metadata_reads_the_plugin_files(repo):
     base = commit(repo, "base")
     write_plugin(repo, "alpha", version="0.2.0", changelog="## 0.1.0\n")
     commit(repo, "head")
-    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE="feat(alpha): x")
+    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base)
     problems = pc.metadata(repo, env)
     assert len(problems) == 1 and "top version heading is 0.1.0" in problems[0]
 
 
 def dirs_env(base: str, **extra: str) -> dict[str, str]:
-    return pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE="feat(alpha): x", **extra)
+    return pr_env(base, DIRS='["alpha"]', BASE_SHA=base, **extra)
 
 
 def test_metadata_refuses_a_symlinked_manifest(repo):
@@ -311,26 +355,42 @@ def raise_api(repo: Path, head_version: str = "0.2.0") -> str:
     return base
 
 
-def test_a_raise_without_a_breaking_title_fails(repo):
+def test_a_raise_without_a_breaking_title_fails(repo, monkeypatch):
     base = raise_api(repo)
-    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE="feat(alpha): new api")
-    problems = pc.metadata(repo, env)
+    serve_title(monkeypatch, "feat(alpha): new api")
+    problems = pc.metadata(repo, dirs_env(base))
     assert len(problems) == 1
     assert "slopvac_api goes from 1 to 2" in problems[0]
 
 
 @pytest.mark.parametrize("title", ["feat(alpha)!: new api", "feat!: new api"])
-def test_a_raise_with_a_breaking_title_passes(repo, title):
+def test_a_raise_with_a_breaking_title_passes(repo, monkeypatch, title):
     base = raise_api(repo)
-    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE=title)
-    assert pc.metadata(repo, env) == []
+    serve_title(monkeypatch, title)
+    assert pc.metadata(repo, dirs_env(base)) == []
 
 
 @pytest.mark.parametrize("title", ["feat()!: new api", "feat(alpha): new api!", "feat!:new api"])
-def test_a_title_that_is_not_a_breaking_form_fails_a_raise(repo, title):
+def test_a_title_that_is_not_a_breaking_form_fails_a_raise(repo, monkeypatch, title):
     base = raise_api(repo)
-    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE=title)
+    serve_title(monkeypatch, title)
+    assert len(pc.metadata(repo, dirs_env(base))) == 1
+
+
+def test_a_pull_request_reads_the_current_title_not_the_event_snapshot(repo, monkeypatch):
+    # A re-run sees the title as it is now, so a stale breaking title in the event is ignored.
+    base = raise_api(repo)
+    serve_title(monkeypatch, "feat(alpha): new api")
+    env = dirs_env(base, PR_TITLE="feat(alpha)!: new api")
     assert len(pc.metadata(repo, env)) == 1
+
+
+@pytest.mark.parametrize("number", ["", "0", "07", "7; x", "abc"])
+def test_a_pull_request_number_that_is_not_a_number_fails(repo, monkeypatch, number):
+    base = raise_api(repo)
+    serve_title(monkeypatch, "feat(alpha)!: new api")
+    with pytest.raises(pc.CheckError, match="PR_NUMBER"):
+        pc.metadata(repo, dirs_env(base, PR_NUMBER=number))
 
 
 def queue_env(base: str, number: int) -> dict[str, str]:
@@ -351,7 +411,7 @@ def test_the_merge_queue_checks_the_raise_of_this_entry_only(repo, monkeypatch):
     commit(repo, "feat(alpha)!: new api (#41)")
     (repo / "plugins" / "alpha" / "README.md").write_text("docs\n")
     commit(repo, "docs(alpha): readme (#42)")
-    monkeypatch.setattr(pc, "gh", lambda *args: "docs(alpha): readme\n")
+    serve_title(monkeypatch, "docs(alpha): readme")
     assert pc.metadata(repo, queue_env(base, 42)) == []
 
 
@@ -362,7 +422,7 @@ def test_the_merge_queue_fails_a_raise_in_this_entry(repo, monkeypatch):
     commit(repo, "docs(alpha): readme (#41)")
     write_plugin(repo, "alpha", version="0.1.0", api=2)
     commit(repo, "feat(alpha): new api (#42)")
-    monkeypatch.setattr(pc, "gh", lambda *args: "feat(alpha): new api\n")
+    serve_title(monkeypatch, "feat(alpha): new api")
     problems = pc.metadata(repo, queue_env(base, 42))
     assert len(problems) == 1 and "slopvac_api goes from 1 to 2" in problems[0]
 
@@ -377,14 +437,14 @@ def test_the_merge_queue_refuses_a_merge_commit(repo, monkeypatch):
     (repo / "README.md").write_text("other\n")
     commit(repo, "main")
     git(repo, "merge", "-q", "--no-ff", "-m", "merge", "side")
-    monkeypatch.setattr(pc, "gh", lambda *args: "feat(alpha)!: x\n")
+    serve_title(monkeypatch, "feat(alpha)!: x")
     with pytest.raises(pc.CheckError, match="one parent"):
         pc.metadata(repo, queue_env(base, 42))
 
 
 def test_a_raise_with_a_major_bump_passes(repo):
     base = raise_api(repo, head_version="1.0.0")
-    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE="chore(main): release alpha 1.0.0")
+    env = dirs_env(base)
     assert pc.metadata(repo, env) == []
 
 
@@ -392,8 +452,7 @@ def test_a_new_plugin_passes_the_api_check(repo):
     base = commit(repo, "base")
     write_plugin(repo, "alpha", api=5)
     commit(repo, "head")
-    env = pr_env(base, DIRS='["alpha"]', BASE_SHA=base, PR_TITLE="feat(alpha): add")
-    assert pc.metadata(repo, env) == []
+    assert pc.metadata(repo, dirs_env(base)) == []
 
 
 def test_no_raise_never_reads_the_title(repo, monkeypatch):
@@ -432,38 +491,148 @@ def test_a_ref_that_is_not_a_queue_ref_fails(ref):
         pc.queue_pr_number(ref)
 
 
-def test_the_merge_queue_reads_the_title_from_the_api(repo, monkeypatch):
+@pytest.mark.parametrize(
+    ("event", "number"),
+    [("pull_request", 7), ("merge_group", 42)],
+)
+def test_both_events_read_the_title_from_the_api(repo, monkeypatch, event, number):
     base = raise_api(repo)
-    calls = []
-
-    def fake_gh(*args):
-        calls.append(args)
-        return "feat(alpha)!: new api\n"
-
-    monkeypatch.setattr(pc, "gh", fake_gh)
-    env = {
-        "EVENT_NAME": "merge_group",
-        "DIRS": '["alpha"]',
-        "BASE_SHA": base,
-        "QUEUE_REF": f"gh-readonly-queue/main/pr-42-{SHA}",
-        "REPO": "slopvac/slopvac",
-    }
+    calls = serve_title(monkeypatch, "feat(alpha)!: new api")
+    env = dirs_env(base) if event == "pull_request" else queue_env(base, number)
     assert pc.metadata(repo, env) == []
-    assert calls == [("api", "repos/slopvac/slopvac/pulls/42", "--jq", ".title")]
+    assert calls == [("api", f"repos/slopvac/slopvac/pulls/{number}")]
+
+
+def run_metadata(repo: Path, monkeypatch, env: dict[str, str]) -> int:
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    return pc.main(["--root", str(repo), "metadata"])
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        pytest.param(json.dumps({"number": 7}), "has no string title", id="missing-title"),
+        pytest.param(json.dumps({"title": None}), "has no string title", id="null-title"),
+        pytest.param(json.dumps({"title": ["feat!: x"]}), "has no string title", id="list-title"),
+        pytest.param(json.dumps(["feat!: x"]), "has no string title", id="not-an-object"),
+        pytest.param("feat(alpha)!: new api\n", "is not JSON", id="not-json"),
+    ],
+)
+def test_a_pull_request_without_a_string_title_fails_the_job(
+    repo, monkeypatch, capsys, event, text, error
+):
+    base = raise_api(repo)
+    serve_pull(monkeypatch, text)
+    env = dirs_env(base) if event == "pull_request" else queue_env(base, 7)
+    assert run_metadata(repo, monkeypatch, env) == 1
+    out = capsys.readouterr().out
+    assert f"::error::pull request 7 {error}" in out
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_a_pulls_api_failure_fails_the_job(repo, monkeypatch, capsys, event):
+    base = raise_api(repo)
+
+    def fail(*args: str) -> str:
+        raise pc.CheckError("gh api repos/slopvac/slopvac/pulls/7 failed: HTTP 502")
+
+    monkeypatch.setattr(pc, "gh", fail)
+    env = dirs_env(base) if event == "pull_request" else queue_env(base, 7)
+    assert run_metadata(repo, monkeypatch, env) == 1
+    assert "::error::gh api repos/slopvac/slopvac/pulls/7 failed" in capsys.readouterr().out
 
 
 # --- the release leg --------------------------------------------------------------
 
 
-def test_no_v3_release_skips_with_a_notice(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(pc, "gh", lambda *args: "v2.9.0\nplugin-alpha-v1.0.0\n")
+def release_listing(*pages: list[object]) -> str:
+    """What `gh api --paginate --slurp` prints: a JSON list of the pages."""
+    return json.dumps(list(pages))
+
+
+def rel(tag: object, draft: object = False, prerelease: object = False) -> dict[str, object]:
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": []}
+
+
+def serve_listing(monkeypatch, text: str) -> list[tuple[str, ...]]:
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(*args: str) -> str:
+        calls.append(args)
+        return text
+
+    monkeypatch.setattr(pc, "gh", fake_gh)
+    return calls
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        release_listing([]),
+        release_listing(
+            [rel("v2.9.0"), rel("plugin-alpha-v1.0.0")],
+            [rel("v3.1.0", draft=True), rel("v3.2.0", prerelease=True)],
+        ),
+    ],
+)
+def test_no_v3_release_skips_with_a_notice(monkeypatch, capsys, tmp_path, text):
+    serve_listing(monkeypatch, text)
     assert pc.release({"REPO": "slopvac/slopvac"}, tmp_path) == {"found": "false"}
     assert "::notice::slopvac/slopvac has no published v3 release" in capsys.readouterr().out
 
 
 def test_the_newest_stable_v3_tag_wins(monkeypatch):
-    monkeypatch.setattr(pc, "gh", lambda *args: "v3.2.0\nv3.10.1\nv3.9.0\nv2.9.9\nv3.11.0-rc.1\n")
+    calls = serve_listing(
+        monkeypatch,
+        release_listing(
+            [rel("v3.2.0"), rel("v3.10.1")],
+            [rel("v3.9.0"), rel("v2.9.9"), rel("v3.11.0-rc.1"), rel("v3.12.0", draft=True)],
+        ),
+    )
     assert pc.latest_v3_tag("slopvac/slopvac") == "v3.10.1"
+    assert calls == [("api", "--paginate", "--slurp", "repos/slopvac/slopvac/releases")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("v3.1.0\n", id="not-json"),
+        pytest.param("[]", id="no-page"),
+        pytest.param('{"message": "Not Found"}', id="not-a-list"),
+        pytest.param(json.dumps([rel("v3.1.0")]), id="page-not-a-list"),
+        pytest.param(release_listing(["v3.1.0"]), id="record-not-an-object"),
+        pytest.param(
+            release_listing([{"draft": False, "prerelease": False}]), id="missing-tag-name"
+        ),
+        pytest.param(release_listing([rel(310)]), id="tag-name-not-a-string"),
+        pytest.param(
+            release_listing([{"tag_name": "v3.1.0", "prerelease": False}]), id="missing-draft"
+        ),
+        pytest.param(release_listing([rel("v3.1.0", draft="false")]), id="draft-not-a-bool"),
+        pytest.param(
+            release_listing([rel("v3.1.0", prerelease=None)]), id="prerelease-not-a-bool"
+        ),
+        pytest.param(
+            release_listing([{"tag_name": "v3.1.0", "draft": False, "prerelease": False}]),
+            id="missing-assets",
+        ),
+        pytest.param(
+            release_listing([{**rel("v3.1.0"), "assets": {}}]), id="assets-not-a-list"
+        ),
+        pytest.param(
+            release_listing([rel("v3.1.0")], [rel("v3.0.0", draft=0)]), id="bad-later-page"
+        ),
+    ],
+)
+def test_a_malformed_release_listing_fails_the_job(monkeypatch, capsys, tmp_path, text):
+    serve_listing(monkeypatch, text)
+    monkeypatch.setenv("REPO", "slopvac/slopvac")
+    assert pc.main(["release", "--dest", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "::error::the release listing" in out
+    assert "::notice::" not in out
 
 
 def test_an_api_error_fails_the_job(monkeypatch, capsys, tmp_path):
@@ -492,7 +661,7 @@ def fake_release(
 
     def fake_gh(*args):
         if args[0] == "api":
-            return "v3.1.0\n"
+            return release_listing([rel("v3.1.0")])
         dest = Path(args[args.index("--dir") + 1])
         (dest / name).write_bytes(archive)
         sha = digest or hashlib.sha256(archive).hexdigest()
@@ -708,6 +877,16 @@ def test_the_job_pins_actions_and_drops_credentials():
 
 def test_no_event_text_is_inlined_into_a_run_script():
     assert all("${{" not in step.get("run", "") for step in JOB["steps"])
+
+
+def test_the_metadata_step_passes_the_pr_number_and_no_title():
+    # The helper reads the title through the API, so a re-run sees a corrected title.
+    step = next(s for s in JOB["steps"] if s.get("name") == "Check versions and the slopvac_api rule")
+    env = step["env"]
+    assert env["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
+    assert env["QUEUE_REF"] == "${{ github.event.merge_group.head_ref }}"
+    assert "PR_TITLE" not in env
+    assert not [value for value in env.values() if "title" in value]
 
 
 def test_the_build_and_release_steps_run_only_for_a_changed_plugin():
