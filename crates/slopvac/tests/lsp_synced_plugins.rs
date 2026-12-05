@@ -130,13 +130,22 @@ impl Sandbox {
     /// `dist/acme.tar.gz`, list it in the config and the lock, sync it into the store, and write
     /// `doc.md`.
     fn install_acme(&self) {
-        let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-             kind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n"
-            .to_owned();
-        let archive = targz(&[
-            ("slopvac-plugin.toml", manifest),
-            ("categories/c.json", category()),
-        ]);
+        self.install_acme_with(
+            "categories = [\"categories/c.json\"]",
+            &[("categories/c.json", category())],
+        );
+    }
+
+    /// As [`Sandbox::install_acme`], with `provides` as the manifest's `provides` table and
+    /// `files` as the plugin's files.
+    fn install_acme_with(&self, provides: &str, files: &[(&str, String)]) {
+        let manifest = format!(
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"data\"\n\n[provides]\n{provides}\n"
+        );
+        let mut all = vec![("slopvac-plugin.toml", manifest)];
+        all.extend(files.iter().cloned());
+        let archive = targz(&all);
         fs::write(self.project().join("dist/acme.tar.gz"), archive).unwrap();
         self.write("slopvac.toml", CONFIG);
         self.write(".slopvac/plugins.lock", &self.acme_lock());
@@ -380,6 +389,38 @@ fn a_synced_plugin_rule_reaches_the_language_server_as_it_reaches_lint() {
 
     assert_eq!(
         range_of(&shown, "acme:c.hit"),
+        Some(&json!({"start": {"line": 2, "character": 2}, "end": {"line": 2, "character": 12}})),
+        "{shown:?}"
+    );
+    session.finish();
+}
+
+/// The language server applies the terms file of a listed plugin as `slopvac lint` does: the
+/// plugin's term flags [`WORD`] at the same place.
+#[test]
+fn a_synced_plugin_term_reaches_the_language_server_as_it_reaches_lint() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme_with(
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = \"ZorbleFlux\"\n".to_owned(),
+        )],
+    );
+    let lint = sandbox.lint_findings();
+    assert!(
+        lint.iter()
+            .any(|f| f["rule_id"] == "core:terms.casing" && f["matched_text"] == WORD),
+        "lint reports no casing finding on {WORD}: {lint:?}"
+    );
+
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let shown = session.diagnostics(&doc);
+
+    assert_eq!(
+        range_of(&shown, "core:terms.casing"),
         Some(&json!({"start": {"line": 2, "character": 2}, "end": {"line": 2, "character": 12}})),
         "{shown:?}"
     );

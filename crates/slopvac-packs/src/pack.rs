@@ -164,6 +164,19 @@ impl Reader<'_> {
         self.read_files(paths, FileCap::None)
     }
 
+    /// [`Reader::read_all`] when `read` holds, and no file otherwise.
+    fn read_when(
+        &mut self,
+        read: bool,
+        paths: &[PackPath],
+    ) -> Result<Vec<(PackPath, String)>, PackError> {
+        if read {
+            self.read_all(paths)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
     /// Read `paths` and refuse a file over the cap of its kind, before it is decoded.
     fn read_files(
         &mut self,
@@ -473,21 +486,12 @@ impl LoadedPack {
         let configs = reader.read_all(&provides.configs)?;
         // Only the prime command's and the authoring load read snippets. They count toward the
         // file and byte caps and budgets like every other file the load reads.
-        let prime = if with_prime {
-            reader.read_all(&provides.prime)?
-        } else {
-            Vec::new()
-        };
-        // A run reads terms and blocklists when it needs them, after the load. The authoring
-        // load reads them here, so they count toward the byte budgets like every other file.
-        let (terms, blocklists) = if load_for == LoadFor::Author {
-            (
-                reader.read_all(&provides.terms)?,
-                reader.read_all(&provides.blocklists)?,
-            )
-        } else {
-            (Vec::new(), Vec::new())
-        };
+        let prime = reader.read_when(with_prime, &provides.prime)?;
+        // A run reads the terms files here, so they count toward the byte budgets like every
+        // other file, and it never reads a blocklist. The prime command reads neither. The
+        // authoring load reads both, so every file that `provides` lists is checked.
+        let terms = reader.read_when(load_for != LoadFor::Prime, &provides.terms)?;
+        let blocklists = reader.read_when(load_for == LoadFor::Author, &provides.blocklists)?;
         let bytes = reader.bytes;
         Ok(Self {
             manifest,
@@ -534,8 +538,9 @@ impl LoadedPack {
         &self.taggers
     }
 
-    /// The plugin's terms files and their text, in `provides` order. Only the authoring load of
-    /// [`Packs::with_dir_within`] reads them. For any other load this is empty.
+    /// The plugin's terms files and their text, in `provides` order. A run's load and the
+    /// authoring load of [`Packs::with_dir_within`] read them. For the prime command's load this
+    /// is empty.
     #[must_use]
     pub fn terms(&self) -> &[(PackPath, String)] {
         &self.terms
@@ -561,13 +566,13 @@ impl LoadedPack {
 /// What a load reads: the files a run uses, or those and the `prime` snippets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LoadFor {
-    /// Every kind but `prime`, which a lint or other run does not read.
+    /// Every kind but `prime` and blocklists, which a lint or other run does not read.
     Run,
-    /// Every kind, `prime` included, for the prime command.
+    /// Every kind but terms and blocklists, `prime` included, for the prime command.
     Prime,
     /// Every kind, `prime` included, for the authoring commands, which check every file that
-    /// `provides` lists. The load also reads the terms and blocklist files, which a run reads
-    /// after the load, so they count toward the byte budgets.
+    /// `provides` lists. The load also reads the blocklist files, which no run reads, so they
+    /// count toward the byte budgets.
     Author,
 }
 

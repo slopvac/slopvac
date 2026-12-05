@@ -24,7 +24,7 @@ Each file type has a schema in `schemas/v3/`, and the schema holds the field des
 | blocklist files | [`blocklist`](../../schemas/v3/blocklist.schema.json) | YAML, TOML or JSON (`.yml`, `.yaml`, `.toml` or `.json`; the suffix picks the format). The opt-in vocabulary check reads them. |
 | `.slopvac/plugins.lock` | [`plugins-lock`](../../schemas/v3/plugins-lock.schema.json) | Written by `slopvac plugins add` and `slopvac plugins update`. `plugins sync` reads it. |
 
-Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. `slopvac lint` applies the rule categories, the genres and the taggers of a synced plugin, and a style of it that the config lists in `styles` (config.md, section 1.3.1). It applies no terms or blocklist file that a plugin provides. A plugin that the root config lists may provide a terms or blocklist file. Then `lint` reports the warning notice `plugin-content-not-applied` for that plugin, and the run exits 2. `slopvac lint --explain-config` lists the same plugins and kinds, and exits 0. The `prime` snippets are not lint content, and `slopvac prime` reads them. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
+Every file carries `schema_version = 3`. Unknown keys are errors, and keys with the prefix `x-` are ignored. The manifest lists its files under `provides`. `slopvac lint` applies the rule categories, the genres and the taggers of a synced plugin, and a style of it that the config lists in `styles` (config.md, section 1.3.1). It applies the terms files of a plugin that the root config lists, and no terms file of a plugin that only a listed plugin requires. It applies no blocklist file that a plugin provides. A plugin that the root config lists may provide a blocklist file. Then `lint` reports the warning notice `plugin-content-not-applied` for that plugin, and the run exits 2. `slopvac lint --explain-config` lists the same plugins and kinds, and exits 0. The `prime` snippets are not lint content, and `slopvac prime` reads them. A path that leaves the plugin, by an absolute path, a drive letter, a backslash or a `..` segment, is invalid.
 
 ## 2. Manifest
 
@@ -95,7 +95,7 @@ Casing has three modes:
 - `ignore_case = true`: any casing passes. The entry works as an allow-list entry.
 - `case_sensitive = true`: only the exact spelling of `term` and its variants match. Other casings are different words and never flag. Use it for names that are also common words, such as Go, Rust, React, Windows and REST, so that `go` in running text is not a finding.
 
-The two flags cannot combine. The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text.
+The two flags cannot combine. The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
 
 A blocklist file holds an `entries` list (`[[entries]]` in TOML) with `word`, `pos`, `reason` and an optional `replacement`. The loader trims `word` and folds it to lowercase. It rejects a repeated word and part-of-speech pair. An entry with no reason is invalid. A style or config names blocklists under `terms.blocklists`.
 
@@ -207,6 +207,8 @@ Every other failure of the group exits 2. `plugins validate` is a check, like `s
 | 0 | Every check passed. |
 | 1 | A case or example failed. |
 | 2 | An active rule of a mechanically checkable kind had nothing to check. The warning notice `cases-rule-unchecked` names it. |
+
+A plugin with no rule, such as a data plugin that provides only terms files, has no case to run. `plugins test` then exits 0 with the info notice `plugin-test-no-rules`.
 
 `plugins test` also exits 2 in these cases:
 

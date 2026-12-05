@@ -1,10 +1,12 @@
-//! The term inputs of an engine: project terms files, blocklists and the term-casing rule
-//! pack, from the resolved `terms` settings.
+//! The term inputs of an engine: project terms files, the terms files of the listed plugins,
+//! blocklists and the term-casing rule pack, from the resolved `terms` settings.
 //!
 //! `terms.allow` already reaches the engine as `Settings::allowed_words`. `terms.files` and
 //! `terms.blocklists` are paths relative to the file that holds the value
-//! (docs/contract/config.md), so each is resolved against that file's directory. Every engine
-//! the CLI builds, for `lint` and for the language server, goes through `build_engine`.
+//! (docs/contract/config.md), so each is resolved against that file's directory. The terms
+//! files of the plugins that the root config lists come with the run's plugins, and they rank
+//! after the project's files and before the built-in list. Every engine the CLI builds, for
+//! `lint` and for the language server, goes through `build_engine`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,8 +16,9 @@ use slopvac_config::{ConfigLayer, Resolved};
 use slopvac_engine::{CORE_PACK, Engine, Settings, terms_rule_set};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
+use slopvac_packs::LoadedPack;
 use slopvac_rules::RuleSet;
-use slopvac_terms::{Blocklist, TermsError, TermsFile};
+use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermsError, TermsFile};
 
 use crate::errors::CliError;
 
@@ -39,6 +42,72 @@ pub struct TermInputs {
     pub files: Vec<PathBuf>,
     /// `terms.blocklists`, in priority order.
     pub blocklists: Vec<PathBuf>,
+    /// The entries of the listed plugins' terms files. They rank after `files` and before the
+    /// built-in list.
+    pub plugins: PluginTerms,
+}
+
+impl TermInputs {
+    /// These inputs with `plugins` as the entries of the listed plugins' terms files.
+    #[must_use]
+    pub(crate) fn with_plugins(mut self, plugins: PluginTerms) -> Self {
+        self.plugins = plugins;
+        self
+    }
+}
+
+/// The entries of the terms files of the plugins that the root config lists, in the order the
+/// config lists the plugins, then in `provides` order. A run reads and checks them once, when
+/// it loads its plugins. The debug form gives only the count, so an engine key or a log line
+/// carries no term.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PluginTerms(Arc<Vec<TermEntry>>);
+
+impl PluginTerms {
+    /// Whether no listed plugin supplies a term.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for PluginTerms {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PluginTerms").field(&self.0.len()).finish()
+    }
+}
+
+/// The terms of the plugins `listed`, in that order, read from their loaded packs in `packs`.
+/// A plugin that the config does not list adds none, even when a listed plugin requires it.
+///
+/// # Errors
+/// `terms-invalid` for a file over the terms file cap or one that is not a valid terms file.
+/// The message names the file as `plugin:<id>/<path>` and holds none of its text.
+pub(crate) fn plugin_terms(
+    listed: &[PackId],
+    packs: &[LoadedPack],
+) -> Result<PluginTerms, CliError> {
+    let mut entries = Vec::new();
+    for id in listed {
+        let Some(pack) = packs.iter().find(|p| &p.manifest().id == id) else {
+            continue;
+        };
+        for (path, text) in pack.terms() {
+            let shown = format!("plugin:{id}/{}", path.as_str());
+            let parsed = if text.len() as u64 > MAX_TERMS_FILE_BYTES {
+                Err(TermsError::TooLarge {
+                    code: "terms-file-too-large",
+                    path: shown.clone(),
+                    cap: MAX_TERMS_FILE_BYTES,
+                })
+            } else {
+                TermsFile::parse(&shown, text)
+            };
+            let file = parsed.map_err(|e| failed_as(shown, &TermsMessage::LoadTermsFile, &e))?;
+            entries.extend(file.terms);
+        }
+    }
+    Ok(PluginTerms(Arc::new(entries)))
 }
 
 /// The term-casing rule pack.
@@ -77,12 +146,14 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
 }
 
 /// The term files and blocklists the resolved settings name. `root` is the directory of the
-/// project config, which the config sources are relative to.
+/// project config, which the config sources are relative to. The plugins' terms come from
+/// [`TermInputs::with_plugins`].
 #[must_use]
 pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
     TermInputs {
         files: paths_at(resolved, "files", root),
         blocklists: paths_at(resolved, "blocklists", root),
+        plugins: PluginTerms::default(),
     }
 }
 
@@ -90,7 +161,11 @@ pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
 /// safe to show. The file's text never reaches stderr, a report or the language server: only
 /// the entry number and the kind of failure do.
 fn failed(path: &Path, what: &TermsMessage, error: &TermsError, cwd: &Path) -> CliError {
-    let shown = slopvac_fs::display_under_root(path, cwd);
+    failed_as(slopvac_fs::display_under_root(path, cwd), what, error)
+}
+
+/// [`failed`] for a file shown as `shown`.
+fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError {
     let version = || SchemaVersion::VALUE.to_string();
     let say = slopvac_messages::render;
     let detail = match error {
@@ -160,6 +235,9 @@ fn build_engine_reading(
             read_terms(file).map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd))?;
         entries.extend(loaded.terms);
     }
+    // The plugins' entries come after the project's, so a project term wins over a plugin term
+    // with the same text, and both win over the built-in list.
+    entries.extend(terms.plugins.0.iter().cloned());
     let mut blocklist = Blocklist::default();
     for file in &terms.blocklists {
         let loaded = Blocklist::load(file)
@@ -168,7 +246,7 @@ fn build_engine_reading(
     }
     let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
     let mut engine = crate::rule_catalog::engine(context, sets, settings).map_err(unavailable)?;
-    if !terms.files.is_empty() {
+    if !terms.files.is_empty() || !terms.plugins.is_empty() {
         engine = engine.with_term_entries(entries);
     }
     if !blocklist.is_empty() {
@@ -233,6 +311,7 @@ mod tests {
             TermInputs {
                 files: vec![base.join("terms.toml")],
                 blocklists: vec![base.join("block.toml")],
+                plugins: PluginTerms::default(),
             }
         );
     }
@@ -319,6 +398,7 @@ mod tests {
         let inputs = TermInputs {
             files: vec![file.clone()],
             blocklists: Vec::new(),
+            plugins: PluginTerms::default(),
         };
         // The one read returns the valid file, then the file on disk becomes unreadable
         // content. Anything that read the path again would fail on the sentinel.
