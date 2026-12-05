@@ -116,6 +116,12 @@ const fn served(status: u16) -> bool {
     matches!(status, 200..=299)
 }
 
+/// A registry authority as the client keys it: lower-cased, as hosts compare. Its origin,
+/// its token cache entries and its helper fallback record all use this spelling.
+fn registry_key(registry: &str) -> String {
+    registry.to_ascii_lowercase()
+}
+
 /// The response's `Content-Type` without parameters, lower-cased.
 fn content_type<T>(resp: &ureq::http::Response<T>) -> Option<String> {
     resp.headers()
@@ -161,7 +167,7 @@ pub struct HelperFallback {
 }
 
 impl HelperFallback {
-    /// The registry that was reached without a login.
+    /// The registry that was reached without a login, lower-cased as its origin is.
     #[must_use]
     pub fn registry(&self) -> &str {
         &self.registry
@@ -299,7 +305,7 @@ impl Client {
         } else {
             "https"
         };
-        format!("{scheme}://{}", r.registry.to_ascii_lowercase())
+        format!("{scheme}://{}", registry_key(&r.registry))
     }
 
     /// Cache key: registry origin plus scope.
@@ -339,17 +345,19 @@ impl Client {
     }
 
     /// Record that `registry` served a request anonymously after the helper refusal
-    /// `refused`. Only an untrusted-directory refusal is recorded, once per registry.
+    /// `refused`. Only an untrusted-directory refusal is recorded, once per registry as
+    /// [`registry_key`] spells it, the spelling of its origin and token cache entry.
     fn note_fallback(&self, registry: &str, refused: Option<&OciError>) {
         let Some(OciError::HelperUntrusted { program, dir }) = refused else {
             return;
         };
+        let registry = registry_key(registry);
         self.fallbacks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(registry.to_owned())
+            .entry(registry.clone())
             .or_insert_with(|| HelperFallback {
-                registry: registry.to_owned(),
+                registry,
                 program: program.clone(),
                 dir: dir.clone(),
             });
