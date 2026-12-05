@@ -337,13 +337,7 @@ fn dispatch(
                 .map_err(|f| CliError::new(f.code, f.message))?;
             write_stdout(out, text.as_bytes())
         }
-        Some(("lint", m)) => {
-            let console = output::Console {
-                env,
-                color: globals.color,
-            };
-            lint(m, context.refusal.as_ref(), console, out, err_out)
-        }
+        Some(("lint", m)) => lint(m, context.refusal.as_ref(), env, globals, out, err_out),
         Some(("lsp", m)) => lsp(m).map(|exit| match exit {
             slopvac_lsp::Exit::AfterShutdown => exit::PASS,
             // LSP says `exit` without `shutdown` ends the process with status 1.
@@ -1014,10 +1008,15 @@ fn man(m: &ArgMatches, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
 fn lint(
     m: &ArgMatches,
     refusal: Option<&CliError>,
-    console: output::Console<'_>,
+    env: &dyn Env,
+    globals: Globals,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
+    let console = output::Console {
+        env,
+        color: globals.color,
+    };
     if let Some(error) = refusal {
         return lint_refused(m, error, console, out, err_out);
     }

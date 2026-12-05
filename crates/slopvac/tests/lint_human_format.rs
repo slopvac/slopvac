@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use slopvac_cli::env::MapEnv;
 use slopvac_cli::main_with_io;
 
-/// A document with one error finding: `leverage` is in the slop lexicon.
+/// A document with an error finding from the slop lexicon, at line 1, column 4.
 const DOC: &str = "We leverage the data to move fast.\n";
 const RULE: &str = "core:prose-inflation.slop-lexicon";
 
@@ -32,7 +32,9 @@ fn lint(doc: &Path, args: &[&str], env: &MapEnv) -> String {
     let mut out = Vec::new();
     let mut err = Vec::new();
     let _ = main_with_io(
-        ["slopvac", "lint", doc].into_iter().chain(args.iter().copied()),
+        ["slopvac", "lint", doc]
+            .into_iter()
+            .chain(args.iter().copied()),
         env,
         &mut out,
         &mut err,
@@ -56,9 +58,9 @@ fn is_text(out: &str) -> bool {
 
 /// The `pretty` document header: the path, then the counted findings and the verdict.
 fn is_pretty(out: &str) -> bool {
-    out.lines().map(plain).any(|l| {
-        l.contains("doc.md") && l.contains("  3 findings: FAIL, score ")
-    })
+    out.lines()
+        .map(plain)
+        .any(|l| l.contains("doc.md") && l.contains("  3 findings: FAIL, score "))
 }
 
 /// `line` without the SGR sequences of the styles.
@@ -117,10 +119,7 @@ fn color_always_on_a_pipe_still_gets_plain_text() {
 #[case::no_color_flag(&[], &["--no-color"])]
 #[case::color_never(&[], &["--color", "never"])]
 #[case::no_color_beats_force_color(&[("NO_COLOR", "1"), ("FORCE_COLOR", "1")], &[])]
-fn colour_off_leaves_pretty_without_escapes(
-    #[case] vars: &[(&str, &str)],
-    #[case] args: &[&str],
-) {
+fn colour_off_leaves_pretty_without_escapes(#[case] vars: &[(&str, &str)], #[case] args: &[&str]) {
     let p = project();
     let out = lint(&p.doc, args, &terminal(vars));
     assert!(is_pretty(&out), "{out}");
@@ -182,7 +181,10 @@ fn a_pipe_with_colour_lays_out_to_columns_or_80() {
     let unset = lint(&p.doc, &args, &pipe(&[]));
     assert_eq!(unset, lint(&p.doc, &args, &pipe(&[("COLUMNS", "80")])));
     assert!(rows(&unset).iter().all(|l| columns(l) <= 80), "{unset}");
-    assert!(unset.contains("  \u{1b}[90m1:4\u{1b}[0m  "), "padded: {unset:?}");
+    assert!(
+        unset.contains("  \u{1b}[90m1:4\u{1b}[0m  "),
+        "padded: {unset:?}"
+    );
 
     let wide = lint(&p.doc, &args, &pipe(&[("COLUMNS", "200")]));
     let (wide, unset) = (rows(&wide), rows(&unset));

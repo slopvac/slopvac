@@ -379,7 +379,9 @@ pub(crate) enum Line {
     },
     /// The totals line of the pretty format. Each count is one of the counted phrases below.
     #[code("report-pretty-summary")]
-    #[text("{documents}, {findings} ({errors}, {warnings}, {suggestions}), score {score}: {verdict}")]
+    #[text(
+        "{documents}, {findings} ({errors}, {warnings}, {suggestions}), score {score}: {verdict}"
+    )]
     PrettySummary {
         documents: String,
         findings: String,

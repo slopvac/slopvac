@@ -94,7 +94,7 @@ impl Format {
     }
 
     /// Whether the format styles its text when [`RenderOptions::with_color`] turns colour
-    /// on. The other formats never write an escape sequence of their own.
+    /// on. Only a styled format writes escape sequences of its own.
     #[must_use]
     pub const fn is_styled(self) -> bool {
         matches!(self, Self::Pretty)
@@ -126,8 +126,8 @@ impl Sources for NoSources {
 /// Options that change rendered output without changing its structure.
 ///
 /// Build it from [`RenderOptions::default`] and the `with_` methods. The terminal settings
-/// (colour, terminal, width) apply to the human formats that lay text out for a person,
-/// today `pretty`. `text` and the machine-readable formats ignore them.
+/// (colour, terminal, width) apply to the human formats that lay text out for a person:
+/// `pretty`. `text` and the machine-readable formats ignore them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderOptions {
     /// Base URL of the published docs, ending in `/` (for example `https://host/slopvac/`).

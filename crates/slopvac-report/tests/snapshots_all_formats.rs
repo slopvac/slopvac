@@ -63,7 +63,8 @@ fn sources() -> HashMap<String, String> {
 }
 
 fn rendered(format: Format) -> String {
-    let options = RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()));
+    let options =
+        RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()));
     render_with(format, &report(), &sources(), &options)
         .unwrap_or_else(|e| panic!("{}: {e}", format.name()))
 }
@@ -125,7 +126,8 @@ fn pretty_piped() {
 /// segments, an equal finding in each, and a root `extract-unsupported` notice for it
 /// (`tests/fixtures/binary-host.json`). No source text exists for the container.
 fn binary_rendered(format: Format) -> String {
-    let options = RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()));
+    let options =
+        RenderOptions::default().with_docs_base(Some("https://docs.example/slopvac/".to_owned()));
     render_with(format, &common::binary_host_report(), &sources(), &options)
         .unwrap_or_else(|e| panic!("{}: {e}", format.name()))
 }

@@ -217,7 +217,7 @@ fn document(out: &mut String, doc: &Document, look: Look) {
 
 /// The rows as a borderless table `width` columns wide. The location, severity and rule
 /// columns keep their width, and the message wraps inside the rest. A message column gets at
-/// least [`MESSAGE_MIN`] columns, so on a very narrow terminal the row runs past the width
+/// least [`MESSAGE_MIN`] columns, so on a narrower terminal the row runs past the width
 /// and the terminal wraps it.
 ///
 /// The width is always set and terminal detection is off, so the table never asks the

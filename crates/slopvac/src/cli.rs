@@ -206,10 +206,10 @@ fn explain() -> Command {
                 .required(true)
                 .help(CliPhrase::HelpExplainRule.as_static()),
         )
-        .arg(format_arg(
-            &INSPECT_FORMATS,
-            CliPhrase::HelpOutputFormat.as_static(),
-        ).default_value("text"))
+        .arg(
+            format_arg(&INSPECT_FORMATS, CliPhrase::HelpOutputFormat.as_static())
+                .default_value("text"),
+        )
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
@@ -242,10 +242,10 @@ fn rules() -> Command {
                 .action(ArgAction::SetTrue)
                 .help(CliPhrase::HelpRulesIncludeExcluded.as_static()),
         )
-        .arg(format_arg(
-            &INSPECT_FORMATS,
-            CliPhrase::HelpOutputFormat.as_static(),
-        ).default_value("text"))
+        .arg(
+            format_arg(&INSPECT_FORMATS, CliPhrase::HelpOutputFormat.as_static())
+                .default_value("text"),
+        )
         .arg(config_arg());
     with_removed(cmd, &REMOVED_INSPECT_OPTIONS)
 }
@@ -294,10 +294,10 @@ fn init() -> Command {
 fn doctor() -> Command {
     Command::new("doctor")
         .about(CliPhrase::HelpDoctorAbout.as_static())
-        .arg(format_arg(
-            &["text", "json"],
-            CliPhrase::HelpOutputFormat.as_static(),
-        ).default_value("text"))
+        .arg(
+            format_arg(&["text", "json"], CliPhrase::HelpOutputFormat.as_static())
+                .default_value("text"),
+        )
         .arg(config_arg())
 }
 

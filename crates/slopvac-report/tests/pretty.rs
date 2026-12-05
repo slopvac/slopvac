@@ -87,11 +87,15 @@ fn hostile_text_prints_escaped(#[case] color: bool, #[case] terminal: bool) {
         .filter(|c| c.is_control() && *c != '\n')
         .collect();
     assert!(raw.is_empty(), "raw controls {raw:?} in {rendered:?}");
-    assert!(visible.contains("a\\u{1b}[2Jb\\u{9}c \\u{23}#[group]d"), "{visible}");
+    assert!(
+        visible.contains("a\\u{1b}[2Jb\\u{9}c \\u{23}#[group]d"),
+        "{visible}"
+    );
     assert!(!visible.contains(" ##["), "{visible}");
 }
 
-/// A wrap never starts a line with a workflow command taken from inside a message.
+/// A `::` that a wrap moves to the start of a line prints escaped, so no workflow command
+/// starts there.
 #[test]
 fn a_wrapped_message_starts_no_workflow_command() {
     let report = report_with("one two three four five six seven ::warning::boom");
@@ -128,10 +132,7 @@ fn terminal_rows_fit_the_width(#[case] width: u16) {
 
     let rendered = pretty(&report, false, true, width);
 
-    let rows: Vec<&str> = rendered
-        .lines()
-        .filter(|l| l.starts_with("  "))
-        .collect();
+    let rows: Vec<&str> = rendered.lines().filter(|l| l.starts_with("  ")).collect();
     assert!(rows.len() > 1, "the message wraps: {rendered}");
     for row in rows {
         assert!(row.chars().count() <= usize::from(width), "{row:?}");
