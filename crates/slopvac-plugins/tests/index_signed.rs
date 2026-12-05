@@ -19,7 +19,7 @@ use slopvac_plugins::index::{
     fetch_and_verify_index, verify_index,
 };
 use slopvac_plugins::oci::{Anonymous, Client, Descriptor, MEDIA_MANIFEST, Manifest, Reference};
-use slopvac_plugins::revoke::{RevocationList, Revocations, VerifiedRevocations};
+use slopvac_plugins::revoke::{RevocationList, RevocationNotice, Revocations, VerifiedRevocations};
 use slopvac_plugins::sign::{
     ANNOTATION_ID, ANNOTATION_VERSION, Expectation, KeyPolicy, MEDIA_MINISIG, MEDIA_STATEMENT,
     PublicKey, SignError, Statement, plugins_key, release_key, verify,
@@ -1020,4 +1020,69 @@ fn offline_an_expired_revocation_list_still_verifies_the_cache_with_a_warning() 
                 .any(|(name, value)| name == "code" && value == "revocation-list-stale")
     });
     assert!(warned, "{:?}", capture.events());
+    // The warning is returned as well, apart from the notice, so the read stays complete.
+    let warning = read.warning().unwrap();
+    assert_eq!(
+        warning,
+        &RevocationNotice::Stale {
+            issued: "2026-10-30T00:00:00Z".to_owned(),
+            expires: "2026-11-29T00:00:00Z".to_owned(),
+        }
+    );
+    assert_eq!(warning.code(), "revocation-list-stale");
+}
+
+#[test]
+fn offline_a_list_in_force_or_no_cache_gives_no_stale_warning() {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let in_force = IndexReader::new(&cache, Some(&key), Some(&signed_empty()), NOW)
+        .read(&switch.spec(), &Network::Offline);
+    assert_eq!(
+        (in_force.index(), in_force.warning()),
+        (Some(&listed()), None)
+    );
+    let empty = private_dir();
+    let no_cache = IndexReader::new(
+        &IndexCache::new(empty.path()),
+        Some(&key),
+        Some(&expired_list()),
+        NOW,
+    )
+    .read(&switch.spec(), &Network::Offline);
+    assert_eq!(
+        (no_cache.notice(), no_cache.warning()),
+        (Some(IndexNotice::OfflineNoCache), None)
+    );
+}
+
+// ---- a clock that is not a UTC time confirms no list (threat-model.md, section 5.3) ----
+
+#[rstest]
+#[case::online(true)]
+#[case::offline(false)]
+fn a_malformed_clock_verifies_no_default_index(#[case] online: bool) {
+    let plugins = Key::new();
+    let key = plugins.index_key();
+    let switch = Switch::start(listing(&plugins, "1.0.1"));
+    let dir = private_dir();
+    let cache = IndexCache::new(dir.path());
+    seed(&switch, &cache, &key);
+    let before = switch.server.requests().len();
+    let (list, now) = (signed_empty(), "yesterday");
+    let read = if online {
+        read_at(&switch, &cache, &key, &list, now)
+    } else {
+        IndexReader::new(&cache, Some(&key), Some(&list), now)
+            .read(&switch.spec(), &Network::Offline)
+    };
+    assert_eq!(
+        (read.index(), read.notice()),
+        (None, Some(IndexNotice::SignatureInvalid))
+    );
+    assert_eq!(switch.server.requests().len(), before, "no request");
 }
