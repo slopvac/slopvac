@@ -23,7 +23,7 @@ use crate::messages::cli::{CliText, Redacted, Reported, RunError};
 use crate::messages::trust::TrustPhrase;
 use crate::oci::Digest;
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
-use crate::publish::VerifyError;
+use crate::publish::{PushError, VerifyError};
 use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
@@ -769,6 +769,25 @@ impl RunError {
             VerifyError::Destination => Reported::new(e.code(), e.to_string()),
         };
         Self::Failed { source }
+    }
+
+    /// A push failure of `plugins publish` that has no sentence of its own in the binary,
+    /// redacted as `plugins sync` redacts a registry failure: its text can quote the Docker
+    /// config, such as a helper name that the name check refused, or the registry's answer, so
+    /// it is withheld behind `code`. A credential helper that slopvac refused to start keeps its
+    /// own code and its text, which names a helper that passed the name check and shows its
+    /// directory under the project root.
+    #[must_use]
+    pub fn push_failed(e: &PushError, code: &'static str) -> Self {
+        let typed = match e {
+            PushError::Oci(inner) => inner
+                .code()
+                .map(|own| Reported::new(own, inner.to_string())),
+            _ => None,
+        };
+        Self::Failed {
+            source: typed.unwrap_or_else(|| Reported::new(code, withheld(code))),
+        }
     }
 
     /// The code that the failure reports: the code of its cause when it has one. It is the

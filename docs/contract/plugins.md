@@ -298,7 +298,7 @@ A published version stays as published only as far as the registry allows. OCI h
 | The version tag names another artifact, before the push or after it. The message names the digest that the tag holds. | `plugin-version-exists` |
 | The registry answers 401 or 403 to a request of the push. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry (threat-model.md, TM-42). | `registry-write-denied` |
 | The registry demands a login after slopvac refused to start a credential helper from a directory that is not trusted, or when the project directory is unknown (policies.md, section 3.5). The message shows the helper's directory only under the project root. | `credential-helper-untrusted`, `credential-helper-project-unknown` |
-| Any other registry failure | `plugin-publish-failed` |
+| Any other registry failure. The message names the destination and withholds the detail of the failure, as `plugins sync` does, because it can quote the Docker config or the answer of the registry. | `plugin-publish-failed` |
 | Offline mode, after the signature checks | `offline-network-needed` |
 
 The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.

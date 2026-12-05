@@ -197,17 +197,23 @@ fn push_refused(e: PushError, destination: String, version: String) -> CliError 
             existing: existing.to_string(),
         }),
         PushError::WriteDenied => refusal(&AuthorText::WriteDenied { destination }),
-        PushError::Oci(e) => match e.code() {
-            Some(code) => CliError::new(code, e.to_string()),
-            None => refusal(&AuthorText::PublishFailed {
-                destination,
-                reason: e.to_string(),
-            }),
-        },
-        e => refusal(&AuthorText::PublishFailed {
-            destination,
-            reason: e.to_string(),
-        }),
+        e => {
+            let code = AuthorText::PublishFailed {
+                destination: String::new(),
+                reason: String::new(),
+            }
+            .code();
+            // The text of the failure is withheld, unless it is a typed helper refusal.
+            let reported = slopvac_plugins::RunError::push_failed(&e, code);
+            if reported.code() == code {
+                refusal(&AuthorText::PublishFailed {
+                    destination,
+                    reason: reported.to_string(),
+                })
+            } else {
+                CliError::new(reported.code(), reported.to_string())
+            }
+        }
     }
 }
 
@@ -356,6 +362,39 @@ mod tests {
             refusal_of(PushError::WriteDenied).code,
             "registry-write-denied"
         );
+    }
+
+    /// A registry failure with no code of its own prints none of its text: a Docker config that
+    /// names a helper the name check refuses gives a failure that quotes the name, and stderr
+    /// shows `plugin-publish-failed` and the withheld sentence, never the name.
+    #[test]
+    fn an_untyped_registry_failure_does_not_print_the_helper_name_from_the_docker_config() {
+        let s = scratch();
+        let name = "Evil$Helper-From-Config";
+        std::fs::write(
+            s.base.join("docker/config.json"),
+            format!("{{\"credsStore\":\"{name}\"}}"),
+        )
+        .unwrap();
+        let cwd = s.base.join("project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let at = Place {
+            cwd: &cwd,
+            config: None,
+        };
+        let err = s
+            .lookup(&at, Path::new("acme"), &s.base)
+            .expect_err("the helper name was not refused");
+        assert!(err.code().is_none(), "{err:?}");
+        assert!(
+            err.to_string().contains(name),
+            "the cause no longer quotes the name: {err}"
+        );
+        let shown = refusal_of(PushError::Oci(err));
+        assert_eq!(shown.code, "plugin-publish-failed");
+        let stderr = shown.to_string();
+        assert!(!stderr.contains(name), "{stderr}");
+        assert!(stderr.contains("plugin-publish-failed"), "{stderr}");
     }
 
     /// A tag that names another artifact on the read back is reported as what the read saw:
