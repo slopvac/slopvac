@@ -103,12 +103,13 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
     let mut doc = parse_html(source, body)?;
     let lines = Lines::new(source);
     let mut cursor = LineCursor::new(&lines);
+    let openers = TagOpeners::new(source);
     let mut pieces = Vec::new();
     let mut blocks = Vec::new();
     for mut block in std::mem::take(&mut doc.blocks) {
         match &block.projection {
             Some(projection) if !projection.text().is_empty() => {
-                line_pieces(source, &mut cursor, projection, &mut pieces);
+                line_pieces(source, &openers, &mut cursor, projection, &mut pieces);
             }
             _ => {
                 block.containers.clear();
@@ -126,7 +127,7 @@ pub(crate) fn html_file(source: &str, body: Span) -> Result<Document, ParseError
         let projection = if in_source_order(group) {
             join(group.iter().map(|(_, piece)| piece))
         } else {
-            merge_in_source_order(source, group)
+            merge_in_source_order(&openers, group)
         };
         let extents = projection.extents();
         let (Some(first), Some(last)) = (
@@ -204,7 +205,7 @@ fn in_source_order(group: &[(usize, Projection)]) -> bool {
 /// overlap in the source. The merge drops the synthetic spaces, sorts the tokens by source
 /// offset and adds a space again wherever a tag or comment sits between two words. A space
 /// between tokens of two different pieces bridges the source between them.
-fn merge_in_source_order(source: &str, group: &[(usize, Projection)]) -> Projection {
+fn merge_in_source_order(openers: &TagOpeners, group: &[(usize, Projection)]) -> Projection {
     let mut tokens: Vec<(usize, &Token)> = group
         .iter()
         .enumerate()
@@ -216,7 +217,7 @@ fn merge_in_source_order(source: &str, group: &[(usize, Projection)]) -> Project
     let mut last: Option<(usize, &Token)> = None;
     for (piece, token) in tokens {
         if let Some((before, previous)) = last
-            && tag_between(source, previous, token)
+            && tag_between(openers, previous, token)
         {
             let at = Span::empty(previous.src.end());
             if before == piece {
@@ -239,6 +240,7 @@ fn merge_in_source_order(source: &str, group: &[(usize, Projection)]) -> Project
 /// `<samp>`: it adds no word and no placeholder, and a line with nothing else is no paragraph.
 fn line_pieces(
     source: &str,
+    openers: &TagOpeners,
     cursor: &mut LineCursor<'_, '_>,
     projection: &Projection,
     out: &mut Vec<(usize, Projection)>,
@@ -281,7 +283,7 @@ fn line_pieces(
         match &mut current {
             Some((_, tokens)) => {
                 if let Some(last) = tokens.last()
-                    && tag_between(source, last, token)
+                    && tag_between(openers, last, token)
                 {
                     // The space 2.x puts at a tag or comment: no source text of its own, empty
                     // at the end of the word before it, as every synthetic space is.
@@ -304,23 +306,73 @@ fn line_pieces(
     }
 }
 
+/// The byte offsets of the tag openers of a source, in ascending order: each `<` followed by
+/// an ASCII letter, `/` or `!`.
+///
+/// One pass over the source builds them, so a question about a gap costs a binary search and
+/// never a scan of the gap, whatever order the tokens come in.
+struct TagOpeners {
+    at: Vec<usize>,
+    /// The length of the source.
+    len: usize,
+}
+
+impl TagOpeners {
+    fn new(source: &str) -> Self {
+        let at = source
+            .as_bytes()
+            .windows(2)
+            .enumerate()
+            .filter(|(_, w)| matches!(w, [b'<', b'a'..=b'z' | b'A'..=b'Z' | b'/' | b'!']))
+            .map(|(at, _)| at)
+            .collect();
+        Self {
+            at,
+            len: source.len(),
+        }
+    }
+
+    /// Whether a tag opener lies wholly inside `end..start`, with `start` no later than
+    /// the end of the source. A descending, empty or one-byte gap holds none, and costs no probe.
+    ///
+    /// `on_probe` runs once per step of the binary search, so a test can count the work.
+    fn within(&self, end: usize, start: usize, mut on_probe: impl FnMut()) -> bool {
+        // An opener is two bytes: `<` and the byte after it.
+        if start > self.len || start.checked_sub(end).is_none_or(|gap| gap < 2) {
+            return false;
+        }
+        let first = self.at.partition_point(|&at| {
+            on_probe();
+            at < end
+        });
+        self.at.get(first).is_some_and(|&at| at + 2 <= start)
+    }
+}
+
 /// Whether 2.x puts a space between the adjacent tokens `before` and `after` of one line.
 ///
 /// `_HtmlTextExtractor` flags a boundary at every start tag, end tag and comment, and adds a
 /// space at the next character when neither side is white space. An entity is no boundary.
-fn tag_between(source: &str, before: &Token, after: &Token) -> bool {
+///
+/// The gap between the tokens is asked of the precomputed [`TagOpeners`], so a pair costs
+/// O(log n) and a line O(n log n) in all, whatever order the tokens come in: a gap is never
+/// scanned, so a line of tokens that alternate between ascending and descending cannot make
+/// the work grow with the length of the gaps.
+fn tag_between(openers: &TagOpeners, before: &Token, after: &Token) -> bool {
+    tag_between_probing(openers, before, after, || {})
+}
+
+fn tag_between_probing(
+    openers: &TagOpeners,
+    before: &Token,
+    after: &Token,
+    on_probe: impl FnMut(),
+) -> bool {
     let spaced = |c: Option<char>| c.is_none_or(char::is_whitespace);
     if spaced(before.text.chars().next_back()) || spaced(after.text.chars().next()) {
         return false;
     }
-    source
-        .as_bytes()
-        .get(before.src.end()..after.src.start())
-        .is_some_and(|between| {
-            between
-                .windows(2)
-                .any(|w| matches!(w, [b'<', b'a'..=b'z' | b'A'..=b'Z' | b'/' | b'!']))
-        })
+    openers.within(before.src.end(), after.src.start(), on_probe)
 }
 
 /// The fence character and marker length when `line` opens or closes a Markdown fence:
@@ -754,7 +806,7 @@ impl<'a> Prepared<'a> {
             }
             Scope::Prose | Scope::Paragraph | Scope::Heading => {
                 for block in &self.blocks {
-                    if scope == Scope::Heading && !matches!(block.kind, BlockKind::Heading { .. }) {
+                    if !block_scoped(scope, block.kind) {
                         continue;
                     }
                     units.push(Unit {
@@ -787,6 +839,16 @@ impl<'a> Prepared<'a> {
             }
         }
         Ok(units)
+    }
+}
+
+/// Whether a rule of the block-level `scope` (prose, paragraph or heading) reads a block of
+/// `kind`. A heading rule reads only headings, and a table cell is not a paragraph.
+fn block_scoped(scope: Scope, kind: &BlockKind) -> bool {
+    match scope {
+        Scope::Heading => matches!(kind, BlockKind::Heading { .. }),
+        Scope::Paragraph => !matches!(kind, BlockKind::TableCell { .. }),
+        _ => true,
     }
 }
 
@@ -871,5 +933,122 @@ mod tests {
                 proptest::prop_assert_eq!(cursor.line_of(offset), table.line_of(offset));
             }
         }
+    }
+
+    /// The scan `tag_between` used before `TagOpeners`: every window of the gap.
+    fn scanned(source: &str, end: usize, start: usize) -> bool {
+        source.as_bytes().get(end..start).is_some_and(|between| {
+            between
+                .windows(2)
+                .any(|w| matches!(w, [b'<', b'a'..=b'z' | b'A'..=b'Z' | b'/' | b'!']))
+        })
+    }
+
+    fn indexed(source: &str, end: usize, start: usize) -> bool {
+        TagOpeners::new(source).within(end, start, || {})
+    }
+
+    #[test]
+    fn the_opener_index_answers_as_the_scan_did() {
+        let cases = [
+            "a<b>c",
+            "a</b>c",
+            "a<!--x-->c",
+            "a< b",
+            "a<1b",
+            "ab<",
+            "a<",
+            "a<<b",
+            "<",
+            "",
+            "a<B",
+            "x<y<",
+        ];
+        for source in cases {
+            for end in 0..=source.len() + 1 {
+                for start in 0..=source.len() + 2 {
+                    assert_eq!(
+                        indexed(source, end, start),
+                        scanned(source, end, start),
+                        "{source:?} gap {end}..{start}"
+                    );
+                }
+            }
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_opener_index_answers_as_the_scan_did_on_any_bytes(
+            source in "[a-c<>/! 1]{0,24}",
+            end in 0usize..28,
+            start in 0usize..28,
+        ) {
+            proptest::prop_assert_eq!(indexed(&source, end, start), scanned(&source, end, start));
+        }
+
+        /// Multibyte text before and around openers: the gap endpoints are byte offsets and
+        /// often fall inside a code point.
+        #[test]
+        fn the_opener_index_answers_as_the_scan_did_on_multibyte_text(
+            source in "(<|</|<!|a|é|日|😀| |<日|<é){0,16}",
+            end in 0usize..70,
+            start in 0usize..70,
+        ) {
+            proptest::prop_assert_eq!(indexed(&source, end, start), scanned(&source, end, start));
+        }
+    }
+
+    #[test]
+    fn a_gap_too_small_to_hold_an_opener_costs_no_probe() {
+        let index = TagOpeners::new("a<b<b<b<b");
+        let mut probes = 0_usize;
+        // Empty, one-byte and descending gaps, touching and apart.
+        for (end, start) in [(2, 2), (2, 3), (3, 2), (6, 1), (0, 0), (0, 1), (4, 3)] {
+            let found =
+                tag_between_probing(&index, &word((0, end)), &word((start, start + 1)), || {
+                    probes += 1;
+                });
+            assert!(!found, "gap {end}..{start}");
+        }
+        assert_eq!(probes, 0);
+    }
+
+    fn word(src: (usize, usize)) -> Token {
+        Token {
+            kind: TokenKind::Identity,
+            text: "a".to_owned(),
+            src: Span::new(src.0, src.1).unwrap(),
+        }
+    }
+
+    /// One line of `n` pairs that alternate ascending and descending, each ascending pair
+    /// with a gap of `n - 1` bytes that holds no opener. The work is counted in search steps.
+    #[test]
+    fn alternating_tokens_cost_a_search_each_and_no_scan() {
+        let n = 10_000_usize;
+        let openers_after = 1_000;
+        let source = format!("{}{}", "a".repeat(2 * n), "<b".repeat(openers_after));
+        let index = TagOpeners::new(&source);
+        let tokens: Vec<Token> = (0..n)
+            .flat_map(|i| [word((i, i + 1)), word((n + i, n + i + 1))])
+            .collect();
+        let (mut probes, mut scan_bytes) = (0_usize, 0_usize);
+        for pair in tokens.windows(2) {
+            let (before, after) = (&pair[0], &pair[1]);
+            let found = tag_between_probing(&index, before, after, || probes += 1);
+            assert!(!found);
+            if before.src.end() <= after.src.start() {
+                scan_bytes += after.src.start() - before.src.end();
+            }
+        }
+        let pairs = tokens.len();
+        let log = usize::try_from((pairs.ilog2() + 1).max(1)).unwrap();
+        assert!(
+            probes <= 2 * pairs * log,
+            "{probes} probes for {pairs} pairs"
+        );
+        // The old scan read about n * n bytes on this input: the bound is not a given.
+        assert!(scan_bytes >= n * (n - 2), "{scan_bytes} bytes");
     }
 }

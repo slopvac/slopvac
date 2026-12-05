@@ -203,6 +203,23 @@ pub(crate) enum MigrateText {
     #[code("migrate-lint-document-failed")]
     #[text("{label}: {detail}")]
     LintDocumentFailed { label: String, detail: String },
+    /// The root config of the comparison lists synced plugins, which the comparison does not
+    /// load. `file` is the config file that supplied the list.
+    #[code("migrate-lint-plugins-not-loaded")]
+    #[text(
+        "{file}: the comparison does not load the synced plugins that this config lists, so \
+         it is incomplete"
+    )]
+    LintPluginsNotLoaded { file: String },
+    /// A config that the comparison would read for the whole run, the root config or a file
+    /// it extends, is a symlink. Migrate does not follow symlinks, so it cannot read the run
+    /// as lint does. `file` is the symlink.
+    #[code("migrate-lint-config-symlink")]
+    #[text(
+        "{file}: this config is a symlink, which migrate does not follow, so the comparison is \
+         incomplete"
+    )]
+    LintConfigSymlink { file: String },
     /// The removed entries of the rename table are not an array.
     #[code("migrate-rename-removed-not-array")]
     #[text("removed.{key}: expected an array")]
@@ -938,6 +955,34 @@ pub fn io_failed(place: &str, reason: &str) -> (&'static str, String) {
         reason: reason.to_owned(),
     };
     (message.code(), slopvac_messages::render(&message))
+}
+
+/// The lint failure for a comparison whose root config lists synced plugins, which the
+/// comparison does not load, so it cannot read the documents as `slopvac lint` does. `file`
+/// names the config file that supplied the list: the root config or a file it extends. The
+/// text is not escaped, so migrate escapes it at output.
+#[must_use]
+pub fn plugins_not_loaded(file: &str) -> Error {
+    Error::Lint(
+        MigrateText::LintPluginsNotLoaded {
+            file: file.to_owned(),
+        }
+        .to_string(),
+    )
+}
+
+/// The lint failure for a comparison whose root config, or a file that it extends, is a
+/// symlink. Migrate does not follow symlinks, and lint does, so the comparison cannot read the
+/// run as `slopvac lint` does. `file` names the symlink. The text is not escaped, so migrate
+/// escapes it at output.
+#[must_use]
+pub fn config_symlink(file: &str) -> Error {
+    Error::Lint(
+        MigrateText::LintConfigSymlink {
+            file: file.to_owned(),
+        }
+        .to_string(),
+    )
 }
 
 /// `path` with the reason a check refused it, as one `path: reason` message.

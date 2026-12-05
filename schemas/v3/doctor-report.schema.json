@@ -190,6 +190,10 @@
             "code"
           ]
         },
+        "load": {
+          "$ref": "#/$defs/PluginLoad",
+          "description": "Whether the plugin loads as a lint run whose config lists it would load it. Present when the state is `recorded` or `in-place`, and absent otherwise."
+        },
         "state": {
           "description": "`recorded`: installed and intact. `in-place`: a project directory that matches the lock. `changed`: a project directory that differs from the lock. `tampered`: installed but differs from its record. `not-installed`: absent from the store.",
           "enum": [
@@ -297,6 +301,39 @@
       "required": [
         "os",
         "arch"
+      ],
+      "type": "object"
+    },
+    "PluginLoad": {
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "code": {
+          "description": "The code a lint run reports for the refusal, such as `plugin-untrusted`. Null when the plugin loads.",
+          "oneOf": [
+            {
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "description": "`loaded`: the plugin and the plugins it requires load. `refused`: the load refuses it, and `code` says why.",
+          "enum": [
+            "loaded",
+            "refused"
+          ],
+          "x-slopvac-extensible": true
+        }
+      },
+      "required": [
+        "status",
+        "code"
       ],
       "type": "object"
     },
@@ -477,7 +514,7 @@
       "$ref": "#/$defs/Offline"
     },
     "ok": {
-      "description": "True when nothing needs attention: configuration is valid, the lockfile parses, no plugin is tampered and the trust store is readable. The exit code is 0 when true and 2 when false. An available update, a missing lockfile or an empty trust store do not make it false.",
+      "description": "True when nothing needs attention: configuration is valid, the lockfile parses, no plugin is tampered, every installed plugin loads or only awaits `plugins trust`, and the trust store is readable. The exit code is 0 when true and 2 when false. An available update, a missing lockfile, an empty trust store or a plugin that awaits trust do not make it false.",
       "type": "boolean"
     },
     "platform": {

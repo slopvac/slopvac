@@ -1,0 +1,626 @@
+//! The lock provenance floor: `sync` and `trust` refuse a lock entry that drops the verified
+//! signature of an id or changes its source kind, registry or namespace, unless the user passes
+//! `--allow-provenance-downgrade` (plugins.md, section 7; threat model TM-95 and TM-96).
+
+use super::*;
+use slopvac_plugins::provenance::{Floor, ProvenanceStore};
+
+/// The first-party key policy that verifies artifacts signed by the primary test key.
+fn first_party() -> KeyPolicy {
+    KeyPolicy {
+        first_party: vec![signed_fixture::Key::primary().public()],
+        ..KeyPolicy::default()
+    }
+}
+
+/// The data plugin `style` 1.0.0, signed in the first-party namespace and cached as a sync
+/// leaves it, and its lock entry.
+fn cached_signed_style(f: &Fixture) -> String {
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
+    let p = signed_fixture::publish(
+        &signed_fixture::Key::primary(),
+        "slopvac",
+        "style",
+        "1.0.0",
+        NOT_BEFORE,
+        &[
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("rules.yml", b"a: b\n"),
+        ],
+    );
+    p.cache_into(&f.cache());
+    format!(
+        "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"oci://r.example/slopvac/style:1.0.0\"\ndigest = \"{}\"\n\n\
+         [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{NOT_BEFORE}\"\n",
+        p.digest, p.key_id
+    )
+}
+
+fn floors(f: &Fixture) -> Vec<Floor> {
+    ProvenanceStore::open(f.state()).floors().unwrap()
+}
+
+/// A fixture whose `style` was synced from its signed entry, which set its floor, and that
+/// entry.
+fn synced_signed_style() -> (Fixture, String) {
+    let f = Fixture::new();
+    let signed = cached_signed_style(&f);
+    f.write_lock(std::slice::from_ref(&signed));
+    let ran = f.run(&["sync"], false, |s| s.policy(first_party()));
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    (f, signed)
+}
+
+#[test]
+fn a_verified_sync_records_the_floor_of_the_signed_entry_in_a_private_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let (f, _) = synced_signed_style();
+    let floors = floors(&f);
+    let key_id = signed_fixture::Key::primary().public().key_id();
+    let project = fs::canonicalize(f.project()).unwrap();
+    let seen: Vec<[&str; 6]> = floors
+        .iter()
+        .map(|fl| {
+            [
+                fl.project.as_str(),
+                fl.id.as_str(),
+                fl.source_kind.as_str(),
+                fl.registry.as_str(),
+                fl.namespace.as_str(),
+                fl.key_id.as_str(),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [[
+            project.to_str().unwrap(),
+            "style",
+            "oci",
+            "r.example",
+            "slopvac",
+            key_id.as_str(),
+        ]]
+    );
+    let mode = fs::metadata(f.state().join("provenance.json"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn sync_refuses_a_lock_that_moves_a_signed_id_to_a_path_source_and_installs_nothing() {
+    let (f, _) = synced_signed_style();
+    let digest = in_place_project(&f);
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
+    let ran = f.run(&["sync"], false, |s| s.policy(first_party()));
+    let err = ran.result.unwrap_err();
+    assert_eq!(err.code(), "lock-provenance-downgrade");
+    assert_eq!(err.exit_code(), 2);
+    assert_eq!(
+        err.to_string(),
+        "`style` was locked from `r.example/slopvac` with a verified signature, and the lock \
+         entry now has a path source; check who changed the lock, then pass \
+         `--allow-provenance-downgrade` to accept it"
+    );
+    assert_eq!(ran.out, "");
+    assert_eq!(floors(&f).len(), 1);
+}
+
+#[test]
+fn sync_refuses_a_lock_entry_that_drops_the_signature_before_it_reports_sync_unsigned() {
+    let (f, signed) = synced_signed_style();
+    let unsigned = signed
+        .split("\n[plugins.signature]")
+        .next()
+        .unwrap()
+        .to_owned();
+    f.write_lock(&[unsigned]);
+    let err = f
+        .run(&["sync"], false, |s| s.policy(first_party()))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "lock-provenance-downgrade");
+    assert!(
+        err.to_string()
+            .contains("and the lock entry now records no signature;"),
+        "{err}"
+    );
+
+    // The flag waives the floor only: an OCI entry still needs its signature.
+    let err = f
+        .run(&["sync", "--allow-provenance-downgrade"], false, |s| {
+            s.policy(first_party())
+        })
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "sync-unsigned");
+    assert_eq!(floors(&f).len(), 1);
+}
+
+#[test]
+fn sync_refuses_a_lock_entry_that_names_another_namespace() {
+    let (f, signed) = synced_signed_style();
+    f.write_lock(&[signed.replace("r.example/slopvac/", "r.example/acme/")]);
+    let err = f
+        .run(&["sync"], false, |s| s.policy(first_party()))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "lock-provenance-downgrade");
+    assert!(
+        err.to_string()
+            .contains("and the lock entry now names `r.example/acme`;"),
+        "{err}"
+    );
+}
+
+#[test]
+fn sync_with_the_flag_accepts_the_change_and_clears_the_floor() {
+    let (f, _) = synced_signed_style();
+    let digest = in_place_project(&f);
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
+    let ran = f.run(&["sync", "--allow-provenance-downgrade"], false, |s| {
+        s.policy(first_party())
+    });
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(
+        ran.out.starts_with("style 1.0.0: in place\n"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(floors(&f), Vec::<Floor>::new());
+
+    // The floor is gone, so the next sync needs no flag.
+    let ran = f.run(&["sync"], false, |s| s.policy(first_party()));
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+}
+
+#[test]
+fn a_floor_binds_only_the_project_that_set_it() {
+    let (f, _) = synced_signed_style();
+    let other = f.base.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let digest = in_place_project(&f);
+    let text = format!(
+        "schema_version = 3\n{}",
+        path_entry("style", "1.0.0", "plugins/style", &digest)
+    );
+    let lock = slopvac_plugins::lock::Lockfile::parse(&text).unwrap();
+    ProvenanceStore::open(f.state())
+        .check(&other, lock.packs(), false)
+        .unwrap();
+}
+
+/// Record the floor that the signed code plugin `fake` sets in the fixture's project, as a
+/// verified sync of it does.
+fn floor_for_signed_fake(f: &Fixture) {
+    let p = signed_fixture::publish_as(
+        signed_fixture::CODE_TYPE,
+        &signed_fixture::Key::primary(),
+        "slopvac",
+        "fake",
+        "1.0.0",
+        NOT_BEFORE,
+        &[("slopvac-plugin.toml", b"x")],
+    );
+    let text = format!("schema_version = 3\n{}", signed_oci_entry(&p));
+    let lock = slopvac_plugins::lock::Lockfile::parse(&text).unwrap();
+    ProvenanceStore::open(f.state())
+        .record(&f.project(), lock.packs(), false)
+        .unwrap();
+}
+
+#[test]
+fn trust_refuses_a_lock_that_moves_a_signed_id_to_a_git_source_and_records_nothing() {
+    let f = Fixture::new();
+    floor_for_signed_fake(&f);
+    f.write_lock(&[code_path_entry(
+        "fake",
+        &format!("git+https://example.invalid/acme/fake.git@{GIT_PIN}"),
+        OTHER_HASH,
+    )]);
+    let err = f
+        .run(&["trust", "fake"], false, with_loader(&f))
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "lock-provenance-downgrade");
+    assert!(
+        err.to_string()
+            .contains("and the lock entry now has a git source;"),
+        "{err}"
+    );
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+#[test]
+fn trust_with_the_flag_records_trust_for_the_changed_entry_and_keeps_the_floor() {
+    let f = Fixture::new();
+    floor_for_signed_fake(&f);
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    let ran = f.run(
+        &["trust", "fake", "--allow-provenance-downgrade"],
+        false,
+        with_loader(&f),
+    );
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert!(
+        provenance_line(&ran.out).ends_with("; unsigned"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 1);
+    // Only sync and update write the record.
+    assert_eq!(floors(&f).len(), 1);
+}
+
+#[test]
+fn a_record_that_is_not_json_stops_sync_with_the_store_code_and_quotes_nothing_from_it() {
+    let f = Fixture::new();
+    let path = f.state().join("provenance.json");
+    fs::create_dir_all(f.state()).unwrap();
+    fs::write(&path, b"{\"secret-text\": [").unwrap();
+    let digest = in_place_project(&f);
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
+    let err = f.run(&["sync"], false, |s| s).result.unwrap_err();
+    assert_eq!(err.code(), "plugins-store-failed");
+    assert_eq!(
+        err.to_string(),
+        "the provenance record <external>/provenance.json is damaged: it does not hold a valid \
+         provenance record"
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"{\"secret-text\": [");
+}
+
+#[test]
+fn a_record_with_no_floors_field_is_refused_as_incomplete() {
+    let f = Fixture::new();
+    let path = f.state().join("provenance.json");
+    fs::create_dir_all(f.state()).unwrap();
+    fs::write(&path, b"{\"schema_version\": 1}").unwrap();
+    let digest = in_place_project(&f);
+    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
+    let err = f.run(&["sync"], false, |s| s).result.unwrap_err();
+    assert_eq!(err.code(), "plugins-store-failed");
+    assert_eq!(
+        err.to_string(),
+        "the provenance record <external>/provenance.json is damaged: it does not hold a valid \
+         provenance record"
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"{\"schema_version\": 1}");
+}
+
+/// Write a record that does not parse, so any read of it fails.
+fn damage_record(f: &Fixture) {
+    fs::create_dir_all(f.state()).unwrap();
+    fs::write(f.state().join("provenance.json"), b"[").unwrap();
+}
+
+#[test]
+fn sync_with_the_flag_still_refuses_a_damaged_record_before_it_installs_anything() {
+    let f = Fixture::new();
+    let signed = cached_signed_style(&f);
+    f.write_lock(&[signed]);
+    damage_record(&f);
+    let err = f
+        .run(&["sync", "--allow-provenance-downgrade"], false, |s| {
+            s.policy(first_party())
+        })
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-store-failed");
+    let status = f.run(&["status"], false, |s| s.policy(first_party()));
+    assert!(
+        status.out.contains("style 1.0.0 (data): not installed"),
+        "{}",
+        status.out
+    );
+}
+
+#[test]
+fn trust_with_the_flag_still_refuses_a_damaged_record_and_records_nothing() {
+    let f = Fixture::new();
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    damage_record(&f);
+    let err = f
+        .run(
+            &["trust", "fake", "--allow-provenance-downgrade"],
+            false,
+            with_loader(&f),
+        )
+        .result
+        .unwrap_err();
+    assert_eq!(err.code(), "plugins-store-failed");
+    assert_eq!(TrustStore::open(f.state()).records().unwrap().len(), 0);
+}
+
+/// A registry with the signed `acme/style` 1.2.0 and 1.3.0, the lock entry of 1.2.0 from it, and
+/// the key policy that pins the signing key for it.
+struct AcmeStyle {
+    server: Server,
+    entry: String,
+    policy: KeyPolicy,
+}
+
+impl AcmeStyle {
+    fn new(f: &Fixture) -> Self {
+        let key = signed_fixture::Key::primary();
+        let pack: &[u8] = b"id = \"style\"\n";
+        let release = |version: &str, not_before: &str| {
+            let manifest = common::plugin_manifest("style", version, "data");
+            signed_fixture::publish(
+                &key,
+                "acme",
+                "style",
+                version,
+                not_before,
+                &[
+                    ("pack.toml", pack),
+                    ("slopvac-plugin.toml", manifest.as_bytes()),
+                ],
+            )
+        };
+        let v120 = release("1.2.0", NOT_BEFORE);
+        let v130 = release("1.3.0", "2026-11-05T00:00:00Z");
+        let entry = format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.2.0\"\nslopvac_api = 1\n\
+             source = \"oci://{{reg}}/acme/style:1.2.0\"\ndigest = \"{}\"\n\n\
+             [plugins.signature]\nkey_id = \"{}\"\nnot_before = \"{NOT_BEFORE}\"\n",
+            v120.digest, v120.key_id
+        );
+        let server = signed_registry(vec![("1.2.0", v120), ("1.3.0", v130)]);
+        let reg = server.registry();
+        let file = f.key_file(
+            "acme.pub",
+            &format!(
+                "untrusted comment: test key\n{}\n",
+                key.public().to_base64()
+            ),
+        );
+        let fp = key.public().fingerprint();
+        let pinned = f.run(
+            &["pin", "acme", &fp, "--key", &file, "--registry", &reg],
+            false,
+            |s| s,
+        );
+        assert_eq!(pinned.result.unwrap(), 0, "{}", pinned.out);
+        let policy = KeyPolicy {
+            pinned: TrustStore::open(f.state()).pinned_map().unwrap(),
+            ..KeyPolicy::default()
+        };
+        Self {
+            entry: entry.replace("{reg}", &reg),
+            server,
+            policy,
+        }
+    }
+
+    fn registry(&self) -> String {
+        self.server.registry()
+    }
+
+    fn run_update(&self, f: &Fixture, args: &[&str], fault: bool) -> Ran {
+        let policy = self.policy.clone();
+        f.run(args, true, move |s| {
+            let s = s.range("style", "^1.2").policy(policy);
+            if fault { s.lock_write_fault() } else { s }
+        })
+    }
+}
+
+/// Record a floor for `style` in the fixture's project from `namespace` on `registry`, as an
+/// earlier verified sync of an entry from there would.
+fn floor_for_style_from(f: &Fixture, registry: &str, namespace: &str) {
+    let text = format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+         slopvac_api = 1\nsource = \"oci://{registry}/{namespace}/style:1.0.0\"\n\
+         digest = \"{OTHER_HASH}\"\n\n\
+         [plugins.signature]\nkey_id = \"ABCDEF0123456789\"\nnot_before = \"{NOT_BEFORE}\"\n"
+    );
+    let lock = slopvac_plugins::lock::Lockfile::parse(&text).unwrap();
+    ProvenanceStore::open(f.state())
+        .record(&f.project(), lock.packs(), false)
+        .unwrap();
+}
+
+fn origins(f: &Fixture) -> Vec<(String, String, String)> {
+    floors(f)
+        .into_iter()
+        .map(|fl| (fl.id, fl.registry, fl.namespace))
+        .collect()
+}
+
+fn lock_bytes(f: &Fixture) -> Vec<u8> {
+    fs::read(f.project().join(".slopvac/plugins.lock")).unwrap()
+}
+
+#[test]
+fn update_refuses_a_lock_whose_origin_differs_from_the_floor_and_changes_nothing() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    let reg = acme.registry();
+    floor_for_style_from(&f, &reg, "slopvac");
+    f.write_lock(std::slice::from_ref(&acme.entry));
+    let lock = lock_bytes(&f);
+
+    let err = acme.run_update(&f, &["update"], false).result.unwrap_err();
+
+    assert_eq!(err.code(), "lock-provenance-downgrade");
+    assert!(
+        err.to_string()
+            .contains(&format!("and the lock entry now names `{reg}/acme`;")),
+        "{err}"
+    );
+    assert_eq!(lock_bytes(&f), lock);
+    assert_eq!(
+        origins(&f),
+        [("style".to_owned(), reg, "slopvac".to_owned())]
+    );
+}
+
+#[test]
+fn update_with_the_flag_moves_the_lock_and_the_floor_to_the_new_origin() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    let reg = acme.registry();
+    floor_for_style_from(&f, &reg, "slopvac");
+    f.write_lock(std::slice::from_ref(&acme.entry));
+
+    let ran = acme.run_update(&f, &["update", "--allow-provenance-downgrade"], false);
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let lock = slopvac_plugins::lock::read_project_lock(&f.project(), false).unwrap();
+    let style = lock.get(&"style".parse().unwrap()).unwrap();
+    assert_eq!(style.version.to_string(), "1.3.0");
+    assert_eq!(origins(&f), [("style".to_owned(), reg, "acme".to_owned())]);
+}
+
+#[test]
+fn update_records_the_floor_before_it_writes_the_lock() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    let reg = acme.registry();
+    f.write_lock(std::slice::from_ref(&acme.entry));
+    let lock = lock_bytes(&f);
+
+    let err = acme.run_update(&f, &["update"], true).result.unwrap_err();
+
+    assert_eq!(err.code(), "update-failed");
+    assert_eq!(lock_bytes(&f), lock);
+    assert_eq!(
+        origins(&f),
+        [("style".to_owned(), reg.clone(), "acme".to_owned())]
+    );
+
+    // A retry writes the lock, and the floor stays.
+    let ran = acme.run_update(&f, &["update"], false);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(origins(&f), [("style".to_owned(), reg, "acme".to_owned())]);
+    assert_eq!(pending(&f), [false]);
+}
+
+/// Whether each floor still marks a successor that update recorded before its lock write.
+fn pending(f: &Fixture) -> Vec<bool> {
+    floors(f).iter().map(|fl| fl.pending.is_some()).collect()
+}
+
+impl AcmeStyle {
+    /// The lock entry of 1.2.0 with no signature, as a lock that predates signing holds it.
+    fn unsigned_entry(&self) -> String {
+        let (unsigned, _) = self.entry.split_once("\n[plugins.signature]").unwrap();
+        format!("{unsigned}\n")
+    }
+}
+
+#[test]
+fn an_update_from_an_unsigned_entry_whose_lock_write_failed_completes_on_a_plain_retry() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    let reg = acme.registry();
+    f.write_lock(&[acme.unsigned_entry()]);
+    let lock = lock_bytes(&f);
+
+    let err = acme.run_update(&f, &["update"], true).result.unwrap_err();
+
+    assert_eq!(err.code(), "update-failed");
+    assert_eq!(lock_bytes(&f), lock);
+    assert_eq!(
+        origins(&f),
+        [("style".to_owned(), reg.clone(), "acme".to_owned())]
+    );
+    assert_eq!(pending(&f), [true]);
+
+    // The retry resolves to the successor that the floor marks, so it completes.
+    let ran = acme.run_update(&f, &["update"], false);
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let lock = slopvac_plugins::lock::read_project_lock(&f.project(), false).unwrap();
+    let style = lock.get(&"style".parse().unwrap()).unwrap();
+    assert_eq!(style.version.to_string(), "1.3.0");
+    assert!(style.signature.is_some());
+    assert_eq!(origins(&f), [("style".to_owned(), reg, "acme".to_owned())]);
+    assert_eq!(pending(&f), [false]);
+}
+
+#[test]
+fn a_retry_that_resolves_to_another_entry_than_the_pending_successor_is_refused() {
+    let f = Fixture::new();
+    let acme = AcmeStyle::new(&f);
+    f.write_lock(&[acme.unsigned_entry()]);
+    let err = acme.run_update(&f, &["update"], true).result.unwrap_err();
+    assert_eq!(err.code(), "update-failed");
+
+    // The lock now names another namespace, so the retry cannot land on the marked successor.
+    let elsewhere = acme
+        .unsigned_entry()
+        .replace("/acme/style:", "/other/style:");
+    f.write_lock(std::slice::from_ref(&elsewhere));
+    let lock = lock_bytes(&f);
+    let err = acme.run_update(&f, &["update"], false).result.unwrap_err();
+
+    assert_eq!(err.code(), "lock-provenance-downgrade");
+    assert_eq!(lock_bytes(&f), lock);
+    assert_eq!(pending(&f), [true]);
+}
+
+#[test]
+fn a_sync_waits_for_another_sync_from_its_check_to_its_record_and_then_meets_its_floor() {
+    use slopvac_plugins::provenance::ProvenanceHooks;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    let f = Fixture::new();
+    let signed = cached_signed_style(&f);
+    f.write_lock(std::slice::from_ref(&signed));
+    let moved = signed.replace("/slopvac/style:", "/acme/style:");
+    let (checked_tx, checked_rx) = mpsc::channel::<()>();
+    let (waiting_tx, waiting_rx) = mpsc::channel::<()>();
+    let waiting_rx = Mutex::new(waiting_rx);
+    // The first sync stops after its check until the second sync finds the guard held. The
+    // timeout only ends the wait when no guard spans the check and the record.
+    let first = ProvenanceHooks {
+        checked: Some(Arc::new(move || {
+            checked_tx.send(()).unwrap();
+            let _ = waiting_rx
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
+        })),
+        waiting: None,
+        clearing: None,
+    };
+    let second = ProvenanceHooks {
+        checked: None,
+        waiting: Some(Arc::new(move || {
+            let _ = waiting_tx.send(());
+        })),
+        clearing: None,
+    };
+
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(|| {
+            f.run(&["sync"], false, |st| {
+                st.policy(first_party()).provenance_hooks(first)
+            })
+        });
+        checked_rx.recv_timeout(Duration::from_secs(60)).unwrap();
+        f.write_lock(std::slice::from_ref(&moved));
+        let b = s.spawn(|| {
+            f.run(&["sync"], false, |st| {
+                st.policy(first_party()).provenance_hooks(second)
+            })
+        });
+        (a.join().unwrap(), b.join().unwrap())
+    });
+
+    assert_eq!(a.result.unwrap(), 0, "{}", a.out);
+    assert_eq!(b.result.unwrap_err().code(), "lock-provenance-downgrade");
+    assert_eq!(
+        origins(&f),
+        [(
+            "style".to_owned(),
+            "r.example".to_owned(),
+            "slopvac".to_owned()
+        )]
+    );
+}

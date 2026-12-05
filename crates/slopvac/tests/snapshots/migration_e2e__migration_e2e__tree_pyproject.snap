@@ -47,6 +47,7 @@ profile = "strict"
 "core:ai-tells-formatting" = { severity = "warning", max_per_100_words = 0.5, weight = 0.8 }
 "core:ai-tells-register" = { severity = "error", max_per_100_words = 0.3, weight = 1.5 }
 "core:ai-tells-structure" = { severity = "error", max_per_100_words = 0.3, weight = 1.5 }
+"core:diagram" = "off"
 "core:docs-discipline" = { severity = "error", max_per_100_words = 0.2, weight = 1.2 }
 "core:orwell" = { severity = "error", max_per_100_words = 0.4, weight = 1.5 }
 "core:prose-agency" = { severity = "error", max_per_100_words = 0.4, weight = 1.2 }
@@ -66,6 +67,7 @@ profile = "strict"
 "core:ste-sentences" = { severity = "error", max_per_100_words = 0.5, weight = 1.5 }
 "core:ste-verbs" = { severity = "error", max_per_100_words = 0.4, weight = 1.2 }
 "core:ste-words" = { severity = "error", max_per_100_words = 0.5, weight = 1.2 }
+"core:terms" = "off"
 
 [overrides.rules]
 "core:ai-tells-agentic.formulaic-universal-heading" = "warning"

@@ -30,7 +30,7 @@ pub struct SearchHit<'a> {
     pub score: u32,
 }
 
-fn tokens(query: &str) -> Vec<String> {
+pub(super) fn tokens(query: &str) -> Vec<String> {
     query
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -55,7 +55,7 @@ fn score_token(token: &str, id: &str, name: &str, description: &str) -> Option<u
     }
 }
 
-fn score(entry: &IndexEntry, tokens: &[String]) -> Option<u32> {
+pub(super) fn score(entry: &IndexEntry, tokens: &[String]) -> Option<u32> {
     let name = entry.name.to_lowercase();
     let description = entry.description.to_lowercase();
     let mut total = 0;

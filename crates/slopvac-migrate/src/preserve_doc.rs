@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use slopvac_model::RESERVED_ID;
 use toml_edit::{
     Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value, value,
 };
@@ -55,10 +56,14 @@ impl Ctx<'_> {
         self.renames.rule(qid).unwrap_or_else(|| qid.to_owned())
     }
 
+    /// The 3.0 name of category `name`. A category that 3.0 added, such as `terms`, has no
+    /// 2.x name, and only the bundled 2.x data can name one (an authored unknown name is
+    /// dropped), so it is the core category of that id. The name is qualified, because a bare
+    /// one is ambiguous when a plugin ships a category of the same id.
     fn category(&self, name: &str) -> String {
         self.renames
             .category(name)
-            .unwrap_or_else(|| name.to_owned())
+            .unwrap_or_else(|| format!("{RESERVED_ID}:{name}"))
     }
 }
 

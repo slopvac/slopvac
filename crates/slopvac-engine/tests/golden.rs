@@ -41,6 +41,7 @@ mod common;
 
 use common::{core_set, legacy_engine, legacy_settings, read_json, root};
 
+use frontmatter_spans::{LineCol, LineIndex};
 use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_comments::Language;
@@ -160,9 +161,26 @@ fn lint(engine: &Engine, entry: &Entry) -> Option<Value> {
     ))
 }
 
+/// The byte offset of a 1-based `line` and `column`. `LineIndex` owns the coordinate rules
+/// (a leading BOM is not a column), so the offset is the char boundary it maps to that
+/// position. The BOM bytes all clamp to 1:1, so the last match is the one after the BOM.
+fn point_offset(text: &str, line: usize, column: usize) -> usize {
+    let index = LineIndex::new(text);
+    let want = LineCol { line, column };
+    text.char_indices()
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .rfind(|&at| index.line_col(at) == want)
+        .unwrap_or_else(|| panic!("no offset in the text is at {line}:{column}"))
+}
+
 /// Reduce a document to the golden projection (`project_document`).
 fn project(doc: &Document, text: &str) -> Value {
-    let mut value = serde_json::to_value(doc).unwrap();
+    project_value(serde_json::to_value(doc).unwrap(), text)
+}
+
+/// [`project`] over the serialized document.
+fn project_value(mut value: Value, text: &str) -> Value {
     for f in value["findings"].as_array_mut().unwrap() {
         let object = f.as_object_mut().unwrap();
         // A finding without a range (a metric) is a point: the golden records the byte offset
@@ -172,17 +190,7 @@ fn project(doc: &Document, text: &str) -> Value {
                 usize::try_from(object["line"].as_u64().unwrap()).unwrap(),
                 usize::try_from(object["column"].as_u64().unwrap()).unwrap(),
             );
-            let line_start: usize = text
-                .split_inclusive('\n')
-                .take(line - 1)
-                .map(str::len)
-                .sum();
-            let offset = line_start
-                + text[line_start..]
-                    .chars()
-                    .take(column - 1)
-                    .map(char::len_utf8)
-                    .sum::<usize>();
+            let offset = point_offset(text, line, column);
             object.insert("span".into(), json!({"start": offset, "end": offset}));
             object.insert("end_line".into(), object["line"].clone());
             object.insert("end_column".into(), object["column"].clone());
@@ -555,6 +563,14 @@ fn divergence_path() -> PathBuf {
 /// the recorded one is cased the same way before the comparison. The golden data stays as
 /// recorded.
 ///
+/// The rule is ASCII-only, like `recased` in `scripts/contract/golden.py`: a match with an
+/// ASCII upper-case letter and no ASCII lower-case one upper-cases the ASCII letters of the
+/// replacement, and a match that starts with an ASCII upper-case letter upper-cases the first
+/// character of the replacement if it is ASCII. The goldens hold only ASCII replacement
+/// matches, and Python and Rust ship different Unicode versions, so Unicode-aware casing would
+/// make the two harnesses disagree. A future golden with a non-ASCII match would differ from
+/// the engine's `preserve_case`: a loud false fail, not a false pass.
+///
 /// A run without a `document` is left as it is. A `document` whose `findings` is not an
 /// array is a broken golden file, and the panic names `run`.
 fn recase_replacements(run: &str, want: &mut Value) {
@@ -571,14 +587,18 @@ fn recase_replacements(run: &str, want: &mut Value) {
         ) else {
             continue;
         };
-        let cased = if matched.chars().any(char::is_uppercase)
-            && !matched.chars().any(char::is_lowercase)
+        let cased = if matched.chars().any(|c| c.is_ascii_uppercase())
+            && !matched.chars().any(|c| c.is_ascii_lowercase())
         {
-            replacement.to_uppercase()
-        } else if matched.chars().next().is_some_and(char::is_uppercase) {
+            replacement.to_ascii_uppercase()
+        } else if matched
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase())
+        {
             let mut chars = replacement.chars();
             chars.next().map_or_else(String::new, |first| {
-                first.to_uppercase().chain(chars).collect()
+                first.to_ascii_uppercase().to_string() + chars.as_str()
             })
         } else {
             replacement
@@ -702,6 +722,18 @@ mod golden {
     #[test]
     fn corpus_documents_agree_with_the_golden() {
         check_tier("corpus");
+    }
+
+    /// The `bom` vector of `schemas/v3/conformance/positions/vectors.json`: the BOM keeps its
+    /// three bytes but is not a column, so line 1 column 2 is byte 4 (`H` is at 3, `i` at 4).
+    #[test]
+    fn a_leading_bom_is_not_a_column() {
+        let findings = json!({"findings": [{"line": 1, "column": 2}]});
+        let projected = project_value(findings, "\u{feff}Hi\nyo");
+        assert_eq!(
+            projected["findings"][0]["span"],
+            json!({"start": 4, "end": 4})
+        );
     }
 
     /// Every recorded difference belongs to a run of the suite and has a reason; every reason
@@ -877,6 +909,25 @@ fn the_recorded_replacement_is_cased_like_the_match(
     set_first(&mut got, "replacement", json!(reported));
     recase_replacements("test", &mut want);
     assert_eq!(differences(&want, &got).is_empty(), agrees);
+}
+
+/// Only ASCII letters decide the case: Python and Rust ship different Unicode versions, and
+/// U+16EA0 is upper-case in Unicode 17 but not in 16. The expected cases are written out.
+#[rstest]
+#[case::unicode_17_letter("\u{16EA0}", "begin", "begin")]
+#[case::non_ascii_capital("Ünder", "begin", "begin")]
+#[case::ascii_caps_beside_non_ascii("ÜNDER", "begin", "BEGIN")]
+#[case::non_ascii_replacement_head("Start", "élan", "élan")]
+#[case::non_ascii_replacement_caps("START", "ünder", "üNDER")]
+fn recasing_looks_at_ascii_letters_only(
+    #[case] matched: &str,
+    #[case] replacement: &str,
+    #[case] cased: &str,
+) {
+    let mut want =
+        json!({"document": {"findings": [{"matched_text": matched, "replacement": replacement}]}});
+    recase_replacements("test", &mut want);
+    assert_eq!(want["document"]["findings"][0]["replacement"], json!(cased));
 }
 
 /// A run without a document is left alone, and a normal one is recased.

@@ -230,6 +230,15 @@ impl Env {
 }
 
 #[test]
+fn a_list_verified_against_caller_supplied_roots_gives_no_verified_revocations() {
+    let env = Env::new();
+    let _server = env.warm(env.list(ISSUED, EXPIRES, &[OLD_KEY_ID], &[]));
+    let source = env.offline("2026-11-02T00:00:00Z");
+    assert!(source.cached().unwrap().list.revokes_key(OLD_KEY_ID));
+    assert!(source.verified_cached().is_none());
+}
+
+#[test]
 fn refresh_verifies_and_caches_the_list_for_offline_use() {
     let env = Env::new();
     let digest = Digest::of(b"bad").to_string();
@@ -395,7 +404,7 @@ fn a_newer_list_replaces_the_cache() {
 }
 
 fn wrong_artifact_type(m: &mut Manifest) {
-    m.artifact_type = Some("application/vnd.slopvac.pack.v1".into());
+    m.artifact_type = Some("application/vnd.slopvac.plugin.data.v1".into());
 }
 fn extra_layer(m: &mut Manifest) {
     m.layers
@@ -419,7 +428,10 @@ type Edit = fn(&mut Manifest);
 
 #[test]
 fn a_correctly_signed_list_in_a_malformed_artifact_is_refused_and_the_cache_kept() {
-    assert_ne!(ARTIFACT_TYPE_REVOCATIONS, "application/vnd.slopvac.pack.v1");
+    assert_ne!(
+        ARTIFACT_TYPE_REVOCATIONS,
+        "application/vnd.slopvac.plugin.data.v1"
+    );
     let edits: [(&str, Edit); 5] = [
         ("wrong artifact type", wrong_artifact_type),
         ("extra layer", extra_layer),
@@ -682,6 +694,7 @@ fn install(dir: &Path, manifest: &str, key_id: &str) -> VerifiedPlugin {
         manifest_digest: Some(manifest.into()),
         key_fingerprint: Some("f".repeat(64)),
         key_id: Some(key_id.into()),
+        runtime: Ok(None),
     }
 }
 

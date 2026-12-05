@@ -209,7 +209,7 @@ fn build_writes_a_layout_whose_statement_names_the_plugin_and_the_destination() 
         serde_json::json!([{
             "digest": layers[0]["digest"],
             "size": layers[0]["size"],
-            "mediaType": "application/vnd.slopvac.pack.layer.v1.tar+gzip",
+            "mediaType": "application/vnd.slopvac.plugin.layer.v1.tar+gzip",
         }])
     );
     let layer = blob(&layout, layers[0]["digest"].as_str().unwrap());

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use serde_json::json;
 use slopvac_cli::summary::summarize;
 use slopvac_engine::{Engine, Input, Settings};
-use slopvac_model::{GenreId, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// A rule set of `plugin` with the category `style` and one rule that flags `token`.
@@ -30,7 +30,7 @@ fn a_shared_bare_category_id_stays_two_rows_in_the_summary() -> Result<(), Box<d
     let settings = Settings::new(
         NonEmptyString::new("normal")?,
         GenreResult {
-            id: GenreId::new("reference")?,
+            id: GenreRef::new("reference")?,
             source: GenreSource::Default,
             reasons: Vec::new(),
         },

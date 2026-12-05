@@ -17,16 +17,16 @@ mod common;
 
 use std::num::NonZeroUsize;
 
-use common::{corpus, instances, load, patch_layer, published_lint_report, schemas};
+use common::{corpus, instances, integers, load, patch_layer, published_lint_report, schemas};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use serde_json::{Value, json};
 use slopvac_model::{
     AiRegister, AiRegisterSummary, AiSignal, ApiVersion, CategoryId, CategoryName, CategoryScore,
     CategorySummary, ConfigLayer, ConfigSource, ContextTag, Contexts, Density, Document, Edit,
-    Extent, Finding, Fix, Gate, GenreId, GenreResult, GenreSource, KebabName, LineCol,
-    NonEmptyString, Notice, NoticeLevel, PackId, Report, RuleId, RuleProvenance, RunSummary,
-    SchemaVersion, Score, Severity, Span,
+    Extent, Finding, Fix, Gate, GenreId, GenreRef, GenreResult, GenreSource, KebabName, LineCol,
+    NonEmptyString, Notice, NoticeLevel, NoticeMessage, PackId, Report, RuleId, RuleProvenance,
+    RunSummary, SchemaVersion, Score, Severity, Span,
 };
 
 /// Invalid report fixtures whose only defect is an unknown member. Consumers ignore unknown
@@ -38,8 +38,9 @@ const IGNORED_MEMBER_ONLY: &[&str] = &[
     "finding-origin-range-extension-key.json",
 ];
 
-/// The common fixtures that have a Rust type. `PluginId` has none in this crate: the plugin
-/// lock and index readers and the config validator enforce it, and their own tests cover it.
+/// The common fixtures that have a Rust type. `ExternalPluginId` has none in this crate: the
+/// plugin lock and index readers and the config validator enforce it, and their own tests
+/// cover it.
 fn typed_common_instances(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     instances(dir)
         .into_iter()
@@ -47,7 +48,7 @@ fn typed_common_instances(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
             !p.file_name()
                 .unwrap()
                 .to_string_lossy()
-                .starts_with("PluginId--")
+                .starts_with("ExternalPluginId--")
         })
         .collect()
 }
@@ -59,7 +60,7 @@ fn decodes_as(name: &str, value: &Value) -> bool {
         "Span" => serde_json::from_value::<Span>(v).is_ok(),
         "LineCol" => serde_json::from_value::<LineCol>(v).is_ok(),
         "Edit" => serde_json::from_value::<Edit>(v).is_ok(),
-        "PackId" => serde_json::from_value::<PackId>(v).is_ok(),
+        "PluginId" => serde_json::from_value::<PackId>(v).is_ok(),
         "RuleId" => serde_json::from_value::<RuleId>(v).is_ok(),
         "Severity" => serde_json::from_value::<Severity>(v).is_ok(),
         "RuleProvenance" => serde_json::from_value::<RuleProvenance>(v).is_ok(),
@@ -145,9 +146,10 @@ fn every_valid_report_fixture_decodes_and_reserializes_schema_valid() {
             "{} re-serialized invalid",
             path.display()
         );
-        // `origin` must survive the round trip exactly, not just stay schema-valid.
+        // `origin` must survive the round trip exactly, not just stay schema-valid. A whole
+        // number the fixture writes as `6.0` comes back as `6`, the same number.
         assert_eq!(
-            origins(&value),
+            origins(&integers(&value)),
             origins(&out),
             "{} lost or changed an origin",
             path.display()
@@ -427,7 +429,7 @@ fn built_report(p: &Params) -> Report {
             path: NonEmptyString::new("a.md").unwrap(),
             profile: NonEmptyString::new("strict").unwrap(),
             genre: GenreResult {
-                id: GenreId::new("internal").unwrap(),
+                id: GenreRef::new("internal").unwrap(),
                 source: GenreSource::Detected,
                 reasons: vec![slopvac_model::GenreReason {
                     signal: KebabName::new("path-glob").unwrap(),
@@ -464,13 +466,13 @@ fn built_report(p: &Params) -> Report {
             per_100_words: density,
             score,
             gate,
-            unchecked: vec![Notice {
-                code: KebabName::new("vale-not-found").unwrap(),
-                level: NoticeLevel::Info,
-                message: NonEmptyString::new("n").unwrap(),
-                path: None,
-                data: serde_json::Map::new(),
-            }],
+            unchecked: vec![Notice::from_catalog(
+                NoticeLevel::Info,
+                NoticeMessage::new(
+                    KebabName::new("vale-not-found").unwrap(),
+                    NonEmptyString::new("n").unwrap(),
+                ),
+            )],
             ai_register: register,
             prose: summary(density, count),
         }],

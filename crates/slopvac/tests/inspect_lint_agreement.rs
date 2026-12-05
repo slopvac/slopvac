@@ -1458,9 +1458,10 @@ fn every_level_and_its_source_follow_the_shift_the_floor_and_the_entry(
         (Credit::Entry, Some(f)) => {
             f.starts_with("project ") && !f.contains("severity_shift") && f.ends_with(&at(entry))
         }
-        (Credit::Inherited, Some(f)) => {
-            f.starts_with(&format!("style preset:{}:", style.expect("a style row")))
-        }
+        (Credit::Inherited, Some(f)) => f.starts_with(&format!(
+            "style plugin:core/styles/{}.toml:",
+            style.expect("a style row")
+        )),
         _ => false,
     };
     assert!(

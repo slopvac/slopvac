@@ -26,7 +26,7 @@ fn rejects<T: DeserializeOwned>(file: &str) {
 
 #[test]
 fn pack_id_rejects_uppercase() {
-    rejects::<PackId>("PackId--uppercase.json");
+    rejects::<PackId>("PluginId--uppercase.json");
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn api_version_rejects_zero_and_strings() {
 
 #[test]
 fn accepted_corpus_values_decode() {
-    let pack: PackId = serde_json::from_value(corpus("valid", "PackId--core.json")).unwrap();
+    let pack: PackId = serde_json::from_value(corpus("valid", "PluginId--core.json")).unwrap();
     assert_eq!(pack.as_str(), "core");
     let api: ApiVersion = serde_json::from_value(corpus("valid", "ApiVersion--one.json")).unwrap();
     assert_eq!(api.get(), 1);

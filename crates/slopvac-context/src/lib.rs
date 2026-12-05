@@ -35,9 +35,9 @@ pub use cli::{DeclaredGenres, command, render, run};
 pub use declarative::{DeclarativeTagger, Matcher, TaggerSpec, Unit};
 pub use declared::{DeclaredContextTagger, context_hint};
 pub use genre::{
-    Budget, CategorySettings, CategoryTable, DeclaredGenre, Detect, GenreAssignment, GenreRegistry,
-    GenreResult, GenreSource, GenreSpec, NoBudget, Profile, Reason, ResolveOptions, RuleLevel,
-    Scalar, Signal, SignalKind, parse_genres,
+    Budget, CategorySettings, CategoryTable, CompiledGenre, DeclaredGenre, Detect, GenreAssignment,
+    GenreRegistry, GenreResult, GenreSource, GenreSpec, NoBudget, Profile, Reason, ResolveOptions,
+    RuleLevel, Scalar, Signal, SignalKind, parse_genres,
 };
 pub use messages::{GenreSchemaError, message_entries};
 pub use mixed::mixed_types_entry;

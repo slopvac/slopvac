@@ -21,6 +21,10 @@ pub const SLUG: &str = r"^[a-z][a-z0-9-]*(?![\s\S])";
 /// `<plugin>:<category>` for another plugin. A `core:` prefix is not allowed.
 pub(crate) const CATEGORY_NAME: &str = r"^(?!core:)([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\s\S])";
 
+/// A genre as a report names it: `<genre>` for a core genre and `<plugin>:<genre>` for a
+/// plugin's. It is the `Ref` form of `config.schema.json`.
+pub(crate) const GENRE_REF: &str = r"^([a-z][a-z0-9-]*:)?[a-z][a-z0-9-]*(?![\s\S])";
+
 /// Stable kebab-case: lower-case words of letters and digits joined by single hyphens.
 pub const KEBAB: &str = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\s\S])";
 
@@ -189,6 +193,16 @@ fn strip_string_type(schema: &mut Schema) {
 mod tests {
     use super::*;
 
+    /// Run every transform that [`settings`] installs over `value`, as the generator does on
+    /// each schema it writes.
+    fn through_settings(value: Value) -> Value {
+        let mut schema = Schema::try_from(value).unwrap();
+        for transform in &mut settings(Contract::Deserialize).transforms {
+            transform.transform(&mut schema);
+        }
+        schema.to_value()
+    }
+
     fn apply(f: fn(&mut Schema), value: Value) -> Value {
         let mut schema = Schema::try_from(value).unwrap();
         f(&mut schema);
@@ -197,43 +211,42 @@ mod tests {
 
     #[test]
     fn documented_unit_variants_become_a_plain_enum() {
-        let got = apply(
-            plain_enums,
-            json!({"oneOf": [
-                {"type": "string", "const": "a", "description": "A."},
-                {"type": "string", "const": "b"}
-            ]}),
-        );
+        let got = through_settings(json!({"oneOf": [
+            {"type": "string", "const": "a", "description": "A."},
+            {"type": "string", "const": "b"}
+        ]}));
         assert_eq!(got, json!({"enum": ["a", "b"]}));
     }
 
     #[test]
     fn a_one_of_with_a_real_subschema_is_kept() {
         let input = json!({"oneOf": [{"const": "a"}, {"type": "integer"}]});
-        assert_eq!(apply(plain_enums, input.clone()), input);
+        assert_eq!(through_settings(input.clone()), input);
     }
 
     #[test]
     fn rust_number_formats_are_dropped_and_real_formats_kept() {
         assert_eq!(
-            apply(
-                plain_numbers,
-                json!({"type": "integer", "format": "uint", "minimum": 0})
-            ),
+            through_settings(json!({"type": "integer", "format": "uint", "minimum": 0})),
             json!({"type": "integer", "minimum": 0})
         );
         let date = json!({"type": "string", "format": "date-time"});
-        assert_eq!(apply(plain_numbers, date.clone()), date);
+        assert_eq!(through_settings(date.clone()), date);
     }
 
     #[test]
     fn a_wrapped_doc_comment_becomes_one_line_per_paragraph() {
         assert_eq!(
-            apply(
-                one_line_descriptions,
-                json!({"description": "One\nline.\n\nTwo\n  more."})
-            ),
+            through_settings(json!({"description": "One\nline.\n\nTwo\n  more."})),
             json!({"description": "One line.\n\nTwo more."})
+        );
+    }
+
+    #[test]
+    fn the_settings_reach_nested_subschemas() {
+        assert_eq!(
+            through_settings(json!({"properties": {"n": {"type": "integer", "format": "uint8"}}})),
+            json!({"properties": {"n": {"type": "integer"}}})
         );
     }
 

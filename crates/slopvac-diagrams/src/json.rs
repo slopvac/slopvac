@@ -1,6 +1,8 @@
 //! A small JSON reader that keeps the byte range of every string value.
 //!
-//! `serde_json` gives no offsets, and the extractors need them to report spans.
+//! `serde_json` gives no offsets, and the extractors need them to report spans. The reader
+//! keeps no number or `null` value, but it checks their syntax, so a bare token such as
+//! `oops` or `01` anywhere in the text makes it invalid JSON.
 
 use std::ops::Range;
 
@@ -115,10 +117,10 @@ impl Parser<'_> {
                     self.pos += 1;
                 }
                 match &self.src[start..self.pos] {
-                    "" => None,
                     "true" => Some(Json::Bool(true)),
                     "false" => Some(Json::Bool(false)),
-                    _ => Some(Json::Other),
+                    "null" => Some(Json::Other),
+                    token => is_number(token.as_bytes()).then_some(Json::Other),
                 }
             }
         }
@@ -182,6 +184,42 @@ impl Parser<'_> {
     }
 }
 
+/// Whether `token` is a number as RFC 8259 section 6 writes it: an optional minus, an
+/// integer part without a leading zero, an optional fraction and an optional exponent.
+fn is_number(token: &[u8]) -> bool {
+    fn digits(rest: &[u8]) -> (usize, &[u8]) {
+        let n = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+        (n, rest.get(n..).unwrap_or_default())
+    }
+    let rest = token.strip_prefix(b"-").unwrap_or(token);
+    let rest = match rest.split_first() {
+        Some((b'0', tail)) => tail,
+        Some((b'1'..=b'9', _)) => digits(rest).1,
+        _ => return false,
+    };
+    let rest = match rest.strip_prefix(b".") {
+        Some(tail) => match digits(tail) {
+            (0, _) => return false,
+            (_, tail) => tail,
+        },
+        None => rest,
+    };
+    let rest = match rest.strip_prefix(b"e").or_else(|| rest.strip_prefix(b"E")) {
+        Some(tail) => {
+            let tail = tail
+                .strip_prefix(b"+")
+                .or_else(|| tail.strip_prefix(b"-"))
+                .unwrap_or(tail);
+            match digits(tail) {
+                (0, _) => return false,
+                (_, tail) => tail,
+            }
+        }
+        None => rest,
+    };
+    rest.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,5 +253,31 @@ mod tests {
         assert!(parse("{\"a\": ").is_none());
         assert!(parse(&"[".repeat(500)).is_none());
         assert!(parse("{} x").is_none());
+    }
+
+    #[test]
+    fn rejects_a_bare_token_that_is_not_a_literal_or_a_number() {
+        for token in [
+            "oops", "1.2.3", "-", "01", "1.", ".5", "nul", "True", "1e", "+1",
+        ] {
+            let src = format!(r#"{{"a":{token}}}"#);
+            assert!(parse(&src).is_none(), "{src}");
+            assert!(parse(&format!("[{token}]")).is_none(), "[{token}]");
+        }
+    }
+
+    #[test]
+    fn reads_the_literals_and_rfc_8259_numbers() {
+        for token in ["null", "0", "-0", "12", "1e5", "1.5E-3", "-2.25e+10"] {
+            let src = format!(r#"{{"a":{token}}}"#);
+            assert!(
+                matches!(parse(&src).unwrap().get("a"), Some(Json::Other)),
+                "{src}"
+            );
+        }
+        assert!(
+            matches!(parse("[true]"), Some(Json::Arr(v)) if matches!(v[..], [Json::Bool(true)]))
+        );
+        assert!(matches!(parse("false"), Some(Json::Bool(false))));
     }
 }

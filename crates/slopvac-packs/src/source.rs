@@ -20,13 +20,13 @@ const MAX_FILE_BYTES: u64 = slopvac_rules::MAX_RULE_FILE_BYTES;
 #[non_exhaustive]
 pub enum SourceError {
     /// The pack has no such file.
-    #[error("the pack has no file `{}`", slopvac_sanitize::line(.path))]
+    #[error("the plugin has no file `{}`", slopvac_sanitize::line(.path))]
     Missing {
         /// The pack-relative path.
         path: String,
     },
     /// The file exists but could not be read.
-    #[error("cannot read a pack file")]
+    #[error("cannot read a plugin file")]
     Read(#[from] slopvac_fs::Error),
     /// A plugin file is over the file cap. The code and the text are those of `slopvac-rules`.
     #[error("{}", slopvac_rules::LoadErrorKind::TooLarge(*.cap))]
@@ -55,7 +55,7 @@ pub enum SourceError {
     /// The pack holds a link.
     #[error("{}", PackMessage::FileLink { path: slopvac_sanitize::line(.path) })]
     Link {
-        /// The pack-relative path of the link.
+        /// The pack-relative path of the link, or of the listed file whose path runs through one.
         path: String,
     },
     /// The pack holds more entries or levels than a pack may.
@@ -116,6 +116,14 @@ pub trait PackSource {
     /// # Errors
     /// [`SourceError`] when the pack cannot be listed, holds a link or holds too many entries.
     fn files(&self) -> Result<Vec<String>, SourceError>;
+
+    /// The length in bytes of the file at `path`, when the source holds its bytes already, so
+    /// the loader can charge the byte budgets before the file is decoded. `None` by default: the
+    /// loader then charges the decoded text.
+    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+        let _ = path;
+        None
+    }
 }
 
 /// One embedded table of `(path, text)` files.
@@ -196,6 +204,11 @@ impl DirSource {
                     path: rel.to_owned(),
                 },
                 Some(slopvac_fs::InputKind::TooLarge) => SourceError::TooLarge { cap },
+                // A link on the way to the file is the same problem of the pack as a link that
+                // the listing finds.
+                Some(slopvac_fs::InputKind::Symlink) => SourceError::Link {
+                    path: rel.to_owned(),
+                },
                 _ => SourceError::Read(e),
             })?;
         String::from_utf8(bytes).map_err(|e| SourceError::NotText {
@@ -251,6 +264,10 @@ impl PackSource for MemorySource {
 
     fn read_capped(&self, path: &PackPath, cap: u64) -> Result<String, SourceError> {
         self.text(path.as_str(), cap.min(MAX_FILE_BYTES))
+    }
+
+    fn byte_len(&self, path: &PackPath) -> Option<u64> {
+        self.bytes(path.as_str()).map(|b| b.len() as u64)
     }
 
     fn files(&self) -> Result<Vec<String>, SourceError> {

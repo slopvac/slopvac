@@ -1,0 +1,234 @@
+"""The generated Pydantic models of the SDK (`slopvac_plugin.models`).
+
+The committed `_models.py` must equal what the pinned generator writes for the current schema.
+CI installs the generator, so there the drift check fails instead of skipping when it is missing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import gen_sdk_models
+
+SCHEMAS = ROOT / "schemas" / "v3"
+VALID = SCHEMAS / "conformance" / "plugin-protocol" / "valid"
+IN_CI = bool(os.environ.get("CI"))
+
+
+def schema() -> dict:
+    return json.loads(
+        (SCHEMAS / "plugin-protocol.schema.json").read_text(encoding="utf-8")
+    )
+
+
+def generator_or_skip() -> None:
+    found = gen_sdk_models.installed_version()
+    if found == gen_sdk_models.GENERATOR_VERSION:
+        return
+    reason = (
+        f"datamodel-code-generator=={gen_sdk_models.GENERATOR_VERSION} is not installed "
+        f"(found {found}); install the root dev extra"
+    )
+    if IN_CI:
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
+def models():
+    """The models module. CI installs Pydantic, so there an import failure fails the test."""
+    if IN_CI:
+        import slopvac_plugin.models
+
+        return slopvac_plugin.models
+    return pytest.importorskip("slopvac_plugin.models")
+
+
+def test_the_committed_models_match_the_generated_ones() -> None:
+    generator_or_skip()
+    assert gen_sdk_models.main(["--check"]) == 0
+
+
+def test_the_generator_pin_matches_the_dev_extra_and_ci() -> None:
+    root = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pin = f"datamodel-code-generator=={gen_sdk_models.GENERATOR_VERSION}"
+    assert pin in root["project"]["optional-dependencies"]["dev"]
+    workflow = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+    assert f'"{pin}"' in workflow
+
+
+def test_the_models_extra_requires_pydantic_2_5() -> None:
+    sdk = tomllib.loads(
+        (ROOT / "packages" / "slopvac-plugin" / "pyproject.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert sdk["project"]["optional-dependencies"]["models"] == ["pydantic>=2.5,<3"]
+    assert sdk["project"]["dependencies"] == []
+
+
+def test_every_definition_of_the_schema_has_a_model() -> None:
+    loaded = models()
+    missing = [name for name in schema()["$defs"] if not hasattr(loaded, name)]
+    assert missing == []
+
+
+def params_by_method() -> dict[str, str]:
+    """The params definition that the schema's `Call` names for each method, if it names one."""
+    params = {}
+    for case in schema()["$defs"]["Call"]["allOf"]:
+        ref = case["then"].get("properties", {}).get("params", {}).get("$ref")
+        if ref:
+            params[case["if"]["properties"]["method"]["const"]] = ref.rsplit("/", 1)[1]
+    return params
+
+
+# Valid fixtures that no model checks, each with the reason. Empty: every fixture has a model.
+EXCLUDED: dict[str, str] = {}
+
+
+def checks(file: str, data: object) -> list[tuple[str, object]]:
+    """The definitions a valid corpus document must meet, each with the value to check.
+
+    A file named `<Def>--<case>.json` is an instance of `<Def>`. Any other file is a whole
+    message: it meets the root model, then `Call` with the params definition of its method
+    when the schema names one, or `ErrorResponse`, or `SuccessResponse`.
+    """
+    if "--" in file:
+        return [(file.split("--", 1)[0], data)]
+    if not isinstance(data, dict):
+        return []
+    found: list[tuple[str, object]] = [("SlopvacPluginProtocolV1", data)]
+    if "method" in data:
+        found.append(("Call", data))
+        name = params_by_method().get(data["method"])
+        if name:
+            found.append((name, data["params"]))
+    elif "error" in data:
+        found.append(("ErrorResponse", data))
+    elif "result" in data:
+        found.append(("SuccessResponse", data))
+    else:
+        return []
+    return found
+
+
+VALID_FILES = sorted(path.name for path in VALID.glob("*.json"))
+
+
+def load(file: str) -> object:
+    return json.loads((VALID / file).read_text(encoding="utf-8"))
+
+
+def test_every_valid_fixture_is_checked_or_listed_as_excluded() -> None:
+    assert len(VALID_FILES) == 60
+    unmatched = [f for f in VALID_FILES if f not in EXCLUDED and not checks(f, load(f))]
+    assert unmatched == []
+    assert set(EXCLUDED) <= set(VALID_FILES)
+
+
+def test_the_corpus_covers_results_params_and_envelopes() -> None:
+    names = {name for f in VALID_FILES for name, _ in checks(f, load(f))}
+    assert {
+        "TagResult",
+        "InitializeResult",
+        "TagParams",
+        "BinaryExtractParams",
+        "Call",
+        "ErrorResponse",
+        "SuccessResponse",
+    } <= names
+
+
+@pytest.mark.parametrize("file", VALID_FILES)
+def test_each_valid_corpus_document_meets_its_models(file: str) -> None:
+    if file in EXCLUDED:
+        pytest.skip(EXCLUDED[file])
+    loaded = models()
+    for name, value in checks(file, load(file)):
+        getattr(loaded, name).model_validate(value)
+
+
+@pytest.mark.parametrize("value", ["1", 1.0, True, 0])
+def test_a_request_id_is_not_coerced(value: object) -> None:
+    from pydantic import ValidationError
+
+    loaded = models()
+    with pytest.raises(ValidationError):
+        loaded.RequestId.model_validate(value)
+
+
+def test_a_string_field_does_not_take_a_number() -> None:
+    from pydantic import ValidationError
+
+    loaded = models()
+    error = {"code": -32700, "message": "x", "data": {"slopvac_code": "parse-error"}}
+    loaded.ErrorObject.model_validate(error)
+    with pytest.raises(ValidationError) as caught:
+        loaded.ErrorObject.model_validate({**error, "message": 1})
+    assert [e["loc"] for e in caught.value.errors()] == [("message",)]
+
+
+def test_without_pydantic_the_import_names_the_extra(tmp_path: Path) -> None:
+    # A `pydantic` package that fails to import stands in for one that is not installed.
+    last = import_models_with(tmp_path, "raise ImportError('no pydantic')\n")
+    assert last == (
+        "ImportError: slopvac_plugin.models needs Pydantic 2.5 or later; install the "
+        '`models` extra: pip install "slopvac-plugin[models]"'
+    )
+
+
+@pytest.mark.parametrize("version", ["1.10.13", "2.4.2", "3.0.0"])
+def test_a_pydantic_outside_2_5_to_3_refuses_the_import(
+    tmp_path: Path, version: str
+) -> None:
+    last = import_models_with(tmp_path, f"VERSION = {version!r}\n")
+    assert last == (
+        f"ImportError: slopvac_plugin.models needs Pydantic 2.5 or later in 2.x, found "
+        f'{version}; install the `models` extra: pip install "slopvac-plugin[models]"'
+    )
+
+
+def import_models_with(tmp_path: Path, stand_in: str) -> str:
+    """The last stderr line of importing the models over a stand-in `pydantic` package."""
+    blocker = tmp_path / "pydantic"
+    blocker.mkdir()
+    (blocker / "__init__.py").write_text(stand_in, encoding="utf-8")
+    src = ROOT / "packages" / "slopvac-plugin" / "src"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), str(src)])}
+    done = subprocess.run(
+        [sys.executable, "-c", "import slopvac_plugin.models"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 1
+    return done.stderr.strip().splitlines()[-1]
+
+
+def test_the_core_sdk_imports_without_pydantic(tmp_path: Path) -> None:
+    blocker = tmp_path / "pydantic"
+    blocker.mkdir()
+    (blocker / "__init__.py").write_text(
+        "raise ImportError('no pydantic')\n", encoding="utf-8"
+    )
+    src = ROOT / "packages" / "slopvac-plugin" / "src"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), str(src)])}
+    done = subprocess.run(
+        [sys.executable, "-c", "import slopvac_plugin, slopvac_plugin.plugin"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr

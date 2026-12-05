@@ -339,6 +339,16 @@ def _unchecked(items: list) -> list[str]:
     return [i if isinstance(i, str) else i["message"] for i in items]
 
 
+# Categories that only a 3.x report holds. The 2.x reference cannot ground them, so the
+# projection drops them from the document and summary category lists. Their goldens are
+# separate work (tests/golden/v3/README.md).
+V3_ONLY_CATEGORIES = frozenset({"terms", "diagram"})
+
+
+def _shared_categories(categories: list[dict]) -> list[dict]:
+    return [c for c in categories if c["category"] not in V3_ONLY_CATEGORIES]
+
+
 def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
     if schema_version == 3:
         findings = [_finding_3(f, data) for f in doc["findings"]]
@@ -363,7 +373,9 @@ def project_document(doc: dict, data: bytes, schema_version: int) -> dict:
         "per_100_words": doc["per_100_words"],
         "score": doc["score"],
         "gate": gate,
-        "categories": sorted(doc["categories"], key=lambda c: c["category"]),
+        "categories": sorted(
+            _shared_categories(doc["categories"]), key=lambda c: c["category"]
+        ),
         "unchecked": _unchecked(doc["unchecked"]),
         "ai_register": doc["ai_register"],
         "prose": doc["prose"],
@@ -375,16 +387,20 @@ def project_report(report: dict, exit_code: int, files: dict[str, bytes]) -> dic
     """Reduce a 2.x or v3 report to the fields both can state.
 
     Keys that only 3.0 produces (genre, contexts, config sources, provenance, pack)
-    are outside the projection: the 2.x reference cannot ground them.
+    are outside the projection: the 2.x reference cannot ground them. So are the
+    categories in ``V3_ONLY_CATEGORIES``, in the documents and in the summary.
     """
     version = report["schema_version"]
     documents = sorted(
         (project_document(d, files[d["path"]], version) for d in report["documents"]),
         key=lambda d: d["path"],
     )
+    summary = report["summary"]
+    if "categories" in summary:
+        summary = {**summary, "categories": _shared_categories(summary["categories"])}
     return {
         "exit_code": exit_code,
-        "summary": report["summary"],
+        "summary": summary,
         "documents": documents,
     }
 
@@ -420,9 +436,24 @@ def config_for(mode: str, profile: str, flavor: str, scratch: Path) -> Path:
     return path
 
 
+def incomplete(entry: str | dict) -> bool:
+    """Whether an unchecked entry makes its document incomplete.
+
+    A 2.x entry is a plain string, and 2.x exits 2 on any of them. A 3.x entry is a
+    notice with a level, and it leaves the document complete only when the level is
+    exactly ``"info"``, as for ``comment-rules-not-run`` or ``vocabulary-no-blocklist``
+    (docs/contract/policies.md, section 3.5). A warning, a missing or null level, an
+    unknown string and a non-string all make it incomplete: an entry this harness
+    cannot read must not pass as complete.
+    """
+    if isinstance(entry, str):
+        return True
+    return entry.get("level") != "info"
+
+
 def exit_for(doc: dict) -> int:
     """Exit status of a document alone: 2 when a check did not run, else its gate."""
-    if doc["unchecked"]:
+    if any(incomplete(entry) for entry in doc["unchecked"]):
         return 2
     return 0 if doc["gate"]["passed"] else 1
 
@@ -480,12 +511,18 @@ def run_binary(
                 raise SystemExit(f"{command}: exit {proc.returncode}\n{proc.stderr}")
             report = json.loads(proc.stdout)
             projected = project_report(report, proc.returncode, files)
+            # The projection keeps only the message of an unchecked entry, so the exit
+            # status reads the report's own entries, where a 3.x notice has its level.
+            unchecked = {d["path"]: d["unchecked"] for d in report["documents"]}
             for doc in projected["documents"]:
                 results[names[doc["path"]]] = {
-                    "exit_code": exit_for(doc),
+                    "exit_code": exit_for({**doc, "unchecked": unchecked[doc["path"]]}),
                     "document": doc,
                 }
-            runs[key] = {"exit_code": proc.returncode, "summary": report["summary"]}
+            runs[key] = {
+                "exit_code": proc.returncode,
+                "summary": projected["summary"],
+            }
     return results, runs
 
 
@@ -522,14 +559,56 @@ def deltas_for(mode: str, flavor: str) -> list[dict]:
     """
     if flavor == "2x":
         return []
-    return [
-        d for d in load_deltas() if mode in d.get("modes", DEFAULT_DELTA_MODES)
-    ]
+    return [d for d in load_deltas() if mode in d.get("modes", DEFAULT_DELTA_MODES)]
 
 
 def expected(mode: str, profile: str, input_id: str, flavor: str = "3x") -> dict:
     base = json.loads(golden_path(profile, input_id).read_text(encoding="utf-8"))
-    return apply_deltas(base, profile, input_id, deltas_for(mode, flavor))
+    result = apply_deltas(base, profile, input_id, deltas_for(mode, flavor))
+    if flavor == "3x":
+        recase_replacements(result)
+    return result
+
+
+def _ascii_upper(text: str) -> str:
+    """Upper-case the ASCII letters of ``text`` and leave every other character."""
+    return "".join(c.upper() if "a" <= c <= "z" else c for c in text)
+
+
+def recased(matched: str, replacement: str) -> str:
+    """The replacement in the case of its match, as 2.x cased it when it applied a fix.
+
+    A match with an ASCII upper-case letter and no ASCII lower-case one gives the
+    replacement with its ASCII letters upper-cased, a match that starts with an ASCII
+    upper-case letter gives one whose first character is ASCII upper-cased, and any
+    other match gives the replacement as it is. ``recase_replacements`` in
+    crates/slopvac-engine/tests/golden.rs applies the same rule.
+
+    The rule is ASCII-only on purpose. Python 3.14 ships Unicode 16 case data and the
+    pinned Rust ships Unicode 17, so Unicode-aware casing would make the two harnesses
+    disagree. The recorded goldens hold no non-ASCII match or replacement, so the
+    rule loses nothing today. A future golden with a non-ASCII match would make the
+    harness differ from the engine's own ``preserve_case``: a loud false fail, not a
+    false pass.
+    """
+    ascii_upper = any("A" <= c <= "Z" for c in matched)
+    ascii_lower = any("a" <= c <= "z" for c in matched)
+    if ascii_upper and not ascii_lower:
+        return _ascii_upper(replacement)
+    if matched[:1] and "A" <= matched[0] <= "Z":
+        return _ascii_upper(replacement[:1]) + replacement[1:]
+    return replacement
+
+
+def recase_replacements(result: dict) -> None:
+    """Case each recorded replacement like its match, for a 3.x candidate.
+
+    2.x recorded a substitution's replacement as the rule gives it, and a 3.x binary
+    reports it in its final case. The golden file stays as recorded.
+    """
+    for f in result["document"]["findings"]:
+        if f.get("replacement") is not None:
+            f["replacement"] = recased(f["matched_text"], f["replacement"])
 
 
 def expected_runs(mode: str, profile: str, flavor: str = "3x") -> dict:

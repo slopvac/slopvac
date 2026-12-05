@@ -6,7 +6,10 @@
 )]
 
 use serde_json::{Value, json};
-use slopvac_model::Report;
+use slopvac_model::{
+    AiSignal, CategoryName, ContextTag, Contexts, Extent, Finding, LineCol, NonEmptyString, PackId,
+    Report, RuleId, RuleProvenance, Severity, Span,
+};
 use slopvac_report::{Format, NoSources, RenderError, Sources, render};
 use std::collections::HashMap;
 
@@ -26,9 +29,10 @@ fn report_for(span: Option<(u64, u64)>, coords: [u64; 4], message: &str) -> Repo
     let mut doc = base["documents"][0].clone();
     doc["path"] = json!("t.txt");
     let mut finding = json!({
-        "rule_id": "core:test.rule", "pack": "core", "category": "orwell",
+        "rule_id": "core:test.rule", "plugin": "core", "category": "orwell",
         "severity": "warning", "message": message, "line": coords[0], "column": coords[1],
         "contexts": ["prose"], "ai_signal": "none", "matched_text": "x",
+        "provenance": {"plugin": "core", "version": "3.0.0"},
     });
     if let Some((start, end)) = span {
         finding["span"] = json!({"start": start, "end": end});
@@ -45,6 +49,11 @@ fn report_for(span: Option<(u64, u64)>, coords: [u64; 4], message: &str) -> Repo
 fn out(format: Format, report: &Report, text: &str) -> String {
     let sources: HashMap<String, String> = HashMap::from([("t.txt".into(), text.into())]);
     render(format, report, &sources).unwrap()
+}
+
+/// The first line of rdjsonl output: the finding. The fixture's root notice follows it.
+fn first_line(rdjsonl: &str) -> &str {
+    rdjsonl.lines().next().unwrap()
 }
 
 #[test]
@@ -74,7 +83,8 @@ fn spans_render_as_the_vectors_say() {
         let region = &sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"];
         assert_eq!(region, &f["sarif"], "sarif {id}");
 
-        let rd: Value = serde_json::from_str(out(Format::Rdjsonl, &report, text).trim()).unwrap();
+        let rd: Value =
+            serde_json::from_str(first_line(&out(Format::Rdjsonl, &report, text))).unwrap();
         let range = &rd["location"]["range"];
         assert_eq!(range["start"], f["rdjsonl"]["start"], "rdjsonl start {id}");
         assert_eq!(range["end"], f["rdjsonl"]["end"], "rdjsonl end {id}");
@@ -230,7 +240,7 @@ fn rdjsonl_suggestions_use_byte_columns() {
             .unwrap(),
     );
     let rd: Value =
-        serde_json::from_str(out(Format::Rdjsonl, &report, "a\u{1F600}b\n").trim()).unwrap();
+        serde_json::from_str(first_line(&out(Format::Rdjsonl, &report, "a\u{1F600}b\n"))).unwrap();
     assert_eq!(
         rd["suggestions"][0]["range"],
         json!({"start": {"line": 1, "column": 2}, "end": {"line": 1, "column": 6}})
@@ -263,6 +273,65 @@ fn sarif_validator() -> jsonschema::Validator {
     let schema: Value =
         serde_json::from_str(include_str!("fixtures/sarif-schema-2.1.0.json")).unwrap();
     jsonschema::draft4::new(&schema).expect("official SARIF schema compiles")
+}
+
+/// A one-document report whose one finding is built in code, so no fixture text carries the
+/// plugin key through deserialization: the renderers alone decide which key the output names.
+fn typed_report() -> Report {
+    let mut base = read("conformance/lint-report/valid/multi-document.json");
+    let mut doc = base["documents"][0].clone();
+    doc["path"] = json!("t.txt");
+    doc["findings"] = json!([]);
+    doc["unchecked"] = json!([]);
+    doc["gate"] = json!({"passed": true, "reasons": []});
+    base["documents"] = json!([doc]);
+    let mut report: Report = serde_json::from_value(base).unwrap();
+    let core = PackId::new("core").unwrap();
+    report.documents[0].findings.push(Finding {
+        rule_id: RuleId::new("core:test.rule").unwrap(),
+        pack: core.clone(),
+        category: CategoryName::new("orwell").unwrap(),
+        severity: Severity::Warning,
+        message: NonEmptyString::new("msg").unwrap(),
+        start: LineCol::new(1, 1).unwrap(),
+        extent: Some(Extent {
+            span: Span::new(0, 1).unwrap(),
+            end: LineCol::new(1, 2).unwrap(),
+        }),
+        contexts: Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap(),
+        ai_signal: AiSignal::None,
+        matched_text: "x".into(),
+        fix: None,
+        provenance: Some(RuleProvenance {
+            pack: core,
+            version: Some("3.0.0".into()),
+            source: None,
+        }),
+        origin: None,
+    });
+    report
+}
+
+/// A json finding and its provenance name their plugin under the key `plugin`, never under
+/// the retired key `pack`.
+#[test]
+fn json_names_the_plugin_under_the_key_plugin() {
+    let json: Value = serde_json::from_str(&out(Format::Json, &typed_report(), "x")).unwrap();
+    let finding = &json["documents"][0]["findings"][0];
+    assert_eq!(finding["plugin"], "core", "{finding}");
+    assert_eq!(finding["provenance"]["plugin"], "core", "{finding}");
+    assert!(finding.get("pack").is_none(), "{finding}");
+    assert!(finding["provenance"].get("pack").is_none(), "{finding}");
+}
+
+/// The SARIF rule properties name the rule's plugin under the key `plugin`, never under the
+/// retired key `pack`.
+#[test]
+fn sarif_rule_properties_name_the_plugin_under_the_key_plugin() {
+    let sarif: Value = serde_json::from_str(&out(Format::Sarif, &typed_report(), "x")).unwrap();
+    let properties = &sarif["runs"][0]["tool"]["driver"]["rules"][0]["properties"];
+    assert_eq!(properties["plugin"], "core", "{properties}");
+    assert!(properties.get("pack").is_none(), "{properties}");
 }
 
 #[test]
