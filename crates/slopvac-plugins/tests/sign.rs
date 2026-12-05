@@ -988,11 +988,11 @@ const RELEASE_PUB_FILE: &str = include_str!("../../../keys/slopvac-release.pub")
 #[test]
 fn the_compiled_release_key_has_the_published_key_id() {
     // The key id is bytes 2..10 of the decoded key line, shown little-endian.
-    // Worked out by hand from the base64 line: 6D AC 70 45 DB 4B 91 D9.
+    // Worked out by hand from the base64 line: 0E 4D 88 C6 D6 10 11 78.
     let line = RELEASE_PUB_FILE.lines().nth(1).unwrap();
     let raw = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, line).unwrap();
-    assert_eq!(raw[2..10], [0x6D, 0xAC, 0x70, 0x45, 0xDB, 0x4B, 0x91, 0xD9]);
-    assert_eq!(release_key().unwrap().key_id(), "D9914BDB4570AC6D");
+    assert_eq!(raw[2..10], [0x0E, 0x4D, 0x88, 0xC6, 0xD6, 0x10, 0x11, 0x78]);
+    assert_eq!(release_key().unwrap().key_id(), "781110D6C6884D0E");
 }
 
 const PLUGINS_PUB_FILE: &str = include_str!("../../../keys/slopvac-plugins.pub");

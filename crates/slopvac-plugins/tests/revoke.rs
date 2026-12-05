@@ -128,7 +128,7 @@ fn the_root_can_revoke_the_compiled_plugins_key_by_its_id() {
     let bytes = list_json(ISSUED, EXPIRES, &[id.as_str()], &[]);
     let list = RevocationList::verify(&bytes, &root.sign(&bytes), &[root.public()]).unwrap();
     assert!(list.revokes_key("089DF22CF142CD2B"));
-    assert!(!list.revokes_key("D9914BDB4570AC6D"));
+    assert!(!list.revokes_key("781110D6C6884D0E"));
 }
 
 #[test]
@@ -1329,7 +1329,7 @@ fn the_revocation_root_defaults_to_the_compiled_release_key() {
     let revocations =
         Revocations::with_compiled_root(dir.path(), offline_source(), FETCHED).unwrap();
     let ids: Vec<String> = revocations.roots().iter().map(PublicKey::key_id).collect();
-    assert_eq!(ids, ["D9914BDB4570AC6D"]);
+    assert_eq!(ids, ["781110D6C6884D0E"]);
 }
 
 // ---- The publisher script ----
@@ -1370,7 +1370,7 @@ fn the_plugins_key_is_not_a_revocation_root() {
     let revocations =
         Revocations::with_compiled_root(dir.path(), offline_source(), FETCHED).unwrap();
     let ids: Vec<String> = revocations.roots().iter().map(PublicKey::key_id).collect();
-    assert_eq!(ids, ["D9914BDB4570AC6D"]);
+    assert_eq!(ids, ["781110D6C6884D0E"]);
     assert!(!ids.contains(&plugins_key().unwrap().key_id()));
 }
 
