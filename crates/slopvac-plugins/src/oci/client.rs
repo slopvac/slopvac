@@ -108,6 +108,24 @@ impl Fetched {
     }
 }
 
+/// Refuse a manifest body over [`MAX_MANIFEST_BYTES`], the cap on every manifest that the client
+/// reads or writes. [`Client::push_manifest`] checks a body this way before it sends it, and
+/// `plugins publish` before it sends anything.
+///
+/// # Errors
+/// [`OciError::TooLarge`] for a body over the cap.
+pub(crate) fn manifest_within_cap(body: &[u8]) -> Result<(), OciError> {
+    if body.len() > MAX_MANIFEST_BYTES {
+        return Err(OciError::TooLarge {
+            what: crate::messages::transport::TransportPhrase::OciManifest
+                .as_static()
+                .into(),
+            limit: MAX_MANIFEST_BYTES as u64,
+        });
+    }
+    Ok(())
+}
+
 /// The response's `Content-Type` without parameters, lower-cased.
 fn content_type<T>(resp: &ureq::http::Response<T>) -> Option<String> {
     resp.headers()
@@ -1024,14 +1042,7 @@ impl Client {
         media_type: &str,
         body: &[u8],
     ) -> Result<Digest, OciError> {
-        if body.len() > MAX_MANIFEST_BYTES {
-            return Err(OciError::TooLarge {
-                what: crate::messages::transport::TransportPhrase::OciManifest
-                    .as_static()
-                    .into(),
-                limit: MAX_MANIFEST_BYTES as u64,
-            });
-        }
+        manifest_within_cap(body)?;
         let url = format!(
             "{}/v2/{}/manifests/{}",
             self.base(r),

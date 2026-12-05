@@ -23,8 +23,8 @@ use crate::lock::{PackId, Version};
 use crate::manifest_head::ManifestHead;
 use crate::messages::sync::{self as messages, SyncPhrase, SyncText};
 use crate::oci::{
-    Client, Descriptor, Digest, Index, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_MANIFEST, Manifest,
-    OciError, Reference, Target,
+    self, Client, Descriptor, Digest, Index, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_MANIFEST,
+    Manifest, OciError, Reference, Target,
 };
 use crate::revoke::Revocations;
 use crate::sign::{
@@ -420,7 +420,9 @@ impl Layout {
     /// refuses, [`SyncError::Revoked`] for a revoked key or
     /// artifact, and [`SyncError::Revocation`] for an unusable cached list. A signature over
     /// [`MAX_MINISIG_BYTES`] gives [`SyncError::Sign`] before anything is copied, because sync
-    /// refuses to read it.
+    /// refuses to read it. A signed manifest over [`MAX_MANIFEST_BYTES`] gives
+    /// [`SyncError::Fetch`] with [`OciError::TooLarge`], the refusal of sync's read of it, before
+    /// the signature is checked.
     pub fn verify(
         &self,
         destination: &Reference,
@@ -451,6 +453,12 @@ impl Layout {
             });
         }
         let signed = self.sign(minisig);
+        // Push writes these bytes and sync reads them under one cap, so a manifest that signing
+        // takes over it is refused here, before any blob goes up.
+        oci::manifest_within_cap(&signed.bytes).map_err(|source| SyncError::Fetch {
+            id: id.clone(),
+            source,
+        })?;
         let namespace = self
             .repository
             .repository

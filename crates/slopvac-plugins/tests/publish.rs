@@ -25,7 +25,7 @@ use signed_fixture::Key;
 use slopvac_plugins::author::{self, Subject, Unsigned};
 use slopvac_plugins::lock::Lockfile;
 use slopvac_plugins::oci::{
-    Anonymous, Client, Descriptor, Digest, MEDIA_MANIFEST, OciError, Reference,
+    Anonymous, Client, Descriptor, Digest, MAX_MANIFEST_BYTES, MEDIA_MANIFEST, OciError, Reference,
 };
 use slopvac_plugins::publish::{
     self, Layout, LayoutError, LayoutFault, PushError, Pushed, Verified, VerifyError,
@@ -837,6 +837,52 @@ fn a_manifest_with_two_pack_layers_is_refused() {
         matches!(err, LayoutError::Invalid(LayoutFault::Manifest)),
         "{err:?}"
     );
+}
+
+/// Signing adds the statement and signature descriptors to the manifest, so a manifest one byte
+/// under the cap that sync reads and push writes goes over it once signed. Publish refuses it
+/// before any registry request, as sync would refuse to read it.
+#[test]
+fn a_manifest_that_signing_takes_over_the_cap_is_refused_before_any_request() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        files_layer(),
+        |u| {
+            u.manifest
+                .annotations
+                .insert("pad".to_owned(), String::new());
+            let unpadded = serde_json::to_vec(&u.manifest).unwrap().len();
+            let pad = "x".repeat(MAX_MANIFEST_BYTES - unpadded - 1);
+            u.manifest.annotations.insert("pad".to_owned(), pad);
+        },
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::Fetch {
+                source: OciError::TooLarge { limit, .. },
+                ..
+            }) if limit == MAX_MANIFEST_BYTES as u64
+        ),
+        "{err:?}"
+    );
+    assert_eq!(registry.server.requests().len(), 0);
 }
 
 /// Many large pack layers that the layout does not hold.
