@@ -22,8 +22,16 @@ name: Plugin release
 #   sign-code  plugins): rebuild, compare the statement byte for byte, sign it.
 #   push       GITHUB_TOKEN `packages: write` and no other secret: publish by digest,
 #              set only the version tag, read the tag back. Its outputs (name, version,
-#              digest) are what a later index job consumes.
+#              digest) are what the index jobs consume.
 #   smoke      sync the pushed version into an empty project and check the lock's digest.
+#   index-build  read the published index and the listed plugin tags with a read-only
+#              token, and build the index (docs/contract/plugin-index.md, sections 2 and
+#              5.1) from plugins/*/slopvac-plugin.toml and that snapshot.
+#   index-sign in `plugins-signing`: rebuild from the same snapshot, compare the document
+#              and the statement byte for byte, sign the statement.
+#   index-push GITHUB_TOKEN `packages: write` and no other secret, in the one group
+#              `plugin-index`: push the signed index, then move `latest` only while it
+#              still names the index that index-build read.
 #
 # Never add a pull_request trigger: this workflow signs with the plugins key.
 
@@ -42,6 +50,13 @@ on:
         required: true
         type: boolean
         default: true
+      first_index_publication:
+        description: >-
+          Only for the very first publication of the plugin index: let the index jobs
+          start from no published index. Without it, a missing index fails the run.
+        required: false
+        type: boolean
+        default: false
 
 # Every job declares its own permissions; the default grants none.
 permissions: {}
@@ -53,6 +68,7 @@ permissions: {}
 # same commit, and each dry run has a group of its own and replaces nothing. The group
 # ignores `inputs.tag`: a dispatch from another ref would otherwise land in the named
 # tag's group and replace its pending tag-push run, then be refused by the route.
+# Runs for different tags run at the same time; only index-push shares one fixed group.
 concurrency:
   group: >-
     ${{ format('plugin-release-{0}-{1}', github.ref_name,
@@ -585,3 +601,257 @@ jobs:
           # A second user with empty caches installs from the lockfile alone.
           fresh_user second
           "$bin" plugins sync
+
+  # The first-party index at ghcr.io/slopvac/plugin-index lists every plugin under
+  # plugins/ (docs/contract/plugin-index.md, sections 2 and 5.1). This run's plugin is
+  # listed at its version, and a published index that lists it higher stops the run. Any
+  # other plugin keeps the higher of its version in this commit and in the published
+  # index, because runs for different tags reach these jobs in any order. Every listed
+  # version must have its tag in the registry. The index version is 1.0.<run number>, or
+  # one above the published index's when that is higher.
+  index-build:
+    name: Build the plugin index
+    needs: [route, push]
+    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    env:
+      NAME: ${{ needs.route.outputs.name }}
+      VERSION: ${{ needs.route.outputs.version }}
+      DIGEST: ${{ needs.push.outputs.digest }}
+    steps:
+      # The statement's notBefore. The sign job rebuilds with the same value.
+      - name: Record the start time
+        id: start
+        run: echo "not-before=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Install oras
+        run: bash scripts/install_oras.sh
+
+      # The token reads packages only: the job grants no write.
+      - name: Log in to GHCR
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GH_ACTOR" --password-stdin
+
+      # The published index is verified with keys/slopvac-plugins.pub before its versions
+      # count. Only a clear "manifest not found" for latest means that none is published,
+      # and only a manual run with first_index_publication may go on from there.
+      - name: Read the published index and the listed plugin tags
+        env:
+          NOT_BEFORE: ${{ steps.start.outputs.not-before }}
+          RUN_NUMBER: ${{ github.run_number }}
+          FIRST_INDEX: ${{ inputs.first_index_publication }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$FIRST_INDEX" == "true" ]]; then
+            args+=(--first-publication)
+          fi
+          python3 scripts/plugin_index.py fetch --out "$RUNNER_TEMP/index/snapshot" \
+            --name "$NAME" --version "$VERSION" --digest "$DIGEST" \
+            --run-number "$RUN_NUMBER" --not-before "$NOT_BEFORE" "${args[@]}"
+
+      - name: Build the index
+        id: build
+        run: |
+          set -euo pipefail
+          python3 scripts/plugin_index.py build --snapshot "$RUNNER_TEMP/index/snapshot" \
+            --out "$RUNNER_TEMP/index/layout" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the index
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-index
+          path: ${{ runner.temp }}/index/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The environment holds the plugins key, as for a data plugin. The rebuild reads only the
+  # commit and the snapshot, and checks the published index's signature again.
+  index-sign:
+    name: Sign the plugin index
+    needs: [route, index-build]
+    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: plugins-signing
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.index-build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # The approval can take hours. Sign nothing for a tag that moved meanwhile.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Download the built index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-index
+          path: ${{ runner.temp }}/built
+
+      - name: Rebuild the index
+        run: |
+          set -euo pipefail
+          rebuilt="$(python3 scripts/plugin_index.py build --snapshot "$RUNNER_TEMP/built/snapshot" \
+            --out "$RUNNER_TEMP/rebuilt")"
+          if [[ "$rebuilt" != "version=$VERSION" ]]; then
+            echo "the rebuild gives another index version than the build" >&2
+            exit 1
+          fi
+
+      - name: Require the same index as the build
+        run: |
+          set -euo pipefail
+          cmp -- "$RUNNER_TEMP/built/layout/plugin-index.json" "$RUNNER_TEMP/rebuilt/plugin-index.json"
+          cmp -- "$RUNNER_TEMP/built/layout/statement.json" "$RUNNER_TEMP/rebuilt/statement.json"
+
+      - name: Sign the index statement
+        env:
+          MINISIGN_PLUGINS_SECRET_KEY: ${{ secrets.MINISIGN_PLUGINS_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signature"
+          python3 scripts/plugin_release.py sign-statement "$RUNNER_TEMP/rebuilt/statement.json" \
+            --out "$RUNNER_TEMP/signature/statement.json.minisig" --name plugin-index --version "$VERSION"
+
+      - name: Upload the signature
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-index-signature
+          path: ${{ runner.temp }}/signature/statement.json.minisig
+          if-no-files-found: error
+          retention-days: 7
+
+  # One fixed group, so two runs never push the index at once. GitHub cancels a pending job
+  # when another one joins the group; that run's index-push then needs a re-run.
+  index-push:
+    name: Push the plugin index
+    needs: [route, index-build, index-sign]
+    if: ${{ github.repository == 'slopvac/slopvac' && needs.route.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: plugin-index
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.index-build.outputs.version }}
+      INDEX: ghcr.io/slopvac/plugin-index
+      ARTIFACT_TYPE: application/vnd.slopvac.plugin-index.v1
+      MEDIA_INDEX: application/vnd.slopvac.plugin-index.v1+json
+      MEDIA_STATEMENT: application/vnd.slopvac.signature.statement.v1+json
+      MEDIA_SIGNATURE: application/vnd.slopvac.signature.minisig.v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the built index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-index
+          path: ${{ runner.temp }}/index
+
+      - name: Download the signature
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-index-signature
+          path: ${{ runner.temp }}/index/layout
+
+      - name: Install minisign
+        run: bash scripts/install_minisign.sh
+
+      - name: Install oras
+        run: bash scripts/install_oras.sh
+
+      - name: Verify the signature against the committed plugins key
+        run: |
+          set -euo pipefail
+          layout="$RUNNER_TEMP/index/layout"
+          minisign -V -q -p keys/slopvac-plugins.pub -m "$layout/statement.json" \
+            -x "$layout/statement.json.minisig"
+
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Log in to GHCR
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GH_ACTOR" --password-stdin
+
+      # The document comes first, then the statement and the signature: the reader accepts
+      # these three layers only. latest does not move yet.
+      - name: Push the index under its version
+        working-directory: ${{ runner.temp }}/index/layout
+        run: |
+          set -euo pipefail
+          oras push "$INDEX:$VERSION" \
+            --artifact-type "$ARTIFACT_TYPE" \
+            --annotation "dev.slopvac.id=plugin-index" \
+            --annotation "dev.slopvac.version=$VERSION" \
+            "plugin-index.json:${MEDIA_INDEX}" \
+            "statement.json:${MEDIA_STATEMENT}" \
+            "statement.json.minisig:${MEDIA_SIGNATURE}"
+
+      - name: Check what the registry serves
+        id: pushed
+        run: |
+          set -euo pipefail
+          layout="$RUNNER_TEMP/index/layout"
+          oras manifest fetch "$INDEX:$VERSION" > "$RUNNER_TEMP/served.json"
+          python3 scripts/plugin_index.py check-pushed --layout "$layout" \
+            --signature "$layout/statement.json.minisig" \
+            --manifest "$RUNNER_TEMP/served.json" >> "$GITHUB_OUTPUT"
+
+      # Compare and swap: a run that published after index-build read the registry would
+      # be lost under latest. Re-run all jobs of the refused run to build again.
+      - name: Require the registry that the build read
+        run: |
+          python3 scripts/plugin_index.py check-current --snapshot "$RUNNER_TEMP/index/snapshot" \
+            --layout "$RUNNER_TEMP/index/layout"
+
+      - name: Move latest to the pushed index
+        env:
+          DIGEST: ${{ steps.pushed.outputs.digest }}
+        run: |
+          set -euo pipefail
+          oras tag "$INDEX@$DIGEST" latest
+          layout="$RUNNER_TEMP/index/layout"
+          oras manifest fetch "$INDEX:latest" > "$RUNNER_TEMP/latest.json"
+          python3 scripts/plugin_index.py check-pushed --layout "$layout" \
+            --signature "$layout/statement.json.minisig" \
+            --manifest "$RUNNER_TEMP/latest.json" --digest "$DIGEST"

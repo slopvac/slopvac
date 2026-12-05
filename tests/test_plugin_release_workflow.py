@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.workflow_expr import render
+from tests.workflow_expr import render, run_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "plugin-release.yml"
@@ -36,7 +36,8 @@ prov = _load("release_provenance")
 helper = _load("plugin_release")
 
 SIGN_JOBS = {"sign-data": "plugins-signing", "sign-code": "plugins-signing-code"}
-PUBLISH_JOBS = ("ruleset", *SIGN_JOBS, "push")
+INDEX_JOBS = ("index-build", "index-sign", "index-push")
+PUBLISH_JOBS = ("ruleset", *SIGN_JOBS, "push", *INDEX_JOBS)
 VERIFY = 'python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"'
 
 
@@ -72,16 +73,19 @@ def test_only_plugin_tags_and_manual_runs_start_it(workflow: dict) -> None:
     assert set(triggers) == {"push", "workflow_dispatch"}
     assert triggers["push"] == {"tags": ["plugin-*-v*"]}
     inputs = triggers["workflow_dispatch"]["inputs"]
-    assert set(inputs) == {"tag", "dry-run"}
+    assert set(inputs) == {"tag", "dry-run", "first_index_publication"}
     assert inputs["dry-run"]["default"] is True
+    assert inputs["first_index_publication"]["default"] is False
 
 
 def test_each_job_holds_only_its_own_permissions(workflow: dict, jobs: dict) -> None:
     assert workflow["permissions"] == {}
     for job_id, job in jobs.items():
         want = {"contents": "read"}
-        if job_id == "push":
+        if job_id in ("push", "index-push"):
             want = {"contents": "read", "packages": "write"}
+        if job_id == "index-build":
+            want = {"contents": "read", "packages": "read"}
         assert job["permissions"] == want, job_id
 
 
@@ -104,9 +108,10 @@ def test_the_push_job_holds_the_workflow_token_and_nothing_else(jobs: dict) -> N
 def test_only_the_sign_step_reads_the_plugins_key(jobs: dict) -> None:
     for job_id, job in jobs.items():
         readers = [s.get("name") for s in job["steps"] if "MINISIGN" in _text(s)]
-        if job_id in SIGN_JOBS:
-            assert readers == ["Sign the statement"], job_id
-            step = _step(job, "Sign the statement")
+        if job_id in (*SIGN_JOBS, "index-sign"):
+            name = "Sign the index statement" if job_id == "index-sign" else "Sign the statement"
+            assert readers == [name], job_id
+            step = _step(job, name)
             assert step["env"] == {
                 "MINISIGN_PLUGINS_SECRET_KEY": "${{ secrets.MINISIGN_PLUGINS_SECRET_KEY }}"
             }
@@ -253,7 +258,8 @@ def test_runs_queue_and_are_never_cancelled(workflow: dict, jobs: dict) -> None:
     # of its own, and only runs that publish the same tag, and so the same commit, share one.
     assert workflow["concurrency"]["cancel-in-progress"] is False
     assert set(workflow["concurrency"]) == {"group", "cancel-in-progress"}
-    assert all("concurrency" not in job for job in jobs.values())
+    # The index jobs add one fixed group for index-push alone (test below).
+    assert all("concurrency" not in job for job_id, job in jobs.items() if job_id != "index-push")
     publish = {
         _group(workflow, _push("plugin-a-v1.0.0")),
         _group(workflow, _dispatch("plugin-a-v1.0.0", False, "12")),
@@ -366,6 +372,129 @@ def test_every_action_is_pinned_by_a_full_sha() -> None:
     for action, comment in uses:
         assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", action), action
         assert re.fullmatch(r"\s*# v\d+\.\d+\.\d+", comment), action
+
+
+# --- The index jobs: build, sign and push the first-party plugin index.
+
+index = _load("plugin_index")
+
+PUBLISH_ROUTE = {"publish": "true", "kind": "data", "environment": "plugins-signing"}
+REPO = {"github.repository": "slopvac/slopvac"}
+
+
+def _ran(jobs: dict, route: dict, fail: frozenset[str] = frozenset()) -> set[str]:
+    return run_jobs(jobs, REPO, {"route": route}, fail=fail)
+
+
+def test_the_index_jobs_run_after_the_push_of_a_publishing_run(jobs: dict) -> None:
+    assert set(INDEX_JOBS) <= _ran(jobs, PUBLISH_ROUTE)
+    assert jobs["index-build"]["needs"] == ["route", "push"]
+    assert jobs["index-sign"]["needs"] == ["route", "index-build"]
+    assert jobs["index-push"]["needs"] == ["route", "index-build", "index-sign"]
+
+
+def test_a_dry_run_skips_the_index_jobs(jobs: dict) -> None:
+    ran = _ran(jobs, {**PUBLISH_ROUTE, "publish": "false"})
+    assert ran == {"route", "build"}
+
+
+@pytest.mark.parametrize("failed", ["push", "index-build", "index-sign"])
+def test_no_index_is_pushed_after_a_failed_job(jobs: dict, failed: str) -> None:
+    assert "index-push" not in _ran(jobs, PUBLISH_ROUTE, frozenset({failed}))
+
+
+def test_the_index_push_is_in_one_fixed_group_and_never_cancelled(jobs: dict) -> None:
+    assert jobs["index-push"]["concurrency"] == {
+        "group": "plugin-index",
+        "cancel-in-progress": False,
+    }
+
+
+def test_the_index_push_holds_the_workflow_token_and_nothing_else(jobs: dict) -> None:
+    push = jobs["index-push"]
+    assert set(re.findall(r"secrets\.(\w+)", _text(push))) == {"GITHUB_TOKEN"}
+    assert "environment" not in push
+    holders = [s["name"] for s in push["steps"] if "secrets." in _text(s)]
+    assert holders == ["Log in to GHCR"]
+
+
+def test_the_index_build_reads_the_registry_with_a_read_only_token(jobs: dict) -> None:
+    build = jobs["index-build"]
+    assert set(re.findall(r"secrets\.(\w+)", _text(build))) == {"GITHUB_TOKEN"}
+    assert "environment" not in build
+    assert build["env"]["DIGEST"] == "${{ needs.push.outputs.digest }}"
+    # The first step records the start time that becomes the statement's notBefore.
+    assert build["steps"][0]["name"] == "Record the start time"
+    fetch = _step(build, "Read the published index and the listed plugin tags")
+    assert fetch["env"]["NOT_BEFORE"] == "${{ steps.start.outputs.not-before }}"
+    assert fetch["env"]["RUN_NUMBER"] == "${{ github.run_number }}"
+    assert "plugin_index.py fetch" in fetch["run"]
+
+
+def test_only_a_manual_run_with_the_opt_in_starts_from_no_index(jobs: dict) -> None:
+    fetch = _step(jobs["index-build"], "Read the published index and the listed plugin tags")
+    assert fetch["env"]["FIRST_INDEX"] == "${{ inputs.first_index_publication }}"
+    assert 'if [[ "$FIRST_INDEX" == "true" ]]; then\n  args+=(--first-publication)' in fetch["run"]
+    assert _text(jobs).count("--first-publication") == 1
+
+
+def test_the_index_sign_job_rebuilds_and_compares_before_it_signs(jobs: dict) -> None:
+    job = jobs["index-sign"]
+    assert job["environment"] == "plugins-signing"
+    assert "GITHUB_TOKEN" not in _text(job)
+    names = _names(job)
+    order = [
+        "Require the tag to still point at the built commit",
+        "Download the built index",
+        "Rebuild the index",
+        "Require the same index as the build",
+        "Sign the index statement",
+        "Upload the signature",
+    ]
+    assert [names.index(n) for n in order] == sorted(names.index(n) for n in order)
+    compare = _step(job, "Require the same index as the build")["run"]
+    assert compare.count("cmp -- ") == 2
+    assert "plugin-index.json" in compare and "statement.json" in compare
+    sign = _step(job, "Sign the index statement")["run"]
+    assert "plugin_release.py sign-statement" in sign and "--name plugin-index" in sign
+    build = _step(jobs["index-build"], "Build the index")["run"]
+    rebuild = _step(job, "Rebuild the index")["run"]
+    assert "plugin_index.py build --snapshot" in build and "plugin_index.py build --snapshot" in rebuild
+
+
+def test_the_index_push_moves_latest_only_after_the_compare_and_swap(jobs: dict) -> None:
+    push = jobs["index-push"]
+    names = _names(push)
+    order = [
+        "Verify the signature against the committed plugins key",
+        "Require the tag to still point at the built commit",
+        "Push the index under its version",
+        "Check what the registry serves",
+        "Require the registry that the build read",
+        "Move latest to the pushed index",
+    ]
+    assert [names.index(n) for n in order] == sorted(names.index(n) for n in order)
+    # Nothing runs between the compare and swap and the move of latest.
+    assert names.index(order[-1]) == names.index(order[-2]) + 1
+    pushed = _step(push, "Push the index under its version")["run"]
+    assert 'oras push "$INDEX:$VERSION"' in pushed and "latest" not in pushed
+    assert "plugin_index.py check-current" in _step(push, "Require the registry that the build read")["run"]
+    move = _step(push, "Move latest to the pushed index")
+    assert move["env"] == {"DIGEST": "${{ steps.pushed.outputs.digest }}"}
+    assert 'oras tag "$INDEX@$DIGEST" latest' in move["run"]
+    assert '--digest "$DIGEST"' in move["run"]
+    holders = [s["name"] for s in push["steps"] if "latest" in _text(s)]
+    assert holders == ["Move latest to the pushed index"]
+
+
+def test_the_index_jobs_name_the_contract_artifact(jobs: dict) -> None:
+    env = jobs["index-push"]["env"]
+    assert env["INDEX"] == index.INDEX_REPOSITORY == "ghcr.io/slopvac/plugin-index"
+    assert env["ARTIFACT_TYPE"] == index.ARTIFACT_TYPE_INDEX
+    assert env["MEDIA_INDEX"] == index.MEDIA_PLUGIN_INDEX
+    assert env["MEDIA_STATEMENT"] == index.MEDIA_STATEMENT == helper.MEDIA_STATEMENT
+    assert env["MEDIA_SIGNATURE"] == index.MEDIA_MINISIG == helper.MEDIA_MINISIG
+    assert index.PUBKEY == helper.PUBKEY
 
 
 # --- The route and mode steps, run with bash against a fixture checkout.
