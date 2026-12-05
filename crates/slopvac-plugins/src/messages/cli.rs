@@ -113,7 +113,9 @@ pub(crate) enum CliText {
     HelpBuild,
     /// Help for `plugins publish`.
     #[code("plugins-help-publish")]
-    #[text("Push the artifact of a plugin to a registry.")]
+    #[text(
+        "Push the artifact that plugins build wrote, with its minisign signature, and tag it with its version. The trust store must pin the signing key for the registry and namespace."
+    )]
     HelpPublish,
     /// Help for the search query argument.
     #[code("plugins-help-arg-query")]
@@ -205,6 +207,14 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-key-id")]
     #[text("The minisign key id that will sign the statement: 16 hex digits.")]
     ArgKeyId,
+    /// Help for the `--signature` option of `publish`.
+    #[code("plugins-help-arg-signature")]
+    #[text("The minisign signature of the statement that plugins build wrote.")]
+    ArgSignature,
+    /// Help for the `--to` option of `publish`.
+    #[code("plugins-help-arg-publish-to")]
+    #[text("The repository to publish to: the one that plugins build was given.")]
+    ArgPublishTo,
     /// Help for the plugin directory argument.
     #[code("plugins-help-arg-path")]
     #[text("The plugin directory. Default: the current directory.")]

@@ -1,13 +1,15 @@
-//! `slopvac plugins new`, `validate`, `test` and `build`: create the files of a plugin, check
-//! them as a lint run would load them, run the test cases of its rules, and pack it for a
-//! registry.
+//! `slopvac plugins new`, `validate`, `test`, `build` and `publish`: create the files of a
+//! plugin, check them as a lint run would load them, run the test cases of its rules, pack it
+//! for a registry and push it.
 //!
-//! These commands read a plugin in place, from the directory its author works in. They read
-//! no lock, store or trust store and use no network, so they run before the plugin is built
-//! or published.
+//! `new`, `validate`, `test` and `build` read a plugin in place, from the directory its author
+//! works in. They read no lock, store or trust store and use no network, so they run before
+//! the plugin is built or published. `publish` reads the trust store and the cached
+//! revocation list to check the signature, and is the one command here that uses the network.
 
 mod build;
 mod messages;
+mod publish;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -58,6 +60,30 @@ pub(crate) fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         Some(("validate", m)) => validate(&plugin_dir(m), &cwd, out),
         Some(("test", m)) => test(&plugin_dir(m), &cwd, out),
         Some(("build", m)) => build::build(m, &plugin_dir(m), &cwd, out),
+        _ => Ok(exit::INCOMPLETE),
+    }
+}
+
+/// Run `plugins publish` in `cwd`. `offline` is the resolved offline mode: the `--offline`
+/// flag, `SLOPVAC_OFFLINE` and the project's `[network] offline`. `config` is the project config
+/// that the preflight read. Notices of the push go to `err_out`.
+///
+/// # Errors
+/// A [`CliError`], which exits 2.
+pub(crate) fn run_publish(
+    m: &ArgMatches,
+    offline: bool,
+    env: &dyn crate::env::Env,
+    cwd: &Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
+    match m.subcommand() {
+        Some(("publish", m)) => {
+            let at = publish::Place { cwd, config };
+            publish::publish(m, &plugin_dir(m), &at, offline, env, out, err_out)
+        }
         _ => Ok(exit::INCOMPLETE),
     }
 }

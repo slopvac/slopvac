@@ -169,7 +169,6 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 - `plugins pin` and `plugins rotate` refuse `slopvac` and `core` before they read any file. Neither command uses the network.
 - No command in the group prompts. Only `plugins trust` records trust, and only `plugins pin` and `plugins rotate` change a key pin.
 - Adding an index grants no trust. A key an index lists is for display, and a pin belongs to a pair of registry host and namespace, whichever index lists the plugin (plugin-index.md, section 10).
-- A later version of this contract specifies `plugins publish`.
 
 The authoring commands `plugins new`, `plugins validate` and `plugins test` work on a plugin in place, in the directory of its author. They read no lockfile, store or trust store, and they use no network. They look for no project config: a `slopvac.toml` in the working directory or above it, valid or not, does not change what they do. The configs that the plugin provides are files of the plugin, and `validate` checks them as the next list says.
 
@@ -272,6 +271,37 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 The files that the build reads leave out the entries that it passes over, so a link under `target` or under a dot name is not refused.
 The build writes through a handle on `target` that it opens without following a link, so a `target` that is replaced while it runs cannot move a write out of the plugin. It checks an earlier layout again after it moves it aside to `target/.plugin-old-<suffix>`, and then removes only the files that this second check proved. A file that another process adds to that directory after the second check stays there with the directory: the new layout is already in place, so the build exits 0 and prints a warning that names the directory.
 A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2.
+
+`plugins publish [path] --to oci://<host>/<namespace>/<name> --signature <file>` pushes the layout that `plugins build` wrote to `<path>/target/plugin/`. `--to` names the destination as it does for `plugins build`, and is required. The signature does not cover the repository, so the command does not take the destination from the layout: a layout that names another registry host or repository than `--to`, such as another repository in the same namespace, gives `plugins-publish-destination-differs` before any other check and before any network access. A `--to` that `plugins build` would refuse gives `plugin-destination-invalid`. `--signature` names the minisign signature of `statement.json`, made outside slopvac: a regular file that is not a link, of at most 4 KiB, the cap that sync puts on a signature blob. The command reads it in one capped read, so a file that grows after a size check still stops at the cap. A publisher signs with `minisign -S -H -m statement.json`. slopvac takes no secret key. The command reads no lockfile or store. It reads the project config around the working directory through the strict preflight of every command that is not an authoring command (config.md, section 2.2), so a config that the preflight refuses stops it with that config code. The config gives it only the project root and `[network] offline`, both from that one read: the command does not look for the config again, so a config that changes or goes away after the preflight does not move the project root. A credential helper that the push needs runs from neither the project nor the plugin tree: the project root is the root of the project config around the working directory, as for `plugins sync`, so a publish from a subdirectory keeps helpers out of the whole project. A registry that serves the push without a login after a helper was refused gets the `credential-helper-anonymous` notice on stderr, as for `plugins sync` (policies.md, section 3.5).
+
+Before it uses the network, the command checks the artifact as `plugins sync` checks a fetched one. It pushes only the bytes it checked, to the registry host, repository and tag it checked them for:
+
+- the signature over the statement, by the key that the trust store pins for the registry host and namespace of the destination with the statement's `keyId`. The publisher pins their own key first with `slopvac plugins pin`. The first-party namespace `slopvac` is the exception: on any registry host, its key is the plugins key compiled into slopvac (section 10), and `plugins pin` refuses that namespace. The compiled key replaces only the lookup of a pin for the pair. The command reads and validates the trust store for every namespace, so a trust store that cannot be read stops a first-party publish too, with the code of the trust store failure;
+- the statement against the manifest: its layers, config, `artifactType`, id, namespace and version;
+- the cached revocation list, for the key and the artifact. The check never fetches the list.
+
+A missing revocation cache counts as an empty list, and a cached list past its `expires` is used as it is. Either way the command goes on, online too, and reports no notice. This differs from `plugins sync`, which applies the freshness rules of threat-model.md, section 5.3.
+
+The three sources of offline mode reach the check before the push: `--offline`, `SLOPVAC_OFFLINE=1` and the project's `[network] offline = true`. Any one of them stops the command after the checks above, with `offline-network-needed` and before any network access.
+
+The refusals are those of `plugins sync`, with the same redaction: a refusal names no local path, such as that of the revocation cache, and no text of a damaged cache or of the unverified statement. A signature that does not verify, or a key that the trust store does not pin, gives `signature-invalid`. When the policy holds no key for the registry host and namespace of `--to`, the message names `slopvac plugins pin` with that namespace and host, never the statement's `keyId`. When the pair has a key, pinned or first-party, and the statement names another one, the message names no pin command. A revoked key or artifact gives `plugin-revoked`.
+
+Then the command prints the destination, and pushes the blobs and the manifest by digest. It then sets one tag, the version. It sets no other tag, such as `latest`. A tag that already names this artifact leaves the registry as it is, and the command exits 0. A tag that names another artifact stops the command before any upload.
+
+After it sets the tag, the command reads the tag back. When the tag names another artifact at that moment, the command exits 2 with `plugin-version-exists`. The message reports what the read saw: the digest that the tag names, which is not the one this publish wrote. It does not say who changed the tag, which another publish or any client with write access can do. The read sees only a difference that exists when it runs.
+
+A published version stays as published only as far as the registry allows. OCI has no create-only tag, so slopvac cannot stop two publishes of one version that run at the same time, or a later write to the tag with the same credentials. Two publishes that both find the tag absent can both write, and each can read back its own artifact and report success. The read of the tag reports only a tag that names another artifact when it reads. A consumer can still rely on what `plugins sync` checks: the lockfile pins the digest, the signature must come from the pinned key, and the statement must meet the `notBefore` floor of the lock (threat-model.md, TM-42a).
+
+`plugins publish` exits 2 in these cases:
+
+| Case | Code |
+| --- | --- |
+| No layout, or a layout that is not what `plugins build` writes, or a signature file that cannot be read, is over 4 KiB or is not UTF-8 | `plugin-invalid` |
+| The version tag names another artifact, before the push or after it. The message names the digest that the tag holds. | `plugin-version-exists` |
+| The registry answers 401 or 403 to a request of the push. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry (threat-model.md, TM-42). | `registry-write-denied` |
+| The registry demands a login after slopvac refused to start a credential helper from a directory that is not trusted, or when the project directory is unknown (policies.md, section 3.5). The message shows the helper's directory only under the project root. | `credential-helper-untrusted`, `credential-helper-project-unknown` |
+| Any other registry failure. The message names the destination and withholds the detail of the failure, as `plugins sync` does, because it can quote the Docker config or the answer of the registry. | `plugin-publish-failed` |
+| Offline mode, after the signature checks | `offline-network-needed` |
 
 The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.
 

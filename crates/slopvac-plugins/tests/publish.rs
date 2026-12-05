@@ -99,23 +99,33 @@ impl Redirect {
 
 impl Registry {
     fn start(deny: Option<u16>) -> Self {
-        Self::with(deny, None, None)
+        Self::with(deny, None, None, false)
     }
 
     fn stealing(steal: Vec<u8>) -> Self {
-        Self::with(None, Some(steal), None)
+        Self::with(None, Some(steal), None, false)
     }
 
     fn redirecting(redirect: Redirect) -> Self {
-        Self::with(None, None, Some(redirect))
+        Self::with(None, None, Some(redirect), false)
     }
 
-    fn with(deny: Option<u16>, steal: Option<Vec<u8>>, redirect: Option<Redirect>) -> Self {
+    /// A registry that demands a token, as GHCR does, and gives one to a request without a login.
+    fn authed() -> Self {
+        Self::with(None, None, None, true)
+    }
+
+    fn with(
+        deny: Option<u16>,
+        steal: Option<Vec<u8>>,
+        redirect: Option<Redirect>,
+        authed: bool,
+    ) -> Self {
         let manifests: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
         let blobs: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
         let tagged: Arc<Mutex<Option<String>>> = Arc::default();
         let (m, b) = (Arc::clone(&manifests), Arc::clone(&blobs));
-        let server = Server::start(move |req: &Request| {
+        let handler = move |req: &Request| {
             let (path, query) = req.path.split_once('?').unwrap_or((req.path.as_str(), ""));
             let last = path.rsplit('/').next().unwrap_or_default().to_owned();
             let method = req.method.as_str();
@@ -160,7 +170,12 @@ impl Registry {
                 || Response::new(404),
                 |body| Response::new(200).body(body.clone()),
             )
-        });
+        };
+        let server = if authed {
+            Server::start(oci_server::with_auth("reg", None, handler))
+        } else {
+            Server::start(handler)
+        };
         Self { server, manifests }
     }
 
@@ -352,6 +367,45 @@ fn a_published_artifact_syncs_back_to_the_files_it_was_built_from() {
     for (path, data) in FILES {
         assert_eq!(&fs::read(tree.join(path)).unwrap(), data, "{path}");
     }
+}
+
+/// A credential source whose helper slopvac refused to start, as one in an untrusted directory.
+struct RefusedHelper;
+
+impl slopvac_plugins::oci::CredentialSource for RefusedHelper {
+    fn credential(
+        &self,
+        _: &str,
+    ) -> Result<Option<slopvac_plugins::oci::Credential>, slopvac_plugins::oci::OciError> {
+        Err(slopvac_plugins::oci::OciError::HelperUntrusted {
+            program: "docker-credential-x".into(),
+            dir: "<external>/bin".into(),
+        })
+    }
+}
+
+/// A push that a registry serves without a login, after the credential helper was refused,
+/// writes the `credential-helper-anonymous` notice that `run_with_notices` writes for sync
+/// (policies.md, section 3.5), once for the registry.
+#[test]
+fn a_push_without_a_login_after_a_refused_helper_writes_the_anonymous_notice() {
+    let registry = Registry::authed();
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let (_, verified) = verified(env.project.path(), &registry, &key, &env);
+    let client = Client::with_loopback_http_for_tests(Box::new(RefusedHelper));
+    let mut notices = Vec::new();
+
+    let pushed = slopvac_plugins::push_with_notices(&client, &verified, &mut notices).unwrap();
+
+    assert_eq!(pushed, Pushed::Published);
+    let notices = String::from_utf8(notices).unwrap();
+    let lines: Vec<&str> = notices.lines().collect();
+    assert_eq!(lines.len(), 1, "{notices}");
+    assert!(
+        lines[0].starts_with("notice[credential-helper-anonymous]: "),
+        "{notices}"
+    );
 }
 
 #[test]
