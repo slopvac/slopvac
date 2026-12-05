@@ -1644,6 +1644,7 @@ plugins-provenance-phrase-read text
 plugins-provenance-phrase-schema text
 plugins-provenance-phrase-signature-dropped text
 plugins-provenance-phrase-write text
+plugins-publish-destination-differs text
 plugins-publish-layout-invalid text
 plugins-publish-layout-unreadable text
 plugins-publish-tag-changed text
