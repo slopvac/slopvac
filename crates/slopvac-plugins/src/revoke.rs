@@ -65,8 +65,8 @@ use thiserror::Error;
 use crate::messages::trust::{self as messages, RevokePhrase, codes};
 use crate::oci::{Client, Digest, OciError, Reference};
 use crate::sign::{
-    MEDIA_MINISIG, PublicKey, RELEASE_KEY_FILE, SignError, is_key_id, parse_canonical,
-    release_key_from, utc_seconds, verify_bytes,
+    MAX_MINISIG_BYTES, MEDIA_MINISIG, PublicKey, RELEASE_KEY_FILE, SignError, is_key_id,
+    parse_canonical, release_key_from, utc_seconds, verify_bytes,
 };
 use crate::trust::{Revocation, TrustRecord};
 
@@ -86,7 +86,6 @@ pub const MAX_LIST_BYTES: usize = 1 << 20;
 pub const STALE_AFTER_DAYS: i64 = 30;
 
 const DAY: i64 = 86_400;
-const MAX_MINISIG_BYTES: u64 = 4 * 1024;
 const CACHE_FILE: &str = "revocations.json";
 const LOCK_FILE: &str = "revocations.lock";
 const MAX_CACHE_BYTES: u64 = 3 << 20;
@@ -191,6 +190,9 @@ impl From<SignError> for RevocationError {
             SignError::NotCanonical(m) => Self::Invalid(messages::sign_not_canonical_raw(&m)),
             SignError::InvalidStatement(m) => {
                 Self::Invalid(messages::sign_invalid_statement_raw(&m))
+            }
+            SignError::StatementFields(cause) => {
+                Self::Invalid(messages::sign_invalid_statement_raw(&cause.to_string()))
             }
             other => Self::Invalid(other.to_string()),
         }
@@ -745,7 +747,7 @@ impl Revocations {
             return Err(RevocationError::TooLarge);
         }
         let statement = client.fetch_blob_bytes(&self.source, list, MAX_LIST_BYTES as u64)?;
-        let sig = client.fetch_blob_bytes(&self.source, sig, MAX_MINISIG_BYTES)?;
+        let sig = client.fetch_blob_bytes(&self.source, sig, MAX_MINISIG_BYTES as u64)?;
         let sig = String::from_utf8(sig).map_err(|_| RevocationError::BadSignature)?;
         Ok((statement, sig))
     }

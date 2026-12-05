@@ -7,7 +7,7 @@
 //! left alone, as are matches that overlap a caller-supplied skip range such
 //! as a code span.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::{TermEntry, TermsFile};
@@ -23,18 +23,31 @@ pub struct CasingFinding {
     pub expected: String,
 }
 
-#[derive(Debug, Clone)]
-struct Surface {
-    text: String,
+/// A spelling of a term, with its place in the order the old linear scan tried them: terms in
+/// set order, each canonical spelling before its variants.
+#[derive(Debug, Clone, Copy)]
+struct Candidate {
+    order: usize,
     term: usize,
+}
+
+/// The spellings that share one ASCII-lowercased form.
+#[derive(Debug, Clone, Default)]
+struct Slot {
+    /// The first spelling of a term that ignores ASCII case in the comparison.
+    loose: Option<Candidate>,
+    /// The first spelling of a case-sensitive term, by its exact bytes.
+    exact: HashMap<Box<[u8]>, Candidate>,
 }
 
 /// A compiled set of terms.
 #[derive(Debug, Clone, Default)]
 pub struct TermSet {
     terms: Vec<TermEntry>,
-    /// Surfaces by lower-cased first byte, longest first.
-    by_first: HashMap<u8, Vec<Surface>>,
+    /// The distinct spelling lengths by lower-cased first byte, longest first.
+    lengths: HashMap<u8, Vec<usize>>,
+    /// The spellings by their ASCII-lowercased bytes.
+    by_key: HashMap<Box<[u8]>, Slot>,
 }
 
 impl TermSet {
@@ -50,30 +63,46 @@ impl TermSet {
     /// Compile terms. Later duplicates of a canonical spelling are ignored.
     #[must_use]
     pub fn new(entries: impl IntoIterator<Item = TermEntry>) -> Self {
-        let mut terms: Vec<TermEntry> = Vec::new();
-        for e in entries {
-            if !e.term.is_empty() && !terms.iter().any(|t| t.term == e.term) {
-                terms.push(e);
-            }
-        }
-        let mut by_first: HashMap<u8, Vec<Surface>> = HashMap::new();
+        let terms = first_of_each(entries.into_iter().filter(|e| !e.term.is_empty()), |e| {
+            e.term.clone()
+        });
+        let mut lengths: HashMap<u8, HashSet<usize>> = HashMap::new();
+        let mut by_key: HashMap<Box<[u8]>, Slot> = HashMap::new();
+        let mut order = 0;
         for (i, t) in terms.iter().enumerate() {
             for s in std::iter::once(&t.term).chain(t.variants.iter()) {
-                if let Some(b) = s.bytes().next() {
-                    by_first
-                        .entry(b.to_ascii_lowercase())
-                        .or_default()
-                        .push(Surface {
-                            text: s.clone(),
-                            term: i,
-                        });
+                let Some(b) = s.bytes().next() else {
+                    continue;
+                };
+                let candidate = Candidate { order, term: i };
+                order += 1;
+                lengths
+                    .entry(b.to_ascii_lowercase())
+                    .or_default()
+                    .insert(s.len());
+                let slot = by_key
+                    .entry(s.to_ascii_lowercase().into_bytes().into_boxed_slice())
+                    .or_default();
+                if t.case_sensitive {
+                    slot.exact.entry(s.as_bytes().into()).or_insert(candidate);
+                } else {
+                    slot.loose.get_or_insert(candidate);
                 }
             }
         }
-        for list in by_first.values_mut() {
-            list.sort_by_key(|s| std::cmp::Reverse(s.text.len()));
+        let lengths = lengths
+            .into_iter()
+            .map(|(b, set)| {
+                let mut list: Vec<usize> = set.into_iter().collect();
+                list.sort_unstable_by_key(|&len| std::cmp::Reverse(len));
+                (b, list)
+            })
+            .collect();
+        Self {
+            terms,
+            lengths,
+            by_key,
         }
-        Self { terms, by_first }
     }
 
     /// Compile a parsed terms file.
@@ -103,9 +132,15 @@ impl TermSet {
 
     /// Find case mismatches in `text`, in text order. Matches that overlap a
     /// range in `skip` are ignored.
+    ///
+    /// At each position, the longest spelling that matches wins, and among spellings of one
+    /// length the earliest term's. The work at a position grows with the number of distinct
+    /// spelling lengths, not with the number of spellings.
     #[must_use]
     pub fn check_casing(&self, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
         let bytes = text.as_bytes();
+        let folded = text.to_ascii_lowercase();
+        let folded = folded.as_bytes();
         let mut out = Vec::new();
         let mut i = 0;
         while i < bytes.len() {
@@ -113,29 +148,11 @@ impl TermSet {
                 i += 1;
                 continue;
             }
-            let Some(candidates) = self.by_first.get(&bytes[i].to_ascii_lowercase()) else {
+            let Some((end, term)) = self.match_at(text, folded, i) else {
                 i += 1;
                 continue;
             };
-            let hit = candidates.iter().find(|s| {
-                let end = i + s.text.len();
-                end <= bytes.len()
-                    && text.is_char_boundary(end)
-                    && if self.terms[s.term].case_sensitive {
-                        &bytes[i..end] == s.text.as_bytes()
-                    } else {
-                        bytes[i..end].eq_ignore_ascii_case(s.text.as_bytes())
-                    }
-                    && left_ok(text, i)
-                    && right_ok(text, end)
-                    && token_ok(text, i, end)
-            });
-            let Some(s) = hit else {
-                i += 1;
-                continue;
-            };
-            let end = i + s.text.len();
-            let term = &self.terms[s.term];
+            let term = &self.terms[term];
             let found = &text[i..end];
             let accepted =
                 term.ignore_case || found == term.term || term.variants.iter().any(|v| v == found);
@@ -150,10 +167,57 @@ impl TermSet {
         }
         out
     }
+
+    /// The end and the term of the spelling that matches `text` at `at`, if any. `folded` is
+    /// `text` with ASCII letters lowercased, so it has the same length and char boundaries.
+    fn match_at(&self, text: &str, folded: &[u8], at: usize) -> Option<(usize, usize)> {
+        let lengths = self.lengths.get(&folded[at])?;
+        lengths.iter().find_map(|&len| {
+            count_comparison();
+            let end = at + len;
+            if end > text.len() || !text.is_char_boundary(end) {
+                return None;
+            }
+            let slot = self.by_key.get(&folded[at..end])?;
+            let exact = slot.exact.get(&text.as_bytes()[at..end]).copied();
+            let first = match (slot.loose, exact) {
+                (Some(a), Some(b)) => Some(if a.order < b.order { a } else { b }),
+                (a, b) => a.or(b),
+            }?;
+            (left_ok(text, at) && right_ok(text, end) && token_ok(text, at, end))
+                .then_some((end, first.term))
+        })
+    }
 }
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Candidate comparisons that [`TermSet::check_casing`] made on this thread.
+    static COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count one candidate comparison of the casing check. A test reads the count; a release
+/// build does nothing.
+fn count_comparison() {
+    #[cfg(test)]
+    COMPARISONS.with(|c| c.set(c.get() + 1));
+}
+
+/// The first item of each key in `items`, in input order. A set of the keys seen so far decides,
+/// so the work grows with the number of items and not with its square.
+fn first_of_each<T, K: Eq + std::hash::Hash>(
+    items: impl IntoIterator<Item = T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<T> {
+    let mut seen = HashSet::new();
+    items
+        .into_iter()
+        .filter(|item| seen.insert(key(item)))
+        .collect()
 }
 
 fn left_ok(text: &str, at: usize) -> bool {
@@ -234,4 +298,337 @@ fn token_ok(text: &str, start: usize, end: usize) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+    use std::ops::Range;
+
+    use proptest::prelude::*;
+
+    use super::{CasingFinding, TermSet, first_of_each, left_ok, right_ok, token_ok};
+    use crate::TermEntry;
+
+    /// The linear scan that the index replaced, kept as the oracle: at each position it tries
+    /// every spelling that shares the first byte, longest first and in set order within one
+    /// length.
+    fn check_casing_linear(set: &TermSet, text: &str, skip: &[Range<usize>]) -> Vec<CasingFinding> {
+        struct Surface {
+            text: String,
+            term: usize,
+        }
+        let mut by_first: HashMap<u8, Vec<Surface>> = HashMap::new();
+        for (i, t) in set.terms.iter().enumerate() {
+            for s in std::iter::once(&t.term).chain(t.variants.iter()) {
+                if let Some(b) = s.bytes().next() {
+                    by_first
+                        .entry(b.to_ascii_lowercase())
+                        .or_default()
+                        .push(Surface {
+                            text: s.clone(),
+                            term: i,
+                        });
+                }
+            }
+        }
+        for list in by_first.values_mut() {
+            list.sort_by_key(|s| std::cmp::Reverse(s.text.len()));
+        }
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            if !text.is_char_boundary(i) {
+                i += 1;
+                continue;
+            }
+            let Some(candidates) = by_first.get(&bytes[i].to_ascii_lowercase()) else {
+                i += 1;
+                continue;
+            };
+            let hit = candidates.iter().find(|s| {
+                let end = i + s.text.len();
+                end <= bytes.len()
+                    && text.is_char_boundary(end)
+                    && if set.terms[s.term].case_sensitive {
+                        &bytes[i..end] == s.text.as_bytes()
+                    } else {
+                        bytes[i..end].eq_ignore_ascii_case(s.text.as_bytes())
+                    }
+                    && left_ok(text, i)
+                    && right_ok(text, end)
+                    && token_ok(text, i, end)
+            });
+            let Some(s) = hit else {
+                i += 1;
+                continue;
+            };
+            let end = i + s.text.len();
+            let term = &set.terms[s.term];
+            let found = &text[i..end];
+            let accepted =
+                term.ignore_case || found == term.term || term.variants.iter().any(|v| v == found);
+            if !accepted && !skip.iter().any(|r| r.start < end && i < r.end) {
+                out.push(CasingFinding {
+                    span: i..end,
+                    found: found.to_owned(),
+                    expected: term.term.clone(),
+                });
+            }
+            i = end;
+        }
+        out
+    }
+
+    /// A key that counts each comparison it takes part in.
+    struct Counted<'a> {
+        value: u32,
+        comparisons: &'a Cell<usize>,
+    }
+
+    impl PartialEq for Counted<'_> {
+        fn eq(&self, other: &Self) -> bool {
+            self.comparisons.set(self.comparisons.get() + 1);
+            self.value == other.value
+        }
+    }
+
+    impl Eq for Counted<'_> {}
+
+    impl Hash for Counted<'_> {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.value.hash(state);
+        }
+    }
+
+    fn entry(term: &str, ignore_case: bool) -> TermEntry {
+        TermEntry {
+            term: term.to_owned(),
+            variants: Vec::new(),
+            kind: None,
+            ignore_case,
+            case_sensitive: false,
+        }
+    }
+
+    /// Distinct keys cost a number of comparisons that grows with the input, not with its
+    /// square: 4,000 distinct keys take at most 4,000 comparisons, where a scan of the kept
+    /// items for each key takes about eight million.
+    #[test]
+    fn distinct_keys_take_a_linear_number_of_comparisons() {
+        let comparisons = Cell::new(0);
+
+        let kept = first_of_each(0..4_000_u32, |&value| Counted {
+            value,
+            comparisons: &comparisons,
+        });
+
+        assert_eq!(kept.len(), 4_000);
+        assert!(
+            comparisons.get() <= 4_000,
+            "{} comparisons",
+            comparisons.get()
+        );
+    }
+
+    /// The first item of each key is kept, in input order, and a later item with that key is
+    /// left out.
+    #[test]
+    fn the_first_item_of_each_key_is_kept_in_input_order() {
+        let kept = first_of_each([(1, 'a'), (2, 'b'), (1, 'c'), (3, 'd'), (2, 'e')], |p| p.0);
+
+        assert_eq!(kept, [(1, 'a'), (2, 'b'), (3, 'd')]);
+    }
+
+    /// An earlier entry wins over a later one with the same canonical spelling, whatever its
+    /// casing mode, so the project's terms win over a plugin's and both over the built-in list.
+    #[test]
+    fn an_earlier_entry_wins_over_a_later_one_with_the_same_term() {
+        let strict_first = TermSet::new([entry("GitHub", false), entry("GitHub", true)]);
+        let loose_first = TermSet::new([entry("GitHub", true), entry("GitHub", false)]);
+
+        assert_eq!(strict_first.len(), 1);
+        assert_eq!(strict_first.check_casing("on github", &[]).len(), 1);
+        assert_eq!(loose_first.check_casing("on github", &[]), Vec::new());
+    }
+
+    /// A large set of distinct terms keeps each one, and an empty term is left out.
+    #[test]
+    fn a_large_set_of_distinct_terms_keeps_each_and_leaves_out_an_empty_one() {
+        let entries = (0..50_000).map(|i| entry(&format!("Term{i}"), false));
+
+        let set = TermSet::new(entries.chain([entry("", false)]));
+
+        assert_eq!(set.len(), 50_000);
+    }
+
+    /// `count` distinct terms of `len` bytes: `q` and then letters, all of whose second byte is
+    /// between `a` and `e`.
+    fn q_terms(count: usize, len: u32) -> impl Iterator<Item = TermEntry> {
+        (0..count).map(move |n| {
+            let mut rest = n;
+            let mut term = String::from("q");
+            for _ in 1..len {
+                term.insert(1, char::from(b'a' + u8::try_from(rest % 26).unwrap_or(0)));
+                rest /= 26;
+            }
+            entry(&term, false)
+        })
+    }
+
+    /// The work at each position of the text grows with the number of distinct term lengths,
+    /// not with the number of terms. Six thousand terms of two lengths share the first byte `q`,
+    /// and none matches the text, so each `q` in the text costs at most two comparisons, where a
+    /// scan of every term that starts with `q` costs six thousand.
+    #[test]
+    fn the_work_per_position_grows_with_the_term_lengths_and_not_the_terms() {
+        let set = TermSet::new(q_terms(3_000, 4).chain(q_terms(3_000, 5)));
+        let text = "The quick queen asked a quiet quiz. ".repeat(100);
+        let q_positions = text.matches('q').count();
+        super::COMPARISONS.with(|c| c.set(0));
+
+        let found = set.check_casing(&text, &[]);
+
+        let comparisons = super::COMPARISONS.with(std::cell::Cell::get);
+        assert_eq!(set.len(), 6_000);
+        assert_eq!(found, Vec::new());
+        assert!(
+            comparisons <= q_positions * 2,
+            "{comparisons} comparisons for {q_positions} positions"
+        );
+    }
+
+    fn strict(term: &str) -> TermEntry {
+        TermEntry {
+            case_sensitive: true,
+            ..entry(term, false)
+        }
+    }
+
+    /// Two spellings with the same lowercase form: a case-sensitive one matches only its exact
+    /// bytes, and an earlier one wins when both match.
+    #[rstest::rstest]
+    #[case::the_strict_spelling_does_not_match_another_casing("use Ab here", Some(("Ab", "AB")))]
+    #[case::the_earlier_strict_spelling_wins_over_the_loose_one("use ab here", None)]
+    #[case::the_loose_spelling_matches_any_casing("use aB here", Some(("aB", "AB")))]
+    fn a_case_sensitive_spelling_keeps_its_place_among_spellings_of_one_form(
+        #[case] text: &str,
+        #[case] finding: Option<(&str, &str)>,
+    ) {
+        let set = TermSet::new([strict("ab"), entry("AB", false)]);
+
+        let found: Vec<(String, String)> = set
+            .check_casing(text, &[])
+            .into_iter()
+            .map(|f| (f.found, f.expected))
+            .collect();
+
+        let expected: Vec<(String, String)> = finding
+            .into_iter()
+            .map(|(f, e)| (f.to_owned(), e.to_owned()))
+            .collect();
+        assert_eq!(found, expected);
+    }
+
+    /// Words that are prefixes of each other or overlap, with word characters (`_`, digits),
+    /// joining punctuation and non-ASCII letters, among them the Kelvin sign, which Unicode
+    /// lowercases to an ASCII `k`.
+    const WORDS: [&str; 12] = [
+        "a",
+        "ab",
+        "abc",
+        "ab c",
+        "bc",
+        "b_1",
+        "é",
+        "éb",
+        "ßa",
+        "\u{212a}a",
+        "a.b",
+        "a-b",
+    ];
+
+    /// `word` with the ASCII letters whose bit in `mask` is set in upper case.
+    fn cased(word: &str, mask: u16) -> String {
+        word.chars()
+            .enumerate()
+            .map(|(k, c)| {
+                if mask >> (k % 16) & 1 == 1 {
+                    c.to_ascii_uppercase()
+                } else {
+                    c
+                }
+            })
+            .collect()
+    }
+
+    /// A spelling: mostly one of [`WORDS`] in some casing, so spellings and the text often share
+    /// a lowercase form, and sometimes a short string of arbitrary characters.
+    fn spelling() -> impl Strategy<Value = String> {
+        let chars = prop::sample::select(vec![
+            'a', 'A', 'b', 'B', 'c', '_', '1', '-', ' ', '.', '\'', 'é', 'É', 'ß', 'k', '\u{212a}',
+        ]);
+        prop_oneof![
+            4 => (prop::sample::select(WORDS.as_slice()), any::<u16>())
+                .prop_map(|(word, mask)| cased(word, mask)),
+            1 => prop::collection::vec(chars, 1..=4).prop_map(|cs| cs.into_iter().collect()),
+        ]
+    }
+
+    fn entries() -> impl Strategy<Value = Vec<TermEntry>> {
+        let one = (
+            spelling(),
+            prop::collection::vec(spelling(), 0..3),
+            any::<bool>(),
+            any::<bool>(),
+        )
+            .prop_map(|(term, variants, ignore_case, case_sensitive)| TermEntry {
+                term,
+                variants,
+                kind: None,
+                ignore_case,
+                case_sensitive,
+            });
+        prop::collection::vec(one, 0..10)
+    }
+
+    /// A text of spellings joined by separators that end a token or keep it going, such as a
+    /// space, a line break, a path or domain character, a possessive or nothing.
+    fn document() -> impl Strategy<Value = String> {
+        let separator = prop::sample::select(vec![
+            " ", " ", "\n", ".", ". ", "/", "@", "'s ", "s ", "-", "_", "1", "", "日", "(",
+        ]);
+        prop::collection::vec((spelling(), separator), 0..8).prop_map(|parts| {
+            parts
+                .into_iter()
+                .flat_map(|(word, separator)| [word, separator.to_owned()])
+                .collect()
+        })
+    }
+
+    fn skips() -> impl Strategy<Value = Vec<Range<usize>>> {
+        prop::collection::vec((0..80_usize, 0..8_usize).prop_map(|(s, n)| s..s + n), 0..3)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2_000))]
+
+        /// The index gives the same findings, in the same order, as the linear scan it replaced.
+        #[test]
+        fn the_index_finds_what_the_linear_scan_finds(
+            entries in entries(),
+            text in document(),
+            skip in skips(),
+        ) {
+            let set = TermSet::new(entries);
+
+            prop_assert_eq!(
+                set.check_casing(&text, &skip),
+                check_casing_linear(&set, &text, &skip)
+            );
+        }
+    }
 }

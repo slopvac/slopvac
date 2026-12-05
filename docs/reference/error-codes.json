@@ -1262,6 +1262,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-test-no-rules",
+      "kind": "notice",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins test` found no rule in the plugin, so no rule ran. The run is complete."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-test-not-run",
       "kind": "error",
       "retired": false,
@@ -1434,7 +1442,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "The trust store failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
+      "summary": "The trust store or the provenance record failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
     },
     {
       "catalog": "slopvac-plugins",

@@ -1110,6 +1110,7 @@ plugin-spawn-failed error
 plugin-store-unreadable error
 plugin-tagger-collision error
 plugin-tampered error
+plugin-test-no-rules notice
 plugin-test-not-run error
 plugin-timeout error
 plugin-too-large error
@@ -1609,6 +1610,7 @@ plugins-oci-realm-missing text
 plugins-oci-realm-rejected text
 plugins-oci-redirect-count text
 plugins-oci-redirect-method text
+plugins-oci-redirect-refused text
 plugins-oci-reference text
 plugins-oci-referrers-index text
 plugins-oci-referrers-list text
@@ -1650,6 +1652,7 @@ plugins-process-wait-failed text
 plugins-provenance-add-downgrade text
 plugins-provenance-damaged text
 plugins-provenance-downgrade text
+plugins-provenance-downgrade-at-load text
 plugins-provenance-io text
 plugins-provenance-kind-changed text
 plugins-provenance-origin-changed text
@@ -1663,6 +1666,12 @@ plugins-provenance-phrase-read text
 plugins-provenance-phrase-schema text
 plugins-provenance-phrase-signature-dropped text
 plugins-provenance-phrase-write text
+plugins-publish-destination-differs text
+plugins-publish-layout-invalid text
+plugins-publish-layout-unreadable text
+plugins-publish-tag-changed text
+plugins-publish-version-exists text
+plugins-publish-write-denied text
 plugins-pyenv-added-after-build text
 plugins-pyenv-bad-package-name text
 plugins-pyenv-bad-sha256 text
@@ -1848,6 +1857,7 @@ plugins-sign-phrase-bad-signature text
 plugins-sign-phrase-build-metadata text
 plugins-sign-phrase-config text
 plugins-sign-phrase-duplicate text
+plugins-sign-phrase-fields text
 plugins-sign-phrase-identity text
 plugins-sign-phrase-layers text
 plugins-sign-phrase-lockfile-time text
