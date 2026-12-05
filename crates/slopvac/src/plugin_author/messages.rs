@@ -270,10 +270,11 @@ pub(super) enum AuthorText {
         /// The digest that the tag names.
         existing: String,
     },
-    /// Another publish set the tag while this one ran: OCI has no create-only tag.
+    /// The read of the tag after the push names another artifact than the one this publish
+    /// wrote. It reports what the read saw, not who wrote the tag: OCI has no create-only tag.
     #[code("cli-plugins-version-raced")]
     #[text(
-        "another publish set {destination}:{version} to {existing} while this one ran, after this one checked the tag"
+        "after the push, {destination}:{version} names {existing}, not the artifact that this publish wrote; the tag changed while this publish ran"
     )]
     VersionRaced {
         /// The repository, as `oci://<host>/<repository>`.

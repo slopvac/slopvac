@@ -587,7 +587,7 @@ The TM tests are proposed. They run in the Rust test suites of the owning bead, 
 | TM-40 | A git repository with hooks, a submodule, a filter and a `file::` URL. | No code runs. The URL is refused. |
 | TM-41 | An index with hostile text, an oversized body and a changed key. | Sanitised, refused, ignored. |
 | TM-42 | `plugins publish` with no write scope: a registry that answers 401 or 403 to a request of the push. | `registry-write-denied`, exit 2. The message names the destination and the `write:packages` scope, and prints no credential and no answer from the registry. |
-| TM-42a | Two publishes of one version that run at the same time: the other one sets the tag after this one checked it. | `plugin-version-exists`, exit 2, when the read of the tag at the end of the push names another artifact. The message says that another publish set the tag. Residual: OCI has no create-only tag. Two publishes that both find the tag absent can both report success, because each reads back its own write, and the registry keeps the last write. The read does not find that case, and the same credentials can move the tag later. A consumer relies on the digest that the lockfile pins, the pinned signing key and the `notBefore` floor, which `plugins sync` checks. |
+| TM-42a | Two publishes of one version that run at the same time: the other one sets the tag after this one checked it. | `plugin-version-exists`, exit 2, when the read of the tag at the end of the push names another artifact. The message reports the digest that the read saw, not that another publish wrote it. Residual: OCI has no create-only tag. Two publishes that both find the tag absent can both report success, because each reads back its own write, and the registry keeps the last write. The read does not find that case, and the same credentials can move the tag later. A consumer relies on the digest that the lockfile pins, the pinned signing key and the `notBefore` floor, which `plugins sync` checks. |
 | TM-43 | A corpus of archives: `..`, absolute, drive letter, NUL, symlink, hardlink, device, FIFO, duplicate, case collision, setuid mode, overlong path, depth 33, and a `.slopvac-exec` entry. Also an archive that gives mode 0755 to a file other than the `command`. | Each corpus archive fails. The tree holds nothing outside staging, no links and no special modes. The file with mode 0755 installs as 0444. |
 | TM-44 | A 1 GiB bomb, a ratio bomb and 100,000 entries. | Stopped at the limits with bounded disk and memory. |
 | TM-45 | Kill the process during extraction. | The next run finds no entry and no staging leftovers. |
@@ -656,7 +656,7 @@ These tests exist on `main` under `crates/slopvac-plugins/tests/`, unless a row 
 | TM-31 | `sync.rs`, `sync_git.rs` | K11 |
 | TM-40 | `sync_git.rs` | N10 |
 | TM-41 | `index.rs` | N11 |
-| TM-42, TM-42a | `publish.rs` in `slopvac-plugins`, `crates/slopvac/tests/plugins_publish.rs` | N13 |
+| TM-42, TM-42a | `publish.rs` | N13 |
 | TM-33, TM-34, TM-35, TM-36, TM-38 | `oci.rs` | N1 to N4, N6 |
 | TM-37 | `oci_wire.rs` | N5 |
 | TM-43, TM-44, TM-45, TM-46, TM-47 | `extract.rs` | E1 to E9 |
@@ -694,6 +694,8 @@ TM-10, TM-14 and TM-20 pass at the component level too, and the end-to-end case 
 - TM-10 checks the host's log output through a test subscriber, not through the `SLOPVAC_LOG` switch.
 - TM-14 checks both caps when the reply is read. Only the case of inserted bytes also checks that the file on disk is unchanged.
 - TM-20 checks that the host and the launcher pass no key from their own environment to a plugin. It does not run a second plugin beside a provider that holds a key.
+
+TM-42 and TM-42a pass at the component level. The tests in `publish.rs` push to a local registry and check `PushError::WriteDenied` for a 401 or 403 answer, and `PushError::TagChanged` for a tag that names another artifact on the read back. The end-to-end case of each stays open. The binary reaches only an HTTPS registry, so no test runs `slopvac plugins publish` to a registry, and no test checks `registry-write-denied` or `plugin-version-exists` at its exit. A unit test in the binary crate maps each push failure to its code and message.
 
 TM-37's test covers the refused certificate. That no option turns the check off is a review of the source, not a test.
 

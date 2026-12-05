@@ -358,6 +358,21 @@ mod tests {
         );
     }
 
+    /// A tag that names another artifact on the read back is reported as what the read saw:
+    /// the digest it names, not a writer that nothing proved.
+    #[test]
+    fn a_tag_that_changed_reports_the_digest_it_names_and_no_writer() {
+        let existing = slopvac_plugins::oci::Digest::of(b"their artifact");
+        let raced = refusal_of(PushError::TagChanged {
+            existing: existing.clone(),
+        });
+        assert_eq!(raced.code, "plugin-version-exists");
+        let text = raced.to_string();
+        assert!(text.contains(&existing.to_string()), "{text}");
+        assert!(text.contains("oci://ghcr.io/acme/x:1.0.0"), "{text}");
+        assert!(!text.contains("another publish"), "{text}");
+    }
+
     /// No helper runs from the plugin tree either, when it lies outside the project.
     #[test]
     fn no_helper_runs_from_a_plugin_outside_the_project() {
