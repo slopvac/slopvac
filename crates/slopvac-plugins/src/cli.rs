@@ -868,7 +868,7 @@ pub fn search_with_notices(
 }
 
 /// One notice line on `notices` for each registry that `network` reached without a login
-/// because the client refused its credential helper as untrusted.
+/// because its credential helper, found only in an untrusted directory, did not start.
 fn helper_notices(network: Network<'_>, notices: &mut dyn Write) {
     if let Network::Online(client) = network {
         for fallback in client.helper_fallbacks() {
