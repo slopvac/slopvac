@@ -1133,9 +1133,9 @@ fn offline_a_search_over_a_cache_verified_with_an_expired_list_prints_the_warnin
     let switch = Switch::start(listing(&plugins, "1.0.1"));
     let dir = private_dir();
     seed(&switch, &IndexCache::new(dir.path()), &key);
-    let state = private_dir();
+    let expired_dir = private_dir();
     let stale = confirmed_source(
-        state.path(),
+        expired_dir.path(),
         "2026-10-30T00:00:00Z",
         "2026-11-29T00:00:00Z",
         NOW,

@@ -1159,10 +1159,8 @@ pub fn search_indexes(
             )?;
         }
     }
-    let warnings: Vec<RevocationNotice> = reads
-        .iter()
-        .filter_map(|r| r.warning().cloned())
-        .collect();
+    let warnings: Vec<RevocationNotice> =
+        reads.iter().filter_map(|r| r.warning().cloned()).collect();
     notices(out, &warnings)?;
     Ok(u8::from(incomplete) * 2)
 }
