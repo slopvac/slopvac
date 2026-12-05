@@ -14,7 +14,7 @@
 use crate::messages::pyenv::codes;
 use crate::messages::trust::codes as trust_codes;
 use crate::oci::{Client, Reference, Target};
-use crate::revoke::VerifiedRevocations;
+use crate::revoke::{RevocationNotice, VerifiedRevocations};
 use crate::sync::Network;
 
 use super::cache::{CachedIndex, IndexCache, IndexCacheError};
@@ -113,14 +113,15 @@ impl IndexNotice {
     }
 }
 
-/// What one read gave: a document, fresh or cached, or none, and the notice when the read was
-/// not a fresh fetch that passed every check.
+/// What one read gave: a document, fresh or cached, or none, the notice when the read was
+/// not a fresh fetch that passed every check, and a warning that does not make it incomplete.
 #[derive(Debug, Clone)]
 pub struct IndexRead {
     name: String,
     index: Option<Index>,
     cached_at: Option<String>,
     notice: Option<IndexNotice>,
+    warning: Option<RevocationNotice>,
 }
 
 impl IndexRead {
@@ -147,6 +148,14 @@ impl IndexRead {
     pub fn notice(&self) -> Option<IndexNotice> {
         self.notice
     }
+
+    /// A warning to show with the results, which leaves the read complete: offline, the
+    /// default index shown was verified with a revocation list past its signed `expires`
+    /// ([`RevocationNotice::Stale`], code `revocation-list-stale`).
+    #[must_use]
+    pub fn warning(&self) -> Option<&RevocationNotice> {
+        self.warning.as_ref()
+    }
 }
 
 /// Reads indexes through one cache, with the compiled plugins key and the caller's clock.
@@ -163,9 +172,10 @@ impl<'a> IndexReader<'a> {
     /// default index verifies. `revocations` is what
     /// [`crate::revoke::Revocations::verified_cached`] gives: without it, or while it names the
     /// plugins key, no default index verifies either. Online, a list past its signed `expires`
-    /// at `now` verifies no default index; offline, it is used with a warning (threat model,
-    /// section 5.3). `now` is the clock as `YYYY-MM-DDTHH:MM:SSZ`, the time a fetch is recorded
-    /// with.
+    /// at `now` verifies no default index; offline, it is used, and a read that shows the
+    /// default index carries [`IndexRead::warning`] (threat model, section 5.3). A `now` that
+    /// is not a time in the form `YYYY-MM-DDTHH:MM:SSZ` verifies no default index, online or
+    /// offline. `now` is also the time a fetch is recorded with.
     #[must_use]
     pub fn new(
         cache: &'a IndexCache,
@@ -194,10 +204,10 @@ impl<'a> IndexReader<'a> {
     #[must_use]
     pub fn read(&self, spec: &IndexSpec, network: &Network<'_>) -> IndexRead {
         let online = matches!(network, Network::Online(_));
-        let this = if spec.signed {
+        let (this, stale) = if spec.signed {
             self.in_force(online)
         } else {
-            *self
+            (*self, None)
         };
         let client = match network {
             Network::Offline => {
@@ -209,7 +219,10 @@ impl<'a> IndexReader<'a> {
                         .is_none()
                         .then_some(IndexNotice::OfflineNoCache)
                 });
-                return from_cache(spec, checked.cached, notice);
+                let shown = checked.cached.is_some();
+                let mut read = from_cache(spec, checked.cached, notice);
+                read.warning = stale.filter(|_| shown);
+                return read;
             }
             Network::Online(client) => *client,
         };
@@ -229,29 +242,43 @@ impl<'a> IndexReader<'a> {
         }
     }
 
-    /// This reader with the revocation list that is in force for a read of the default index.
-    /// Online, a list past its `expires` is a replayed old one and verifies nothing. Offline,
-    /// it is used, and the read logs a warning with the code `revocation-list-stale`.
-    fn in_force(&self, online: bool) -> Self {
-        let Some(list) = self.revocations.filter(|l| l.is_expired_at(self.now)) else {
-            return *self;
+    /// This reader with the revocation list that is in force for a read of the default index,
+    /// and the warning that a shown index carries. Online, a list past its `expires` is a
+    /// replayed old one and verifies nothing. Offline, it is used, with the warning
+    /// `revocation-list-stale`. A malformed clock confirms no list, so nothing verifies.
+    fn in_force(&self, online: bool) -> (Self, Option<RevocationNotice>) {
+        let refuse = Self {
+            revocations: None,
+            ..*self
         };
-        if online {
-            tracing::debug!(
-                code = trust_codes::LIST_STALE,
-                "revocation list expired; no default plugin index verifies"
-            );
-            return Self {
-                revocations: None,
-                ..*self
-            };
+        let Some(list) = self.revocations else {
+            return (*self, None);
+        };
+        match list.expired_at(self.now) {
+            Some(false) => (*self, None),
+            None => {
+                tracing::debug!(
+                    code = trust_codes::CLOCK_INVALID,
+                    "clock malformed; no default plugin index verifies"
+                );
+                (refuse, None)
+            }
+            Some(true) if online => {
+                tracing::debug!(
+                    code = trust_codes::LIST_STALE,
+                    "revocation list expired; no default plugin index verifies"
+                );
+                (refuse, None)
+            }
+            Some(true) => {
+                tracing::warn!(
+                    code = trust_codes::LIST_STALE,
+                    expires = list.list().expires().unwrap_or_default(),
+                    "default plugin index verified offline with an expired revocation list"
+                );
+                (*self, Some(list.stale_notice()))
+            }
         }
-        tracing::warn!(
-            code = trust_codes::LIST_STALE,
-            expires = list.list().expires().unwrap_or_default(),
-            "default plugin index verified offline with an expired revocation list"
-        );
-        *self
     }
 
     /// The cache as it is now, under its lock, verified again, with `notice`. The cache read
@@ -337,6 +364,7 @@ impl<'a> IndexReader<'a> {
             index: Some(index),
             cached_at: None,
             notice: None,
+            warning: None,
         }
     }
 
@@ -385,6 +413,7 @@ fn from_cache(
         index,
         cached_at,
         notice,
+        warning: None,
     }
 }
 
