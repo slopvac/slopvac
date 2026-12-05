@@ -81,7 +81,7 @@ def require_key(pubkey: Path) -> None:
         )
 
 
-def _run(argv: list[str]) -> None:
+def _run(argv: list[str]) -> str:
     # stdin is closed so minisign can never wait on a terminal prompt.
     result = subprocess.run(
         argv,
@@ -93,22 +93,42 @@ def _run(argv: list[str]) -> None:
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise SigningError(f"{' '.join(argv[:2])} failed: {detail}")
+    return result.stdout
+
+
+def _verify_one(binary: str, file: Path, pubkey: Path, quiet: str) -> str:
+    """Check one file's signature; return what minisign printed in `quiet` mode."""
+    signature = file.with_name(file.name + SIGNATURE_SUFFIX)
+    if not signature.is_file():
+        raise SigningError(f"no signature for {file.name}")
+    try:
+        return _run(
+            [binary, "-V", quiet, "-p", str(pubkey), "-m", str(file)]
+            + ["-x", str(signature)]
+        )
+    except SigningError as err:
+        raise SigningError(f"signature check failed for {file.name}: {err}") from err
 
 
 def verify(files: Sequence[Path], pubkey: Path) -> None:
     require_key(pubkey)
     binary = minisign_binary()
     for file in files:
-        signature = file.with_name(file.name + SIGNATURE_SUFFIX)
-        if not signature.is_file():
-            raise SigningError(f"no signature for {file.name}")
-        try:
-            _run(
-                [binary, "-V", "-q", "-p", str(pubkey), "-m", str(file)]
-                + ["-x", str(signature)]
-            )
-        except SigningError as err:
-            raise SigningError(f"signature check failed for {file.name}: {err}")
+        _verify_one(binary, file, pubkey, "-q")
+
+
+def verify_trusted(file: Path, pubkey: Path, comment: str) -> None:
+    """Verify one file and require its trusted comment to equal `comment`.
+
+    ``-Q`` makes minisign print only the trusted comment, and only once the signature,
+    which covers that comment, has verified. No human-readable output is parsed.
+    """
+    require_key(pubkey)
+    printed = _verify_one(minisign_binary(), file, pubkey, "-Q").rstrip("\n")
+    if printed != comment:
+        raise SigningError(
+            f"{file.name}: trusted comment {printed!r}, expected {comment!r}"
+        )
 
 
 def verify_directory(directory: Path, pubkey: Path) -> list[Path]:
@@ -186,7 +206,7 @@ def sign(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("--pubkey", type=Path, default=PUBKEY)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("require-key")

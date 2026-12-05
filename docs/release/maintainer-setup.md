@@ -65,15 +65,19 @@ Run the `Publish to PyPI` workflow by hand (`workflow_dispatch`) on a branch wit
 
 Release artifacts are signed with minisign. The public key is committed at `keys/slopvac-release.pub`.
 
-- Key id: `D9914BDB4570AC6D`
+- Key id: `781110D6C6884D0E`
 - Public key:
 
   ```text
-  untrusted comment: minisign public key D9914BDB4570AC6D
-  RWRtrHBF20uR2Ul9P3Ppdw/e62xuebTxakJxrRL1eyclNXsCQvwoCqzN
+  untrusted comment: minisign public key 781110D6C6884D0E
+  RWQOTYjG1hAReJUv0SdwuogOrqvWC4JyAes6svSHCS4tZG2NMELV8bIL
   ```
 
-- The secret key lives in the GitHub Actions secret `MINISIGN_SECRET_KEY`, stored on the `release`, `candidate-signing` and `revocations` environments. A repository-level copy remains only until the first candidate signs in `candidate-signing`. Then delete it with `gh secret delete MINISIGN_SECRET_KEY -R slopvac/slopvac`, and the environments are its only home. A backup is in the 1Password vault `proj-slopvac`, item `slopvac release minisign key`.
+- The secret key lives in the GitHub Actions secret `MINISIGN_SECRET_KEY`, stored on the `release`, `candidate-signing` and `revocations` environments. A repository-level copy remains only until the first candidate signs in `candidate-signing`. Then delete it with `gh secret delete MINISIGN_SECRET_KEY -R slopvac/slopvac`, and the environments are its only home. A backup is in the 1Password vault `proj-slopvac`, items `slopvac release minisign key 2026-12` (secret) and `slopvac release minisign public key 2026-12` (public).
+
+  Replaced on 2026-12-05 because the old secret key (`D9914BDB4570AC6D`) was unreadable. No published release pinned the old key: releases before 3.0.0 ship no pinned key, and the `rc/v3.0.0-rc.1` and `rc/v3.0.0-rc.2` tags have no GitHub release or PyPI version. A binary built from either tag still embeds the old key, so it rejects the new revocation list and cannot self-update; reinstall it from `rc/v3.0.0-rc.3` or later.
+
+  The old key signed the published revocation list, so a build with the new key rejects that list. Online `slopvac plugins sync` fails until a new list replaces it. A normal run of the `Revocation list` workflow does not replace a list that fails verification. So after this change merges, and before the first candidate with the new key publishes, run the workflow by hand on `main` with `first_publication` set to true, as [the signed revocation list](#the-signed-revocation-list) describes.
 
 To verify a release file against the committed key:
 

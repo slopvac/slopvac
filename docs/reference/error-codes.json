@@ -316,6 +316,14 @@
     },
     {
       "catalog": "slopvac-plugins",
+      "code": "credential-helper-anonymous",
+      "kind": "notice",
+      "retired": false,
+      "source": "TransportMessage",
+      "summary": "A registry served a request anonymously after its credential helper was refused."
+    },
+    {
+      "catalog": "slopvac-plugins",
       "code": "credential-helper-project-unknown",
       "kind": "error",
       "retired": false,
@@ -521,6 +529,38 @@
       "retired": false,
       "source": "OwnersMessage",
       "summary": "`genre` failed for a reason other than a missing or oversized file."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-fetch-failed",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "The index could not be fetched, read or recorded in its cache."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-rollback",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "The default index is older than the one already accepted."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-signature-invalid",
+      "kind": "notice",
+      "retired": false,
+      "source": "SearchNotice",
+      "summary": "The default index failed the signature check."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "index-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "RunError",
+      "summary": "`plugins search --index` named an index that the config does not define."
     },
     {
       "catalog": "cli io",
@@ -920,6 +960,14 @@
       "summary": "A plugin targets an extension API that this build does not implement."
     },
     {
+      "catalog": "plugin authoring",
+      "code": "plugin-build-epoch-required",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins build` needs the release time to put in the statement."
+    },
+    {
       "code": "plugin-category-id-collision",
       "kind": "error",
       "retired": true
@@ -942,6 +990,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-destination-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The `--to` of `plugins build` or `plugins publish` is not a repository the artifact can be published to."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-dir-exists",
       "kind": "error",
       "retired": false,
@@ -955,6 +1011,14 @@
       "retired": false,
       "source": "AuthorText",
       "summary": "The plugin directory does not exist, is not a directory, or cannot be read."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-entry-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A plugin directory holds an entry that an artifact cannot carry."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1006,6 +1070,22 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-input-excluded",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The manifest declares a file that `plugins build` leaves out of the artifact."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-input-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A code plugin lacks a file that its artifact needs."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-invalid",
       "kind": "error",
       "retired": false,
@@ -1014,11 +1094,27 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-key-id-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The `--key-id` of `plugins build` is not a minisign key id."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-kind-unsupported",
       "kind": "error",
       "retired": false,
       "source": "AuthorText",
       "summary": "`plugins new --kind` names a kind that `new` cannot create yet."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-layer-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The pack layer breaks a rule that sync applies when it extracts an artifact."
     },
     {
       "catalog": "slopvac-packs",
@@ -1077,12 +1173,28 @@
       "summary": "A result does not match its schema or breaks a rule such as span bounds."
     },
     {
+      "catalog": "plugin authoring",
+      "code": "plugin-output-occupied",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The output path of `plugins build` holds something that an earlier build did not write."
+    },
+    {
       "catalog": "slopvac-plugins",
       "code": "plugin-protocol-violation",
       "kind": "error",
       "retired": false,
       "source": "HostMessage",
       "summary": "A framing error, a limit breach or a duplicate key."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-publish-failed",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "Any other registry failure of `plugins publish`."
     },
     {
       "catalog": "slopvac-packs",
@@ -1158,6 +1270,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-test-no-rules",
+      "kind": "notice",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins test` found no rule in the plugin, so no rule ran. The run is complete."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-test-not-run",
       "kind": "error",
       "retired": false,
@@ -1203,6 +1323,22 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-version-exists",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The tag of the version names another artifact, before the push or after it."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-version-untaggable",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The plugin version cannot be the tag of the artifact."
     },
     {
       "catalog": "plugin authoring",
@@ -1290,7 +1426,7 @@
       "kind": "error",
       "retired": false,
       "source": "RunError",
-      "summary": "The trust store failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
+      "summary": "The trust store or the provenance record failed, or the group could not be set up. The cause is redacted text: the store's own error names the absolute path of the file."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1395,6 +1531,14 @@
       "retired": false,
       "source": "ReferenceText",
       "summary": "`--check` found the file missing or different from the generated reference."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "registry-write-denied",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The registry refused the credentials with 401 or 403 (threat model TM-42)."
     },
     {
       "catalog": "cli io",

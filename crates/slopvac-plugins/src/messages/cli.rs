@@ -9,6 +9,24 @@ use slopvac_update::messages::UpdateMessage;
 
 use crate::oci::OciError;
 
+/// The notices of `plugins search` about an index it could not read fresh (plugin-index.md,
+/// section 9). Each names the index and never its source or text from it.
+#[derive(Debug, Clone, PartialEq, Eq, Catalog)]
+pub(crate) enum SearchNotice {
+    /// The index could not be fetched, read or recorded in its cache.
+    #[code("index-fetch-failed")]
+    #[notice("index `{name}` could not be fetched, read or recorded in its cache")]
+    FetchFailed { name: String },
+    /// The default index failed the signature check.
+    #[code("index-signature-invalid")]
+    #[notice("index `{name}` failed the signature check")]
+    SignatureInvalid { name: String },
+    /// The default index is older than the one already accepted.
+    #[code("index-rollback")]
+    #[notice("index `{name}` is older than the copy already accepted")]
+    Rollback { name: String },
+}
+
 /// Help text of the group, its subcommands and their arguments, and the lines the commands
 /// print.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
@@ -53,7 +71,9 @@ pub(crate) enum CliText {
     HelpOutdated,
     /// Help for `plugins update`.
     #[code("plugins-help-update")]
-    #[text("Move the lock to the newest versions that the config allows.")]
+    #[text(
+        "Move the lock to the newest versions that the config allows. Before it writes the lock, print how the declaration of each code plugin that moves differs from its latest trusted record. Exit 2 with `plugins-store-failed` when the trust store cannot be read while comparing declarations."
+    )]
     HelpUpdate,
     /// Help for `plugins trust`.
     #[code("plugins-help-trust")]
@@ -93,7 +113,9 @@ pub(crate) enum CliText {
     HelpBuild,
     /// Help for `plugins publish`.
     #[code("plugins-help-publish")]
-    #[text("Push the artifact of a plugin to a registry.")]
+    #[text(
+        "Push the artifact that plugins build wrote, with its minisign signature, and tag it with its version. The trust store must pin the signing key for the registry and namespace."
+    )]
     HelpPublish,
     /// Help for the search query argument.
     #[code("plugins-help-arg-query")]
@@ -177,6 +199,22 @@ pub(crate) enum CliText {
     #[code("plugins-help-arg-dir")]
     #[text("The directory to create the plugin in. Default: a directory named after the id.")]
     ArgDir,
+    /// Help for the `--to` option of `build`.
+    #[code("plugins-help-arg-to")]
+    #[text("The repository the artifact is for. Its namespace goes into the signed statement.")]
+    ArgTo,
+    /// Help for the `--key-id` option of `build`.
+    #[code("plugins-help-arg-key-id")]
+    #[text("The minisign key id that will sign the statement: 16 hex digits.")]
+    ArgKeyId,
+    /// Help for the `--signature` option of `publish`.
+    #[code("plugins-help-arg-signature")]
+    #[text("The minisign signature of the statement that plugins build wrote.")]
+    ArgSignature,
+    /// Help for the `--to` option of `publish`.
+    #[code("plugins-help-arg-publish-to")]
+    #[text("The repository to publish to: the one that plugins build was given.")]
+    ArgPublishTo,
     /// Help for the plugin directory argument.
     #[code("plugins-help-arg-path")]
     #[text("The plugin directory. Default: the current directory.")]
@@ -288,6 +326,28 @@ pub(crate) enum CliText {
     #[code("plugins-notice-line")]
     #[text("notice[{code}]: {message}")]
     NoticeLine { code: String, message: String },
+    /// The indexes that list a search result.
+    #[code("plugins-search-listed-by")]
+    #[text("listed by {names}")]
+    SearchListedBy { names: String },
+    /// An index whose results come from its cache, in the `listed by` line.
+    #[code("plugins-search-cached-name")]
+    #[text("{name} (cached {time})")]
+    SearchCachedName { name: String, time: String },
+    /// A result that shares its namespace and id with another listing.
+    #[code("plugins-search-conflicting")]
+    #[text(
+        "conflicting listings: another result lists `{namespace}/{id}` with another source or key"
+    )]
+    SearchConflicting { namespace: String, id: String },
+    /// A first-party result that the default index does not list.
+    #[code("plugins-search-not-in-default")]
+    #[text("not in the {name} index")]
+    SearchNotInDefault { name: String },
+    /// An index with no cache, in offline mode.
+    #[code("plugins-search-offline-index")]
+    #[text("index `{name}` has no cache, and offline mode opens no connection")]
+    SearchOfflineIndex { name: String },
     /// `update` moved a plugin to a newer version.
     #[code("plugins-update-updated")]
     #[text("{id}: updated {from} to {to}")]
@@ -324,6 +384,17 @@ pub(crate) enum CliText {
         id: String,
         added: String,
         removed: String,
+    },
+    /// `update` moves a code plugin to a version whose declaration differs from the one
+    /// the user trusted. `change` is one difference line of the trust gate, such as
+    /// `network: false -> true` or `hook added: tagger/main`. Update prints these before it
+    /// writes the lock.
+    #[code("plugins-cli-update-declaration-changed")]
+    #[text("plugin `{id}` {version}: {change}")]
+    UpdateDeclarationChanged {
+        id: String,
+        version: String,
+        change: String,
     },
     /// `update` found nothing newer in range.
     #[code("plugins-update-unchanged")]
@@ -515,8 +586,8 @@ pub enum RunError {
         #[source]
         source: Box<OciError>,
     },
-    /// The trust store failed, or the group could not be set up. The cause is redacted text: the
-    /// store's own error names the absolute path of the file.
+    /// The trust store or the provenance record failed, or the group could not be set up. The
+    /// cause is redacted text: the store's own error names the absolute path of the file.
     #[code("plugins-store-failed")]
     #[message("{detail}")]
     Store {
@@ -532,6 +603,13 @@ pub enum RunError {
         /// The shared `offline-network-needed` message.
         #[from]
         source: UpdateMessage,
+    },
+    /// `plugins search --index` named an index that the config does not define.
+    #[code("index-unknown")]
+    #[message("no configured index is named `{name}`")]
+    IndexUnknown {
+        /// The name, escaped for the terminal.
+        name: String,
     },
     /// The id names no plugin in the lock.
     #[code("plugins-unknown-plugin")]
@@ -716,6 +794,7 @@ impl std::error::Error for Reported {}
 pub(super) fn entries() -> Vec<Entry> {
     [
         CliText::entries(),
+        SearchNotice::entries(),
         RunError::entries(),
         crate::cause::entries(),
     ]

@@ -2,13 +2,21 @@
 //! and fixed phrases.
 //!
 //! [`PyenvText`] holds sentences with named parameters. [`PyenvPhrase`] holds fixed phrases,
-//! which callers read as `&'static str` through `as_static`. No published error code lives
-//! here: the errors of this area are free-form text. The path helpers at the end build the
-//! `what` of an I/O failure.
+//! which callers read as `&'static str` through `as_static`. The published codes of the plugin
+//! index notices are in [`codes`]; the other errors of this area are free-form text. The path
+//! helpers at the end build the `what` of an I/O failure.
 
 use std::path::Path;
 
 use slopvac_messages::{Catalog, Entry};
+
+/// The published codes of the plugin index notices (policies.md, section 3.5).
+pub(crate) mod codes {
+    pub(crate) const INDEX_FETCH_FAILED: &str = "index-fetch-failed";
+    pub(crate) const INDEX_SIGNATURE_INVALID: &str = "index-signature-invalid";
+    pub(crate) const INDEX_ROLLBACK: &str = "index-rollback";
+    pub(crate) const OFFLINE_NETWORK_NEEDED: &str = "offline-network-needed";
+}
 
 /// Sentences of the Python environment builder, the lock reader, the manifest reader and the
 /// pack index.

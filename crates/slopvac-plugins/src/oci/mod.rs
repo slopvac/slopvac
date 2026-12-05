@@ -25,7 +25,8 @@ pub use auth::{
     Anonymous, Challenge, Credential, CredentialSource, DefaultCredentials, EnvCredentials,
     RegistryEnv, registry_env_key,
 };
-pub use client::{Client, Fetched};
+pub(crate) use client::manifest_within_cap;
+pub use client::{Client, Fetched, HelperFallback};
 pub(crate) use process::Contained;
 pub use reference::{Reference, Target};
 pub(crate) use reference::{valid_registry, valid_tag};

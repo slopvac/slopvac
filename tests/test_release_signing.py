@@ -253,7 +253,7 @@ def test_the_committed_public_key_satisfies_the_release_gate():
     assert signing.PUBKEY == ROOT / "keys" / "slopvac-release.pub"
     signing.require_key(signing.PUBKEY)
     first = signing.PUBKEY.read_text(encoding="utf-8").splitlines()[0]
-    assert first == "untrusted comment: minisign public key D9914BDB4570AC6D"
+    assert first == "untrusted comment: minisign public key 781110D6C6884D0E"
 
 
 def read_signature(artifact: Path) -> list[str]:
@@ -298,6 +298,30 @@ def test_a_trusted_comment_edited_after_signing_fails_verification(
     )
     with pytest.raises(signing.SigningError, match=artifact.name):
         signing.verify([artifact], pub)
+
+
+def test_verify_trusted_reads_the_comment_in_quiet_mode(real, tmp_path, release):
+    directory, _ = release
+    pub, sec = generate_key(tmp_path)
+    signing.sign(directory, pub, {"MINISIGN_SECRET_KEY": sec.read_text()}, "3.1.0")
+    artifact = directory / "slopvac-x86_64.tar.gz"
+    wanted = signing.trusted_comment(artifact.name, "3.1.0")
+    signing.verify_trusted(artifact, pub, wanted)
+    with pytest.raises(signing.SigningError, match="trusted comment"):
+        signing.verify_trusted(artifact, pub, signing.trusted_comment(artifact.name, "3.0.0"))
+    artifact.write_bytes(b"tampered")
+    with pytest.raises(signing.SigningError, match="signature check failed"):
+        signing.verify_trusted(artifact, pub, wanted)
+
+
+@POSIX_ONLY
+def test_verify_trusted_runs_minisign_in_pretty_quiet_mode(fake, release):
+    directory, pub = release
+    artifact = directory / "slopvac-x86_64.tar.gz"
+    (directory / "slopvac-x86_64.tar.gz.minisig").write_text("sig")
+    with pytest.raises(signing.SigningError):
+        signing.verify_trusted(artifact, pub, "slopvac-release file:x version:3.1.0")
+    assert calls(fake)[-1]["args"][:2] == ["-V", "-Q"]
 
 
 @pytest.mark.parametrize(
