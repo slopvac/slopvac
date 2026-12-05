@@ -12,10 +12,8 @@ macro_rules! embed {
     };
 }
 
-// STUB(slopvac-8l4.12.27): the category files are the converted 2.x rules that sit in the
-// `slopvac-rules` test fixtures. That bead moves them to their permanent home.
 const CATEGORIES: FileTable = embed!(
-    "categories", "../../slopvac-rules/tests/fixtures/core-v3/", "json":
+    "categories", "../core/categories/", "json":
     "ai-residue", "ai-tells-agentic", "ai-tells-content-shape", "ai-tells-figurative",
     "ai-tells-formatting", "ai-tells-register", "ai-tells-structure", "docs-discipline",
     "orwell", "prose-agency", "prose-craft", "prose-discipline", "prose-format",

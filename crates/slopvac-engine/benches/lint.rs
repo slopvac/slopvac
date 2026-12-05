@@ -28,12 +28,12 @@ fn repo_root() -> PathBuf {
 }
 
 /// The core category files as the binary embeds them: every file of
-/// `crates/slopvac-rules/tests/fixtures/core-v3`, read before any timed loop starts, because
+/// `crates/slopvac-packs/core/categories`, read before any timed loop starts, because
 /// the binary compiles them in and reads no file.
 fn core_sources() -> Vec<(PathBuf, String)> {
-    let dir = repo_root().join("crates/slopvac-rules/tests/fixtures/core-v3");
+    let dir = repo_root().join("crates/slopvac-packs/core/categories");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .expect("read the core-v3 directory")
+        .expect("read the core categories directory")
         .map(|entry| entry.expect("a directory entry").path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();

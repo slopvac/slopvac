@@ -14,9 +14,9 @@ use slopvac_rules::{CompileOptions, RuleSet};
 use slopvac_text::Pattern;
 
 fn core_sources() -> Vec<(PathBuf, String)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/core-v3");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-packs/core/categories");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .expect("read core-v3")
+        .expect("read the core categories")
         .map(|e| e.expect("entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         .collect();

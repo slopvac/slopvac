@@ -72,7 +72,7 @@ The scheduled workflow `rust-fuzz.yml` runs every target for 5 minutes each nigh
 - `lint_markdown` lints `scripts/perf/fixtures/clean.md` and `scripts/perf/fixtures/readme.md` with the core rules at the `normal` profile. The engine is built before the timed loop, so the numbers hold the lint alone.
 - `build_core_engine` compiles the core rules and builds the engine. The bench reads the category files before the timer starts, because the binary compiles them in.
 
-The bench builds the core rule set from the category files in `crates/slopvac-rules/tests/fixtures/core-v3`, as the binary does. The bench target shares the crate's dev-dependencies, so it is built with the work-counter features that some tests turn on. Each counter adds an atomic increment in the lint path. A bench number measures the engine in-process with those counters on. Compare bench numbers with each other, on one machine. The numbers for the installed binary come from `scripts/perf/binary_bench.py` and `scripts/perf/binary-budgets.toml` (see [the readiness gate](release/readiness-gate.md#installed-binary-budgets)).
+The bench builds the core rule set from the category files in `crates/slopvac-packs/core/categories`, as the binary does. The bench target shares the crate's dev-dependencies, so it is built with the work-counter features that some tests turn on. Each counter adds an atomic increment in the lint path. A bench number measures the engine in-process with those counters on. Compare bench numbers with each other, on one machine. The numbers for the installed binary come from `scripts/perf/binary_bench.py` and `scripts/perf/binary-budgets.toml` (see [the readiness gate](release/readiness-gate.md#installed-binary-budgets)).
 
 ## Dependencies
 
