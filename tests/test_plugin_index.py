@@ -1,0 +1,559 @@
+"""The plugin index producer, scripts/plugin_index.py (plugin-index.md, sections 1, 2 and 5.1)."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+FIXTURE = ROOT / "crates" / "slopvac-plugins" / "tests" / "fixtures" / "plugin-index"
+PLUGINS_PUB = ROOT / "keys" / "slopvac-plugins.pub"
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+pi = _load("plugin_index")
+
+NEEDS_MINISIGN = pytest.mark.skipif(shutil.which("minisign") is None, reason="needs minisign")
+NOT_BEFORE = "2026-12-05T10:00:00Z"
+LATEST = "ghcr.io/slopvac/plugin-index:latest"
+
+
+def _digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _plugin(root: Path, name: str, version: str, **fields: object) -> None:
+    values = {
+        "schema_version": 3,
+        "id": name,
+        "version": version,
+        "kind": "data",
+        "slopvac_api": 1,
+        "description": f"The {name} plugin.",
+        **fields,
+    }
+    lines = [f"{k} = {json.dumps(v)}" for k, v in values.items() if v is not None]
+    directory = root / "plugins" / name
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "slopvac-plugin.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _served(name: str, version: str) -> bytes:
+    """A plugin manifest as the registry serves it under its version tag."""
+    return json.dumps(
+        {
+            "schemaVersion": 2,
+            "artifactType": "application/vnd.slopvac.plugin.data.v1",
+            "config": {"mediaType": "application/vnd.oci.empty.v1+json"},
+            "layers": [],
+            "annotations": {"dev.slopvac.id": name, "dev.slopvac.version": version},
+        }
+    ).encode()
+
+
+class Registry:
+    """The registry as a dict of tags and blobs. An unknown tag is a clear "not found"."""
+
+    def __init__(self) -> None:
+        self.manifests: dict[str, bytes] = {}
+        self.blobs: dict[str, bytes] = {}
+
+    def tag(self, name: str, version: str) -> str:
+        data = _served(name, version)
+        self.manifests[f"ghcr.io/slopvac/plugins/{name}:{version}"] = data
+        return _digest(data)
+
+    def manifest(self, reference: str) -> bytes | None:
+        return self.manifests.get(reference)
+
+    def blob(self, repository: str, digest: str) -> bytes:
+        assert repository == "ghcr.io/slopvac/plugin-index"
+        return self.blobs[digest]
+
+
+class Signer:
+    """A throwaway minisign key standing in for the plugins key."""
+
+    def __init__(self, directory: Path) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        self.pub = directory / "test.pub"
+        self.sec = directory / "test.sec"
+        subprocess.run(
+            ["minisign", "-G", "-W", "-p", str(self.pub), "-s", str(self.sec)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=True,
+        )
+        self.key = pi.publisher_key(self.pub)
+
+    def sign(self, statement: bytes, scratch: Path) -> bytes:
+        (scratch / "s.json").write_bytes(statement)
+        subprocess.run(
+            ["minisign", "-S", "-H", "-W", "-s", str(self.sec), "-m", str(scratch / "s.json")]
+            + ["-x", str(scratch / "s.sig")],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=True,
+        )
+        return (scratch / "s.sig").read_bytes()
+
+
+def _entry(name: str, version: str, key, **fields: object):
+    values = {
+        "id": name,
+        "name": name,
+        "description": f"The {name} plugin.",
+        "version": version,
+        "kind": "data",
+        "slopvac_api": 1,
+        "source": f"oci://ghcr.io/slopvac/plugins/{name}",
+        "key": key,
+        **fields,
+    }
+    return pi.Entry(**values)
+
+
+def _publish(
+    registry: Registry,
+    signer: Signer,
+    scratch: Path,
+    entries: list,
+    version: str,
+    not_before: str = "2026-12-01T00:00:00Z",
+) -> str:
+    """Put a signed index under ``latest``, as an earlier run would have."""
+    document = pi.render_document(entries)
+    statement = pi.statement_bytes(document, version, not_before, signer.key.key_id)
+    minisig = signer.sign(statement, scratch)
+    manifest = json.dumps(pi.manifest_for(document, statement, minisig, version)).encode()
+    for data in (document, statement, minisig):
+        registry.blobs[_digest(data)] = data
+    registry.manifests[LATEST] = manifest
+    return _digest(manifest)
+
+
+def _release(registry: Registry, name: str, version: str):
+    return pi.Release(name, version, registry.tag(name, version))
+
+
+def _run(
+    tmp_path: Path,
+    registry: Registry,
+    release,
+    *,
+    run_number: int = 10,
+    pubkey: Path = PLUGINS_PUB,
+    first: bool = False,
+    not_before: str = NOT_BEFORE,
+):
+    snapshot = tmp_path / "snapshot"
+    pi.fetch(
+        registry,
+        tmp_path,
+        snapshot,
+        release,
+        run_number,
+        not_before,
+        first_publication=first,
+        pubkey=pubkey,
+    )
+    return pi.build(tmp_path, snapshot, pubkey=pubkey), snapshot
+
+
+def _listed(built) -> dict[str, str]:
+    return {e["id"]: e["version"] for e in json.loads(built.document)["plugins"]}
+
+
+# --- The document.
+
+
+def test_two_plugins_give_the_index_in_the_contract_format(tmp_path: Path) -> None:
+    _plugin(tmp_path, "beta", "0.3.1-rc.1", kind="code", slopvac_api=2, description="Bé.")
+    _plugin(tmp_path, "alpha", "1.2.0", description='A "quoted" line.')
+    registry = Registry()
+    registry.tag("beta", "0.3.1-rc.1")
+    built, _ = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+    # Written by hand from plugin-index.md, section 1, and keys/slopvac-plugins.pub.
+    raw = base64.b64decode(PLUGINS_PUB.read_text(encoding="utf-8").splitlines()[1])
+    key = (
+        '      "publisher_key": {\n'
+        '        "key_id": "089DF22CF142CD2B",\n'
+        f'        "fingerprint": "{hashlib.sha256(raw).hexdigest()}"\n'
+        "      }\n"
+    )
+    expected = (
+        '{\n  "schema_version": 3,\n  "plugins": [\n'
+        '    {\n      "id": "alpha",\n      "namespace": "slopvac",\n      "name": "alpha",\n'
+        '      "description": "A \\"quoted\\" line.",\n      "version": "1.2.0",\n'
+        '      "kind": "data",\n      "slopvac_api": 1,\n'
+        '      "source": "oci://ghcr.io/slopvac/plugins/alpha",\n' + key + "    },\n"
+        '    {\n      "id": "beta",\n      "namespace": "slopvac",\n      "name": "beta",\n'
+        '      "description": "Bé.",\n      "version": "0.3.1-rc.1",\n'
+        '      "kind": "code",\n      "slopvac_api": 2,\n'
+        '      "source": "oci://ghcr.io/slopvac/plugins/beta",\n' + key + "    }\n"
+        "  ]\n}\n"
+    )
+    assert built.document.decode("utf-8") == expected
+
+
+def test_the_same_input_gives_the_same_bytes(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    _plugin(tmp_path, "beta", "2.0.0")
+    registry = Registry()
+    registry.tag("beta", "2.0.0")
+    first, snapshot = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+    again = pi.build(tmp_path, snapshot)
+    assert (again.document, again.statement) == (first.document, first.statement)
+
+
+def test_the_statement_binds_the_document_and_the_start_time(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    built, _ = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+    statement = json.loads(built.statement)
+    assert statement == {
+        "schema_version": 1,
+        "id": "plugin-index",
+        "namespace": "slopvac",
+        "version": "1.0.10",
+        "artifactType": "application/vnd.slopvac.plugin-index.v1",
+        "config": _digest(b"{}"),
+        "layers": [
+            {
+                "digest": _digest(built.document),
+                "size": len(built.document),
+                "mediaType": "application/vnd.slopvac.plugin-index.v1+json",
+            }
+        ],
+        "keyId": "089DF22CF142CD2B",
+        "notBefore": NOT_BEFORE,
+    }
+    assert built.statement == json.dumps(statement, sort_keys=True, separators=(",", ":")).encode()
+
+
+def test_the_golden_fixture_is_what_the_producer_writes() -> None:
+    # crates/slopvac-plugins/tests/index_publish.rs reads these files back through the
+    # Rust reader and verifier.
+    built = pi.build(FIXTURE / "tree", FIXTURE / "snapshot")
+    assert built.document == (FIXTURE / "plugin-index.json").read_bytes()
+    assert built.statement == (FIXTURE / "statement.json").read_bytes()
+    manifest = pi.manifest_for(
+        built.document, built.statement, b"placeholder signature\n", built.version
+    )
+    assert json.loads((FIXTURE / "manifest.json").read_bytes()) == manifest
+
+
+# --- Refusals.
+
+
+def test_a_manifest_whose_id_is_not_its_directory_is_refused(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    _plugin(tmp_path, "beta", "1.0.0", id="gamma")
+    registry = Registry()
+    with pytest.raises(pi.IndexError_, match="id 'gamma' does not match the directory 'beta'"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        pytest.param({"description": None}, "description is missing", id="no-description"),
+        pytest.param({"kind": "theme"}, "is not data or code", id="kind"),
+        pytest.param({"slopvac_api": True}, "is not a whole number", id="api-bool"),
+        pytest.param({"version": "1.2"}, "is not a semantic version", id="version"),
+    ],
+)
+def test_a_manifest_the_index_cannot_list_is_refused(
+    tmp_path: Path, fields: dict, message: str
+) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    fields = dict(fields)
+    _plugin(tmp_path, "beta", fields.pop("version", "1.0.0"), **fields)
+    registry = Registry()
+    with pytest.raises(pi.IndexError_, match=message):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+
+
+def test_a_listed_version_without_a_registry_tag_is_refused(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    _plugin(tmp_path, "beta", "2.0.0")
+    registry = Registry()
+    with pytest.raises(pi.IndexError_, match="has no ghcr.io/slopvac/plugins/beta:2.0.0"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+
+
+def test_a_snapshot_without_a_listed_digest_is_refused(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    _plugin(tmp_path, "beta", "2.0.0")
+    registry = Registry()
+    registry.tag("beta", "2.0.0")
+    _, snapshot = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+    (snapshot / "plugins" / "beta@2.0.0.json").unlink()
+    with pytest.raises(pi.IndexError_, match="no digest for beta 2.0.0"):
+        pi.build(tmp_path, snapshot)
+
+
+def test_a_push_digest_the_tag_does_not_name_is_refused(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    registry.tag("alpha", "1.2.0")
+    release = pi.Release("alpha", "1.2.0", "sha256:" + "0" * 64)
+    with pytest.raises(pi.IndexError_, match="but the push job reported"):
+        _run(tmp_path, registry, release, first=True)
+
+
+def test_a_missing_push_digest_is_refused(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    registry.tag("alpha", "1.2.0")
+    with pytest.raises(pi.IndexError_, match="reported no digest for alpha"):
+        _run(tmp_path, registry, pi.Release("alpha", "1.2.0", ""), first=True)
+
+
+def test_a_release_the_checkout_does_not_hold_is_refused(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    with pytest.raises(pi.IndexError_, match="but the checkout has 1.2.0"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.3.0"), first=True)
+
+
+def test_a_served_manifest_of_another_plugin_is_refused(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    _plugin(tmp_path, "beta", "2.0.0")
+    registry = Registry()
+    registry.manifests["ghcr.io/slopvac/plugins/beta:2.0.0"] = _served("alpha", "1.2.0")
+    with pytest.raises(pi.IndexError_, match="beta:2.0.0 is not that plugin's artifact"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+
+
+# --- The first publication.
+
+
+def test_no_published_index_is_refused_without_the_opt_in(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    with pytest.raises(
+        pi.IndexError_, match="run the workflow by hand with first_index_publication"
+    ):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"))
+
+
+def test_the_first_publication_starts_from_an_empty_index(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    built, snapshot = _run(
+        tmp_path, registry, _release(registry, "alpha", "1.2.0"), run_number=4, first=True
+    )
+    assert _listed(built) == {"alpha": "1.2.0"}
+    assert built.version == "1.0.4"
+    assert json.loads((snapshot / "inputs.json").read_bytes())["published"] is None
+
+
+# --- Order: runs for different tags reach the index job in any order.
+
+
+@pytest.fixture
+def signer(tmp_path: Path) -> Signer:
+    if shutil.which("minisign") is None:
+        pytest.skip("needs minisign")
+    return Signer(tmp_path / "keys")
+
+
+@NEEDS_MINISIGN
+def test_an_older_run_keeps_a_newer_release_of_another_plugin(
+    tmp_path: Path, signer: Signer
+) -> None:
+    # Run 10 released alpha 1.1.0 from a commit that still has beta 1.0.0. Run 11, for
+    # beta 2.0.0, published first.
+    _plugin(tmp_path, "alpha", "1.1.0")
+    _plugin(tmp_path, "beta", "1.0.0")
+    registry = Registry()
+    registry.tag("alpha", "1.0.0")
+    registry.tag("beta", "2.0.0")
+    newer_beta = _entry("beta", "2.0.0", signer.key, description="Beta, newer.", kind="code")
+    _publish(
+        registry, signer, tmp_path, [_entry("alpha", "1.0.0", signer.key), newer_beta], "1.0.11"
+    )
+    built, _ = _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+    assert _listed(built) == {"alpha": "1.1.0", "beta": "2.0.0"}
+    beta = json.loads(built.document)["plugins"][1]
+    assert (beta["description"], beta["kind"]) == ("Beta, newer.", "code")
+    # Run 10 publishes above run 11's index, so readers do not see a rollback.
+    assert built.version == "1.0.12"
+
+
+@NEEDS_MINISIGN
+def test_a_newer_commit_version_of_another_plugin_wins(tmp_path: Path, signer: Signer) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    _plugin(tmp_path, "beta", "3.0.0")
+    registry = Registry()
+    registry.tag("beta", "3.0.0")
+    _publish(registry, signer, tmp_path, [_entry("beta", "2.0.0", signer.key)], "1.0.3")
+    built, _ = _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+    assert _listed(built) == {"alpha": "1.1.0", "beta": "3.0.0"}
+    assert built.version == "1.0.10"
+
+
+@NEEDS_MINISIGN
+def test_a_plugin_only_the_published_index_lists_stays_listed(
+    tmp_path: Path, signer: Signer
+) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    registry.tag("gamma", "0.1.0")
+    _publish(registry, signer, tmp_path, [_entry("gamma", "0.1.0", signer.key)], "1.0.3")
+    built, _ = _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+    assert _listed(built) == {"alpha": "1.1.0", "gamma": "0.1.0"}
+
+
+@NEEDS_MINISIGN
+def test_a_release_below_the_published_version_is_refused(tmp_path: Path, signer: Signer) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    registry.tag("alpha", "1.2.0")
+    _publish(registry, signer, tmp_path, [_entry("alpha", "1.2.0", signer.key)], "1.0.11")
+    with pytest.raises(pi.IndexError_, match="lists alpha 1.2.0, above this release's 1.1.0"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+
+
+@NEEDS_MINISIGN
+def test_a_prerelease_sorts_below_its_release(tmp_path: Path, signer: Signer) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0-rc.1")
+    registry = Registry()
+    registry.tag("alpha", "1.2.0")
+    _publish(registry, signer, tmp_path, [_entry("alpha", "1.2.0", signer.key)], "1.0.11")
+    with pytest.raises(pi.IndexError_, match="above this release's 1.2.0-rc.1"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.2.0-rc.1"), pubkey=signer.pub)
+
+
+@NEEDS_MINISIGN
+def test_a_start_time_before_the_published_index_is_refused(tmp_path: Path, signer: Signer) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    _publish(registry, signer, tmp_path, [], "1.0.3", not_before="2026-12-06T00:00:00Z")
+    with pytest.raises(pi.IndexError_, match="readers would refuse it as a rollback"):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+
+
+@NEEDS_MINISIGN
+def test_a_published_index_another_key_signed_is_refused(tmp_path: Path, signer: Signer) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    other = Signer(tmp_path / "other")
+    _publish(registry, other, tmp_path, [], "1.0.3")
+    with pytest.raises(pi.SigningError):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+
+
+@NEEDS_MINISIGN
+def test_a_published_entry_with_another_source_is_refused(tmp_path: Path, signer: Signer) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    moved = _entry("beta", "1.0.0", signer.key, source="oci://ghcr.io/evil/beta")
+    _publish(registry, signer, tmp_path, [moved], "1.0.3")
+    with pytest.raises(
+        pi.IndexError_, match="the source is not oci://ghcr.io/slopvac/plugins/beta"
+    ):
+        _run(tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub)
+
+
+# --- Compare and swap in the push job.
+
+
+@NEEDS_MINISIGN
+def test_a_stale_read_is_refused_at_push(tmp_path: Path, signer: Signer) -> None:
+    _plugin(tmp_path, "alpha", "1.1.0")
+    registry = Registry()
+    _publish(registry, signer, tmp_path, [], "1.0.11")
+    built, snapshot = _run(
+        tmp_path, registry, _release(registry, "alpha", "1.1.0"), pubkey=signer.pub
+    )
+    pi.check_current(registry, snapshot, built.document)
+    # Another run publishes between this run's read and its push.
+    _publish(registry, signer, tmp_path, [_entry("beta", "1.0.0", signer.key)], "1.0.12")
+    with pytest.raises(pi.IndexError_, match="Re-run all jobs of this run"):
+        pi.check_current(registry, snapshot, built.document)
+
+
+def test_a_first_publication_is_refused_at_push_once_an_index_exists(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    built, snapshot = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+    registry.manifests[LATEST] = b"{}"
+    with pytest.raises(pi.IndexError_, match="another run published the index"):
+        pi.check_current(registry, snapshot, built.document)
+
+
+def test_a_listed_tag_that_moved_is_refused_at_push(tmp_path: Path) -> None:
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    built, snapshot = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+    registry.manifests["ghcr.io/slopvac/plugins/alpha:1.2.0"] = _served("alpha", "1.2.0") + b" "
+    with pytest.raises(pi.IndexError_, match="alpha:1.2.0 changed after this run read it"):
+        pi.check_current(registry, snapshot, built.document)
+
+
+# --- What the registry serves after the push.
+
+
+def _pushed(tmp_path: Path):
+    _plugin(tmp_path, "alpha", "1.2.0")
+    registry = Registry()
+    built, _ = _run(tmp_path, registry, _release(registry, "alpha", "1.2.0"), first=True)
+    minisig = b"untrusted comment: test\nRUQ=\n"
+    manifest = pi.manifest_for(built.document, built.statement, minisig, built.version)
+    # oras adds its own annotations; they are not signed and do not matter.
+    manifest["annotations"]["org.opencontainers.image.created"] = "2026-12-05T10:00:01Z"
+    return built, minisig, manifest
+
+
+def test_check_pushed_accepts_the_signed_index(tmp_path: Path) -> None:
+    built, minisig, manifest = _pushed(tmp_path)
+    served = json.dumps(manifest).encode()
+    digest = pi.check_pushed(built.document, built.statement, minisig, served, built.version)
+    assert digest == _digest(served)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda m: m["layers"].pop(), id="no-signature"),
+        pytest.param(lambda m: m["layers"].reverse(), id="layer-order"),
+        pytest.param(lambda m: m.update(artifactType="application/x"), id="artifact-type"),
+        pytest.param(lambda m: m["annotations"].pop("dev.slopvac.version"), id="annotation"),
+        pytest.param(lambda m: m["config"].update(size=3), id="config"),
+    ],
+)
+def test_check_pushed_refuses_another_manifest(tmp_path: Path, change) -> None:
+    built, minisig, manifest = _pushed(tmp_path)
+    change(manifest)
+    with pytest.raises(pi.IndexError_):
+        pi.check_pushed(
+            built.document, built.statement, minisig, json.dumps(manifest).encode(), built.version
+        )
+
+
+def test_the_cli_escapes_registry_text_in_its_error(tmp_path: Path, monkeypatch, capsys) -> None:
+    def refuse(*_args, **_kwargs):
+        raise pi.IndexError_("bad\n::error::forged")
+
+    monkeypatch.setattr(pi, "build", refuse)
+    assert pi.main(["build", "--snapshot", str(tmp_path), "--out", str(tmp_path)]) == 1
+    assert capsys.readouterr().err == "error: bad%0A%3A%3Aerror%3A%3Aforged\n"
