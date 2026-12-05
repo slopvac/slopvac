@@ -1072,7 +1072,9 @@ fn run_search(runner: &Runner<'_>, m: &ArgMatches, out: &mut dyn Write) -> Resul
 /// `plugins search`: read the selected indexes, merge their results and print them, then one
 /// notice for each index that could not be read fresh. Exit 2 when any selected index has a
 /// notice, because the results cannot show that no plugin is missing (plugin-index.md,
-/// section 9). `index` selects one index by name.
+/// section 9). A read's warning, such as `revocation-list-stale` offline, prints after the
+/// notices and leaves the exit at 0 (threat-model.md, section 5.3). `index` selects one index
+/// by name.
 ///
 /// # Errors
 /// `index-unknown` for an `index` that no spec names, `offline-network-needed` when offline
@@ -1157,6 +1159,11 @@ pub fn search_indexes(
             )?;
         }
     }
+    let warnings: Vec<RevocationNotice> = reads
+        .iter()
+        .filter_map(|r| r.warning().cloned())
+        .collect();
+    notices(out, &warnings)?;
     Ok(u8::from(incomplete) * 2)
 }
 
