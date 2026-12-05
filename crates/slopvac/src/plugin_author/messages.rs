@@ -1,4 +1,4 @@
-//! The text of `slopvac plugins new`, `validate` and `test`: the lines they print and the
+//! The text of `slopvac plugins new`, `validate`, `test` and `build`: the lines they print and the
 //! messages of their refusals.
 
 use slopvac_messages::Catalog;
@@ -129,5 +129,111 @@ pub(super) enum AuthorText {
         code: String,
         /// The message of the problem.
         message: String,
+    },
+    /// `plugins build` needs the release time to put in the statement.
+    #[code("plugin-build-epoch-required")]
+    #[message(
+        "plugins build needs {var}, the release time in whole seconds since 1970-01-01 UTC, for the statement's notBefore; for example, set {var} to the output of git log -1 --format=%ct."
+    )]
+    EpochRequired {
+        /// The name of the variable.
+        var: String,
+    },
+    /// The `--to` of `plugins build` is not a repository the artifact can be published to.
+    #[code("plugin-destination-invalid")]
+    #[message(
+        "--to must name a repository as oci://<host>/<namespace>/<name>, with no tag or digest, and a namespace other than core that has only lowercase letters, digits and dashes and starts with a letter."
+    )]
+    DestinationInvalid,
+    /// The `--key-id` of `plugins build` is not a minisign key id.
+    #[code("plugin-key-id-invalid")]
+    #[message("--key-id must be a minisign key id: 16 hex digits.")]
+    KeyIdInvalid,
+    /// A plugin directory holds an entry that an artifact cannot carry.
+    #[code("plugin-entry-refused")]
+    #[message(
+        "{path} is a link, has a second hard link, is not a regular file, or its name is not UTF-8; plugins build packs only regular files with one link."
+    )]
+    EntryRefused {
+        /// The entry as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The pack layer breaks a rule that sync applies when it extracts an artifact.
+    #[code("plugin-layer-refused")]
+    #[message("plugins sync would refuse this artifact: {reason}")]
+    LayerRefused {
+        /// The extraction rule that the layer breaks.
+        reason: String,
+    },
+    /// The output path of `plugins build` holds something that an earlier build did not write.
+    #[code("plugin-output-occupied")]
+    #[message(
+        "{path} is not part of a layout that plugins build wrote, so the build does not replace it; move it out of target/."
+    )]
+    OutputOccupied {
+        /// The entry as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// A code plugin lacks a file that its artifact needs.
+    #[code("plugin-input-missing")]
+    #[message(
+        "the artifact needs {path}, the command of the plugin or a file of its Python lock, and the plugin directory does not hold it."
+    )]
+    InputMissing {
+        /// The path, relative to the plugin directory.
+        path: String,
+    },
+    /// The plugin version cannot be the tag of the artifact.
+    #[code("plugin-version-untaggable")]
+    #[message(
+        "version {version} cannot be the tag of the artifact, because an OCI tag has at most 128 characters; shorten the prerelease."
+    )]
+    VersionUntaggable {
+        /// The version from the manifest.
+        version: String,
+    },
+    /// The manifest declares a file that `plugins build` leaves out of the artifact.
+    #[code("plugin-input-excluded")]
+    #[message(
+        "{path} is declared in the plugin manifest, but plugins build leaves out target/ and names that start with a dot; move the file."
+    )]
+    InputExcluded {
+        /// The declared path, relative to the plugin directory.
+        path: String,
+    },
+    /// `plugins build` wrote the layout.
+    #[code("cli-plugins-built")]
+    #[text("built {id} {version} for {destination} in {path}")]
+    Built {
+        /// The plugin id.
+        id: String,
+        /// The plugin version.
+        version: String,
+        /// The repository the artifact is for.
+        destination: String,
+        /// The layout directory as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The last line of `plugins build`.
+    #[code("cli-plugins-build-next")]
+    #[text("next: sign {statement} with minisign -S, then run slopvac plugins publish")]
+    BuildNext {
+        /// The statement file as shown to the user.
+        #[display_path]
+        statement: String,
+    },
+    /// `plugins build` wrote the new layout and could not remove the earlier one, which it
+    /// moved aside.
+    #[code("cli-plugins-build-earlier-kept")]
+    #[text(
+        "warning: the new layout is in place, but the earlier one stays in {path} because the build could not remove it; check what it holds, then delete it."
+    )]
+    EarlierLayoutKept {
+        /// The directory that holds the earlier layout, as shown to the user.
+        #[display_path]
+        path: String,
     },
 }

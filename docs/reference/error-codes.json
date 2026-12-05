@@ -960,6 +960,14 @@
       "summary": "A plugin targets an extension API that this build does not implement."
     },
     {
+      "catalog": "plugin authoring",
+      "code": "plugin-build-epoch-required",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "`plugins build` needs the release time to put in the statement."
+    },
+    {
       "code": "plugin-category-id-collision",
       "kind": "error",
       "retired": true
@@ -982,6 +990,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-destination-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The `--to` of `plugins build` is not a repository the artifact can be published to."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-dir-exists",
       "kind": "error",
       "retired": false,
@@ -995,6 +1011,14 @@
       "retired": false,
       "source": "AuthorText",
       "summary": "The plugin directory does not exist, is not a directory, or cannot be read."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-entry-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A plugin directory holds an entry that an artifact cannot carry."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1046,6 +1070,22 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-input-excluded",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The manifest declares a file that `plugins build` leaves out of the artifact."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-input-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A code plugin lacks a file that its artifact needs."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-invalid",
       "kind": "error",
       "retired": false,
@@ -1054,11 +1094,27 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-key-id-invalid",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The `--key-id` of `plugins build` is not a minisign key id."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-kind-unsupported",
       "kind": "error",
       "retired": false,
       "source": "AuthorText",
       "summary": "`plugins new --kind` names a kind that `new` cannot create yet."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-layer-refused",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The pack layer breaks a rule that sync applies when it extracts an artifact."
     },
     {
       "catalog": "slopvac-packs",
@@ -1115,6 +1171,14 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "A result does not match its schema or breaks a rule such as span bounds."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-output-occupied",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The output path of `plugins build` holds something that an earlier build did not write."
     },
     {
       "catalog": "slopvac-plugins",
@@ -1243,6 +1307,14 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "The caller used the plugin wrongly, for example an undeclared hook."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-version-untaggable",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The plugin version cannot be the tag of the artifact."
     },
     {
       "catalog": "plugin authoring",
