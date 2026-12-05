@@ -473,3 +473,21 @@ fn a_statement_key_that_a_keyed_pair_does_not_hold_gets_no_pin_hint(
         .stderr_starts("error[signature-invalid]: ");
     assert!(!ran.err.contains("plugins pin"), "{}", ran.err);
 }
+
+/// The compiled first-party key replaces only the lookup of a pin: publish reads and validates
+/// the trust store in every namespace, so a trust store that cannot be read stops a publish to
+/// the first-party namespace too, before the signature check.
+#[test]
+fn a_damaged_trust_store_stops_a_first_party_publish() {
+    let sandbox = Sandbox::new();
+    let to = "oci://ghcr.io/slopvac/slopvac-acme";
+    let key = Key::primary();
+    sandbox.built_and_signed_for(to, &key, &key);
+    let state = sandbox.dir.path().join("home/state/slopvac");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("trust.json"), "{broken").unwrap();
+    sandbox
+        .publish_to(to, true)
+        .code(2)
+        .stderr_starts("error[plugins-store-failed]: ");
+}
