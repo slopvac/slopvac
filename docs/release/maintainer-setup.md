@@ -184,6 +184,8 @@ The `plugin-index` group holds one running and one pending `index-push`. When a 
 
 `index-build` lists every tag of `ghcr.io/slopvac/plugin-index` to pick the index version. The listing stops at 10,000 tags or after 120 seconds. When the registry holds more tags, or the listing does not finish in time, the job publishes nothing. An incomplete listing could miss a version tag.
 
+GHCR can answer `DENIED` instead of `name unknown` for a `plugin-index` package that does not exist yet. The first publication then refuses, because only `name unknown` counts as an empty repository. To recover, push any artifact to `ghcr.io/slopvac/plugin-index` once by hand, under a tag that is not `latest` and not of the form `1.0.<n>`. That push creates the package. Then run the first publication again, or ask the release lead.
+
 Prune old index versions before the package nears 10,000 tags. On GHCR, deleting a package version deletes every tag on it. Delete only versions whose `1.0.<n>` tag is below the one that `latest` names, because readers fetch only `latest`. Never delete `latest` or the version that carries it. Keep any `1.0.<n>` tag above it too: a stopped run pushed it, and a later index version must pass it.
 
 ### Engineering standards follow-up
