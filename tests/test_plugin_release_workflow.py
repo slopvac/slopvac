@@ -442,7 +442,7 @@ def test_a_real_dispatch_run_off_the_tag_is_refused(tmp_path: Path, jobs: dict) 
 
 
 def _release(tag: str, draft: bool = False, pre: bool = False) -> dict:
-    return {"tagName": tag, "isDraft": draft, "isPrerelease": pre}
+    return {"tag_name": tag, "draft": draft, "prerelease": pre}
 
 
 def test_newest_release_takes_the_highest_published_v3() -> None:
@@ -459,11 +459,19 @@ def test_newest_release_takes_the_highest_published_v3() -> None:
     assert helper.newest_release(releases) == "v3.10.0"
 
 
+def test_newest_release_reads_every_page() -> None:
+    first_page = [_release(f"v2.{n}.0") for n in range(100)]
+    second_page = [_release("v3.4.0"), _release("v3.2.0")]
+    assert helper.newest_release([first_page, second_page]) == "v3.4.0"
+    # The old lookup read only the first page and found no v3 release.
+    assert helper.newest_release([first_page]) is None
+
+
 def test_newest_release_is_none_before_the_first_v3() -> None:
     assert helper.newest_release([_release("v2.9.0"), _release("rc/v3.0.0-rc.1", pre=True)]) is None
     assert helper.newest_release([]) is None
     with pytest.raises(TypeError):
-        helper.newest_release({"tagName": "v3.0.0"})
+        helper.newest_release({"tag_name": "v3.0.0"})
 
 
 def test_newest_release_prints_an_empty_tag_when_there_is_none(tmp_path: Path, capsys) -> None:

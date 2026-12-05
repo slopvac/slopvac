@@ -217,8 +217,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases \
-            --limit 100 --json tagName,isDraft,isPrerelease > "$RUNNER_TEMP/releases.json"
+          gh api --paginate --slurp "repos/$REPO/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
           python3 scripts/plugin_release.py newest-release "$RUNNER_TEMP/releases.json" >> "$GITHUB_OUTPUT"
 
       - name: Say that the release leg is skipped

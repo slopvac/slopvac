@@ -8,7 +8,7 @@
                                    --manifest FILE --destination OCI_REF --version X.Y.Z
     plugin_release.py lock-digest LOCKFILE NAME
 
-``newest-release`` reads ``gh release list --json tagName,isDraft,isPrerelease`` and
+``newest-release`` reads ``gh api --paginate --slurp repos/OWNER/REPO/releases`` (every page) and
 prints ``tag=`` with the highest published stable ``v3.Y.Z`` release, or ``tag=`` with no
 value when there is none.
 
@@ -62,18 +62,27 @@ _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _DIGEST = r"sha256:[0-9a-f]{64}"
 
 
+def _flatten_pages(releases: list) -> list[dict]:
+    """Release objects from a flat list or from the pages ``gh api --slurp`` returns."""
+    flat: list[dict] = []
+    for entry in releases:
+        for release in entry if isinstance(entry, list) else [entry]:
+            if not isinstance(release, dict):
+                raise TypeError("a release entry is not an object")
+            flat.append(release)
+    return flat
+
+
 def newest_release(releases: object) -> str | None:
     """The highest published stable release tag of major ``RELEASE_MAJOR``."""
     if not isinstance(releases, list):
         raise TypeError("the release list is not a JSON array")
     best: tuple[int, int] | None = None
     tag: str | None = None
-    for release in releases:
-        if not isinstance(release, dict):
-            raise TypeError("a release entry is not an object")
-        if release.get("isDraft") is not False or release.get("isPrerelease") is not False:
+    for release in _flatten_pages(releases):
+        if release.get("draft") is not False or release.get("prerelease") is not False:
             continue
-        match = _RELEASE_TAG.fullmatch(str(release.get("tagName", "")))
+        match = _RELEASE_TAG.fullmatch(str(release.get("tag_name", "")))
         if match is None or int(match["major"]) != RELEASE_MAJOR:
             continue
         key = (int(match["minor"]), int(match["patch"]))

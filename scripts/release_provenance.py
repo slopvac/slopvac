@@ -240,7 +240,7 @@ def route_plugin(tag: str, root: Path) -> PluginRoute:
             f"tag {tag} names {version}, but {rel} has {manifest.get('version')!r}"
         )
     kind = manifest.get("kind")
-    if kind not in PLUGIN_ENVIRONMENTS:
+    if not isinstance(kind, str) or kind not in PLUGIN_ENVIRONMENTS:
         raise ValueError(f"{rel}: kind {kind!r} is not data or code")
     api = manifest.get("slopvac_api")
     # bool is an int in Python; TOML `true` is not an API version.

@@ -143,15 +143,17 @@ The `sign-data` job signs data plugins in this environment. It is the only job t
 
 ### The `plugins-signing-code` environment
 
-The `sign-code` job signs code plugins in this environment. It does not exist yet. Create it before the first code plugin release:
-
-- Add two required reviewers and turn on `prevent_self_review`. Leave admin bypass off.
-- Under deployment branches and tags, allow only the `plugin-*` tag pattern.
-- Add the same `MINISIGN_PLUGINS_SECRET_KEY` environment secret.
+The `sign-code` job signs code plugins in this environment. Leave it, and its secret `MINISIGN_PLUGINS_SECRET_KEY`, unprovisioned. GitHub's required reviewers accept one approval from any listed reviewer, and `prevent_self_review` adds no second approval, so native settings cannot give two-person control over the key that signs code. Provision the environment only after a custom deployment protection rule (a GitHub App) enforces two distinct approvals. The maintainer-owned bead `slopvac-053s` tracks that rule.
 
 Until then, a code plugin tag fails closed. GitHub creates a missing environment without protection rules the first time a job names it, but that environment holds no key, so the signing step stops. Never add `MINISIGN_PLUGINS_SECRET_KEY` as a repository secret: a job in an environment without the secret would read the repository copy instead.
 
-`prevent_self_review` and a second reviewer on `plugins-signing` are environment settings too, so turning them on when a second maintainer joins needs no workflow change.
+When the rule exists, also restrict the environment to the `plugin-*` tag pattern and leave admin bypass off.
+
+### Before you approve a signing deployment
+
+The workflow checks that the tagged commit is on `main`, but that check runs inside the tagged commit's own workflow file. A forged tag whose commit also edits the workflow skips it. So the reviewer checks this independently of the workflow log: open the tag's commit in the GitHub UI and confirm that it appears on `main`, or run `git merge-base --is-ancestor <sha> origin/main` locally after a fetch. Reject the deployment if the commit is not on `main`. Until `slopvac-053s` adds a protection rule that checks ancestry, the reviewer is the gate.
+
+`prevent_self_review` and a second reviewer on `plugins-signing` are environment settings too, so turning them on when a second maintainer joins needs no workflow change. They add no second approval for the reason above.
 
 ### Tag rulesets and the release App
 
