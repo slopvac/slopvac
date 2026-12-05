@@ -1,7 +1,7 @@
 """A small evaluator for GitHub Actions ``if:`` expressions and job routing.
 
 It covers the subset the repository's workflows use: ``!``, ``==``, ``!=``, ``&&``,
-``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals, dotted context lookups and the status
+``||``, parentheses, string literals, the ``true``, ``false`` and ``null`` literals, dotted context lookups, ``format()`` and the status
 functions. Tests use it to run the real conditions from the workflow files.
 """
 
@@ -12,13 +12,15 @@ import re
 from collections.abc import Mapping
 
 _TOKEN = re.compile(
-    r"\s*(?:(?P<op>&&|\|\||==|!=|!|\(|\))"
+    r"\s*(?:(?P<op>&&|\|\||==|!=|!|\(|\)|,)"
     r"|'(?P<str>(?:[^']|'')*)'"
-    r"|(?P<call>[A-Za-z]+)\(\)"
+    r"|(?P<call>[A-Za-z]+)\("
     r"|(?P<name>[A-Za-z_][\w.-]*))"
 )
 _LITERALS: dict[str, object] = {"true": True, "false": False, "null": None}
 _STATUS = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
+_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{(\d+)\}")
+_TEMPLATE = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 
 
 def _tokens(text: str) -> list[tuple[str, str]]:
@@ -40,6 +42,32 @@ def _truthy(value: object) -> bool:
     if isinstance(value, float):
         return value != 0 and not math.isnan(value)
     return bool(value)
+
+
+def _string(value: object) -> str:
+    """Coerce a value to a string, as Actions does in ``format()`` and templates."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _format(template: object, args: list[object]) -> str:
+    if not isinstance(template, str):
+        raise TypeError("format() needs a string literal first")
+
+    def replace(match: re.Match[str]) -> str:
+        if match.group(1) is None:
+            return match.group(0)[0]
+        index = int(match.group(1))
+        if index >= len(args):
+            raise ValueError(f"format() has no argument {index}")
+        return _string(args[index])
+
+    return _PLACEHOLDER.sub(replace, template)
 
 
 def _number(value: object) -> float:
@@ -129,6 +157,13 @@ class _Parser:
         if kind == "str":
             return value
         if kind == "call":
+            args = self.arguments()
+            if value == "format":
+                if not args:
+                    raise ValueError("format() needs arguments")
+                return _format(args[0], args[1:])
+            if args:
+                raise ValueError(f"{value}() takes no arguments")
             if value == "always":
                 return True
             if value not in ("cancelled", "success", "failure"):
@@ -139,6 +174,19 @@ class _Parser:
                 return _LITERALS[value]
             return self.context.get(value)
         raise ValueError(f"unexpected {value!r}")
+
+    def arguments(self) -> list[object]:
+        args: list[object] = []
+        if self.is_op(")"):
+            self.take()
+            return args
+        while True:
+            args.append(self.or_())
+            token = self.take()
+            if token == ("op", ")"):
+                return args
+            if token != ("op", ","):
+                raise ValueError(f"unexpected {token!r} in the arguments")
 
 
 def evaluate(
@@ -153,6 +201,20 @@ def evaluate(
     if text.startswith("${{") and text.endswith("}}"):
         text = text[3:-2]
     return _truthy(_Parser(text, context, status).parse())
+
+
+def render(template: str, context: Mapping[str, object]) -> str:
+    """Expand each ``${{ expression }}`` in ``template`` to its value, as a string.
+
+    Use it for values that are not conditions, such as a concurrency group or a
+    checkout ref. A key that is not in ``context`` reads as null.
+    """
+    return _TEMPLATE.sub(
+        lambda match: _string(
+            _Parser(" ".join(match.group(1).split()), context, "success").parse()
+        ),
+        template,
+    )
 
 
 def _needs(job: Mapping[str, object]) -> list[str]:

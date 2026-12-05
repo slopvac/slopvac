@@ -129,9 +129,47 @@ The plugins key is a separate minisign key. Its public half is committed at `key
 
 The secret half is held in a protected release environment, and the release key and its secret never sign a plugin. Because the release key is the revocation root, a revocation list that names `089DF22CF142CD2B` stops every plugin the plugins key signed.
 
-The `slopvac-plugins` crate compiles `keys/slopvac-plugins.pub` in with `include_str!`. `KeyPolicy::compiled()` in `sign.rs` makes it the only key for the first-party namespace `slopvac`, and the release key does not verify that namespace. It returns an error if the compiled key does not parse, so first-party verification refuses. No first-party plugin is signed yet, because no workflow signs one. A first-party plugin carries a signed statement and its `.minisig` as the two signature layers described in [the threat model](../contract/threat-model.md#53-rotation-and-revocation). The statement names the namespace `slopvac` and the key id `089DF22CF142CD2B`.
+The `slopvac-plugins` crate compiles `keys/slopvac-plugins.pub` in with `include_str!`. `KeyPolicy::compiled()` in `sign.rs` makes it the only key for the first-party namespace `slopvac`, and the release key does not verify that namespace. It returns an error if the compiled key does not parse, so first-party verification refuses. The `sign-data` and `sign-code` jobs of `plugin-release.yml` sign first-party plugins, as [plugin releases](#plugin-releases) describes. A first-party plugin carries a signed statement and its `.minisig` as the two signature layers described in [the threat model](../contract/threat-model.md#53-rotation-and-revocation). The statement names the namespace `slopvac` and the key id `089DF22CF142CD2B`.
 
 Replacing the compiled plugins key requires a slopvac release.
+
+## Plugin releases
+
+`plugin-release.yml` releases a first-party plugin from `plugins/<name>/` when release-please creates its `plugin-<name>-vX.Y.Z` tag. [The plugins contract](../contract/plugins.md#11-first-party-plugins) describes the jobs. Set up the following before the first release.
+
+### The `plugins-signing` environment
+
+The `sign-data` job signs data plugins in this environment. It is the only job that reads the plugins key for a data plugin. In Settings, Environments, `plugins-signing`:
+
+- Add the maintainer as the required reviewer. Leave `prevent_self_review` and admin bypass off, as the approved departure in [engineering standards](../engineering.md#approved-departures) records.
+- Under deployment branches and tags, allow only the `plugin-*` tag pattern.
+- Add the `MINISIGN_PLUGINS_SECRET_KEY` environment secret: the secret key file of `089DF22CF142CD2B`, without a password.
+
+### The `plugins-signing-code` environment
+
+The `sign-code` job signs code plugins in this environment. Leave it, and its secret `MINISIGN_PLUGINS_SECRET_KEY`, unprovisioned. GitHub's required reviewers accept one approval from any listed reviewer, and `prevent_self_review` adds no second approval, so native settings cannot give two-person control over the key that signs code. Provision the environment only after a custom deployment protection rule (a GitHub App) enforces two distinct approvals. The maintainer-owned bead `slopvac-053s` tracks that rule.
+
+Until then, a code plugin tag fails closed. GitHub creates a missing environment without protection rules the first time a job names it, but that environment holds no key, so the signing step stops. Never add `MINISIGN_PLUGINS_SECRET_KEY` as a repository secret: a job in an environment without the secret would read the repository copy instead.
+
+When the rule exists, also restrict the environment to the `plugin-*` tag pattern and leave admin bypass off.
+
+### Before you approve a signing deployment
+
+The workflow checks that the tagged commit is on `main`, but that check runs inside the tagged commit's own workflow file. A forged tag whose commit also edits the workflow skips it. So the reviewer checks this independently of the workflow log: open the tag's commit in the GitHub UI and confirm that it appears on `main`, or run `git merge-base --is-ancestor <sha> origin/main` locally after a fetch. Reject the deployment if the commit is not on `main`. Until `slopvac-053s` adds a protection rule that checks ancestry, the reviewer is the gate.
+
+`prevent_self_review` and a second reviewer on `plugins-signing` are environment settings too, so turning them on when a second maintainer joins needs no workflow change. They add no second approval for the reason above.
+
+### Tag rulesets and the release App
+
+The `ruleset` job fails closed until the `plugin-*` rulesets exist and are pinned. Create the immutability ruleset and the creation-only ruleset from [protect plugin tags](distribution.md#protect-plugin-tags), then pin them as [pin the tag rulesets](#pin-the-tag-rulesets) describes. The job reads them with the release App, which needs Administration: Read-only on the `slopvac/slopvac` installation, as for `release.yml`.
+
+### The GHCR package of each plugin
+
+The `push` job publishes to `ghcr.io/slopvac/plugins/<name>` with the workflow's `GITHUB_TOKEN`, because GHCR does not accept App installation tokens. The first push of a plugin creates its package as private, and the `smoke` job pulls without credentials, so it fails on that first release. Open the new package under the `slopvac` organisation's packages, set its visibility to public and check under "Manage Actions access" that `slopvac/slopvac` has write access. Then rerun the failed `smoke` job. The push itself does not need a rerun, because the version is already published.
+
+### Engineering standards follow-up
+
+The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` job of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
 
 ## The signed revocation list
 

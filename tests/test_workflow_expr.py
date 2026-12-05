@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.workflow_expr import evaluate, run_jobs
+from tests.workflow_expr import evaluate, render, run_jobs
 
 
 @pytest.mark.parametrize(
@@ -80,3 +80,32 @@ def test_a_failed_need_skips_dependents_without_a_status_function():
 def test_a_job_reads_outputs_of_its_needs_only():
     assert run_jobs(JOBS, {}, {"b": {"go": "yes"}}) == {"a", "b", "c", "d"}
     assert run_jobs(JOBS, {}, {"a": {"go": "yes"}}) == {"a", "b", "c"}
+
+
+@pytest.mark.parametrize(
+    ("template", "context", "expected"),
+    [
+        ("plain", {}, "plain"),
+        ("a-${{ x }}-b", {"x": "1"}, "a-1-b"),
+        ("${{ x || 'y' }}", {}, "y"),
+        ("${{ !x }}", {}, "true"),
+        ("${{ format('{0}-{1}', a, b) }}", {"a": "p", "b": None}, "p-"),
+        ("${{ format('t-{0}', a && 'yes' || b) }}", {"a": False, "b": "no"}, "t-no"),
+    ],
+)
+def test_render_expands_each_expression_to_a_string(template, context, expected):
+    assert render(template, context) == expected
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "${{ format() }}",
+        "${{ format('{1}', a) }}",
+        "${{ always(a) }}",
+        "${{ format(true) }}",
+    ],
+)
+def test_render_refuses_a_call_it_cannot_evaluate(template):
+    with pytest.raises((ValueError, TypeError)):
+        render(template, {"a": "x", "b": "y"})
