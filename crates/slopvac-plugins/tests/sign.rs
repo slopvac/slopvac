@@ -418,7 +418,7 @@ fn the_statement_must_be_canonical_json_within_limits() {
     };
     assert!(matches!(
         run(&s3, &p, &expect()),
-        Err(SignError::InvalidStatement(_))
+        Err(SignError::StatementFields(_))
     ));
 
     let huge = vec![b' '; 70 * 1024];
