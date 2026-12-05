@@ -94,16 +94,13 @@ pub(crate) fn plugin_terms(
         };
         for (path, text) in pack.terms() {
             let shown = format!("plugin:{id}/{}", path.as_str());
-            let parsed = if text.len() as u64 > MAX_TERMS_FILE_BYTES {
-                Err(TermsError::TooLarge {
-                    code: "terms-file-too-large",
-                    path: shown.clone(),
-                    cap: MAX_TERMS_FILE_BYTES,
-                })
-            } else {
-                TermsFile::parse(&shown, text)
-            };
-            let file = parsed.map_err(|e| failed_as(shown, &TermsMessage::LoadTermsFile, &e))?;
+            let what = TermsMessage::LoadTermsFile;
+            if text.len() as u64 > MAX_TERMS_FILE_BYTES {
+                let cap = MAX_TERMS_FILE_BYTES;
+                let detail = slopvac_messages::render(&TermsMessage::TooLarge { cap });
+                return Err(invalid_as(shown, &what, &detail));
+            }
+            let file = TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e))?;
             entries.extend(file.terms);
         }
     }
@@ -191,11 +188,18 @@ fn failed_as(shown: String, what: &TermsMessage, error: &TermsError) -> CliError
             problem: problem.describe().to_owned(),
         }),
     };
+    invalid_as(shown, what, &detail)
+}
+
+/// The `terms-invalid` refusal of the file shown as `shown`, with `detail`, one of the
+/// `cli-terms-*` sentences, as the reason.
+fn invalid_as(shown: String, what: &TermsMessage, detail: &str) -> CliError {
+    let say = slopvac_messages::render;
     // The path is the user's own text, so it is escaped for the terminal. The report keeps it raw.
     let invalid = |shown: String| TermsMessage::Invalid {
         shown,
         what: say(what),
-        detail: detail.clone(),
+        detail: detail.to_owned(),
     };
     let on_terminal = invalid(slopvac_sanitize::line(&shown));
     CliError::new(on_terminal.code(), say(&on_terminal)).with_report_message(&say(&invalid(shown)))
