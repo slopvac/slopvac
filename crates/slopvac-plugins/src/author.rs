@@ -189,6 +189,8 @@ impl Unsigned {
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         refuse_link(parent)?;
         refuse_link(layout)?;
+        #[cfg(test)]
+        tests::after_check();
         fs::create_dir_all(parent)?;
         let staging = tempfile::Builder::new()
             .prefix(".plugin-")
@@ -248,6 +250,53 @@ impl Unsigned {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// What the next layout write runs once its output checks are done.
+        static AFTER_CHECK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// The seam of [`Unsigned::write_layout`] after its output checks.
+    pub(super) fn after_check() {
+        if let Some(hook) = AFTER_CHECK.with(|h| h.borrow_mut().take()) {
+            hook();
+        }
+    }
+
+    fn subject() -> Subject<'static> {
+        Subject {
+            id: "acme",
+            version: "0.1.0",
+            namespace: "acme",
+            artifact_type: crate::sync::ARTIFACT_TYPE_DATA,
+            key_id: "0123456789ABCDEF",
+            not_before: "2023-11-14T22:13:20Z",
+        }
+    }
+
+    /// A `target` that is swapped for a link to another directory after the checks still gets
+    /// the layout, and the other directory gets nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_target_swapped_for_a_link_after_the_checks_gets_no_write_outside_the_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = tmp.path().join("plugin");
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(plugin.join("target")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let (p, o) = (plugin.clone(), outside.clone());
+        AFTER_CHECK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move || {
+                fs::rename(p.join("target"), p.join("moved")).unwrap();
+                std::os::unix::fs::symlink(&o, p.join("target")).unwrap();
+            }));
+        });
+        let built = unsigned(&subject(), pack_layer(&files(&[("a.json", "{}")])).unwrap());
+        let _ = built.write_layout(&plugin.join(LAYOUT_DIR), "0.1.0", "oci://r.example/acme/x");
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "a write outside");
+        assert!(plugin.join("moved/plugin/index.json").is_file());
+    }
 
     fn files(entries: &[(&str, &str)]) -> BTreeMap<String, Vec<u8>> {
         entries
