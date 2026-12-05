@@ -1,5 +1,4 @@
 {
   ".": "2.18.1",
-  "packages/slopvac-plugin": "0.1.0",
-  "plugins/terms": "0.1.0"
+  "packages/slopvac-plugin": "0.1.0"
 }

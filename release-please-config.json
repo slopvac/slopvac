@@ -232,7 +232,8 @@
           "path": "slopvac-plugin.toml",
           "jsonpath": "$.version"
         }
-      ]
+      ],
+      "initial-version": "0.1.0"
     }
   }
 }
