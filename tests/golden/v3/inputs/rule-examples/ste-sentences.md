@@ -49,7 +49,7 @@ Restart index after the schema changes.
 
 This index is stale after the schema changes.
 
-Restart worker after you edit config.
+Note worker throughput.
 
 Each worker restarts after you edit its config.
 

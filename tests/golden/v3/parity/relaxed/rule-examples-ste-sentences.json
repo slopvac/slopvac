@@ -298,7 +298,7 @@
         "findings": 3,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 1.5,
+        "per_100_words": 1.523,
         "score": 96.2,
         "suggestions": 3,
         "warnings": 0
@@ -388,12 +388,12 @@
     },
     "paragraphs": 22,
     "path": "rule-examples-ste-sentences.md",
-    "per_100_words": 1.5,
+    "per_100_words": 1.523,
     "profile": "relaxed",
     "prose": {
       "errors": 0,
       "findings": 3,
-      "per_100_words": 1.5,
+      "per_100_words": 1.523,
       "warnings": 0
     },
     "score": 96.2,
@@ -402,7 +402,7 @@
     "total_findings": 3,
     "unchecked": [],
     "warnings": 0,
-    "words": 200
+    "words": 197
   },
   "exit_code": 0
 }

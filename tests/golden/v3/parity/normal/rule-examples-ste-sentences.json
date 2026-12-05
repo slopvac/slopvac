@@ -142,8 +142,8 @@
         "findings": 1,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.5,
-        "score": 98.8,
+        "per_100_words": 0.508,
+        "score": 98.7,
         "suggestions": 1,
         "warnings": 0
       },
@@ -259,12 +259,12 @@
         "budget": 1.0,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 8,
+        "findings": 7,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 4.0,
-        "score": 90.0,
-        "suggestions": 8,
+        "per_100_words": 3.553,
+        "score": 91.1,
+        "suggestions": 7,
         "warnings": 0
       },
       {
@@ -274,8 +274,8 @@
         "findings": 1,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 0.5,
-        "score": 98.8,
+        "per_100_words": 0.508,
+        "score": 98.7,
         "suggestions": 1,
         "warnings": 0
       },
@@ -296,10 +296,10 @@
         "category": "ste-sentences",
         "errors": 0,
         "findings": 9,
-        "gating_per_100_words": 0.25,
+        "gating_per_100_words": 0.254,
         "over_budget": false,
-        "per_100_words": 4.5,
-        "score": 85.0,
+        "per_100_words": 4.569,
+        "score": 84.8,
         "suggestions": 8,
         "warnings": 1
       },
@@ -310,7 +310,7 @@
         "findings": 2,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 1.0,
+        "per_100_words": 1.015,
         "score": 97.5,
         "suggestions": 2,
         "warnings": 0
@@ -606,33 +606,16 @@
         "ai_signal": "none",
         "category": "ste-sentences",
         "column": 1,
-        "end_column": 15,
+        "end_column": 12,
         "end_line": 52,
         "line": 52,
-        "matched_text": "Restart worker",
-        "message": "Missing article before \"Restart worker\".",
+        "matched_text": "Note worker",
+        "message": "Missing article before \"Note worker\".",
         "replacement": null,
         "rule_id": "core:ste-sentences.missing-article-or-determiner",
         "severity": "suggestion",
         "span": {
-          "end": 1113,
-          "start": 1099
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 38,
-        "end_line": 52,
-        "line": 52,
-        "matched_text": "Restart worker after you edit config.",
-        "message": "The condition follows the command (\"Restart worker after you edit config.\"). Put the condition first.",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "suggestion",
-        "span": {
-          "end": 1136,
+          "end": 1110,
           "start": 1099
         }
       },
@@ -649,8 +632,8 @@
         "rule_id": "core:ste-sentences.missing-article-or-determiner",
         "severity": "suggestion",
         "span": {
-          "end": 1201,
-          "start": 1187
+          "end": 1187,
+          "start": 1173
         }
       },
       {
@@ -666,8 +649,8 @@
         "rule_id": "core:ste-procedural.condition-after-command",
         "severity": "suggestion",
         "span": {
-          "end": 1224,
-          "start": 1187
+          "end": 1210,
+          "start": 1173
         }
       },
       {
@@ -683,8 +666,8 @@
         "rule_id": "core:prose-craft.first-person-plural",
         "severity": "suggestion",
         "span": {
-          "end": 1230,
-          "start": 1226
+          "end": 1216,
+          "start": 1212
         }
       }
     ],
@@ -694,21 +677,21 @@
     },
     "paragraphs": 22,
     "path": "rule-examples-ste-sentences.md",
-    "per_100_words": 10.5,
+    "per_100_words": 10.152,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 21,
-      "per_100_words": 10.5,
+      "findings": 20,
+      "per_100_words": 10.152,
       "warnings": 1
     },
     "score": 82.5,
     "sentences": 37,
-    "suggestions": 20,
-    "total_findings": 21,
+    "suggestions": 19,
+    "total_findings": 20,
     "unchecked": [],
     "warnings": 1,
-    "words": 200
+    "words": 197
   },
   "exit_code": 0
 }

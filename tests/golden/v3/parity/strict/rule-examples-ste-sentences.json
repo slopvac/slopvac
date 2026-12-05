@@ -140,10 +140,10 @@
         "category": "prose-craft",
         "errors": 0,
         "findings": 1,
-        "gating_per_100_words": 0.25,
+        "gating_per_100_words": 0.254,
         "over_budget": false,
-        "per_100_words": 0.5,
-        "score": 90.6,
+        "per_100_words": 0.508,
+        "score": 90.5,
         "suggestions": 0,
         "warnings": 1
       },
@@ -259,12 +259,12 @@
         "budget": 0.4,
         "category": "ste-procedural",
         "errors": 0,
-        "findings": 8,
+        "findings": 7,
         "gating_per_100_words": 0.0,
         "over_budget": false,
-        "per_100_words": 4.0,
-        "score": 90.0,
-        "suggestions": 8,
+        "per_100_words": 3.553,
+        "score": 91.1,
+        "suggestions": 7,
         "warnings": 0
       },
       {
@@ -272,10 +272,10 @@
         "category": "ste-punctuation",
         "errors": 0,
         "findings": 1,
-        "gating_per_100_words": 0.25,
+        "gating_per_100_words": 0.254,
         "over_budget": false,
-        "per_100_words": 0.5,
-        "score": 85.0,
+        "per_100_words": 0.508,
+        "score": 84.8,
         "suggestions": 0,
         "warnings": 1
       },
@@ -296,9 +296,9 @@
         "category": "ste-sentences",
         "errors": 9,
         "findings": 9,
-        "gating_per_100_words": 4.5,
+        "gating_per_100_words": 4.569,
         "over_budget": true,
-        "per_100_words": 4.5,
+        "per_100_words": 4.569,
         "score": 0.0,
         "suggestions": 0,
         "warnings": 0
@@ -308,10 +308,10 @@
         "category": "ste-verbs",
         "errors": 2,
         "findings": 2,
-        "gating_per_100_words": 1.0,
+        "gating_per_100_words": 1.015,
         "over_budget": true,
-        "per_100_words": 1.0,
-        "score": 35.0,
+        "per_100_words": 1.015,
+        "score": 34.1,
         "suggestions": 0,
         "warnings": 0
       },
@@ -606,33 +606,16 @@
         "ai_signal": "none",
         "category": "ste-sentences",
         "column": 1,
-        "end_column": 15,
+        "end_column": 12,
         "end_line": 52,
         "line": 52,
-        "matched_text": "Restart worker",
-        "message": "Missing article before \"Restart worker\".",
+        "matched_text": "Note worker",
+        "message": "Missing article before \"Note worker\".",
         "replacement": null,
         "rule_id": "core:ste-sentences.missing-article-or-determiner",
         "severity": "error",
         "span": {
-          "end": 1113,
-          "start": 1099
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "ste-procedural",
-        "column": 1,
-        "end_column": 38,
-        "end_line": 52,
-        "line": 52,
-        "matched_text": "Restart worker after you edit config.",
-        "message": "The condition follows the command (\"Restart worker after you edit config.\"). Put the condition first.",
-        "replacement": null,
-        "rule_id": "core:ste-procedural.condition-after-command",
-        "severity": "suggestion",
-        "span": {
-          "end": 1136,
+          "end": 1110,
           "start": 1099
         }
       },
@@ -649,8 +632,8 @@
         "rule_id": "core:ste-sentences.missing-article-or-determiner",
         "severity": "error",
         "span": {
-          "end": 1201,
-          "start": 1187
+          "end": 1187,
+          "start": 1173
         }
       },
       {
@@ -666,8 +649,8 @@
         "rule_id": "core:ste-procedural.condition-after-command",
         "severity": "suggestion",
         "span": {
-          "end": 1224,
-          "start": 1187
+          "end": 1210,
+          "start": 1173
         }
       },
       {
@@ -683,8 +666,8 @@
         "rule_id": "core:prose-craft.first-person-plural",
         "severity": "warning",
         "span": {
-          "end": 1230,
-          "start": 1226
+          "end": 1216,
+          "start": 1212
         }
       }
     ],
@@ -692,29 +675,29 @@
       "passed": false,
       "reasons": [
         "11 error(s), limit 0",
-        "6.00 severity-weighted findings per 100 words, budget 1.5",
+        "6.09 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
-        "ste-sentences at 4.50 severity-weighted findings per 100 words, budget 0.5",
-        "ste-verbs at 1.00 severity-weighted findings per 100 words, budget 0.4"
+        "ste-sentences at 4.57 severity-weighted findings per 100 words, budget 0.5",
+        "ste-verbs at 1.01 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 22,
     "path": "rule-examples-ste-sentences.md",
-    "per_100_words": 10.5,
+    "per_100_words": 10.152,
     "profile": "strict",
     "prose": {
       "errors": 11,
-      "findings": 21,
-      "per_100_words": 10.5,
+      "findings": 20,
+      "per_100_words": 10.152,
       "warnings": 2
     },
     "score": 0.0,
     "sentences": 37,
-    "suggestions": 8,
-    "total_findings": 21,
+    "suggestions": 7,
+    "total_findings": 20,
     "unchecked": [],
     "warnings": 2,
-    "words": 200
+    "words": 197
   },
   "exit_code": 1
 }

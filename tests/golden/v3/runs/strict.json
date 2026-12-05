@@ -1010,10 +1010,10 @@
         {
           "category": "ste-procedural",
           "errors": 40,
-          "findings": 78,
-          "per_100_words": 0.503,
-          "score": 84.6,
-          "suggestions": 38,
+          "findings": 77,
+          "per_100_words": 0.496,
+          "score": 84.7,
+          "suggestions": 37,
           "warnings": 0
         },
         {
@@ -1048,7 +1048,7 @@
           "errors": 159,
           "findings": 159,
           "per_100_words": 1.025,
-          "score": 54.5,
+          "score": 54.4,
           "suggestions": 0,
           "warnings": 0
         },
@@ -1064,19 +1064,19 @@
       ],
       "documents": 47,
       "errors": 595,
-      "findings": 1002,
+      "findings": 1001,
       "passed": false,
-      "per_100_words": 6.457,
+      "per_100_words": 6.451,
       "prose": {
         "errors": 536,
-        "findings": 859,
-        "per_100_words": 5.535,
+        "findings": 858,
+        "per_100_words": 5.53,
         "warnings": 268
       },
       "score": 34.0,
-      "suggestions": 75,
+      "suggestions": 74,
       "warnings": 332,
-      "words": 15519
+      "words": 15516
     }
   },
   "prose:mdx": {

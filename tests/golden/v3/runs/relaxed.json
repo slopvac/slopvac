@@ -1070,13 +1070,13 @@
       "prose": {
         "errors": 3,
         "findings": 136,
-        "per_100_words": 0.876,
+        "per_100_words": 0.877,
         "warnings": 26
       },
       "score": 96.9,
       "suggestions": 171,
       "warnings": 35,
-      "words": 15519
+      "words": 15516
     }
   },
   "prose:mdx": {
