@@ -121,6 +121,19 @@ pub fn kind_of_artifact_type(artifact_type: &str) -> Option<PackKind> {
         _ => None,
     }
 }
+
+/// The plugin kind that the verified `artifact_type` of plugin `id` names. `plugins update`
+/// locks that kind and `plugins publish` checks the manifest against it.
+///
+/// # Errors
+/// [`SyncError::Sign`] with an artifact type mismatch for a type that names no kind.
+pub(crate) fn verified_kind(id: &PackId, artifact_type: &str) -> Result<PackKind, SyncError> {
+    kind_of_artifact_type(artifact_type).ok_or_else(|| SyncError::Sign {
+        id: id.clone(),
+        source: SignError::Mismatch(SignPhrase::ArtifactType.as_static().into()),
+    })
+}
+
 /// Media type of the layer that holds the plugin as a `.tar.gz`.
 pub const MEDIA_PACK_LAYER: &str = "application/vnd.slopvac.plugin.layer.v1.tar+gzip";
 /// Longest the git commands of one pack may take together.

@@ -33,7 +33,8 @@ use slopvac_plugins::publish::{
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope, SignError, Statement};
 use slopvac_plugins::sync::{
-    ARTIFACT_TYPE_DATA, Change, MEDIA_PACK_LAYER, Network, Store, SyncError, Syncer,
+    ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Change, MEDIA_PACK_LAYER, Network, NoKind, Store,
+    SyncError, Syncer,
 };
 
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
@@ -728,6 +729,86 @@ fn a_pack_layer_that_sync_would_not_extract_is_refused() {
         matches!(err, VerifyError::Refused(SyncError::Extract { .. })),
         "{err:?}"
     );
+}
+
+/// Sync reads the kind of a plugin from the `slopvac-plugin.toml` at the root of its layer and
+/// refuses a layer without one. The signature covers the layer, so only the check of that
+/// manifest stops a tag that sync cannot install.
+#[test]
+fn a_pack_layer_without_a_plugin_manifest_is_refused_as_sync_refuses_it() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let files = FILES
+        .iter()
+        .filter(|(p, _)| *p != "slopvac-plugin.toml")
+        .map(|(p, d)| ((*p).to_owned(), d.to_vec()))
+        .collect();
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        author::pack_layer(&files).unwrap(),
+        |_| {},
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::ManifestNoKind {
+                reason: NoKind::Missing,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    assert_eq!(registry.server.requests().len(), 0);
+}
+
+/// Sync locks the kind that the signed artifact type names and installs only a layer whose
+/// manifest declares that kind. A data manifest under the code type signs validly, so publish
+/// must refuse it.
+#[test]
+fn a_manifest_kind_that_differs_from_the_signed_artifact_type_is_refused() {
+    let registry = Registry::start(None);
+    let key = Key::primary();
+    let env = Env::new(&[]);
+    let layout = build_with(
+        env.project.path(),
+        &registry.destination(),
+        &key,
+        files_layer(),
+        |u| u.manifest.artifact_type = Some(ARTIFACT_TYPE_CODE.to_owned()),
+    );
+    let read = publish::read_layout(&layout).unwrap();
+
+    let err = read
+        .verify(
+            &to(&registry.destination()),
+            &sign(&layout, &key),
+            &policy(&registry.server.registry(), &key),
+            &env.revocations(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            VerifyError::Refused(SyncError::ManifestMismatch { field: "kind", .. })
+        ),
+        "{err:?}"
+    );
+    assert_eq!(registry.server.requests().len(), 0);
 }
 
 /// Sync installs one pack layer. A statement over two of them signs validly, so the layout
