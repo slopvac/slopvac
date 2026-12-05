@@ -1337,6 +1337,10 @@ mod plugin_dir_tests {
 
         let built = with_plugin_runner(true, &env, dir.path(), None, |_, _| Ok(()));
 
-        assert!(built.is_ok(), "{}", built.err().map(|e| e.to_string()).unwrap_or_default());
+        assert!(
+            built.is_ok(),
+            "{}",
+            built.err().map(|e| e.to_string()).unwrap_or_default()
+        );
     }
 }

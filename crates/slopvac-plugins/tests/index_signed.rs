@@ -952,10 +952,7 @@ fn a_parseable_cached_document_that_differs_from_its_signed_digest_is_index_sign
     );
     let (code, text) = search_default(&switch, Network::Offline, &key, &in_force, cache);
     assert_eq!(code, 2, "{text}");
-    assert!(
-        text.contains("notice[index-signature-invalid]: "),
-        "{text}"
-    );
+    assert!(text.contains("notice[index-signature-invalid]: "), "{text}");
     assert!(!text.contains("acme/acme-style"), "{text}");
 }
 

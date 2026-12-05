@@ -847,7 +847,7 @@ pub fn run_with_notices(
     notices: &mut dyn Write,
 ) -> Result<u8, RunError> {
     let ran = run(matches, runner, out);
-    helper_notices(&runner.network, notices);
+    helper_notices(runner.network, notices);
     ran
 }
 
@@ -863,13 +863,13 @@ pub fn search_with_notices(
     notices: &mut dyn Write,
 ) -> Result<u8, RunError> {
     let ran = search_command(search, m, out);
-    helper_notices(&search.network, notices);
+    helper_notices(search.network, notices);
     ran
 }
 
 /// One notice line on `notices` for each registry that `network` reached without a login
 /// because its credential helper was refused as untrusted.
-fn helper_notices(network: &Network<'_>, notices: &mut dyn Write) {
+fn helper_notices(network: Network<'_>, notices: &mut dyn Write) {
     if let Network::Online(client) = network {
         for fallback in client.helper_fallbacks() {
             // The fallback text is escaped for one line already, as the refusal error is.
