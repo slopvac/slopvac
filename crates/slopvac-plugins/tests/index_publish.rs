@@ -23,9 +23,14 @@ use slopvac_plugins::sign::{
 const REG: &str = "ghcr.io";
 
 fn fixture(name: &str) -> Vec<u8> {
-    let dir: PathBuf = [env!("CARGO_MANIFEST_DIR"), "tests", "fixtures", "plugin-index"]
-        .iter()
-        .collect();
+    let dir: PathBuf = [
+        env!("CARGO_MANIFEST_DIR"),
+        "tests",
+        "fixtures",
+        "plugin-index",
+    ]
+    .iter()
+    .collect();
     std::fs::read(Path::new(&dir).join(name)).unwrap()
 }
 
@@ -55,8 +60,7 @@ fn statement_for(manifest: &Manifest, key_id: &str) -> Statement {
 
 fn signed_empty() -> VerifiedRevocations {
     let root = Root::new();
-    let bytes =
-        revocations::list_json("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", &[], &[]);
+    let bytes = revocations::list_json("2026-10-30T00:00:00Z", "2026-11-29T00:00:00Z", &[], &[]);
     VerifiedRevocations::for_tests(&bytes, &root.sign(&bytes), &root.public()).unwrap()
 }
 
@@ -73,8 +77,13 @@ fn the_produced_document_is_what_the_canonical_writer_writes() {
 fn the_produced_statement_is_the_canonical_statement_for_its_manifest() {
     let manifest = manifest();
     let produced = fixture("statement.json");
-    let key_id = serde_json::from_slice::<Statement>(&produced).unwrap().key_id;
-    assert_eq!(statement_for(&manifest, &key_id).canonical_bytes(), produced);
+    let key_id = serde_json::from_slice::<Statement>(&produced)
+        .unwrap()
+        .key_id;
+    assert_eq!(
+        statement_for(&manifest, &key_id).canonical_bytes(),
+        produced
+    );
     assert_eq!(manifest.artifact_type.as_deref(), Some(ARTIFACT_TYPE_INDEX));
     let document = Descriptor::for_bytes(MEDIA_PLUGIN_INDEX, &fixture("plugin-index.json"));
     assert_eq!(manifest.layers[0], document);
