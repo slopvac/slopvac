@@ -251,7 +251,8 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` or is not a name that a statement can carry: a lowercase letter, then lowercase letters, digits and dashes | `plugin-destination-invalid` |
 | A `--key-id` that is not 16 hex digits | `plugin-key-id-invalid` |
 | A plugin version longer than the 128 characters of an OCI tag, which a long prerelease can give | `plugin-version-untaggable` |
-| A file that is a link or has a second hard link | `plugin-entry-refused` |
+| A symbolic link that the build finds while it lists the files of the plugin, as `plugins validate` refuses it | `plugin-file-link` |
+| A file that the build refuses as it reads it: a link that took the place of a listed file, a file with a second hard link, or an entry that is not a regular file. The check runs on the opened file. | `plugin-entry-refused` |
 | A file name that is not UTF-8 | `plugin-file-not-text` |
 | A file that the manifest declares, or the `command` of a code plugin, under `target/` or under a name that starts with a dot. The message names the file. | `plugin-input-excluded` |
 | A code plugin whose `command` is not a file of the plugin, or a Python plugin without its `pylock.toml` or a wheel that the lock names. The message names the file. | `plugin-input-missing` |
@@ -259,7 +260,7 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | A `target` that is not a directory, or a `target/plugin` with an entry that the build cannot prove an earlier build wrote. The message names the entry. The build proves only `oci-layout`, `index.json`, `statement.json` and the blobs in `blobs/sha256/` that `index.json` names or that a manifest it names refers to, each a regular file with one link whose bytes match its digest. So an `index.json` that does not parse, a blob whose bytes changed, or a file named like a digest that the index does not reach is refused, at the first check or at the second. | `plugin-output-occupied` |
 | A layer that `plugins sync` would refuse to extract: an entry name with a colon, two names that collide, or a layer over the extraction limits of sync for compressed size, expanded size, ratio or entries. The build runs the check of the extractor on the layer before it writes anything. | `plugin-layer-refused` |
 
-The load of the plugin refuses a symbolic link in the files that the build reads with `plugin-file-link`, as `plugins validate` does. The files that the build reads leave out the entries that it passes over, so a link under `target` or under a dot name is not refused.
+The files that the build reads leave out the entries that it passes over, so a link under `target` or under a dot name is not refused.
 The build writes through a handle on `target` that it opens without following a link, so a `target` that is replaced while it runs cannot move a write out of the plugin. It checks an earlier layout again after it moves it aside to `target/.plugin-old-<suffix>`, and then removes only the files that this second check proved. A file that another process adds to that directory after the second check stays there with the directory: the new layout is already in place, so the build exits 0 and prints a warning that names the directory.
 A file that the command cannot read gives `plugin-dir-unreadable`, and a layout that it cannot write gives `plugin-write-failed`. Both exit 2.
 
