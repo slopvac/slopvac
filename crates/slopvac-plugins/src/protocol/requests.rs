@@ -22,6 +22,7 @@ use super::text;
 use crate::error::{EncodeCause, PluginError};
 use crate::hooks::{CompleteItem, Document, ProviderTask};
 use crate::host::MAX_REQUEST_ID;
+use crate::messages::host::HostText;
 use crate::protocol::NameVersion;
 
 /// The JSON-RPC version member: always the string `"2.0"`.
@@ -319,6 +320,38 @@ pub(crate) struct RecipeParams<'a> {
     pub(crate) recipe: &'a str,
 }
 
+/// One document of `binary-extractor/extract`, the `BinaryDocument` def. The file travels inline
+/// as standard base64 (section 5.5.2).
+///
+/// This and [`BinaryExtractParams`] are written by hand, not generated from the schema. The
+/// schema is generated from Rust (`slopvac-schemas` reads the schema-only twins in
+/// `protocol/schema.rs`), so no generated Rust type exists to use. These borrow the base64 text
+/// and the hook id, so building a request copies no file bytes. A test checks their output
+/// against the published `BinaryExtractParams` def.
+#[derive(Debug, Serialize)]
+pub(crate) struct BinaryDocument<'a> {
+    /// The decoded length of the file.
+    pub(crate) byte_length: u64,
+    /// The file, standard base64 with padding.
+    pub(crate) bytes: &'a str,
+    /// The format id.
+    pub(crate) format: &'a str,
+    /// The document id.
+    pub(crate) id: &'a str,
+    /// The path, only when `document-path` is granted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) path: Option<&'a str>,
+}
+
+/// `binary-extractor/extract`, the `BinaryExtractParams` def.
+#[derive(Debug, Serialize)]
+pub(crate) struct BinaryExtractParams<'a> {
+    /// The batch.
+    pub(crate) documents: &'a [BinaryDocument<'a>],
+    /// The hook id.
+    pub(crate) extractor: &'a str,
+}
+
 /// Serialize one message to the bytes of a frame body.
 ///
 /// # Errors
@@ -337,6 +370,90 @@ pub(crate) fn encode<T: Serialize>(msg: &T) -> Result<Vec<u8>, PluginError> {
 /// [`PluginError::Encode`] when the request cannot be encoded.
 pub(crate) fn request_len<P: Serialize>(method: &str, params: &P) -> Result<usize, PluginError> {
     encode(&Request::new(RequestId::MAX, method, Some(params))).map(|bytes| bytes.len())
+}
+
+/// The size of the request for `method` with the id `id`, the one it is sent with. The binary
+/// preflight takes it as the envelope, so the preflight equals the frame byte for byte
+/// (section 5.5.6).
+///
+/// # Errors
+/// [`PluginError::Encode`] when the request cannot be encoded.
+pub(crate) fn request_len_as<P: Serialize>(
+    id: RequestId,
+    method: &str,
+    params: &P,
+) -> Result<usize, PluginError> {
+    encode(&Request::new(id, method, Some(params))).map(|bytes| bytes.len())
+}
+
+/// A writer that refuses to grow its buffer past `max` bytes.
+struct Capped {
+    buf: Vec<u8>,
+    max: usize,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.max - self.buf.len() {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        self.buf.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A writer that only counts.
+struct Counted(usize);
+
+impl std::io::Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Serialize one message into a buffer that stops at `max` bytes (section 5.5.6, step 4), so
+/// escaping cannot grow a frame past the negotiated limit. `capacity` is the size the caller
+/// expects, reserved up front so the buffer does not double past it.
+///
+/// # Errors
+/// [`PluginError::MessageTooLarge`] with the exact size of a message larger than `max`, which
+/// a counting pass measures without a buffer, and [`PluginError::Encode`] when the message
+/// cannot be encoded.
+pub(crate) fn encode_capped<T: Serialize>(
+    msg: &T,
+    max: usize,
+    capacity: usize,
+) -> Result<Vec<u8>, PluginError> {
+    let encode_error = |e: &serde_json::Error| PluginError::Encode(EncodeCause::from(e));
+    let mut out = Capped {
+        buf: Vec::with_capacity(capacity.min(max)),
+        max,
+    };
+    match serde_json::to_writer(&mut out, msg) {
+        Ok(()) => Ok(out.buf),
+        Err(e) if e.is_io() => {
+            drop(out);
+            let mut counted = Counted(0);
+            serde_json::to_writer(&mut counted, msg).map_err(|e| encode_error(&e))?;
+            Err(PluginError::MessageTooLarge(
+                HostText::BytesExceed {
+                    bytes: counted.0,
+                    max,
+                }
+                .to_string(),
+            ))
+        }
+        Err(e) => Err(encode_error(&e)),
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -571,6 +688,33 @@ mod tests {
                 HookKind::Tagger.method(),
             ),
         ]
+    }
+
+    #[rstest]
+    #[case::without_path(None)]
+    #[case::with_path(Some("docs/a.docx"))]
+    fn a_binary_request_satisfies_the_published_def_and_root(#[case] path: Option<&str>) {
+        let documents = [BinaryDocument {
+            byte_length: 2,
+            bytes: "UEs=",
+            format: "docx",
+            id: "d1",
+            path,
+        }];
+        let params = BinaryExtractParams {
+            documents: &documents,
+            extractor: "office",
+        };
+        let value = serde_json::to_value(&params).unwrap();
+        let def = published("#/$defs/BinaryExtractParams");
+        assert!(def.is_valid(&value), "the def rejects {value}");
+        let method = HookKind::BinaryExtractor.method();
+        let request = Request::new(RequestId::new(10).unwrap(), method, Some(&params));
+        let message = serde_json::to_value(&request).unwrap();
+        assert!(
+            published("").is_valid(&message),
+            "the root rejects {message}"
+        );
     }
 
     #[test]

@@ -759,6 +759,14 @@ pub(crate) enum TransportPhrase {
     #[code("plugins-oci-media-none")]
     #[text("none")]
     OciMediaNone,
+    /// The label of a media type that is not on the list a message may name.
+    #[code("plugins-oci-media-unknown")]
+    #[text("unknown")]
+    OciMediaUnknown,
+    /// A URL that a registry chose and that does not parse, so a message shows none of it.
+    #[code("plugins-oci-url-withheld")]
+    #[text("a URL that does not parse")]
+    OciUrlWithheld,
     /// An entry path is not UTF-8.
     #[code("plugins-extract-path-utf8")]
     #[text("entry path is not UTF-8")]
@@ -1627,6 +1635,8 @@ mod tests {
             (P::OciTagList, "tag list"),
             (P::OciTokenResponse, "token response"),
             (P::OciMediaNone, "none"),
+            (P::OciMediaUnknown, "unknown"),
+            (P::OciUrlWithheld, "a URL that does not parse"),
             (P::ExtractPathUtf8, "entry path is not UTF-8"),
             (P::ExtractPathColon, "colon in path"),
             (P::ExtractCreateStaging, "creating the staging directory"),

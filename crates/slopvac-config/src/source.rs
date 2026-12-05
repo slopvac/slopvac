@@ -16,6 +16,34 @@ pub fn bare_source(layer: ConfigLayer) -> ConfigSource {
     }
 }
 
+/// Qualify a bare `categories` or `rules` key in a setting `path` to `plugin`; see
+/// [`Setting::qualify_to`].
+pub fn qualify_path(path: &mut [String], plugin: &str) {
+    if let [head, key, ..] = path
+        && (head == "categories" || head == "rules")
+        && !key.contains(':')
+    {
+        *key = format!("{plugin}:{key}");
+    }
+}
+
+/// The `categories` or `rules` key in a setting `path` when it is qualified to a plugin other
+/// than `plugin`; see [`Setting::foreign_key`].
+#[must_use]
+pub fn foreign_path_key<'a>(path: &'a [String], plugin: &str) -> Option<&'a str> {
+    match path {
+        [head, key, ..]
+            if (head == "categories" || head == "rules")
+                && key
+                    .split_once(':')
+                    .is_some_and(|(owner, _)| owner != plugin) =>
+        {
+            Some(key)
+        }
+        _ => None,
+    }
+}
+
 /// A source at a file position. `line` and `column` are one-based; a zero leaves that part out.
 #[must_use]
 pub fn located_source(
@@ -68,6 +96,32 @@ impl Setting {
             path: path.iter().map(|s| (*s).to_owned()).collect(),
             value,
             source: bare_source(layer),
+        }
+    }
+
+    /// Qualify a bare `categories` or `rules` key of this setting to `plugin`, the plugin that
+    /// supplies the preset layer it belongs to. A key written `<plugin>:<key>` keeps its plugin,
+    /// and a setting under any other table is unchanged.
+    pub fn qualify_to(&mut self, plugin: &str) {
+        qualify_path(&mut self.path, plugin);
+    }
+
+    /// The `categories` or `rules` key of this setting when it is qualified to a plugin other
+    /// than `plugin`, core included. A plugin's preset layer may set only its own plugin's keys
+    /// (threat-model.md, X6).
+    #[must_use]
+    pub fn foreign_key(&self, plugin: &str) -> Option<&str> {
+        foreign_path_key(&self.path, plugin)
+    }
+
+    /// The dotted key of this setting when it sits under `terms`, such as `terms.allow`. Terms
+    /// settings reach the whole run, core rules included, so a plugin's preset layer may not set
+    /// them (threat-model.md, X6).
+    #[must_use]
+    pub fn global_key(&self) -> Option<String> {
+        match self.path.as_slice() {
+            [head, ..] if head == "terms" => Some(display_path(&self.path)),
+            _ => None,
         }
     }
 }

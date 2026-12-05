@@ -36,7 +36,7 @@ pub use discover::Discovery;
 pub use error::{ConfigError, Rejected};
 pub use files::{FilesError, FilesMatcher};
 pub use level::Level;
-pub use load::{LoadedConfig, load, load_labeled, load_text};
+pub use load::{LoadedConfig, check_text, load, load_labeled, load_text};
 pub use messages::{
     document_size_message, error_entries, help_migrate, phrase_entries, text_entries,
 };
@@ -51,7 +51,9 @@ pub use resolve::{
 };
 pub use schema::{validate_config, validate_frontmatter, validate_plugin_style, validate_style};
 pub use slopvac_model::{ConfigLayer, ConfigSource, Severity};
-pub use source::{Setting, bare_source, layer_name, located_source};
+pub use source::{
+    Setting, bare_source, foreign_path_key, layer_name, located_source, qualify_path,
+};
 pub use unknown_rule::{UnknownRule, unknown_rules};
 pub use wire::{MinString, config_schema, frontmatter_schema, style_schema};
 

@@ -15,7 +15,7 @@ use crate::errors::CliError;
 use crate::preflight::{self, Preflight};
 use crate::{
     exit, generate, init, inspect, lint_settings, logging, offline, output, owners, report,
-    report_dispatch, stdin,
+    report_dispatch, stdin, workflow_stderr,
 };
 
 /// Settings every command shares, resolved once.
@@ -104,6 +104,26 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString>,
 {
+    // Under GitHub Actions each stderr line is escaped for the job log (TM-13). The escaper
+    // drops at the end of the run and writes a last line that has no newline.
+    if workflow_stderr::enabled(env) {
+        let mut escaped = workflow_stderr::LineEscaper::new(err_out);
+        run_io(args, env, out, &mut escaped)
+    } else {
+        run_io(args, env, out, err_out)
+    }
+}
+
+fn run_io<I, T>(
+    args: I,
+    env: &dyn Env,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString>,
+{
     let tree = cli::command();
     let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -180,7 +200,7 @@ where
         }
     };
     let globals = resolve_globals_with(&matches, env, config_offline);
-    logging::init(env, globals.color);
+    logging::init(env, globals.color, workflow_stderr::enabled(env));
     tracing::debug!(
         offline = globals.offline,
         color = globals.color,
@@ -452,6 +472,10 @@ fn plugins(
 ) -> Result<u8, CliError> {
     // Refusals that need no store come first, so a damaged store cannot hide them.
     slopvac_plugins::preflight(m).map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    // Authoring reads a plugin in place and needs no store, config or network.
+    if crate::plugin_author::handles(m) {
+        return crate::plugin_author::run(m, out);
+    }
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
@@ -533,7 +557,30 @@ pub(crate) fn with_plugin_runner<T>(
         .with_loader(&loader)
         .with_trusted_env(trusted_env)
         .with_locked(ci);
+    let runner = match config.and_then(project_config) {
+        Some(project) => runner.with_project_config(project),
+        None => runner,
+    };
     f(&runner, &loader)
+}
+
+/// The nearest `slopvac.toml`, which `plugins add` edits, and the extended file that declares
+/// the `plugins` list when the project config does not.
+fn project_config(config: &slopvac_config::LoadedConfig) -> Option<slopvac_plugins::ProjectConfig> {
+    use slopvac_config::ConfigLayer;
+    let project = config
+        .files
+        .iter()
+        .rfind(|f| f.layer == ConfigLayer::Project)?;
+    let plugins_from = config
+        .project_setting(&["plugins"])
+        .filter(|s| s.source.layer != ConfigLayer::Project)
+        .map(|s| s.source.file.clone().unwrap_or_default());
+    Some(slopvac_plugins::ProjectConfig::new(
+        config.root.join("slopvac.toml"),
+        project.display.clone(),
+        plugins_from,
+    ))
 }
 
 /// The current time in the form the plugins library reads.
@@ -624,6 +671,7 @@ fn doctor(
         config: &scan,
         dirs: &SharedDirs,
         walk_limit: crate::doctor::WALK_LIMIT,
+        plugin_load: &crate::doctor::load::RunLoad::default(),
     });
     let text = if m.get_one::<String>("format").is_some_and(|f| f == "json") {
         report.to_json()
@@ -761,10 +809,8 @@ fn update_runtime(
 }
 
 fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
-    let linter = slopvac_migrate::EngineLinter::new(
-        vec![crate::rule_catalog::core()?],
-        Box::new(crate::migrate_lint::MigrateConfigure::load()?),
-    );
+    // The rule sets are built on the first lint: `--restore` and an empty plan lint nothing.
+    let linter = crate::migrate_lint::engine_linter()?;
     // The backup record lives in the per-user cache, outside the project it vouches for.
     let state = slopvac_fs::cache_dir_with(
         &|name| env.var(name).ok_or(std::env::VarError::NotPresent),

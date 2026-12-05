@@ -20,9 +20,12 @@ roxmltree.workspace = true
 slopvac-messages.workspace = true
 slopvac-model.workspace = true
 slopvac-parse.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 rstest.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

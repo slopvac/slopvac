@@ -25,7 +25,10 @@
 //!   quadratically without touching it), so it does not bound CPU time. When on, a JIT
 //!   attempt runs under [`Limits::JIT_MATCH`] and a [`Limits::JIT_STACK`] byte stack, uses
 //!   the JIT only if PCRE2 really produced JIT code (`PCRE2_INFO_JITSIZE > 0`), and redoes
-//!   the call on the interpreter when the JIT gives up.
+//!   the call on the interpreter when the JIT gives up. A pattern with a variable-length
+//!   lookbehind runs on the interpreter even with the JIT on: PCRE2's JIT cuts the subject
+//!   short at the assertion point there and disagrees with the interpreter
+//!   (slopvac-8l4.3.99).
 //! * [`Regex::find_all`] follows Python's `re.finditer`: an empty match may follow a
 //!   non-empty one, but not another empty match at the same position.
 
@@ -128,6 +131,7 @@ impl Options {
 
     /// Try to JIT-compile the pattern (off by default). The JIT is faster but does not
     /// bound CPU time (see the crate docs), so enable it only for patterns you wrote.
+    /// Patterns with a variable-length lookbehind stay on the interpreter.
     #[must_use]
     pub const fn jit(mut self, on: bool) -> Self {
         self.jit = on;
@@ -283,6 +287,8 @@ impl Captures {
 pub struct Regex {
     code: Arc<Code>,
     limits: Limits,
+    #[cfg(feature = "test-support")]
+    jit_skipped_for_lookbehind: bool,
 }
 
 impl Regex {
@@ -309,11 +315,21 @@ impl Regex {
             parens_nest_limit: PARENS_NEST_LIMIT,
             max_var_lookbehind: MAX_VAR_LOOKBEHIND,
         };
-        let code = Code::compile(pattern, options.bits(), bounds, options.jit)
-            .map_err(|f| compile_error(&f))?;
+        let bits = options.bits();
+        let (code, probe_error) = compile_code(options.jit, bounds, |bounds, jit| {
+            Code::compile(pattern, bits, bounds, jit)
+        })
+        .map_err(|f| compile_error(&f))?;
+        // Only the `test-support` seam reads why the probe failed.
+        #[cfg(not(feature = "test-support"))]
+        let _ = probe_error;
         Ok(Self {
             code: Arc::new(code),
             limits,
+            #[cfg(feature = "test-support")]
+            jit_skipped_for_lookbehind: probe_error.is_some_and(|f| {
+                f.code == pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed()
+            }),
         })
     }
 
@@ -328,6 +344,16 @@ impl Regex {
     #[must_use]
     pub fn is_jit(&self) -> bool {
         self.code.is_jit()
+    }
+
+    /// Whether [`Options::jit`] requested the JIT and the pattern runs on the interpreter
+    /// because it has a variable-length lookbehind. False without a JIT request. The answer
+    /// does not depend on whether the target has a JIT. A test seam: it exists only with the
+    /// `test-support` feature.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn jit_skipped_for_lookbehind(&self) -> bool {
+        self.jit_skipped_for_lookbehind
     }
 
     /// Whether the pattern matches anywhere in `subject`.
@@ -469,6 +495,42 @@ fn span(
     }
 }
 
+/// Compile through `compile`, which takes the bounds and whether to JIT. Without the JIT this
+/// is one compile under `bounds`. With the JIT, the first compile sets the
+/// variable-lookbehind cap to zero. It succeeds only for a pattern with no variable-length
+/// lookbehind, and that bytecode gets the JIT. If it fails for any reason, such as a
+/// variable-length lookbehind, a syntax error or no memory, a second compile under `bounds`
+/// runs without the JIT and reports the real error, if any.
+///
+/// Patterns with a variable-length lookbehind run on the interpreter (slopvac-8l4.3.99). In
+/// PCRE2 10.46, and on PCRE2's development branch as of 2026-12, the JIT moves the subject
+/// end to the assertion point inside a lookbehind with a variable-length branch
+/// (`end_block_size` and `find_vreverse` in `pcre2_jit_compile.c`). The interpreter keeps
+/// the real end and checks that the branch ends at the assertion point. So `$`, `\z`, `\b`,
+/// lookaheads and possessive or atomic items inside the lookbehind give the JIT a different
+/// answer: `(?<=a?$)` on `" "` matches at offset 0 with the JIT only, although `$` does not
+/// hold there. Fixed-length lookbehinds compile to other code and keep the JIT.
+///
+/// Returns the compiled code and, when the fallback ran, the error of the zero-cap compile.
+fn compile_code<C, E>(
+    jit: bool,
+    bounds: ffi::CompileBounds,
+    mut compile: impl FnMut(ffi::CompileBounds, bool) -> Result<C, E>,
+) -> Result<(C, Option<E>), E> {
+    let mut probe_error = None;
+    if jit {
+        let probe = ffi::CompileBounds {
+            max_var_lookbehind: 0,
+            ..bounds
+        };
+        match compile(probe, true) {
+            Ok(code) => return Ok((code, None)),
+            Err(e) => probe_error = Some(e),
+        }
+    }
+    Ok((compile(bounds, false)?, probe_error))
+}
+
 /// Map a PCRE2 compile failure to a typed error.
 fn compile_error(failure: &ffi::CompileFailure) -> CompileError {
     let code = failure.code;
@@ -494,6 +556,79 @@ fn compile_error(failure: &ffi::CompileFailure) -> CompileError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pcre2_sys::PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED;
+
+    const BOUNDS: ffi::CompileBounds = ffi::CompileBounds {
+        max_pattern_bytes: MAX_PATTERN_BYTES,
+        parens_nest_limit: PARENS_NEST_LIMIT,
+        max_var_lookbehind: MAX_VAR_LOOKBEHIND,
+    };
+
+    /// What the fake compile returned, and the probe error when the fallback ran.
+    type Decision = Result<(&'static str, Option<i32>), i32>;
+
+    /// Run `compile_code` with a fake compiler that answers the zero-cap probe with
+    /// `probe` and the normal compile with `normal`. Returns the result and every call as
+    /// `(max_var_lookbehind, jit)`.
+    fn decide(
+        jit: bool,
+        probe: Result<(), i32>,
+        normal: Result<(), i32>,
+    ) -> (Decision, Vec<(u32, bool)>) {
+        let mut calls = Vec::new();
+        let result = compile_code(jit, BOUNDS, |bounds, jit| {
+            calls.push((bounds.max_var_lookbehind, jit));
+            assert_eq!(bounds.max_pattern_bytes, BOUNDS.max_pattern_bytes);
+            assert_eq!(bounds.parens_nest_limit, BOUNDS.parens_nest_limit);
+            if bounds.max_var_lookbehind == 0 {
+                probe.map(|()| "probe")
+            } else {
+                normal.map(|()| "normal")
+            }
+        });
+        (result, calls)
+    }
+
+    #[test]
+    fn a_successful_probe_is_the_jit_compile_and_the_only_one() {
+        let (result, calls) = decide(true, Ok(()), Ok(()));
+        assert_eq!(result, Ok(("probe", None)));
+        assert_eq!(calls, [(0, true)]);
+    }
+
+    #[test]
+    fn any_probe_failure_falls_back_to_a_normal_compile_without_the_jit() {
+        for code in [
+            PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed(),
+            PCRE2_ERROR_NOMEMORY,
+            PCRE2_ERROR_HEAP_FAILED.cast_signed(),
+            PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed(),
+        ] {
+            let (result, calls) = decide(true, Err(code), Ok(()));
+            assert_eq!(result, Ok(("normal", Some(code))), "probe error {code}");
+            assert_eq!(
+                calls,
+                [(0, true), (MAX_VAR_LOOKBEHIND, false)],
+                "probe error {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_fallback_returns_its_own_error_not_the_probe_error() {
+        let probe = PCRE2_ERROR_MAX_VAR_LOOKBEHIND_EXCEEDED.cast_signed();
+        let normal = PCRE2_ERROR_PARENTHESES_NEST_TOO_DEEP.cast_signed();
+        let (result, calls) = decide(true, Err(probe), Err(normal));
+        assert_eq!(result, Err(normal));
+        assert_eq!(calls, [(0, true), (MAX_VAR_LOOKBEHIND, false)]);
+    }
+
+    #[test]
+    fn without_the_jit_there_is_no_probe() {
+        let (result, calls) = decide(false, Ok(()), Ok(()));
+        assert_eq!(result, Ok(("normal", None)));
+        assert_eq!(calls, [(MAX_VAR_LOOKBEHIND, false)]);
+    }
 
     #[test]
     fn allocation_failures_are_out_of_memory_not_syntax_errors() {

@@ -13,7 +13,9 @@ mod common;
 use common::{category, engine, id, places, rule, ruleset, settings};
 use serde_json::{Value, json};
 use slopvac_engine::cases::run_cases;
-use slopvac_engine::{Detector, Detectors, Engine, Input, Level, MatchSite, Mode};
+use slopvac_engine::{
+    Detector, Detectors, Engine, Input, Level, MatchSite, Mode, heading_type_visits,
+};
 use slopvac_model::{Document, NoticeLevel};
 
 fn hierarchy(extra: &Value) -> Value {
@@ -417,4 +419,60 @@ fn explicit_exclusions_still_hide_raw_scoped_findings() {
     )]);
     assert_eq!(lint(&e, "---\n# c\n### d\n---\n# One\n").findings.len(), 0);
     assert_eq!(lint(&e, "# One\n\n<!--\n#### x\n-->\n").findings.len(), 1);
+}
+
+#[test]
+fn a_rule_limited_to_a_text_type_reports_only_headings_of_that_type() {
+    // `### Open the file` is an imperative, so procedural; `### The file` is descriptive.
+    let text = "# One\n\nBody.\n\n### Open the file\n\nBody.\n\n# Two\n\n### The file\n";
+    let only = |text_type: &str| {
+        let doc = lint(
+            &engine(&[hierarchy(&json!({"text_type": text_type}))]),
+            text,
+        );
+        doc.findings
+            .iter()
+            .map(|f| f.matched_text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(only("procedural"), ["### Open the file"]);
+    assert_eq!(only("descriptive"), ["### The file"]);
+    assert_eq!(only("any").len(), 2);
+}
+
+#[test]
+fn a_raw_rule_limited_to_a_text_type_reports_no_heading() {
+    // Raw units carry no sentences, so a typed raw lexical rule cannot match; a typed raw
+    // structure rule must not report either. `any` limits nothing.
+    let text = "# One\n\nBody.\n\n### Open the file\n\nBody.\n\n# Two\n\n### The file\n";
+    let found = |text_type: &str| {
+        let e = engine(&[hierarchy(&json!({"scope": "raw", "text_type": text_type}))]);
+        lint(&e, text)
+            .findings
+            .iter()
+            .map(|f| f.matched_text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found("procedural"), Vec::<String>::new());
+    assert_eq!(found("descriptive"), Vec::<String>::new());
+    assert_eq!(found("any"), ["### Open the file", "### The file"]);
+}
+
+#[test]
+fn the_text_type_of_flagged_headings_is_found_in_linear_work() {
+    // Every `###` after a `#` skips a level, so half the headings are flagged. A lookup that
+    // rescans the blocks for each flagged heading reads about n * n / 4 heading blocks; a
+    // linear one reads each heading once to index it and passes it once per rule.
+    let pairs = 1000;
+    let text = "# Part\n\n### Open the file\n\n".repeat(pairs);
+    let e = engine(&[hierarchy(&json!({"text_type": "procedural"}))]);
+    let before = heading_type_visits();
+    let doc = lint(&e, &text);
+    let visits = heading_type_visits() - before;
+    assert_eq!(doc.findings.len(), pairs);
+    let headings = 2 * pairs;
+    assert!(
+        visits <= 3 * headings,
+        "{visits} heading visits for {headings} headings"
+    );
 }

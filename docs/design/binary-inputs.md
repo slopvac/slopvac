@@ -52,7 +52,7 @@ Segment { part, locator, span, text, context, role }
 ```
 
 - `part` names the container entry, for example `word/document.xml`.
-- `locator` names the unit inside the part. Examples: `word/document.xml#w:p[@w14:paraId=...]`, `ppt/slides/slide3.xml#p:sp[@id=5]/a:p[2]`, `xl/worksheets/sheet1.xml#B4`, `content.xml#text:p[8]`, and `drawio/<page>/<role>[<id>]` for diagrams.
+- `locator` names the unit inside the part. Examples: `word/document.xml#w:p[@w14:paraId=...]`, `ppt/slides/slide3.xml#p:sp[@id=5]/a:p[2]`, `xl/worksheets/sheet1.xml#B4`, `content.xml#text:p[8]`, and `drawio/<page>/<role>[<id>]` for diagrams. When a diagram name repeats in one file, each later occurrence adds the first free `[n]` occurrence suffix from `[2]` on, such as `drawio/Page-1/node[7][2]`, so each locator stays unique. The extractor reserves every original name first, so a generated `[n]` never takes the name of a later label.
 - `span` is the physical byte range of the segment in the container. It is provenance only.
 - `text` is UTF-8 prose. The extractor emits it already decoded.
 - `context` and `role` carry the same tags as text extractors.
@@ -123,14 +123,19 @@ A moved sentence must appear once in the output.
 
 ### xlsx and ods
 
-xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference such as `Sheet1!B4`. For xlsx, comments, headers and footers are separate segments. For ods, only text cells are linted.
+xlsx and ods use a cell-occurrence model. Each text cell becomes one segment, addressed by sheet and cell reference. The xlsx locator names the sheet part and the cell, such as `xl/worksheets/sheet1.xml#B4`. For xlsx, comments, headers and footers are separate segments. For ods, only text cells are linted.
 
-The user decided these cases on 2026-11-16. Hidden sheets are skipped, because a reader does not see them. Formulas and their cached results are not linted.
+The user decided these cases on 2026-11-16. Hidden sheets are not read, because a reader does not see them. The xlsx reader reports each sheet in the `hidden` or `veryHidden` state as an unsupported part, so its text never disappears without a notice. Formulas and their cached results are not linted: the reader skips a cell with a formula, whatever its type.
 
 The design also fixes these cases for xlsx:
 
 - `sharedStrings.xml` is never linted as standalone prose. A shared string is linted once per cell that references it.
 - The number of occurrences is budgeted before allocation, because one shared string can fan out to millions of cells.
+- A sheet with threaded comments gives each threaded comment and reply once. Excel also writes a legacy copy of each one: its author is `tc={id}`, with the id of the thread, and its text starts with `[Threaded comment]`. The reader skips a legacy comment only when it can prove the copy against a threaded comment on the same sheet that has text. Either the author names the id of that thread, or the text starts with the marker and the comment sits on the thread's cell. The reader reads every other legacy note, including one on a cell that has a threaded comment.
+- A VML drawing counts as read when it holds only the markup Excel writes for comment notes, and each note has an empty text box. The note text comes from the comments part. Any other element or attribute, such as a text path or an alternate text, can hold text that no reader reads. The reader reports any such VML drawing as unsupported.
+- The reader reports a defined name as unsupported when its `comment` or another text attribute holds text. The entry has the locator `definedName[<n>]`.
+- The reader decodes text in the `_xHHHH_` escape form, so `_x000D_` becomes a carriage return. An escape that holds a character reference, such as `_x&#48;00D_`, decodes the same way.
+- Header and footer text drops its format codes. For example, `&P` stands for the page number and `&"Arial,Bold"` sets the font. `&&` stands for a literal `&`. The left, center and right sections of one header or footer become one segment, with a line break between sections.
 
 ### PNG
 
@@ -138,7 +143,7 @@ PNG extraction reads the chunks that known tools write:
 
 - draw.io: a `tEXt` chunk with keyword `mxfile`, whose value is URL-encoded XML. Inner pages are plain `mxGraphModel` or base64 of raw-deflated, URL-encoded XML.
 - Excalidraw: a `tEXt` chunk with keyword `application/vnd.excalidraw+json`. The value is JSON with an `encoded` Latin-1 string, zlib-deflated when `compressed` is true.
-- PlantUML: an `iTXt` chunk with keyword `plantuml`. Before about October 2018 PlantUML used `zTXt`, so both are read. Whether the value is raw source or PlantUML-encoded text is unverified and must be checked against a real sample fixture before implementation.
+- PlantUML: an `iTXt` chunk with keyword `plantuml`. Before about October 2018 PlantUML used `zTXt`, so both are read. Samples from PlantUML 1.2026.10 (`iTXt`) and 1.2018.8 (`zTXt`) show raw source, not PlantUML-encoded text. A trailer that names the version follows the source.
 
 The walker checks CRCs and returns a fallible result with the five outcomes of the validator. The current draw.io code enables the DTD and swallows decode errors. Both change: the DTD is off and a malformed payload is incomplete.
 
@@ -169,17 +174,20 @@ First-party extractors enforce these limits. A breach makes the run incomplete a
 - PNG: signature and CRC checked, at most 10,000 chunks, at most 16 MiB per text chunk, at most 32 MiB inflated in total, and chunks after `IEND` ignored.
 - Extracted text: at most 32 MiB. Plugin requests and replies must fit the negotiated `maxMessageBytes`.
 
-Bounds apply before expensive work. The extractor reads the ZIP end-of-central-directory record itself and bounds the central-directory size and entry count before `ZipArchive::new`, which allocates headers when it opens. XML limits apply before `roxmltree` runs, because it reserves vectors from raw `<` and `=` counts and its attribute check is quadratic. A per-document and an aggregate memory budget cover concurrent runs.
+Bounds apply before expensive work. The extractor reads the ZIP end-of-central-directory record itself and bounds the central-directory size and entry count before `ZipArchive::new`, which allocates headers when it opens. The Office reader bounds the bytes of an XML part before it parses it. It checks the depth, attribute, namespace and node limits as it builds its tree, and it sizes no storage from raw counts of markup characters. A per-document and an aggregate memory budget cover concurrent runs.
 
 First-party timeouts are cooperative. An extractor checks its deadline between parts, so one part can overrun the deadline by the time the extractor needs to read it.
 
 ## Libraries
 
-The first-party extractors use `zip` and `roxmltree` (already a workspace dependency), plus a PNG chunk walker written in the repository. The crate research found:
+The Office reader is in place:
 
-- `zip` 9.6 has no read-side bomb guards. It offers `validate_header_consistency`, which the extractor must call.
-- `roxmltree` 0.21 supports `allow_dtd = false` and an entity-depth limit, but has no depth option.
-- `quick-xml` does not expand a DTD, but gives no node limit.
+- It builds its own bounded tree from a streaming XML tokenizer and refuses DTDs.
+- It inflates entries itself under the caps.
+- It uses the ZIP library only for metadata and header-consistency checks, after its own preflight.
+
+The extractors that read text from that tree are not yet written. PNG images use a chunk walker written in the repository. The crate research found:
+
 - The writer-centric DOCX crates (`docx-rs`, `docx-rust`, `ooxmlsdk`, `undoc`) give no byte spans and are immature or heavy.
 - `calamine` reads spreadsheets but gives no byte spans.
 

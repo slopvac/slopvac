@@ -236,6 +236,9 @@ pub enum RegistryError {
 ///
 /// `PyPI` answers for wheel installs. GitHub's latest release answers for every other channel; it
 /// skips drafts and pre-releases.
+///
+/// Unknown fields: ignored. The reply decodes to a `serde_json::Value`, and only `tag_name`
+/// (GitHub) or `info.version` (`PyPI`) is read, so the registries may add or drop any other field.
 pub fn latest_version(fetcher: &dyn Fetcher, pypi: bool) -> Result<String, RegistryError> {
     let url = if pypi { PYPI_JSON } else { GITHUB_LATEST };
     let body = fetcher.get(url, MAX_REGISTRY_BYTES)?;
@@ -519,6 +522,25 @@ mod tests {
             f.urls.lock().unwrap()[0],
             "https://pypi.org/pypi/slopvac/json"
         );
+    }
+
+    // Recorded 2026-12-01 from GITHUB_LATEST and PYPI_JSON. Personal names, the release notes and
+    // the long description are redacted, and the PyPI release list is cut to two versions.
+    const RECORDED_GH: &str = include_str!("../tests/fixtures/recorded/github-release-latest.json");
+    const RECORDED_PYPI: &str = include_str!("../tests/fixtures/recorded/pypi-project.json");
+
+    #[test]
+    fn a_recorded_github_latest_release_gives_its_tag_without_the_v() {
+        let f = Canned::new(RECORDED_GH);
+        assert_eq!(latest_version(&*f, false).unwrap(), "2.18.1");
+        assert_eq!(f.urls.lock().unwrap()[0], GITHUB_LATEST);
+    }
+
+    #[test]
+    fn a_recorded_pypi_project_reply_gives_the_info_version() {
+        let f = Canned::new(RECORDED_PYPI);
+        assert_eq!(latest_version(&*f, true).unwrap(), "2.18.1");
+        assert_eq!(f.urls.lock().unwrap()[0], PYPI_JSON);
     }
 
     #[test]

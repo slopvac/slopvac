@@ -23,8 +23,8 @@ Lint prose and source comments. Bare paths run this command.
 | `--language` | Name the parser for standard input. |
 | `--mode` | Input surface. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |
-| `--category` | Run only these categories. Repeatable. |
-| `--disable` | Disable a category or a qualified rule ID. Repeatable. |
+| `--category` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
+| `--disable` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
 | `--format` | Report format. |
 | `--out` | Write the report here instead of standard output. |
 | `--open` | Open the HTML report in a browser. |
@@ -413,6 +413,19 @@ List the built-in core and each plugin that the config names.
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
+#### `slopvac plugins add`
+
+Add a plugin to the project config, lock its newest allowed version and install it.
+
+| Argument | Description |
+| --- | --- |
+| `<ID>` | The plugin id. |
+| `--source` | The oci:// reference of the plugin's repository. |
+| `--version` | The version requirement of the entry, such as `^1.2`. Without it, add takes the newest stable version X.Y.Z and writes `^X.Y.Z`. |
+| `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
+| `--color` | Colour output. NO_COLOR is honoured. |
+| `--no-color` | Alias for --color never. |
+
 #### `slopvac plugins search`
 
 Search the plugin indexes that the config names.
@@ -431,6 +444,7 @@ Install what the lock pins and verify each digest.
 
 | Argument | Description |
 | --- | --- |
+| `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -462,6 +476,7 @@ Move the lock to the newest versions that the config allows.
 | Argument | Description |
 | --- | --- |
 | `<ID>` | Update only these plugins. Default: every locked plugin. |
+| `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -473,6 +488,7 @@ Record trust for the content hash of a code plugin. This build cannot load plugi
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. |
+| `--allow-provenance-downgrade` | Accept a lock entry that records no signature, or has another source kind, registry or namespace, for a plugin that was locked with a verified signature. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
@@ -525,13 +541,15 @@ Create the files of a new plugin.
 | Argument | Description |
 | --- | --- |
 | `<NAME>` | The id of the new plugin. |
+| `--kind` | The kind of the new plugin: data or code. Default: data. |
+| `--dir` | The directory to create the plugin in. Default: a directory named after the id. |
 | `--offline` | Never use the network. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same, and nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins validate`
 
-Check a plugin's files against their schemas.
+Check a plugin's files against their schemas. A config it provides is checked on its own: a config it extends and a style it lists are not resolved.
 
 | Argument | Description |
 | --- | --- |
@@ -542,7 +560,7 @@ Check a plugin's files against their schemas.
 
 #### `slopvac plugins test`
 
-Run the tests of a plugin.
+Run the test cases and examples of a plugin's rules.
 
 | Argument | Description |
 | --- | --- |

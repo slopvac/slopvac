@@ -85,8 +85,8 @@ mod conformance {
             .success();
         let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
         for name in [
-            "list", "search", "sync", "status", "outdated", "update", "trust", "untrust", "pin",
-            "rotate", "new", "validate", "test", "build", "publish",
+            "list", "add", "search", "sync", "status", "outdated", "update", "trust", "untrust",
+            "pin", "rotate", "new", "validate", "test", "build", "publish",
         ] {
             assert!(
                 out.lines().any(|l| l.trim_start().starts_with(name)),
@@ -1115,7 +1115,7 @@ mod conformance {
 
     #[rstest::rstest]
     #[case::search(&["search", "style"])]
-    #[case::new(&["new", "style"])]
+    #[case::build(&["build"])]
     #[case::publish(&["publish"])]
     fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
         let sandbox = Sandbox::new();
@@ -2156,7 +2156,7 @@ mod conformance {
             .as_array()
             .unwrap()
             .iter()
-            .find(|l| l["mediaType"] == "application/vnd.slopvac.pack.layer.v1.tar+gzip")
+            .find(|l| l["mediaType"] == "application/vnd.slopvac.plugin.layer.v1.tar+gzip")
             .and_then(|l| l["digest"].as_str())
             .unwrap();
         let scratch = tempfile::tempdir().unwrap();

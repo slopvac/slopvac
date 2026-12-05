@@ -8,6 +8,7 @@ mod oci_server;
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt as _;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,6 +24,14 @@ use slopvac_plugins::sync::Network;
 
 const NOW: &str = "2026-12-01T10:00:00Z";
 const EARLIER: &str = "2026-11-30T09:00:00Z";
+
+/// A directory for a cache: the user's, closed to group and others, as the cache requires.
+fn private_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
 
 /// A valid index with one entry.
 fn one() -> Index {
@@ -52,7 +61,7 @@ fn read(cache: &IndexCache, spec: &IndexSpec, network: Network<'_>) -> IndexRead
 #[test]
 fn a_fresh_extra_index_is_read_and_cached() {
     let (_server, source) = https_index(200, one().to_json().into_bytes());
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let client = online();
     let r = read(
@@ -83,7 +92,7 @@ fn bad_entry() -> Vec<u8> {
 #[case::bad_entry(200, bad_entry())]
 fn i20_a_failed_fetch_shows_the_cache_with_a_notice(#[case] status: u16, #[case] body: Vec<u8>) {
     let (_server, source) = https_index(status, body);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache.write("acme", &source, EARLIER, &one()).unwrap();
     let client = online();
@@ -106,7 +115,7 @@ fn i20_a_failed_fetch_shows_the_cache_with_a_notice(#[case] status: u16, #[case]
 #[test]
 fn a_failed_index_with_no_cache_adds_nothing() {
     let (_server, source) = https_index(404, Vec::new());
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let client = online();
     let r = read(
         &IndexCache::new(dir.path()),
@@ -121,7 +130,7 @@ fn a_failed_index_with_no_cache_adds_nothing() {
 
 #[test]
 fn i21_offline_reads_only_the_caches() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     // Nothing listens here, so a connection attempt would fail the cached read.
     let (a, b) = ("https://127.0.0.1:9/a.json", "https://127.0.0.1:9/b.json");
@@ -173,7 +182,7 @@ fn i22_an_extra_oci_index_ignores_a_signature_next_to_its_document() {
         }
     });
     let source = format!("oci://{}/acme/index", server.registry());
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let client = online();
     let r = read(
         &IndexCache::new(dir.path()),
@@ -227,7 +236,7 @@ fn slow_host(per_tick: usize) -> String {
 fn i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers(#[case] per_tick: usize) {
     let slow = slow_host(per_tick);
     let (_server, good) = https_index(200, one().to_json().into_bytes());
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache.write("slow", &slow, EARLIER, &one()).unwrap();
     let client = Client::with_recv_timeout_for_tests(Box::new(Anonymous), Duration::from_secs(1));
@@ -260,9 +269,13 @@ fn a_refused_extra_index_logs_no_text_from_its_document() {
     doc["plugins"][0]["version"] = serde_json::Value::String(marker.to_owned());
     let body = doc.to_string();
     let (_server, source) = https_index(200, body.into_bytes());
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let capture = log_capture::Capture::default();
+    // Other tests in this binary hit the same callsites on their own threads, with no
+    // subscriber. While the capture is the only live dispatcher, tracing caches the interest
+    // that such a thread computes for every thread; a second one makes each event ask.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let r = tracing::subscriber::with_default(capture.clone(), || {
         read(
             &cache,
@@ -351,7 +364,7 @@ fn an_unsized_download_at_the_cap_is_accepted() {
 #[test]
 fn a_fallback_that_cannot_take_the_cache_lock_shows_no_cache() {
     let (_server, source) = https_index(500, Vec::new());
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     cache.write("acme", &source, EARLIER, &one()).unwrap();
     let lock = dir.path().join(".lock");

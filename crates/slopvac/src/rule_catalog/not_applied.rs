@@ -1,7 +1,8 @@
 //! The files of the synced plugins that a lint run does not apply. A run applies the rule
-//! categories of a synced plugin and no other file that it provides, so it reports each listed
-//! plugin that provides a style, genre, terms, tagger or blocklist file. The `prime` snippets
-//! are not lint content, so they count for nothing here.
+//! categories, the genres and the taggers of a synced plugin, and the styles that a config lists,
+//! as it applies a core style only when listed. So it reports each listed plugin that provides a
+//! terms or blocklist file. The `prime` snippets are not lint content, so they count for nothing
+//! here.
 
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
@@ -28,11 +29,9 @@ pub(crate) fn of(
         .filter_map(|id| {
             let pack = packs.iter().find(|p| &p.manifest().id == id)?;
             let provides = &pack.manifest().provides;
+            // The run applies the plugin's taggers (`RunContext::of`), so they are not listed.
             let kinds = [
-                (PluginContentKind::Style, &provides.styles),
-                (PluginContentKind::Genre, &provides.genres),
                 (PluginContentKind::Terms, &provides.terms),
-                (PluginContentKind::Tagger, &provides.taggers),
                 (PluginContentKind::Blocklist, &provides.blocklists),
             ]
             .into_iter()
@@ -81,6 +80,26 @@ fn entry(data: &PluginContentNotAppliedNoticeData) -> RuleCatalogNotice {
             .collect::<Vec<_>>()
             .join(", "),
     }
+}
+
+/// The warning notice for a key that plugin `plugin`'s genre or style sets for another plugin,
+/// which the run dropped (threat-model.md, X6).
+pub(crate) fn ignored_notice(plugin: &PackId, key: &str) -> Notice {
+    let entry = RuleCatalogNotice::PluginSettingIgnored {
+        plugin: slopvac_sanitize::line(plugin.as_str()),
+        key: slopvac_sanitize::line(key),
+    };
+    #[expect(
+        clippy::expect_used,
+        reason = "the code is a registered kebab-case literal and a rendered template is never empty"
+    )]
+    let message = NoticeMessage::try_from_catalog(&entry)
+        .expect("the registered notice is a valid notice message");
+    Notice::from_catalog_data(
+        NoticeLevel::Warning,
+        message,
+        NoticeData::plugin_setting_ignored(plugin.as_str(), key),
+    )
 }
 
 #[cfg(test)]

@@ -25,3 +25,24 @@ pub(crate) fn count_scan(units: usize) {
 
 #[cfg(not(feature = "test-counters"))]
 pub(crate) fn count_scan(_units: usize) {}
+
+#[cfg(feature = "test-counters")]
+static CDATA_WORK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The CDATA ranges looked at so far in this process to find whether text of an HTML fix
+/// view sits in CDATA. A test that builds views of doubling size and reads the difference
+/// shows whether the lookup does work in proportion to the text or to its square.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn cdata_work() -> usize {
+    CDATA_WORK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "test-counters")]
+pub(crate) fn count_cdata(units: usize) {
+    CDATA_WORK.fetch_add(units, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(feature = "test-counters"))]
+pub(crate) fn count_cdata(_units: usize) {}

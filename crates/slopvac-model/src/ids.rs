@@ -52,12 +52,13 @@ impl IdError {
     }
 }
 
-/// Pack identifier: the namespace of a rule. Built-in rules live in the reserved pack core.
+/// Identifier of a plugin: the namespace of its rules. `core` names the built-in plugin that is
+/// compiled into the binary. An installed or published plugin has an `ExternalPluginId`.
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "String", into = "String")]
-#[schemars(with = "String", extend("pattern" = schema::SLUG))]
+#[schemars(rename = "PluginId", with = "String", extend("pattern" = schema::SLUG))]
 pub struct PackId(String);
 
 impl PackId {
@@ -325,7 +326,7 @@ impl Serialize for SchemaVersion {
 
 impl<'de> Deserialize<'de> for SchemaVersion {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let n = u64::deserialize(deserializer)?;
+        let n: u64 = crate::whole::whole(deserializer)?;
         if n == u64::from(Self::VALUE) {
             Ok(Self)
         } else {
@@ -353,12 +354,16 @@ impl JsonSchema for SchemaVersion {
 }
 
 /// Plugin API version, separate from `schema_version`.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
-)]
-#[serde(try_from = "u32", into = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
+#[serde(into = "u32")]
 #[schemars(with = "u32", extend("minimum" = 1))]
 pub struct ApiVersion(u32);
+
+impl<'de> Deserialize<'de> for ApiVersion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(crate::whole::whole(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
 
 impl ApiVersion {
     /// The `slopvac_api` values this build supports.

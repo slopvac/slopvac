@@ -157,13 +157,56 @@ pub(crate) fn publish_claiming_as(
     not_before: &str,
     files: &[(&str, &[u8])],
 ) -> Published {
+    sign_artifact(
+        artifact_type,
+        MEDIA_PACK_LAYER,
+        key,
+        key_id,
+        namespace,
+        id,
+        version,
+        not_before,
+        files,
+    )
+}
+
+/// As [`publish`], with `layer_type` as the media type of the content layer. The statement
+/// signs the layer with that type, so only the layer check can refuse it.
+pub(crate) fn publish_with_layer(
+    layer_type: &str,
+    key: &Key,
+    namespace: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
+    let key_id = key.public().key_id();
+    sign_artifact(
+        DATA_TYPE, layer_type, key, &key_id, namespace, "style", "1.2.0", not_before, files,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "test fixture: one argument per signed field"
+)]
+fn sign_artifact(
+    artifact_type: &str,
+    layer_type: &str,
+    key: &Key,
+    key_id: &str,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+    files: &[(&str, &[u8])],
+) -> Published {
     let layer = targz(files);
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),
         artifact_type: Some(artifact_type.into()),
         config: Descriptor::for_bytes("application/vnd.oci.empty.v1+json", b"{}"),
-        layers: vec![Descriptor::for_bytes(MEDIA_PACK_LAYER, &layer)],
+        layers: vec![Descriptor::for_bytes(layer_type, &layer)],
         subject: None,
         annotations: BTreeMap::from([
             (ANNOTATION_ID.to_owned(), id.to_owned()),

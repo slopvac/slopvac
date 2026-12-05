@@ -58,6 +58,25 @@ pub fn patch_layer(value: &mut Value) {
     }
 }
 
+/// `value` with each whole float written as an integer, as slopvac itself writes it, so two
+/// documents compare by the numbers they hold and not by how they spell them.
+pub fn integers(value: &Value) -> Value {
+    match value {
+        Value::Number(n) if n.is_f64() => n
+            .to_string()
+            .strip_suffix(".0")
+            .and_then(|whole| whole.parse::<u64>().ok())
+            .map_or_else(|| value.clone(), |whole| Value::Number(whole.into())),
+        Value::Array(items) => Value::Array(items.iter().map(integers).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (key.clone(), integers(item)))
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
 /// A validator for the published `lint-report.schema.json`, with its `common` reference
 /// resolved from the published `common.schema.json`.
 pub fn published_lint_report() -> jsonschema::Validator {

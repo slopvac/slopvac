@@ -16,7 +16,7 @@
           "$ref": "#/$defs/Digest"
         },
         "id": {
-          "$ref": "common.schema.json#/$defs/PluginId"
+          "$ref": "common.schema.json#/$defs/ExternalPluginId"
         },
         "kind": {
           "description": "`data` for a data plugin, `code` for a code plugin. The same values as the manifest kind.",
@@ -28,7 +28,7 @@
         "requires": {
           "description": "Ids of locked plugins this entry needs. At most 256.",
           "items": {
-            "$ref": "common.schema.json#/$defs/PackId"
+            "$ref": "common.schema.json#/$defs/PluginId"
           },
           "maxItems": 256,
           "type": "array",

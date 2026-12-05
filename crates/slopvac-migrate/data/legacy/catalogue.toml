@@ -45,6 +45,7 @@
 "ai-tells-formatting" = 1.0
 "ai-tells-register" = 1.5
 "ai-tells-structure" = 1.5
+"diagram" = 1.0
 "docs-discipline" = 1.0
 "orwell" = 1.5
 "prose-agency" = 1.2
@@ -64,6 +65,7 @@
 "ste-sentences" = 1.0
 "ste-verbs" = 1.0
 "ste-words" = 1.0
+"terms" = 1.0
 
 [rules]
 "ai-residue.chat-leakage" = { kind = "checked", strict = "enforced", normal = "enforced", relaxed = "enforced" }

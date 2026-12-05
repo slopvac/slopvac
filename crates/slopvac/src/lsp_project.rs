@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use slopvac_config::frontmatter::Policy;
 use slopvac_config::{ConfigError, Discovery, LoadedConfig};
-use slopvac_engine::{Engine, Input};
+use slopvac_engine::Input;
 use slopvac_lsp::{
     Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded, Server,
 };
@@ -45,7 +45,7 @@ use crate::engine::{
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentLayers, Located, Overrides};
 use crate::lint_terms;
-use crate::rule_catalog::{Catalog, RunPlugins};
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 /// How many directories the config cache holds.
 const MAX_CONFIGS: usize = 256;
@@ -370,8 +370,12 @@ impl Project {
         // The plugins of the project config, loaded through the lock, the store and the trust
         // answers that `slopvac lint` reads (config.md, section 1.3.1).
         let plugins = RunPlugins::of(config.as_deref()).map_err(fallback)?;
-        let catalog =
-            Catalog::load_with(&plugins, &lint_settings::declared_contexts()).map_err(fallback)?;
+        let catalog = Catalog::load_with(
+            &plugins,
+            &lint_settings::declared_contexts(),
+            Purpose::Match,
+        )
+        .map_err(fallback)?;
         let notices = match &config {
             Some(config) => lint_settings::validate_located(config, &catalog)
                 .map_err(|located| Box::new(self.located_failure(config, *located)))?,
@@ -616,7 +620,7 @@ impl Project {
         let key = (config.root.clone(), roots.to_vec());
         // The probe shares the loaded catalogue: the settings and the rule-set handles are
         // taken under the lock, and the engine is built outside it.
-        let (settings, sets) = {
+        let (settings, sets, context) = {
             let loaded = self.loaded();
             match &loaded.state {
                 State::Ready(ready) => {
@@ -625,12 +629,16 @@ impl Project {
                     }
                     let settings =
                         probe_settings(&ready.catalog, config, rel, &Overrides::default()).ok()?;
-                    (settings, ready.catalog.shared_sets())
+                    (
+                        settings,
+                        ready.catalog.shared_sets(),
+                        ready.catalog.context().cloned(),
+                    )
                 }
                 State::Failed(_) => return None,
             }
         };
-        let built = Engine::new_shared(sets, settings)
+        let built = crate::rule_catalog::engine(context.as_ref(), sets, settings)
             .ok()?
             .with_project_roots(roots.to_vec());
         let probe = Arc::new(EngineLinter::from_engine(built, HashMap::new()));
@@ -667,7 +675,7 @@ impl Project {
         let kind = slopvac_lsp::buffer_kind(path);
         let layers = DocumentLayers::read(text, &shown_path, kind, config.as_deref())
             .with_detected_genre(self.detected_genre(epoch, path, text, config_ref, &rel, &roots));
-        let (settings, terms, key, cached, sets) = {
+        let (settings, terms, key, cached, sets, context) = {
             let loaded = self.loaded();
             let ready = match &loaded.state {
                 State::Ready(ready) => ready,
@@ -690,15 +698,23 @@ impl Project {
             } else {
                 Vec::new()
             };
-            (settings, terms, key, cached, sets)
+            (
+                settings,
+                terms,
+                key,
+                cached,
+                sets,
+                ready.catalog.context().cloned(),
+            )
         };
         let engine = if let Some(engine) = cached {
             engine
         } else {
             let reasons = slopvac_lsp::exception_names(sets.iter().map(Arc::as_ref));
-            let built = lint_terms::build_engine(sets, settings, &terms, &self.root)
-                .map_err(shown)?
-                .with_project_roots(roots);
+            let built =
+                lint_terms::build_engine(context.as_ref(), sets, settings, &terms, &self.root)
+                    .map_err(shown)?
+                    .with_project_roots(roots);
             let engine = Arc::new(EngineLinter::from_engine(built, reasons));
             #[cfg(test)]
             self.paused_at(Stage::EngineBuilt);

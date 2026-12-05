@@ -90,6 +90,19 @@ run = [
 ]
 
 [[command]]
+id = "perf-budgets"
+title = "Performance budgets measured on the installed CLI"
+run = [
+  "cargo",
+  "nextest",
+  "run",
+  "--workspace",
+  "--no-tests=fail",
+  "-E",
+  "test(/^perf_budget::/)",
+]
+
+[[command]]
 id = "perf-installed-binary"
 title = "Installed binary budgets (startup, lint time, memory, size)"
 run = [

@@ -21,7 +21,7 @@ pub enum RegistryError {
         /// The supplier that tried to register it again.
         second: Box<Provenance>,
     },
-    /// A bare name is claimed by more than one pack. The stable code is `pack-name-ambiguous`.
+    /// A bare name is claimed by more than one pack. The stable code is `plugin-name-ambiguous`.
     #[error("{}", crate::messages::name_ambiguous(.name, .claims, .at.as_ref()))]
     Ambiguous {
         /// The bare name.
@@ -171,6 +171,26 @@ impl<T> Registry<T> {
     /// Every entry, in qualified-name order.
     pub fn iter(&self) -> impl Iterator<Item = (&QualifiedName, &Entry<T>)> {
         self.entries.iter()
+    }
+
+    /// The names and suppliers of this registry without their items.
+    #[must_use]
+    pub fn names(&self) -> Registry<()> {
+        Registry {
+            entries: self
+                .entries
+                .iter()
+                .map(|(name, entry)| {
+                    (
+                        name.clone(),
+                        Entry {
+                            value: (),
+                            provenance: entry.provenance.clone(),
+                        },
+                    )
+                })
+                .collect(),
+        }
     }
 
     /// How many items are registered.

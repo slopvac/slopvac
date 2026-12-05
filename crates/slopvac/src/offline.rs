@@ -34,6 +34,7 @@ pub fn project(flag: bool, env: &dyn Env, config: Option<&slopvac_config::Loaded
             c,
             std::path::Path::new("."),
             &crate::lint_settings::DocumentLayers::default(),
+            crate::lint_settings::presets(),
         )
         .is_offline()
     });

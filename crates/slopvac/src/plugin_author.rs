@@ -1,0 +1,408 @@
+//! `slopvac plugins new`, `validate` and `test`: create the files of a plugin, check them as a
+//! lint run would load them, and run the test cases of its rules.
+//!
+//! These commands read a plugin in place, from the directory its author works in. They read
+//! no lock, store or trust store and use no network, so they run before the plugin is built
+//! or published.
+
+mod messages;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use clap::ArgMatches;
+use slopvac_messages::Catalog;
+use slopvac_model::{ApiVersion, PackId, RESERVED_ID};
+use slopvac_packs::{Limits, LoadedPack, PackError, PackSource, Packs, SourceError, SyncedError};
+
+use crate::cli_messages::IoMessage;
+use crate::errors::CliError;
+use crate::exit;
+use crate::rule_catalog::Catalog as RuleCatalog;
+use messages::AuthorText;
+
+/// The entries of the authoring message catalog, for the registry.
+#[must_use]
+pub(crate) fn message_entries() -> &'static [slopvac_messages::Entry] {
+    <AuthorText as Catalog>::entries()
+}
+
+/// The manifest of a new plugin, with `{id}` to fill in. Its `slopvac_api` line is replaced with
+/// the highest API this build implements.
+const MANIFEST_TEMPLATE: &str = include_str!("../templates/plugin/slopvac-plugin.toml");
+/// The `slopvac_api` line of [`MANIFEST_TEMPLATE`].
+const TEMPLATE_API_LINE: &str = "slopvac_api = 1\n";
+/// The one category file of a new plugin: one rule with its test cases and an example.
+const CATEGORY_TEMPLATE: &str = include_str!("../templates/plugin/category.json");
+/// The change log of a new plugin.
+const CHANGELOG_TEMPLATE: &str = include_str!("../templates/plugin/CHANGELOG.md");
+
+/// Whether `m` selects a command this module runs.
+pub(crate) fn handles(m: &ArgMatches) -> bool {
+    matches!(m.subcommand_name(), Some("new" | "validate" | "test"))
+}
+
+/// Run `plugins new`, `validate` or `test`, whichever `m` selects. Returns the exit code.
+///
+/// # Errors
+/// A [`CliError`], which exits 2.
+pub(crate) fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    match m.subcommand() {
+        Some(("new", m)) => new(m, &cwd, out),
+        Some(("validate", m)) => validate(&plugin_dir(m), &cwd, out),
+        Some(("test", m)) => test(&plugin_dir(m), &cwd, out),
+        _ => Ok(exit::INCOMPLETE),
+    }
+}
+
+fn plugin_dir(m: &ArgMatches) -> PathBuf {
+    m.get_one::<String>("path")
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+}
+
+fn shown(path: &Path, cwd: &Path) -> String {
+    crate::redact::shown_path(path, cwd)
+}
+
+fn refusal(message: &AuthorText) -> CliError {
+    CliError::new(message.code(), slopvac_messages::render(message))
+}
+
+/// The `output-failed` error of a write to the output that failed.
+fn output_failed(e: &std::io::Error) -> CliError {
+    let sentence = AuthorText::OutputFailed {
+        kind: e.kind().to_string(),
+    };
+    let refusal = IoMessage::OutputFailed {
+        detail: slopvac_messages::render(&sentence),
+    };
+    CliError::new(refusal.code(), refusal.text())
+}
+
+fn say(out: &mut dyn Write, message: &AuthorText) -> Result<(), CliError> {
+    writeln!(out, "{}", slopvac_messages::render(message)).map_err(|e| output_failed(&e))
+}
+
+/// `plugins new <name> [--kind data|code] [--dir <path>]`.
+fn new(m: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
+    let name = m.get_one::<String>("name").map_or("", String::as_str);
+    let kind = m.get_one::<String>("kind").map_or("data", String::as_str);
+    if kind != "data" {
+        return Err(refusal(&AuthorText::KindUnsupported {
+            kind: kind.to_owned(),
+        }));
+    }
+    if name == RESERVED_ID || PackId::new(name).is_err() {
+        return Err(refusal(&AuthorText::IdInvalid {
+            id: slopvac_sanitize::line(name),
+        }));
+    }
+    let dir = m
+        .get_one::<PathBuf>("dir")
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from(name));
+    let (base, leaf) = split_destination(&dir);
+    if occupied(base, &leaf) {
+        return Err(refusal(&AuthorText::DirExists {
+            path: shown(&dir, cwd),
+        }));
+    }
+    let api = format!("slopvac_api = {}\n", ApiVersion::highest_supported().get());
+    let files = [
+        (
+            PathBuf::from(slopvac_packs::MANIFEST_FILE),
+            MANIFEST_TEMPLATE
+                .replace("{id}", name)
+                .replace(TEMPLATE_API_LINE, &api),
+        ),
+        (
+            PathBuf::from("categories/words.json"),
+            CATEGORY_TEMPLATE.to_owned(),
+        ),
+        (PathBuf::from("CHANGELOG.md"), CHANGELOG_TEMPLATE.to_owned()),
+    ];
+    let write_failed = |path: &Path, kind: String| {
+        refusal(&AuthorText::WriteFailed {
+            path: shown(path, cwd),
+            kind,
+        })
+    };
+    std::fs::create_dir_all(base).map_err(|e| write_failed(&dir, e.kind().to_string()))?;
+    let handle = cap_std::fs::Dir::open_ambient_dir(base, cap_std::ambient_authority())
+        .map_err(|e| write_failed(&dir, e.kind().to_string()))?;
+    let opts = slopvac_fs::WriteOptions::new()
+        .create_parents(true)
+        .new_file_mode(0o644);
+    for (rel, text) in &files {
+        let path = dir.join(rel);
+        // The directory was empty when the command started, so a file that is there now was
+        // put there by another process meanwhile, and it is kept.
+        match slopvac_fs::write_atomic_if(&handle, &leaf.join(rel), text.as_bytes(), opts, absent) {
+            Ok(()) => {}
+            Err(slopvac_fs::Error::Precondition { .. }) => {
+                return Err(refusal(&AuthorText::DirExists {
+                    path: shown(&dir, cwd),
+                }));
+            }
+            // The text of the error names the step that failed and never the path.
+            Err(e) => return Err(write_failed(&path, e.to_string())),
+        }
+        say(
+            out,
+            &AuthorText::Wrote {
+                path: shown(&path, cwd),
+            },
+        )?;
+    }
+    say(
+        out,
+        &AuthorText::NewNext {
+            path: shown(&dir, cwd),
+        },
+    )?;
+    Ok(exit::PASS)
+}
+
+/// The directory that `new` holds a handle on, and the destination's path under it. `new`
+/// writes through that handle, and no step under it follows a link (threat-model.md, CWE-59).
+/// A destination with no file name, such as `.`, is the handle's directory itself.
+fn split_destination(dir: &Path) -> (&Path, PathBuf) {
+    match dir.file_name() {
+        Some(leaf) => (
+            dir.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new(".")),
+            PathBuf::from(leaf),
+        ),
+        None => (dir, PathBuf::new()),
+    }
+}
+
+/// Whether something other than an empty directory is at `leaf` under `base`.
+/// The destination's own status counts, not that of what a link there points to: a link is
+/// not an empty directory, whatever its target is.
+fn occupied(base: &Path, leaf: &Path) -> bool {
+    let path = base.join(leaf);
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_dir() => {
+            std::fs::read_dir(&path).map_or(true, |mut entries| entries.next().is_some())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        // A link, a file, or a directory that cannot be listed, is not an empty directory.
+        _ => true,
+    }
+}
+
+/// The check before `new` publishes a file: nothing is at `file` in `parent`, not even a link.
+fn absent(parent: &cap_std::fs::Dir, file: &std::ffi::OsStr) -> std::io::Result<bool> {
+    match parent.symlink_metadata(file) {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+/// What loading a plugin directory gave: the plugin, a problem in its files, or a refusal
+/// because the directory cannot be read.
+enum Loaded {
+    Plugin(Box<Packs>),
+    Invalid(CliError),
+}
+
+/// Load the plugin in `dir` together with the core and the other built-in rules, under the
+/// checks of a lint run.
+fn load(dir: &Path, cwd: &Path) -> Result<Loaded, CliError> {
+    let unreadable = |kind: String| {
+        refusal(&AuthorText::DirUnreadable {
+            path: shown(dir, cwd),
+            kind,
+        })
+    };
+    match std::fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err(unreadable(std::io::ErrorKind::NotADirectory.to_string())),
+        Err(e) => return Err(unreadable(e.kind().to_string())),
+    }
+    let built_in = RuleCatalog::load()?;
+    let invalid = |reason: String, code: Option<&'static str>| {
+        let raw = AuthorText::Invalid {
+            path: shown(dir, cwd),
+            reason,
+        };
+        let code = code.unwrap_or_else(|| raw.code());
+        Loaded::Invalid(CliError::escaping(code, &slopvac_messages::render(&raw)))
+    };
+    let packs = match Packs::with_dir_within(dir, Limits::default(), &[], &built_in.built_in()) {
+        Ok(packs) => packs,
+        // A file that exists and cannot be read is a failure to run, not a problem of the
+        // plugin.
+        Err(SyncedError::Pack(PackError::Source(SourceError::Read(e)))) => {
+            return Err(unreadable(e.to_string()));
+        }
+        Err(e) => return Ok(invalid(e.to_string(), e.code())),
+    };
+    match deferred(dir, &packs) {
+        Ok(()) => Ok(Loaded::Plugin(Box::new(packs))),
+        Err(Deferred::Unreadable(e)) => Err(unreadable(e)),
+        Err(Deferred::Invalid { reason, code }) => Ok(invalid(reason, code)),
+    }
+}
+
+/// Why a file that a load reads only when a run needs it did not check.
+enum Deferred {
+    /// The file exists and cannot be read.
+    Unreadable(String),
+    /// The file breaks its schema.
+    Invalid {
+        reason: String,
+        code: Option<&'static str>,
+    },
+}
+
+/// Check the files that a run reads only when it needs them: the plugin's styles, configs,
+/// terms and blocklists, each with the parser that a run uses for it. The authoring load read
+/// and charged the terms and blocklists already.
+fn deferred(dir: &Path, packs: &Packs) -> Result<(), Deferred> {
+    let Some(pack) = plugin(packs) else {
+        return Ok(());
+    };
+    let manifest = pack.manifest();
+    let id = manifest.id.as_str();
+    let provides = &manifest.provides;
+    let source = slopvac_packs::DirSource::new(dir);
+    let read = |path: &slopvac_packs::PackPath| match source.read(path) {
+        Ok(text) => Ok(text),
+        Err(SourceError::Read(e)) => Err(Deferred::Unreadable(e.to_string())),
+        Err(e) => Err(Deferred::Invalid {
+            reason: e.to_string(),
+            code: e.code(),
+        }),
+    };
+    let invalid = |e: &dyn std::fmt::Display| Deferred::Invalid {
+        reason: e.to_string(),
+        code: None,
+    };
+    let stem = |path: &slopvac_packs::PackPath| {
+        Path::new(path.as_str())
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    for path in &provides.styles {
+        let file = slopvac_styles::StyleFile::new(id, path.as_str());
+        slopvac_styles::Style::parse_plugin(&stem(path), file, &read(path)?)
+            .map_err(|e| invalid(&e))?;
+    }
+    for (path, text) in pack.terms() {
+        slopvac_terms::TermsFile::parse(path.as_str(), text).map_err(|e| invalid(&e))?;
+    }
+    for (path, text) in pack.blocklists() {
+        let format = Path::new(path.as_str())
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        slopvac_terms::Blocklist::parse(path.as_str(), &format, text).map_err(|e| invalid(&e))?;
+    }
+    // A config of a plugin is checked against the config schema on its own. What it names, a
+    // config it extends or a style it lists, depends on the project that extends it and is not
+    // resolved. Two configs that lint gives one name would share it, and a project would reach
+    // only the first.
+    let mut names = std::collections::BTreeMap::new();
+    for path in &provides.configs {
+        let name = slopvac_packs::stem(path);
+        if let Some(first) = names.insert(name, path) {
+            return Err(Deferred::Invalid {
+                reason: slopvac_messages::render(&AuthorText::ConfigNameTaken {
+                    first: first.as_str().to_owned(),
+                    second: path.as_str().to_owned(),
+                    name: format!("{id}:{name}"),
+                }),
+                code: None,
+            });
+        }
+        slopvac_config::check_text(path.as_str(), read(path)?).map_err(|e| Deferred::Invalid {
+            reason: e.to_string(),
+            code: Some(e.code().as_str()),
+        })?;
+    }
+    Ok(())
+}
+
+/// The plugin of a loaded pair: the second pack, after the core.
+fn plugin(packs: &Packs) -> Option<&LoadedPack> {
+    packs.packs().get(1)
+}
+
+/// `plugins validate [path]`. Exits 0 when the plugin is valid, 1 when its files have a
+/// problem, and 2 when the directory cannot be read.
+fn validate(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
+    let packs = match load(dir, cwd)? {
+        Loaded::Plugin(packs) => packs,
+        Loaded::Invalid(problem) => {
+            say(
+                out,
+                &AuthorText::Problem {
+                    code: problem.code.to_owned(),
+                    message: problem.message,
+                },
+            )?;
+            return Ok(exit::GATE_FAILED);
+        }
+    };
+    if let Some(pack) = plugin(&packs) {
+        let manifest = pack.manifest();
+        let rules = pack
+            .rules()
+            .categories()
+            .iter()
+            .flat_map(slopvac_rules::LoadedCategory::rules)
+            .count();
+        say(
+            out,
+            &AuthorText::Valid {
+                id: manifest.id.as_str().to_owned(),
+                version: manifest.version.to_string(),
+                kind: match manifest.kind {
+                    slopvac_packs::PackKind::Data => "data",
+                    // The enum is open; every kind but data runs code.
+                    _ => "code",
+                }
+                .to_owned(),
+                rules,
+            },
+        )?;
+    }
+    Ok(exit::PASS)
+}
+
+/// `plugins test [path]`: run the test cases and examples of the plugin's own rules, as the
+/// case runner does. A plugin that does not load cannot be tested, so it exits 2.
+fn test(dir: &Path, cwd: &Path, out: &mut dyn Write) -> Result<u8, CliError> {
+    let packs = match load(dir, cwd)? {
+        Loaded::Plugin(packs) => packs,
+        Loaded::Invalid(problem) => return Err(problem),
+    };
+    let Some(set) = packs.shared_rule_sets().into_iter().nth(1) else {
+        return Ok(exit::INCOMPLETE);
+    };
+    let case_error = |e: &dyn std::fmt::Display| {
+        let raw = AuthorText::TestNotRun {
+            path: shown(dir, cwd),
+            reason: e.to_string(),
+        };
+        CliError::escaping(raw.code(), &slopvac_messages::render(&raw))
+    };
+    let settings = slopvac_engine::cases::cli::default_settings().map_err(|e| case_error(&e))?;
+    let engine =
+        slopvac_engine::Engine::new_shared(vec![set], settings).map_err(|e| case_error(&e))?;
+    let report = slopvac_engine::cases::run_cases(&engine, None).map_err(|e| case_error(&e))?;
+    let write_failed = |e: std::io::Error| output_failed(&e);
+    writeln!(out, "{report}").map_err(write_failed)?;
+    if let Some(notice) = report.unchecked_notice() {
+        writeln!(out, "{}", slopvac_report::render_notice(&notice)).map_err(write_failed)?;
+    }
+    Ok(u8::try_from(report.exit_code()).unwrap_or(exit::INCOMPLETE))
+}

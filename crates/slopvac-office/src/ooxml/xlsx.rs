@@ -1,0 +1,1670 @@
+//! The xlsx extractor, which also reads xlsm, xltx and xltm.
+//!
+//! The main part, `xl/workbook.xml` in practice, lists the sheets in `sheets`. The sheets
+//! are read in the order of that list, by their `r:id`, not of the relationships or file
+//! names. A sheet whose `state` is `hidden` or `veryHidden` is not read, and neither are
+//! chartsheets, dialog sheets and macro sheets: each part is reported as unsupported
+//! (threat model C11). A worksheet relationship that the list does not name is left
+//! unread, so it is reported too.
+//!
+//! Each worksheet gives its text cells, then its headers and footers, then its comments.
+//! A text cell holds a shared string (`t="s"`) or an inline string (`t="inlineStr"`). A
+//! cell with a formula (`f`) is skipped whatever its type, and so are cached formula
+//! strings (`t="str"`), numbers, booleans, errors and dates. The text of a string is its
+//! `t` and the `t` of its rich-text runs (`r`), joined; phonetic runs (`rPh`) and phonetic
+//! properties are dropped. The `ST_Xstring` escapes `_xHHHH_` of that text, and of comments,
+//! headers and footers, are decoded before its length is charged (ECMA-376 part 1, section
+//! 22.9.2.19), also when a character reference inside an escape splits it across XML text
+//! runs; a span still covers the text as written. `sharedStrings.xml` is never read
+//! on its own: each cell that references a shared string is one segment, charged to the
+//! output budgets before its text is copied, so one string referenced by millions of cells
+//! fails on the budget instead of allocating each copy first. Whether a shared string is
+//! blank is worked out once, when the index is built. Its span is the text of the `si` in
+//! the shared-strings part, which many cells may share (plugin-protocol.md section 5.5.3).
+//!
+//! Headers and footers are the six elements of `headerFooter`, one segment each, with the
+//! roles `header` and `footer`. Their format codes are dropped (ECMA-376 part 1, section
+//! 18.3.1.39): the section codes `&L`, `&C` and `&R`, which split the text into its left,
+//! center and right sections, joined by line breaks; the fields `&P`, `&N`, `&D`, `&T`,
+//! `&F`, `&A`, `&Z` and `&G`; the font codes `&"font,style"`, `&nn`, `&K` with its colour;
+//! and the style codes `&B`, `&I`, `&U`, `&E`, `&S`, `&X`, `&Y`, `&O` and `&H`. `&&` is a
+//! literal `&`. The joined, trimmed length is charged before the text is built.
+//!
+//! Comments are the threaded comments of MS-XLSX section 2.3.7, replies included, when the
+//! sheet has them; then the legacy comments of ECMA-376 part 1, section 18.7, except the
+//! placeholders that are proven to mirror a threaded comment that is output, one that is
+//! not blank, of the same sheet: a legacy comment whose author is `tc={uid}` with the id of
+//! that thread (MS-XLSX, "Legacy Comment Placeholders"), or whose text starts with
+//! `[Threaded comment]` on a cell that the thread covers. Every other legacy comment is
+//! read, also on a threaded cell. Each author is decoded for that proof once per comments
+//! part, and none on a sheet without threads, so the work does not grow with the notes
+//! that name one author. A VML drawing that holds only the markup Excel writes for comment
+//! notes, each with an empty textbox, is counted as read once the sheet's comments are
+//! read, because the note text comes from the comments part. Any element or attribute
+//! outside that allow-list, such as a `v:textpath` or an `alt` text, leaves the drawing
+//! unread. Any other VML drawing is reported
+//! as unsupported, and so is one that is not well-formed XML; a DTD or a broken XML limit
+//! in it fails the read, as in every other part.
+//!
+//! Drawings, text boxes, charts, table parts, pivot tables and caches, external links and
+//! data validation are not read. Each part of those is reported as unsupported. Defined
+//! names are not read either: one with a prose attribute, such as a `comment`, is reported
+//! with the part `xl/workbook.xml` and the locator `definedName[<n>]`. Data validation
+//! sits inside the worksheet and holds no cell text.
+//!
+//! A locator is `<sheet part>#<ref>`, such as `xl/worksheets/sheet1.xml#B4`, for a cell,
+//! also when its text sits in the shared-strings part. A cell without `r` takes the column
+//! after the cell before it, in the row of the `row` element: its `r`, else the row after
+//! the one before it. A reference outside `A1:XFD1048576`, not in A1 form, or used before
+//! in the part gives the position `#c[<n>]`, where `n` counts every `c` of the part from 1.
+//! A header or footer is `<sheet part>#headerFooter/<element>`. A threaded comment is
+//! `<part>#threadedComment[@id=<id>]` for an id in GUID form that no earlier locator of the
+//! part used, else `<part>#threadedComment[<n>]`; a legacy comment is `<part>#<ref>`, else
+//! `<part>#comment[<n>]`.
+
+use std::collections::HashSet;
+use std::iter::Peekable;
+use std::ops::Range;
+use std::str::CharIndices;
+
+use slopvac_extract::{BinaryFormat, Failure};
+
+use super::ids::IdSet;
+use super::opc::{Opc, Part, REL, Relationships, broken, elements, named};
+use crate::error::{Check, ReadError};
+use crate::extract::Output;
+use crate::limits::Limits;
+use crate::xml::{Document, Element, Node, parse_xml};
+
+/// The `SpreadsheetML` namespace.
+const S: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+/// The relationships namespace, which holds `r:id`.
+const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/// The namespace of a threaded comments part (MS-XLSX section 2.4.86).
+const TC: &str = "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments";
+/// The relationship type of a threaded comments part (MS-XLSX, Threaded Comments part).
+const THREADED_REL: &str =
+    "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment";
+/// The content type of a threaded comments part (MS-XLSX, Threaded Comments part).
+const THREADED_TYPE: &str = "application/vnd.ms-excel.threadedcomments+xml";
+/// The relationship type of a macro sheet (MS-OI29500).
+const MACRO_SHEET_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet";
+/// The relationship type of an international macro sheet (MS-OI29500).
+const INTL_MACRO_SHEET_REL: &str =
+    "http://schemas.microsoft.com/office/2006/relationships/xlIntlMacrosheet";
+/// The content type of a VML drawing part.
+const VML_TYPE: &str = "application/vnd.openxmlformats-officedocument.vmlDrawing";
+/// The VML namespace.
+const V: &str = "urn:schemas-microsoft-com:vml";
+/// The Office namespace of VML.
+const O: &str = "urn:schemas-microsoft-com:office:office";
+/// The VML Excel namespace, which holds `x:ClientData`.
+const X: &str = "urn:schemas-microsoft-com:office:excel";
+
+/// The content types of `SpreadsheetML` parts that hold no prose.
+const QUIET: &[&str] = &[
+    // Cell, number and table styles: formatting, with no text.
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml",
+    // The calculation chain: the order of formula cells, as references.
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml",
+    // Binary printer settings.
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings",
+    // The threaded comment author list: names and identity provider ids, which the
+    // comments cite by id (MS-XLSX, Persons part).
+    "application/vnd.ms-excel.person+xml",
+    // Cell and value metadata: type flags for dynamic arrays and rich values, by index.
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml",
+];
+
+/// The last column of a sheet, `XFD`.
+const MAX_COLUMN: u32 = 16_384;
+/// The last row of a sheet.
+const MAX_ROW: u32 = 1_048_576;
+
+/// The content type of the `SpreadsheetML` part `kind`.
+fn part_type(kind: &str) -> String {
+    format!("application/vnd.openxmlformats-officedocument.spreadsheetml.{kind}+xml")
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The segment texts copied so far, for the tests that bound shared-string fan-out.
+    pub(crate) static COPIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The text bytes classified as blank or not so far, for the test that bounds the
+    /// classification work of a shared string that many cells reference.
+    pub(crate) static SCANNED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The most scratch bytes that one header or footer text held at once, for the test
+    /// that bounds the scratch of many empty sections.
+    pub(crate) static SCRATCH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The children of legacy comment authors visited so far, for the test that bounds the
+    /// author matching of many notes by one author.
+    pub(crate) static AUTHOR_VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count one child of a legacy comment author visited. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn author_visit() {
+    #[cfg(test)]
+    AUTHOR_VISITS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Record that a header or footer text holds `bytes` of scratch. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn scratch(bytes: usize) {
+    #[cfg(test)]
+    SCRATCH.with(|c| c.set(c.get().max(bytes)));
+    #[cfg(not(test))]
+    let _ = bytes;
+}
+
+/// Count `n` text bytes classified. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn scanned(n: usize) {
+    #[cfg(test)]
+    SCANNED.with(|c| c.set(c.get().saturating_add(u64::try_from(n).unwrap_or(u64::MAX))));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
+/// Count one segment text copy. A no-op outside tests.
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "the test build updates a thread-local counter"
+    )
+)]
+fn copied() {
+    #[cfg(test)]
+    COPIES.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// Read a workbook package of `format` into `out`.
+pub(crate) fn read(
+    format: BinaryFormat,
+    bytes: &[u8],
+    limits: &Limits,
+    out: &mut Output,
+) -> Result<(), Failure> {
+    let main_type = format.main_content_type().ok_or(Failure::Malformed)?;
+    let mut opc = Opc::open(bytes, limits)?;
+    let (main, part) = opc.main_part(main_type)?;
+    let worksheet = format!("{REL}worksheet");
+    let strings_kind = format!("{REL}sharedStrings");
+    let unread = [
+        format!("{REL}chartsheet"),
+        format!("{REL}dialogsheet"),
+        MACRO_SHEET_REL.to_owned(),
+        INTL_MACRO_SHEET_REL.to_owned(),
+    ];
+    let mut kinds = vec![worksheet.as_str(), strings_kind.as_str()];
+    kinds.extend(unread.iter().map(String::as_str));
+    let rels = opc.relationships(&main, &kinds)?;
+    let doc = parse_xml(&part.bytes, limits)?;
+    if !doc.root().has_name(Some(S), "workbook") {
+        return Err(broken().into());
+    }
+    defined_names(doc.root(), &part.name, out)?;
+    let sheet_type = part_type("worksheet");
+    check_sheets(&opc, &rels, &worksheet, &sheet_type)?;
+    let strings_part = shared_strings(&mut opc, &rels, &strings_kind)?;
+    let strings_doc = match &strings_part {
+        Some(part) => Some(parse_xml(&part.bytes, limits)?),
+        None => None,
+    };
+    let strings = Strings::of(strings_part.as_ref(), strings_doc.as_ref())?;
+    let mut done = HashSet::from([main.to_ascii_lowercase()]);
+    let list = elements(doc.root()).find(|e| e.has_name(Some(S), "sheets"));
+    for sheet in list
+        .into_iter()
+        .flat_map(elements)
+        .filter(|e| e.has_name(Some(S), "sheet"))
+    {
+        let rid = sheet.attribute(Some(R), "id").ok_or_else(broken)?;
+        let rel = rels
+            .by_id(rid)
+            .filter(|rel| rel.kind != strings_kind)
+            .ok_or_else(broken)?;
+        if rel.kind != worksheet {
+            // A chartsheet, dialog sheet or macro sheet stays unread, so it is reported.
+            continue;
+        }
+        let name = named(&opc, &rels, rel, &sheet_type)?.ok_or_else(broken)?;
+        if matches!(
+            sheet.attribute(None, "state"),
+            Some("hidden" | "veryHidden")
+        ) {
+            continue;
+        }
+        if !done.insert(name.to_ascii_lowercase()) {
+            continue;
+        }
+        let part = opc.part(&name, &sheet_type)?;
+        read_sheet(&part, &strings, limits, out)?;
+        comments(&mut opc, &name, limits, &mut done, out)?;
+    }
+    opc.unread(QUIET, out)
+}
+
+/// The attributes of a defined name that hold prose (ECMA-376 part 1, section 18.2.5): a
+/// comment, a custom menu text, a description, a help topic and a status bar text.
+const NAME_TEXT: &[&str] = &["comment", "customMenu", "description", "help", "statusBar"];
+
+/// Report each defined name of `workbook` with a non-empty prose attribute ([`NAME_TEXT`])
+/// as unsupported, with the part `part` and the locator `definedName[<n>]`, where `n`
+/// counts every `definedName` from 1. Defined names are not read (threat model C11).
+fn defined_names(workbook: Element<'_>, part: &str, out: &mut Output) -> Result<(), Failure> {
+    let names = elements(workbook)
+        .find(|e| e.has_name(Some(S), "definedNames"))
+        .into_iter()
+        .flat_map(elements)
+        .filter(|e| e.has_name(Some(S), "definedName"));
+    for (n, name) in names.enumerate() {
+        let prose = NAME_TEXT
+            .iter()
+            .any(|a| name.attribute(None, a).is_some_and(|v| !v.is_empty()));
+        if prose {
+            out.skip_at(part, format_args!("definedName[{}]", n.saturating_add(1)))?;
+        }
+    }
+    Ok(())
+}
+
+/// Require every worksheet relationship of `rels` to name an existing internal part of
+/// the worksheet type, whether or not the sheet list names it. The part is not read here,
+/// and an external target is malformed: a worksheet is never outside the package.
+fn check_sheets(
+    opc: &Opc<'_>,
+    rels: &Relationships,
+    worksheet: &str,
+    sheet_type: &str,
+) -> Result<(), Failure> {
+    for rel in rels.of(worksheet) {
+        match named(opc, rels, rel, sheet_type)? {
+            Some(name) if opc.contains(&name) => {}
+            _ => return Err(broken().into()),
+        }
+    }
+    Ok(())
+}
+
+/// The shared-strings part that the workbook relates, if any. An external target is
+/// never followed, so the workbook then has no shared strings.
+fn shared_strings(
+    opc: &mut Opc<'_>,
+    rels: &Relationships,
+    kind: &str,
+) -> Result<Option<Part>, Failure> {
+    let Some(rel) = rels.of(kind).next() else {
+        return Ok(None);
+    };
+    let content_type = part_type("sharedStrings");
+    let Some(name) = named(opc, rels, rel, &content_type)? else {
+        return Ok(None);
+    };
+    Ok(Some(opc.part(&name, &content_type)?))
+}
+
+/// Widen `range` to cover `span`.
+fn cover(range: &mut Option<Range<usize>>, span: Range<usize>) {
+    *range = Some(range.take().map_or(span.clone(), |r| {
+        r.start.min(span.start)..r.end.max(span.end)
+    }));
+}
+
+/// The text of one string, borrowed from its part: no text is copied until a segment that
+/// fits the budgets needs it. The string is a list of string elements, such as the `t` of
+/// each rich-text run, and its text is the text runs of each element with their
+/// `ST_Xstring` escapes decoded ([`unescaped`]); its length and whether it is blank are
+/// worked out once, when the string is built, so a shared string that many cells
+/// reference is classified once.
+struct Rich<'d> {
+    elements: Vec<Element<'d>>,
+    /// The length of the decoded text, in bytes.
+    len: usize,
+    /// Whether the decoded text holds a character that is not white space.
+    has_text: bool,
+    bytes: Option<Range<usize>>,
+}
+
+impl<'d> Rich<'d> {
+    /// The text of a rich string (`CT_Rst`): its `t` and the `t` of its runs, without the
+    /// phonetic runs and properties.
+    fn of(e: Element<'d>) -> Self {
+        let mut rich = Self::empty();
+        for child in elements(e) {
+            if child.has_name(Some(S), "t") {
+                rich.add(child);
+            } else if child.has_name(Some(S), "r") {
+                for t in elements(child).filter(|t| t.has_name(Some(S), "t")) {
+                    rich.add(t);
+                }
+            }
+        }
+        rich
+    }
+
+    /// The text of an element that holds plain text.
+    fn plain(e: Element<'d>) -> Self {
+        let mut rich = Self::empty();
+        rich.add(e);
+        rich
+    }
+
+    const fn empty() -> Self {
+        Self {
+            elements: Vec::new(),
+            len: 0,
+            has_text: false,
+            bytes: None,
+        }
+    }
+
+    /// Add the string element `e`.
+    fn add(&mut self, e: Element<'d>) {
+        for node in e.children() {
+            if let Node::Text(run) = node {
+                scanned(run.text().len());
+                cover(&mut self.bytes, run.span());
+            }
+        }
+        for c in unescaped(text_runs(e)) {
+            self.len = self.len.saturating_add(c.len_utf8());
+            self.has_text |= !c.is_whitespace();
+        }
+        self.elements.push(e);
+    }
+
+    /// Whether the text is empty or only white space.
+    const fn blank(&self) -> bool {
+        !self.has_text
+    }
+
+    /// The decoded characters of the text.
+    fn chars(&self) -> impl Iterator<Item = char> + '_ {
+        self.elements.iter().flat_map(|e| unescaped(text_runs(*e)))
+    }
+
+    /// Whether the text starts with `prefix`. The work is bounded by the prefix.
+    fn starts_with(&self, prefix: &str) -> bool {
+        let mut chars = self.chars();
+        prefix.chars().all(|p| chars.next() == Some(p))
+    }
+
+    /// The text, copied once `out` has room for one more segment of its length.
+    fn text(&self, out: &Output) -> Result<String, Failure> {
+        out.reserve(self.len)?;
+        copied();
+        let mut text = String::with_capacity(self.len);
+        text.extend(self.chars());
+        Ok(text)
+    }
+}
+
+/// The text of the text run `node`, if it is one.
+fn run_text(node: Node<'_>) -> Option<&str> {
+    match node {
+        Node::Text(run) => Some(run.text()),
+        Node::Element(_) => None,
+    }
+}
+
+/// The texts of the text runs of `e`, in order. A character reference is a run of its own
+/// ([`crate::xml`]), so one string element may hold several.
+fn text_runs(e: Element<'_>) -> impl Iterator<Item = &str> + Clone {
+    e.children().filter_map(run_text)
+}
+
+/// The characters of the text `runs`, one string element's text runs in order, with the
+/// escapes of `ST_Xstring` decoded (ECMA-376 part 1, section 22.9.2.19): `_xHHHH_`, with
+/// four hexadecimal digits, is the UTF-16 code unit `HHHH`, and the escapes of a surrogate
+/// pair are one character. `_x005F_` is an underscore, so `_x005F_x000D_` is the text
+/// `_x000D_`. An escape of a lone surrogate, and any `_x` that does not start an escape,
+/// stays as written. An escape may run across the runs, as it does when a character
+/// reference sits inside it, so equal text decodes the same however its XML spells it.
+fn unescaped<'a, I>(runs: I) -> Unescaped<'a, I>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
+    Unescaped { rest: "", runs }
+}
+
+/// The iterator of [`unescaped`].
+struct Unescaped<'a, I> {
+    /// The rest of the current run.
+    rest: &'a str,
+    /// The runs after it.
+    runs: I,
+}
+
+/// The longest escape, a surrogate pair, in bytes.
+const ESCAPE_MAX: usize = 14;
+
+/// The code unit of the escape `_xHHHH_` at the start of `s`, if one starts there.
+fn code_unit(s: &[u8]) -> Option<u16> {
+    let escape = s.get(..7)?;
+    let digits = escape.strip_prefix(b"_x")?.strip_suffix(b"_")?;
+    if !digits.iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+}
+
+/// The character that the escape at the start of `s` stands for, with the escape's length
+/// in bytes: one escape, or two for a surrogate pair.
+fn escape(s: &[u8]) -> Option<(char, usize)> {
+    let unit = code_unit(s)?;
+    if let Some(c) = char::from_u32(u32::from(unit)) {
+        return Some((c, 7));
+    }
+    let low = code_unit(s.get(7..)?)?;
+    let c = char::decode_utf16([unit, low]).next()?.ok()?;
+    Some((c, ESCAPE_MAX))
+}
+
+impl<'a, I> Unescaped<'a, I>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
+    /// Copy up to [`ESCAPE_MAX`] bytes of the text from here, across runs, into `ahead`,
+    /// and return how many. Each run holds a byte at least, so the work is bounded.
+    fn look_ahead(&self, ahead: &mut [u8; ESCAPE_MAX]) -> usize {
+        let mut n = 0usize;
+        for run in std::iter::once(self.rest).chain(self.runs.clone()) {
+            let Some(free) = ahead.get_mut(n..) else {
+                break;
+            };
+            let take = run.len().min(free.len());
+            if let (Some(to), Some(from)) = (free.get_mut(..take), run.as_bytes().get(..take)) {
+                to.copy_from_slice(from);
+            }
+            n = n.saturating_add(take);
+            if n == ESCAPE_MAX {
+                break;
+            }
+        }
+        n
+    }
+
+    /// Move past `used` bytes of the text, across runs.
+    fn skip(&mut self, mut used: usize) {
+        while used > 0 {
+            if let Some(rest) = self.rest.get(used..) {
+                self.rest = rest;
+                return;
+            }
+            used = used.saturating_sub(self.rest.len());
+            let Some(next) = self.runs.next() else {
+                self.rest = "";
+                return;
+            };
+            self.rest = next;
+        }
+    }
+}
+
+impl<'a, I> Iterator for Unescaped<'a, I>
+where
+    I: Iterator<Item = &'a str> + Clone,
+{
+    type Item = char;
+
+    fn next(&mut self) -> Option<char> {
+        while self.rest.is_empty() {
+            self.rest = self.runs.next()?;
+        }
+        if self.rest.starts_with('_') {
+            let mut ahead = [0u8; ESCAPE_MAX];
+            let n = self.look_ahead(&mut ahead);
+            if let Some((c, used)) = ahead.get(..n).and_then(escape) {
+                self.skip(used);
+                return Some(c);
+            }
+        }
+        let c = self.rest.chars().next()?;
+        self.rest = self.rest.get(c.len_utf8()..).unwrap_or_default();
+        Some(c)
+    }
+}
+
+/// The shared strings of a workbook, by index, with the part that holds them.
+struct Strings<'p> {
+    part: Option<&'p Part>,
+    list: Vec<Rich<'p>>,
+}
+
+impl<'p> Strings<'p> {
+    /// The index of the shared-strings `doc` of `part`. Its root must be `sst`. The index
+    /// holds the text runs of each `si`, borrowed from the part, so its size follows the
+    /// part's node count, which the XML limits bound.
+    fn of(part: Option<&'p Part>, doc: Option<&'p Document<'p>>) -> Result<Self, Failure> {
+        let Some(doc) = doc else {
+            return Ok(Self {
+                part,
+                list: Vec::new(),
+            });
+        };
+        if !doc.root().has_name(Some(S), "sst") {
+            return Err(broken().into());
+        }
+        if let Some(part) = part {
+            Output::check_part(&part.name)?;
+        }
+        let list = elements(doc.root())
+            .filter(|e| e.has_name(Some(S), "si"))
+            .map(Rich::of)
+            .collect();
+        Ok(Self { part, list })
+    }
+
+    /// The string of the cell value `v`, which must be a decimal index into the list.
+    fn get(&self, v: Element<'_>) -> Result<(&Rich<'p>, &'p Part), Failure> {
+        let mut index = String::new();
+        for node in v.children() {
+            if let Node::Text(run) = node {
+                index.push_str(run.text());
+                if index.len() > 10 {
+                    return Err(broken().into());
+                }
+            }
+        }
+        let index = Some(index.as_str())
+            .filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|i| i.parse::<usize>().ok())
+            .ok_or_else(broken)?;
+        let rich = self.list.get(index).ok_or_else(broken)?;
+        let part = self.part.ok_or_else(broken)?;
+        Ok((rich, part))
+    }
+}
+
+/// The column and row of the A1 reference `reference` within `A1:XFD1048576`.
+fn cell_ref(reference: &str) -> Option<(u32, u32)> {
+    let letters = reference.bytes().take_while(u8::is_ascii_uppercase).count();
+    if !(1..=3).contains(&letters) {
+        return None;
+    }
+    let (column, row) = reference.split_at_checked(letters)?;
+    let column = column.bytes().try_fold(0u32, |n, b| {
+        n.checked_mul(26)?.checked_add(u32::from(b - b'A') + 1)
+    })?;
+    Some((column, row_number(row)?)).filter(|(c, _)| *c <= MAX_COLUMN)
+}
+
+/// The row number `row`: a decimal of 1 to [`MAX_ROW`] without a leading zero.
+fn row_number(row: &str) -> Option<u32> {
+    if row.is_empty() || row.len() > 7 || row.starts_with('0') {
+        return None;
+    }
+    if !row.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    row.parse().ok().filter(|r| (1..=MAX_ROW).contains(r))
+}
+
+/// The A1 reference of `column` and `row`, when both are on the sheet.
+fn a1(column: u32, row: u32) -> Option<String> {
+    if !(1..=MAX_COLUMN).contains(&column) || !(1..=MAX_ROW).contains(&row) {
+        return None;
+    }
+    let mut letters = Vec::new();
+    let mut n = column;
+    while n > 0 {
+        let rest = (n - 1) % 26;
+        letters.push(char::from(b'A' + u8::try_from(rest).ok()?));
+        n = (n - 1) / 26;
+    }
+    letters.reverse();
+    let mut out: String = letters.into_iter().collect();
+    out.push_str(&row.to_string());
+    Some(out)
+}
+
+/// Read the cells and the headers and footers of the worksheet `part`.
+fn read_sheet(
+    part: &Part,
+    strings: &Strings<'_>,
+    limits: &Limits,
+    out: &mut Output,
+) -> Result<(), Failure> {
+    Output::check_part(&part.name)?;
+    let doc = parse_xml(&part.bytes, limits)?;
+    let root = doc.root();
+    if !root.has_name(Some(S), "worksheet") {
+        return Err(broken().into());
+    }
+    let mut sheet = Sheet {
+        part,
+        out,
+        ids: IdSet::default(),
+        cells: 0,
+    };
+    if let Some(data) = elements(root).find(|e| e.has_name(Some(S), "sheetData")) {
+        sheet.data(data, strings)?;
+    }
+    if let Some(hf) = elements(root).find(|e| e.has_name(Some(S), "headerFooter")) {
+        sheet.header_footer(hf)?;
+    }
+    Ok(())
+}
+
+/// The walk over one worksheet.
+struct Sheet<'w> {
+    part: &'w Part,
+    out: &'w mut Output,
+    /// The cell references this part has used in a locator.
+    ids: IdSet,
+    /// The `c` elements seen so far.
+    cells: usize,
+}
+
+impl Sheet<'_> {
+    /// Read the rows of `data`, deriving each reference that a cell leaves out.
+    fn data(&mut self, data: Element<'_>, strings: &Strings<'_>) -> Result<(), Failure> {
+        let mut row = 0u32;
+        for r in elements(data).filter(|e| e.has_name(Some(S), "row")) {
+            row = r
+                .attribute(None, "r")
+                .and_then(row_number)
+                .unwrap_or_else(|| row.saturating_add(1));
+            let mut column = 0u32;
+            for c in elements(r).filter(|e| e.has_name(Some(S), "c")) {
+                self.cells = self.cells.saturating_add(1);
+                let at = match c.attribute(None, "r") {
+                    Some(reference) => cell_ref(reference),
+                    None => Some((column.saturating_add(1), row)),
+                };
+                column = at.map_or_else(|| column.saturating_add(1), |(col, _)| col);
+                // Every cell claims its reference, whatever it holds, so a later cell that
+                // repeats it gets its position.
+                let reference = at
+                    .and_then(|(column, row)| a1(column, row))
+                    .filter(|r| self.ids.claim(r));
+                self.cell(c, reference, strings)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the cell `c`, whose claimed reference is `reference`, when it holds a shared or
+    /// inline string and no formula.
+    fn cell(
+        &mut self,
+        c: Element<'_>,
+        reference: Option<String>,
+        strings: &Strings<'_>,
+    ) -> Result<(), Failure> {
+        if elements(c).any(|e| e.has_name(Some(S), "f")) {
+            return Ok(());
+        }
+        let inline;
+        let (rich, holder) = match c.attribute(None, "t") {
+            Some("s") => {
+                let Some(v) = elements(c).find(|e| e.has_name(Some(S), "v")) else {
+                    return Ok(());
+                };
+                strings.get(v)?
+            }
+            Some("inlineStr") => {
+                let Some(is) = elements(c).find(|e| e.has_name(Some(S), "is")) else {
+                    return Ok(());
+                };
+                inline = Rich::of(is);
+                (&inline, self.part)
+            }
+            _ => return Ok(()),
+        };
+        if rich.blank() {
+            return Ok(());
+        }
+        let suffix = reference.map_or_else(|| format!("#c[{}]", self.cells), |r| format!("#{r}"));
+        let text = rich.text(self.out)?;
+        let span = holder.span(rich.bytes.clone().unwrap_or_else(|| c.span()));
+        self.out
+            .push_in(&holder.name, &self.part.name, &suffix, span, text, "cell")
+    }
+
+    /// Read the six header and footer elements of `hf`, in schema order. Each one may
+    /// appear once.
+    fn header_footer(&mut self, hf: Element<'_>) -> Result<(), Failure> {
+        for (name, role) in [
+            ("oddHeader", "header"),
+            ("oddFooter", "footer"),
+            ("evenHeader", "header"),
+            ("evenFooter", "footer"),
+            ("firstHeader", "header"),
+            ("firstFooter", "footer"),
+        ] {
+            let mut found = elements(hf).filter(|e| e.has_name(Some(S), name));
+            let Some(e) = found.next() else {
+                continue;
+            };
+            if found.next().is_some() {
+                return Err(broken().into());
+            }
+            let mut bytes = None;
+            for node in e.children() {
+                if let Node::Text(run) = node {
+                    cover(&mut bytes, run.span());
+                }
+            }
+            let raw: String = unescaped(text_runs(e)).collect();
+            let Some(text) = strip_codes(&raw, self.out)? else {
+                continue;
+            };
+            let span = self.part.span(bytes.unwrap_or_else(|| e.span()));
+            let suffix = format!("#headerFooter/{name}");
+            self.out.push(&self.part.name, &suffix, span, text, role)?;
+        }
+        Ok(())
+    }
+}
+
+/// One step of a header or footer text with its format codes read.
+enum Code {
+    /// A character of the text.
+    Char(char),
+    /// `&L`, `&C` or `&R`: the start of the next section, at this byte offset of the text.
+    Section(usize),
+}
+
+/// The format codes of the header or footer text `raw`, read in order: each character of
+/// text and each section start. A section code leaves no code open, so reading from the
+/// offset of a section start gives the same steps as reading on from it.
+fn format_codes(raw: &str) -> Codes<'_> {
+    Codes {
+        chars: raw.char_indices().peekable(),
+        len: raw.len(),
+    }
+}
+
+/// The iterator of [`format_codes`].
+struct Codes<'a> {
+    chars: Peekable<CharIndices<'a>>,
+    len: usize,
+}
+
+impl Iterator for Codes<'_> {
+    type Item = Code;
+
+    fn next(&mut self) -> Option<Code> {
+        loop {
+            let (_, c) = self.chars.next()?;
+            if c != '&' {
+                return Some(Code::Char(c));
+            }
+            match self.chars.next().map(|(_, c)| c) {
+                // Fields, then font styles: neither leaves text.
+                None
+                | Some(
+                    'N' | 'D' | 'T' | 'F' | 'A' | 'Z' | 'G' | 'B' | 'I' | 'U' | 'E' | 'S' | 'X'
+                    | 'Y' | 'O' | 'H',
+                ) => {}
+                Some('&') => return Some(Code::Char('&')),
+                Some('L' | 'C' | 'R') => {
+                    let at = self.chars.peek().map_or(self.len, |(at, _)| *at);
+                    return Some(Code::Section(at));
+                }
+                Some('"') => {
+                    for (_, q) in self.chars.by_ref() {
+                        if q == '"' {
+                            break;
+                        }
+                    }
+                }
+                Some('K') => {
+                    for _ in 0..6 {
+                        self.chars.next();
+                    }
+                }
+                Some('P') => {
+                    // A page number may carry an offset, as in `&P+1`.
+                    if self
+                        .chars
+                        .next_if(|(_, n)| matches!(n, '+' | '-'))
+                        .is_some()
+                    {
+                        while self.chars.next_if(|(_, n)| n.is_ascii_digit()).is_some() {}
+                    }
+                }
+                Some(d) if d.is_ascii_digit() => {
+                    while self.chars.next_if(|(_, n)| n.is_ascii_digit()).is_some() {}
+                }
+                Some(other) => return Some(Code::Char(other)),
+            }
+        }
+    }
+}
+
+/// Where the trimmed text of one header or footer section lies in its kept characters.
+#[derive(Default)]
+struct Trimmed {
+    /// The bytes of text kept so far.
+    kept: usize,
+    /// The offset of the first character that is not white space, if any.
+    start: Option<usize>,
+    /// The offset after the last character that is not white space.
+    end: usize,
+}
+
+impl Trimmed {
+    /// The trimmed text of the section that `raw` starts with, and the offset in `raw` of
+    /// the section after it, if any. The work is bounded by the section.
+    fn of(raw: &str) -> (Self, Option<usize>) {
+        scratch(size_of::<Self>());
+        let mut s = Self::default();
+        for code in format_codes(raw) {
+            let c = match code {
+                Code::Section(at) => return (s, Some(at)),
+                Code::Char(c) => c,
+            };
+            let next = s.kept.saturating_add(c.len_utf8());
+            if !c.is_whitespace() {
+                s.start.get_or_insert(s.kept);
+                s.end = next;
+            }
+            s.kept = next;
+        }
+        (s, None)
+    }
+
+    /// The length of the trimmed text, or `None` when the section has no text.
+    fn len(&self) -> Option<usize> {
+        self.start.map(|start| self.end.saturating_sub(start))
+    }
+}
+
+/// The sections of the header or footer text `raw`, each with its offset in `raw`. One
+/// section is worked out at a time, so the scratch does not grow with the sections.
+fn sections(raw: &str) -> impl Iterator<Item = (usize, Trimmed)> + '_ {
+    let mut next = Some(0usize);
+    std::iter::from_fn(move || {
+        let from = next?;
+        let (section, after) = Trimmed::of(raw.get(from..)?);
+        next = after.map(|at| from.saturating_add(at));
+        Some((from, section))
+    })
+}
+
+/// The text of a header or footer `raw` without its format codes: its sections, trimmed,
+/// joined by line breaks, or `None` when no section has text. The length of the joined
+/// text is worked out first and charged to `out`, and only then is the text built, so
+/// the padding that trimming drops is never charged and every line break is. Both walks
+/// hold one section at a time.
+fn strip_codes(raw: &str, out: &Output) -> Result<Option<String>, Failure> {
+    let len = sections(raw)
+        .filter_map(|(_, section)| section.len())
+        .reduce(|len, n| len.saturating_add(1).saturating_add(n));
+    let Some(len) = len else {
+        return Ok(None);
+    };
+    out.reserve(len)?;
+    let mut text = String::with_capacity(len);
+    for (from, section) in sections(raw) {
+        let Some(start) = section.start else {
+            continue;
+        };
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        let mut at = 0usize;
+        for code in format_codes(raw.get(from..).unwrap_or_default()) {
+            let Code::Char(c) = code else {
+                break;
+            };
+            if (start..section.end).contains(&at) {
+                text.push(c);
+            }
+            at = at.saturating_add(c.len_utf8());
+        }
+    }
+    Ok(Some(text))
+}
+
+/// The part names that the relationships of `kind` in `rels` name, checked to have
+/// `content_type`. External targets are left out.
+fn targets(
+    opc: &Opc<'_>,
+    rels: &Relationships,
+    kind: &str,
+    content_type: &str,
+) -> Result<Vec<String>, Failure> {
+    let mut names = Vec::new();
+    for rel in rels.of(kind) {
+        if let Some(name) = named(opc, rels, rel, content_type)? {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// Read the comments of the worksheet `sheet`: its threaded comments, then the legacy
+/// comments that are not proven to mirror one of them ([`Notes::legacy`]). Then count each
+/// VML drawing that only backs those comments as read.
+fn comments(
+    opc: &mut Opc<'_>,
+    sheet: &str,
+    limits: &Limits,
+    done: &mut HashSet<String>,
+    out: &mut Output,
+) -> Result<(), Failure> {
+    let legacy_kind = format!("{REL}comments");
+    let vml_kind = format!("{REL}vmlDrawing");
+    let rels = opc.relationships(sheet, &[&legacy_kind, THREADED_REL, &vml_kind])?;
+    let threaded = targets(opc, &rels, THREADED_REL, THREADED_TYPE)?;
+    let legacy_type = part_type("comments");
+    let legacy = targets(opc, &rels, &legacy_kind, &legacy_type)?;
+    let mut threads = Threads::default();
+    for name in &threaded {
+        if done.insert(name.to_ascii_lowercase()) {
+            let part = opc.part(name, THREADED_TYPE)?;
+            let doc = parse_xml(&part.bytes, limits)?;
+            Notes::new(&part, out)?.threaded(&doc, &mut threads)?;
+        }
+    }
+    for name in &legacy {
+        if done.insert(name.to_ascii_lowercase()) {
+            let part = opc.part(name, &legacy_type)?;
+            let doc = parse_xml(&part.bytes, limits)?;
+            Notes::new(&part, out)?.legacy(&doc, &threads)?;
+        }
+    }
+    if threaded.is_empty() && legacy.is_empty() {
+        return Ok(());
+    }
+    for rel in rels.of(&vml_kind) {
+        let Some(name) = named(opc, &rels, rel, VML_TYPE)? else {
+            continue;
+        };
+        if done.contains(&name.to_ascii_lowercase()) {
+            continue;
+        }
+        let part = opc.peek(&name, VML_TYPE)?;
+        let doc = match parse_xml(&part.bytes, limits) {
+            Ok(doc) => doc,
+            // VML that is not well-formed XML stays unread, so it is reported. A DTD and a
+            // broken XML limit are refused as in every other part (threat model C7).
+            Err(ReadError::Malformed {
+                check: Check::XmlSyntax,
+            }) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if notes_only(&doc) {
+            opc.mark(&name);
+            done.insert(name.to_ascii_lowercase());
+        }
+    }
+    Ok(())
+}
+
+/// Whether the VML drawing `doc` holds only the markup Excel writes for comment notes, each
+/// part on an allow-list: the shape layout (`o:shapelayout` with its `o:idmap`), shape
+/// types, the templates of shapes, with their stroke and path, and note shapes. A note
+/// shape is a `v:shape` whose `x:ClientData` has `ObjectType="Note"` and holds only the
+/// note's anchor, position and switches ([`NOTE_DATA`]); beside it the shape holds only its
+/// fill, shadow, path, stroke and a `v:textbox` with no text. Excel writes the textbox of a
+/// note empty, as `<div style='text-align:left'></div>`, because the note text sits in the
+/// comments part (ECMA-376 part 4, "VML - `SpreadsheetML` Drawing", the example comment
+/// shape). Every attribute is one of [`NOTE_ATTRIBUTES`], none of which holds prose. Any
+/// other element or attribute, such as a group, an image, a form control, a `v:textpath`
+/// or an `alt` text, and text anywhere but in the client data, may hold content that no
+/// reader reads, so the drawing is not note-only.
+fn notes_only(doc: &Document<'_>) -> bool {
+    let root = doc.root();
+    known(root)
+        && elements(root).all(|e| match (e.namespace(), e.local_name()) {
+            (Some(O), "shapelayout") => {
+                known(e) && elements(e).all(|c| c.has_name(Some(O), "idmap") && bare(c))
+            }
+            (Some(V), "shapetype") => {
+                known(e)
+                    && elements(e).all(|c| {
+                        c.namespace() == Some(V)
+                            && matches!(c.local_name(), "stroke" | "path")
+                            && bare(c)
+                    })
+            }
+            (Some(V), "shape") => note_shape(e),
+            _ => false,
+        })
+}
+
+/// The attributes, by local name in no namespace or the VML or Office namespace, that the
+/// markup of a note is known to carry: ids, a shape type, geometry, colours, style and
+/// switches. None holds prose.
+const NOTE_ATTRIBUTES: &[&str] = &[
+    "id",
+    "type",
+    "style",
+    "coordsize",
+    "coordorigin",
+    "path",
+    "spt",
+    "spid",
+    "ext",
+    "data",
+    "connecttype",
+    "insetmode",
+    "fillcolor",
+    "strokecolor",
+    "strokeweight",
+    "filled",
+    "stroked",
+    "color",
+    "color2",
+    "on",
+    "obscured",
+    "opacity",
+    "joinstyle",
+    "gradientshapeok",
+    "extrusionok",
+    "inset",
+    "singleclick",
+];
+
+/// The children of the client data of a note (ECMA-376 part 4, `x:ClientData`): its anchor,
+/// its row and column, and switches. Each holds a value, not prose; the children that may
+/// hold prose, such as `x:ListItem` or `x:ScriptText`, belong to other objects.
+const NOTE_DATA: &[&str] = &[
+    "MoveWithCells",
+    "SizeWithCells",
+    "Anchor",
+    "Locked",
+    "LockText",
+    "DefaultSize",
+    "PrintObject",
+    "Disabled",
+    "AutoFill",
+    "AutoLine",
+    "TextHAlign",
+    "TextVAlign",
+    "Row",
+    "Column",
+    "Visible",
+    "RowHidden",
+    "ColHidden",
+];
+
+/// Whether the own text of `e`, without that of its child elements, is blank.
+fn blank_text(e: Element<'_>) -> bool {
+    text_runs(e).all(|run| run.trim().is_empty())
+}
+
+/// Whether every attribute of `e` is one of [`NOTE_ATTRIBUTES`] and its own text is blank.
+fn known(e: Element<'_>) -> bool {
+    e.attributes().all(|a| {
+        matches!(a.namespace(), None | Some(V | O)) && NOTE_ATTRIBUTES.contains(&a.local_name())
+    }) && blank_text(e)
+}
+
+/// Whether `e` is [`known`] and has no child elements.
+fn bare(e: Element<'_>) -> bool {
+    known(e) && elements(e).next().is_none()
+}
+
+/// Whether the VML `shape` is a note shape, as [`notes_only`] gives it.
+fn note_shape(shape: Element<'_>) -> bool {
+    known(shape)
+        && elements(shape).any(|e| e.has_name(Some(X), "ClientData"))
+        && elements(shape).all(|e| match (e.namespace(), e.local_name()) {
+            (Some(V), "textbox") => known(e) && empty_textbox(e),
+            (Some(X), "ClientData") => note_data(e),
+            (Some(V), "fill" | "shadow" | "path" | "stroke") => bare(e),
+            _ => false,
+        })
+}
+
+/// Whether the `v:textbox` `textbox` holds no text: only the empty HTML that Excel writes
+/// in it, `div`, `font`, `span` and `br` elements with style attributes.
+fn empty_textbox(textbox: Element<'_>) -> bool {
+    textbox.descendants().all(|n| match n {
+        Node::Text(run) => run.text().trim().is_empty(),
+        Node::Element(d) => {
+            d.namespace().is_none()
+                && matches!(d.local_name(), "div" | "font" | "span" | "br")
+                && d.attributes().all(|a| {
+                    a.namespace().is_none()
+                        && matches!(a.local_name(), "style" | "face" | "size" | "color")
+                })
+        }
+    })
+}
+
+/// Whether the `x:ClientData` `data` is that of a note: its only attribute is
+/// `ObjectType="Note"` and its children are [`NOTE_DATA`] values without attributes.
+fn note_data(data: Element<'_>) -> bool {
+    data.attributes().all(|a| a.has_name(None, "ObjectType"))
+        && data.attribute(None, "ObjectType") == Some("Note")
+        && blank_text(data)
+        && elements(data).all(|d| {
+            d.namespace() == Some(X)
+                && NOTE_DATA.contains(&d.local_name())
+                && d.attributes().next().is_none()
+                && elements(d).next().is_none()
+        })
+}
+
+/// The threaded comments of one sheet that a legacy placeholder may mirror: the ids and the
+/// cells of those that are output, that is, that are not blank. Each is collected once,
+/// while the threaded part is read, so the set is bounded by that part.
+#[derive(Default)]
+struct Threads {
+    /// The ids in GUID form, in ASCII lowercase: a GUID is the same in either case.
+    ids: HashSet<String>,
+    /// The column and row of each `ref` in A1 form.
+    cells: HashSet<(u32, u32)>,
+}
+
+/// The walk over one comments part.
+struct Notes<'w> {
+    part: &'w Part,
+    out: &'w mut Output,
+    ids: IdSet,
+}
+
+/// `id` when it is a GUID in braces, as threaded comments write it.
+fn guid(id: Option<&str>) -> Option<&str> {
+    let id = id?;
+    let inner = id.strip_prefix('{')?.strip_suffix('}')?;
+    let groups: Vec<&str> = inner.split('-').collect();
+    let shape = groups.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12]);
+    (shape
+        && groups
+            .iter()
+            .all(|g| g.bytes().all(|b| b.is_ascii_hexdigit())))
+    .then_some(id)
+}
+
+impl<'w> Notes<'w> {
+    fn new(part: &'w Part, out: &'w mut Output) -> Result<Self, Failure> {
+        Output::check_part(&part.name)?;
+        Ok(Self {
+            part,
+            out,
+            ids: IdSet::default(),
+        })
+    }
+
+    fn emit(&mut self, rich: &Rich<'_>, e: Element<'_>, suffix: &str) -> Result<(), Failure> {
+        let text = rich.text(self.out)?;
+        let span = self
+            .part
+            .span(rich.bytes.clone().unwrap_or_else(|| e.span()));
+        self.out
+            .push(&self.part.name, suffix, span, text, "comment")
+    }
+
+    /// Read a threaded comments part: each `threadedComment`, replies included, in
+    /// document order. Add the id and cell of each one that is not blank to `threads`.
+    fn threaded(&mut self, doc: &Document<'_>, threads: &mut Threads) -> Result<(), Failure> {
+        if !doc.root().has_name(Some(TC), "ThreadedComments") {
+            return Err(broken().into());
+        }
+        let list = elements(doc.root()).filter(|e| e.has_name(Some(TC), "threadedComment"));
+        for (n, comment) in list.enumerate() {
+            let Some(text) = elements(comment).find(|e| e.has_name(Some(TC), "text")) else {
+                continue;
+            };
+            let rich = Rich::plain(text);
+            if rich.blank() {
+                continue;
+            }
+            let raw_id = guid(comment.attribute(None, "id"));
+            if let Some(id) = raw_id {
+                threads.ids.insert(id.to_ascii_lowercase());
+            }
+            if let Some(at) = comment.attribute(None, "ref").and_then(cell_ref) {
+                threads.cells.insert(at);
+            }
+            let id = raw_id.filter(|id| self.ids.claim(id));
+            let suffix = id.map_or_else(
+                || format!("#threadedComment[{}]", n.saturating_add(1)),
+                |id| format!("#threadedComment[@id={id}]"),
+            );
+            self.emit(&rich, comment, &suffix)?;
+        }
+        Ok(())
+    }
+
+    /// Read a legacy comments part: each `comment` of its `commentList`, except the
+    /// placeholders that are proven to mirror a threaded comment of `threads`, which is
+    /// read instead. A placeholder is proven by its author, `tc={uid}` with the id of its
+    /// thread, which MS-XLSX requires ("Legacy Comment Placeholders"), or by its text,
+    /// which Excel starts with `[Threaded comment]`, on a cell that a thread covers. Its
+    /// `ref` only SHOULD match the thread's, so the author needs no cell, and the text alone,
+    /// which anyone may type, is no proof. Every other comment is read, also on a cell that
+    /// a thread covers.
+    fn legacy(&mut self, doc: &Document<'_>, threads: &Threads) -> Result<(), Failure> {
+        if !doc.root().has_name(Some(S), "comments") {
+            return Err(broken().into());
+        }
+        let mirrors = thread_authors(doc, threads);
+        let list = elements(doc.root()).find(|e| e.has_name(Some(S), "commentList"));
+        let comments = list
+            .into_iter()
+            .flat_map(elements)
+            .filter(|e| e.has_name(Some(S), "comment"));
+        for (n, comment) in comments.enumerate() {
+            let Some(text) = elements(comment).find(|e| e.has_name(Some(S), "text")) else {
+                continue;
+            };
+            let rich = Rich::of(text);
+            if rich.blank() {
+                continue;
+            }
+            let cell = comment.attribute(None, "ref").and_then(cell_ref);
+            let by_text = rich.starts_with(MIRROR_MARK)
+                && cell.is_some_and(|cell| threads.cells.contains(&cell));
+            if by_text || by_thread_author(&mirrors, comment) {
+                continue;
+            }
+            let at = cell
+                .and_then(|(column, row)| a1(column, row))
+                .filter(|r| self.ids.claim(r));
+            let suffix = at.map_or_else(
+                || format!("#comment[{}]", n.saturating_add(1)),
+                |r| format!("#{r}"),
+            );
+            self.emit(&rich, comment, &suffix)?;
+        }
+        Ok(())
+    }
+}
+
+/// The text Excel starts the legacy placeholder of a threaded comment with.
+const MIRROR_MARK: &str = "[Threaded comment]";
+
+/// For each author of the legacy comments part `doc`, by its index, whether it is
+/// `tc={uid}` with the id of a thread of `threads`, the author MS-XLSX requires of a
+/// threaded comment placeholder. Each author is decoded once, so the work is bounded by
+/// the authors and not by the comments that name them. A sheet without threads has no
+/// placeholder to prove, so no author is decoded and the list is empty.
+fn thread_authors(doc: &Document<'_>, threads: &Threads) -> Vec<bool> {
+    const LEN: usize = "tc={00000000-0000-0000-0000-000000000000}".len();
+    if threads.ids.is_empty() {
+        return Vec::new();
+    }
+    elements(doc.root())
+        .find(|e| e.has_name(Some(S), "authors"))
+        .into_iter()
+        .flat_map(elements)
+        .filter(|e| e.has_name(Some(S), "author"))
+        .map(|author| {
+            let runs = author
+                .children()
+                .inspect(|_| author_visit())
+                .filter_map(run_text);
+            let name: String = unescaped(runs).take(LEN.saturating_add(1)).collect();
+            name.len() == LEN
+                && guid(name.strip_prefix("tc="))
+                    .is_some_and(|id| threads.ids.contains(&id.to_ascii_lowercase()))
+        })
+        .collect()
+}
+
+/// Whether the author of the legacy `comment`, by its `authorId`, is one that `mirrors`
+/// ([`thread_authors`]) marks as naming a thread.
+fn by_thread_author(mirrors: &[bool], comment: Element<'_>) -> bool {
+    comment
+        .attribute(None, "authorId")
+        .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|id| id.parse::<usize>().ok())
+        .and_then(|id| mirrors.get(id).copied())
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
+
+    use std::fmt::Write as _;
+    use std::io::{Cursor, Write as _};
+
+    use slopvac_extract::{BinaryFormat, BudgetName, Extraction, Failure};
+    use zip::CompressionMethod;
+    use zip::write::{SimpleFileOptions, ZipWriter};
+
+    use super::{
+        AUTHOR_VISITS, COPIES, REL, S, SCANNED, SCRATCH, TC, THREADED_REL, THREADED_TYPE, a1,
+        cell_ref, part_type, unescaped,
+    };
+    use crate::extract::{OutputLimits, run};
+    use crate::limits::Limits;
+
+    /// An xlsx with one sheet of `cells` cells that all reference shared string 0, whose
+    /// text is `text`, stored uncompressed.
+    fn fan_out(cells: u32, text: &str) -> Vec<u8> {
+        let mut data = String::new();
+        for n in 1..=cells {
+            write!(data, r#"<row r="{n}"><c r="A{n}" t="s"><v>0</v></c></row>"#)
+                .expect("write to a String");
+        }
+        package(
+            &format!("<sheetData>{data}</sheetData>"),
+            &format!("<si><t>{text}</t></si>"),
+        )
+    }
+
+    /// An xlsx with one sheet whose `worksheet` holds `sheet` and a shared-strings part
+    /// whose `sst` holds `strings`, stored uncompressed.
+    fn package(sheet: &str, strings: &str) -> Vec<u8> {
+        package_with(sheet, strings, &[])
+    }
+
+    /// [`package`] with the parts `extra` that the sheet relates to, each a part name under
+    /// `xl/`, its content type, the relationship type and its XML.
+    fn package_with(
+        sheet: &str,
+        strings: &str,
+        extra: &[(&str, String, String, String)],
+    ) -> Vec<u8> {
+        let main = BinaryFormat::Xlsx.main_content_type().expect("a main type");
+        let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let rels = |inner: &str| {
+            format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
+            )
+        };
+        let mut overrides = String::new();
+        let mut sheet_rels = String::new();
+        for (n, (name, content_type, kind, _)) in extra.iter().enumerate() {
+            write!(
+                overrides,
+                r#"<Override PartName="/{name}" ContentType="{content_type}"/>"#
+            )
+            .expect("write to a String");
+            let target = name.strip_prefix("xl/").expect("a part under xl/");
+            write!(
+                sheet_rels,
+                r#"<Relationship Id="x{n}" Type="{kind}" Target="../{target}"/>"#
+            )
+            .expect("write to a String");
+        }
+        let mut entries = vec![
+            (
+                "[Content_Types].xml".to_owned(),
+                format!(
+                    r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="{main}"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{}"/><Override PartName="/xl/sharedStrings.xml" ContentType="{}"/>{overrides}</Types>"#,
+                    part_type("worksheet"),
+                    part_type("sharedStrings")
+                ),
+            ),
+            (
+                "_rels/.rels".to_owned(),
+                rels(&format!(
+                    r#"<Relationship Id="r" Type="{REL}officeDocument" Target="xl/workbook.xml"/>"#
+                )),
+            ),
+            (
+                "xl/_rels/workbook.xml.rels".to_owned(),
+                rels(&format!(
+                    r#"<Relationship Id="s1" Type="{REL}worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="t" Type="{REL}sharedStrings" Target="sharedStrings.xml"/>"#
+                )),
+            ),
+            (
+                "xl/workbook.xml".to_owned(),
+                format!(
+                    r#"<workbook xmlns="{S}" xmlns:r="{r}"><sheets><sheet name="S" sheetId="1" r:id="s1"/></sheets></workbook>"#
+                ),
+            ),
+            (
+                "xl/sharedStrings.xml".to_owned(),
+                format!(r#"<sst xmlns="{S}">{strings}</sst>"#),
+            ),
+            (
+                "xl/worksheets/sheet1.xml".to_owned(),
+                format!(r#"<worksheet xmlns="{S}">{sheet}</worksheet>"#),
+            ),
+        ];
+        if !extra.is_empty() {
+            entries.push((
+                "xl/worksheets/_rels/sheet1.xml.rels".to_owned(),
+                rels(&sheet_rels),
+            ));
+        }
+        for (name, _, _, data) in extra {
+            entries.push(((*name).to_owned(), data.clone()));
+        }
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in entries {
+            writer.start_file(name, options).expect("start entry");
+            writer.write_all(data.as_bytes()).expect("write entry");
+        }
+        writer.finish().expect("finish").into_inner()
+    }
+
+    /// Read `bytes` under the output budgets, with the segment texts it copied.
+    fn counted(segments: u64, text_bytes: u64, bytes: &[u8]) -> (Result<Extraction, Failure>, u64) {
+        let budget = OutputLimits {
+            segments,
+            text_bytes,
+        };
+        COPIES.with(|c| c.set(0));
+        let result = run(BinaryFormat::Xlsx, bytes, &Limits::default(), budget);
+        (result, COPIES.with(std::cell::Cell::get))
+    }
+
+    /// 20,000 cells reference one shared string under a budget of 100 segments. The read
+    /// fails on the segment budget after 100 copies: each occurrence is charged before its
+    /// text is copied, so no copy is made past the budget.
+    #[test]
+    fn a_shared_string_fan_out_fails_on_the_segment_budget_before_copying() {
+        let bytes = fan_out(20_000, "Repeated.");
+        let (result, copies) = counted(100, u64::MAX, &bytes);
+        assert_eq!(
+            result.map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Segments,
+                limit: 100,
+            })
+        );
+        assert_eq!(copies, 100);
+    }
+
+    /// The same fan-out under a text budget of 50 bytes: five copies of the 9-byte text fit,
+    /// the sixth is refused before it is copied.
+    #[test]
+    fn a_shared_string_fan_out_fails_on_the_text_budget_before_copying() {
+        let bytes = fan_out(20_000, "Repeated.");
+        let (result, copies) = counted(u64::MAX, 50, &bytes);
+        assert_eq!(
+            result.map(|e| e.segments.len()),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: 50,
+            })
+        );
+        assert_eq!(copies, 5);
+    }
+
+    #[test]
+    fn a_fan_out_within_the_budgets_gives_one_segment_per_cell() {
+        let (result, copies) = counted(1_000, 9_000, &fan_out(1_000, "Repeated."));
+        assert_eq!(result.map(|e| e.segments.len()), Ok(1_000));
+        assert_eq!(copies, 1_000);
+    }
+
+    /// A blank shared string is classified once, when the index is built, so the work does
+    /// not grow with the cells that reference it.
+    #[test]
+    fn classifying_a_blank_shared_string_costs_the_same_for_any_reference_count() {
+        let blank = " ".repeat(1_000);
+        let work = |cells| {
+            SCANNED.with(|c| c.set(0));
+            let (result, copies) = counted(u64::MAX, u64::MAX, &fan_out(cells, &blank));
+            assert_eq!(result.map(|e| e.segments.len()), Ok(0));
+            assert_eq!(copies, 0);
+            SCANNED.with(std::cell::Cell::get)
+        };
+        assert_eq!(work(10), work(1_000));
+    }
+
+    /// The texts of the segments of `result`.
+    fn segment_texts(result: Result<Extraction, Failure>) -> Result<Vec<String>, Failure> {
+        result.map(|e| e.segments.into_iter().map(|s| s.text).collect())
+    }
+
+    /// An xlsx whose sheet has `notes` legacy notes by one author, `tc={id}` with child
+    /// elements around its text, and, when `thread` holds, a thread with that id.
+    fn by_one_author(notes: u32, thread: bool) -> Vec<u8> {
+        const ID: &str = "{6F1B0C52-0000-4000-8000-000000000001}";
+        let mut list = String::new();
+        for n in 1..=notes {
+            write!(
+                list,
+                r#"<comment ref="A{n}" authorId="0"><text><t>Note.</t></text></comment>"#
+            )
+            .expect("write to a String");
+        }
+        let author = format!("<b/><b/>tc={ID}<b/>");
+        let mut extra = vec![(
+            "xl/comments1.xml",
+            part_type("comments"),
+            format!("{REL}comments"),
+            format!(
+                r#"<comments xmlns="{S}"><authors><author>{author}</author></authors><commentList>{list}</commentList></comments>"#
+            ),
+        )];
+        if thread {
+            extra.push((
+                "xl/threadedComments/threadedComment1.xml",
+                THREADED_TYPE.to_owned(),
+                THREADED_REL.to_owned(),
+                format!(
+                    r#"<ThreadedComments xmlns="{TC}"><threadedComment ref="A1" dT="2024-01-01T00:00:00.00" personId="{{P}}" id="{ID}"><text>Thread.</text></threadedComment></ThreadedComments>"#
+                ),
+            ));
+        }
+        package_with("<sheetData/>", "", &extra)
+    }
+
+    /// Whether an author mirrors a thread is worked out once per author, so the author
+    /// children visited do not grow with the notes by that author, and a sheet without
+    /// threads decodes no author for matching (CWE-400).
+    #[test]
+    fn matching_an_author_costs_the_same_for_any_number_of_notes_by_it() {
+        let visits = |notes: u32, thread: bool| {
+            AUTHOR_VISITS.with(|c| c.set(0));
+            let (result, _) = counted(u64::MAX, u64::MAX, &by_one_author(notes, thread));
+            let texts = segment_texts(result).expect("a read");
+            if thread {
+                assert_eq!(texts, ["Thread."]);
+            } else {
+                assert_eq!(texts.len(), usize::try_from(notes).expect("a usize"));
+            }
+            AUTHOR_VISITS.with(std::cell::Cell::get)
+        };
+        let with_one = visits(1, true);
+        assert_eq!(
+            [visits(1, false), visits(1_000, false), visits(1_000, true)],
+            [0, 0, with_one]
+        );
+    }
+
+    /// A sheet with one odd header of the raw text `raw`.
+    fn header(raw: &str) -> Vec<u8> {
+        package(
+            &format!("<sheetData/><headerFooter><oddHeader>{raw}</oddHeader></headerFooter>"),
+            "",
+        )
+    }
+
+    /// The padding that trimming drops is never charged: the joined, trimmed text of 10
+    /// bytes fits a text budget of exactly 10.
+    #[test]
+    fn a_padded_header_that_fits_the_text_budget_exactly_is_read() {
+        let bytes = header("&amp;L   Left   &amp;C &amp;RRight  ");
+        let (result, _) = counted(u64::MAX, 10, &bytes);
+        assert_eq!(segment_texts(result), Ok(vec!["Left\nRight".to_owned()]));
+    }
+
+    /// The line break between two sections is charged: 10 bytes do not fit a budget of 9.
+    #[test]
+    fn two_header_sections_one_byte_over_the_text_budget_fail_on_it() {
+        let (result, _) = counted(u64::MAX, 9, &header("&amp;LLeft&amp;RRight"));
+        assert_eq!(
+            segment_texts(result),
+            Err(Failure::Budget {
+                budget: BudgetName::Text,
+                limit: 9,
+            })
+        );
+    }
+
+    /// A header of `sections` empty or format-only sections gives no text, and the scratch
+    /// it holds at once does not grow with the sections (threat model 5.6, aggregate
+    /// expansion).
+    #[test]
+    fn header_scratch_stays_constant_as_empty_sections_grow() {
+        let high_water = |section: &str, sections: usize| {
+            SCRATCH.with(|c| c.set(0));
+            let (result, copies) = counted(u64::MAX, u64::MAX, &header(&section.repeat(sections)));
+            assert_eq!(segment_texts(result), Ok(Vec::new()));
+            assert_eq!(copies, 0);
+            SCRATCH.with(std::cell::Cell::get)
+        };
+        for section in ["&amp;L", "&amp;C&amp;B&amp;I&amp;12 "] {
+            assert_eq!(
+                high_water(section, 10),
+                high_water(section, 10_000),
+                "{section}"
+            );
+        }
+    }
+
+    /// An escape decodes across the text runs of one string element wherever the runs
+    /// split it, and text that only looks like an escape stays as written.
+    #[test]
+    fn escapes_decode_across_text_runs() {
+        let decoded = |runs: &[&str]| unescaped(runs.iter().copied()).collect::<String>();
+        assert_eq!(decoded(&["Line_x", "0", "00D_break"]), "Line\rbreak");
+        assert_eq!(decoded(&["_", "x", "0", "0", "0", "D", "_"]), "\r");
+        assert_eq!(decoded(&["_xD83D", "_", "_xDE00_"]), "\u{1F600}");
+        assert_eq!(decoded(&["_x005F", "_x000D_"]), "_x000D_");
+        assert_eq!(decoded(&["a_", "", "x00zz_"]), "a_x00zz_");
+        assert_eq!(decoded(&["_xD83D_", " end_x"]), "_xD83D_ end_x");
+        assert_eq!(decoded(&[]), "");
+    }
+
+    #[test]
+    fn references_round_trip_within_the_sheet() {
+        for (text, at) in [
+            ("A1", (1, 1)),
+            ("Z9", (26, 9)),
+            ("AA10", (27, 10)),
+            ("AZ1", (52, 1)),
+            ("XFD1048576", (16_384, 1_048_576)),
+        ] {
+            assert_eq!(cell_ref(text), Some(at), "{text}");
+            assert_eq!(a1(at.0, at.1).as_deref(), Some(text));
+        }
+        for bad in [
+            "", "1", "A", "a1", "XFE1", "A0", "A01", "A1048577", "AAAA1", "A1:B2", "A 1",
+        ] {
+            assert_eq!(cell_ref(bad), None, "{bad}");
+        }
+        assert_eq!(a1(0, 1), None);
+        assert_eq!(a1(16_385, 1), None);
+        assert_eq!(a1(1, 0), None);
+        assert_eq!(a1(1, 1_048_577), None);
+    }
+}

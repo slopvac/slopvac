@@ -7,6 +7,7 @@ mod revocations;
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
+use std::os::unix::fs::PermissionsExt as _;
 use std::sync::{Arc, Mutex};
 
 use oci_server::{Response, Server};
@@ -26,6 +27,14 @@ use slopvac_plugins::sync::{ARTIFACT_TYPE_CODE, ARTIFACT_TYPE_DATA, Network};
 
 const REG: &str = "ghcr.io";
 const NOT_BEFORE: &str = "2026-11-01T00:00:00Z";
+
+/// A directory for a cache: the user's, closed to group and others, as the cache requires.
+fn private_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
 
 struct Key {
     pk: minisign::PublicKey,
@@ -717,7 +726,7 @@ fn seed(switch: &Switch, cache: &IndexCache, key: &IndexKey) {
 fn a_fresh_default_index_is_cached_with_its_floor() {
     let plugins = Key::new();
     let s = publish(&plugins, &Spec::index("1.0.7"));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     let (read, server) = search_read(&s, Some(&plugins.index_key()), &cache);
     assert_eq!((read.notice(), read.cached_at()), (None, None));
@@ -733,7 +742,7 @@ fn i11_a_refused_default_index_shows_the_cache(#[case] other_key: bool) {
     let (plugins, release) = (Key::new(), Key::new());
     let key = plugins.index_key();
     let switch = Switch::start(listing(&plugins, "1.0.1"));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     seed(&switch, &cache, &key);
     switch.set(Some(if other_key {
@@ -766,7 +775,7 @@ fn i12_a_rolled_back_default_index_keeps_and_shows_the_cache(
     let plugins = Key::new();
     let key = plugins.index_key();
     let switch = Switch::start(listing(&plugins, "1.0.5"));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     seed(&switch, &cache, &key);
     switch.set(Some(publish(
@@ -792,7 +801,7 @@ fn i12_a_rolled_back_default_index_keeps_and_shows_the_cache(
 fn without_a_usable_plugins_key_the_default_index_is_not_fetched() {
     let plugins = Key::new();
     let s = publish(&plugins, &Spec::index("1.0.7"));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let (read, server) = search_read(&s, None, &IndexCache::new(dir.path()));
     assert_eq!(
         (read.index(), read.notice()),
@@ -808,7 +817,7 @@ fn a_cache_signed_by_a_since_revoked_plugins_key_is_refused(#[case] online: bool
     let plugins = Key::new();
     let key = plugins.index_key();
     let switch = Switch::start(listing(&plugins, "1.0.1"));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     seed(&switch, &cache, &key);
     let before = switch.server.requests().len();
@@ -831,7 +840,7 @@ fn an_edited_cache_file_is_refused_on_read() {
     let plugins = Key::new();
     let key = plugins.index_key();
     let switch = Switch::start(listing(&plugins, "1.0.1"));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     seed(&switch, &cache, &key);
     let offline = |cache: &IndexCache| {
@@ -853,7 +862,7 @@ fn a_failed_fetch_falls_back_to_the_cache_as_it_is_now_and_not_as_it_was_read() 
     let key = plugins.index_key();
     // Search A reads the cache and finds the empty index 1.0.1.
     let switch = Switch::start(publish(&plugins, &Spec::index("1.0.1")));
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_dir();
     let cache = IndexCache::new(dir.path());
     seed(&switch, &cache, &key);
     // While A's request is in flight, search B accepts 1.0.2, which lists a plugin. Then the
