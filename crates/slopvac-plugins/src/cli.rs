@@ -264,6 +264,9 @@ pub struct Runner<'a> {
     /// The hooks at the provenance record's guard, when a test sets them.
     #[cfg(feature = "test-support")]
     provenance_hooks: crate::provenance::ProvenanceHooks,
+    /// The plugins key that the default index verifies against, when a test sets one.
+    #[cfg(feature = "test-support")]
+    index_key: Option<IndexKey>,
 }
 
 impl<'a> Runner<'a> {
@@ -299,6 +302,8 @@ impl<'a> Runner<'a> {
             lock_write_fault: false,
             #[cfg(feature = "test-support")]
             provenance_hooks: crate::provenance::ProvenanceHooks::default(),
+            #[cfg(feature = "test-support")]
+            index_key: None,
         }
     }
 
@@ -434,6 +439,30 @@ impl<'a> Runner<'a> {
     pub fn with_provenance_hooks(mut self, hooks: crate::provenance::ProvenanceHooks) -> Self {
         self.provenance_hooks = hooks;
         self
+    }
+
+    /// Test seam: `add` without `--source` verifies the default index against `key` in place
+    /// of the compiled plugins key. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn with_index_key_for_tests(mut self, key: IndexKey) -> Self {
+        self.index_key = Some(key);
+        self
+    }
+
+    /// The plugins key that the default index verifies against, or `None` when the compiled
+    /// one does not parse.
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(clippy::unused_self, reason = "only the test seam reads the runner")
+    )]
+    fn index_key(&self) -> Option<IndexKey> {
+        #[cfg(feature = "test-support")]
+        if let Some(key) = &self.index_key {
+            return Some(key.clone());
+        }
+        IndexKey::compiled().ok()
     }
 
     fn trust_store(&self) -> TrustStore {
@@ -1194,7 +1223,8 @@ pub fn search_indexes(
     index: Option<&str>,
     out: &mut dyn Write,
 ) -> Result<u8, RunError> {
-    let reads = read_indexes(search, index, "plugins search")?;
+    let selected = select_indexes(&search.indexes, index)?;
+    let reads = read_indexes(search, &selected, "plugins search")?;
     for hit in merge_search(&indexes_of(&reads), query, usize::MAX) {
         write(out, render_merged(&hit, &reads).as_bytes())?;
     }
@@ -1202,18 +1232,16 @@ pub fn search_indexes(
     Ok(u8::from(incomplete) * 2)
 }
 
-/// Read the indexes of `search` that `index` selects, each over its cache, or over an empty
-/// scratch cache without a cache directory.
+/// Read `selected`, the indexes of `search` that a command selected, each over its cache, or
+/// over an empty scratch cache without a cache directory.
 ///
 /// # Errors
-/// `index-unknown` for an `index` that no spec names, and `offline-network-needed`, naming
-/// `command`, when offline and no selected index has a cache.
+/// `offline-network-needed`, naming `command`, when offline and no selected index has a cache.
 fn read_indexes(
     search: &IndexSearch<'_>,
-    index: Option<&str>,
+    selected: &[IndexSpec],
     command: &str,
 ) -> Result<Vec<IndexRead>, RunError> {
-    let selected = select_indexes(&search.indexes, index)?;
     // Only the release-root-backed source makes a verified list. A cache miss, a damaged
     // cache or a source with other roots gives none, and then no default index verifies
     // (plugin-index.md, 5.1).
@@ -1225,7 +1253,7 @@ fn read_indexes(
             revocations.as_ref(),
             &search.now,
         )
-        .read_all(&selected, &search.network)
+        .read_all(selected, &search.network)
     } else {
         // No cache directory: a cache in a fresh scratch directory holds nothing.
         let scratch = tempfile::tempdir().map_err(|e| RunError::Output {
@@ -1239,7 +1267,7 @@ fn read_indexes(
             revocations.as_ref(),
             &search.now,
         )
-        .read_all(&selected, &search.network)
+        .read_all(selected, &search.network)
     };
     // The aggregate refusal only when at least one index is selected and every one lacks a
     // cache; a refused cache prints its own notice. With no index configured, every selected
@@ -1465,7 +1493,8 @@ fn add_request<'r>(
 /// first-party listing that the default index does not list. Offline it reads no index.
 ///
 /// # Errors
-/// `offline-network-needed` offline, `index-unknown`, `plugins-add-index-incomplete` when a
+/// `offline-network-needed` offline, `index-unknown`, the revocation codes of `plugins update`
+/// when the revocation list cannot be refreshed, `plugins-add-index-incomplete` when a
 /// selected index has a notice, `plugins-add-not-listed`, `plugins-add-namespace-ambiguous`,
 /// `plugins-add-listing-conflict`, and output failures.
 fn resolve_source(
@@ -1483,16 +1512,23 @@ fn resolve_source(
             },
         });
     }
+    let index = m.get_one::<String>("index").map(String::as_str);
+    let selected = select_indexes(&runner.indexes, index)?;
+    // The default index verifies only against a verified revocation list, so the list is
+    // refreshed first, as `plugins update` refreshes it, and a fresh machine needs no earlier
+    // `plugins sync` (plugins.md, section 8).
+    if !selected.is_empty() {
+        refresh_revocations(runner.network, runner.revocations)?;
+    }
     let search = IndexSearch::new(
         runner.network,
         Some(runner.revocations),
-        IndexKey::compiled().ok(),
+        runner.index_key(),
         runner.indexes.clone(),
         runner.index_cache.clone(),
         runner.now.clone(),
     );
-    let index = m.get_one::<String>("index").map(String::as_str);
-    let reads = read_indexes(&search, index, COMMAND)?;
+    let reads = read_indexes(&search, &selected, COMMAND)?;
     if print_notices(out, &reads)? {
         return Err(RunError::AddIndexIncomplete {
             id: shown.to_owned(),
@@ -1545,6 +1581,21 @@ fn resolve_source(
         write(out, render_merged(hit, &reads).as_bytes())?;
     }
     Ok(hit.entry.source.clone())
+}
+
+/// Online, fetch, verify and cache the revocation list, as `plugins update` and `plugins sync`
+/// do before they check anything against it, so that [`Revocations::verified_cached`] then
+/// gives the fresh list. Offline it does nothing.
+///
+/// # Errors
+/// A refresh failure, under the code that `plugins update` reports for it.
+fn refresh_revocations(network: Network<'_>, revocations: &Revocations) -> Result<(), RunError> {
+    if let Network::Online(client) = network {
+        revocations
+            .refresh(client)
+            .map_err(|e| revocation_failed(&e))?;
+    }
+    Ok(())
 }
 
 /// `plugins add`: append one `[[plugins]]` entry to the project config, lock the newest version

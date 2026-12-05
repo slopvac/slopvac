@@ -200,7 +200,53 @@ fn sign_artifact(
     not_before: &str,
     files: &[(&str, &[u8])],
 ) -> Published {
-    let layer = targz(files);
+    sign_layer(
+        artifact_type,
+        layer_type,
+        targz(files),
+        key,
+        key_id,
+        namespace,
+        id,
+        version,
+        not_before,
+    )
+}
+
+/// The default plugin index at `version`, whose one content layer is `document`, signed by
+/// `key` for `slopvac/plugin-index` (plugin-index.md, section 5.1).
+pub(crate) fn publish_index(key: &Key, version: &str, document: &[u8]) -> Published {
+    use slopvac_plugins::index::{ARTIFACT_TYPE_INDEX, INDEX_ARTIFACT_ID, MEDIA_PLUGIN_INDEX};
+    let key_id = key.public().key_id();
+    sign_layer(
+        ARTIFACT_TYPE_INDEX,
+        MEDIA_PLUGIN_INDEX,
+        document.to_vec(),
+        key,
+        &key_id,
+        "slopvac",
+        INDEX_ARTIFACT_ID,
+        version,
+        "2026-11-01T00:00:00Z",
+    )
+}
+
+/// An artifact whose one content layer is `layer`, of `layer_type`, signed by `key`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "test fixture: one argument per signed field"
+)]
+fn sign_layer(
+    artifact_type: &str,
+    layer_type: &str,
+    layer: Vec<u8>,
+    key: &Key,
+    key_id: &str,
+    namespace: &str,
+    id: &str,
+    version: &str,
+    not_before: &str,
+) -> Published {
     let mut manifest = Manifest {
         schema_version: 2,
         media_type: Some(MEDIA_MANIFEST.into()),

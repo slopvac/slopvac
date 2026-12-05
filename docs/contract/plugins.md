@@ -149,9 +149,10 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
   - `plugins-config-write-failed`: slopvac cannot read or write the config, or the file changed while the command ran.
   - The codes of `plugins update`, such as `offline-network-needed`, `signature-invalid`, `plugin-revoked` and `plugin-api-unsupported`, when the version cannot be resolved or fails a check.
   - `lock-provenance-downgrade`: the version that `plugins add` resolved names another registry host or namespace than the floor that the record keeps for the id in this project (section 7). `plugins add` has no flag that accepts it.
-- Without `--source`, `plugins add` first checks the id, the project config and the version requirement as above. Then it resolves the source through the indexes, and each of these refusals exits 2 and leaves the config and the lock as they were:
+- Without `--source`, `plugins add` first checks the id, the project config and the version requirement as above. Then it resolves the source through the indexes. Each of these refusals exits 2 and leaves the config and the lock as they were; the index cache updates as `plugins search` updates it:
   - `offline-network-needed`: offline, it refuses before it reads any index, cache included.
   - `index-unknown`: `--index` names an index that the config does not define.
+  - A revocation code of `plugins update`, such as `revocation-list-unavailable`: online, when it selects at least one index, it first refreshes the revocation list as `plugins update` does, before it reads any index, and that refresh failed. The default index verifies against the refreshed list, so a machine that never ran `plugins sync` can still add a plugin through it.
   - `plugins-add-index-incomplete`: a selected index could not be read fresh, so a listing could be missing. It first prints that index's notice as `plugins search` prints it (plugin-index.md, section 9), whether or not the index has a cache.
   - `plugins-add-not-listed`: no selected index lists the id, or none lists it in the namespace of `--namespace`. In that second case, the message lists the namespaces that do list it.
   - `plugins-add-namespace-ambiguous`: without `--namespace`, the indexes list the id in more than one namespace. The message lists them.

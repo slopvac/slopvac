@@ -21,7 +21,7 @@ use oci_server::{Response, Server};
 use revocations::{ListServer, Root, Signed, list_json};
 use signed_fixture::{CODE_TYPE, DATA_TYPE, Key, Published};
 use slopvac_plugins::index::{
-    Index, IndexCache, IndexEntry, IndexSpec, PackKind as ListedKind, PublisherKey,
+    Index, IndexCache, IndexEntry, IndexKey, IndexSpec, PackKind as ListedKind, PublisherKey,
 };
 use slopvac_plugins::lock::{ConfiguredPack, ConfiguredSource, Lockfile, PackKind};
 use slopvac_plugins::oci::{Anonymous, Client, MEDIA_MANIFEST};
@@ -40,6 +40,7 @@ struct Fixture {
     root: Root,
     list: ListServer,
     indexes: Vec<IndexSpec>,
+    index_key: Option<IndexKey>,
 }
 
 /// What `run` printed and returned.
@@ -85,6 +86,7 @@ impl Fixture {
             root,
             list: ListServer::start(Some(empty)),
             indexes: Vec::new(),
+            index_key: None,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -93,6 +95,12 @@ impl Fixture {
     /// The fixture with `specs` as the configured indexes, in search order.
     fn with_indexes(mut self, specs: Vec<IndexSpec>) -> Self {
         self.indexes = specs;
+        self
+    }
+
+    /// The fixture with `key` as the plugins key that the default index verifies against.
+    fn with_index_key(mut self, key: IndexKey) -> Self {
+        self.index_key = Some(key);
         self
     }
 
@@ -166,9 +174,11 @@ impl Fixture {
         remote: &Remote<'_>,
         hooks: ProvenanceHooks,
     ) -> Ran {
-        let revocations = Revocations::new(
+        // The test root stands in for the compiled release root, so a list it signed verifies
+        // the default index once it is cached.
+        let revocations = Revocations::with_root_for_tests(
             self.base.path().join("state"),
-            vec![self.root.public()],
+            self.root.public(),
             self.list.source(),
             NOW,
         )
@@ -193,6 +203,9 @@ impl Fixture {
             .with_indexes(self.indexes.clone())
             .with_index_cache(self.index_cache())
             .with_provenance_hooks(hooks);
+        if let Some(key) = &self.index_key {
+            runner = runner.with_index_key_for_tests(key.clone());
+        }
         runner = match config {
             Config::Missing => runner,
             Config::Own => runner.with_project_config(ProjectConfig::new(
@@ -776,6 +789,79 @@ fn an_id_that_no_selected_index_lists_is_refused(#[case] args: &[&str], #[case] 
     f.write_config(CONFIG);
     let ran = f.add_with(args, &["first"], &Config::Own, &online.remote());
     assert_eq!(refusal(&ran).0, expected);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// The default index that the secondary key signs, listing `entries`, served at
+/// `<registry>/slopvac/plugin-index:latest`, and its spec.
+fn default_index(entries: Vec<IndexEntry>) -> (Server, IndexSpec) {
+    let document = Index::new(entries).unwrap().to_json();
+    let p = signed_fixture::publish_index(&Key::secondary(), "1.0.1", document.as_bytes());
+    let server = Server::start(move |req| {
+        let Some(rest) = req.path.strip_prefix("/v2/slopvac/plugin-index/") else {
+            return Response::new(404);
+        };
+        if rest == "manifests/latest" {
+            return Response::new(200)
+                .header("Content-Type", MEDIA_MANIFEST)
+                .body(p.manifest.clone());
+        }
+        let wanted = rest.rsplit('/').next().unwrap_or_default();
+        p.blobs.get(wanted).map_or_else(
+            || Response::new(404),
+            |b| Response::new(200).body(b.clone()),
+        )
+    });
+    let spec = IndexSpec::default_index_at_for_tests(format!(
+        "oci://{}/slopvac/plugin-index",
+        server.registry()
+    ));
+    (server, spec)
+}
+
+/// A fresh machine has no revocation list, and the default index verifies only against one.
+/// `add` refreshes the list before it reads the indexes, so the id resolves through the
+/// default index with no earlier `plugins sync`.
+#[test]
+fn on_a_fresh_machine_an_id_resolves_through_the_default_index() {
+    let online = Online::new();
+    let (_index, spec) = default_index(vec![listing("acme", &online.source())]);
+    let f = Fixture::new()
+        .with_indexes(vec![spec])
+        .with_index_key(IndexKey::for_tests(Key::secondary().public()));
+    f.write_config(CONFIG);
+    assert!(!f.base.path().join("state").exists(), "a fresh machine");
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert_eq!(ran.out, ADDED);
+    assert!(added_from(&f, &online.source()), "{}", f.config());
+}
+
+/// The revocation list is refreshed before any index is read. When the refresh fails, `add`
+/// refuses with the code that `plugins update` gives that failure, reads no index and writes
+/// no config or lock.
+#[test]
+fn a_revocation_list_that_cannot_be_refreshed_is_refused_before_any_index_is_read() {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    f.write_config(CONFIG);
+    f.list.serve(None);
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &online.remote());
+
+    assert_eq!(refusal(&ran).0, "revocation-list-unavailable");
+    assert_eq!(ran.out, "");
+    let cached = f.index_cache().file("acme").unwrap();
+    assert!(!cached.exists(), "the index was read");
     assert_eq!(f.config(), CONFIG);
     assert!(f.nothing_locked_or_trusted());
 }
