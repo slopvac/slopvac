@@ -186,7 +186,7 @@ fn make_code(plugin: &Path, table: &str) {
     let manifest = plugin.join("slopvac-plugin.toml");
     edit(&manifest, "kind = \"data\"", "kind = \"code\"");
     let text = fs::read_to_string(&manifest).unwrap();
-    fs::write(&manifest, format!("{text}\n[plugin]\n{table}")).unwrap();
+    fs::write(&manifest, format!("{text}\n[plugin]\nnetwork = false\nhooks = []\nfeatures = {{ required = [], optional = [] }}\n{table}")).unwrap();
 }
 
 #[test]
@@ -427,7 +427,10 @@ fn build_refuses_to_replace_a_file_at_the_layout_path() {
         .build("acme")
         .code(2)
         .stderr_starts("error[plugin-output-occupied]: ");
-    assert_eq!(fs::read(plugin.join("target/plugin")).unwrap(), b"keep me\n");
+    assert_eq!(
+        fs::read(plugin.join("target/plugin")).unwrap(),
+        b"keep me\n"
+    );
 }
 
 #[test]
