@@ -16,7 +16,6 @@ use serde::Serialize;
 
 use crate::extract::{ExtractError, Limits};
 use crate::messages::author as messages;
-use crate::messages::pyenv::PyenvText;
 use crate::oci::{
     Descriptor, Digest, Index, MAX_BLOB_BYTES, MAX_MANIFEST_BYTES, MEDIA_EMPTY, MEDIA_INDEX,
     MEDIA_MANIFEST, Manifest,
@@ -102,36 +101,28 @@ pub fn is_tag(version: &str) -> bool {
 
 /// Check the inputs of a Python plugin among `files`, the plugin's files by relative path, as
 /// sync reads them to build its environment: the `pylock.toml` at the root, parsed as sync
-/// parses it, and each wheel that it locks, whose sha256 must match. Sync checks the content of
-/// each wheel when it builds the environment.
+/// parses it, and each wheel that it locks. The wheels get the checks that sync runs before it
+/// installs them, [`PyLock::verify_wheel_bytes`]: the sha256 against the lock, the archive and
+/// its entry names, and the bounds of the environment.
 ///
 /// # Errors
 /// [`AuthorError::InputMissing`] for the lock or a wheel that `files` lacks, and
-/// [`AuthorError::Lock`] for a lock that does not parse or a wheel with another sha256.
+/// [`AuthorError::Lock`] for a lock that does not parse or a wheel that sync refuses.
 pub fn check_python_inputs(files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
     let missing = |path: &str| AuthorError::InputMissing {
         path: path.to_owned(),
     };
     let lock = files.get(LOCK_FILE).ok_or_else(|| missing(LOCK_FILE))?;
     let lock = PyLock::from_bytes(lock.clone()).map_err(AuthorError::Lock)?;
-    for package in &lock.packages {
-        for wheel in &package.wheels {
-            let bytes = files.get(&wheel.path).ok_or_else(|| missing(&wheel.path))?;
-            let actual = Digest::of(bytes).hex().to_owned();
-            if actual != wheel.sha256 {
-                return Err(AuthorError::Lock(PyEnvError::Wheel {
-                    package: package.name.clone(),
-                    why: PyenvText::WheelHashMismatch {
-                        path: wheel.path.clone(),
-                        actual,
-                        pinned: wheel.sha256.clone(),
-                    }
-                    .to_string(),
-                }));
-            }
-        }
+    if let Some(wheel) = lock
+        .packages
+        .iter()
+        .flat_map(|package| &package.wheels)
+        .find(|wheel| !files.contains_key(&wheel.path))
+    {
+        return Err(missing(&wheel.path));
     }
-    Ok(())
+    lock.verify_wheel_bytes(files).map_err(AuthorError::Lock)
 }
 
 /// The pack layer for `files`, keyed by their relative paths with `/` separators.

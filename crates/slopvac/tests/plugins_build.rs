@@ -14,6 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[path = "../../slopvac-plugins/tests/wheel_fixture/mod.rs"]
+mod wheel_fixture;
+
 const TO: &str = "oci://ghcr.io/acme/slopvac-acme";
 const KEY_ID: &str = "0123456789abcdef";
 /// 2023-11-14T22:13:20Z.
@@ -279,14 +282,52 @@ fn build_packs_a_python_plugin_with_its_lock_and_wheels() {
     make_code(&plugin, PYTHON_TABLE);
     fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
     fs::create_dir_all(plugin.join("wheels")).unwrap();
-    fs::write(plugin.join(WHEEL), b"wheel").unwrap();
-    let sha = sha256(b"wheel");
+    let wheel = wheel_fixture::zip_with(
+        &[
+            ("demo/__init__.py", b"VALUE = 1\n".as_slice()),
+            (
+                "demo-1.0.dist-info/METADATA",
+                b"Name: demo\nVersion: 1.0\n".as_slice(),
+            ),
+        ],
+        None,
+    );
+    fs::write(plugin.join(WHEEL), &wheel).unwrap();
+    let sha = sha256(&wheel);
     let lock = pylock(sha.strip_prefix("sha256:").unwrap());
     fs::write(plugin.join("pylock.toml"), &lock).unwrap();
     sandbox.build("acme").code(0);
     let files = layer_files(&plugin);
     assert!(files.contains_key(WHEEL), "{:?}", files.keys());
     assert!(files.contains_key("pylock.toml"), "{:?}", files.keys());
+}
+
+/// A wheel that matches its pin but that sync would refuse, such as bytes that are not an
+/// archive or an archive with a startup hook, stops the build as sync's check stops sync.
+#[rstest::rstest]
+#[case::not_an_archive(None, "not a ZIP archive")]
+#[case::startup_hook(Some("evil.pth"), "evil.pth")]
+fn build_refuses_a_wheel_that_sync_would_refuse(#[case] entry: Option<&str>, #[case] why: &str) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    make_code(&plugin, PYTHON_TABLE);
+    fs::write(plugin.join("plugin.py"), "print()\n").unwrap();
+    fs::create_dir_all(plugin.join("wheels")).unwrap();
+    let wheel = entry.map_or_else(
+        || b"wheel".to_vec(),
+        |name| wheel_fixture::zip_with(&[(name, b"x".as_slice())], None),
+    );
+    fs::write(plugin.join(WHEEL), &wheel).unwrap();
+    let sha = sha256(&wheel);
+    let lock = pylock(sha.strip_prefix("sha256:").unwrap());
+    fs::write(plugin.join("pylock.toml"), &lock).unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-invalid]: ")
+        .stderr_has(WHEEL)
+        .stderr_has(why);
+    assert!(!plugin.join("target/plugin").exists());
 }
 
 #[test]
