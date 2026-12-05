@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import render
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "plugin-release.yml"
 SCRIPTS = ROOT / "scripts"
@@ -227,52 +229,71 @@ def test_the_push_needs_exactly_the_sign_job_of_the_kind(jobs: dict) -> None:
     ) in condition
 
 
+def _group(workflow: dict, context: dict) -> str:
+    return render(workflow["concurrency"]["group"], context)
+
+
+def _push(tag: str) -> dict:
+    return {"github.event_name": "push", "github.ref_name": tag, "github.run_id": "11"}
+
+
+def _dispatch(tag: str, dry_run: bool, run_id: str) -> dict:
+    return {
+        "github.event_name": "workflow_dispatch",
+        "github.ref_name": tag,
+        "github.run_id": run_id,
+        "inputs.tag": tag,
+        "inputs.dry-run": dry_run,
+    }
+
+
 def test_runs_queue_and_are_never_cancelled(workflow: dict, jobs: dict) -> None:
-    assert workflow["concurrency"] == {
-        "group": "plugin-release-${{ inputs.tag || github.ref_name }}",
-        "cancel-in-progress": False,
+    # GitHub keeps one pending run per group and cancels it when the next one arrives.
+    # `queue: max` would keep more, but actionlint rejects the key. So no job sets a group
+    # of its own, and only runs that publish the same tag, and so the same commit, share one.
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    assert set(workflow["concurrency"]) == {"group", "cancel-in-progress"}
+    assert all("concurrency" not in job for job in jobs.values())
+    publish = {
+        _group(workflow, _push("plugin-a-v1.0.0")),
+        _group(workflow, _dispatch("plugin-a-v1.0.0", False, "12")),
     }
-    assert jobs["push"]["concurrency"] == {
-        "group": "plugin-push-${{ needs.route.outputs.name }}",
-        "cancel-in-progress": False,
-    }
+    assert publish == {"plugin-release-plugin-a-v1.0.0-publish"}
+    # Another version of the plugin gets a group of its own and leaves pending runs alone.
+    assert _group(workflow, _push("plugin-a-v1.1.0")) == "plugin-release-plugin-a-v1.1.0-publish"
 
 
-# A tag name can move while a job waits for approval; the commit cannot.
-ROUTE_REF = "${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}"
+def test_a_dry_run_has_a_group_of_its_own(workflow: dict) -> None:
+    # A dry run that shared the tag's group would cancel a pending publishing run of it.
+    first = _group(workflow, _dispatch("plugin-a-v1.0.0", True, "13"))
+    second = _group(workflow, _dispatch("plugin-a-v1.0.0", True, "14"))
+    assert first == "plugin-release-plugin-a-v1.0.0-13"
+    assert second == "plugin-release-plugin-a-v1.0.0-14"
+    assert _group(workflow, _push("plugin-a-v1.0.0")) not in {first, second}
 
 
 def _checkouts(job: dict) -> list[dict]:
     return [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
 
 
-def test_every_job_checks_out_a_commit_hash(jobs: dict) -> None:
-    expected = {
-        "route": ROUTE_REF,
-        "build": "${{ needs.route.outputs.commit }}",
-        **dict.fromkeys(("ruleset", *SIGN_JOBS, "push", "smoke"), "${{ github.sha }}"),
-    }
-    assert set(expected) == set(jobs)
-    for job_id, ref in expected.items():
-        (checkout,) = _checkouts(jobs[job_id])
-        assert checkout["with"]["ref"] == ref, job_id
+def test_every_job_checks_out_the_run_commit(jobs: dict) -> None:
+    # A dispatch starts on the tag, so the run's commit is the tag's commit and its cache
+    # scope is the tag. No job checks out a ref that the dispatch input or a job chose.
+    for job_id, job in jobs.items():
+        (checkout,) = _checkouts(job)
+        assert checkout["with"]["ref"] == "${{ github.sha }}", job_id
         assert checkout["with"]["persist-credentials"] is False, job_id
 
 
-def test_no_checkout_on_the_publishing_path_uses_a_ref_name(jobs: dict) -> None:
-    names = ("github.ref_name", "github.ref }}", "github.ref ||", "github.ref)", "inputs.tag }}")
-    for job_id in (*PUBLISH_JOBS, "build", "smoke"):
-        for checkout in _checkouts(jobs[job_id]):
-            ref = checkout["with"]["ref"]
-            assert not any(name in ref for name in names), (job_id, ref)
+def test_no_checkout_ref_comes_from_an_input_or_a_job_output() -> None:
+    refs = re.findall(r"^\s*ref:\s*(.+)$", WORKFLOW.read_text(encoding="utf-8"), re.MULTILINE)
+    assert refs
+    for ref in refs:
+        assert not any(source in ref for source in ("inputs.", "needs.", "steps.", "github.ref")), ref
 
 
-def test_route_refuses_a_publishing_run_on_another_commit(jobs: dict) -> None:
-    record = _step(jobs["route"], "Record the commit")
-    assert record["env"] == {
-        "PUBLISH": "${{ steps.mode.outputs.publish }}",
-        "SHA": "${{ github.sha }}",
-    }
+def test_route_checks_a_publishing_run_against_main_and_the_tag(jobs: dict) -> None:
+    assert "commit" not in jobs["route"]["outputs"]
     for name in ("Require the commit to be on main", "Require the tag to point at the commit"):
         assert _step(jobs["route"], name)["if"] == "${{ steps.mode.outputs.publish == 'true' }}"
     assert "origin/main" in _step(jobs["route"], "Require the commit to be on main")["run"]
@@ -341,7 +362,8 @@ def test_every_action_is_pinned_by_a_full_sha() -> None:
 
 def _checkout(tmp_path: Path) -> Path:
     (tmp_path / "scripts").mkdir()
-    shutil.copy(SCRIPTS / "release_provenance.py", tmp_path / "scripts")
+    for script in ("release_provenance.py", "workflow_escape.py"):
+        shutil.copy(SCRIPTS / script, tmp_path / "scripts")
     return tmp_path
 
 
@@ -417,11 +439,34 @@ def test_route_refuses_a_tag_the_checkout_does_not_match(
     assert (root / "out").read_text(encoding="utf-8") == ""
 
 
+# A tag input that tries to write a workflow command into the log.
+FORGED = "plugin-a-v1.0.0\n::error::forged\n::add-mask::x"
+
+
+def _log_commands(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.lstrip().startswith(("::", "##["))]
+
+
+def test_route_escapes_a_rejected_tag_in_its_message(tmp_path: Path, jobs: dict) -> None:
+    root = _checkout(tmp_path)
+    done = _route(root, jobs, FORGED)
+    assert done.returncode == 1
+    assert _log_commands(done.stderr) == []
+    assert "plugin-a-v1.0.0%0A%3A%3Aerror%3A%3Aforged" in done.stderr
+    assert (root / "out").read_text(encoding="utf-8") == ""
+
+
+def test_release_provenance_escapes_every_error_it_prints(capsys) -> None:
+    assert prov.main(["route-tag", FORGED]) == 1
+    err = capsys.readouterr().err
+    assert _log_commands(err) == []
+    assert err.count("\n") == 1 and "%0A%3A%3Aerror%3A%3Aforged" in err
+
 @pytest.mark.parametrize(
     ("env", "publish"),
     [
         ({"EVENT": "push", "DRY_RUN": "", "INPUT_TAG": "", "REF_TYPE": "tag", "REF_NAME": "plugin-a-v1.0.0"}, "true"),
-        ({"EVENT": "workflow_dispatch", "DRY_RUN": "true", "INPUT_TAG": "plugin-a-v1.0.0", "REF_TYPE": "branch", "REF_NAME": "main"}, "false"),
+        ({"EVENT": "workflow_dispatch", "DRY_RUN": "true", "INPUT_TAG": "plugin-a-v1.0.0", "REF_TYPE": "tag", "REF_NAME": "plugin-a-v1.0.0"}, "false"),
         ({"EVENT": "workflow_dispatch", "DRY_RUN": "false", "INPUT_TAG": "plugin-a-v1.0.0", "REF_TYPE": "tag", "REF_NAME": "plugin-a-v1.0.0"}, "true"),
     ],
 )
@@ -431,11 +476,33 @@ def test_the_mode_step_publishes_only_on_the_tag(tmp_path: Path, jobs: dict, env
     assert (tmp_path / "out").read_text(encoding="utf-8") == f"publish={publish}\n"
 
 
-def test_a_real_dispatch_run_off_the_tag_is_refused(tmp_path: Path, jobs: dict) -> None:
-    env = {"EVENT": "workflow_dispatch", "DRY_RUN": "false", "INPUT_TAG": "plugin-a-v1.0.0", "REF_TYPE": "branch", "REF_NAME": "main"}
+REFUSAL = (
+    "start this workflow on the tag that the tag input names:\n"
+    "gh workflow run plugin-release.yml --ref <tag> -f tag=<tag>\n"
+)
+
+
+@pytest.mark.parametrize("dry_run", ["true", "false"])
+@pytest.mark.parametrize(
+    ("ref_type", "ref_name", "tag"),
+    [
+        ("branch", "main", "plugin-a-v1.0.0"),
+        # A branch named like the tag: the run's commit is the branch's, not the tag's.
+        ("branch", "plugin-a-v1.0.0", "plugin-a-v1.0.0"),
+        ("tag", "plugin-a-v1.0.0", "plugin-b-v1.0.0"),
+        ("branch", FORGED, FORGED),
+        ("tag", "plugin-a-v1.0.0", FORGED),
+    ],
+)
+def test_a_dispatch_off_the_tag_is_refused_with_a_fixed_message(
+    tmp_path: Path, jobs: dict, dry_run: str, ref_type: str, ref_name: str, tag: str
+) -> None:
+    env = {"EVENT": "workflow_dispatch", "DRY_RUN": dry_run, "INPUT_TAG": tag, "REF_TYPE": ref_type, "REF_NAME": ref_name}
     done = _run_step(tmp_path, _step(jobs["route"], "Decide whether this run may publish")["run"], env)
     assert done.returncode == 1
-    assert "run this workflow on the tag plugin-a-v1.0.0" in done.stderr
+    # The message is fixed text, so the input cannot write a workflow command to the log.
+    assert done.stderr == REFUSAL
+    assert (tmp_path / "out").read_text(encoding="utf-8") == ""
 
 
 # --- scripts/plugin_release.py

@@ -5,12 +5,16 @@ name: Plugin release
 # section 11). Release-please gives each plugin its own component, so merging a plugin's
 # release PR creates the tag plugin-<name>-vX.Y.Z with the release App token, and that
 # push starts this workflow. `workflow_dispatch` is a dry run by default: it runs `route`
-# and `build` for the named tag and signs or pushes nothing.
+# and `build` for the named tag and signs or pushes nothing. Every dispatch, dry run or
+# not, must start on the tag itself (`gh workflow run plugin-release.yml --ref <tag> -f
+# tag=<tag>`), so every job checks out the run's own commit and the run's cache scope is
+# the tag, never main.
 #
 # Jobs, in order:
 #
 #   route      parse the tag, check plugins/<name>/slopvac-plugin.toml, pick the signing
-#              environment by kind, require the commit on main and the tag on it.
+#              environment by kind, require a dispatch to run on the tag, and require
+#              the commit on main and the tag on it before a publishing run.
 #   ruleset    require the pinned plugin-* tag rulesets (release App token, admin read).
 #   build      no secrets: validate and test with the tagged commit's slopvac and with
 #              the newest v3 release, check slopvac_api, build the layout and statement.
@@ -42,9 +46,15 @@ on:
 # Every job declares its own permissions; the default grants none.
 permissions: {}
 
-# Runs of one tag queue up. A running release is never cancelled.
+# Runs that may publish one tag share a group and queue up. A running release is never
+# cancelled. GitHub keeps one pending run per group and cancels it when another arrives
+# (`queue: max` would keep more, but actionlint rejects that key). So a pending publishing
+# run can only be replaced by another publishing run of the same tag, which publishes the
+# same commit, and each dry run has a group of its own and replaces nothing.
 concurrency:
-  group: plugin-release-${{ inputs.tag || github.ref_name }}
+  group: >-
+    ${{ format('plugin-release-{0}-{1}', inputs.tag || github.ref_name,
+    (github.event_name == 'push' || !inputs.dry-run) && 'publish' || github.run_id) }}
   cancel-in-progress: false
 
 env:
@@ -66,16 +76,16 @@ jobs:
       kind: ${{ steps.plugin.outputs.kind }}
       environment: ${{ steps.plugin.outputs.environment }}
       publish: ${{ steps.mode.outputs.publish }}
-      commit: ${{ steps.commit.outputs.commit }}
     steps:
-      # Check out the event commit, never a tag name, whenever the run may publish: the
-      # name could move during the run. Only a dry run checks out the named tag.
+      # The run's own commit. A dispatch must start on the tag, so this is the tag's commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
+      # The refusal prints fixed text: the runner reads workflow commands from stderr too,
+      # so the input never reaches the log.
       - name: Decide whether this run may publish
         id: mode
         env:
@@ -89,13 +99,16 @@ jobs:
           publish=false
           if [[ "$EVENT" == "push" ]]; then
             publish=true
-          elif [[ "$DRY_RUN" == "false" ]]; then
-            # A real dispatch run must be started on the tag itself.
+          else
+            # A dispatch, dry run or not, must be started on the tag itself.
             if [[ "$REF_TYPE" != "tag" || "$REF_NAME" != "$INPUT_TAG" ]]; then
-              echo "dry-run is off: run this workflow on the tag $INPUT_TAG, not on $REF_NAME" >&2
+              echo "start this workflow on the tag that the tag input names:" >&2
+              echo "gh workflow run plugin-release.yml --ref <tag> -f tag=<tag>" >&2
               exit 1
             fi
-            publish=true
+            if [[ "$DRY_RUN" == "false" ]]; then
+              publish=true
+            fi
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
@@ -111,20 +124,6 @@ jobs:
           routed="$(python3 scripts/release_provenance.py route-plugin "$TAG")"
           echo "$routed"
           echo "$routed" >> "$GITHUB_OUTPUT"
-
-      - name: Record the commit
-        id: commit
-        env:
-          PUBLISH: ${{ steps.mode.outputs.publish }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          commit="$(git rev-parse HEAD)"
-          if [[ "$PUBLISH" == "true" && "$commit" != "$SHA" ]]; then
-            echo "checked out $commit, not the event commit $SHA" >&2
-            exit 1
-          fi
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Require the commit to be on main
         if: ${{ steps.mode.outputs.publish == 'true' }}
@@ -188,10 +187,10 @@ jobs:
     env:
       NAME: ${{ needs.route.outputs.name }}
     steps:
-      # The commit the route job resolved, by its hash.
+      # The run's own commit, as in the route job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.route.outputs.commit }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       # rust-toolchain.toml pins the toolchain. No cache on the publishing path: a
@@ -453,10 +452,9 @@ jobs:
       && needs.sign-data.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # One push per plugin at a time; a push is never cancelled.
-    concurrency:
-      group: plugin-push-${{ needs.route.outputs.name }}
-      cancel-in-progress: false
+    # No job-level group: the workflow group already holds one publishing run per tag, and
+    # the push writes only its own version tag (no `latest`, no index). plugins publish
+    # reads that tag first and refuses one that names another artifact.
     permissions:
       contents: read
       packages: write

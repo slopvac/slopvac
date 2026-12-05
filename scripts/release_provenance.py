@@ -69,6 +69,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+# The repo's one escaper for text in the job log ships next to this script. Tests load this
+# file by path, so add its directory, as scripts/action_v3.py does.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workflow_escape import escape_workflow_data
+
 # SemVer forbids leading zeros in every numeric field, and \d would also accept
 # non-ASCII digits, so each field is spelled out.
 _NUM = r"(?:0|[1-9][0-9]*)"
@@ -1025,7 +1030,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print("true" if is_legacy_version(args.version) else "false")
     except (ValueError, RuntimeError) as err:
-        print(f"error: {err}", file=sys.stderr)
+        # A message can hold a tag or other input. The escape keeps the runner from reading
+        # a workflow command in it.
+        print(f"error: {escape_workflow_data(str(err))}", file=sys.stderr)
         return 1
     return 0
 
