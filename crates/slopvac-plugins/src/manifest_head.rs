@@ -104,7 +104,7 @@ impl ManifestHead {
     /// `[plugin]` table. A manifest of another kind has none, and so has one whose declaration
     /// does not have the shape of the plugin protocol's `PluginDeclaration`.
     #[must_use]
-    pub fn declaration(&self) -> Option<PluginDeclaration> {
+    pub(crate) fn declaration(&self) -> Option<PluginDeclaration> {
         if self.kind != "code" {
             return None;
         }

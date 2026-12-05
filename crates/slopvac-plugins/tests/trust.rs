@@ -312,6 +312,24 @@ fn a_declaration_diff_names_each_format_a_hook_gains_or_loses() {
     assert_eq!(new.diff(&new), Vec::<String>::new());
 }
 
+/// The host accepts a hook offered within any entry of the same `kind/id`, so a summary keeps
+/// one hook whose formats are the sorted union of all its entries.
+#[test]
+fn a_hook_listed_twice_keeps_the_union_of_the_formats_of_its_entries() {
+    let summary = with_hooks(vec![
+        reading("binary-extractor", "office", &["xlsx", "docx"]),
+        reading("binary-extractor", "office", &["odt", "docx"]),
+    ]);
+    assert_eq!(summary.hooks, ["binary-extractor/office"]);
+    assert_eq!(
+        summary.hook_formats,
+        Some(std::collections::BTreeMap::from([(
+            "binary-extractor/office".to_owned(),
+            vec!["docx".to_owned(), "odt".to_owned(), "xlsx".to_owned()],
+        )]))
+    );
+}
+
 #[test]
 fn a_record_without_formats_gives_one_line_only_when_the_new_declaration_lists_formats() {
     let unrecorded = |hooks| DeclSummary {

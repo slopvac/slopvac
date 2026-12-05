@@ -204,7 +204,7 @@ pub struct PackUpdate {
     /// What the update changed in `requires`, when it changed anything.
     pub requires_change: Option<RequiresChange>,
     /// The declaration of the new version of a code plugin, read from its verified manifest,
-    /// when update moved the plugin and its manifest declares one ([`ManifestHead::declaration`]).
+    /// when update moved the plugin and its manifest declares one (`ManifestHead::declaration`).
     /// `plugins update` prints how it differs from the declaration that the user trusted.
     pub declaration: Option<DeclSummary>,
 }

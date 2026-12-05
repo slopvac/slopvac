@@ -400,8 +400,9 @@ pub struct DeclSummary {
     pub network: bool,
     /// `kind/id`, sorted.
     pub hooks: Vec<String>,
-    /// The formats of each hook that lists any, by its `kind/id`, each list sorted. Only a
-    /// `binary-extractor` hook lists formats (plugin protocol, section 5.5.1). `None` in a
+    /// The formats of each hook that lists any, by its `kind/id`, each list sorted. A hook listed
+    /// more than once has the union of the formats of its entries. Only a `binary-extractor`
+    /// hook lists formats (plugin protocol, section 5.5.1). `None` in a
     /// record that a slopvac without this field wrote, which kept no formats, so the formats of
     /// such a record are unknown, not empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -437,16 +438,27 @@ impl DeclSummary {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect(),
-            hook_formats: Some(
-                d.hooks
-                    .iter()
-                    .filter(|h| !h.formats.is_empty())
-                    .map(|h| (hook_name(h), sorted(&h.formats)))
-                    .collect(),
-            ),
+            hook_formats: Some(Self::formats_by_hook(&d.hooks)),
             required_features: sorted(&d.features.required),
             optional_features: sorted(&d.features.optional),
         }
+    }
+
+    /// The formats of each hook in `hooks` that lists any, by its `kind/id`, each list sorted.
+    /// A hook that `hooks` lists more than once gets the union of the formats of its entries,
+    /// because the host accepts a hook offered within any entry of the same `kind/id`.
+    fn formats_by_hook(hooks: &[HookDecl]) -> BTreeMap<String, Vec<String>> {
+        let mut union = BTreeMap::<String, BTreeSet<String>>::new();
+        for h in hooks.iter().filter(|h| !h.formats.is_empty()) {
+            union
+                .entry(hook_name(h))
+                .or_default()
+                .extend(h.formats.iter().cloned());
+        }
+        union
+            .into_iter()
+            .map(|(hook, formats)| (hook, formats.into_iter().collect()))
+            .collect()
     }
 
     /// Human-readable differences from `self` (old) to `new`. Names from the
@@ -909,7 +921,7 @@ impl TrustStore {
     ///
     /// # Errors
     /// [`TrustError::Corrupt`] for a damaged store.
-    pub fn declaration_changes(
+    pub(crate) fn declaration_changes(
         &self,
         name: &str,
         new: &DeclSummary,

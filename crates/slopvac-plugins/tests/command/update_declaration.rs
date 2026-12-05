@@ -213,6 +213,45 @@ fn update_prints_a_format_added_to_a_trusted_hook() {
     );
 }
 
+/// The hook `binary-extractor/office` listed twice, its first entry reading `first` and its
+/// second `xlsx`.
+fn office_twice(first: &str) -> String {
+    format!(
+        "hooks = [{{ kind = \"binary-extractor\", id = \"office\", formats = [{first}] }}, \
+         {{ kind = \"binary-extractor\", id = \"office\", formats = [\"xlsx\"] }}]"
+    )
+}
+
+/// The host accepts a hook offered within any entry of the same `kind/id`, so a format added to
+/// the first of two entries widens the hook as much as one added to the last.
+#[test]
+fn update_prints_a_format_added_to_the_first_of_two_entries_of_a_hook() {
+    let f = Fixture::new();
+    let style = DriftedStyle::between(
+        &f,
+        |m| m.replace("hooks = []", &office_twice("\"docx\"")),
+        |m| m.replace("hooks = []", &office_twice("\"docx\", \"pptx\"")),
+    );
+    DriftedStyle::trust_as(
+        &f,
+        ["docx", "xlsx"]
+            .map(|format| HookDecl {
+                formats: vec![format.to_owned()],
+                ..HookDecl::new("binary-extractor", "office")
+            })
+            .into(),
+    );
+
+    let ran = style.update(&f, false);
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(
+        ran.out,
+        "plugin `style` 1.1.0: hook binary-extractor/office format added: pptx\n\
+         style: updated 1.0.0 to 1.1.0\n"
+    );
+}
+
 /// A trust store that a slopvac before hook formats wrote: one record of `style` whose
 /// declaration has the hook `binary-extractor/office` and no `hook_formats` field.
 const STORE_WITHOUT_FORMATS: &str = r#"{
