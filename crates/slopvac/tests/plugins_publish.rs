@@ -450,3 +450,26 @@ fn a_project_config_that_the_preflight_refuses_stops_publish() {
     let ran = sandbox.publish(true).code(2);
     assert!(ran.err.starts_with("error[config-"), "{}", ran.err);
 }
+
+/// A statement key that no key matches gets the pin command only when the pair of `--to` has no
+/// key at all. A pair with a pinned key, and the first-party namespace `slopvac`, whose key is
+/// compiled in, already have one: the refusal names no pin command, which could not help.
+#[rstest::rstest]
+#[case::pinned_pair_with_another_key(TO, true)]
+#[case::first_party_pair("oci://ghcr.io/slopvac/slopvac-acme", false)]
+fn a_statement_key_that_a_keyed_pair_does_not_hold_gets_no_pin_hint(
+    #[case] to: &str,
+    #[case] pin: bool,
+) {
+    let sandbox = Sandbox::new();
+    let (key, other) = (Key::primary(), Key::secondary());
+    sandbox.built_and_signed_for(to, &other, &other);
+    if pin {
+        sandbox.pin(&key);
+    }
+    let ran = sandbox
+        .publish_to(to, true)
+        .code(2)
+        .stderr_starts("error[signature-invalid]: ");
+    assert!(!ran.err.contains("plugins pin"), "{}", ran.err);
+}
