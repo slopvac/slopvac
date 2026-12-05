@@ -1060,7 +1060,7 @@ fn offline_a_list_in_force_or_no_cache_gives_no_stale_warning() {
     );
 }
 
-// ---- a clock that is not a UTC time confirms no list (threat-model.md, section 5.3) ----
+// ---- a clock that is not a UTC timestamp confirms no list (threat-model.md, section 5.3) ----
 
 #[rstest]
 #[case::online(true)]
