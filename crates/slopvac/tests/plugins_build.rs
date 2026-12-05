@@ -317,6 +317,8 @@ fn build_without_a_usable_source_date_epoch_exits_2_and_names_the_variable(
     "oci://ghcr.io/acme/slopvac-acme@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )]
 #[case::core("oci://ghcr.io/core/slopvac-acme")]
+// OCI allows an underscore in a namespace, but the verifier of a statement refuses it.
+#[case::underscore("oci://ghcr.io/acme_tools/slopvac-acme")]
 fn build_refuses_a_destination_that_is_not_a_bare_repository(#[case] to: &str) {
     let sandbox = Sandbox::new();
     let plugin = sandbox.new_plugin("acme");
