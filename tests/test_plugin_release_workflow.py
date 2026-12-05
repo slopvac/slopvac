@@ -462,29 +462,57 @@ def test_the_index_sign_job_rebuilds_and_compares_before_it_signs(jobs: dict) ->
     assert "plugin_index.py build --snapshot" in build and "plugin_index.py build --snapshot" in rebuild
 
 
-def test_the_index_push_moves_latest_only_after_the_compare_and_swap(jobs: dict) -> None:
+def test_the_index_push_checks_the_registry_before_any_write(jobs: dict) -> None:
     push = jobs["index-push"]
     names = _names(push)
     order = [
         "Verify the signature against the committed plugins key",
         "Require the tag to still point at the built commit",
+        "Require the registry that the build read",
         "Push the index under its version",
         "Check what the registry serves",
-        "Require the registry that the build read",
         "Move latest to the pushed index",
     ]
     assert [names.index(n) for n in order] == sorted(names.index(n) for n in order)
-    # Nothing runs between the compare and swap and the move of latest.
-    assert names.index(order[-1]) == names.index(order[-2]) + 1
-    pushed = _step(push, "Push the index under its version")["run"]
-    assert 'oras push "$INDEX:$VERSION"' in pushed and "latest" not in pushed
-    assert "plugin_index.py check-current" in _step(push, "Require the registry that the build read")["run"]
+    check = _step(push, "Require the registry that the build read")
+    assert check["id"] == "current"
+    assert "plugin_index.py check-current" in check["run"]
+    assert '>> "$GITHUB_OUTPUT"' in check["run"]
+    # The push and the move of latest are the only writes, and both follow the check.
+    writers = [
+        s["name"] for s in push["steps"] if re.search(r"oras -- (push|tag) ", s.get("run", ""))
+    ]
+    assert writers == [
+        "Push the index under its version",
+        "Move latest to the pushed index",
+    ]
+    pushed = _step(push, "Push the index under its version")
+    assert pushed["if"] == "${{ steps.current.outputs.tagged == 'false' }}"
+    assert 'oras -- push "$INDEX:$VERSION"' in pushed["run"] and "latest" not in pushed["run"]
     move = _step(push, "Move latest to the pushed index")
     assert move["env"] == {"DIGEST": "${{ steps.pushed.outputs.digest }}"}
-    assert 'oras tag "$INDEX@$DIGEST" latest' in move["run"]
+    assert 'oras -- tag "$INDEX@$DIGEST" latest' in move["run"]
     assert '--digest "$DIGEST"' in move["run"]
     holders = [s["name"] for s in push["steps"] if "latest" in _text(s)]
     assert holders == ["Move latest to the pushed index"]
+
+
+ORAS_HELPER = 'python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras'
+
+
+def test_every_oras_call_of_the_index_jobs_goes_through_the_escaping_helper(
+    jobs: dict,
+) -> None:
+    # The helper relays what oras prints through workflow_escape (tests/test_plugin_index.py).
+    calls = 0
+    for name in INDEX_JOBS:
+        for step in jobs[name]["steps"]:
+            run = step.get("run", "")
+            calls += run.count(ORAS_HELPER)
+            rest = run.replace(ORAS_HELPER, "").replace("scripts/install_oras.sh", "")
+            assert re.search(r"\boras\b", rest) is None, (name, step.get("name"))
+    # Two logins, the push, the tag and two manifest fetches.
+    assert calls == 6
 
 
 def test_the_index_jobs_name_the_contract_artifact(jobs: dict) -> None:

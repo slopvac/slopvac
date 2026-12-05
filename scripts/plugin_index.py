@@ -115,9 +115,7 @@ SERVED = "plugins"
 _ID = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 _PART = r"(?:0|[1-9][0-9]{0,8})"
 _PRE_ID = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
-_SEMVER = re.compile(
-    rf"({_PART})\.({_PART})\.({_PART})(?:-({_PRE_ID}(?:\.{_PRE_ID})*))?"
-)
+_SEMVER = re.compile(rf"({_PART})\.({_PART})\.({_PART})(?:-({_PRE_ID}(?:\.{_PRE_ID})*))?")
 _INDEX_VERSION = re.compile(rf"1\.0\.({_PART})")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
@@ -143,9 +141,7 @@ def version_key(version: str) -> tuple:
     core = tuple(int(part) for part in match.group(1, 2, 3))
     if match[4] is None:
         return (*core, 1, ())
-    pre = tuple(
-        (0, int(p), "") if p.isdigit() else (1, 0, p) for p in match[4].split(".")
-    )
+    pre = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in match[4].split("."))
     return (*core, 0, pre)
 
 
@@ -196,10 +192,7 @@ class Entry:
             "kind": self.kind,
             "slopvac_api": self.slopvac_api,
             "source": self.source,
-            "publisher_key": {
-                "key_id": self.key.key_id,
-                "fingerprint": self.key.fingerprint,
-            },
+            "publisher_key": {"key_id": self.key.key_id, "fingerprint": self.key.fingerprint},
         }
 
 
@@ -216,9 +209,7 @@ def _check_entry(entry: Entry, key: PublisherKey, where: str) -> Entry:
     if not isinstance(entry.description, str) or not entry.description.strip():
         raise IndexError_(f"{where}: the description is missing or empty")
     if len(entry.description) > MAX_DESCRIPTION:
-        raise IndexError_(
-            f"{where}: the description is over {MAX_DESCRIPTION} characters"
-        )
+        raise IndexError_(f"{where}: the description is over {MAX_DESCRIPTION} characters")
     version_key(entry.version)
     if entry.kind not in ("data", "code"):
         raise IndexError_(f"{where}: kind {entry.kind!r} is not data or code")
@@ -277,10 +268,7 @@ def render_document(entries: Iterable[Entry]) -> bytes:
     ordered = sorted(entries, key=lambda e: (NAMESPACE.encode(), e.id.encode()))
     if len(ordered) > MAX_ENTRIES:
         raise IndexError_(f"the index would list more than {MAX_ENTRIES} plugins")
-    document = {
-        "schema_version": SCHEMA_VERSION,
-        "plugins": [e.document() for e in ordered],
-    }
+    document = {"schema_version": SCHEMA_VERSION, "plugins": [e.document() for e in ordered]}
     data = (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     if len(data) > MAX_INDEX_BYTES:
         raise IndexError_("the index document would be over 32 MiB")
@@ -289,14 +277,12 @@ def render_document(entries: Iterable[Entry]) -> bytes:
 
 def canonical_json(value: object) -> bytes:
     """Sorted keys and no insignificant whitespace, as ``sign::canonical_json``."""
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
 
 
-def statement_bytes(
-    document: bytes, version: str, not_before: str, key_id: str
-) -> bytes:
+def statement_bytes(document: bytes, version: str, not_before: str, key_id: str) -> bytes:
     """The canonical statement for the index artifact (threat-model.md, section 5.1)."""
     return canonical_json(
         {
@@ -313,9 +299,7 @@ def statement_bytes(
     )
 
 
-def manifest_for(
-    document: bytes, statement: bytes, minisig: bytes, version: str
-) -> dict:
+def manifest_for(document: bytes, statement: bytes, minisig: bytes, version: str) -> dict:
     """The manifest that the registry must serve for the signed index."""
     return {
         "schemaVersion": 2,
@@ -343,14 +327,9 @@ def _json_object(data: bytes, what: str) -> dict:
 
 def _layers(manifest: Mapping[str, object]) -> list[tuple[object, object, object]]:
     layers = manifest.get("layers")
-    if not isinstance(layers, list) or not all(
-        isinstance(layer, dict) for layer in layers
-    ):
+    if not isinstance(layers, list) or not all(isinstance(layer, dict) for layer in layers):
         raise IndexError_("the index manifest has no layer list")
-    return [
-        (layer.get("mediaType"), layer.get("digest"), layer.get("size"))
-        for layer in layers
-    ]
+    return [(layer.get("mediaType"), layer.get("digest"), layer.get("size")) for layer in layers]
 
 
 def _check_index_manifest(
@@ -361,9 +340,7 @@ def _check_index_manifest(
         raise IndexError_("the manifest does not have the index artifact type")
     config = manifest.get("config")
     want_config = _descriptor(MEDIA_EMPTY, EMPTY_CONFIG)
-    if not isinstance(config, dict) or any(
-        config.get(k) != v for k, v in want_config.items()
-    ):
+    if not isinstance(config, dict) or any(config.get(k) != v for k, v in want_config.items()):
         raise IndexError_("the manifest's config is not the empty config")
     want = [
         (MEDIA_PLUGIN_INDEX, _sha256(document), len(document)),
@@ -371,9 +348,7 @@ def _check_index_manifest(
         (MEDIA_MINISIG, _sha256(minisig), len(minisig)),
     ]
     if _layers(manifest) != want:
-        raise IndexError_(
-            "the manifest's layers are not the document, statement and signature"
-        )
+        raise IndexError_("the manifest's layers are not the document, statement and signature")
 
 
 @dataclass(frozen=True)
@@ -420,14 +395,8 @@ def verify_published(directory: Path, digest: str, pubkey: Path) -> Published:
         raise IndexError_("the published statement is not canonical")
     version = str(claims.get("version"))
     match = _INDEX_VERSION.fullmatch(version)
-    expected = statement_bytes(
-        document, version, str(claims.get("notBefore")), key.key_id
-    )
-    if (
-        match is None
-        or statement != expected
-        or not _TIME.fullmatch(str(claims["notBefore"]))
-    ):
+    expected = statement_bytes(document, version, str(claims.get("notBefore")), key.key_id)
+    if match is None or statement != expected or not _TIME.fullmatch(str(claims["notBefore"])):
         raise IndexError_("the published statement is not a statement for this index")
     annotations = manifest.get("annotations")
     if not isinstance(annotations, dict) or (
@@ -435,9 +404,7 @@ def verify_published(directory: Path, digest: str, pubkey: Path) -> Published:
         annotations.get(ANNOTATION_VERSION),
     ) != (INDEX_ID, version):
         raise IndexError_("the published manifest's annotations do not name the index")
-    return Published(
-        digest, int(match[1]), str(claims["notBefore"]), read_document(document, key)
-    )
+    return Published(digest, int(match[1]), str(claims["notBefore"]), read_document(document, key))
 
 
 def read_document(document: bytes, key: PublisherKey) -> dict[str, Entry]:
@@ -462,9 +429,7 @@ def read_document(document: bytes, key: PublisherKey) -> dict[str, Entry]:
             kind=item.get("kind"),  # type: ignore[arg-type]
             slopvac_api=item.get("slopvac_api"),  # type: ignore[arg-type]
             source=item.get("source"),  # type: ignore[arg-type]
-            key=PublisherKey(
-                str(raw_key.get("key_id")), str(raw_key.get("fingerprint"))
-            ),
+            key=PublisherKey(str(raw_key.get("key_id")), str(raw_key.get("fingerprint"))),
         )
         entries[entry.id] = _check_entry(entry, key, where)
     if render_document(entries.values()) != document:
@@ -481,9 +446,7 @@ class Release:
     digest: str
 
 
-def select(
-    tree: Mapping[str, Entry], published: Published | None, release: Release
-) -> list[Entry]:
+def select(tree: Mapping[str, Entry], published: Published | None, release: Release) -> list[Entry]:
     """The entries of the new index (plugin-index.md, section 2).
 
     This run's plugin is listed at its released version, and a published higher version
@@ -501,9 +464,7 @@ def select(
         )
     listed = dict(published.entries) if published else {}
     before = listed.get(release.name)
-    if before is not None and version_key(before.version) > version_key(
-        release.version
-    ):
+    if before is not None and version_key(before.version) > version_key(release.version):
         raise IndexError_(
             f"the published index lists {release.name} {before.version}, "
             f"above this release's {release.version}"
@@ -555,9 +516,7 @@ def check_plugin_manifest(name: str, version: str, data: bytes) -> str:
         annotations.get(ANNOTATION_ID),
         annotations.get(ANNOTATION_VERSION),
     ) != (name, version):
-        raise IndexError_(
-            f"the registry's {name}:{version} is not that plugin's artifact"
-        )
+        raise IndexError_(f"the registry's {name}:{version} is not that plugin's artifact")
     return _sha256(data)
 
 
@@ -599,9 +558,7 @@ def _bounded(command: list[str], limit: int) -> tuple[int, bytes, str] | None:
     ) as process:
         assert process.stdout is not None and process.stderr is not None
         kept: list[bytes] = []
-        drain = threading.Thread(
-            target=_drain, args=(process.stderr, kept), daemon=True
-        )
+        drain = threading.Thread(target=_drain, args=(process.stderr, kept), daemon=True)
         drain.start()
         chunks: list[bytes] = []
         total = 0
@@ -630,21 +587,15 @@ class Oras:
             raise IndexError_(f"oras binary not found: {self.binary}")
 
     def manifest(self, reference: str) -> bytes | None:
-        result = _bounded(
-            [self.binary, "manifest", "fetch", reference], MAX_MANIFEST_BYTES
-        )
+        result = _bounded([self.binary, "manifest", "fetch", reference], MAX_MANIFEST_BYTES)
         if result is None:
-            raise IndexError_(
-                f"the manifest of {reference} is over {MAX_MANIFEST_BYTES} bytes"
-            )
+            raise IndexError_(f"the manifest of {reference} is over {MAX_MANIFEST_BYTES} bytes")
         status, stdout, stderr = result
         if status == 0:
             return stdout
         if _manifest_absent(stderr, reference):
             return None
-        raise IndexError_(
-            f"could not fetch the manifest of {reference}: {stderr.strip()}"
-        )
+        raise IndexError_(f"could not fetch the manifest of {reference}: {stderr.strip()}")
 
     def blob(self, repository: str, digest: str, size: int) -> bytes:
         command = [
@@ -657,18 +608,12 @@ class Oras:
         ]
         result = _bounded(command, size)
         if result is None:
-            raise IndexError_(
-                f"a blob of {repository} is larger than its declared {size} bytes"
-            )
+            raise IndexError_(f"a blob of {repository} is larger than its declared {size} bytes")
         status, stdout, stderr = result
         if status != 0:
-            raise IndexError_(
-                f"could not fetch a blob of {repository}: {stderr.strip()}"
-            )
+            raise IndexError_(f"could not fetch a blob of {repository}: {stderr.strip()}")
         if len(stdout) != size:
-            raise IndexError_(
-                f"a blob of {repository} is not its declared {size} bytes"
-            )
+            raise IndexError_(f"a blob of {repository} is not its declared {size} bytes")
         if _sha256(stdout) != digest:
             raise IndexError_(f"a blob of {repository} does not match its digest")
         return stdout
@@ -679,16 +624,12 @@ class Oras:
             f"the registry lists more than {MAX_TAGS} tags for {repository}, "
             "and an incomplete listing could miss a version tag"
         )
-        result = _bounded(
-            [self.binary, "repo", "tags", repository], MAX_TAGS * MAX_TAG_LINE
-        )
+        result = _bounded([self.binary, "repo", "tags", repository], MAX_TAGS * MAX_TAG_LINE)
         if result is None:
             raise IndexError_(over)
         status, stdout, stderr = result
         if status != 0:
-            raise IndexError_(
-                f"could not list the tags of {repository}: {stderr.strip()}"
-            )
+            raise IndexError_(f"could not list the tags of {repository}: {stderr.strip()}")
         tags = stdout.decode("utf-8", "replace").splitlines()
         if len(tags) > MAX_TAGS:
             raise IndexError_(over)
@@ -725,13 +666,9 @@ def relay_oras(arguments: list[str], output: Path | None) -> int:
     on, for ``oras login --password-stdin``.
     """
     command = [Oras().binary, *arguments]
-    with (
-        open(output, "wb") if output is not None else contextlib.nullcontext() as target
-    ):
+    with open(output, "wb") if output is not None else contextlib.nullcontext() as target:
         stdout = subprocess.PIPE if target is None else target
-        with subprocess.Popen(
-            command, stdout=stdout, stderr=subprocess.PIPE
-        ) as process:
+        with subprocess.Popen(command, stdout=stdout, stderr=subprocess.PIPE) as process:
             assert process.stderr is not None
             errors = threading.Thread(target=_relay, args=(process.stderr, sys.stderr))
             errors.start()
@@ -747,9 +684,7 @@ def _write(path: Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
-def _fetch_published(
-    registry: Registry, out: Path, first_publication: bool
-) -> str | None:
+def _fetch_published(registry: Registry, out: Path, first_publication: bool) -> str | None:
     """Copy the index under ``latest`` into ``out``; return its digest, or None."""
     reference = f"{INDEX_REPOSITORY}:{LATEST}"
     manifest = registry.manifest(reference)
@@ -832,9 +767,7 @@ def fetch(
         reference = f"{PLUGINS_REPOSITORY}/{entry.id}:{entry.version}"
         served = registry.manifest(reference)
         if served is None:
-            raise IndexError_(
-                f"the registry has no {reference}, which the index would list"
-            )
+            raise IndexError_(f"the registry has no {reference}, which the index would list")
         _write(out / SERVED / _served_name(entry.id, entry.version), served)
     inputs = {
         "name": release.name,
@@ -859,18 +792,14 @@ class Built:
 def build(root: Path, snapshot: Path, pubkey: Path = PUBKEY) -> Built:
     """Build the document and statement from the checkout and the snapshot alone."""
     inputs = _json_object((snapshot / INPUTS).read_bytes(), "the snapshot inputs")
-    release = Release(
-        str(inputs["name"]), str(inputs["version"]), str(inputs["digest"])
-    )
+    release = Release(str(inputs["name"]), str(inputs["version"]), str(inputs["digest"]))
     run_number = inputs["run_number"]
     if isinstance(run_number, bool) or not isinstance(run_number, int):
         raise IndexError_("the snapshot names no run number")
     not_before = _check_time(str(inputs["not_before"]))
     key = publisher_key(pubkey)
     digest = inputs.get("published")
-    published = (
-        verify_published(snapshot / PUBLISHED, str(digest), pubkey) if digest else None
-    )
+    published = verify_published(snapshot / PUBLISHED, str(digest), pubkey) if digest else None
     if published is not None and not_before < published.not_before:
         raise IndexError_(
             f"this run started at {not_before}, before the published index's "
@@ -880,9 +809,7 @@ def build(root: Path, snapshot: Path, pubkey: Path = PUBKEY) -> Built:
     for entry in entries:
         path = snapshot / SERVED / _served_name(entry.id, entry.version)
         if not path.is_file():
-            raise IndexError_(
-                f"no digest for {entry.id} {entry.version}: the registry has no tag"
-            )
+            raise IndexError_(f"no digest for {entry.id} {entry.version}: the registry has no tag")
         served = check_plugin_manifest(entry.id, entry.version, path.read_bytes())
         if entry.id == release.name and served != release.digest:
             raise IndexError_(
@@ -897,10 +824,7 @@ def build(root: Path, snapshot: Path, pubkey: Path = PUBKEY) -> Built:
         raise IndexError_("the snapshot names no valid highest version tag")
     version = index_version(run_number, published, highest_tag)
     return Built(
-        document,
-        statement_bytes(document, version, not_before, key.key_id),
-        version,
-        entries,
+        document, statement_bytes(document, version, not_before, key.key_id), version, entries
     )
 
 
@@ -924,9 +848,7 @@ def check_current(registry: Registry, snapshot: Path, document: bytes) -> None:
             raise IndexError_(f"{reference} changed after this run read it")
 
 
-def version_tagged(
-    registry: Registry, document: bytes, statement: bytes, minisig: bytes
-) -> bool:
+def version_tagged(registry: Registry, document: bytes, statement: bytes, minisig: bytes) -> bool:
     """Whether the index's version tag already holds this signed index.
 
     A rerun after the push finds its own index there and needs no second push. A tag that
@@ -1036,9 +958,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _statement_version(statement),
             )
             if args.digest is not None and digest != args.digest:
-                raise IndexError_(
-                    f"the registry serves {digest}, not the pushed {args.digest}"
-                )
+                raise IndexError_(f"the registry serves {digest}, not the pushed {args.digest}")
             print(f"digest={digest}")
     except (IndexError_, SigningError, OSError, KeyError, TypeError) as err:
         # A message can hold text from the registry or a manifest: escape it for the log.

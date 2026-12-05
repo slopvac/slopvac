@@ -608,7 +608,8 @@ jobs:
   # other plugin keeps the higher of its version in this commit and in the published
   # index, because runs for different tags reach these jobs in any order. Every listed
   # version must have its tag in the registry. The index version is 1.0.<run number>, or
-  # one above the published index's when that is higher.
+  # one above the published index's or the highest 1.0.<n> tag's when that is higher.
+  # Every oras call goes through plugin_index.py oras, which escapes what oras prints.
   index-build:
     name: Build the plugin index
     needs: [route, push]
@@ -646,7 +647,9 @@ jobs:
         env:
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GH_ACTOR" --password-stdin
+        run: |
+          printf '%s' "$GH_TOKEN" | python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- \
+            login ghcr.io --username "$GH_ACTOR" --password-stdin
 
       # The published index is verified with keys/slopvac-plugins.pub before its versions
       # count. Only a clear "manifest not found" for latest means that none is published,
@@ -750,7 +753,8 @@ jobs:
           retention-days: 7
 
   # One fixed group, so two runs never push the index at once. GitHub cancels a pending job
-  # when another one joins the group; that run's index-push then needs a re-run.
+  # when another one joins the group; that run then needs "Re-run all jobs"
+  # (docs/release/maintainer-setup.md). Nothing is written before the compare and swap.
   index-push:
     name: Push the plugin index
     needs: [route, index-build, index-sign]
@@ -811,15 +815,28 @@ jobs:
         env:
           GH_ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GH_TOKEN" | oras login ghcr.io --username "$GH_ACTOR" --password-stdin
+        run: |
+          printf '%s' "$GH_TOKEN" | python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- \
+            login ghcr.io --username "$GH_ACTOR" --password-stdin
+
+      # Compare and swap, before any write: a run that published after index-build read the
+      # registry would be lost under latest. A version tag that names another index is
+      # refused too; one that holds this index is a rerun's, and is not pushed again.
+      - name: Require the registry that the build read
+        id: current
+        run: |
+          set -euo pipefail
+          python3 scripts/plugin_index.py check-current --snapshot "$RUNNER_TEMP/index/snapshot" \
+            --layout "$RUNNER_TEMP/index/layout" >> "$GITHUB_OUTPUT"
 
       # The document comes first, then the statement and the signature: the reader accepts
       # these three layers only. latest does not move yet.
       - name: Push the index under its version
+        if: ${{ steps.current.outputs.tagged == 'false' }}
         working-directory: ${{ runner.temp }}/index/layout
         run: |
           set -euo pipefail
-          oras push "$INDEX:$VERSION" \
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- push "$INDEX:$VERSION" \
             --artifact-type "$ARTIFACT_TYPE" \
             --annotation "dev.slopvac.id=plugin-index" \
             --annotation "dev.slopvac.version=$VERSION" \
@@ -832,26 +849,21 @@ jobs:
         run: |
           set -euo pipefail
           layout="$RUNNER_TEMP/index/layout"
-          oras manifest fetch "$INDEX:$VERSION" > "$RUNNER_TEMP/served.json"
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras \
+            --output "$RUNNER_TEMP/served.json" -- manifest fetch "$INDEX:$VERSION"
           python3 scripts/plugin_index.py check-pushed --layout "$layout" \
             --signature "$layout/statement.json.minisig" \
             --manifest "$RUNNER_TEMP/served.json" >> "$GITHUB_OUTPUT"
-
-      # Compare and swap: a run that published after index-build read the registry would
-      # be lost under latest. Re-run all jobs of the refused run to build again.
-      - name: Require the registry that the build read
-        run: |
-          python3 scripts/plugin_index.py check-current --snapshot "$RUNNER_TEMP/index/snapshot" \
-            --layout "$RUNNER_TEMP/index/layout"
 
       - name: Move latest to the pushed index
         env:
           DIGEST: ${{ steps.pushed.outputs.digest }}
         run: |
           set -euo pipefail
-          oras tag "$INDEX@$DIGEST" latest
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras -- tag "$INDEX@$DIGEST" latest
           layout="$RUNNER_TEMP/index/layout"
-          oras manifest fetch "$INDEX:latest" > "$RUNNER_TEMP/latest.json"
+          python3 "$GITHUB_WORKSPACE/scripts/plugin_index.py" oras \
+            --output "$RUNNER_TEMP/latest.json" -- manifest fetch "$INDEX:latest"
           python3 scripts/plugin_index.py check-pushed --layout "$layout" \
             --signature "$layout/statement.json.minisig" \
             --manifest "$RUNNER_TEMP/latest.json" --digest "$DIGEST"

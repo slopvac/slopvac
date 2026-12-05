@@ -29,9 +29,7 @@ class Store:
         self.root = root
         (root / "manifests").mkdir(parents=True, exist_ok=True)
         tags = root / "tags.json"
-        self.tags: dict[str, str] = (
-            json.loads(tags.read_text()) if tags.is_file() else {}
-        )
+        self.tags: dict[str, str] = json.loads(tags.read_text()) if tags.is_file() else {}
 
     def put(self, reference: str, manifest: bytes) -> str:
         digest = _digest(manifest)
@@ -84,11 +82,7 @@ def _push(store: Store, args: list[str]) -> int:
         "schemaVersion": 2,
         "mediaType": "application/vnd.oci.image.manifest.v1+json",
         "artifactType": artifact_type,
-        "config": {
-            "mediaType": "application/vnd.oci.empty.v1+json",
-            "digest": _digest(EMPTY),
-            "size": 2,
-        },
+        "config": {"mediaType": "application/vnd.oci.empty.v1+json", "digest": _digest(EMPTY), "size": 2},
         "layers": layers,
         "annotations": annotations,
     }
