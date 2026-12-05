@@ -191,6 +191,9 @@ impl From<SignError> for RevocationError {
             SignError::InvalidStatement(m) => {
                 Self::Invalid(messages::sign_invalid_statement_raw(&m))
             }
+            SignError::StatementFields(cause) => {
+                Self::Invalid(messages::sign_invalid_statement_raw(&cause.to_string()))
+            }
             other => Self::Invalid(other.to_string()),
         }
     }

@@ -1828,6 +1828,7 @@ plugins-sign-phrase-bad-signature text
 plugins-sign-phrase-build-metadata text
 plugins-sign-phrase-config text
 plugins-sign-phrase-duplicate text
+plugins-sign-phrase-fields text
 plugins-sign-phrase-identity text
 plugins-sign-phrase-layers text
 plugins-sign-phrase-lockfile-time text

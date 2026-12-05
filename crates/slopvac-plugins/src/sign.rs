@@ -44,6 +44,13 @@ pub const MAX_STATEMENT_BYTES: usize = 64 * 1024;
 /// Largest signature that sync, the revocation list and publish accept.
 pub const MAX_MINISIG_BYTES: usize = 4 * 1024;
 
+/// Why the fields of a canonical statement do not form the expected document. It holds
+/// nothing from the document: the decoder's own message can quote a value, so it is dropped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("{}", SignPhrase::Fields.as_static())]
+#[non_exhaustive]
+pub struct StatementFields;
+
 /// Why an artifact failed verification. All of these make `sync` exit 2.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SignError {
@@ -59,9 +66,13 @@ pub enum SignError {
     /// The statement is not the canonical encoding of its own content.
     #[error("{}", messages::sign_not_canonical(.0))]
     NotCanonical(String),
-    /// The statement does not parse or has unknown fields.
+    /// The statement does not parse.
     #[error("{}", messages::sign_invalid_statement(.0))]
     InvalidStatement(String),
+    /// The statement is canonical JSON, but its fields do not form the expected document: a
+    /// field is missing, unknown, or of the wrong type or value. The cause names no value.
+    #[error("{}", messages::sign_invalid_statement(SignPhrase::Fields.as_static()))]
+    StatementFields(#[source] StatementFields),
     /// No pinned key has the statement's key id.
     #[error("{}", messages::key_not_pinned(.key_id, .namespace, .registry))]
     KeyNotPinned {
@@ -588,7 +599,7 @@ pub(crate) fn parse_canonical<T: serde::de::DeserializeOwned>(
             SignPhrase::Reencoding.as_static().into(),
         ));
     }
-    serde_json::from_value(value).map_err(|e| SignError::InvalidStatement(e.to_string()))
+    serde_json::from_value(value).map_err(|_| SignError::StatementFields(StatementFields))
 }
 
 /// Verify a prehashed minisign signature by `key` over exactly `bytes`.
@@ -963,6 +974,34 @@ pub fn verify_rotation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Serde's message for a field of the wrong type quotes the value. The refusal names no
+    /// value: its text and its whole source chain hold only fixed phrases.
+    #[test]
+    fn a_statement_field_of_the_wrong_type_is_refused_without_its_value() {
+        let doc = br#"{"artifactType":"secret-value-1","config":"secret-value-2","id":7}"#;
+
+        let err = parse_canonical::<Statement>(doc, MAX_STATEMENT_BYTES).unwrap_err();
+
+        assert_eq!(err, SignError::StatementFields(StatementFields));
+        let mut chain = vec![err.to_string()];
+        let mut source = std::error::Error::source(&err);
+        while let Some(cause) = source {
+            chain.push(cause.to_string());
+            source = cause.source();
+        }
+        assert_eq!(
+            chain,
+            [
+                messages::sign_invalid_statement(SignPhrase::Fields.as_static()),
+                SignPhrase::Fields.as_static().to_owned(),
+            ]
+        );
+        assert!(
+            chain.iter().all(|text| !text.contains("secret")),
+            "{chain:?}"
+        );
+    }
 
     #[test]
     fn utc_time_names_the_calendar_time_of_a_second_count() {
