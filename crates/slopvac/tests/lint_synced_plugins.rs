@@ -3146,21 +3146,48 @@ fn a_terms_only_plugin_gets_no_notice_and_a_clean_run_exits_0() {
     assert_eq!(code, Some(0), "{report}\n{stderr}");
 }
 
-/// The project's terms files win over a plugin's, and a plugin's win over the built-in list,
-/// for an entry with the same term. The plugin lets any casing of `GitHub` and `JavaScript`
-/// pass, and the project declares `GitHub` with the default casing: so `github` is a finding
-/// and `javascript`, which the built-in list alone would flag, is not.
+/// A plugin's terms win over the built-in list for an entry with the same term. The plugin lets
+/// any casing of `JavaScript` pass, so `javascript`, which the built-in list alone flags, is no
+/// finding, while `github`, which only the built-in list names, still is.
 #[test]
-fn project_terms_win_over_plugin_terms_and_plugin_terms_over_the_built_in_ones() {
+fn a_plugin_term_wins_over_a_built_in_term() {
     let sandbox = Sandbox::new();
     sandbox.install(
         "data",
         "terms = [\"terms/t.toml\"]",
         &[(
             "terms/t.toml",
-            "schema_version = 3\n\n[[terms]]\nterm = \"GitHub\"\nignore_case = true\n\n\
-             [[terms]]\nterm = \"JavaScript\"\nignore_case = true\n"
+            "schema_version = 3\n\n[[terms]]\nterm = \"JavaScript\"\nignore_case = true\n"
                 .to_owned(),
+        )],
+    );
+    fs::write(
+        sandbox.project().join("doc.md"),
+        "# Title\n\nWe write javascript on github.\n",
+    )
+    .unwrap();
+
+    let (_, report, stderr) = sandbox.lint();
+
+    assert_eq!(
+        casing_fixes(&report),
+        [("github".to_owned(), "GitHub".to_owned())],
+        "{report}\n{stderr}"
+    );
+}
+
+/// The project's terms files win over a plugin's for an entry with the same term. The plugin
+/// lets any casing of `GitHub` pass, and the project declares `GitHub` with the default casing,
+/// so `github` is a finding.
+#[test]
+fn a_project_term_wins_over_a_plugin_term() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "terms = [\"terms/t.toml\"]",
+        &[(
+            "terms/t.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = \"GitHub\"\nignore_case = true\n".to_owned(),
         )],
     );
     let config = sandbox.project().join("slopvac.toml");
@@ -3174,7 +3201,7 @@ fn project_terms_win_over_plugin_terms_and_plugin_terms_over_the_built_in_ones()
     .unwrap();
     fs::write(
         sandbox.project().join("doc.md"),
-        "# Title\n\nWe write javascript on github.\n",
+        "# Title\n\nWe write on github.\n",
     )
     .unwrap();
 
