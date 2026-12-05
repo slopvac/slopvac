@@ -409,7 +409,7 @@ fn dispatch(
         Some(("review", m)) => owners::review(m, globals.offline, env, out, err_out),
         Some(("claims", m)) => owners::claims(m, out),
         Some(("man", m)) => man(m, out),
-        Some(("plugins", m)) => plugins(m, globals.offline, env, out, err_out),
+        Some(("plugins", m)) => plugins(m, globals.offline, context.preflight, env, out, err_out),
         Some(("doctor", m)) => doctor(matches, m, context.preflight, env, out),
         Some(("cli-reference", _)) => write_stdout(
             out,
@@ -465,9 +465,11 @@ pub(crate) fn plugin_config_invalid(message: String) -> CliError {
 
 /// `slopvac plugins`: build the runner from the environment and the resolved project config,
 /// then run the subcommand the library selects. Notices that the run raised go to `err_out`.
+/// `offline` is the resolved offline mode, which the preflight's config is part of.
 fn plugins(
     m: &ArgMatches,
     offline: bool,
+    preflight: &Preflight,
     env: &dyn Env,
     out: &mut dyn std::io::Write,
     err_out: &mut dyn std::io::Write,
@@ -479,6 +481,22 @@ fn plugins(
         return crate::plugin_author::run(m, out);
     }
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
+    // Publish reads a plugin in place too, with the trust store. The project config gives it
+    // only the project root, where no credential helper may run from, and offline mode. Both
+    // come from the one read of the strict preflight: a second read could find another config,
+    // or none, and move the root that keeps helpers out.
+    if m.subcommand_name() == Some("publish") {
+        let config = publish_config(preflight);
+        return crate::plugin_author::run_publish(
+            m,
+            offline,
+            env,
+            &cwd,
+            config.as_deref(),
+            out,
+            err_out,
+        );
+    }
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
         .nearest(&cwd)
@@ -533,6 +551,25 @@ fn add_index_cache(
     Some(index_cache_path(env).map(slopvac_plugins::index::IndexCache::new))
 }
 
+/// The project config of `plugins publish`: the one that the preflight loaded. Publish runs in
+/// the strict mode ([`preflight::Mode::of`]), so the preflight always ran and a config that did
+/// not resolve has already stopped the command.
+fn publish_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
+    match preflight.outcome() {
+        Some(Ok(config)) => config.clone(),
+        _ => None,
+    }
+}
+
+/// The project root of a `slopvac plugins` command run in `cwd`: the root of `config`, the project
+/// config around `cwd`, or `cwd` when there is none.
+pub(crate) fn project_root(
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> std::path::PathBuf {
+    config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone())
+}
+
 /// Build the plugins runner for the project around `cwd` and hand it to `f`, with the loader
 /// of installed code plugins. `slopvac plugins` and the model provider of `slopvac review`
 /// share it, so both read the same lock, store, trust store, revocations and keys. `config` is
@@ -548,7 +585,7 @@ pub(crate) fn with_plugin_runner<T>(
     ) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
     use slopvac_plugins::{Runner, oci, sync};
-    let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
+    let root = project_root(cwd, config);
     let offline = offline::project(offline, env, config);
     let dirs = plugin_dirs(env, root.clone())?;
     let dirs_state = dirs.state_dir.clone();
@@ -1305,6 +1342,43 @@ mod tests {
 mod plugin_dir_tests {
     use super::*;
     use crate::env::MapEnv;
+
+    /// Publish takes its project root from the config that the preflight read. The test removes
+    /// that config after the preflight and before publish asks for it, as another process could:
+    /// the root stays the project, not the subdirectory the command runs in.
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    fn publish_keeps_the_preflight_root_when_the_config_goes_away_after_the_preflight() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = std::fs::canonicalize(dir.path()).unwrap();
+        let file = project.join("slopvac.toml");
+        std::fs::write(&file, "schema_version = 3\n").unwrap();
+        let sub = project.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let preflight = Preflight::run(preflight::Mode::Strict, &sub, None);
+        std::fs::remove_file(&file).unwrap();
+        let config = publish_config(&preflight);
+        assert_eq!(project_root(&sub, config.as_deref()), project);
+    }
+
+    /// The preflight of `plugins publish` is strict, so it always runs and reads the config that
+    /// publish then uses.
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    fn the_preflight_of_publish_is_strict() {
+        let matches = crate::cli::command()
+            .try_get_matches_from([
+                "slopvac",
+                "plugins",
+                "publish",
+                "--to",
+                "oci://h/a/b",
+                "--signature",
+                "s",
+            ])
+            .unwrap();
+        assert_eq!(preflight::Mode::of(&matches), preflight::Mode::Strict);
+    }
 
     #[test]
     fn the_plugin_store_is_in_the_data_directory_and_not_in_the_cache() {

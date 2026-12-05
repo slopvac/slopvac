@@ -34,12 +34,26 @@ use std::path::{Path, PathBuf};
 /// holds it.
 #[must_use]
 pub fn find_trusted(program: &str, search: Option<&OsStr>, project_root: &Path) -> Option<PathBuf> {
-    let project = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_owned());
+    find_trusted_outside(program, search, &[project_root])
+}
+
+/// [`find_trusted`] that keeps the program out of every tree of `excluded`: the project, and any
+/// other tree that the command reads, such as a plugin outside the project that it publishes.
+#[must_use]
+pub fn find_trusted_outside(
+    program: &str,
+    search: Option<&OsStr>,
+    excluded: &[&Path],
+) -> Option<PathBuf> {
+    let excluded: Vec<PathBuf> = excluded
+        .iter()
+        .map(|root| std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()))
+        .collect();
     let path = match search {
         Some(path) => path.to_owned(),
         None => std::env::var_os("PATH")?,
     };
-    find_in(program, &path, &project, &SystemHost)
+    find_outside(program, &path, &excluded, &SystemHost)
 }
 
 /// What a directory entry says about who may change it.
@@ -63,20 +77,33 @@ trait Host {
     fn admin_gid(&self) -> Option<u32>;
 }
 
+#[cfg(test)]
 fn find_in(program: &str, path: &OsStr, project: &Path, host: &dyn Host) -> Option<PathBuf> {
+    find_outside(program, path, &[project.to_path_buf()], host)
+}
+
+/// `program` from the first trusted directory of `path` that lies in none of the canonical
+/// trees of `excluded`.
+fn find_outside(
+    program: &str,
+    path: &OsStr,
+    excluded: &[PathBuf],
+    host: &dyn Host,
+) -> Option<PathBuf> {
+    let inside = |p: &Path| excluded.iter().any(|root| p.starts_with(root));
     // Each directory is searched on its own, so a candidate that fails its
     // checks (a link into the project, say) does not hide a later valid one.
     // An empty list of directories finds nothing, not the working directory.
     std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())
         .filter_map(|dir| std::fs::canonicalize(dir).ok())
-        .filter(|dir| !dir.starts_with(project) && trusted_path(dir, host))
+        .filter(|dir| !inside(dir) && trusted_path(dir, host))
         .find_map(|dir| {
             let found = find_in_dir(program, &dir)?;
             // Run the program the checks saw, not a link that could be repointed.
             let real = std::fs::canonicalize(&found).ok()?;
             let regular = std::fs::metadata(&real).is_ok_and(|m| m.is_file());
-            (regular && runnable(&real) && !real.starts_with(project) && trusted_path(&real, host))
+            (regular && runnable(&real) && !inside(&real) && trusted_path(&real, host))
                 .then_some(real)
         })
 }
@@ -295,6 +322,24 @@ mod tests {
         let path = path_of(&[&l.local, &l.trusted]);
         assert_eq!(find(&path, &l.project), Some(l.trusted.join("tool")));
         assert_eq!(find(&path_of(&[&l.local]), &l.project), None);
+    }
+
+    /// Every excluded tree counts, not only the first: a program in the second one is not found,
+    /// and one in no excluded tree still is.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_in_any_excluded_tree_is_ignored() {
+        let l = layout();
+        let path = path_of(&[&l.trusted]);
+        let elsewhere = l.local.clone();
+        assert_eq!(
+            find_trusted_outside("tool", Some(&path), &[&l.project, &l.trusted]),
+            None
+        );
+        assert_eq!(
+            find_trusted_outside("tool", Some(&path), &[&l.project, &elsewhere]),
+            Some(l.trusted.join("tool"))
+        );
     }
 
     #[cfg(unix)]

@@ -212,9 +212,19 @@ cli-plugins-build-earlier-kept text
 cli-plugins-build-next text
 cli-plugins-built text
 cli-plugins-config-name-taken text
+cli-plugins-layout-damaged text
+cli-plugins-layout-missing text
 cli-plugins-new-next text
 cli-plugins-new-wrote text
+cli-plugins-publish-pin-key text
+cli-plugins-publish-pin-key-registry text
+cli-plugins-publish-unchanged text
+cli-plugins-published text
+cli-plugins-publishing text
+cli-plugins-signature-unreadable text
 cli-plugins-valid text
+cli-plugins-version-raced text
+cli-plugins-version-tagged text
 cli-reference-check-needs-write text
 cli-reference-current text
 cli-reference-read-failed text
@@ -1099,6 +1109,7 @@ plugin-not-locked error
 plugin-output-invalid error
 plugin-output-occupied error
 plugin-protocol-violation error
+plugin-publish-failed error
 plugin-requirement-unmet error
 plugin-requires-cycle error
 plugin-revoked error
@@ -1119,6 +1130,7 @@ plugin-trust-store-unreadable text
 plugin-trust-unchecked text
 plugin-untrusted error
 plugin-usage error
+plugin-version-exists error
 plugin-version-untaggable error
 plugin-write-failed error
 plugins-add-added text
@@ -1313,8 +1325,10 @@ plugins-help-arg-new-fingerprint text
 plugins-help-arg-new-signature text
 plugins-help-arg-old-signature text
 plugins-help-arg-path text
+plugins-help-arg-publish-to text
 plugins-help-arg-query text
 plugins-help-arg-registry text
+plugins-help-arg-signature text
 plugins-help-arg-source text
 plugins-help-arg-statement text
 plugins-help-arg-to text
@@ -2114,6 +2128,7 @@ prime-topic-render-failed text
 prime-topic-unknown text
 protocol-version-unsupported error
 reference-stale error
+registry-write-denied error
 removed-option error
 render-failed error
 render-json error

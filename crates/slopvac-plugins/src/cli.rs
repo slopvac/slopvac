@@ -25,8 +25,9 @@ use crate::lock::{
 };
 use crate::messages::cli::{CliText, Redacted, Reported, RunError, SearchNotice};
 use crate::messages::trust::TrustPhrase;
-use crate::oci::Digest;
+use crate::oci::{Client, Digest};
 use crate::provenance::{HeldRecord, ProvenanceError, ProvenanceStore};
+use crate::publish::{PushError, Pushed, Verified, VerifyError};
 use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
@@ -776,7 +777,29 @@ pub fn command() -> Command {
         .subcommand(sub("validate", &CliText::HelpValidate).arg(path_arg()))
         .subcommand(sub("test", &CliText::HelpTest).arg(path_arg()))
         .subcommand(build_command())
-        .subcommand(sub("publish", &CliText::HelpPublish).arg(path_arg()))
+        .subcommand(publish_command())
+}
+
+/// `plugins publish PATH --to oci://HOST/NAMESPACE/NAME --signature FILE`.
+fn publish_command() -> Command {
+    Command::new("publish")
+        .about(render(&CliText::HelpPublish))
+        .arg(path_arg())
+        .arg(
+            Arg::new("to")
+                .long("to")
+                .value_name("oci://HOST/NAMESPACE/NAME")
+                .required(true)
+                .help(render(&CliText::ArgPublishTo)),
+        )
+        .arg(
+            Arg::new("signature")
+                .long("signature")
+                .value_name("FILE")
+                .required(true)
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help(render(&CliText::ArgSignature)),
+        )
 }
 
 /// `plugins build PATH --to oci://HOST/NAMESPACE/NAME --key-id HEX`.
@@ -819,6 +842,38 @@ impl RunError {
     #[must_use]
     pub fn trust_store(project_root: &Path, e: &TrustError) -> Self {
         store_failed(project_root, e)
+    }
+
+    /// A refusal of the artifact check of `plugins publish`, reported as `plugins sync` reports
+    /// the same refusal of a fetched artifact: a path under `project_root`, and text that can
+    /// quote the cached revocation list or the unverified statement withheld behind its code.
+    #[must_use]
+    pub fn publish_refused(project_root: &Path, e: &VerifyError) -> Self {
+        let source = match e {
+            VerifyError::Refused(e) => cause::sync(project_root, e),
+            // A fixed sentence that names no value.
+            VerifyError::Destination => Reported::new(e.code(), e.to_string()),
+        };
+        Self::Failed { source }
+    }
+
+    /// A push failure of `plugins publish` that has no sentence of its own in the binary,
+    /// redacted as `plugins sync` redacts a registry failure: its text can quote the Docker
+    /// config, such as a helper name that the name check refused, or the registry's answer, so
+    /// it is withheld behind `code`. A credential helper that slopvac refused to start keeps its
+    /// own code and its text, which names a helper that passed the name check and shows its
+    /// directory under the project root.
+    #[must_use]
+    pub fn push_failed(e: &PushError, code: &'static str) -> Self {
+        let typed = match e {
+            PushError::Oci(inner) => inner
+                .code()
+                .map(|own| Reported::new(own, inner.to_string())),
+            _ => None,
+        };
+        Self::Failed {
+            source: typed.unwrap_or_else(|| Reported::new(code, withheld(code))),
+        }
     }
 
     /// The code that the failure reports: the code of its cause when it has one. It is the
@@ -881,10 +936,9 @@ pub fn run(matches: &ArgMatches, runner: &Runner<'_>, out: &mut dyn Write) -> Re
         Some(("pin", m)) => run_pin(runner, m, out),
         Some(("search", m)) => run_search(runner, m, out),
         Some(("rotate", m)) => run_rotate(runner, m, out),
-        // `new`, `validate`, `test` and `build` run in the binary, which loads a plugin
-        // together with the core rules. This library has no loader for plugin files, so here
-        // they stay unavailable.
-        // STUB(slopvac-8l4.9.63): `publish`.
+        // `new`, `validate`, `test`, `build` and `publish` run in the binary, which loads a
+        // plugin together with the core rules and reads the trust store for publish. This
+        // library has no loader for plugin files, so here they stay unavailable.
         Some((name, _)) => Err(RunError::NotWired {
             command: render(&CliText::CommandPath {
                 name: name.to_owned(),
@@ -949,6 +1003,23 @@ fn helper_notices(network: Network<'_>, notices: &mut dyn Write) {
             }
         }
     }
+}
+
+/// [`publish::push`](crate::publish::push), then the notices that [`run_with_notices`] writes:
+/// one line on `notices` for each registry that served the push without a login because its
+/// credential helper was refused as untrusted. The notices print whether the push succeeded
+/// or not, and are best-effort in the same way.
+///
+/// # Errors
+/// As [`publish::push`](crate::publish::push).
+pub fn push_with_notices(
+    client: &Client,
+    verified: &Verified,
+    notices: &mut dyn Write,
+) -> Result<Pushed, PushError> {
+    let pushed = crate::publish::push(client, verified);
+    helper_notices(Network::Online(client), notices);
+    pushed
 }
 
 fn write(out: &mut dyn Write, bytes: &[u8]) -> Result<(), RunError> {

@@ -1127,19 +1127,6 @@ mod conformance {
             .code(3);
     }
 
-    #[rstest::rstest]
-    #[case::publish(&["publish"])]
-    fn a_command_not_wired_yet_reports_its_code_and_exits_2(#[case] args: &[&str]) {
-        let sandbox = Sandbox::new();
-        sandbox
-            .slopvac()
-            .arg("plugins")
-            .args(args)
-            .assert()
-            .code(2)
-            .stderr(predicate::str::starts_with("error[command-not-wired]: "));
-    }
-
     const FETCHED: &str = "2026-11-30T09:00:00Z";
 
     /// Cache index `name` from `source` as a fetch at [`FETCHED`] would, with one listing.
