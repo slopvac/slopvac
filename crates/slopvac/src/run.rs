@@ -476,18 +476,28 @@ fn plugins(
     if crate::plugin_author::handles(m) {
         return crate::plugin_author::run(m, out);
     }
-    // Publish reads a plugin in place too, with the trust store and no project config.
-    if m.subcommand_name() == Some("publish") {
-        return crate::plugin_author::run_publish(m, offline, env, out);
-    }
     let cwd = std::env::current_dir().map_err(|e| plugins_setup_failed(&e.kind().to_string()))?;
     let presets = crate::lint_settings::presets();
     let config = slopvac_config::Discovery::new(presets)
         .nearest(&cwd)
         .map_err(|e| crate::engine::config_error(&e, &cwd))?;
+    // Publish reads a plugin in place too, with the trust store. The project config gives it
+    // only the project root, where no credential helper may run from, as for sync.
+    if m.subcommand_name() == Some("publish") {
+        return crate::plugin_author::run_publish(m, offline, env, &cwd, config.as_deref(), out);
+    }
     with_plugin_runner(offline, env, &cwd, config.as_deref(), |runner, _| {
         slopvac_plugins::run(m, runner, out).map_err(|e| CliError::new(e.code(), e.to_string()))
     })
+}
+
+/// The project root of a `slopvac plugins` command run in `cwd`: the root of `config`, the project
+/// config around `cwd`, or `cwd` when there is none.
+pub(crate) fn project_root(
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> std::path::PathBuf {
+    config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone())
 }
 
 /// Build the plugins runner for the project around `cwd` and hand it to `f`, with the loader
@@ -505,7 +515,7 @@ pub(crate) fn with_plugin_runner<T>(
     ) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
     use slopvac_plugins::{Runner, oci, sync};
-    let root = config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone());
+    let root = project_root(cwd, config);
     let offline = offline::project(offline, env, config);
     let dirs = plugin_dirs(env, root.clone())?;
     let dirs_state = dirs.state_dir.clone();

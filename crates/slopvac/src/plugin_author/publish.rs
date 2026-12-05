@@ -6,8 +6,10 @@ use std::io::Write;
 use std::path::Path;
 
 use clap::ArgMatches;
+use slopvac_config::LoadedConfig;
 use slopvac_messages::Catalog as _;
 use slopvac_plugins::author;
+use slopvac_plugins::oci::{Client, DefaultCredentials};
 use slopvac_plugins::publish::{self, LayoutError, PushError, Pushed, VerifyError};
 use slopvac_plugins::sign::{DEFAULT_REGISTRY, SignError};
 use slopvac_plugins::sync::SyncError;
@@ -72,15 +74,33 @@ fn verify_refused(e: &VerifyError, project_root: &Path, destination: &Destinatio
     CliError::new(reported.code(), slopvac_messages::render(&message))
 }
 
+/// Where a publish runs: the working directory and the project config around it.
+pub(super) struct Place<'a> {
+    /// The working directory.
+    pub(super) cwd: &'a Path,
+    /// The project config around `cwd`, if there is one.
+    pub(super) config: Option<&'a LoadedConfig>,
+}
+
+/// The registry logins of a publish of the plugin in `dir`. No credential helper runs from the
+/// project, whose root is that of the config around the working directory as for `plugins sync`,
+/// or from the plugin tree, which may lie outside the project.
+fn credentials(at: &Place<'_>, dir: &Path) -> DefaultCredentials {
+    DefaultCredentials::from_env(crate::run::project_root(at.cwd, at.config))
+        .excluding(at.cwd.join(dir))
+}
+
 /// `plugins publish [path] --to oci://<host>/<namespace>/<name> --signature <file>`.
 pub(super) fn publish(
     m: &ArgMatches,
     dir: &Path,
-    cwd: &Path,
+    at: &Place<'_>,
     offline: bool,
     env: &dyn Env,
     out: &mut dyn Write,
 ) -> Result<u8, CliError> {
+    let cwd = at.cwd;
+    let project_root = crate::run::project_root(cwd, at.config);
     // The destination comes from the user, not from the layout: the signature does not cover
     // the repository, so a layout that names another one is refused before any network access.
     let to = m.get_one::<String>("to").map_or("", String::as_str);
@@ -103,8 +123,8 @@ pub(super) fn publish(
         .cloned()
         .unwrap_or_default();
     let minisig = signature(&minisig_path, cwd)?;
-    let dirs = crate::run::plugin_dirs(env, cwd.to_path_buf())?;
-    let (policy, revocations, _) = crate::run::trust_inputs(env, &dirs.state_dir, cwd)?;
+    let dirs = crate::run::plugin_dirs(env, project_root.clone())?;
+    let (policy, revocations, _) = crate::run::trust_inputs(env, &dirs.state_dir, &project_root)?;
     let verified = layout
         .verify(
             &destination.reference(layout.version()),
@@ -112,7 +132,7 @@ pub(super) fn publish(
             &policy,
             &revocations,
         )
-        .map_err(|e| verify_refused(&e, cwd, &destination))?;
+        .map_err(|e| verify_refused(&e, &project_root, &destination))?;
     if crate::offline::project(offline, env, None) {
         let message = UpdateMessage::OfflineNetworkNeeded {
             command: COMMAND.to_owned(),
@@ -132,7 +152,7 @@ pub(super) fn publish(
             destination: destination.clone(),
         },
     )?;
-    let client = slopvac_plugins::oci::Client::new(cwd);
+    let client = Client::with_credentials(Box::new(credentials(at, dir)));
     let digest = verified.digest().to_string();
     let version_exists = |detail: &AuthorText| {
         refusal(&AuthorText::VersionExists {
@@ -182,4 +202,136 @@ pub(super) fn publish(
         }
     }
     Ok(exit::PASS)
+}
+
+#[cfg(all(test, unix))]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code: a panic is a failed test"
+)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    use slopvac_plugins::oci::{CredentialSource, OciError};
+
+    use super::*;
+
+    /// The store that the Docker config of each test names.
+    const STORE: &str = "planted";
+
+    /// A scratch tree with a Docker config that names [`STORE`], and the file that the planted
+    /// helper creates when it runs.
+    struct Scratch {
+        _dir: tempfile::TempDir,
+        base: PathBuf,
+        marker: PathBuf,
+    }
+
+    fn scratch() -> Scratch {
+        let dir = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(base.join("docker")).unwrap();
+        std::fs::write(
+            base.join("docker/config.json"),
+            format!("{{\"credsStore\":\"{STORE}\"}}"),
+        )
+        .unwrap();
+        let marker = base.join("ran");
+        Scratch {
+            _dir: dir,
+            base,
+            marker,
+        }
+    }
+
+    impl Scratch {
+        /// A helper in `rel`, a directory that only its owner can change, which marks that it ran.
+        fn plant(&self, rel: &str) -> PathBuf {
+            let dir = self.base.join(rel);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join(format!("docker-credential-{STORE}"));
+            std::fs::write(
+                &file,
+                format!(
+                    "#!/bin/sh\ntouch '{}'\ncat >/dev/null\necho '{{\"Username\":\"bob\",\"Secret\":\"tok\"}}'\n",
+                    self.marker.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            dir
+        }
+
+        /// The logins of a publish at `at` of the plugin `dir`, with the process environment
+        /// replaced by this tree: the helper is looked up in `search` only.
+        fn lookup(&self, at: &Place<'_>, dir: &Path, search: &Path) -> Result<bool, OciError> {
+            let mut creds = credentials(at, dir);
+            creds.env = slopvac_plugins::oci::EnvCredentials::default();
+            creds.docker_config_dir = Some(self.base.join("docker"));
+            creds.auth_files = Vec::new();
+            creds.helper_search_path = Some(search.as_os_str().to_owned());
+            creds.helper_timeout = Some(std::time::Duration::from_secs(30));
+            creds.credential("ghcr.io").map(|c| c.is_some())
+        }
+    }
+
+    fn refused(got: Result<bool, OciError>, marker: &Path) {
+        let err = got.expect_err("the helper was not refused");
+        assert_eq!(err.code(), Some("credential-helper-untrusted"), "{err:?}");
+        assert!(!marker.exists(), "the planted helper ran");
+    }
+
+    /// A helper outside the project and the plugin runs, so the refusals below are the
+    /// project's and the plugin's, not those of a directory that is never trusted.
+    #[test]
+    fn a_helper_outside_the_project_and_the_plugin_runs() {
+        let s = scratch();
+        let bin = s.plant("bin");
+        let cwd = s.base.join("project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let at = Place {
+            cwd: &cwd,
+            config: None,
+        };
+        assert!(s.lookup(&at, Path::new("acme"), &bin).unwrap());
+        assert!(s.marker.exists());
+    }
+
+    /// From a subdirectory of the project, no helper runs from elsewhere in the project: the
+    /// project is the root of the config around the working directory, as for `plugins sync`,
+    /// not the working directory.
+    #[test]
+    fn publish_from_a_subdirectory_runs_no_helper_from_elsewhere_in_the_project() {
+        let s = scratch();
+        let bin = s.plant("project/bin");
+        std::fs::write(s.base.join("project/slopvac.toml"), "schema_version = 3\n").unwrap();
+        let cwd = s.base.join("project/sub");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(&cwd)
+            .unwrap();
+        assert!(config.is_some(), "no config found");
+        let at = Place {
+            cwd: &cwd,
+            config: config.as_deref(),
+        };
+        refused(s.lookup(&at, Path::new("acme"), &bin), &s.marker);
+    }
+
+    /// No helper runs from the plugin tree either, when it lies outside the project.
+    #[test]
+    fn no_helper_runs_from_a_plugin_outside_the_project() {
+        let s = scratch();
+        let bin = s.plant("plugin/bin");
+        let cwd = s.base.join("project");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let at = Place {
+            cwd: &cwd,
+            config: None,
+        };
+        refused(s.lookup(&at, &s.base.join("plugin"), &bin), &s.marker);
+    }
 }
