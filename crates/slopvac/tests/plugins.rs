@@ -2666,14 +2666,16 @@ mod conformance {
             .join("home/state/slopvac/provenance.json")
     }
 
-    /// The lockfile bytes, the plugin store and the bytes of the provenance record, or `None`
-    /// for no record, to show that a run left them as it found them.
-    fn lock_store_and_floor(
-        sandbox: &Sandbox,
-    ) -> (
+    /// What a run must leave as it found it: the lockfile bytes and the plugin store, and the
+    /// bytes of the provenance record, or `None` for no record.
+    type LockStoreAndFloor = (
         (Vec<u8>, std::collections::BTreeMap<String, Entry>),
         Option<Vec<u8>>,
-    ) {
+    );
+
+    /// The lockfile bytes, the plugin store and the bytes of the provenance record, to show
+    /// that a run left them as it found them.
+    fn lock_store_and_floor(sandbox: &Sandbox) -> LockStoreAndFloor {
         (
             lock_and_store(sandbox),
             fs::read(provenance_file(sandbox)).ok(),
