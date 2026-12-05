@@ -2674,12 +2674,15 @@ mod conformance {
     );
 
     /// The lockfile bytes, the plugin store and the bytes of the provenance record, to show
-    /// that a run left them as it found them.
+    /// that a run left them as it found them. Only a missing record is `None`: any other read
+    /// error fails the test.
     fn lock_store_and_floor(sandbox: &Sandbox) -> LockStoreAndFloor {
-        (
-            lock_and_store(sandbox),
-            fs::read(provenance_file(sandbox)).ok(),
-        )
+        let record = match fs::read(provenance_file(sandbox)) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => panic!("reading the provenance record: {e}"),
+        };
+        (lock_and_store(sandbox), record)
     }
 
     /// A copy of `rulepack` at `plugins/rulepack` in the project, and its lock entry with that

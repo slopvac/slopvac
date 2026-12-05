@@ -3565,21 +3565,24 @@ fn floored(w: &World, ids: &[&str]) -> (ProvenanceStore, PathBuf) {
     let state = w.tmp.path().join("state");
     fs::create_dir_all(&state).unwrap();
     let project = fs::canonicalize(w.tmp.path()).unwrap();
-    let floors: Vec<String> = ids
+    let floors: Vec<serde_json::Value> = ids
         .iter()
         .map(|id| {
-            format!(
-                "{{\"project\":\"{}\",\"id\":\"{id}\",\"source_kind\":\"oci\",\
-                 \"registry\":\"registry.example\",\"namespace\":\"acme\",\"key_id\":\"{}\"}}",
-                project.to_str().unwrap(),
-                key(KEY_A).key_id()
-            )
+            serde_json::json!({
+                "project": project.to_str().unwrap(),
+                "id": id,
+                "source_kind": "oci",
+                "registry": "registry.example",
+                "namespace": "acme",
+                "key_id": key(KEY_A).key_id().to_string(),
+            })
         })
         .collect();
     let path = state.join("provenance.json");
     fs::write(
         &path,
-        format!("{{\"schema_version\":1,\"floors\":[{}]}}", floors.join(",")),
+        serde_json::to_vec(&serde_json::json!({ "schema_version": 1, "floors": floors }))
+            .unwrap(),
     )
     .unwrap();
     (ProvenanceStore::open(state), path)
@@ -3724,4 +3727,57 @@ fn the_load_checks_the_floor_of_the_entries_it_loads_only() {
 
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].manifest().id.as_str(), "acme");
+}
+
+/// Load `acme` from `w`, with `root` as the project root, against `floors`.
+fn load_acme_at(
+    w: &World,
+    root: &Path,
+    floors: &ProvenanceStore,
+) -> Result<Vec<LoadedPack>, SyncedError> {
+    load_synced(
+        &ids(&["acme"]),
+        &lock_of(&w.entries),
+        root,
+        &w.store(),
+        NO_TRUST,
+        &KeyPolicy::default(),
+        &no_list(),
+        floors,
+    )
+}
+
+// A project root whose canonical path is not UTF-8 can hold no floor, because recording one
+// fails closed. So the floor of another project in the record does not stop its load: the root
+// matches no stored key. Linux only, because macOS refuses a file name that is not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_project_root_that_is_not_utf8_loads_past_the_floor_of_another_project() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut w = World::new();
+    w.install(&Spec::new("acme"));
+    let (floors, _) = floored(&w, &["acme"]);
+    let root = w
+        .tmp
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"project-\xff"));
+    fs::create_dir(&root).unwrap();
+
+    let loaded = load_acme_at(&w, &root, &floors).unwrap();
+
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].manifest().id.as_str(), "acme");
+}
+
+// A project root that does not resolve cannot be matched against the record, so a record that
+// holds any floor refuses the load with `plugins-store-failed`.
+#[test]
+fn a_project_root_that_does_not_resolve_refuses_the_load_when_the_record_holds_a_floor() {
+    let mut w = World::new();
+    w.install(&Spec::new("acme"));
+    let (floors, _) = floored(&w, &["rulepack"]);
+
+    let err = load_acme_at(&w, &w.tmp.path().join("missing"), &floors).unwrap_err();
+
+    assert_eq!(err.code(), Some("plugins-store-failed"), "{err:?}");
 }
