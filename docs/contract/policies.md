@@ -606,7 +606,7 @@ The binary runs the `plugins` group. The subcommands `new`, `validate`, `test`, 
 
 `plugins add` resolves and verifies a version as `plugins update` does, and writes the lockfile under the same guard lock. For those failures it reports the `plugins update` codes in the table above, and the config and the lockfile stay as they were. It then installs the new entry as `plugins sync` does, and an install failure reports the `plugins sync` code.
 
-Two notices come from the same revocation list. Neither blocks the run, so each leaves it complete. `revocation-list-missing` means that no list was ever fetched on this machine. `revocation-list-stale` means that the cached list is past its `expires`. Both appear in the report of an offline `plugins sync`. Threat-model.md, section 5.3, gives the freshness rules.
+Two notices come from the same revocation list. Neither blocks the run, so each leaves it complete. `revocation-list-missing` means that no list was ever fetched on this machine. `revocation-list-stale` means that the cached list is past its `expires`. Both appear in the report of an offline `plugins sync`. An offline `plugins search` that shows the default index prints `revocation-list-stale` after its other notices, and its exit stays the same. Threat-model.md, section 5.3, gives the freshness rules.
 
 `plugins search` prints its three `index-` notices as `notice[<code>]` lines after its results, one for each index that it could not read fresh. [plugin-index.md](plugin-index.md), section 9, gives the cases. The search also reports `offline-network-needed` (section 1.3) for an index with no cache while offline.
 
