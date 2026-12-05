@@ -697,7 +697,10 @@ fn parse_time(text: &str) -> Option<Time> {
 /// fields and the config digest, then rollback.
 ///
 /// # Errors
-/// The first failing check, as a [`SignError`].
+/// The first failing check, as a [`SignError`]. When the policy holds no key with the
+/// statement's key id, that is [`SignError::KeyNotPinned`] for a key id of the right form. A key
+/// id of another form gives [`SignError::FirstPartyKeyRefused`] in a first-party namespace and
+/// [`SignError::StatementFields`] elsewhere, neither of which holds the key id.
 pub fn verify(
     manifest: &Manifest,
     statement_bytes: &[u8],
@@ -713,17 +716,23 @@ pub fn verify(
         ));
     }
 
-    // The key id only selects among keys the policy already trusts. Refuse one of another form
-    // without its text, which the statement controls: it selects no key.
-    if !is_key_id(&statement.key_id) {
-        return Err(SignError::StatementFields(StatementFields));
-    }
+    // The key id only selects among keys the policy already trusts. When it selects none, a key
+    // id of another form gets a refusal without its text, which the statement controls: the
+    // first-party refusal in a first-party namespace, and the fields refusal elsewhere.
     let key = policy
         .signing_key(expect.registry, &namespace, &statement.key_id)
-        .ok_or_else(|| SignError::KeyNotPinned {
-            key_id: statement.key_id.clone(),
-            namespace: namespace.clone(),
-            registry: expect.registry.to_owned(),
+        .ok_or_else(|| {
+            if is_key_id(&statement.key_id) {
+                SignError::KeyNotPinned {
+                    key_id: statement.key_id.clone(),
+                    namespace: namespace.clone(),
+                    registry: expect.registry.to_owned(),
+                }
+            } else if policy.is_first_party(&namespace) {
+                SignError::FirstPartyKeyRefused
+            } else {
+                SignError::StatementFields(StatementFields)
+            }
         })?;
     verify_bytes(key, statement_bytes, minisig)?;
 
