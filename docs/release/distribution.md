@@ -47,9 +47,15 @@ Each first-party plugin in `plugins/<name>/` has its own version and its own rel
 - A version bump in the manifest `version` key.
 - The same `draft` and `force-tag-creation` settings as the root package.
 
-The root package lists every plugin directory under `exclude-paths`. Release-please skips a commit for the root package only when every file the commit changes sits under one of those directories. Release-please 17.6.0 (`src/util/commit-exclude.ts`) matches an `exclude-paths` entry only as a directory prefix. It cannot exclude a top-level file such as `release-please-config.json` or `.release-please-manifest.json`. A releasable commit that adds a plugin also changes both of those files, so it counts for the root package and bumps the binary. A releasable commit has a `feat`, `fix` or `perf` type, or a breaking change.
+The root package lists every plugin directory under `exclude-paths`. Release-please skips a commit for the root package only when every file the commit changes sits under one of those directories. Release-please 17.6.0 (`src/util/commit-exclude.ts`) matches an `exclude-paths` entry only as a directory prefix, so it cannot exclude `release-please-config.json`. Adding a plugin changes that file, which sits outside every plugin directory. That change alone makes a releasable commit count for the root package and bump the binary. A releasable commit has a `feat`, `fix` or `perf` type, or a breaking change.
 
-Once a plugin exists, the config sets `separate-pull-requests`, so a plugin release never shares a PR with a binary release. A new plugin gets no `.release-please-manifest.json` entry, because release-please reads an entry as a released version and would propose the next one. Instead, the script sets the package's `initial-version` to the manifest version when it creates the package, so the first release PR proposes that version. Release-please adds the manifest entry with that release and owns it after that. It ignores `initial-version` once the plugin has a release, and the script keeps the value when the manifest version changes. The quick-lint CI job runs the script with `--check`. It fails when a plugin has no package, and when a plugin manifest `version` is not a SemVer version. Release-please parses every manifest version at startup, and one version it cannot parse stops every package, the root included.
+Once a plugin exists, the config sets `separate-pull-requests`, so a plugin release never shares a PR with a binary release. A new plugin gets no `.release-please-manifest.json` entry, because release-please reads an entry as a released version and would propose the next one. Instead, the script keeps `initial-version` equal to the plugin manifest `version` until the manifest has an entry for the plugin. Release-please adds that entry with the first release. After that, the script leaves `initial-version` alone. The quick-lint CI job runs the script with `--check`, which fails when:
+
+- A plugin has no package.
+- An unreleased plugin's `initial-version` is stale.
+- A plugin manifest `version` is not a SemVer version.
+
+Release-please parses every manifest version at startup. One version it cannot parse stops every package, the root included.
 
 #### Add a plugin without a binary release
 
