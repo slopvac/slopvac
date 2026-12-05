@@ -1343,4 +1343,47 @@ mod plugin_dir_tests {
             built.err().map(|e| e.to_string()).unwrap_or_default()
         );
     }
+
+    /// With `[index] default = false` and no extra index, no index is selected: the search
+    /// sets up no directory, so with no home, data, state or cache directory known it still
+    /// has no results, prints nothing and exits 0, online and offline (plugin-index.md).
+    #[test]
+    fn with_no_index_configured_a_search_needs_no_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("slopvac.toml"),
+            "schema_version = 3\n[index]\ndefault = false\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(dir.path())
+            .unwrap()
+            .expect("the project config");
+        let env = MapEnv::new(&[], false);
+        assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
+        let matches = cli::command()
+            .try_get_matches_from(["slopvac", "plugins", "search", "acme"])
+            .expect("parses");
+        let search = matches
+            .subcommand_matches("plugins")
+            .and_then(|m| m.subcommand_matches("search"))
+            .expect("a search");
+
+        for offline in [false, true] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = plugin_search(
+                search,
+                offline,
+                &env,
+                dir.path(),
+                Some(&config),
+                &mut out,
+                &mut err,
+            );
+
+            assert_eq!(code.map_err(|e| e.to_string()), Ok(0), "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&out), "", "offline: {offline}");
+            assert_eq!(String::from_utf8_lossy(&err), "", "offline: {offline}");
+        }
+    }
 }
