@@ -1254,6 +1254,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-version-untaggable",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The plugin version cannot be the tag of the artifact."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-write-failed",
       "kind": "error",
       "retired": false,

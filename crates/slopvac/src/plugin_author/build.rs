@@ -228,6 +228,9 @@ fn build_with(
     let manifest = pack.manifest();
     let id = manifest.id.as_str().to_owned();
     let version = manifest.version.to_string();
+    if !author::is_tag(&version) {
+        return Err(refusal(&AuthorText::VersionUntaggable { version }));
+    }
     let artifact_type = match manifest.kind {
         slopvac_packs::PackKind::Data => slopvac_plugins::sync::ARTIFACT_TYPE_DATA,
         // The enum is open; every kind but data runs code.

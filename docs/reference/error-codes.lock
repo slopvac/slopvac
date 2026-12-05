@@ -1110,6 +1110,7 @@ plugin-trust-store-unreadable text
 plugin-trust-unchecked text
 plugin-untrusted error
 plugin-usage error
+plugin-version-untaggable error
 plugin-write-failed error
 plugins-add-added text
 plugins-add-id-invalid text

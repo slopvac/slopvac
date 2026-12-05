@@ -246,6 +246,7 @@ The gzip header has a modification time of 0 and no file name. The same files, `
 | `SOURCE_DATE_EPOCH` unset, or not a whole number of seconds from 0 to 253402300799. The message names the variable. | `plugin-build-epoch-required` |
 | A `--to` that is not `oci://<host>/<namespace>/<name>`, or that has a tag or a digest, or whose namespace is `core` or is not a name that a statement can carry: a lowercase letter, then lowercase letters, digits and dashes | `plugin-destination-invalid` |
 | A `--key-id` that is not 16 hex digits | `plugin-key-id-invalid` |
+| A plugin version longer than the 128 characters of an OCI tag, which a long prerelease can give | `plugin-version-untaggable` |
 | A file that is a link or has a second hard link, or a name that is not UTF-8 | `plugin-entry-refused` |
 | A file that the manifest declares under `target/` or under a name that starts with a dot. The message names the file. | `plugin-input-excluded` |
 | A layer that `plugins sync` would refuse to extract: an entry name with a colon, two names that collide, or a layer over the extraction limits of sync for compressed size, expanded size, ratio or entries. The build runs the check of the extractor on the layer before it writes anything. | `plugin-layer-refused` |

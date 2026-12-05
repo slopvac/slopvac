@@ -31,6 +31,13 @@ const EMPTY_CONFIG: &[u8] = b"{}";
 /// The `operating_system` byte of the gzip header that RFC 1952 calls unknown.
 const GZIP_OS_UNKNOWN: u8 = 255;
 
+/// Whether `version` can be the tag of the artifact: an OCI tag of at most 128 characters,
+/// checked as [`crate::oci::Reference::parse`] checks a tag. SemVer allows a longer prerelease.
+#[must_use]
+pub fn is_tag(version: &str) -> bool {
+    crate::oci::valid_tag(version)
+}
+
 /// The pack layer for `files`, keyed by their relative paths with `/` separators.
 ///
 /// The archive holds one regular-file entry per file, in path order, with mode 0644, owner

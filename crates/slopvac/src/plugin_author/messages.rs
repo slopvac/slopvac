@@ -166,6 +166,15 @@ pub(super) enum AuthorText {
         /// The extraction rule that the layer breaks.
         reason: String,
     },
+    /// The plugin version cannot be the tag of the artifact.
+    #[code("plugin-version-untaggable")]
+    #[message(
+        "version {version} cannot be the tag of the artifact, because an OCI tag has at most 128 characters; shorten the prerelease."
+    )]
+    VersionUntaggable {
+        /// The version from the manifest.
+        version: String,
+    },
     /// The manifest declares a file that `plugins build` leaves out of the artifact.
     #[code("plugin-input-excluded")]
     #[message(
