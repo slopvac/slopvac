@@ -1038,6 +1038,14 @@
     },
     {
       "catalog": "plugin authoring",
+      "code": "plugin-input-missing",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "A code plugin lacks a file that its artifact needs."
+    },
+    {
+      "catalog": "plugin authoring",
       "code": "plugin-invalid",
       "kind": "error",
       "retired": false,
@@ -1123,6 +1131,14 @@
       "retired": false,
       "source": "HostMessage",
       "summary": "A result does not match its schema or breaks a rule such as span bounds."
+    },
+    {
+      "catalog": "plugin authoring",
+      "code": "plugin-output-occupied",
+      "kind": "error",
+      "retired": false,
+      "source": "AuthorText",
+      "summary": "The output path of `plugins build` holds something that an earlier build did not write."
     },
     {
       "catalog": "slopvac-plugins",

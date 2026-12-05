@@ -166,6 +166,25 @@ pub(super) enum AuthorText {
         /// The extraction rule that the layer breaks.
         reason: String,
     },
+    /// The output path of `plugins build` holds something that an earlier build did not write.
+    #[code("plugin-output-occupied")]
+    #[message(
+        "{path} is not part of a layout that plugins build wrote, so the build does not replace it; move it out of target/."
+    )]
+    OutputOccupied {
+        /// The entry as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// A code plugin lacks a file that its artifact needs.
+    #[code("plugin-input-missing")]
+    #[message(
+        "the artifact needs {path}, the command of the plugin or a file of its Python lock, and the plugin directory does not hold it."
+    )]
+    InputMissing {
+        /// The path, relative to the plugin directory.
+        path: String,
+    },
     /// The plugin version cannot be the tag of the artifact.
     #[code("plugin-version-untaggable")]
     #[message(

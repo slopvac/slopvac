@@ -8,12 +8,12 @@ use std::path::Path;
 use clap::ArgMatches;
 use slopvac_messages::Catalog as _;
 use slopvac_model::RESERVED_ID;
-use slopvac_packs::PackSource as _;
+
 use slopvac_plugins::author::{self, Subject};
 use slopvac_plugins::oci::Reference;
 
 use super::messages::AuthorText;
-use super::{Loaded, load, plugin, refusal, say, shown};
+use super::{Loaded, load_captured, plugin, refusal, say, shown};
 use crate::errors::CliError;
 use crate::exit;
 
@@ -91,7 +91,8 @@ fn excluded(rel: &str) -> bool {
 }
 
 /// Refuse the build when it would leave out a file that the manifest declares, so the artifact
-/// holds every input that the plugin loads from.
+/// holds every input that the plugin loads from. The command of a code plugin is one of them:
+/// the loader runs it from the plugin's tree, a name without a slash included.
 fn refuse_excluded_inputs(manifest: &slopvac_packs::Manifest) -> Result<(), CliError> {
     let p = &manifest.provides;
     let declared = [
@@ -107,14 +108,7 @@ fn refuse_excluded_inputs(manifest: &slopvac_packs::Manifest) -> Result<(), CliE
     .into_iter()
     .flatten()
     .map(slopvac_packs::PackPath::as_str)
-    // A command without a slash is a bare name that the plugin's environment provides.
-    .chain(
-        manifest
-            .plugin
-            .iter()
-            .map(|t| t.command.as_str())
-            .filter(|c| c.contains('/')),
-    );
+    .chain(manifest.plugin.iter().map(|t| t.command.as_str()));
     for path in declared {
         if excluded(path) {
             return Err(refusal(&AuthorText::InputExcluded {
@@ -125,56 +119,109 @@ fn refuse_excluded_inputs(manifest: &slopvac_packs::Manifest) -> Result<(), CliE
     Ok(())
 }
 
-/// Every file of the plugin in `dir` that goes into the layer, by its relative path: the files
-/// that the load lists, less [`excluded`] ones. Each file is read through a handle on `dir`
-/// that opens every component without following a link, and must be a regular file with one
-/// link, checked on the opened file. The reads together stay within the expanded size that
-/// sync extracts.
-fn collect(dir: &Path, cwd: &Path) -> Result<BTreeMap<String, Vec<u8>>, CliError> {
+/// Refuse the build of a code plugin when the captured files lack its command, or, for a
+/// Python plugin, the lock or a wheel that sync builds the environment from.
+fn refuse_missing_inputs(
+    manifest: &slopvac_packs::Manifest,
+    files: &BTreeMap<String, Vec<u8>>,
+    dir: &Path,
+    cwd: &Path,
+) -> Result<(), CliError> {
+    let Some(table) = &manifest.plugin else {
+        return Ok(());
+    };
+    let missing = |path: &str| {
+        // A file that the build leaves out is missing from the captured files too.
+        refusal(&if excluded(path) {
+            AuthorText::InputExcluded {
+                path: path.to_owned(),
+            }
+        } else {
+            AuthorText::InputMissing {
+                path: path.to_owned(),
+            }
+        })
+    };
+    if !files.contains_key(&table.command) {
+        return Err(missing(&table.command));
+    }
+    if table.runtime != slopvac_packs::PluginRuntime::Python {
+        return Ok(());
+    }
+    author::check_python_inputs(files).map_err(|e| match e {
+        author::AuthorError::InputMissing { path } => missing(&path),
+        e => {
+            let invalid = AuthorText::Invalid {
+                path: shown(dir, cwd),
+                reason: e.to_string(),
+            };
+            CliError::escaping(invalid.code(), &slopvac_messages::render(&invalid))
+        }
+    })
+}
+
+/// The plugin in `dir`, read once: a handle on `dir`, and every file that goes into the layer by
+/// its relative path, the manifest included. The listing passes over [`excluded`] entries before
+/// it counts them, and otherwise lists as the load does. Each file is read through the handle,
+/// opening every component without following a link, and must be a regular file with one link,
+/// checked on the opened file. The reads together stay within the expanded size that sync
+/// extracts. The load, the checks and the layer all use these bytes, so no file is read twice.
+fn capture(
+    dir: &Path,
+    cwd: &Path,
+) -> Result<(cap_std::fs::Dir, BTreeMap<String, Vec<u8>>), CliError> {
     let unreadable = |path: &Path, kind: String| {
         refusal(&AuthorText::DirUnreadable {
             path: shown(path, cwd),
             kind,
         })
     };
-    let mut listed = slopvac_packs::DirSource::new(dir)
-        .files()
-        .map_err(|e| match e {
-            slopvac_packs::SourceError::Read(e) => unreadable(dir, e.to_string()),
-            e => {
-                let invalid = AuthorText::Invalid {
-                    path: shown(dir, cwd),
-                    reason: e.to_string(),
-                };
-                CliError::new(
-                    e.code().unwrap_or(invalid.code()),
-                    slopvac_messages::render(&invalid),
-                )
-            }
-        })?;
-    listed.push(slopvac_packs::MANIFEST_FILE.to_owned());
     let root = cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority())
         .map_err(|e| unreadable(dir, e.kind().to_string()))?;
+    let mut listed = slopvac_packs::list_files_in(&root, &excluded).map_err(|e| match e {
+        slopvac_packs::SourceError::Read(e) => unreadable(dir, e.to_string()),
+        e => {
+            let invalid = AuthorText::Invalid {
+                path: shown(dir, cwd),
+                reason: e.to_string(),
+            };
+            CliError::new(
+                e.code().unwrap_or(invalid.code()),
+                slopvac_messages::render(&invalid),
+            )
+        }
+    })?;
+    listed.push(slopvac_packs::MANIFEST_FILE.to_owned());
     let mut budget = slopvac_plugins::extract::Limits::default().expanded_bytes;
     let mut files = BTreeMap::new();
-    for rel in listed.into_iter().filter(|r| !excluded(r)) {
+    for rel in listed {
         let path = dir.join(&rel);
-        let bytes = slopvac_fs::read_capped_regular_in(&root, Path::new(&rel), budget).map_err(
-            |e| match e.input_kind() {
-                Some(slopvac_fs::InputKind::TooLarge) => refusal(&AuthorText::LayerRefused {
-                    reason: e.to_string(),
-                }),
-                Some(slopvac_fs::InputKind::Io) | None => unreadable(&path, e.to_string()),
-                // A link, a second hard link, a special file or a name that is not UTF-8.
-                Some(_) => refusal(&AuthorText::EntryRefused {
-                    path: shown(&path, cwd),
-                }),
-            },
-        )?;
+        let bytes = match slopvac_fs::read_capped_regular_in(&root, Path::new(&rel), budget) {
+            Ok(bytes) => bytes,
+            // The load reports a missing manifest with its own code.
+            Err(e)
+                if rel == slopvac_packs::MANIFEST_FILE
+                    && e.input_kind() == Some(slopvac_fs::InputKind::NotFound) =>
+            {
+                continue;
+            }
+            Err(e) => {
+                return Err(match e.input_kind() {
+                    Some(slopvac_fs::InputKind::TooLarge) => refusal(&AuthorText::LayerRefused {
+                        reason: e.to_string(),
+                    }),
+                    Some(slopvac_fs::InputKind::Io) | None => unreadable(&path, e.to_string()),
+                    // A link, a second hard link, or a special file.
+                    Some(_) => refusal(&AuthorText::EntryRefused {
+                        path: shown(&path, cwd),
+                    }),
+                });
+            }
+        };
         budget -= bytes.len() as u64;
         files.insert(rel, bytes);
     }
-    Ok(files)
+    Ok((root, files))
 }
 
 /// The options of one build, as `plugins build` parses them.
@@ -218,7 +265,18 @@ fn build_with(
         key_id,
         not_before,
     } = options;
-    let packs = match load(dir, cwd)? {
+    let (root, files) = capture(dir, cwd)?;
+    // A file that the manifest declares and the capture left out would fail the load as a
+    // missing file, so the manifest is checked for one first. A manifest that does not parse
+    // fails the load with its own code.
+    if let Some(manifest) = files
+        .get(slopvac_packs::MANIFEST_FILE)
+        .and_then(|bytes| slopvac_packs::Manifest::from_reader(bytes.as_slice()).ok())
+    {
+        refuse_excluded_inputs(&manifest)?;
+    }
+    let source = slopvac_packs::MemorySource::new(files);
+    let packs = match load_captured(dir, cwd, &source)? {
         Loaded::Plugin(packs) => packs,
         Loaded::Invalid(problem) => return Err(problem),
     };
@@ -236,35 +294,43 @@ fn build_with(
         // The enum is open; every kind but data runs code.
         _ => slopvac_plugins::sync::ARTIFACT_TYPE_CODE,
     };
-    refuse_excluded_inputs(manifest)?;
+    refuse_missing_inputs(manifest, source.entries(), dir, cwd)?;
     validated();
-    let files = collect(dir, cwd)?;
     let layout = dir.join(author::LAYOUT_DIR);
-    let write_failed = |e: &std::io::Error| {
-        refusal(&AuthorText::WriteFailed {
-            path: shown(&layout, cwd),
-            kind: e.kind().to_string(),
+    let write_failed = |e: &author::AuthorError| {
+        refusal(&match e {
+            author::AuthorError::Occupied { entry } => AuthorText::OutputOccupied {
+                path: shown(&dir.join(entry), cwd),
+            },
+            author::AuthorError::Io(e) => AuthorText::WriteFailed {
+                path: shown(&layout, cwd),
+                kind: e.kind().to_string(),
+            },
+            e => AuthorText::WriteFailed {
+                path: shown(&layout, cwd),
+                kind: e.to_string(),
+            },
         })
     };
-    let layer = author::pack_layer(&files).map_err(|e| write_failed(&e))?;
+    let layer = author::pack_layer(source.entries()).map_err(|e| write_failed(&e))?;
     author::check_layer(&layer).map_err(|e| {
         refusal(&AuthorText::LayerRefused {
             reason: e.to_string(),
         })
     })?;
     let unsigned = author::unsigned(
-        &Subject {
-            id: &id,
-            version: &version,
-            namespace: destination.namespace(),
+        &Subject::new(
+            &id,
+            &version,
+            destination.namespace(),
             artifact_type,
             key_id,
             not_before,
-        },
+        ),
         layer,
     );
     unsigned
-        .write_layout(&layout, &version, &destination.to_string())
+        .write_layout(&root, &version, &destination.to_string())
         .map_err(|e| write_failed(&e))?;
     say(
         out,

@@ -524,7 +524,8 @@ fn build_refuses_a_key_id_that_is_not_16_hex_digits(#[case] key_id: &str) {
 }
 
 /// The version becomes the tag of the artifact, so it must be an OCI tag of at most 128
-/// characters. SemVer allows a longer prerelease. The manifest already refuses build metadata.
+/// characters. A semantic version can have a longer prerelease. The manifest already refuses
+/// build metadata.
 #[test]
 fn build_refuses_a_version_that_cannot_be_a_tag() {
     let version = format!("0.1.0-{}", "a".repeat(124));
@@ -638,6 +639,23 @@ fn build_refuses_a_file_name_that_sync_would_refuse() {
     assert!(!plugin.join("target").exists());
 }
 
+/// A name that is not UTF-8 gives the code of the load for it, as `plugins validate` does.
+/// Linux only: other file systems refuse to create such a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn build_refuses_a_file_name_that_is_not_utf8_as_not_text() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    let name = std::ffi::OsStr::from_bytes(b"notes-\xff.txt");
+    fs::write(plugin.join(name), "x\n").unwrap();
+    sandbox
+        .build("acme")
+        .code(2)
+        .stderr_starts("error[plugin-file-not-text]: ");
+    assert!(!plugin.join("target").exists());
+}
+
 /// Two MiB of zeros compress past the extractor's ratio limit of 100.
 #[test]
 fn build_refuses_a_layer_over_the_extraction_limits_of_sync() {
@@ -677,6 +695,30 @@ fn build_refuses_more_entries_than_the_load_lists() {
         .code(2)
         .stderr_starts("error[plugin-too-many-entries]: ");
     assert!(!plugin.join("target").exists());
+}
+
+/// The build leaves out build output and dot entries before it counts the tree against the
+/// 1024-entry limit, so the output of earlier builds cannot push unchanged sources over it.
+#[test]
+fn build_does_not_count_build_output_or_dot_entries_toward_the_entry_limit() {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin("acme");
+    for dir in ["target/debug", ".cache"] {
+        let many = plugin.join(dir);
+        fs::create_dir_all(&many).unwrap();
+        for n in 0..1025 {
+            fs::write(many.join(format!("{n}.txt")), "x").unwrap();
+        }
+    }
+    sandbox.build("acme").code(0);
+    let files = layer_files(&plugin);
+    assert!(
+        files
+            .keys()
+            .all(|p| !p.starts_with("target/") && !p.starts_with('.')),
+        "{:?}",
+        files.keys()
+    );
 }
 
 /// A file that the manifest provides must reach the artifact, so the build does not leave it
